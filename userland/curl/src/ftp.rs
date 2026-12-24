@@ -180,10 +180,10 @@ impl Control<'_> {
             return Err(URL);
         }
         line.extend(b"\r\n");
-        trace::asked(&line);
         let stream = self.input.get_mut();
         let sent = stream.write_all(&line).and_then(|()| stream.flush());
         sent.map_err(sending)?;
+        trace::asked(&line);
         if verb == b"EPSV" || verb == b"PASV" && self.opts.lacks("epsv") {
             trace::info("Connect data stream passively");
         }
@@ -215,7 +215,8 @@ impl Control<'_> {
             line = self.send(b"PASV", None)?;
             if let Some(named) = named(&line) {
                 trace::info(&format!(
-                    "Skip {named} for data connection, reuse {ip} instead"
+                    "Skip {named} for data connection, reuse {} instead",
+                    self.host
                 ));
             }
         }
@@ -225,8 +226,7 @@ impl Control<'_> {
         }
         let port = bu_ftp::passive_port(&line).map_err(|_| (13, "Weird server reply to PASV"))?;
         peer.set_port(port);
-        let host = &self.host;
-        trace::info(&format!("Connecting to {host} ({ip}) port {port}"));
+        trace::info(&format!("Connecting to {ip} ({ip}) port {port}"));
         let timeout = duration(opts.get("connect-timeout"))?;
         let data = self.line.beside(peer, timeout)?;
         if self.private {
@@ -470,7 +470,9 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         }
     }
     // The server learns that the session is over.
+    trace::hush(true);
     let _ = control.input.get_mut().write_all(b"QUIT\r\n");
+    trace::hush(false);
     trace::info(&if lasts {
         format!("Connection #{id} to host {shown} left intact")
     } else {
@@ -747,9 +749,14 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
     trace::info("Maxdownload = -1");
     let data = c.start(data, this.info)?;
     // A listing comes in ASCII mode; each CR LF arrives as LF.
-    let input = Shown { data };
+    let mut input = Shown { data };
     let written = Cell::new(0);
-    let copied = bu_ftp::ascii(input, Counted::new(&mut *this.sink, opts, &written), false);
+    let copied = bu_ftp::ascii(
+        &mut input,
+        Counted::new(&mut *this.sink, opts, &written),
+        false,
+    );
+    c.finish(input.data);
     this.info.size = this.sink.count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
@@ -865,7 +872,9 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
         None => io::copy(&mut input, &mut paced),
     };
-    drop(input);
+    if limit.is_none() {
+        c.finish(input.data);
+    }
     let count = this.sink.count;
     this.info.size = count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;

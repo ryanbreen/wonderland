@@ -200,13 +200,20 @@ pub(super) struct Traffic {
     iv: Vec<u8>,
     cipher: Cipher,
     seq: u64,
+    /// Who hears what goes through.
+    pub(super) watch: Option<Arc<dyn Watch>>,
 }
-pub(super) fn frame(r: &mut impl Read) -> io::Result<([u8; 5], Vec<u8>)> {
+/// Read a record, whose header `heard` gets first.
+pub(super) fn frame(
+    r: &mut impl Read,
+    heard: impl FnOnce(&[u8]),
+) -> io::Result<([u8; 5], Vec<u8>)> {
     let mut header = [0; 5];
     r.read_exact(&mut header)?;
+    heard(&header);
     // Something else than TLS answers, whose length would mean nothing.
     if !(20..=24).contains(&header[0]) || header[1] != 3 {
-        return Err(invalid("wrong version number"));
+        return Err(Fault::Foreign.into());
     }
     let len = u16::from_be_bytes([header[3], header[4]]) as usize;
     ensure(len <= 16640 && len > 0)?;
@@ -224,7 +231,13 @@ impl Traffic {
             cipher: Cipher::new(suite.kind, &key),
             secret: Some(secret),
             seq: 0,
+            watch: None,
         }
+    }
+    /// The same keys, whose records this one hears of.
+    pub(super) fn heard(mut self, watch: &Option<Arc<dyn Watch>>) -> Self {
+        self.watch.clone_from(watch);
+        self
     }
     /// The client's and the server's keys of TLS 1.2 (RFC 5246 section 6.3).
     pub(super) fn older(suite: Suite, master: &[u8], randoms: &[u8]) -> (Self, Self) {
@@ -238,6 +251,7 @@ impl Traffic {
             iv: salts[n * salt..][..salt].to_vec(),
             cipher: Cipher::new(suite.kind, &keys[n * key..][..key]),
             seq: 0,
+            watch: None,
         };
         (side(0), side(1))
     }
@@ -245,8 +259,27 @@ impl Traffic {
         if let Some(secret) = &self.secret {
             let bits = self.suite.bits;
             let next = label(bits, secret, b"traffic upd", &[], bits / 8);
-            *self = Self::new(self.suite, next)
+            *self = Self::new(self.suite, next).heard(&self.watch)
         }
+    }
+    pub(super) fn tell(&self, out: bool, piece: Piece, data: &[u8]) {
+        let modern = self.secret.is_some();
+        let version = if modern {
+            Version::Tls13
+        } else {
+            Version::Tls12
+        };
+        if let Some(watch) = &self.watch {
+            watch.piece(out, version, piece, data);
+        }
+    }
+    /// Send a handshake message, in records of its own.
+    pub(super) fn say(&mut self, w: &mut impl Write, message: &[u8]) -> io::Result<()> {
+        for part in message.chunks(16384) {
+            self.send(w, 22, part)?;
+        }
+        self.tell(true, Piece::Message, message);
+        Ok(())
     }
     /// Whether a record with this header can be one of the server's, sealed
     /// with these keys (RFC 8446 section 5.2, and RFC 5246 section 6.2.3).
@@ -309,17 +342,32 @@ impl Traffic {
             out.extend(&data);
             out.extend(tag);
         }
+        self.tell(true, Piece::Header, &out[..5]);
+        if self.secret.is_some() {
+            self.tell(true, Piece::Kind, &[kind]);
+        }
+        if kind == 21 {
+            self.tell(true, Piece::Alert, plain);
+        }
         // One write for each record, so none waits for an acknowledgment.
         w.write_all(&out)?;
         w.flush()
     }
     pub(super) fn recv(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
+        let (kind, data) = self.receive(r, handshake)?;
+        if kind == 21 {
+            self.tell(false, Piece::Alert, &data);
+        }
+        Ok((kind, data))
+    }
+    fn receive(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
         loop {
-            let (hdr, mut data) = frame(r)?;
+            let (hdr, mut data) = frame(r, |own| self.tell(false, Piece::Header, own))?;
             if self.secret.is_none() {
                 return self.recv_older(hdr, data);
             }
             if handshake && hdr[0] == 20 && data == [1] {
+                self.tell(false, Piece::Change, &data);
                 continue;
             }
             // A server that gives up before it has keys sends a plain alert.
@@ -335,6 +383,7 @@ impl Traffic {
             let kind = data
                 .pop()
                 .ok_or_else(|| invalid("missing TLS content type"))?;
+            self.tell(false, Piece::Kind, &[kind]);
             return Ok((kind, data));
         }
     }

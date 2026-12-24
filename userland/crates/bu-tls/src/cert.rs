@@ -2,6 +2,7 @@
 //! independently of the caller's policy on path and hostname verification
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
 mod der;
+mod describe;
 mod name;
 mod path;
 mod revoked;
@@ -11,9 +12,11 @@ mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use crate::Reason;
 pub(crate) use der::Der;
+pub use describe::Sheet;
 pub use name::Naming;
-pub(crate) use path::text;
+pub(crate) use path::{refusal, text};
 pub use revoked::Revocations;
 use signature::Algorithm;
 pub(crate) use signature::{pkcs1, pss, Key};
@@ -56,18 +59,16 @@ pub(crate) enum Judge<'a> {
     Anyone,
 }
 
-pub(crate) fn verify(
-    chain: &[Vec<u8>],
-    (host, unnamed): (&[u8], bool),
-    judge: Judge,
-    proof: &Proof<'_>,
-) -> io::Result<()> {
-    let bad = |s| io::Error::new(io::ErrorKind::InvalidData, crate::Fault::Untrusted(s));
-    use crate::Reason;
-    let leaf = chain
-        .first()
-        .and_then(|der| Certificate::parse(der))
-        .ok_or_else(|| bad(Reason::Form))?;
+fn untrusted(reason: Reason) -> io::Error {
+    crate::Fault::Untrusted(reason).into()
+}
+fn leaf(chain: &[Vec<u8>]) -> io::Result<Certificate<'_>> {
+    let leaf = chain.first().and_then(|der| Certificate::parse(der));
+    leaf.ok_or_else(|| untrusted(Reason::Form))
+}
+/// Check that the server has the key of its certificate.
+pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
+    let leaf = leaf(chain)?;
     let older = !proof.modern;
     let algorithm = match (proof.scheme, leaf.key) {
         (0x0403, Key::Ec(key)) if older || key.len() == 65 => Algorithm::Ec(256),
@@ -83,6 +84,16 @@ pub(crate) fn verify(
     if !leaf.key.verifies(algorithm, proof.message, proof.signature) {
         return Err(crate::invalid("the server's signature is wrong"));
     }
+    Ok(())
+}
+/// Check that someone who counts vouches for the certificate of the server, and
+/// return the certificates from there up to that one.
+pub(crate) fn trusted(
+    chain: &[Vec<u8>],
+    (host, unnamed): (&[u8], bool),
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
+    let leaf = leaf(chain)?;
     if !matches!(judge, Judge::Anyone) {
         let now = now()?;
         let found = match judge {
@@ -103,16 +114,17 @@ pub(crate) fn verify(
                     _ if now > leaf.end => 10,
                     code => code,
                 };
-                trusted.then_some(()).ok_or_else(trouble)
+                trusted.then(|| path::line(chain)).ok_or_else(trouble)
             }
-            Judge::Anyone => Ok(()),
+            Judge::Anyone => Ok(Vec::new()),
         };
-        found.map_err(|code| bad(Reason::Path(code)))?;
+        let path = found.map_err(|code| untrusted(Reason::Path(code)))?;
         if !unnamed && !leaf.matches(host) {
-            return Err(bad(Reason::Name));
+            return Err(untrusted(Reason::Name));
         }
+        return Ok(path);
     }
-    Ok(())
+    Ok(path::line(chain))
 }
 pub(crate) fn now() -> io::Result<i64> {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -125,10 +137,11 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
 }
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64) -> u8 {
-    path::judge(chain, &[], None, now).map_or_else(|code| code, |()| path::FINE)
+    path::judge(chain, &[], None, now).map_or_else(|code| code, |_| path::FINE)
 }
 
 struct Certificate<'a> {
+    raw: &'a [u8],
     signed: &'a [u8],
     serial: &'a [u8],
     algorithm: &'a [u8],
@@ -189,6 +202,7 @@ impl<'a> Certificate<'a> {
         inside.seq()?;
         let point = inside.aligned_bits()?;
         let mut c = Self {
+            raw,
             signed,
             serial,
             algorithm,

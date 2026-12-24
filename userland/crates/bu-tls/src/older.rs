@@ -6,8 +6,6 @@ use super::hello::{chosen, Reply, Secrets, SCHEMES};
 use super::*;
 use std::time::{Duration, Instant};
 
-/// RFC 5246 section 7.1.
-const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 pub(super) const DONE: usize = 12;
 /// How long a session can be of use (RFC 5246 appendix F.1.4).
 const LIFE: Duration = Duration::from_secs(86_400);
@@ -19,6 +17,12 @@ pub(super) struct Agreed {
     pub(super) session: Session,
     pub(super) resumed: bool,
     pub(super) status: Option<Vec<u8>>,
+    /// The scheme of the server's signature, if it made one.
+    pub(super) scheme: Option<u16>,
+    /// The certificates from that of the server up to an authority.
+    pub(super) path: Vec<Vec<u8>>,
+    /// The bytes that the server took ahead of the handshake.
+    pub(super) early: usize,
 }
 
 /// The master secret: from the transcript through ClientKeyExchange when both
@@ -97,9 +101,11 @@ pub(super) fn handshake(
         // RFC 7627 section 5.3: both connections or neither.
         ensure(kept.suite == suite && kept.extended == extended)?;
         let randoms = [reply.random, random].concat();
-        let (mut tx, mut rx) = Traffic::older(suite, &kept.secret, &randoms);
+        let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms);
+        let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
         theirs(stream, hs, &mut rx, &kept.secret)?;
-        let mut out = CHANGE.to_vec();
+        let mut out = Vec::new();
+        hs.change(&mut out)?;
         ours(&mut out, hs, &mut tx, &kept.secret)?;
         stream.write_all(&out)?;
         stream.flush()?;
@@ -113,11 +119,15 @@ pub(super) fn handshake(
             session,
             resumed: true,
             status: None,
+            scheme: None,
+            path: Vec::new(),
+            early: 0,
         });
     }
 
     let certs = hs.next(stream, None, 11)?;
     let Shown { chain, .. } = Shown::read(&certs[4..], false, false)?;
+    let path = cert::trusted(&chain, (host, settings.unnamed), judge)?;
     hs.log.extend(certs);
     let mut status = None;
     let mut exchange = if stapled {
@@ -148,7 +158,7 @@ pub(super) fn handshake(
         message: &[random, reply.random, params].concat(),
         signature,
     };
-    cert::verify(&chain, (host, settings.unnamed), judge, &proof)?;
+    cert::proven(&chain, &proof)?;
     let shared = secrets.shared(group, key)?;
     hs.log.extend(&exchange);
 
@@ -167,30 +177,32 @@ pub(super) fn handshake(
     ensure(next.len() == 4 && hs.pending.is_empty())?;
     hs.log.extend(next);
 
-    let mut flight = Vec::new();
+    let mut out = Vec::new();
     let mut signer = None;
     if let Some(schemes) = requested {
         let scheme = |own: &Identity| own.scheme(&schemes, false);
         signer = settings.identity.and_then(|own| Some((own, scheme(own)?)));
         let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
         let list: Vec<u8> = list.iter().flat_map(|der| sized(3, der)).collect();
-        flight.extend(message(11, &sized(3, &list)));
+        let own = message(11, &sized(3, &list));
+        hs.say(&mut out, 3, &own)?;
+        hs.log.extend(own);
     }
-    flight.extend(message(16, &sized(1, &secrets.public(group))));
-    hs.log.extend(&flight);
+    let own = message(16, &sized(1, &secrets.public(group)));
+    hs.say(&mut out, 3, &own)?;
+    hs.log.extend(own);
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
     let master = master(bits, &shared, log, random, reply.random);
     if let Some((own, scheme)) = signer {
         let signature = own.sign(scheme, &hs.log)?;
         let verify = message(15, &extension(scheme, &signature));
-        hs.log.extend(&verify);
-        flight.extend(verify);
+        hs.say(&mut out, 3, &verify)?;
+        hs.log.extend(verify);
     }
-    let (mut tx, mut rx) = Traffic::older(suite, &master, &[reply.random, random].concat());
-    let mut out = Vec::new();
-    plain(&mut out, &flight)?;
-    out.extend(CHANGE);
+    let (tx, rx) = Traffic::older(suite, &master, &[reply.random, random].concat());
+    let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+    hs.change(&mut out)?;
     ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
     stream.flush()?;
@@ -201,6 +213,7 @@ pub(super) fn handshake(
         session: Session {
             version: Version::Tls12,
             suite,
+            group,
             secret: master,
             name: reply.session.to_vec(),
             mask: 0,
@@ -213,13 +226,16 @@ pub(super) fn handshake(
         },
         resumed: false,
         status,
+        scheme: Some(scheme),
+        path,
+        early: 0,
     })
 }
 /// Seal this side's Finished message.
 fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) -> io::Result<()> {
     let own = message(20, &finished(tx.suite.bits, master, "client", &hs.log));
     hs.log.extend(&own);
-    tx.send(out, 22, &own)
+    tx.say(out, &own)
 }
 /// Read the server's change of keys and its Finished message.
 fn theirs(
@@ -229,11 +245,15 @@ fn theirs(
     master: &[u8],
 ) -> io::Result<()> {
     ensure(hs.pending.is_empty())?;
-    let (header, data) = frame(stream)?;
+    let (header, data) = frame(stream, |own| hs.tell(false, Piece::Header, own))?;
     if header[0] == 21 {
+        hs.tell(false, Piece::Alert, &data);
         return Err(alert(&data));
     }
-    ensure(header[0] == 20 && data == [1])?;
+    if header[0] != 20 {
+        return Err(Fault::Unexpected.into());
+    }
+    ensure(data == [1])?;
     let want = finished(rx.suite.bits, master, "server", &hs.log);
     let theirs = hs.next(stream, Some(rx), 20)?;
     ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;

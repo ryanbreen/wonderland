@@ -354,7 +354,7 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
         signature: vector(&mut body, 2)?,
     };
     ensure(body.is_empty())?;
-    cert::verify(chain, (b"client", false), cert::Judge::Anyone, &proof)
+    cert::proven(chain, &proof)
 }
 
 /// Answer one handshake.
@@ -388,7 +388,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
         // Early data comes before the answer, and no longer counts.
         while std::mem::take(&mut ahead) {
-            let (header, data) = frame(&mut stream)?;
+            let (header, data) = frame(&mut stream, |_| ())?;
             match header[0] {
                 20 | 23 => ahead = true,
                 _ => hs.pending.extend(data),
@@ -481,7 +481,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     } else if ahead {
         // Pass over what these keys do not open (section 4.2.10).
         loop {
-            let (header, body) = frame(&mut stream)?;
+            let (header, body) = frame(&mut stream, |_| ())?;
             let raw = [&header[..], &body].concat();
             let secret = keys.client.secret.clone().unwrap_or_default();
             if header[0] == 23
@@ -543,6 +543,7 @@ pub(crate) fn blank(version: Version, suite: Suite) -> Session {
     Session {
         version,
         suite,
+        group: X25519,
         secret: Vec::new(),
         name: Vec::new(),
         mask: 0,
@@ -593,7 +594,7 @@ fn accept_older<S: Local>(
         let own = message(20, &own);
         tx.send(&mut stream, 22, &own)?;
         hs.log.extend(own);
-        let (header, data) = frame(&mut stream)?;
+        let (header, data) = frame(&mut stream, |_| ())?;
         ensure(header[0] == 20 && data == [1])?;
         let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
         let want = older::finished(suite.bits, &kept.secret, "client", &hs.log);
@@ -671,7 +672,7 @@ fn accept_older<S: Local>(
     }
     let randoms = [&random[..], &client.random].concat();
     let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms);
-    let (header, data) = frame(&mut stream)?;
+    let (header, data) = frame(&mut stream, |_| ())?;
     ensure(header[0] == 20 && data == [1])?;
     let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
     let want = older::finished(bits, &master, "client", &hs.log);
@@ -734,7 +735,7 @@ mod tests {
     use super::*;
     use std::{
         net::{Ipv4Addr, TcpListener},
-        rc::Rc,
+        sync::Arc,
     };
 
     /// Fetch the answer of a site. Returns what the client agreed to, and
@@ -967,12 +968,57 @@ mod tests {
         }
     }
 
+    /// Notes the messages and the alerts of a connection.
+    #[derive(Default)]
+    struct Heard(std::sync::Mutex<Vec<(bool, u8)>>);
+    impl Watch for Heard {
+        fn piece(&self, out: bool, _: Version, piece: Piece, data: &[u8]) {
+            let kind = match piece {
+                Piece::Message => data[0],
+                Piece::Alert => 100 + data[1],
+                Piece::Change => 200,
+                Piece::Header | Piece::Kind => return,
+            };
+            self.0.lock().unwrap().push((out, kind));
+        }
+    }
+    #[test]
+    fn steps_are_told() {
+        let run = |newest| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let site = Site {
+                newest,
+                ..Site::default()
+            };
+            let settings = Settings {
+                watch: Some(&watch),
+                ..Settings::default()
+            };
+            fetch(site, settings).unwrap();
+            let told = std::mem::take(&mut *heard.0.lock().unwrap());
+            let side = |own: bool| {
+                let told = told.iter().filter(move |(out, _)| *out == own);
+                told.map(|(_, kind)| *kind).collect::<Vec<_>>()
+            };
+            (side(true), side(false))
+        };
+        // The numbers of RFC 8446 section 4, and of RFC 5246 section 7.4. A
+        // server with TLS 1.2 does not have its change of keys told.
+        let (out, back) = run(Version::Tls13);
+        assert_eq!(out, [1, 200, 20]);
+        assert_eq!(back[..5], [2, 8, 11, 15, 20]);
+        let (out, back) = run(Version::Tls12);
+        assert_eq!(out, [1, 16, 200, 20]);
+        assert_eq!(back[..5], [2, 11, 12, 14, 20]);
+    }
+
     /// Keeps what the server lets a client take up again.
     #[derive(Default)]
-    struct Held(std::cell::RefCell<Option<Session>>);
+    struct Held(std::sync::Mutex<Option<Session>>);
     impl Watch for Held {
         fn session(&self, session: Session) {
-            *self.0.borrow_mut() = Some(session);
+            *self.0.lock().unwrap() = Some(session);
         }
     }
     #[test]
@@ -980,7 +1026,7 @@ mod tests {
         let request = b"GET /secure HTTP/1.1\r\n\r\n";
         let keep = Keep::default();
         // Each connection takes up the session of the one before it.
-        let run = |site: Site, held: &Rc<dyn Watch>, last: Option<&Session>, early| {
+        let run = |site: Site, held: &Arc<dyn Watch>, last: Option<&Session>, early| {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
             std::thread::scope(|scope| {
@@ -1038,10 +1084,10 @@ mod tests {
             (older, None, 0),
             (short, early, 0),
         ] {
-            let held = Rc::new(Held::default());
-            let watch: Rc<dyn Watch> = held.clone();
+            let held = Arc::new(Held::default());
+            let watch: Arc<dyn Watch> = held.clone();
             assert_eq!(run(site, &watch, None, None), (false, 0));
-            let first = held.0.take().unwrap();
+            let first = held.0.lock().unwrap().take().unwrap();
             assert_eq!(
                 first.early(),
                 if site.newest == Version::Tls13 {

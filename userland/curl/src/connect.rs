@@ -783,8 +783,8 @@ fn tunnel(
     info.answered += head.len() as u64;
     let reply = Response::read_raw(&mut &head[..], true, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
-    trace::info("CONNECT phase completed");
     if (200..300).contains(&reply.status) {
+        trace::info("CONNECT phase completed");
         let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
         return Ok(Some((stream, head)));
@@ -1515,9 +1515,11 @@ fn stream(request: &[u8], url: &[u8], id: u32) {
         (":authority", host.map_or("", |(_, value)| value)),
         (":path", target),
     ];
-    let others = fields
-        .iter()
-        .filter(|(name, _)| name != "host" && name != "proxy-connection");
+    let others = fields.iter().filter(|(name, value)| match &name[..] {
+        "te" => value.eq_ignore_ascii_case("trailers"),
+        "host" | "proxy-connection" | "connection" | "keep-alive" | "upgrade" => false,
+        name => name != "transfer-encoding",
+    });
     let others = others.map(|(name, value)| (&name[..], *value));
     for (name, value) in own.into_iter().chain(others) {
         trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
@@ -1582,12 +1584,9 @@ pub(crate) fn failure(error: io::Error) -> Error {
         };
         return message(code, fault.to_string());
     }
-    match Fault::of(&error) {
-        Some(fault) => message(56, format!("TLS: {fault}")),
-        None => match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
-            Some(slow) => message(28, slow.to_string()),
-            None => transport(error),
-        },
+    match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
+        Some(slow) => message(28, slow.to_string()),
+        None => transport(error),
     }
 }
 /// The error of an exchange over HTTP/2 without a reply. Only the server's own

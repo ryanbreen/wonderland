@@ -1,0 +1,7 @@
+*   Trying 127.0.0.1:49433...
+* ALPN: curl offers h2,http/1.1
+} [5 bytes data]
+* TLSv1.3 (OUT), TLS alert, protocol version (582):
+} [2 bytes data]
+* TLS connect error: error:0A0000BF:SSL routines::no protocols available
+* closing connection #0

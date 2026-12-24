@@ -6,6 +6,7 @@
 mod tests;
 
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 // Safe, portable portions of Breenix's FIPS 197, SP 800-38D, RFC 8439,
 // and RFC 7748 implementations, kept self-contained for the portable core.
 mod aes;
@@ -29,12 +30,12 @@ mod record;
 mod rsa;
 mod session;
 mod x25519;
-pub use cert::{Naming, Revocations, Status};
-pub use client::{Authorities, Client, Settings, Trust, Version};
+pub use cert::{Naming, Revocations, Sheet, Status};
+pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use locked::Shut;
 use record::*;
-pub use session::{Session, Watch};
+pub use session::{Piece, Session, Watch};
 
 /// A failure that the caller may want to tell from other bad data. It is
 /// inside the `io::Error`.
@@ -44,6 +45,21 @@ pub enum Fault {
     Alert(u8),
     /// The server did not prove that it is the one asked for.
     Untrusted(Reason),
+    /// The answer is not one of TLS.
+    Foreign,
+    /// A message came where it has no place.
+    Unexpected,
+    /// The connection ended before TLS did, so that someone may have cut it.
+    Cut,
+}
+impl From<Fault> for io::Error {
+    fn from(fault: Fault) -> Self {
+        let kind = match fault {
+            Fault::Cut => io::ErrorKind::UnexpectedEof,
+            _ => io::ErrorKind::InvalidData,
+        };
+        Self::new(kind, fault)
+    }
 }
 /// Why a server's certificate does not count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,11 +86,30 @@ impl Fault {
     pub fn of(error: &io::Error) -> Option<Self> {
         error.get_ref()?.downcast_ref().copied()
     }
+    /// The alert that tells the server about an error, if it needs one (RFC
+    /// 8446 section 6.2).
+    fn answer(error: &io::Error) -> Option<u8> {
+        match Self::of(error) {
+            Some(Self::Alert(_) | Self::Foreign | Self::Untrusted(Reason::Name)) => None,
+            Some(Self::Unexpected) => Some(10),
+            Some(Self::Cut) => Some(50),
+            Some(Self::Untrusted(Reason::Form)) => Some(43),
+            Some(Self::Untrusted(Reason::Path(code))) => Some(cert::refusal(code)),
+            None => match error.kind() {
+                io::ErrorKind::UnexpectedEof => Some(50),
+                io::ErrorKind::InvalidData => Some(47),
+                _ => None,
+            },
+        }
+    }
 }
 impl std::fmt::Display for Fault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let code = match self {
             Self::Untrusted(reason) => return f.write_str(reason.text()),
+            Self::Foreign => return f.write_str("wrong version number"),
+            Self::Cut => return f.write_str("the connection ended before TLS did"),
+            Self::Unexpected => return f.write_str("unexpected TLS message"),
             Self::Alert(code) => *code,
         };
         let name = match code {
@@ -106,7 +141,7 @@ fn invalid(reason: &'static str) -> io::Error {
 }
 fn alert(data: &[u8]) -> io::Error {
     match data {
-        [1 | 2, code] => io::Error::new(io::ErrorKind::InvalidData, Fault::Alert(*code)),
+        [1 | 2, code] => Fault::Alert(*code).into(),
         _ => invalid("invalid TLS alert"),
     }
 }
@@ -173,15 +208,9 @@ fn random<const N: usize>() -> io::Result<[u8; N]> {
     }
     Ok(key)
 }
+#[cfg(any(test, feature = "fixture"))]
 fn plain(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
-    let mut out = Vec::new();
-    // A retry cookie can push a ClientHello past one record (section 5.1).
-    for part in body.chunks(16384) {
-        out.extend([22, 3, 3]);
-        out.extend(sized(2, part));
-    }
-    w.write_all(&out)?;
-    w.flush()
+    Handshake::default().say(w, 3, body)
 }
 
 // The entire transcript, including DER, is capped at 1 MiB. A record can
@@ -195,14 +224,64 @@ fn complete(bytes: &[u8]) -> io::Result<Option<usize>> {
     ensure(end <= LIMIT)?;
     Ok((bytes.len() >= end).then_some(end))
 }
+/// A change_cipher_spec record (RFC 5246 section 7.1). TLS 1.3 sends one
+/// before the second flight, for those in between (RFC 8446 appendix D.4).
+const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 #[derive(Default)]
 struct Handshake {
     log: Vec<u8>,
     pending: Vec<u8>,
     /// TLS 1.2 is chosen, where change_cipher_spec has a meaning and a place.
     older: bool,
+    /// How many warnings came. Something has to come of them at last.
+    warnings: u8,
+    watch: Option<Arc<dyn Watch>>,
 }
 impl Handshake {
+    fn tell(&self, out: bool, piece: Piece, data: &[u8]) {
+        let older = self.older;
+        let version = if older {
+            Version::Tls12
+        } else {
+            Version::Tls13
+        };
+        if let Some(watch) = &self.watch {
+            watch.piece(out, version, piece, data);
+        }
+    }
+    /// Keys whose records the same one hears of.
+    fn keys(&self, keys: Traffic) -> Traffic {
+        keys.heard(&self.watch)
+    }
+    /// Send a message in the clear, in records of its own. A first ClientHello
+    /// has 1 as the last part of its version (RFC 8446 section 5.1).
+    fn say(&self, w: &mut impl Write, version: u8, message: &[u8]) -> io::Result<()> {
+        let mut out = Vec::new();
+        // A retry cookie can push a ClientHello past one record.
+        for part in message.chunks(16384) {
+            let mut header = vec![22, 3, version];
+            header.extend((part.len() as u16).to_be_bytes());
+            self.tell(true, Piece::Header, &header);
+            out.extend(header);
+            out.extend(part);
+        }
+        self.tell(true, Piece::Message, message);
+        w.write_all(&out)?;
+        w.flush()
+    }
+    fn change(&self, w: &mut impl Write) -> io::Result<()> {
+        self.tell(true, Piece::Header, &CHANGE[..5]);
+        self.tell(true, Piece::Change, &CHANGE[5..]);
+        w.write_all(&CHANGE)
+    }
+    /// Give up, and tell the server why with an alert in the clear.
+    fn refuse(&self, w: &mut impl Write, code: u8) -> io::Result<()> {
+        let out = [21, 3, 3, 0, 2, 2, code];
+        self.tell(true, Piece::Header, &out[..5]);
+        self.tell(true, Piece::Alert, &out[5..]);
+        w.write_all(&out)?;
+        w.flush()
+    }
     fn next(
         &mut self,
         r: &mut impl Read,
@@ -219,25 +298,43 @@ impl Handshake {
     ) -> io::Result<Vec<u8>> {
         loop {
             if let Some(n) = complete(&self.pending)? {
-                ensure(expected.contains(&self.pending[0]) && self.log.len() + n <= LIMIT)?;
+                if !expected.contains(&self.pending[0]) {
+                    return Err(Fault::Unexpected.into());
+                }
+                ensure(self.log.len() + n <= LIMIT)?;
+                self.tell(false, Piece::Message, &self.pending[..n]);
                 return Ok(self.pending.drain(..n).collect());
             }
             let (kind, data) = if let Some(k) = &mut keys {
                 k.recv(r, true)?
             } else {
-                let (h, data) = frame(r)?;
+                let (h, data) = frame(r, |own| self.tell(false, Piece::Header, own))?;
                 // Section 5: drop change_cipher_spec, which a server may
                 // send right after its first handshake message.
                 if h[0] == 20 && data == [1] && !self.older {
+                    self.tell(false, Piece::Change, &data);
                     continue;
+                }
+                if h[0] == 21 {
+                    self.tell(false, Piece::Alert, &data);
                 }
                 ensure(data.len() <= 16384)?;
                 (h[0], data)
             };
             if kind == 21 {
+                // Until TLS 1.3 is chosen, a warning, such as one about a name
+                // that the server does not know, ends nothing.
+                let modern = keys.as_ref().is_some_and(|keys| keys.secret.is_some());
+                if !modern && matches!(data[..], [1, code] if code > 0) && self.warnings < 5 {
+                    self.warnings += 1;
+                    continue;
+                }
                 return Err(alert(&data));
             }
-            ensure(kind == 22 && !data.is_empty())?;
+            if kind != 22 {
+                return Err(Fault::Unexpected.into());
+            }
+            ensure(!data.is_empty())?;
             self.pending.extend(data)
         }
     }
@@ -318,7 +415,10 @@ impl Schedule {
     }
     fn application(&self, log: &[u8]) -> (Traffic, Traffic) {
         let suite = self.client.suite;
-        let traffic = |name| Traffic::new(suite, derive(suite.bits, &self.master, name, log));
+        let traffic = |name| {
+            let keys = Traffic::new(suite, derive(suite.bits, &self.master, name, log));
+            keys.heard(&self.client.watch)
+        };
         (traffic(b"c ap traffic"), traffic(b"s ap traffic"))
     }
     /// What the keys of tickets come from, after the client's Finished.

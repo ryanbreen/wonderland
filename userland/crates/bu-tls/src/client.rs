@@ -1,7 +1,7 @@
 use super::cert::Judge;
 use super::hello::*;
 use super::*;
-use std::{io::ErrorKind::WouldBlock, rc::Rc, time::Instant};
+use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
 
 /// Certificates that the user trusts.
 #[derive(Default)]
@@ -45,9 +45,23 @@ pub enum Trust<'a> {
     System,
     /// These authorities, in place of the system's.
     Only(&'a Authorities),
+    /// The caller tells once the first message is on its way, as to read many
+    /// authorities takes a while.
+    Later(&'a dyn Fn() -> io::Result<Grounds>),
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
+}
+
+/// What `Trust::Later` finds.
+#[derive(Default)]
+pub struct Grounds {
+    /// No one needs to vouch for the server.
+    pub anyone: bool,
+    /// None is the system's.
+    pub authorities: Option<Authorities>,
+    /// As in the settings.
+    pub revoked: Option<Revocations>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,7 +98,7 @@ pub struct Settings<'a> {
     /// of the handshake, where someone could send it once more (RFC 8446
     /// section 8).
     pub early: Option<&'a [u8]>,
-    pub watch: Option<&'a Rc<dyn Watch>>,
+    pub watch: Option<&'a Arc<dyn Watch>>,
 }
 /// Whether one of the lists in the settings has this code.
 pub(super) fn allows(list: &[u16], code: u16) -> bool {
@@ -122,9 +136,11 @@ pub struct Client<S: Read + Write> {
     resumed: bool,
     /// What the server passed on about its certificate.
     status: Option<Vec<u8>>,
+    scheme: Option<u16>,
+    path: Vec<Vec<u8>>,
     /// The bytes that the server took ahead of the handshake.
     early: usize,
-    watch: Option<Rc<dyn Watch>>,
+    watch: Option<Arc<dyn Watch>>,
     /// What arrived of the next record.
     raw: Vec<u8>,
     pending: io::Cursor<Vec<u8>>,
@@ -137,20 +153,33 @@ const IDLE: usize = 1000;
 
 impl<S: Read + Write> Client<S> {
     pub fn connect(mut stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
-        // macOS answers for itself, and elsewhere files name the authorities.
-        #[cfg(not(target_os = "macos"))]
-        let system;
-        let judge = match settings.trust {
-            #[cfg(target_os = "macos")]
-            Trust::System => Judge::System(settings.revoked),
-            #[cfg(not(target_os = "macos"))]
-            Trust::System => {
-                system = cert::anchors()?;
-                Judge::Roots(&system, settings.revoked)
-            }
-            Trust::Only(named) => Judge::Roots(&named.0, settings.revoked),
-            Trust::Anyone => Judge::Anyone,
+        let mut hs = Handshake {
+            older: settings.newest == Version::Tls12,
+            watch: settings.watch.cloned(),
+            ..Handshake::default()
         };
+        let agreed = Self::agree(&mut stream, &mut hs, host, settings).inspect_err(|error| {
+            if let Some(code) = Fault::answer(error) {
+                let _ = hs.refuse(&mut stream, code);
+            }
+        })?;
+        let mut client = Self::new(stream, agreed.tx, agreed.rx, agreed.session);
+        client.resumed = agreed.resumed;
+        client.status = agreed.status;
+        client.scheme = agreed.scheme;
+        client.path = agreed.path;
+        client.early = agreed.early;
+        client.watch = settings.watch.cloned();
+        let rest = client.early;
+        client.write_all(&settings.early.unwrap_or_default()[rest..])?;
+        Ok(client)
+    }
+    fn agree(
+        stream: &mut S,
+        hs: &mut Handshake,
+        host: &[u8],
+        settings: &Settings,
+    ) -> io::Result<older::Agreed> {
         let secrets = Secrets::new()?;
         let modern = settings.newest == Version::Tls13;
         let older = settings.oldest == Version::Tls12;
@@ -193,12 +222,7 @@ impl<S: Read + Write> Client<S> {
             ticket: ticket.map(|ticket| (ticket, ahead > 0)),
         };
         let own_random = random()?;
-        let mut hs = Handshake {
-            log: offer.message(&secrets, &own_random)?,
-            ..Handshake::default()
-        };
-        // The compatibility mode's record comes before the second flight.
-        let change = [20, 3, 3, 0, 1, 1];
+        hs.log = offer.message(&secrets, &own_random)?;
         let mut early = None;
         if let Some(ticket) = ticket.filter(|_| ahead > 0) {
             let bits = ticket.suite.bits;
@@ -206,8 +230,8 @@ impl<S: Read + Write> Client<S> {
             let secret = derive(bits, &secret, b"c e traffic", &hs.log);
             let mut keys = Traffic::new(ticket.suite, secret);
             let mut out = Vec::new();
-            plain(&mut out, &hs.log)?;
-            out.extend(change);
+            hs.say(&mut out, 1, &hs.log)?;
+            hs.change(&mut out)?;
             for part in data[..ahead].chunks(16384) {
                 keys.send(&mut out, 23, part)?;
             }
@@ -215,9 +239,36 @@ impl<S: Read + Write> Client<S> {
             stream.flush()?;
             early = Some(keys);
         } else {
-            plain(&mut stream, &hs.log)?;
+            hs.say(stream, 1, &hs.log)?;
         }
-        let mut hello = hs.next(&mut stream, None, 2)?;
+        let grounds;
+        let (trust, revoked) = match settings.trust {
+            Trust::Later(find) => {
+                grounds = find()?;
+                let trust = match &grounds.authorities {
+                    _ if grounds.anyone => Trust::Anyone,
+                    Some(own) => Trust::Only(own),
+                    None => Trust::System,
+                };
+                (trust, grounds.revoked.as_ref())
+            }
+            trust => (trust, settings.revoked),
+        };
+        // macOS answers for itself, and elsewhere files name the authorities.
+        #[cfg(not(target_os = "macos"))]
+        let system;
+        let judge = match trust {
+            #[cfg(target_os = "macos")]
+            Trust::System => Judge::System(revoked),
+            #[cfg(not(target_os = "macos"))]
+            Trust::System => {
+                system = cert::anchors()?;
+                Judge::Roots(&system, revoked)
+            }
+            Trust::Only(named) => Judge::Roots(&named.0, revoked),
+            Trust::Anyone | Trust::Later(_) => Judge::Anyone,
+        };
+        let mut hello = hs.next(stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;
         if !allows(settings.suites, reply.suite) {
             return Err(invalid("the server chose a suite that was not offered"));
@@ -235,25 +286,13 @@ impl<S: Read + Write> Client<S> {
             let raw = hello.clone();
             hs.log.extend(raw);
             let both = (&reply, &own_random);
-            let agreed =
-                older::handshake(&mut stream, &mut hs, both, &secrets, host, settings, judge)?;
-            let older::Agreed {
-                tx,
-                rx,
-                session,
-                resumed,
-                status,
-            } = agreed;
-            let mut client = Self::new(stream, tx, rx, session);
-            client.resumed = resumed;
-            client.status = status;
+            let agreed = older::handshake(stream, hs, both, &secrets, host, settings, judge)?;
             if let Some(watch) = settings.watch {
-                if !resumed && !client.session.name.is_empty() {
-                    watch.session(client.session.clone());
+                if !agreed.resumed && !agreed.session.name.is_empty() {
+                    watch.session(agreed.session.clone());
                 }
             }
-            client.write_all(data)?;
-            return Ok(client);
+            return Ok(agreed);
         }
         ensure(offer.modern && hs.pending.is_empty())?;
         let mut ticket = ticket;
@@ -264,12 +303,12 @@ impl<S: Read + Write> Client<S> {
             ensure(retry.group.is_none_or(|g| allows(settings.groups, g)))?;
             let again = hello_again(&hs.log, &hello, &retry, &secrets, ticket)?;
             if early.take().is_none() {
-                stream.write_all(&change)?;
+                hs.change(stream)?;
             }
-            plain(&mut stream, &again)?;
+            hs.say(stream, 3, &again)?;
             hs.log = retried(retry.suite.bits, &hs.log, &hello, &again);
             promised = Some((retry.suite, retry.group));
-            hello = hs.next(&mut stream, None, 2)?;
+            hello = hs.next(stream, None, 2)?;
             ensure(hs.pending.is_empty())?;
         }
         let reply = Reply::parse(&hello[4..])?;
@@ -286,45 +325,39 @@ impl<S: Read + Write> Client<S> {
         hs.log.extend(&hello);
         let secret = ticket.map(|ticket| &ticket.secret[..]);
         let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
+        keys.client.watch.clone_from(&hs.watch);
+        keys.server.watch.clone_from(&hs.watch);
 
         let offered = settings.protocols;
-        let (protocol, taken) = Self::extensions(&mut stream, &mut hs, &mut keys, offered)?;
+        let (protocol, taken) = Self::extensions(stream, hs, &mut keys, offered)?;
         // A server takes early data only with the ticket that goes with it.
         let sound = ticket.is_some_and(|t| t.suite == suite && t.protocol == protocol);
         ensure(!taken || early.is_some() && sound)?;
         let mut requested = None;
-        let Shown { chain, status } = if let Some(ticket) = ticket {
-            Shown {
+        let (Shown { chain, status }, scheme, path) = if let Some(ticket) = ticket {
+            let shown = Shown {
                 chain: ticket.chain.clone(),
                 status: None,
-            }
+            };
+            (shown, None, Vec::new())
         } else {
             let server = &mut keys.server;
-            Self::certified(
-                &mut stream,
-                &mut hs,
-                server,
-                &mut requested,
-                host,
-                settings,
-                judge,
-            )?
+            Self::certified(stream, hs, server, &mut requested, host, settings, judge)?
         };
-        let finished = hs.next(&mut stream, Some(&mut keys.server), 20)?;
+        let finished = hs.next(stream, Some(&mut keys.server), 20)?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
         hs.log.extend(finished);
         let (tx, rx) = keys.application(&hs.log);
 
         let mut out = Vec::new();
         if promised.is_none() && early.is_none() {
-            out.extend(change);
+            hs.change(&mut out)?;
         }
         if let Some(keys) = early.as_mut().filter(|_| taken) {
             let end = message(5, &[]);
-            keys.send(&mut out, 22, &end)?;
+            keys.say(&mut out, &end)?;
             hs.log.extend(end);
         }
-        let start = hs.log.len();
         if let Some(schemes) = requested {
             let identity = settings.identity;
             let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
@@ -333,22 +366,25 @@ impl<S: Read + Write> Client<S> {
                 .iter()
                 .flat_map(|der| [sized(3, der), vec![0, 0]].concat())
                 .collect();
-            hs.log
-                .extend(message(11, &[vec![0], sized(3, &list)].concat()));
+            let own = message(11, &[vec![0], sized(3, &list)].concat());
+            keys.client.say(&mut out, &own)?;
+            hs.log.extend(own);
             if let Some((own, scheme)) = signer {
                 let signature = own.sign(scheme, &signed("client", suite.bits, &hs.log))?;
-                hs.log.extend(message(15, &extension(scheme, &signature)));
+                let verify = message(15, &extension(scheme, &signature));
+                keys.client.say(&mut out, &verify)?;
+                hs.log.extend(verify);
             }
         }
-        hs.log.extend(message(20, &keys.client.finished(&hs.log)));
-        for part in hs.log[start..].chunks(16384) {
-            keys.client.send(&mut out, 22, part)?;
-        }
+        let own = message(20, &keys.client.finished(&hs.log));
+        keys.client.say(&mut out, &own)?;
+        hs.log.extend(own);
         stream.write_all(&out)?;
         stream.flush()?;
         let session = Session {
             version: Version::Tls13,
             suite,
+            group,
             secret: keys.resumption(&hs.log),
             name: Vec::new(),
             mask: 0,
@@ -359,16 +395,19 @@ impl<S: Read + Write> Client<S> {
             protocol,
             chain,
         };
-        let mut client = Self::new(stream, tx, rx, session);
-        client.watch = settings.watch.cloned();
-        client.resumed = resumed;
-        client.status = status;
-        client.early = if taken { ahead } else { 0 };
-        let rest = client.early;
-        client.write_all(&data[rest..])?;
-        Ok(client)
+        Ok(older::Agreed {
+            tx,
+            rx,
+            session,
+            resumed,
+            status,
+            scheme,
+            path,
+            early: if taken { ahead } else { 0 },
+        })
     }
-    /// Read the server's certificates and its proof that they are its own.
+    /// Read the server's certificates and its proof that they are its own, and
+    /// tell the scheme of that, and the certificates up to an authority.
     fn certified(
         stream: &mut S,
         hs: &mut Handshake,
@@ -377,7 +416,7 @@ impl<S: Read + Write> Client<S> {
         host: &[u8],
         settings: &Settings,
         judge: Judge,
-    ) -> io::Result<Shown> {
+    ) -> io::Result<(Shown, Option<u16>, Vec<Vec<u8>>)> {
         let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13])?;
         if certs[0] == 13 {
             *requested = Some(request(&certs[4..])?);
@@ -385,6 +424,7 @@ impl<S: Read + Write> Client<S> {
             certs = hs.next(stream, Some(keys), 11)?;
         }
         let shown = Shown::modern(&certs[4..], settings.status)?;
+        let path = cert::trusted(&shown.chain, (host, settings.unnamed), judge)?;
         hs.log.extend(certs);
         let verify = hs.next(stream, Some(keys), 15)?;
         let mut body = &verify[4..];
@@ -399,9 +439,9 @@ impl<S: Read + Write> Client<S> {
             message: &signed("server", keys.suite.bits, &hs.log),
             signature,
         };
-        cert::verify(&shown.chain, (host, settings.unnamed), judge, &proof)?;
+        cert::proven(&shown.chain, &proof)?;
         hs.log.extend(&verify);
-        Ok(shown)
+        Ok((shown, Some(scheme), path))
     }
     pub(super) fn new(stream: S, tx: Traffic, rx: Traffic, session: Session) -> Self {
         Self {
@@ -411,6 +451,8 @@ impl<S: Read + Write> Client<S> {
             session,
             resumed: false,
             status: None,
+            scheme: None,
+            path: Vec::new(),
             early: 0,
             watch: None,
             raw: Vec::new(),
@@ -456,9 +498,28 @@ impl<S: Read + Write> Client<S> {
     pub fn version(&self) -> Version {
         self.session.version
     }
+    /// The names of what the two sides agreed on: the suite, the group of the
+    /// key exchange, and the kind of the server's signature.
+    pub fn agreed(&self) -> (&'static str, &'static str, &'static str) {
+        let suite = self.session.suite.id;
+        let own = names::SUITES.iter().find(|(_, _, id)| *id == suite);
+        let kind = match self.scheme {
+            Some(0x403 | 0x503) => "id-ecPublicKey",
+            Some(0x804..=0x806) => "RSASSA-PSS",
+            Some(_) => "rsaEncryption",
+            None => "UNDEF",
+        };
+        let suite = own.map_or("", |(name, ..)| *name);
+        (suite, names::group(self.session.group), kind)
+    }
     /// The certificates that the server showed, now or when the session began.
     pub fn certificates(&self) -> &[Vec<u8>] {
         &self.session.chain
+    }
+    /// The certificates from that of the server up to the authority that counts,
+    /// or as far as they go. None on a session that goes on.
+    pub fn path(&self) -> &[Vec<u8>] {
+        &self.path
     }
     /// The public key of the server's certificate, as the DER of its
     /// SubjectPublicKeyInfo (RFC 5280 section 4.1).
@@ -544,7 +605,7 @@ impl<S: Read + Write> Client<S> {
             }
             let mut part = (&mut self.stream).take(left as u64);
             if part.read_to_end(&mut self.raw)? < left {
-                return Err(io::ErrorKind::UnexpectedEof.into());
+                return Err(Fault::Cut.into());
             }
         }
     }
@@ -555,6 +616,7 @@ impl<S: Read + Write> Client<S> {
             22 if !data.is_empty() => {
                 self.post.extend(data);
                 while let Some(n) = complete(&self.post)? {
+                    self.rx.tell(false, Piece::Message, &self.post[..n]);
                     match (self.session.version, self.post[0]) {
                         // HelloRequest. This client declines to renegotiate
                         // (RFC 5246 section 7.2.2).
@@ -588,18 +650,34 @@ impl<S: Read + Write> Client<S> {
             23 if self.post.is_empty() => self.pending = io::Cursor::new(data),
             21 if self.post.is_empty() => match data[..] {
                 [1 | 2, 0] => self.closed = true,
-                // user_canceled, which a close follows, and a refusal to
-                // renegotiate, which this client never asks for.
-                [1, 90 | 100] => {}
+                // user_canceled, which a close follows, and in TLS 1.2 any
+                // other warning.
+                [1, 90] => {}
+                [1, _] if self.session.version == Version::Tls12 => {}
                 _ => return Err(alert(&data)),
             },
             _ => return Err(invalid("unexpected TLS record")),
         }
         Ok(())
     }
+    /// A server that hangs up may have said why, which tells more than an error
+    /// of the stream.
+    fn reason(&mut self, error: io::Error) -> io::Error {
+        if matches!(error.kind(), WouldBlock | io::ErrorKind::TimedOut) {
+            return error;
+        }
+        for _ in 0..IDLE {
+            match self.arrive().and_then(|()| self.refill()) {
+                Ok(()) if !self.closed => {}
+                Err(own) if matches!(Fault::of(&own), Some(Fault::Alert(_))) => return own,
+                _ => break,
+            }
+        }
+        error
+    }
     /// Tell the server that new keys follow, and change to them.
     fn update(&mut self) -> io::Result<()> {
-        self.tx.send(&mut self.stream, 22, &message(24, &[0]))?;
+        self.tx.say(&mut self.stream, &message(24, &[0]))?;
         self.tx.update();
         Ok(())
     }
@@ -609,8 +687,16 @@ impl<S: Read + Write> Drop for Client<S> {
     /// Say that no more data follows, so the server can tell this end from a
     /// connection that someone cut (RFC 8446 section 6.1).
     fn drop(&mut self) {
-        if !self.failed {
-            let _ = self.tx.send(&mut self.stream, 21, &[1, 0]);
+        if self.failed {
+            return;
+        }
+        let watch = self.tx.watch.take();
+        if let Some(watch) = &watch {
+            watch.farewell(true);
+        }
+        let _ = self.tx.send(&mut self.stream, 21, &[1, 0]);
+        if let Some(watch) = &watch {
+            watch.farewell(false);
         }
     }
 }
@@ -660,7 +746,8 @@ impl<S: Read + Write> Write for Client<S> {
             if self.tx.worn() && self.session.version == Version::Tls13 {
                 self.update()?;
             }
-            self.tx.send(&mut self.stream, 23, &data[..n])?;
+            let sent = self.tx.send(&mut self.stream, 23, &data[..n]);
+            sent.map_err(|error| self.reason(error))?;
             self.failed = false;
         }
         Ok(n)

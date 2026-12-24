@@ -16,6 +16,7 @@ const EARLY: usize = 1 << 20;
 pub struct Session {
     pub(super) version: Version,
     pub(super) suite: Suite,
+    pub(super) group: u16,
     /// The key that both sides share, or the master secret of TLS 1.2.
     pub(super) secret: Vec<u8>,
     /// The ticket, or the number of the session in TLS 1.2.
@@ -85,10 +86,29 @@ impl Session {
     }
 }
 
+/// A part of what goes over the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// The five bytes that begin a record.
+    Header,
+    /// The type of a sealed record of TLS 1.3.
+    Kind,
+    /// A change_cipher_spec.
+    Change,
+    Alert,
+    /// A whole handshake message.
+    Message,
+}
 /// What the caller hears from a connection.
-pub trait Watch {
+pub trait Watch: Send + Sync {
     /// The server lets a later connection take this one up again.
     fn session(&self, _session: Session) {}
+    /// Something came or, with `out`, goes. Until the server chooses a version,
+    /// it is the newest of those offered.
+    fn piece(&self, _out: bool, _version: Version, _piece: Piece, _data: &[u8]) {}
+    /// The end of TLS on a stream that the caller is done with is about to go
+    /// out, or no longer is. Those below this stream hear it too.
+    fn farewell(&self, _begins: bool) {}
 }
 
 /// The key of a ticket, for the binder and for early data (section 7.1).

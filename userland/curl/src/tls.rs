@@ -7,11 +7,12 @@ use crate::report::Report;
 use crate::trace;
 use crate::transfer::{held, transport, TIME};
 use bu_tls::{
-    Authorities, Client, Fault, Identity, IdentityError, Naming, Reason, Revocations, Session,
-    Shut, Status, Trust, Version, Watch,
+    Authorities, Client, Fault, Grounds, Identity, IdentityError, Naming, Piece, Reason,
+    Revocations, Session, Sheet, Shut, Status, Trust, Version, Watch,
 };
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, rc::Rc};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 /// Whose options count.
 #[derive(Clone, Copy, PartialEq)]
@@ -56,27 +57,36 @@ impl Side {
     }
 }
 
-/// The versions of TLS between --tlsv1.x and --tls-max. This curl has none
-/// before 1.2, so an older minimum stands for that one.
-fn versions(opts: &Options, side: Side) -> Result<(Version, Version)> {
+/// The versions of TLS between --tlsv1.x and --tls-max. As in Debian there is
+/// none before 1.2, so an older minimum stands for that one, and an older
+/// maximum, which is None here, leaves no version.
+fn versions(opts: &Options, side: Side) -> Result<(Version, Option<Version>)> {
     if side == Side::Proxy {
-        return Ok((Version::Tls12, Version::Tls13));
+        return Ok((Version::Tls12, Some(Version::Tls13)));
     }
     let minimums = ["tlsv1", "tlsv1.0", "tlsv1.1", "tlsv1.2", "tlsv1.3"];
-    let oldest = match opts.last(&minimums) {
-        Some("tlsv1.3") => Version::Tls13,
-        _ => Version::Tls12,
+    let least = match opts.last(&minimums) {
+        Some("tlsv1.3") => 3,
+        Some("tlsv1.2") => 2,
+        Some("tlsv1.1") => 1,
+        _ => 0,
     };
-    let newest = match opts.get("tls-max") {
-        None | Some(b"default" | b"1.3") => Version::Tls13,
-        Some(b"1.2") => Version::Tls12,
-        Some(b"1.0" | b"1.1") => return Err((35, "TLS before 1.2 is unsupported")),
+    let most = match opts.get("tls-max") {
+        None | Some(b"default" | b"1.3") => 3,
+        Some(b"1.2") => 2,
+        Some(b"1.1") => 1,
+        Some(b"1.0") => 0,
         Some(_) => return Err((2, "option --tls-max: is badly used here")),
     };
-    if newest < oldest {
-        return Err((35, "--tls-max is older than the least version of TLS"));
+    if most < least {
+        return Err((35, "CURL_SSLVERSION_MAX incompatible with CURL_SSLVERSION"));
     }
-    Ok((oldest, newest))
+    let version = |number| match number {
+        3 => Some(Version::Tls13),
+        2 => Some(Version::Tls12),
+        _ => None,
+    };
+    Ok((version(least).unwrap_or(Version::Tls12), version(most)))
 }
 
 /// Whether a name is one of a key in a token (RFC 7512), and not of a file.
@@ -242,24 +252,34 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
         let text = std::fs::read(OsStr::from_bytes(name)).ok();
         text.and_then(|text| Authorities::read(&text))
     };
+    let bundle = format!("{STORE}/ca-certificates.crt");
     let store = !cfg!(target_os = "macos");
+    let shown = |name: &Option<Vec<u8>>, own: &str| {
+        let name = name.as_ref().map(|name| String::from_utf8_lossy(name));
+        name.map_or_else(|| own.to_string(), Into::into)
+    };
+    let tell = || {
+        trace::info(&format!(" CAfile: {}", shown(&file, &bundle)));
+        trace::info(&format!(" CApath: {}", shown(&directory, STORE)));
+    };
     let mut roots = match (&file, &directory) {
+        (None, None) if store => {
+            tell();
+            return Ok(None);
+        }
         (None, None) => return Ok(None),
         (Some(name), _) => read(name).ok_or_else(|| {
             let name = String::from_utf8_lossy(name);
             twice(77, format!("error setting certificate file: {name}"))
         })?,
         (None, Some(_)) => {
-            let text = format!("{STORE}/ca-certificates.crt");
-            let found = store.then(|| read(text.as_bytes()));
+            let found = store.then(|| read(bundle.as_bytes()));
             found.flatten().unwrap_or_default()
         }
     };
-    let directory = directory.or_else(|| store.then(|| STORE.into()));
-    for name in directory
-        .iter()
-        .flat_map(|names| names.split(|b| *b == b':'))
-    {
+    tell();
+    let directory = directory.as_deref().unwrap_or(STORE.as_bytes());
+    for name in directory.split(|b| *b == b':') {
         let name = std::path::Path::new(OsStr::from_bytes(name));
         roots.join(Authorities::hashed(name));
     }
@@ -283,6 +303,7 @@ fn revoked(opts: &Options, side: Side) -> Result<Option<Revocations>> {
 /// Refuse a certificate for another name than that of the server.
 fn named(client: &Client<Wire>, host: &[u8]) -> Result<()> {
     let naming = client.named(host);
+    shown::matched(&naming, host);
     if naming.fits() {
         return Ok(());
     }
@@ -308,6 +329,7 @@ fn named(client: &Client<Wire>, host: &[u8]) -> Result<()> {
     ))
 }
 
+const LOST: Error = (35, "TLS connect error: the connection ended");
 /// The issuer does not know the certificate.
 pub(crate) const UNKNOWN: Error = (91, "SSL server certificate status verification FAILED");
 /// Refuse a certificate whose issuer does not vouch for it, for --cert-status.
@@ -453,11 +475,20 @@ impl Sessions {
         list.truncate(MOST);
     }
 }
-/// Puts the sessions of a connection where the next one finds them.
-struct Keeper(Arc<Sessions>, Key);
+/// Puts the sessions of a connection where the next one finds them, if that may
+/// be, and tells what goes on.
+struct Keeper(Arc<Sessions>, Option<Key>);
 impl Watch for Keeper {
     fn session(&self, session: Session) {
-        self.0.keep(&self.1, session);
+        if let Some(key) = &self.1 {
+            self.0.keep(key, session);
+        }
+    }
+    fn piece(&self, out: bool, version: Version, piece: Piece, data: &[u8]) {
+        shown::piece(out, version, piece, data);
+    }
+    fn farewell(&self, begins: bool) {
+        trace::hush(begins);
     }
 }
 /// The session to take up again with this server, if there is one.
@@ -490,13 +521,12 @@ pub(crate) fn resume(
     opts: &Options,
     peer: &Peer,
     session: Option<Box<Session>>,
-    wire: Wire,
+    mut wire: Wire,
     info: &mut Report,
 ) -> Result<Client<Wire>> {
     let side = peer.side;
     let anyone = side.has(opts, "insecure");
     // Until there is an answer, no one vouches for the other end.
-    info.certificates = 0;
     match side {
         Side::Server => info.verdicts.0 = 1,
         Side::Proxy => info.verdicts.1 = 1,
@@ -513,21 +543,43 @@ pub(crate) fn resume(
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
-    let roots = if anyone {
-        None
-    } else {
-        authorities(opts, side)?
+    let grounds = || {
+        let authorities = match anyone {
+            true => None,
+            false => authorities(opts, side)?,
+        };
+        Ok(Grounds {
+            anyone,
+            authorities,
+            revoked: revoked(opts, side)?,
+        })
     };
-    let revoked = revoked(opts, side)?;
+    let Some(newest) = newest else {
+        // No version is left to speak, which the other end hears too.
+        let refusal = [21, 3, 1, 0, 2, 2, 70];
+        shown::piece(true, Version::Tls13, Piece::Header, &refusal[..5]);
+        shown::piece(true, Version::Tls13, Piece::Alert, &refusal[5..]);
+        let _ = wire.write_all(&refusal);
+        grounds()?;
+        return Err((
+            35,
+            "TLS connect error: error:0A0000BF:SSL routines::no protocols available",
+        ));
+    };
+    // Reading the authorities can wait until the first message is out.
+    let unread = Cell::new(None);
+    let find = || {
+        grounds().map_err(|error| {
+            unread.set(Some(error));
+            io::Error::other(error.1)
+        })
+    };
     let status = side.has(opts, "cert-status");
-    let keeper = Keeper(peer.sessions.clone(), Key::new(opts, peer));
-    let keeper: Rc<dyn Watch> = Rc::new(keeper);
+    let kept = !opts.lacks("sessionid");
+    let keeper = Keeper(peer.sessions.clone(), kept.then(|| Key::new(opts, peer)));
+    let keeper: Arc<dyn Watch> = Arc::new(keeper);
     let settings = bu_tls::Settings {
-        trust: match &roots {
-            _ if anyone => Trust::Anyone,
-            Some(roots) => Trust::Only(roots),
-            None => Trust::System,
-        },
+        trust: Trust::Later(&find),
         protocols: peer.protocols,
         identity: identity.as_ref(),
         oldest,
@@ -535,39 +587,21 @@ pub(crate) fn resume(
         suites: &limits.suites,
         groups: &limits.groups,
         schemes: &limits.schemes,
-        revoked: revoked.as_ref(),
+        revoked: None,
         // What the certificate says of the name goes to the user.
         unnamed: true,
         status,
         session: session.as_deref(),
         early: None,
-        watch: Some(&keeper).filter(|_| !opts.lacks("sessionid")),
+        watch: Some(&keeper),
     };
     let client = Client::connect(wire, peer.server.0, &settings);
-    let client = client.inspect(|client| {
-        let version = match client.version() {
-            Version::Tls12 => "TLSv1.2",
-            Version::Tls13 => "TLSv1.3",
-        };
-        trace::info(&format!("SSL connection using {version}"));
-        match client.protocol() {
-            Some(name) => {
-                let name = String::from_utf8_lossy(name);
-                trace::info(&format!("ALPN: server accepted {name}"));
-            }
-            None if settings.protocols.is_empty() => {}
-            None => trace::info("ALPN: server did not agree on a protocol. Uses default."),
-        }
-        trace::info(match settings.trust {
-            Trust::Anyone => "SSL certificate verification failed, continuing anyway.",
-            _ => "SSL certificate verified.",
-        });
-    });
     let verdict = match side {
         Side::Server => &mut info.verdicts.0,
         Side::Proxy => &mut info.verdicts.1,
     };
     let client = client.map_err(|e| match Fault::of(&e) {
+        _ if unread.get().is_some() => unread.get().unwrap_or(LOST),
         // The reference loses the reason when its own alert went out through
         // TLS to a proxy, and ends with the status of a failed handshake.
         Some(Fault::Untrusted(reason)) => {
@@ -577,28 +611,37 @@ pub(crate) fn resume(
             };
             let text = format!("SSL certificate problem: {}", reason.text());
             if peer.inner {
+                *verdict = 1;
                 trace::info(&text);
                 return (35, "TLS connect error: error:00000000:lib(0)::reason(0)");
             }
             message(60, text)
         }
-        _ if e.kind() == io::ErrorKind::InvalidData => {
-            message(35, format!("TLS connect error: {e}"))
-        }
         _ if e.kind() == io::ErrorKind::NotFound => {
             message(77, format!("error setting certificate file: {e}"))
         }
-        _ if transport(e) == TIME => TIME,
-        _ => (35, "TLS connect error: the connection ended"),
+        _ => match shown::failed(&e) {
+            Some(error) => error,
+            None if transport(e) == TIME => TIME,
+            None => LOST,
+        },
     })?;
+    shown::agreed(&client, !peer.protocols.is_empty());
     if !client.resumed() {
-        info.certificates = client.certificates().len();
+        info.certificates = client.certificates().to_vec();
     }
+    let sheet = client.certificates().first();
+    let sheet = sheet
+        .filter(|_| trace::on())
+        .and_then(|raw| Sheet::read(raw));
+    shown::subject(sheet.as_ref(), side == Side::Proxy);
     if anyone {
         *verdict = client.trouble().unwrap_or(1);
+        shown::issuer(&client, sheet.as_ref(), Some(*verdict));
     } else {
         *verdict = 0;
         named(&client, peer.server.0).inspect_err(|_| *verdict = 1)?;
+        shown::issuer(&client, sheet.as_ref(), None);
     }
     // The issuer vouched for the certificate of a session when it began.
     if status && !client.resumed() {

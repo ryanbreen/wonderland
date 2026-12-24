@@ -66,8 +66,8 @@ pub(crate) struct Report {
     /// What is wrong with the certificate of the server, and with that of an
     /// HTTPS proxy: numbers of verify(1ssl), of which 0 is that all is well.
     pub(crate) verdicts: (u8, u8),
-    /// How many certificates came with the last one.
-    pub(crate) certificates: usize,
+    /// The certificates that came with the last one.
+    pub(crate) certificates: Vec<Vec<u8>>,
     pub(crate) file: Option<Vec<u8>>,
     /// The directory of an FTP server after the login.
     pub(crate) entry: Option<Vec<u8>>,
@@ -126,7 +126,7 @@ impl Report {
             url: None,
             proxied: false,
             verdicts: (0, 0),
-            certificates: 0,
+            certificates: Vec::new(),
             file: None,
             entry: None,
             ended: false,
@@ -272,7 +272,7 @@ impl Report {
             Number((bytes as f64 / seconds) as i64)
         };
         Some(match name {
-            "certs" => Text(Some(Vec::new())),
+            "certs" => Text(Some(super::shown::certificates(self))),
             "conn_id" => self.connection.map_or(Number(-1), size),
             "content_type" => Text(self.content_type.clone()),
             "errormsg" => Text(self.failure.map(|(_, text)| text.into())),
@@ -285,7 +285,7 @@ impl Report {
             "local_ip" => text(&self.local.0),
             "local_port" => size(self.local.1.into()),
             "method" => text(&self.method),
-            "num_certs" => size(self.certificates as u64),
+            "num_certs" => size(self.certificates.len() as u64),
             "num_connects" => size(self.connects as u64),
             "num_headers" => size(self.fields().count() as u64),
             "num_redirects" => size(self.hops),

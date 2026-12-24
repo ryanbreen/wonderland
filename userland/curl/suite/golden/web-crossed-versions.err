@@ -1,0 +1,4 @@
+*   Trying 127.0.0.1:49433...
+* CURL_SSLVERSION_MAX incompatible with CURL_SSLVERSION
+* closing connection #0
+{prog}: (35) CURL_SSLVERSION_MAX incompatible with CURL_SSLVERSION

@@ -24,6 +24,16 @@ pub const GROUPS: [(&str, u16); 6] = [
     ("secp384r1", P384),
 ];
 
+/// The name of a group, as logs have it.
+pub(super) fn group(code: u16) -> &'static str {
+    match code {
+        X25519 => "x25519",
+        P256 => "secp256r1",
+        P384 => "secp384r1",
+        _ => "",
+    }
+}
+
 /// Signature schemes, by the names of RFC 8446 section 4.2.3 and by those of
 /// a key and a hash.
 pub const SCHEMES: [(&str, u16); 13] = [

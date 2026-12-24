@@ -65,7 +65,7 @@ fn check(chain: &[Vec<u8>], scheme: u16, message: &[u8], signature: &[u8]) -> io
         message,
         signature,
     };
-    verify(chain, (b"B", false), Judge::Anyone, &proof)
+    proven(chain, &proof)
 }
 
 /// The signature that an elliptic curve key makes, checked against the
@@ -154,15 +154,17 @@ fn issuer_key_and_name_and_validity_are_required() {
     let chain = [raw.clone()];
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
-    let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| path::judge(chain, roots, None, now);
-    assert_eq!(judge(&chain, &roots, now), Ok(()));
+    let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
+        path::judge(chain, roots, None, now).map(|path| path.len())
+    };
+    assert_eq!(judge(&chain, &roots, now), Ok(2));
     assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
     assert_eq!(judge(&chain, &roots, leaf.start - 1), Err(9));
     // Issuer and subject have the same name here.
     assert_eq!(judge(&chain, &[], now), Err(18));
     let sent = [raw.clone(), roots[0].clone()];
     assert!(judge(&sent, &[], now).is_err());
-    assert_eq!(judge(&sent, &chain, now), Ok(()));
+    assert_eq!(judge(&sent, &chain, now), Ok(1));
     let other = certificate(&key, true, &sig);
     assert_eq!(judge(&chain, &[other], now), Err(7));
     let server = certificate(&ca, false, &sig);
@@ -274,7 +276,7 @@ fn lists_that_revoke() {
     let judge = |names: &[usize], root: &[Vec<u8>]| {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
-        path::judge(&chain, root, Some(&lists), 1_800_000_000)
+        path::judge(&chain, root, Some(&lists), 1_800_000_000).map(|_| ())
     };
     for (names, verdict) in [
         (&[0, 1][..], Ok(())),

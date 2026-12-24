@@ -35,6 +35,19 @@ pub(crate) fn text(code: u8) -> &'static str {
     }
 }
 
+/// The alert that tells a server about it (RFC 8446 section 6.2).
+pub(crate) fn refusal(code: u8) -> u8 {
+    match code {
+        7 | 8 => 51,
+        9 | 11 | 66 | 67 => 42,
+        10 | 12 => 45,
+        23 => 44,
+        26 => 43,
+        34 | 36 | 44 => 46,
+        _ => 48,
+    }
+}
+
 impl Certificate<'_> {
     pub(super) fn valid(&self, now: i64) -> bool {
         self.server && !self.strange && self.start <= now && now <= self.end
@@ -66,13 +79,14 @@ fn parsed(raw: &[Vec<u8>]) -> Vec<Certificate<'_>> {
 }
 
 /// Whether a chain, whose first certificate is that of the server, leads to one
-/// of the anchors. The number tells what is wrong.
+/// of the anchors, and the certificates on the way. The number tells what is
+/// wrong.
 pub(super) fn judge(
     chain: &[Vec<u8>],
     anchors: &[Vec<u8>],
     lists: Option<&Revocations>,
     now: i64,
-) -> Result<(), u8> {
+) -> Result<Vec<Vec<u8>>, u8> {
     let certificates = parsed(chain.get(1..).unwrap_or_default());
     let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
     let leaf = leaf.ok_or(20)?;
@@ -94,7 +108,25 @@ pub(super) fn judge(
             lists.check(pair[0], pair[1], now)?;
         }
     }
-    Ok(())
+    Ok(path.iter().map(|own| own.raw.to_vec()).collect())
+}
+/// The certificates of a chain from that of the server as far up as their names
+/// lead, for someone who trusts no one.
+pub(super) fn line(chain: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut line: Vec<&Vec<u8>> = chain.iter().take(1).collect();
+    let mut next = line.first().and_then(|raw| Certificate::parse(raw));
+    while let Some(own) = next.filter(|own| own.issuer != own.subject) {
+        let named = |raw: &&Vec<u8>| {
+            Certificate::parse(raw).is_some_and(|other| other.subject == own.issuer)
+        };
+        let found = chain.iter().skip(1).find(named);
+        let Some(raw) = found.filter(|raw| !line.contains(raw)) else {
+            break;
+        };
+        line.push(raw);
+        next = Certificate::parse(raw);
+    }
+    line.into_iter().cloned().collect()
 }
 
 // A bounded search for a path from the leaf to a local trust anchor.

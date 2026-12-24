@@ -3849,6 +3849,55 @@
       }
     },
     {
+      "id": "web-certificates",
+      "argv": [
+        "-s",
+        "-k",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{certs}",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-old-version",
+      "argv": [
+        "-skv",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.1",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-crossed-versions",
+      "argv": [
+        "-sSkv",
+        "-A",
+        "t",
+        "--tlsv1.3",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-suites",
       "argv": [
         "--no-progress-meter",

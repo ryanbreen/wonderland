@@ -640,8 +640,9 @@ how far it is, once a second. The others show a bar instead of the table.
 .TP
 .B \-v, \-\-verbose
 Tell on standard error what happens. An asterisk starts a note, > a line that
-goes out, < one that arrives, and { or } the size of data. Logins show, so take
-care where you post it.
+goes out, < one that arrives, and { or } the size of data. The notes tell each
+step of TLS, what the two sides agree on, and whose certificate the server has.
+Logins show, so take care where you post it.
 .TP
 .B \-\-trace FILE, \-\-trace\-ascii FILE
 Write that and every byte to FILE, with hexadecimal digits or without. A dash
@@ -682,7 +683,8 @@ scheme, user, password, options, host, port, path, query, fragment, or zoneid.
 %{proxy_used}, %{ssl_verify_result}, %{proxy_ssl_verify_result},
 %{tls_earlydata}, %{certs}, %{ftp_entry_path}, and %{filename_effective} give the
 rest. %{num_certs} counts the certificates that came with the last new
-connection, and %{certs} is empty. The two about verification are numbers of
+connection, and %{certs} describes each, before the certificate in PEM. The two
+about verification are numbers of
 verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
 .IP
 %{json} is an object with all of these, and %{header_json} one with the header
@@ -751,11 +753,6 @@ Change nothing.
 .TP
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
-.PP
-With
-.BR \-v ,
-the steps of TLS and the certificate of the server stay out of what this curl
-tells.
 .SH REFERENCES
 RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 5280, RFC 6066,
 RFC 6960, RFC 7292, RFC 7541, RFC 7914, RFC 8018, RFC 8305,

@@ -18,6 +18,7 @@ mod plan;
 mod report;
 mod request;
 mod route;
+mod shown;
 mod store;
 mod table;
 mod tls;

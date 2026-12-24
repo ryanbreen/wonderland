@@ -66,6 +66,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(large) = e.get_ref().and_then(|e| e.downcast_ref::<Large>()) {
         return message(LARGE.0, large.to_string());
     }
+    if let Some(broken) = super::shown::broken(&e) {
+        return broken;
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
@@ -80,6 +83,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
     }
 }
 pub(crate) fn sending(e: io::Error) -> Error {
+    if let Some(broken) = super::shown::broken(&e) {
+        return broken;
+    }
     if transport(e) == TIME {
         TIME
     } else {
@@ -258,7 +264,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             *error = timed(*error, &info);
             // The reference tells no reason for these.
             let mute = ["", connect::LOST.1, ftp::LEVEL.1, tls::UNKNOWN.1];
-            let told = !mute.contains(&error.1);
+            let told = !mute.contains(&error.1) && *error != super::shown::RESET;
             if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);
             }
