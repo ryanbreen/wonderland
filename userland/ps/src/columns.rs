@@ -194,7 +194,8 @@ pub const FIELDS: &[Field] = &[
     ("zone", "ZONE", 31, true),
 ];
 /// Names that the list L leaves out: obsolete sort fields, preset columns, and
-/// fields newer than the reference.
+/// fields newer than the reference. The reference has nothing to show for alarm and
+/// tmout either.
 const UNLISTED: &[Field] = &[
     ("addr", "ADDR", 4, false),
     ("addr_1", "ADDR", 1, true),
@@ -204,14 +205,9 @@ const UNLISTED: &[Field] = &[
     ("cpu", "CPU", 3, false),
     ("cstime", "CSTIME", 6, false),
     ("cutime", "CUTIME", 6, false),
-    ("docker", "DOCKER", 6, false),
     ("environ", "ENVIRONMENT", 11, true),
     ("fds", "FDS", 3, false),
-    ("htprv", "HTPRV", 5, false),
-    ("htshr", "HTSHR", 5, false),
     ("nwchan", "WCHAN", 6, false),
-    ("pcap", "PCAP", 4, false),
-    ("pcaps", "PCAPS", 5, false),
     ("share", "SHARE", 5, false),
     ("tmout", "TMOUT", 5, false),
     ("utime", "UTIME", 6, false),
@@ -347,7 +343,7 @@ impl Column {
                 };
                 return Some(bytes / 1024);
             }
-            "sz" => return Some(stat(23)? / 4096), // Breenix 4 KiB user pages
+            "sz" => return Some(stat(23)? / i128::from(r.page)),
             "cpu" | "cpuid" | "lastcpu" | "psr" => return stat(39),
             "sched" => return stat(41),
             "rtprio" => return stat(40).filter(|n| *n != 0),
@@ -368,7 +364,7 @@ impl Column {
             "utime" => return stat(14),
             "cutime" => return stat(16),
             "cstime" => return stat(17),
-            "cp" => return Some((r.pcpu * 10.) as i128),
+            "cp" => return Some(((r.pcpu * 10.) as i128).min(999)),
             // ps(1) PROCESS FLAGS: 1 for a fork that has not run exec, and 4 for
             // superuser privileges used. proc_pid_stat(5) field 9 carries them as
             // 0x40 and 0x100. A system that does not keep them writes 0.
@@ -395,7 +391,7 @@ impl Column {
             "rss" | "rssize" | "rsz" => r.rss,
             "etimes" => r.elapsed / 100,
             "times" | "cputimes" => r.cpu / 100,
-            "c" => r.pcpu as i64,
+            "c" => (r.pcpu as i64).min(99),
             _ => return extra(&self.key),
         };
         Some(value.into())
@@ -600,7 +596,15 @@ impl Column {
             out
         };
         let command = |value: &[u8]| display(prefix, value);
-        let percent = |ratio: f64| format!("{:.1}", (ratio * 10.).floor() / 10.);
+        // Threads can use more than one processor. The decimal goes, so that the
+        // number still fits its column.
+        let percent = |ratio: f64| {
+            if ratio >= 100. {
+                format!("{ratio:.0}", ratio = ratio.floor())
+            } else {
+                format!("{:.1}", (ratio * 10.).floor() / 10.)
+            }
+        };
         match self.key.as_str() {
             "user" | "euser" | "uname" => return name(r.uid, &r.user),
             "ruser" => return name(r.ruid, &r.ruser),
@@ -675,7 +679,7 @@ impl Column {
             "wchan" => return display(&[], if r.wchan.is_empty() { b"-" } else { &r.wchan }),
             "sgi_p" if r.stat.state != b'R' => "*".into(),
             "sgi_p" => r.stat.field(39).map_or("-".into(), |n| n.to_string()),
-            "cuc" | "cuu" => format!("{:.3}", self.utilization(r)),
+            "cuc" | "cuu" => format!("{:.3}", self.utilization(r).min(99.999)),
             _ => {
                 let key = if opt.numeric {
                     match key {

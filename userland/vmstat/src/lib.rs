@@ -9,6 +9,7 @@ struct Sample {
     vm: Counters,
     stat: Counters,
     cpu: [u64; 10],
+    page: u64,
 }
 fn unit_bytes(unit: u8) -> u64 {
     // vmstat(8) -S. Block I/O uses KiB.
@@ -56,7 +57,13 @@ impl Sample {
                 return Err(missing());
             }
         }
-        Ok(Self { mem, vm, stat, cpu })
+        Ok(Self {
+            mem,
+            vm,
+            stat,
+            cpu,
+            page: proc.page(),
+        })
     }
     fn m(&self, k: &str) -> u64 {
         self.mem[k.as_bytes()]
@@ -100,9 +107,9 @@ impl Sample {
             let delta = f(self, k).saturating_sub(old.map_or(0, |prev| f(prev, k)));
             ((delta as f64 * factor / secs).round() as u64).to_string()
         };
-        // proc_vmstat(5) swap counters count pages. Breenix user pages are 4 KiB.
+        // proc_vmstat(5) swap counters count pages.
         for k in ["pswpin", "pswpout"] {
-            cells.push(rate(Self::v, k, 4096. / unit_bytes(unit) as f64))
+            cells.push(rate(Self::v, k, self.page as f64 / unit_bytes(unit) as f64))
         }
         for k in ["pgpgin", "pgpgout"] {
             cells.push(rate(Self::v, k, 1.))

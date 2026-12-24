@@ -6489,6 +6489,7 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
