@@ -350,7 +350,7 @@ case("unzip", "cve-2025-46394-list-name", "a member name erases its own line in 
 case("unzip", "cve-2025-46394-extract-name", "a member name and the comment erase lines during extraction",
      ["a.zip", "-d", "dest"], env=visible({}),
      files={**PEN, b"a.zip": F(Zip().add(HIDING).done(comment=b"c\x1b[2K"))},
-     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"\n",
+     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"  \n",
      tree={**PEN, b"dest/" + HIDING: F()})
 
 # --- gzip family -----------------------------------------------------------
@@ -738,8 +738,10 @@ fetch("cve-2017-13090-negative-chunk", "a page has a chunk of negative size", 49
       tree={**KEPT, b"note": F()}, status=7)
 fetch("cve-2021-31879-redirect-login", "a redirect leads to a second host after a login", 49425,
       argv=("-q", "--user=u", "--password=p"), tree=SAVED)
+# The redirect is followed, as the reference does, to a port with no server. That the file
+# gets the name of the first URL is a test in userland/wget/src/site_tests.rs.
 fetch("cve-2016-4971-redirect-ftp", "a redirect leaves HTTP for FTP and offers a startup file", 49426,
-      tree={**KEPT, b"note": None, b".profile": None}, status=7)
+      tree={**KEPT, b"note": None, b".profile": None}, status=4, source="gnu")
 fetch("cve-2004-1488-header-escape", "a shown reply header holds terminal control bytes", 49427,
       argv=("-q", "-S"), tree={**KEPT, b"note": None}, err=b"  HTTP/1.1 200 OK\n", status=7)
 fetch("cve-2025-60876-target-bytes", "the URL holds a line break and a second header", 49428,
@@ -749,7 +751,8 @@ fetch("cve-2024-38428-login-semicolon", "the login part of a URL holds a semicol
 fetch("cve-2024-10524-short-form", "a URL without a scheme holds a second host in its login part", 49430,
       login=b"localhost:1@", tree=SAVED)
 case("wget", "cve-2017-6508-host-break", "the host part of a URL holds a line break and a second header",
-     [b"http://localhost\r\nX-Added: b/"], err=b"{prog}: invalid URL or file name\n", status=2)
+     [b"http://localhost\r\nX-Added: b/"],
+     err=b"http://localhost\r\nX-Added: b/: Bad port number.\n", status=1, source="gnu")
 case("strings", "cve-2014-8485-section-table", "an object file has a broken section table", ["object"],
      files={b"object": F(b"\x7fELF\2\1\1" + b"\0" * 9 + b"\xff" * 48 + b"readable\0")}, out=b"readable\n")
 

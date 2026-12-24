@@ -71,7 +71,8 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     run("gpasswd", "-d", "b", "wheel")
     assert b"wheel:x:10:a\n" in (etc / "group").read_bytes()
     assert b"wheel:!:a:a\n" in (etc / "gshadow").read_bytes()
-    run("adduser", "--disabled-password", "--no-create-home", "demo")
+    run("adduser", "--disabled-password", "--gecos", "A Demo,,,", "--no-create-home", "demo")
+    assert b":A Demo,,,:/home/demo:" in (etc / "passwd").read_bytes()
     assert b"users:x:100:a,demo\n" in (etc / "group").read_bytes()
     assert b"users:!::a,demo\n" in (etc / "gshadow").read_bytes()
     run("adduser", "--system", "--home", "/service", "service")
@@ -90,6 +91,12 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     run("chpasswd", "-c", "SHA512", data=b"a:secret\xff1\nb:secret\xff1\n")
     hashes = [row.split(b":")[1] for row in shadow.read_bytes().splitlines()[:2]]
     assert all(h.startswith(b"$6$rounds=500000$") for h in hashes) and hashes[0] != hashes[1]
+    # Without a terminal, the new password comes from standard input.
+    run("passwd", "b", data=b"abc\nabc\n")
+    assert b"b:" + hashes[1] not in shadow.read_bytes()
+    before = shadow.read_bytes()
+    run("passwd", "b", data=b"abc\nabd\n", success=False)
+    assert shadow.read_bytes() == before
     run("passwd", "-l", "a")
     assert b"a:!" + hashes[0] in shadow.read_bytes()
     run("passwd", "-u", "a")

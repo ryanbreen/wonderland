@@ -92,6 +92,60 @@ fn parse_ranges(list: &str, fields: bool) -> Result<Vec<(usize, usize)>, String>
     }
     Ok(merged)
 }
+/// The positions that sorted ranges leave out.
+fn complement(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut gaps = Vec::new();
+    let mut next = 1;
+    for &(low, high) in ranges {
+        if low > next {
+            gaps.push((next, low - 1));
+        }
+        if high == usize::MAX {
+            return gaps;
+        }
+        next = high + 1;
+    }
+    gaps.push((next, usize::MAX));
+    gaps
+}
+/// Write the fields of a row that holds at least one delimiter.
+fn fields(
+    out: &mut impl Write,
+    row: &[u8],
+    ranges: &[(usize, usize)],
+    delim: u8,
+    sep: &[u8],
+) -> std::io::Result<()> {
+    let mut rest = row;
+    let mut number = 1;
+    let mut printed = false;
+    for &(low, high) in ranges {
+        loop {
+            // The last range often runs to the end and changes nothing.
+            if number >= low && high == usize::MAX && sep == [delim] {
+                if printed {
+                    out.write_all(sep)?
+                }
+                return out.write_all(rest);
+            }
+            let end = rest.iter().position(|&b| b == delim);
+            if number >= low {
+                if printed {
+                    out.write_all(sep)?
+                }
+                out.write_all(&rest[..end.unwrap_or(rest.len())])?;
+                printed = true;
+            }
+            let Some(end) = end else { return Ok(()) };
+            rest = &rest[end + 1..];
+            number += 1;
+            if number > high {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("cut");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -171,10 +225,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let delim = delim.unwrap_or(b"\t");
     let sep = outsep.unwrap_or(if mode == "fields" { delim } else { b"" });
-    let selected = |n: usize| {
-        let i = ranges.partition_point(|&(_, end)| end < n);
-        (ranges.get(i).is_some_and(|&(start, _)| start <= n)) ^ invert
-    };
+    let ranges = if invert { complement(&ranges) } else { ranges };
     let mut failed = false;
     let result = bu_io::stdout(|out| {
         for file in files {
@@ -197,7 +248,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if row.last() == Some(&term) {
                     row.pop();
                 }
-                let mut printed = false;
                 if mode == "fields" {
                     if !row.contains(&delim[0]) {
                         if only {
@@ -205,36 +255,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         out.write_all(&row)?
                     } else {
-                        let fields = row.split(|&b| b == delim[0]);
-                        for (i, field) in fields.enumerate() {
-                            if selected(i + 1) {
-                                if printed {
-                                    out.write_all(sep)?
-                                }
-                                out.write_all(field)?;
-                                printed = true
-                            }
-                        }
+                        fields(out, &row, &ranges, delim[0], sep)?
                     }
                 } else {
-                    let mut previous = false;
-                    for (pos, byte) in row.iter().enumerate() {
-                        let index = pos + 1;
-                        let take = selected(index);
-                        if take {
-                            if printed
-                                && (!previous
-                                    || (!invert
-                                        && ranges
-                                            .binary_search_by_key(&index, |&(start, _)| start)
-                                            .is_ok()))
-                            {
-                                out.write_all(sep)?
-                            }
-                            out.write_all(std::slice::from_ref(byte))?;
-                            printed = true
+                    for (i, &(low, high)) in ranges.iter().enumerate() {
+                        if low > row.len() {
+                            break;
                         }
-                        previous = take;
+                        if i != 0 {
+                            out.write_all(sep)?
+                        }
+                        out.write_all(&row[low - 1..high.min(row.len())])?
                     }
                 }
                 out.write_all(&[term])?

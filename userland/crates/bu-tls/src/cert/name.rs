@@ -25,9 +25,20 @@ impl Naming {
 }
 
 impl<'a> Certificate<'a> {
-    /// Names in subjectAltName alone count, as RFC 9525 has it.
+    /// Names in subjectAltName alone count, as RFC 9525 has it, and only if all of
+    /// it can be read. The host has to be a name that RFC 1123 section 2.1 allows,
+    /// which has no underscore.
     pub(super) fn matches(&self, host: &[u8]) -> bool {
-        matches!(self.naming(host), Naming::Host(_) | Naming::Address)
+        let mut names = Der(self.san.unwrap_or_default());
+        while let Some(tag) = names.peek() {
+            if names.read(tag).is_none() {
+                return false;
+            }
+        }
+        match self.naming(host) {
+            Naming::Host(_) => !host.contains(&b'_'),
+            naming => naming == Naming::Address,
+        }
     }
     pub(super) fn naming(&self, host: &[u8]) -> Naming {
         let host = host.strip_suffix(b".").unwrap_or(host);

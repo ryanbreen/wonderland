@@ -654,6 +654,7 @@ pub(crate) fn begin(
         revoked: None,
         // What the certificate says of the name goes to the user.
         unnamed: true,
+        strict: false,
         status,
         session: session.as_deref(),
         early: early.as_ref().map(|early| early.data),

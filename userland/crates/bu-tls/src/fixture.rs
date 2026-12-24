@@ -921,6 +921,30 @@ mod tests {
         }
     }
 
+    /// Without a usable group, TLS 1.2 is left with the exchanges that have none.
+    #[test]
+    fn no_group_at_all() {
+        let rsa = cert::tests::rsa_identity();
+        let site = Site {
+            identity: Some(&rsa),
+            ..Site::default()
+        };
+        let older = Settings {
+            groups: &[0],
+            newest: Version::Tls12,
+            ..Settings::default()
+        };
+        for (suite, works) in [(0x2f, true), (0x33, true), (0xc013, false)] {
+            let site = Site {
+                suite: Some(suite),
+                ..site
+            };
+            assert_eq!(fetch(site, older).is_ok(), works, "{suite:x}");
+        }
+        let newest = Version::Tls13;
+        assert!(fetch(site, Settings { newest, ..older }).is_err());
+    }
+
     /// A login needs the right name and password, in a known group. Without one,
     /// a server cannot choose a suite that has no certificate.
     #[test]

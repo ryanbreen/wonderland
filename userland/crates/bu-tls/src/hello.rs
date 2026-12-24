@@ -63,7 +63,7 @@ impl Offer<'_> {
         // Whether any of them has a use for a curve (RFC 8422 section 4).
         let curves = self.modern || {
             let mut own = OLDER.iter().filter(|suite| suites.contains(&suite.id));
-            own.any(|suite| matches!(suite.by, By::Ecdsa | By::Curve))
+            !self.groups.is_empty() && own.any(|suite| matches!(suite.by, By::Ecdsa | By::Curve))
         };
         let suites: Vec<u8> = suites.iter().flat_map(|id| id.to_be_bytes()).collect();
         if suites.is_empty() {

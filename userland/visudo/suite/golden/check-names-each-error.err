@@ -1,9 +1,4 @@
-{prog}: policy:1:10: unknown defaults entry "umask"
-{prog}: policy:2:1: Defaults for one host, user, command, or runas user are not supported
 {prog}: policy:3:10: "timestamp_timeout" needs a number of minutes
-{prog}: policy:4:11: aliases are not supported
-{prog}: policy:5:1: ADMINS is an undefined alias: aliases are not supported
-{prog}: policy:6:4: the only host that is supported is ALL
 {prog}: policy:7:8: syntax error: '=' was expected
 {prog}: policy:8:8: syntax error: an absolute path or ALL was expected
 {prog}: policy:9:14: syntax error: ')' was expected

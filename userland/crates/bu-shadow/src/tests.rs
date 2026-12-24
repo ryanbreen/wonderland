@@ -92,6 +92,41 @@ fn unrelated_rows() {
     f.cmd("groupdel", &[b"staff"]).unwrap();
 }
 
+/// An edit writes back every other line as it was: hashes of methods that
+/// nothing here can check, and lines that are no records.
+#[test]
+fn other_lines_keep_their_bytes() {
+    let f = Fixture::new("bytes");
+    let others = "y:$y$j9T$salt$hash:20000:0:99999:7:::\nweird line\n\
+                  b:$2b$05$abcdefghij:1:0:99999:7::20000:9\nBig.Name:*:::::::\n";
+    let users = "y:x:1001:1000::/home/y:/bin/bsh\n+::::::\n\
+                 b:x:1001:1000:,,,::\nBig.Name:x:1003:1000::/:/bin/bsh\n";
+    let own = "a:!:1:0:99999:7:::\n";
+    f.put("shadow", &format!("{own}{others}"));
+    f.put(
+        "passwd",
+        &format!("a:x:1000:1000::/home/a:/bin/bsh\n{users}"),
+    );
+    let shadow = f.0.join("etc/shadow");
+    fs::set_permissions(&shadow, fs::Permissions::from_mode(0o640)).unwrap();
+    f.cmd("usermod", &[b"-e", b"20001", b"-c", b"A", b"a"])
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&shadow).unwrap(),
+        format!("a:!:1:0:99999:7::20001:\n{others}")
+    );
+    assert_eq!(
+        fs::read_to_string(f.0.join("etc/passwd")).unwrap(),
+        format!("a:x:1000:1000:A:/home/a:/bin/bsh\n{users}")
+    );
+    let mode = fs::metadata(&shadow).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    // The line behind a removed record stays too.
+    f.cmd("userdel", &[b"y"]).unwrap();
+    let left = fs::read_to_string(&shadow).unwrap();
+    assert!(left.contains("weird line\n") && !left.contains("$y$"));
+}
+
 #[test]
 fn pwck_reports_all() {
     let f = Fixture::new("check");
@@ -113,11 +148,137 @@ fn unset_aging_keys_stay_empty() {
     f.cmd("useradd", &[b"c"]).unwrap();
     let shadow = fs::read(f.0.join("etc/shadow")).unwrap();
     let aging = |user: &[u8]| {
-        let row = shadow.split(|b| *b == b'\n').find(|r| r.starts_with(user)).unwrap();
-        row.split(|b| *b == b':').skip(3).take(3).map(<[u8]>::to_vec).collect::<Vec<_>>()
+        let row = shadow
+            .split(|b| *b == b'\n')
+            .find(|r| r.starts_with(user))
+            .unwrap();
+        row.split(|b| *b == b':')
+            .skip(3)
+            .take(3)
+            .map(<[u8]>::to_vec)
+            .collect::<Vec<_>>()
     };
     assert_eq!(aging(b"b:"), [&b""[..], b"", b""]);
     assert_eq!(aging(b"c:"), [&b""[..], b"90", b""]);
+}
+
+/// The values of strtol(3), of which -1 is no limit. What is no number is none
+/// either, and the entry stays one that can be read.
+#[test]
+fn aging_values() {
+    let f = Fixture::new("values");
+    let c = edit::Defaults::load(&f.0).unwrap();
+    assert_eq!(c.days("PASS_MAX_DAYS"), b"");
+    for (value, days) in [
+        ("-1", ""),
+        ("0", "0"),
+        ("0x10", "16"),
+        ("010", "8"),
+        ("+5", "5"),
+        ("08", ""),
+        ("+-5", ""),
+        ("-2", ""),
+        ("none", ""),
+        ("99999999999", ""),
+    ] {
+        f.put("login.defs", &format!("PASS_MAX_DAYS {value}\n"));
+        let c = edit::Defaults::load(&f.0).unwrap();
+        assert_eq!(c.days("PASS_MAX_DAYS"), days.as_bytes(), "{value}");
+    }
+    f.cmd("useradd", &[b"-K", b"PASS_MAX_DAYS=-1", b"b"])
+        .unwrap();
+    let shadow = fs::read(f.0.join("etc/shadow")).unwrap();
+    assert!(shadow.ends_with(b"::::::\n"), "{}", shown(&shadow));
+}
+
+/// An empty shell is /bin/sh, so the account still logs in.
+#[test]
+fn an_empty_shell_keeps_the_account() {
+    let f = Fixture::new("shell");
+    f.cmd("usermod", &[b"-s", b"", b"-d", b"", b"a"]).unwrap();
+    f.cmd("useradd", &[b"-s", b"", b"b"]).unwrap();
+    let db = ac::Database::read_for_login(&f.0).unwrap();
+    let (a, b) = (db.account("a").unwrap(), db.account("b").unwrap());
+    assert_eq!((&a.home[..], &a.shell[..]), ("/", "/bin/sh"));
+    assert_eq!((&b.home[..], &b.shell[..]), ("/home/b", "/bin/sh"));
+}
+
+/// userdel -r leaves a home that anybody else needs, by whatever name.
+#[test]
+fn a_home_in_use_stays() {
+    let f = Fixture::new("shared");
+    let uid = bu_sys::user_ids().1.max(1);
+    let home = f.0.join("home/a");
+    fs::create_dir(&home).unwrap();
+    std::os::unix::fs::symlink("home", f.0.join("people")).unwrap();
+    // This leads to the home of the offline tree, not to that of the system.
+    std::os::unix::fs::symlink("/home/", f.0.join("root")).unwrap();
+    std::os::unix::fs::symlink("../root", f.0.join("bin/up")).unwrap();
+    if bu_sys::user_ids().1 == 0 {
+        std::os::unix::fs::chown(&home, Some(uid), None).unwrap();
+    }
+    f.put("shadow", "a:!:1::::::\nb:!:1::::::\n");
+    let other = |dir: &str| {
+        let own = format!("a:x:{uid}:1000::/home/a:/bin/bsh");
+        f.put("passwd", &format!("{own}\nb:x:1:1000::{dir}:/bin/bsh\n"));
+        f.cmd("userdel", &[b"-r", b"a"])
+    };
+    for dir in [
+        "/home/a",
+        "/home/a/",
+        "//home/a",
+        "/people/a",
+        "/home/a/b",
+        "/people/a/b/c",
+        "/root/a",
+        "/bin/up/a/none",
+    ] {
+        assert_eq!(other(dir).unwrap_err(), "shared home", "{dir}");
+        assert!(home.exists(), "{dir}");
+    }
+    other("/home/ab").unwrap();
+    assert!(!home.exists());
+}
+
+/// The root directory stays, even if the account owns it. The account goes.
+#[test]
+fn the_root_directory_stays() {
+    let f = Fixture::new("root");
+    let uid = bu_sys::user_ids().1.max(1);
+    let owned = bu_sys::user_ids().1 == uid;
+    for home in ["", "/", "/home/.."] {
+        let rows = format!("a:x:{uid}:1000::{home}:/bin/bsh\nb:x:1:1000::/:/bin/bsh\n");
+        f.put("passwd", &rows);
+        f.put("shadow", "a:!:1::::::\nb:!:1::::::\n");
+        let done = f.cmd("userdel", &[b"-r", b"a"]);
+        if home.is_empty() {
+            done.unwrap();
+        } else {
+            let why = done.unwrap_err();
+            let said = why.ends_with(" is the root directory, not removing");
+            assert_eq!((said, exit_status("userdel", &why)), (owned, 12), "{why}");
+        }
+        assert!(
+            index(&Db::load(&f.0).unwrap().users, b"a").is_none(),
+            "{home}"
+        );
+    }
+}
+
+/// An edit that was made without the lock does not undo a later one.
+#[test]
+fn changed_ranges_are_refused() {
+    let f = Fixture::new("ranges");
+    f.put("subuid", "a:100000:65536\n");
+    let old = Db::load(&f.0).unwrap();
+    let mut db = old.clone();
+    let args = Args::none();
+    edit::add(&mut db, &args, &f.0, b"b").unwrap();
+    f.cmd("usermod", &[b"-v", b"300000-300009", b"a"]).unwrap();
+    assert_eq!(
+        db.writes(&f.0, &old).unwrap_err(),
+        "account database changed"
+    );
 }
 
 #[test]
@@ -164,9 +325,18 @@ fn move_and_remove() {
             std::os::unix::fs::chown(p, Some(uid), None).unwrap();
         }
     }
-    f.cmd("usermod", &[b"-d", b"/home/b", b"-m", b"a"]).unwrap();
+    // A link of the writer above a home is no obstacle.
+    std::os::unix::fs::symlink("/home", f.0.join("people")).unwrap();
+    f.cmd("usermod", &[b"-d", b"/people/b", b"-m", b"a"])
+        .unwrap();
     assert!(!home.exists());
     assert_eq!(fs::read(f.0.join("home/b/kept")).unwrap(), b"contents");
+    // A home that cannot go keeps the account and the mailbox.
+    std::os::unix::fs::symlink("b", f.0.join("home/link")).unwrap();
+    f.cmd("usermod", &[b"-d", b"/home/link", b"a"]).unwrap();
+    f.cmd("userdel", &[b"-r", b"a"]).unwrap_err();
+    assert!(mail.exists() && f.0.join("home/b/kept").exists());
+    f.cmd("usermod", &[b"-d", b"/people/b", b"a"]).unwrap();
     f.cmd("userdel", &[b"-r", b"a"]).unwrap();
     assert!(!mail.exists());
     assert!(!f.0.join("home/b").exists());

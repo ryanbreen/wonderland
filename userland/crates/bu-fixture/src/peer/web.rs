@@ -536,6 +536,8 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             (reply.status, reply.location) = (302, "/end");
             reply.body = "moved\n".into();
         }
+        "/hsts" => reply.asks = Some(("Strict-Transport-Security", "max-age=1000".into())),
+        "/hsts-end" => reply.asks = Some(("Strict-Transport-Security", "max-age=0".into())),
         "/tag" => {
             let (version, size) = way.tag;
             reply.status = if fits { 200 } else { 412 };

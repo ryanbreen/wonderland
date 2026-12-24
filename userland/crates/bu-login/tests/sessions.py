@@ -159,9 +159,7 @@ def log():
 
 def install():
     put("/etc/profile", "")
-    # Off Breenix the account store expects files of the effective group, so
-    # su is also set-group-ID here. Breenix installs it as mode 4755.
-    for name, mode in (("su", 0o6755), ("login", 0o755), ("true", 0o755)):
+    for name, mode in (("su", 0o4755), ("login", 0o755), ("true", 0o755)):
         if (BINS / name).exists():
             Path("/bin", name).unlink(missing_ok=True)
             shutil.copy(BINS / name, f"/bin/{name}")
@@ -512,7 +510,9 @@ def test_account_removal():
     run("deluser", "ua", "ua", code=43)
     run("deluser", "ua", "extra")
     run("delgroup", "--only-if-empty", "extra")
-    run("deluser", "--group", "new")
+    # Debian's deluser ignores --group, and there is no user of that name.
+    run("deluser", "--group", "new", code=12)
+    run("delgroup", "new")
     run("deluser", "root", code=55)
     run("deluser", "--system", "ua", code=13)
     run("deluser", "--shell", "x", "ua", code=51)

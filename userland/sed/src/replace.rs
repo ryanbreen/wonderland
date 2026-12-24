@@ -3,8 +3,52 @@ use bu_bytes::{ByteSlice, ByteString, Unit};
 use bu_regex::{Captures, Regex};
 use std::io::{self, Write};
 
+/// Whether TEMPLATE asks for groups or changes case.
+fn plain(template: &[u8]) -> bool {
+    !template.contains(&b'&') && !template.contains(&b'\\')
+}
+
+/// Add TEMPLATE to OUT when all it asks for is whole groups. What remains of
+/// it otherwise.
+fn copy<'a>(
+    out: &mut ByteString,
+    mut template: &'a [u8],
+    text: &[u8],
+    groups: &Captures,
+) -> &'a [u8] {
+    while let Some(i) = template.iter().position(|b| matches!(b, b'&' | b'\\')) {
+        let (group, size) = match template[i..] {
+            [b'&', ..] => (Some(0), 1),
+            [_, d @ b'0'..=b'9', ..] => (Some(usize::from(d - b'0')), 2),
+            [_, b'u' | b'l' | b'U' | b'L' | b'E', ..] | [_] => break,
+            _ => (None, 1),
+        };
+        out.extend_from_slice(&template[..i]);
+        template = &template[i + size..];
+        match group {
+            Some(n) => {
+                if let Some(Some(span)) = groups.get(n) {
+                    out.extend_from_slice(&text[span.clone()]);
+                }
+            }
+            None => {
+                // The character after a backslash stands for itself.
+                let width = template.units().next().map_or(0, Unit::width);
+                out.extend_from_slice(&template[..width]);
+                template = &template[width..];
+            }
+        }
+    }
+    if plain(template) {
+        out.extend_from_slice(template);
+        return b"";
+    }
+    template
+}
+
 fn expand(out: &mut ByteString, template: &[u8], text: &[u8], groups: &Captures, posix: bool) {
     use Unit::Scalar;
+    let template = copy(out, template, text, groups);
     let mut mode = None;
     let mut once = None;
     let mut units = template.units();
@@ -54,19 +98,27 @@ pub fn apply(
     sub: &Substitute,
     regex: &Regex,
     text: &mut ByteString,
+    out: &mut ByteString,
     posix: bool,
     mut trace: Option<&mut dyn Write>,
 ) -> io::Result<bool> {
-    let mut out = ByteString::default();
+    out.clear();
+    let whole = trace.is_none() && !sub.replacement.contains(&b'\\');
     let mut from = 0;
     let mut copied = 0;
     let mut count = 0;
     let mut changed = false;
     let mut previous = None;
-    while let Some(groups) = regex
-        .gnu_captures_at_bytes(text, from)
-        .map_err(io::Error::other)?
-    {
+    loop {
+        let found = if whole {
+            let span = regex.find_at_bytes(text, from).map_err(io::Error::other)?;
+            span.map(|span| vec![Some(span)])
+        } else {
+            regex
+                .gnu_captures_at_bytes(text, from)
+                .map_err(io::Error::other)?
+        };
+        let Some(groups) = found else { break };
         let span = groups[0].as_ref().unwrap();
         // A zero-width match immediately following a match at the same
         // boundary does not count, even before the requested occurrence.
@@ -88,7 +140,7 @@ pub fn apply(
                     }
                 }
                 out.extend_from_slice(&text[copied..span.start]);
-                expand(&mut out, &sub.replacement, text, &groups, posix);
+                expand(out, &sub.replacement, text, &groups, posix);
                 copied = span.end;
                 changed = true;
                 if !sub.global {
@@ -107,12 +159,13 @@ pub fn apply(
     }
     if changed {
         out.extend_from_slice(&text[copied..]);
-        *text = out;
+        std::mem::swap(text, out);
     }
     Ok(changed)
 }
 
-pub fn list(text: &[u8], width: usize) -> String {
+/// TEXT without ambiguity, in lines of WIDTH that SEP ends.
+pub fn list(text: &[u8], width: usize, sep: u8) -> String {
     let mut out = String::new();
     let mut col = 0;
     for &b in text {
@@ -129,7 +182,8 @@ pub fn list(text: &[u8], width: usize) -> String {
             _ => format!("\\{b:03o}"),
         };
         if width > 0 && col + token.len() >= width {
-            out.push_str("\\\n");
+            out.push('\\');
+            out.push(char::from(sep));
             col = 0;
         }
         col += token.len();

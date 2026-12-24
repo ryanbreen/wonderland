@@ -343,7 +343,7 @@ pub fn modern_suites(list: &[u8]) -> Option<Vec<u16>> {
     (!found.is_empty()).then_some(found)
 }
 /// The codes of a list that colons separate. None when it has another word.
-fn codes(table: &[(&str, u16)], list: &[u8]) -> Option<Vec<u16>> {
+pub fn codes(table: &[(&str, u16)], list: &[u8]) -> Option<Vec<u16>> {
     let list = std::str::from_utf8(list).ok()?;
     let code = |word: &str| {
         let mut own = table.iter();

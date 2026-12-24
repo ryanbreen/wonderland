@@ -23,9 +23,17 @@ fn tlv(tag: u8, contents: &[&[u8]]) -> Vec<u8> {
 }
 
 fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
+    let extension = if ca {
+        bytes("300f0603551d130101ff040530030101ff")
+    } else {
+        bytes("300c0603551d1104053003820142")
+    };
+    made(key, &extension, b"301201000000Z", signature)
+}
+fn made(key: &[u8], extension: &[u8], end: &[u8], signature: &[u8]) -> Vec<u8> {
     let algorithm = bytes("300a06082a8648ce3d040302");
     let name = bytes("300c310a300806035504030c0141");
-    let validity = tlv(48, &[b"\x17\r201201000000Z", b"\x17\r301201000000Z"]);
+    let validity = tlv(48, &[b"\x17\r201201000000Z", &tlv(23, &[end])]);
     let spki = tlv(
         48,
         &[
@@ -37,12 +45,7 @@ fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
             &tlv(3, &[&[0], key]),
         ],
     );
-    let extension = if ca {
-        bytes("300f0603551d130101ff040530030101ff")
-    } else {
-        bytes("300c0603551d1104053003820142")
-    };
-    let extensions = tlv(0xa3, &[&tlv(48, &[&extension])]);
+    let extensions = tlv(0xa3, &[&tlv(48, &[extension])]);
     let tbs = tlv(
         48,
         &[
@@ -155,7 +158,7 @@ fn issuer_key_and_name_and_validity_are_required() {
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
     let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
-        path::judge(chain, roots, None, now, false).map(|path| path.len())
+        path::judge(chain, roots, None, now, false, false).map(|path| path.len())
     };
     assert_eq!(judge(&chain, &roots, now), Ok(2));
     assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
@@ -169,6 +172,76 @@ fn issuer_key_and_name_and_validity_are_required() {
     assert_eq!(judge(&chain, &[other], now), Err(7));
     let server = certificate(&ca, false, &sig);
     assert_eq!(judge(&chain, &[server], now), Err(79));
+}
+
+/// The names in subjectAltName for a caller that leaves them to this crate.
+#[test]
+fn names_have_to_be_whole() {
+    let key = bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    let with = |names: &[u8]| {
+        let list = tlv(4, &[&tlv(48, &[names])]);
+        let extension = tlv(48, &[&bytes("0603551d11"), &list]);
+        made(&key, &extension, b"301201000000Z", &[0])
+    };
+    let fine = with(b"\x82\x05*.A.B");
+    // Something that ends too early follows the name.
+    let cut = with(b"\x82\x05*.A.B\x82\x09C");
+    for (raw, host, want) in [
+        (&fine, &b"x.a.b"[..], true),
+        (&fine, b"x.a.b.", true),
+        (&fine, b"x_y.a.b", false),
+        (&cut, b"x.a.b", false),
+    ] {
+        let leaf = Certificate::parse(raw).unwrap();
+        assert!(leaf.naming(host).fits());
+        assert_eq!(leaf.matches(host), want);
+    }
+}
+
+/// What `strict` changes, and where the reason goes with `Judge::Noted`.
+#[test]
+fn a_strict_judge() {
+    use crate::Fault::Untrusted;
+    use Reason::{Name, Path};
+    let key = bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
+    // As in the test above, the authority made the signature of `leaf` alone.
+    let ca=bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    let sig=bytes("304402206b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296022070e9703f4dd810cdebf8cb7f81623b92167846afc8cbce906e81c0fd0a4747e4");
+    let (years, over) = (b"301201000000Z", b"211201000000Z");
+    let san = bytes("300c0603551d1104053003820142");
+    let leaf = [certificate(&key, false, &sig)];
+    let old = [made(&key, &san, over, &sig)];
+    // Its key only takes secrets, and signs nothing.
+    let usage = bytes("300b0603551d0f040403020520");
+    let sealer = [made(&key, &[san.clone(), usage].concat(), years, &sig)];
+    let root = [certificate(&ca, true, &sig)];
+    let ended = bytes("300f0603551d130101ff040530030101ff");
+    let ended = [made(&ca, &ended, over, &sig)];
+    let none = [];
+    for (chain, roots, host, lax, strict) in [
+        (&leaf, &root[..], b"B", None, None),
+        (&leaf, &none, b"C", Some(Path(18)), Some(Name)),
+        (&leaf, &root, b"C", Some(Name), Some(Name)),
+        (&old, &none, b"B", Some(Path(18)), Some(Path(10))),
+        // The certificate of a server vouches for itself, or is no authority.
+        (&leaf, &leaf, b"B", None, Some(Path(79))),
+        (&sealer, &sealer, b"B", None, Some(Path(26))),
+        (&leaf, &ended, b"B", Some(Path(10)), Some(Path(20))),
+    ] {
+        for (strict, want) in [(false, lax), (true, strict)] {
+            let settings = crate::Settings {
+                strict,
+                ..Default::default()
+            };
+            let judge = Judge::Roots(roots, None);
+            let found = trusted(chain, host, &settings, judge).map_err(|e| crate::Fault::of(&e));
+            let found = found.map_or_else(|fault| fault, |_| None);
+            assert_eq!(found, want.map(Untrusted), "{strict}");
+            let doubt = Cell::new(None);
+            trusted(chain, host, &settings, Judge::Noted(&judge, &doubt)).unwrap();
+            assert_eq!(doubt.get(), want, "{strict}");
+        }
+    }
 }
 
 /// A caller that looks at the name itself takes a common name too, so the system
@@ -299,7 +372,7 @@ fn lists_that_revoke() {
     let judge = |names: &[usize], root: &[Vec<u8>]| {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
-        path::judge(&chain, root, Some(&lists), 1_800_000_000, false).map(|_| ())
+        path::judge(&chain, root, Some(&lists), 1_800_000_000, false, false).map(|_| ())
     };
     for (names, verdict) in [
         (&[0, 1][..], Ok(())),
@@ -344,6 +417,12 @@ fn keys_of_every_kind() {
         let own = crate::Identity::read(text.as_bytes(), text.as_bytes()).unwrap();
         let cert = Certificate::parse(&own.chain[0]).unwrap();
         assert!(cert.signed_by(&cert), "{at}");
+        // The fifth signed itself with SHA-224.
+        let strict = Certificate {
+            strict: true,
+            ..Certificate::parse(&own.chain[0]).unwrap()
+        };
+        assert_eq!(strict.signed_by(&cert), at != 4, "{at}");
         for (modern, want) in [(true, schemes.0), (false, schemes.1)] {
             let mut found = Vec::new();
             for scheme in crate::hello::SCHEMES {

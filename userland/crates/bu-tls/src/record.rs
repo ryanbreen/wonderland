@@ -296,7 +296,8 @@ pub(super) fn frame(
     let mut header = [0; 5];
     r.read_exact(&mut header)?;
     heard(&header);
-    // Something else than TLS answers, whose length would mean nothing.
+    // Something else than TLS answers, whose length would mean nothing. It can
+    // go silent after a greeting that this would take for the length of a record.
     if !(20..=24).contains(&header[0]) || header[1] != 3 {
         return Err(Fault::Foreign.into());
     }

@@ -1,66 +1,99 @@
 //! The sudoers(5) grammar.
 use super::{
-    defaults::Operator,
+    alias::{Aliases, Kind, Place},
+    defaults::{Entry as Settings, Operator, Scope, Setting},
     load::Directive,
-    rules::{Args, Command, Item, Runas, Spec, What, Who},
+    rules::{Alias, Args, Command, Host, Item, Runas, Spec, What, Who},
     Defaults, Error,
 };
 use std::{path::Path, rc::Rc};
 
 type Parsed<T> = Result<T, String>;
 /// Reads the files of an include directive into the same policy.
-type Include<'a> =
-    &'a mut dyn FnMut(Directive, &mut Defaults, &mut Vec<Spec>, &mut Vec<Error>) -> Parsed<()>;
+type Include<'a> = &'a mut dyn FnMut(Directive, &mut Draft) -> Parsed<()>;
 
-pub struct Parser<'a> {
-    bytes: &'a [u8],
-    at: usize,
+/// A policy whose files are still being read.
+#[derive(Default)]
+pub struct Draft {
+    pub settings: Vec<Settings>,
+    pub specs: Vec<Spec>,
+    pub aliases: Aliases,
+    pub errors: Vec<Error>,
 }
 
-const ALIASES: [&str; 5] = [
-    "User_Alias",
-    "Runas_Alias",
-    "Host_Alias",
-    "Cmnd_Alias",
-    "Cmd_Alias",
+struct Parser<'a> {
+    file: &'a Path,
+    bytes: &'a [u8],
+    at: usize,
+    /// The alias names of this entry, and where they stand.
+    uses: Vec<(Kind, String, usize)>,
+}
+
+const ALIASES: [(&str, Kind); 5] = [
+    ("User_Alias", Kind::User),
+    ("Runas_Alias", Kind::Runas),
+    ("Host_Alias", Kind::Host),
+    ("Cmnd_Alias", Kind::Command),
+    ("Cmd_Alias", Kind::Command),
+];
+/// Tags of sudoers(5) that this does not carry out.
+const TAGS: [&str; 14] = [
+    "EXEC",
+    "NOEXEC",
+    "FOLLOW",
+    "NOFOLLOW",
+    "INTERCEPT",
+    "NOINTERCEPT",
+    "LOG_INPUT",
+    "NOLOG_INPUT",
+    "LOG_OUTPUT",
+    "NOLOG_OUTPUT",
+    "MAIL",
+    "NOMAIL",
+    "LOG_SUBCMDS",
+    "NOLOG_SUBCMDS",
 ];
 
 /// Read the entries of one file. After an error, go on behind the entry, so
 /// that one look shows the other bad lines too. `include` gets each include directive
 /// at its place among the rules.
-pub fn parse(
-    file: &Path,
-    bytes: &[u8],
-    defaults: &mut Defaults,
-    specs: &mut Vec<Spec>,
-    errors: &mut Vec<Error>,
-    include: Include<'_>,
-) {
-    let mut parser = Parser { bytes, at: 0 };
+pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>) {
+    let mut parser = Parser {
+        file,
+        bytes,
+        at: 0,
+        uses: Vec::new(),
+    };
     while parser.at < bytes.len() {
         let start = parser.at;
-        let parsed = parser.entry(defaults).and_then(|entry| match entry {
+        let parsed = parser.entry(draft).and_then(|entry| match entry {
             Entry::Nothing => Ok(()),
-            Entry::Rule(users, commands) => {
-                specs.push(Spec {
-                    users,
-                    commands,
-                    file: file.to_owned(),
-                    line: parser.position(start).0,
-                });
+            Entry::Rule(users, lists) => {
+                draft
+                    .specs
+                    .extend(lists.into_iter().map(|(hosts, commands)| Spec {
+                        users: users.clone(),
+                        hosts,
+                        commands,
+                        file: file.to_owned(),
+                    }));
                 Ok(())
             }
             Entry::Include(directive) => {
                 let next = std::mem::replace(&mut parser.at, start);
-                let included = include(directive, defaults, specs, errors);
+                let included = include(directive, draft);
                 if included.is_ok() {
                     parser.at = next;
                 }
                 included
             }
         });
+        for (kind, name, at) in std::mem::take(&mut parser.uses) {
+            let place = parser.place(at);
+            draft.aliases.uses.push((kind, name, place));
+        }
         if let Err(why) = parsed {
-            errors.push(Error {
+            draft.errors.push(Error {
                 file: file.to_owned(),
                 at: Some(parser.position(parser.at)),
                 why,
@@ -72,7 +105,8 @@ pub fn parse(
 
 enum Entry {
     Nothing,
-    Rule(Vec<Item<Who>>, Vec<Command>),
+    /// The users, and the commands for each host list.
+    Rule(Vec<Item<Who>>, Vec<(Vec<Item<Host>>, Vec<Command>)>),
     Include(Directive),
 }
 
@@ -86,6 +120,21 @@ impl<'a> Parser<'a> {
             .rposition(|&b| b == b'\n')
             .map_or(0, |i| i + 1);
         (line + 1, before.len() - start + 1)
+    }
+    fn place(&self, at: usize) -> Place {
+        Place {
+            file: self.file.to_owned(),
+            at: self.position(at),
+        }
+    }
+    /// An alias, whose members come later.
+    fn alias<T>(&mut self, kind: Kind, name: &[u8], at: usize) -> Alias<T> {
+        let name = String::from_utf8_lossy(name).into_owned();
+        self.uses.push((kind, name.clone(), at));
+        Alias {
+            name,
+            members: Rc::default(),
+        }
     }
 
     /// The next byte, behind any continued line end.
@@ -143,7 +192,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn entry(&mut self, defaults: &mut Defaults) -> Parsed<Entry> {
+    fn entry(&mut self, draft: &mut Draft) -> Parsed<Entry> {
         self.blank();
         match self.peek() {
             None | Some(b'\n') => return self.end().map(|()| Entry::Nothing),
@@ -165,32 +214,93 @@ impl<'a> Parser<'a> {
             }
             Some(_) => {}
         }
-        if self.keyword("Defaults") {
-            self.defaults(defaults)?;
+        if let Some(scope) = self.scope()? {
+            let settings = self.settings()?;
+            self.end()?;
+            draft.settings.push(Settings { scope, settings });
+            return Ok(Entry::Nothing);
+        }
+        if let Some(&(_, kind)) = ALIASES.iter().find(|(word, _)| self.keyword(word)) {
+            self.define(kind, &mut draft.aliases)?;
             return self.end().map(|()| Entry::Nothing);
         }
-        let rest = &self.bytes[self.at..];
-        if let Some(scope) = rest.strip_prefix(b"Defaults") {
-            if matches!(scope.first(), Some(b'@' | b':' | b'!' | b'>')) {
-                return Err(
-                    "Defaults for one host, user, command, or runas user are not supported".into(),
-                );
-            }
-        }
-        if ALIASES.iter().any(|alias| self.keyword(alias)) {
-            return Err("aliases are not supported".into());
-        }
-        let users = self.list(|p| p.who("user"))?;
-        let mut commands = Vec::new();
+        let users = self.list(|p| p.who(Kind::User))?;
+        let mut lists = Vec::new();
         loop {
-            self.hosts()?;
-            self.commands(&mut commands)?;
+            let hosts = self.list(Self::host)?;
+            if !self.next_is(b'=') {
+                return Err("syntax error: '=' was expected".into());
+            }
+            lists.push((hosts, self.commands()?));
             if !self.next_is(b':') {
                 break;
             }
         }
         self.end()?;
-        Ok(Entry::Rule(users, commands))
+        Ok(Entry::Rule(users, lists))
+    }
+
+    /// `Defaults`, and what a mark behind it limits the entry to.
+    fn scope(&mut self) -> Parsed<Option<Scope>> {
+        if self.keyword("Defaults") {
+            return Ok(Some(Scope::All));
+        }
+        let mark = self.bytes[self.at..].strip_prefix(b"Defaults");
+        let mark = mark.and_then(|rest| rest.first()).copied();
+        if !matches!(mark, Some(b'@' | b':' | b'>' | b'!')) {
+            return Ok(None);
+        }
+        self.at += b"Defaults@".len();
+        Ok(Some(match mark {
+            Some(b'@') => Scope::Host(self.list(Self::host)?),
+            Some(b':') => Scope::User(self.list(|p| p.who(Kind::User))?),
+            Some(b'>') => Scope::Runas(self.list(|p| p.who(Kind::Runas))?),
+            _ => Scope::Command(self.list(|p| p.command(false))?),
+        }))
+    }
+
+    /// `NAME = MEMBER, ...`, and more of them, each behind a `:`.
+    fn define(&mut self, kind: Kind, aliases: &mut Aliases) -> Parsed<()> {
+        loop {
+            self.blank();
+            let start = self.at;
+            let name = self.word();
+            if !alias(name.as_bytes()) || name == "ALL" {
+                self.at = start;
+                return Err(if name == "ALL" {
+                    "syntax error, reserved word ALL used as an alias name".into()
+                } else {
+                    "syntax error: the name of an alias was expected".into()
+                });
+            }
+            self.blank();
+            if !self.next_is(b'=') {
+                return Err("syntax error: '=' was expected".into());
+            }
+            let place = self.place(start);
+            match kind {
+                Kind::User => {
+                    let members = self.list(|p| p.who(kind))?;
+                    aliases.users.define(name, members, place)
+                }
+                Kind::Runas => {
+                    let members = self.list(|p| p.who(kind))?;
+                    aliases.runas.define(name, members, place)
+                }
+                Kind::Host => {
+                    let members = self.list(Self::host)?;
+                    aliases.hosts.define(name, members, place)
+                }
+                Kind::Command => {
+                    let members = self.list(|p| p.command(true))?;
+                    aliases.commands.define(name, members, place)
+                }
+            }
+            .inspect_err(|_| self.at = start)?;
+            if !self.next_is(b':') {
+                return Ok(());
+            }
+        }
     }
 
     fn include_path(&mut self) -> Parsed<Vec<u8>> {
@@ -257,7 +367,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn defaults(&mut self, defaults: &mut Defaults) -> Parsed<()> {
+    fn settings(&mut self) -> Parsed<Vec<Setting>> {
+        let mut settings = Vec::new();
         loop {
             self.blank();
             let mut on = true;
@@ -294,14 +405,16 @@ impl<'a> Parser<'a> {
                 value = Some((operator, self.value()?));
             }
             let end = self.at;
-            if let Err(why) = defaults.apply(&name, on, value) {
+            let setting = Setting { name, on, value };
+            if let Err(why) = Defaults::default().apply(&setting) {
                 self.at = start;
                 return Err(why);
             }
+            settings.push(setting);
             self.at = end;
             self.blank();
             if !self.next_is(b',') {
-                return Ok(());
+                return Ok(settings);
             }
         }
     }
@@ -378,30 +491,37 @@ impl<'a> Parser<'a> {
             .filter(|&id| id != u32::MAX)
             .ok_or_else(|| "syntax error: a numeric ID was expected".into())
     }
-    fn who(&mut self, kind: &str) -> Parsed<Who> {
+    fn who(&mut self, kind: Kind) -> Parsed<Who> {
+        self.who_or_group(kind, false)
+    }
+    /// `group` is for the group list of a runas list, where `%` has no place.
+    fn who_or_group(&mut self, kind: Kind, group: bool) -> Parsed<Who> {
         let start = self.at;
         let who = if self.next_is(b'"') {
             self.quoted_with(Self::escaped_in_name).and_then(|text| {
                 // Quotes hold the prefix too.
                 let mut inner = Parser {
+                    file: self.file,
                     bytes: &text,
                     at: 0,
+                    uses: Vec::new(),
                 };
-                let who = inner.who_text(kind, true)?;
+                let who = inner.who_text(kind, group, true)?;
                 if inner.at < text.len() {
                     return Err("syntax error: a name was expected".into());
                 }
                 Ok(who)
             })
         } else {
-            self.who_text(kind, false)
+            self.who_text(kind, group, false)
         };
         if who.is_err() {
             self.at = start;
         }
         who
     }
-    fn who_text(&mut self, kind: &str, quoted: bool) -> Parsed<Who> {
+    fn who_text(&mut self, kind: Kind, plain: bool, quoted: bool) -> Parsed<Who> {
+        let start = self.at;
         let rest = |p: &mut Self| {
             if !quoted {
                 return p.name();
@@ -412,7 +532,7 @@ impl<'a> Parser<'a> {
                 .filter(|name| !name.is_empty())
                 .ok_or_else(|| "syntax error: a name was expected".into())
         };
-        let group = kind != "group" && self.next_is(b'%');
+        let group = !plain && self.next_is(b'%');
         if self.next_is(b'#') {
             let id = self.id()?;
             return Ok(if group { Who::GroupId(id) } else { Who::Id(id) });
@@ -420,7 +540,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Some(b'+') => return Err("netgroups are not supported".into()),
             Some(b':') if group => return Err("groups of other databases are not supported".into()),
-            Some(b'%') if kind == "group" => {
+            Some(b'%') if plain => {
                 return Err("syntax error: a runas group has no '%'".into())
             }
             _ => {}
@@ -433,31 +553,39 @@ impl<'a> Parser<'a> {
             return Ok(Who::All);
         }
         if !quoted && alias(&name) {
-            return Err(format!(
-                "{} is an undefined alias: aliases are not supported",
-                String::from_utf8_lossy(&name)
-            ));
+            return Ok(Who::Alias(self.alias(kind, &name, start)));
         }
         Ok(Who::Name(name))
     }
 
-    /// The host list, which can only name the reserved word, and the `=` behind it.
-    fn hosts(&mut self) -> Parsed<()> {
-        self.blank();
+    fn host(&mut self) -> Parsed<Host> {
         let start = self.at;
-        let all = self.peek() != Some(b'!') && self.name()? == b"ALL";
-        self.blank();
-        if !all || self.peek() == Some(b',') {
+        if self.peek() == Some(b'+') {
+            return Err("netgroups are not supported".into());
+        }
+        let quoted = self.next_is(b'"');
+        let name = if quoted {
+            self.quoted()?
+        } else {
+            self.name()?
+        };
+        // Digits and dots, or colons, or a mask.
+        let address = name.iter().all(|b| b.is_ascii_digit() || *b == b'.')
+            || name.contains(&b'/')
+            || name.contains(&b':');
+        if address {
             self.at = start;
-            return Err("the only host that is supported is ALL".into());
+            return Err("host addresses are not supported".into());
         }
-        if !self.next_is(b'=') {
-            return Err("syntax error: '=' was expected".into());
-        }
-        Ok(())
+        Ok(match &name[..] {
+            b"ALL" if !quoted => Host::All,
+            _ if !quoted && alias(&name) => Host::Alias(self.alias(Kind::Host, &name, start)),
+            _ => Host::Name(name),
+        })
     }
 
-    fn commands(&mut self, commands: &mut Vec<Command>) -> Parsed<()> {
+    fn commands(&mut self) -> Parsed<Vec<Command>> {
+        let mut commands = Vec::new();
         let mut runas = None;
         let (mut passwd, mut setenv) = (None, None);
         loop {
@@ -470,8 +598,12 @@ impl<'a> Parser<'a> {
                 let start = self.at;
                 let word = self.word();
                 self.blank();
+                let known = ["PASSWD", "NOPASSWD", "SETENV", "NOSETENV"].contains(&&word[..])
+                    || TAGS.contains(&&word[..])
+                    || word.starts_with("sha");
                 match self.peek() {
-                    Some(b':') if !word.is_empty() && word != "ALL" => {
+                    // An alias can stand before a colon too.
+                    Some(b':') if known => {
                         match &word[..] {
                             "PASSWD" => passwd = Some(true),
                             "NOPASSWD" => passwd = Some(false),
@@ -495,7 +627,7 @@ impl<'a> Parser<'a> {
                 }
             }
             let negated = self.negation();
-            let what = self.command()?;
+            let what = self.command(true)?;
             commands.push(Command {
                 runas: runas.clone(),
                 passwd,
@@ -505,7 +637,7 @@ impl<'a> Parser<'a> {
             });
             self.blank();
             if !self.next_is(b',') {
-                return Ok(());
+                return Ok(commands);
             }
         }
     }
@@ -525,13 +657,13 @@ impl<'a> Parser<'a> {
         let mut runas = Runas::default();
         self.blank();
         if !matches!(self.peek(), Some(b':' | b')')) {
-            runas.users = self.list(|p| p.who("runas user"))?;
+            runas.users = self.list(|p| p.who(Kind::Runas))?;
         }
         self.blank();
         if self.next_is(b':') {
             self.blank();
             if self.peek() != Some(b')') {
-                runas.groups = self.list(|p| p.who("group"))?;
+                runas.groups = self.list(|p| p.who_or_group(Kind::Runas, true))?;
             }
         }
         self.blank();
@@ -541,17 +673,24 @@ impl<'a> Parser<'a> {
         Ok(runas)
     }
 
-    fn command(&mut self) -> Parsed<What> {
+    /// A Defaults entry for a command has no room for `arguments`.
+    fn command(&mut self, arguments: bool) -> Parsed<What> {
         let start = self.at;
         if self.peek() != Some(b'/') {
             let word = self.word();
-            self.at = if word == "ALL" { self.at } else { start };
+            if word == "ALL" {
+                return Ok(What::All);
+            }
+            if alias(word.as_bytes()) {
+                return Ok(What::Alias(self.alias(
+                    Kind::Command,
+                    word.as_bytes(),
+                    start,
+                )));
+            }
+            self.at = start;
             return match &word[..] {
-                "ALL" => Ok(What::All),
                 "sudoedit" | "list" => Err(format!("the command {word} is not supported")),
-                _ if alias(word.as_bytes()) => Err(format!(
-                    "{word} is an undefined alias: aliases are not supported"
-                )),
                 _ if self.peek() == Some(b'^') => {
                     Err("regular expressions are not supported".into())
                 }
@@ -559,6 +698,9 @@ impl<'a> Parser<'a> {
             };
         }
         let path = self.pattern()?;
+        if !arguments {
+            return Ok(What::Path(path, Args::Any));
+        }
         let mut args: Option<Vec<u8>> = None;
         // Escaped quotes are an argument.
         let mut quotes = false;

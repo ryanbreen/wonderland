@@ -304,6 +304,7 @@ pub fn run_with_args(
         } else {
             Follow::Physical
         },
+        unsorted: true,
         ..Default::default()
     };
     let mut reference = None;

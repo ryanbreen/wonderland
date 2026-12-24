@@ -65,50 +65,49 @@ struct Run<'a, W> {
     printed: bool,
 }
 
-// Input ends at LF. A match selects its whole line once, including
-// overlapping matches. Inverted output can copy entire gaps at once.
+/// Scan BLOCK, which ends at LF. A match selects its line, and inverted output
+/// can copy the whole gap between two. NUMBER is the number of lines before.
 fn scan_lines(
     re: &bu_regex::Union,
-    mut buf: &[u8],
-    o: &Options,
-    out: &mut impl Write,
+    block: &[u8],
+    number: &mut usize,
+    printer: &mut Output<impl Write>,
 ) -> io::Result<usize> {
+    let o = printer.opts;
+    let plain = !o.number && !printer.show;
     let mut count = 0;
-    loop {
-        let hit = re.find_at_bytes(buf, 0).map_err(io::Error::other)?;
-        let (start, end) = match &hit {
-            Some(m) => {
-                let start = buf[..m.start]
-                    .iter()
-                    .rposition(|&b| b == b'\n')
-                    .map_or(0, |i| i + 1);
-                let end = m.end + buf[m.end..].iter().position(|&b| b == b'\n').unwrap() + 1;
-                (start, end)
-            }
-            None => (buf.len(), buf.len()),
-        };
-        let selected = if o.invert {
-            &buf[..start]
-        } else {
-            &buf[start..end]
-        };
+    let mut pos = 0;
+    let lines = |part: &[u8]| part.iter().filter(|&&b| b == b'\n').count();
+    while pos < block.len() {
+        let hit = re.line(block, pos).map_err(io::Error::other)?;
+        let (start, end) = hit.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
+        let selected = if o.invert { pos..start } else { start..end };
+        if o.number && !o.invert {
+            *number += lines(&block[pos..start]);
+        }
         if !selected.is_empty() {
+            if o.quiet || o.list.is_some() {
+                return Ok(1);
+            }
             if o.count {
-                count += if o.invert {
-                    selected.iter().filter(|&&b| b == b'\n').count()
-                } else {
-                    1
-                };
+                count += if o.invert { lines(&block[selected]) } else { 1 };
+            } else if plain {
+                printer.out.write_all(&block[selected])?;
+                count += 1;
             } else {
-                out.write_all(selected)?;
-                count = 1;
+                for line in block[selected].split_inclusive(|&b| b == b'\n') {
+                    *number += 1;
+                    printer.line(*number, line)?;
+                }
+                count += 1;
             }
         }
-        if end == buf.len() {
-            return Ok(count);
+        if o.number && o.invert && start < end {
+            *number += 1;
         }
-        buf = &buf[end..];
+        pos = end;
     }
+    Ok(count)
 }
 
 impl<W: Write> Run<'_, W> {
@@ -165,6 +164,7 @@ impl<W: Write> Run<'_, W> {
             path,
             bu_walk::Options {
                 follow,
+                unsorted: true,
                 ..Default::default()
             },
             |path, event| {
@@ -269,18 +269,15 @@ impl<W: Write> Run<'_, W> {
         let mut inspected = 0usize;
         let detect = o.binary != Binary::Text && o.delim != 0;
         let lines = if o.delim == b'\n'
-            && !show
-            && !o.number
             && !o.byte
+            && !o.tab
             && !o.context
             && !o.only
             && !o.color
             && !o.flush
-            && !o.quiet
-            && o.list.is_none()
             && o.max.is_none()
         {
-            self.search.lines(o)
+            self.search.lines()
         } else {
             None
         };
@@ -318,9 +315,12 @@ impl<W: Write> Run<'_, W> {
                         if let Some(last) = buf.iter().rposition(|&b| b == b'\n') {
                             let block = &buf[..=last];
                             if !detect || std::str::from_utf8(block).is_ok() {
-                                let hits = scan_lines(re, block, o, printer.out)?;
+                                let hits = scan_lines(re, block, &mut number, &mut printer)?;
                                 self.matched |= hits != 0;
                                 count += hits;
+                                if hits != 0 && (o.quiet || o.list.is_some()) {
+                                    break 'records;
+                                }
                                 input.consume(last + 1);
                                 inspected -= last + 1;
                                 continue 'records;
@@ -400,6 +400,7 @@ impl<W: Write> Run<'_, W> {
             input.seek(SeekFrom::Start(start + end))?;
         }
         if printer.suppressed && o.binary == Binary::Detect {
+            printer.out.flush()?;
             report(name, "binary file matches");
         }
         printer.summary(count)?;

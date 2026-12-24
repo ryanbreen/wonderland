@@ -1,0 +1,8 @@
+Archive:  z.zip
+ extracting: dest/held/in            
+    linking: dest/current            -> shared/tool 
+ extracting: dest/a-name-of-22-characters  
+   creating: dest/a-name-of-24-characters/
+ extracting: dest/a-name-of-24-characters/longer  
+finishing deferred symbolic links:
+  dest/current           -> shared/tool

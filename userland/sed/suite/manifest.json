@@ -749,6 +749,10 @@
     {"id": "lone-operator", "argv": ["-E", "s/(*a)/b/", "a"], "source": "gnu", "fixture": "data"},
     {"id": "empty-change", "argv": ["2c\\", "a"], "source": "gnu", "fixture": "data"},
     {"id": "empty-before", "argv": ["2i\\", "a"], "source": "gnu", "fixture": "data"},
-    {"id": "edit-directory", "argv": ["-i", "p", "."], "source": "gnu", "fixture": "data"}
+    {"id": "edit-directory", "argv": ["-i", "p", "."], "source": "gnu", "fixture": "data"},
+    {"id": "highest-reference", "argv": ["-E", "s/(a)/\\2\\3/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "list-null", "argv": ["-nz", "l 20", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "groups-and-case", "argv": ["s/\\([a-z]\\)\\([^ ]*\\) \\(.*\\)/\\3 \\u\\2\\E-\\1&/;y/1l/L!/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "stacked-intervals", "argv": ["-E", "s/(a{1,2}?)(a*)/<\\1|\\2>/;s/b{2}?/[&]/g"], "source": "gnu"}
   ]
 }

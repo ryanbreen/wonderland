@@ -211,10 +211,10 @@ Wonderland is pre-release, and being on the list does not mean that every option
   and modes for these commands. 4,420 of them, or 53.4%, are used by at least one test case.
   Of the 2,171 marked as being in daily use, 1,986 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `cp`, and `dig` have a case for every option listed, and `curl` has one for
-  245 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
+  234 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
   missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3 and no
-  Kerberos logins, and `wget` cannot use a proxy.
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, FTP
+  over TLS, or Kerberos logins, and `wget` cannot use a proxy.
   `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
   devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
   pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
@@ -355,13 +355,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 9,569 cases. bcapture records the 8,637 marked
-`"source":"gnu"`, and the 932 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 9,020 rows, for 561 commands: 8,905 name a pinned reference program
-(319 of them with a `manual:` note, for a case bcapture did not record), 101 record
+The suites' manifests hold 9,735 cases. bcapture records the 8,801 marked
+`"source":"gnu"`, and the 934 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 9,188 rows, for 561 commands: 9,073 name a pinned reference program
+(323 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 585 of 9,569 cases
-have no ORACLE row (585 of the 932 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 583 of 9,735 cases
+have no ORACLE row (583 of the 934 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

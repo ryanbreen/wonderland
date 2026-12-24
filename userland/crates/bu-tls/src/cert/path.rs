@@ -2,11 +2,12 @@
 //! section 6), and what is wrong when there is none. The numbers are those that
 //! verify(1ssl) lists, as programs print them.
 use super::revoked::Revocations;
-use super::{signature_algorithm, Certificate, Der};
+use super::{signature_algorithm, Algorithm, Certificate, Der};
 
 pub(crate) const FINE: u8 = 0;
 /// The uses of a server's key, of which one is enough: to sign, or to take a secret.
-const SERVER: u8 = 128 | 32;
+const SERVER: u8 = SIGNER | 32;
+const SIGNER: u8 = 128;
 
 /// What a number says.
 pub(crate) fn text(code: u8) -> &'static str {
@@ -60,7 +61,10 @@ impl Certificate<'_> {
     }
     /// Whether the key of `issuer` signed this one.
     pub(super) fn signed_by(&self, issuer: &Self) -> bool {
-        let algorithm = signature_algorithm(Der(self.algorithm)).filter(|_| !issuer.weak());
+        let algorithm = signature_algorithm(Der(self.algorithm)).filter(|own| {
+            let half = matches!(own, Algorithm::Ec(224) | Algorithm::Pkcs1(224));
+            !issuer.weak() && !(half && self.strict)
+        });
         algorithm.is_some_and(|own| issuer.key.made(own, self.signed, self.signature))
     }
     fn issued_by(&self, issuer: &Self, now: i64, depth: u32, budget: &mut usize) -> bool {
@@ -78,32 +82,39 @@ impl Certificate<'_> {
     }
 }
 
-fn parsed(raw: &[Vec<u8>], short: bool) -> Vec<Certificate<'_>> {
-    raw.iter().filter_map(|raw| one(raw, short)).collect()
+fn parsed(raw: &[Vec<u8>], short: bool, strict: bool) -> Vec<Certificate<'_>> {
+    let own = raw.iter().filter_map(|raw| one(raw, short, strict));
+    own.collect()
 }
-/// A certificate for which a key of 1024 bits is enough, or not.
-fn one(raw: &[u8], short: bool) -> Option<Certificate<'_>> {
+/// A certificate for which a key of 1024 bits is enough, or not, and a signature
+/// with SHA-224 is not, or is.
+fn one(raw: &[u8], short: bool, strict: bool) -> Option<Certificate<'_>> {
     Some(Certificate {
         short,
+        strict,
         ..Certificate::parse(raw)?
     })
 }
 
 /// Whether a chain, whose first certificate is that of the server, leads to one
 /// of the anchors, and the certificates on the way. The number tells what is
-/// wrong.
+/// wrong. `strict` is that of the settings.
 pub(super) fn judge(
     chain: &[Vec<u8>],
     anchors: &[Vec<u8>],
     lists: Option<&Revocations>,
     now: i64,
     short: bool,
+    strict: bool,
 ) -> Result<Vec<Vec<u8>>, u8> {
-    let certificates = parsed(chain.get(1..).unwrap_or_default(), short);
-    let leaf = chain.first().and_then(|raw| one(raw, short));
+    let certificates = parsed(chain.get(1..).unwrap_or_default(), short, strict);
+    let leaf = chain.first().and_then(|raw| one(raw, short, strict));
     let leaf = leaf.ok_or(20)?;
-    let roots = parsed(anchors, short);
-    let named = anchors.contains(&chain[0]);
+    let roots = parsed(anchors, short, strict);
+    if strict && leaf.usage & SIGNER == 0 {
+        return Err(26);
+    }
+    let named = !strict && anchors.contains(&chain[0]);
     // Lists of revoked certificates have to go all the way up, to an authority
     // that answers for itself.
     if named && lists.is_some() && leaf.issuer != leaf.subject {

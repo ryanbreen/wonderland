@@ -271,7 +271,8 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             ));
         }
     }
-    let mut map: [Option<u8>; 256] = std::array::from_fn(|i| Some(i as u8));
+    let mut map: [u8; 256] = std::array::from_fn(|i| i as u8);
+    let mut keep = [true; 256];
     let mut squash = [false; 256];
     if squeeze {
         for &c in if need == 2 { &b } else { &a } {
@@ -283,30 +284,47 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     }
     for (i, c) in a.into_iter().enumerate() {
         if delete {
-            map[c as usize] = None
+            keep[c as usize] = false
         } else if translate {
-            map[c as usize] = Some(*b.get(i).or(b.last()).ok_or_else(|| {
+            map[c as usize] = *b.get(i).or(b.last()).ok_or_else(|| {
                 io::Error::other("when not truncating set1, string2 must be non-empty")
-            })?)
+            })?
         }
     }
     let mut input = io::stdin().lock();
     bu_io::stdout(|w| {
-        let mut buf = [0; 16384];
-        let mut last = None;
+        let mut buf = vec![0; 64 * 1024];
+        // The byte before, once there is one.
+        let mut last = 256;
         loop {
             let n = input.read(&mut buf)?;
             if n == 0 {
                 return Ok(());
             }
-            let mut used = 0;
-            for i in 0..n {
-                if let Some(c) = map[buf[i] as usize] {
-                    if last != Some(c) || !squash[c as usize] {
-                        buf[used] = c;
-                        used += 1;
-                        last = Some(c)
-                    }
+            let mut used = n;
+            if translate {
+                for b in &mut buf[..n] {
+                    *b = map[usize::from(*b)]
+                }
+            }
+            // Store every byte, and step past only the ones that stay.
+            if delete {
+                used = 0;
+                for i in 0..n {
+                    let c = buf[i];
+                    buf[used] = c;
+                    used += usize::from(keep[usize::from(c)]);
+                }
+            }
+            if squeeze {
+                let kept = used;
+                used = 0;
+                for i in 0..kept {
+                    let c = buf[i];
+                    let again = last == u16::from(c);
+                    last = u16::from(c);
+                    buf[used] = c;
+                    used += usize::from(!(again & squash[usize::from(c)]));
                 }
             }
             w.write_all(&buf[..used])?

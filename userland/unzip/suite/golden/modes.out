@@ -1,0 +1,19 @@
+Archive:  z.zip
+   creating: dest/shared/
+ extracting: dest/shared/tool        
+ extracting: dest/shared/special     
+ extracting: dest/held/in            
+    linking: dest/current            -> shared/tool 
+ extracting: dest/a-name-of-22-characters  
+   creating: dest/a-name-of-24-characters/
+ extracting: dest/a-name-of-24-characters/longer  
+ extracting: dest/dos                
+ extracting: dest/dos-read-only      
+ extracting: dest/dos-agrees         
+ extracting: dest/dos-differs        
+   creating: dest/dos-folder/
+ extracting: dest/windows            
+ extracting: dest/mac                
+ extracting: dest/macos              
+finishing deferred symbolic links:
+  dest/current           -> shared/tool

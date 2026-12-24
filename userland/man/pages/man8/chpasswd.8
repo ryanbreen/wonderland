@@ -4,18 +4,18 @@ chpasswd \- Read login:password pairs from standard input and commit them togeth
 .SH SYNOPSIS
 .B chpasswd [OPTIONS]
 .SH DESCRIPTION
-Input is limited to 1 MiB. Plain passwords contain 8 to 1024 bytes. Imports must satisfy shadow(5) syntax. Login currently supports SHA512.
+Input is limited to 1 MiB. A plain password has 1 to 1024 bytes. If one line is wrong, or names an unknown user, no password changes. Debian's chpasswd changes those on the other lines.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-e, \-\-encrypted
-Import stored password fields.
+Take stored password fields, and write them as they are. Any hash can be written, also one that login cannot check. See passwd(5). An empty field, which would let anyone in, is refused. passwd \-d makes one.
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Use SHA512 (default). SHA256 requests and imports are rejected because login cannot use those records.
+Use SHA512, the default and the only one. Another method is an error, and the exit status is 2.
 .TP
 .B \-s, \-\-sha\-rounds N
-Set the SHA iteration count (default 100000).
+Set the SHA iteration count (default 500000).
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.

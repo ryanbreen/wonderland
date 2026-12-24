@@ -630,6 +630,20 @@ impl Inventory {
                     (program, case.id.as_str()),
                     ("comm", "strict") | ("patch", "forward") | ("ip", "force")
                 )
+                // The download fails, and what it does before that is up to the
+                // option: another try, the body of an error, or no address. The
+                // reference is built without the last two, and says so.
+                || matches!(
+                    (program, case.id.as_str()),
+                    (
+                        "wget",
+                        "refused-again"
+                            | "site-error-body"
+                            | "only-ipv6"
+                            | "lacks-dns-servers"
+                            | "lacks-dns-address"
+                    )
+                )
                 || status.trim() == "1"
                     && matches!(
                         program,

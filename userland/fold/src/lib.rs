@@ -95,6 +95,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 while !rest.is_empty() {
                     let (mut pos, mut col, mut blank) = (0, 0usize, 0);
                     while pos < rest.len() {
+                        // Printable ASCII takes one column in every mode.
+                        let room = width.saturating_sub(col).min(rest.len() - pos);
+                        let run = &rest[pos..pos + room];
+                        let plain = run
+                            .iter()
+                            .position(|b| !matches!(b, b' '..=b'~'))
+                            .unwrap_or(room);
+                        if plain != 0 {
+                            if spaces {
+                                let last = run[..plain].iter().rposition(|&b| b == b' ');
+                                blank = last.map_or(blank, |i| pos + i + 1);
+                            }
+                            pos += plain;
+                            col += plain;
+                            continue;
+                        }
                         let (ch, n) = {
                             let n = match rest[pos] {
                                 0xc2..=0xdf => 2,

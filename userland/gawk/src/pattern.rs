@@ -1,51 +1,25 @@
 //! Regular expressions, and matches in text that may be taken as bytes.
 use super::{syntax, units, Res};
-use bu_regex::{Captures, Options, Regex, Scanner};
-use std::{borrow::Cow, cell::RefCell, ops::Range};
+use bu_regex::{Captures, Options, Regex};
+use std::{borrow::Cow, ops::Range};
 
-/// A regular expression, and the scanner that answers for it when it can.
-pub(super) struct Pattern {
-    re: Regex,
-    scanner: Option<RefCell<Scanner>>,
-}
+/// A regular expression, whose failures are messages.
+pub(super) struct Pattern(Regex);
 impl Pattern {
     pub(super) fn new(pattern: &[u8], options: Options) -> Result<Self, bu_regex::Error> {
-        let re = Regex::new_bytes(pattern, options)?;
-        // A literal text is found faster by itself.
-        let (literal, complete) = re.literal_prefix();
-        let scanner = if complete && !literal.is_empty() {
-            None
-        } else {
-            Scanner::new(&re).map(RefCell::new)
-        };
-        Ok(Self { re, scanner })
+        Regex::new_bytes(pattern, options).map(Self)
     }
     #[inline]
     pub(super) fn is_match(&self, text: &[u8]) -> Res<bool> {
-        if let Some(scanner) = &self.scanner {
-            if let Some(hit) = scanner.borrow_mut().is_match(&self.re, text) {
-                return Ok(hit);
-            }
-        }
-        Ok(self.re.is_match_bytes(text).map_err(|e| e.to_string())?)
+        Ok(self.0.is_match_bytes(text).map_err(|e| e.to_string())?)
     }
     #[inline]
     fn find_at(&self, text: &[u8], from: usize) -> Res<Option<Range<usize>>> {
-        if let Some(scanner) = &self.scanner {
-            if let Some(found) = scanner.borrow_mut().find_at(&self.re, text, from) {
-                return Ok(found);
-            }
-        }
-        let found = self.re.find_at_bytes(text, from);
+        let found = self.0.find_at_bytes(text, from);
         Ok(found.map_err(|e| e.to_string())?)
     }
     fn captures(&self, text: &[u8], span: Range<usize>) -> Res<Captures> {
-        if let Some(scanner) = &self.scanner {
-            if let Some(caps) = scanner.borrow_mut().captures(&self.re, text, span.clone()) {
-                return Ok(caps);
-            }
-        }
-        let caps = self.re.captures_at_bytes(text, span.start);
+        let caps = self.0.captures_at_bytes(text, span.start);
         Ok(caps.map_err(|e| e.to_string())?.unwrap_or_default())
     }
     /// The next separator and the earliest place where one could still begin.
@@ -54,7 +28,7 @@ impl Pattern {
         text: &[u8],
         from: usize,
     ) -> Res<(Option<Range<usize>>, usize)> {
-        let found = self.re.separator_at_bytes(text, from);
+        let found = self.0.separator_at_bytes(text, from);
         Ok(found.map_err(|e| e.to_string())?)
     }
 }

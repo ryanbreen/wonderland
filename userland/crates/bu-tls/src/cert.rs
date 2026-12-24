@@ -21,6 +21,7 @@ pub use revoked::Revocations;
 pub(crate) use signature::{pkcs1, pss, roomy, Algorithm, Key};
 pub(crate) use status::status;
 pub use status::Status;
+use std::cell::Cell;
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
@@ -56,6 +57,8 @@ pub(crate) enum Judge<'a> {
     #[cfg(target_os = "macos")]
     System(Option<&'a Revocations>),
     Anyone,
+    /// This one, whose doubts go here instead of ending the connection.
+    Noted(&'a Judge<'a>, &'a Cell<Option<Reason>>),
 }
 
 fn untrusted(reason: Reason) -> io::Error {
@@ -140,11 +143,46 @@ pub(crate) fn trusted(
     settings: &crate::Settings,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let Judge::Noted(judge, doubt) = judge else {
+        return vouched(chain, host, settings, judge);
+    };
+    vouched(chain, host, settings, *judge).or_else(|error| match crate::Fault::of(&error) {
+        Some(crate::Fault::Untrusted(reason)) => {
+            doubt.set(Some(reason));
+            Ok(path::line(chain))
+        }
+        _ => Err(error),
+    })
+}
+fn vouched(
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &crate::Settings,
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
     let leaf = leaf(chain)?;
     if !matches!(judge, Judge::Anyone) {
         let now = now()?;
+        let strict = settings.strict;
+        if strict {
+            // What the certificate says of itself comes before who vouches for it.
+            if !settings.unnamed && !leaf.matches(host) {
+                return Err(untrusted(Reason::Name));
+            }
+            let own = match now {
+                _ if now > leaf.end => 10,
+                _ if now < leaf.start => 9,
+                _ if leaf.key.weak() && !settings.short => 66,
+                _ => path::FINE,
+            };
+            if own != path::FINE {
+                return Err(untrusted(Reason::Path(own)));
+            }
+        }
         let found = match judge {
-            Judge::Roots(anchors, lists) => path::judge(chain, anchors, lists, now, settings.short),
+            Judge::Roots(anchors, lists) => {
+                path::judge(chain, anchors, lists, now, settings.short, strict)
+            }
             #[cfg(target_os = "macos")]
             // The system tells no path, and so no one to answer for a list.
             Judge::System(Some(_)) => Err(3),
@@ -165,9 +203,13 @@ pub(crate) fn trusted(
                 };
                 trusted.then(|| path::line(chain)).ok_or_else(trouble)
             }
-            Judge::Anyone => Ok(Vec::new()),
+            Judge::Anyone | Judge::Noted(..) => Ok(Vec::new()),
         };
-        let path = found.map_err(|code| untrusted(Reason::Path(code)))?;
+        let path = found.map_err(|code| match code {
+            // The date of an issuer, which leaves no one to vouch.
+            9 | 10 if strict => untrusted(Reason::Path(20)),
+            code => untrusted(Reason::Path(code)),
+        })?;
         if !settings.unnamed && !leaf.matches(host) {
             return Err(untrusted(Reason::Name));
         }
@@ -186,7 +228,7 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
 }
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
-    path::judge(chain, &[], None, now, short).map_or_else(|code| code, |_| path::FINE)
+    path::judge(chain, &[], None, now, short, false).map_or_else(|code| code, |_| path::FINE)
 }
 
 struct Certificate<'a> {
@@ -217,6 +259,8 @@ struct Certificate<'a> {
     strange: bool,
     /// Whether 1024 bits are enough for its key.
     short: bool,
+    /// Whether SHA-224 is not enough for its signature.
+    strict: bool,
     /// Where the lists are that could revoke it.
     points: Option<&'a [u8]>,
 }
@@ -273,6 +317,7 @@ impl<'a> Certificate<'a> {
             responds: false,
             strange: false,
             short: false,
+            strict: false,
             points: None,
         };
         if v3 && tbs.peek() == Some(0xa3) {

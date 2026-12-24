@@ -2,6 +2,7 @@ use super::cert::Judge;
 use super::exchange::Secrets;
 use super::hello::*;
 use super::*;
+use std::cell::Cell;
 use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
 
 /// Certificates that the user trusts.
@@ -13,6 +14,12 @@ impl Authorities {
     pub fn read(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
         cert::import(text, false, &mut roots);
+        (!roots.is_empty()).then_some(Self(roots))
+    }
+    /// The same, but without the certificates of servers.
+    pub fn issuers(text: &[u8]) -> Option<Self> {
+        let mut roots = Vec::new();
+        cert::import(text, true, &mut roots);
         (!roots.is_empty()).then_some(Self(roots))
     }
     /// Read every certificate file in a directory. None when it holds no
@@ -52,6 +59,10 @@ pub enum Trust<'a> {
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
+    /// These, for a client that goes on without their word. The reason why no
+    /// one vouches for the server goes here, unless a session goes on, which
+    /// shows no certificate.
+    Noted(&'a Trust<'a>, &'a Cell<Option<Reason>>),
 }
 
 /// What `Trust::Later` finds.
@@ -95,6 +106,12 @@ pub struct Settings<'a> {
     /// Leave it to the caller to refuse a certificate for another name, which
     /// `named` tells, so that it can say more about it.
     pub unnamed: bool,
+    /// Only authorities vouch for a server, and a certificate that is trusted
+    /// as such does not vouch for itself. It has to be one for signatures, and
+    /// SHA-224 is not enough for that of an authority. What is wrong with its
+    /// name or its dates is told before the lack of an authority, and the dates
+    /// of an authority count as such a lack.
+    pub strict: bool,
     /// Ask for the status of the server's certificate, which `status` tells.
     pub status: bool,
     /// Take this up again if the server still knows it.
@@ -140,6 +157,7 @@ impl Default for Settings<'_> {
             short: false,
             revoked: None,
             unnamed: false,
+            strict: false,
             status: false,
             session: None,
             early: None,
@@ -206,7 +224,8 @@ impl<S: Read + Write> Client<S> {
     ) -> io::Result<older::Agreed> {
         let groups = exchange::offered(settings);
         let schemes = schemes(settings);
-        if groups.is_empty() {
+        // Without one, TLS 1.2 still has the exchanges that need no curve.
+        if groups.is_empty() && settings.newest == Version::Tls13 {
             return Err(Fault::NoGroup.into());
         }
         if schemes.is_empty() {
@@ -278,8 +297,12 @@ impl<S: Read + Write> Client<S> {
         } else {
             hs.say(stream, 1, &hs.log)?;
         }
+        let (trust, doubt) = match settings.trust {
+            Trust::Noted(trust, doubt) => (*trust, Some(doubt)),
+            trust => (trust, None),
+        };
         let grounds;
-        let (trust, revoked) = match settings.trust {
+        let (trust, revoked) = match trust {
             Trust::Later(find) => {
                 grounds = find()?;
                 let trust = match &grounds.authorities {
@@ -299,11 +322,24 @@ impl<S: Read + Write> Client<S> {
             Trust::System => Judge::System(revoked),
             #[cfg(not(target_os = "macos"))]
             Trust::System => {
-                system = cert::anchors()?;
+                let found = cert::anchors();
+                // Without a store no one vouches for the server, which is
+                // only worth a note here.
+                system = match doubt {
+                    Some(_) => found.unwrap_or_default(),
+                    None => found?,
+                };
                 Judge::Roots(&system, revoked)
             }
             Trust::Only(named) => Judge::Roots(&named.0, revoked),
-            Trust::Anyone | Trust::Later(_) => Judge::Anyone,
+            Trust::Anyone => Judge::Anyone,
+            Trust::Later(_) | Trust::Noted(..) => {
+                return Err(io::Error::other("one trust inside another"));
+            }
+        };
+        let judge = match doubt {
+            Some(doubt) => Judge::Noted(&judge, doubt),
+            None => judge,
         };
         let mut hello = hs.next(stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;

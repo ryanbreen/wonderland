@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
     fs::File,
-    io::{self, BufReader, Read, Write},
+    io::{self, Read, Write},
     process::ExitCode,
 };
 const Z85: &[u8] =
@@ -30,6 +30,101 @@ fn invalid() -> io::Error {
     io::Error::other("invalid input")
 }
 
+/// Encoded output, broken into lines of `wrap` characters unless that is 0.
+struct Lines<'a, W> {
+    out: &'a mut W,
+    wrap: usize,
+    column: usize,
+    /// A block with its line breaks, kept to reuse its memory.
+    block: Vec<u8>,
+}
+impl<W: Write> Lines<'_, W> {
+    fn put(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        if self.wrap == 0 {
+            return self.out.write_all(bytes);
+        }
+        self.block.clear();
+        while !bytes.is_empty() {
+            let n = bytes.len().min(self.wrap - self.column);
+            self.block.extend_from_slice(&bytes[..n]);
+            self.column += n;
+            if self.column == self.wrap {
+                self.block.push(b'\n');
+                self.column = 0;
+            }
+            bytes = &bytes[n..];
+        }
+        self.out.write_all(&self.block)
+    }
+}
+
+/// Encode whole groups of `FROM` bytes as `TO` characters. Return the number of bytes read.
+fn encode<const FROM: usize, const TO: usize>(
+    alphabet: &[u8],
+    input: &[u8],
+    out: &mut Vec<u8>,
+) -> usize {
+    let bits = 8 * FROM / TO;
+    let mut table = [0; 64];
+    table[..alphabet.len()].copy_from_slice(alphabet);
+    let whole = input.len() / FROM * FROM;
+    out.resize(whole / FROM * TO, 0);
+    for (from, to) in input
+        .chunks_exact(FROM)
+        .zip(out.as_mut_slice().chunks_exact_mut(TO))
+    {
+        let group = from.iter().fold(0u64, |acc, &b| acc << 8 | u64::from(b));
+        for (i, c) in to.iter_mut().enumerate() {
+            let value = group >> (bits * (TO - 1 - i));
+            *c = table[(value & ((1 << bits) - 1)) as usize & 63];
+        }
+    }
+    whole
+}
+
+/// Decode whole groups of `FROM` characters as `TO` bytes, up to the first
+/// group that holds anything else. Return the number of characters read.
+fn decode<const FROM: usize, const TO: usize>(
+    lookup: &[u8; 256],
+    input: &[u8],
+    out: &mut Vec<u8>,
+) -> usize {
+    let bits = 8 * TO / FROM;
+    out.clear();
+    let mut read = 0;
+    for from in input.chunks_exact(FROM) {
+        let (mut group, mut seen) = (0u64, 0);
+        for &c in from {
+            let value = lookup[c as usize];
+            seen |= value;
+            group = group << bits | u64::from(value);
+        }
+        if seen >= 128 {
+            break;
+        }
+        let bytes = group.to_be_bytes();
+        let mut to = [0; TO];
+        to.copy_from_slice(&bytes[8 - TO..]);
+        out.extend_from_slice(&to);
+        read += FROM;
+    }
+    read
+}
+
+/// Convert the whole groups at the front of `input`. This is not generic, so
+/// that it is compiled here, for speed, and not again in each caller's crate.
+fn groups(alphabet: &[u8], lookup: Option<&[u8; 256]>, input: &[u8], out: &mut Vec<u8>) -> usize {
+    match (alphabet.len(), lookup) {
+        (64, None) => encode::<3, 4>(alphabet, input, out),
+        (32, None) => encode::<5, 8>(alphabet, input, out),
+        (16, None) => encode::<1, 2>(alphabet, input, out),
+        (64, Some(lookup)) => decode::<4, 3>(lookup, input, out),
+        (32, Some(lookup)) => decode::<8, 5>(lookup, input, out),
+        (16, Some(lookup)) => decode::<2, 1>(lookup, input, out),
+        _ => 0,
+    }
+}
+
 struct Codec<'a> {
     name: &'a str,
     decode: bool,
@@ -38,7 +133,7 @@ struct Codec<'a> {
 }
 
 impl Codec<'_> {
-    fn convert(&self, input: impl Read, out: &mut impl Write) -> io::Result<()> {
+    fn convert(&self, mut input: impl Read, out: &mut impl Write) -> io::Result<()> {
         let alphabet: &[u8] = match self.name {
             "base64" => b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
             "base64url" => b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
@@ -56,19 +151,12 @@ impl Codec<'_> {
                 lookup[b.to_ascii_lowercase() as usize] = i as u8;
             }
         }
-        let mut column = 0;
-        let mut emit = |b: u8| -> io::Result<()> {
-            out.write_all(&[b])?;
-            if !self.decode && self.wrap != 0 {
-                column += 1;
-                if column == self.wrap {
-                    out.write_all(b"\n")?;
-                    column = 0;
-                }
-            }
-            Ok(())
+        let mut lines = Lines {
+            out,
+            wrap: if self.decode { 0 } else { self.wrap },
+            column: 0,
+            block: Vec::new(),
         };
-        let bytes = BufReader::new(input).bytes();
         let mut acc = 0u64;
         let mut bits = 0;
         let mut count = 0usize;
@@ -82,8 +170,31 @@ impl Codec<'_> {
         let lsb = self.name == "base2lsbf";
         // Base58 has no independently decodable groups. Store little-endian digits.
         let mut digits = Vec::<u8>::new();
-        for byte in bytes {
-            let mut b = byte?;
+        // Whole groups take a short path. The loop below does the rest:
+        // line breaks, padding, damage, groups cut by a read, and other bases.
+        let mut block = Vec::new();
+        let mut buf = vec![0; 24 * 1024];
+        let mut chunk = 0..0;
+        loop {
+            if chunk.is_empty() {
+                chunk = match input.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => 0..n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                };
+            }
+            if bits == 0 && padding == 0 {
+                let rest = &buf[chunk.clone()];
+                let read = groups(alphabet, self.decode.then_some(&lookup), rest, &mut block);
+                if read != 0 {
+                    lines.put(&block)?;
+                    chunk.start += read;
+                    continue;
+                }
+            }
+            let mut b = buf[chunk.start];
+            chunk.start += 1;
             if self.decode {
                 if b == b'\n' {
                     continue;
@@ -119,7 +230,7 @@ impl Codec<'_> {
                 "base58" => {
                     let (from, to) = if self.decode { (58, 256) } else { (256, 58) };
                     if b == 0 && digits.is_empty() {
-                        emit(if self.decode { 0 } else { alphabet[0] })?;
+                        lines.put(&[if self.decode { 0 } else { alphabet[0] }])?;
                         continue;
                     }
                     let mut carry = u32::from(b);
@@ -137,12 +248,11 @@ impl Codec<'_> {
                     acc = acc * if self.decode { 85 } else { 256 } + u64::from(b);
                     if count == if self.decode { 5 } else { 4 } {
                         if self.decode {
-                            for c in u32::try_from(acc).map_err(|_| invalid())?.to_be_bytes() {
-                                emit(c)?
-                            }
+                            let group = u32::try_from(acc).map_err(|_| invalid())?;
+                            lines.put(&group.to_be_bytes())?
                         } else {
                             for i in (0..5).rev() {
-                                emit(Z85[(acc / 85u64.pow(i) % 85) as usize])?
+                                lines.put(&[Z85[(acc / 85u64.pow(i) % 85) as usize]])?
                             }
                         }
                         acc = 0;
@@ -156,7 +266,7 @@ impl Codec<'_> {
                     while bits >= give {
                         bits -= give;
                         let x = (acc >> bits) as u8;
-                        emit(if self.decode {
+                        lines.put(&[if self.decode {
                             if lsb {
                                 x.reverse_bits()
                             } else {
@@ -164,7 +274,7 @@ impl Codec<'_> {
                             }
                         } else {
                             alphabet[x as usize]
-                        })?;
+                        }])?;
                         acc &= (1 << bits) - 1;
                     }
                 }
@@ -173,7 +283,7 @@ impl Codec<'_> {
         match self.name {
             "base58" => {
                 for &d in digits.iter().rev() {
-                    emit(if self.decode { d } else { alphabet[d as usize] })?
+                    lines.put(&[if self.decode { d } else { alphabet[d as usize] }])?
                 }
             }
             "z85" if count != 0 => {
@@ -189,16 +299,16 @@ impl Codec<'_> {
                 }
             }
             _ if bits > 0 => {
-                emit(alphabet[(acc << (step - bits)) as usize])?;
+                lines.put(&[alphabet[(acc << (step - bits)) as usize]])?;
                 let symbols = (count % (group * step as usize / 8) * 8).div_ceil(step as usize);
                 for _ in symbols..group {
-                    emit(b'=')?
+                    lines.put(b"=")?
                 }
             }
             _ => (),
         }
-        if column != 0 {
-            out.write_all(b"\n")?
+        if lines.column != 0 {
+            lines.out.write_all(b"\n")?
         }
         Ok(())
     }

@@ -2,9 +2,13 @@
 //!
 //! A record is for one terminal session, or for one parent process when there
 //! is no terminal. Session and process numbers are used again, so a record
-//! also has the start time of the session's leader or of the parent. Its age
+//! also has the start time of the session's leader or of the parent. The policy
+//! can also ask for records of the parent process always, or for one record of
+//! the caller's for everything. Where the password was another user's, the
+//! record says whose. A record's age
 //! is counted on the monotonic clock, which setting the date does not move.
 use bu_proc::Proc;
+use bu_sudoers::Remember;
 use std::{
     fs::{self, DirBuilder, File},
     io::{self, Read, Write},
@@ -13,7 +17,8 @@ use std::{
 };
 
 /// `/run` starts empty at each boot, so no record is older than the clock.
-const DIR: &str = "run/sudo/ts";
+/// Other versions of sudo keep files of another form in `ts` beside this.
+const DIR: &str = "run/sudo/sessions";
 
 pub struct Stamp {
     dir: PathBuf,
@@ -32,6 +37,21 @@ fn all(uid: u32) -> PathBuf {
     Path::new("/").join(DIR).join(uid.to_string())
 }
 
+/// The name of a record, and the start time of what it is for.
+fn session(kind: Remember) -> Option<(String, u64)> {
+    let proc = Proc::new("/");
+    let me = proc.stat(std::process::id()).ok()?;
+    let start = |pid: u32| proc.stat(pid).ok()?.field(22)?.try_into().ok();
+    Some(match kind {
+        Remember::Global => ("global".into(), 0),
+        Remember::Terminal if me.tty != 0 => {
+            let session = u32::try_from(me.field(6)?).ok()?;
+            (format!("tty-{:x}-{session}", me.tty), start(session)?)
+        }
+        _ => (format!("parent-{}", me.ppid), start(me.ppid)?),
+    })
+}
+
 /// Whether root alone can have made this.
 fn own(meta: &fs::Metadata) -> bool {
     meta.uid() == 0 && meta.mode() & 0o077 == 0
@@ -40,16 +60,12 @@ fn own(meta: &fs::Metadata) -> bool {
 impl Stamp {
     /// The record for this process. Without the process's own numbers it does
     /// not exist, and the caller types the password each time.
-    pub fn new(uid: u32) -> Option<Self> {
-        let proc = Proc::new("/");
-        let me = proc.stat(std::process::id()).ok()?;
-        let start = |pid: u32| proc.stat(pid).ok()?.field(22);
-        let (name, owner) = if me.tty == 0 {
-            (format!("parent-{}", me.ppid), start(me.ppid)?)
-        } else {
-            let session = u32::try_from(me.field(6)?).ok()?;
-            (format!("tty-{:x}-{session}", me.tty), start(session)?)
-        };
+    /// `asked` is the user whose password it is.
+    pub fn new(uid: u32, asked: u32, kind: Remember) -> Option<Self> {
+        let (mut name, owner) = session(kind)?;
+        if asked != uid {
+            name += &format!("-as-{asked}");
+        }
         Some(Self {
             dir: all(uid),
             owner: format!("{uid} {name} {owner}"),
@@ -86,7 +102,7 @@ impl Stamp {
         let mut dir = PathBuf::from("/run");
         for part in [
             Path::new("sudo"),
-            Path::new("ts"),
+            Path::new("sessions"),
             Path::new(self.dir.file_name().unwrap_or_default()),
         ] {
             dir.push(part);
@@ -95,7 +111,9 @@ impl Stamp {
                 _ => {}
             }
             let meta = fs::symlink_metadata(&dir)?;
-            if !meta.is_dir() || !own(&meta) {
+            // Another version may have made the first with search permission.
+            let shared = part == Path::new("sudo") && meta.uid() == 0 && meta.mode() & 0o022 == 0;
+            if !meta.is_dir() || !(shared || own(&meta)) {
                 return Err(io::Error::other(
                     "unsafe owner or mode of the record directory",
                 ));
@@ -112,11 +130,27 @@ impl Stamp {
         file.write_all(format!("{} {}\n", self.owner, now()?).as_bytes())?;
         fs::rename(&temp, &path)
     }
+}
 
-    /// -k
-    pub fn forget(&self) -> io::Result<()> {
-        gone(fs::remove_file(self.dir.join(&self.name)))
+/// -k, which does not read the policy, so it forgets this session's records of
+/// each type and for each password.
+pub fn forget(uid: u32) -> io::Result<()> {
+    let kinds = [Remember::Terminal, Remember::Parent, Remember::Global];
+    let names: Vec<_> = kinds.into_iter().filter_map(session).collect();
+    let entries = match fs::read_dir(all(uid)) {
+        Err(e) => return gone(Err(e)),
+        Ok(entries) => entries,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let file = entry.file_name();
+        let file = file.to_str().unwrap_or("");
+        let base = file.split("-as-").next().unwrap_or(file);
+        if names.iter().any(|(name, _)| name == base) {
+            gone(fs::remove_file(entry.path()))?;
+        }
     }
+    Ok(())
 }
 
 /// -K

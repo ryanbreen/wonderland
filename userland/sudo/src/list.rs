@@ -1,14 +1,20 @@
 //! What -l prints.
-use bu_sudoers::{Args, Command, Grant, Item, Person, Policy, Runas, Spec, What, Who};
+use bu_sudoers::{Args, Command, Grant, Item, Person, Policy, Runas, Scope, Spec, What, Who};
 use std::os::unix::ffi::OsStrExt;
 
-fn who(item: &Item<Who>) -> Vec<u8> {
-    let mut text = if item.negated {
-        b"!".to_vec()
-    } else {
-        Vec::new()
-    };
-    match &item.value {
+/// The members of a list as text. An alias shows what it stands for.
+fn who(items: &[Item<Who>], not: bool, out: &mut Vec<Vec<u8>>) {
+    for item in items {
+        let not = not != item.negated;
+        match &item.value {
+            Who::Alias(alias) => who(&alias.members, not, out),
+            one => out.push(person(one, not)),
+        }
+    }
+}
+fn person(who: &Who, not: bool) -> Vec<u8> {
+    let mut text = if not { b"!".to_vec() } else { Vec::new() };
+    match who {
         Who::All => text.extend(b"ALL"),
         Who::Name(name) => text.extend(name),
         Who::Id(id) => text.extend(format!("#{id}").bytes()),
@@ -17,20 +23,25 @@ fn who(item: &Item<Who>) -> Vec<u8> {
             text.extend(name);
         }
         Who::GroupId(id) => text.extend(format!("%#{id}").bytes()),
+        Who::Alias(_) => {}
     }
     text
 }
 fn join(items: &[Item<Who>]) -> Vec<u8> {
-    items.iter().map(who).collect::<Vec<_>>().join(&b", "[..])
+    let mut out = Vec::new();
+    who(items, false, &mut out);
+    out.join(&b", "[..])
 }
 
-fn command(command: &Command) -> Vec<u8> {
-    let mut text = if command.negated {
-        b"!".to_vec()
-    } else {
-        Vec::new()
-    };
-    match &command.what {
+fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
+    if let What::Alias(alias) = what {
+        for item in alias.members.iter() {
+            commands(&item.value, not != item.negated, out);
+        }
+        return;
+    }
+    let mut text = if not { b"!".to_vec() } else { Vec::new() };
+    match what {
         What::All => text.extend(b"ALL"),
         What::Path(path, args) => {
             text.extend(path);
@@ -43,11 +54,17 @@ fn command(command: &Command) -> Vec<u8> {
                 }
             }
         }
+        What::Alias(_) => {}
     }
-    text
+    out.push(text);
+}
+fn command(command: &Command) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    commands(&command.what, command.negated, &mut out);
+    out
 }
 
-fn short(spec: &Spec, out: &mut Vec<u8>) {
+fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
     let mut before: Option<&Command> = None;
     for own in &spec.commands {
         // Commands with the same runas list share a line.
@@ -59,7 +76,7 @@ fn short(spec: &Spec, out: &mut Vec<u8>) {
             } else {
                 b"    ("
             });
-            out.extend(runas(own.runas.as_deref()));
+            out.extend(runas(own.runas.as_deref(), usual));
             out.extend(b") ");
             before = None;
         }
@@ -71,25 +88,26 @@ fn short(spec: &Spec, out: &mut Vec<u8>) {
             tag.bytes()
         };
         out.extend(tag(
-            own.passwd,
-            before.and_then(|b| b.passwd),
-            "PASSWD: ",
-            "NOPASSWD: ",
-        ));
-        out.extend(tag(
             own.setenv,
             before.and_then(|b| b.setenv),
             "SETENV: ",
             "NOSETENV: ",
         ));
-        out.extend(command(own));
+        out.extend(tag(
+            own.passwd,
+            before.and_then(|b| b.passwd),
+            "PASSWD: ",
+            "NOPASSWD: ",
+        ));
+        out.extend(command(own).join(&b", "[..]));
         before = Some(own);
     }
     out.push(b'\n');
 }
-fn runas(runas: Option<&Runas>) -> Vec<u8> {
+/// `usual` is the target of a rule that names none.
+fn runas(runas: Option<&Runas>, usual: &[u8]) -> Vec<u8> {
     let Some(runas) = runas else {
-        return b"root".to_vec();
+        return usual.to_vec();
     };
     let mut text = join(&runas.users);
     if !runas.groups.is_empty() {
@@ -99,7 +117,12 @@ fn runas(runas: Option<&Runas>) -> Vec<u8> {
     text
 }
 
-fn long<'a>(spec: &Spec, commands: impl Iterator<Item = &'a Command>, out: &mut Vec<u8>) {
+fn long<'a>(
+    spec: &Spec,
+    commands: impl Iterator<Item = &'a Command>,
+    usual: &[u8],
+    out: &mut Vec<u8>,
+) {
     let mut before: Option<&Command> = None;
     for own in commands {
         let same = before.is_some_and(|b| {
@@ -108,9 +131,9 @@ fn long<'a>(spec: &Spec, commands: impl Iterator<Item = &'a Command>, out: &mut 
         if !same {
             out.extend(b"\nSudoers entry: ");
             out.extend(spec.file.as_os_str().as_bytes());
-            out.extend(format!(", line {}\n", spec.line).bytes());
+            out.push(b'\n');
             let (users, groups) = match own.runas.as_deref() {
-                None => (b"root".to_vec(), Vec::new()),
+                None => (usual.to_vec(), Vec::new()),
                 Some(runas) => (join(&runas.users), join(&runas.groups)),
             };
             for (name, list) in [("RunAsUsers", users), ("RunAsGroups", groups)] {
@@ -121,33 +144,86 @@ fn long<'a>(spec: &Spec, commands: impl Iterator<Item = &'a Command>, out: &mut 
                 }
             }
             let mut options = Vec::new();
+            options.extend(own.setenv.map(|on| if on { "setenv" } else { "!setenv" }));
             options.extend(
                 own.passwd
                     .map(|on| if on { "authenticate" } else { "!authenticate" }),
             );
-            options.extend(own.setenv.map(|on| if on { "setenv" } else { "!setenv" }));
             if !options.is_empty() {
                 out.extend(format!("    Options: {}\n", options.join(", ")).bytes());
             }
             out.extend(b"    Commands:\n");
         }
-        out.push(b'\t');
-        out.extend(command(own));
-        out.push(b'\n');
+        for text in command(own) {
+            out.push(b'\t');
+            out.extend(text);
+            out.push(b'\n');
+        }
         before = Some(own);
     }
 }
 
-/// The rules for this person.
-pub fn rules(policy: &Policy, person: &Person, host: &[u8], verbose: bool) -> Vec<u8> {
+/// The Defaults entries for one target or one command, which hold only once
+/// that is known.
+fn narrow(policy: &Policy) -> Vec<u8> {
     let mut out = Vec::new();
+    for entry in &policy.settings {
+        let (mark, list) = match &entry.scope {
+            Scope::Runas(users) => (b'>', join(users)),
+            Scope::Command(list) => {
+                let mut texts = Vec::new();
+                for item in list {
+                    commands(&item.value, item.negated, &mut texts);
+                }
+                (b'!', texts.join(&b", "[..]))
+            }
+            _ => continue,
+        };
+        out.extend(b"    Defaults");
+        out.push(mark);
+        out.extend(list);
+        out.push(b' ');
+        let settings: Vec<_> = entry.settings.iter().map(|s| s.shown()).collect();
+        out.extend(settings.join(&b", "[..]));
+        out.push(b'\n');
+    }
+    out
+}
+
+/// The rules for this person as the caller, with root as the target. `usual` is
+/// the target of a rule that names none.
+pub fn rules(
+    policy: &Policy,
+    person: &Person,
+    host: &[u8],
+    usual: &[u8],
+    verbose: bool,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let nobody = Person::default();
     let on = [&person.name[..], b" on ", host, b":\n"].concat();
-    if !policy.defaults.shown.is_empty() {
+    let shown: Vec<_> = policy
+        .settings
+        .iter()
+        .filter(|entry| !matches!(entry.scope, Scope::Runas(_)))
+        .filter(|entry| policy.holds(entry, Some((person, &nobody))))
+        .flat_map(|entry| &entry.settings)
+        .map(|setting| setting.shown())
+        .collect();
+    if !shown.is_empty() {
         out.extend(b"Matching Defaults entries for ");
         out.extend(&on);
         out.extend(b"    ");
-        out.extend(policy.defaults.shown.join(&b", "[..]));
+        out.extend(shown.join(&b", "[..]));
         out.extend(b"\n\n");
+    }
+    let narrow = narrow(policy);
+    if !narrow.is_empty() {
+        out.extend(b"Runas and Command-specific defaults for ");
+        out.extend(&person.name);
+        out.extend(b":\n");
+        out.extend(narrow);
+        out.push(b'\n');
     }
     out.extend(b"User ");
     out.extend(&person.name);
@@ -156,42 +232,45 @@ pub fn rules(policy: &Policy, person: &Person, host: &[u8], verbose: bool) -> Ve
     out.extend(b":\n");
     for spec in policy.entries(person) {
         if verbose {
-            long(spec, spec.commands.iter(), &mut out);
+            long(spec, spec.commands.iter(), usual, &mut out);
         } else {
-            short(spec, &mut out);
+            short(spec, usual, &mut out);
         }
     }
     out
 }
 
 /// The one rule that allows a command, for -ll.
-pub fn rule(grant: &Grant) -> Vec<u8> {
+pub fn rule(grant: &Grant, usual: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    long(grant.spec, std::iter::once(grant.command), &mut out);
+    long(grant.spec, std::iter::once(grant.command), usual, &mut out);
     out
 }
 
 #[test]
 fn listings_show_each_rule() {
-    let text = "Defaults env_reset, secure_path=/bin\n\
-        ua ALL=(ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !/bin/b x, (root) PASSWD: ALL\nua ALL=/bin/c\nub ALL=ALL\n";
+    let text = "Defaults env_reset, secure_path=/bin\nDefaults:ub setenv\nDefaults!C !setenv\n\
+        Cmnd_Alias C = /bin/a, !/bin/b x\n\
+        ua ALL=(ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !C, (root) PASSWD: ALL\nua ALL=/bin/c\nub ALL=ALL\n";
     let path = std::path::Path::new("/etc/sudoers");
     let policy = bu_sudoers::load(path, b"", &mut |_, _| Ok(text.into())).unwrap();
     let person = Person {
         name: b"ua".to_vec(),
         ..Person::default()
     };
-    let shown = |verbose| String::from_utf8(rules(&policy, &person, b"box", verbose)).unwrap();
+    let shown =
+        |verbose| String::from_utf8(rules(&policy, &person, b"box", b"root", verbose)).unwrap();
     assert_eq!(
         shown(false),
         "Matching Defaults entries for ua on box:\n    env_reset, secure_path=/bin\n\n\
+         Runas and Command-specific defaults for ua:\n    Defaults!/bin/a, !/bin/b x !setenv\n\n\
          User ua may run the following commands on box:\n    \
-         (ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !/bin/b x\n    \
-         (root) PASSWD: SETENV: ALL\n    (root) /bin/c\n"
+         (ub, !#5 : g) NOPASSWD: /bin/a \"\", SETENV: !/bin/a, /bin/b x\n    \
+         (root) SETENV: PASSWD: ALL\n    (root) /bin/c\n"
     );
     assert!(shown(true).ends_with(
-        "Sudoers entry: /etc/sudoers, line 2\n    RunAsUsers: root\n    \
-         Options: authenticate, setenv\n    Commands:\n\tALL\n\n\
-         Sudoers entry: /etc/sudoers, line 3\n    RunAsUsers: root\n    Commands:\n\t/bin/c\n"
+        "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    \
+         Options: setenv, authenticate\n    Commands:\n\tALL\n\n\
+         Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/bin/c\n"
     ));
 }
