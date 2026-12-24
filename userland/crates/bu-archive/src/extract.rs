@@ -32,6 +32,17 @@ fn create_new(parent: &File, leaf: &CStr) -> Result<File> {
     entry(parent, leaf).create_new(0o600)
 }
 
+fn install_link(parent: &File, leaf: &CStr, target: &[u8]) -> Result<()> {
+    // macOS and FreeBSD mask symlink permissions. Restore the mask before
+    // propagating any failure.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    let mask = bu_sys::replace_umask(0);
+    let result = entry(parent, leaf).symlink(OsStr::from_bytes(target));
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    bu_sys::replace_umask(mask);
+    result
+}
+
 fn directory(parent: &File, name: &CStr, create: bool) -> Result<File> {
     component(parent, name, create, false)
 }
@@ -681,14 +692,7 @@ impl Root {
                     let (dir, old) = self.parent(first, false)?;
                     return hard_link(&dir, &old, &parent, &leaf);
                 }
-                // macOS and FreeBSD mask symlink permissions. Restore the mask
-                // before propagating any failure.
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                let mask = bu_sys::replace_umask(0);
-                let result = entry(&parent, &leaf).symlink(OsStr::from_bytes(target.to_bytes()));
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                bu_sys::replace_umask(mask);
-                result?;
+                install_link(&parent, &leaf, target.to_bytes())?;
                 link.installed.get_or_init(|| name.clone());
                 link.attr.apply_at(&parent, &leaf)
             })();

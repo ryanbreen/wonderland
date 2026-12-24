@@ -89,7 +89,7 @@ impl Destination {
             {
                 return Err(bad("unsafe ZIP symbolic link"));
             }
-            entry(&parent, &tmp).symlink(OsStr::from_bytes(&target))?;
+            install_link(&parent, &tmp, &target)?;
         } else {
             let mut f = create_new(&parent, &tmp)?;
             if let Err(err) = decode(&mut f).and_then(|_| attr.apply(&f, b"")) {
