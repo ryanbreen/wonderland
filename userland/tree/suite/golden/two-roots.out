@@ -1,0 +1,12 @@
+p/sub
+├── deep
+│   └── end.c
+├── keep.o
+├── main.c
+├── up -> ..
+└── x.o
+p/sub/deep
+└── end.c
+p/B9  [error opening dir]
+
+4 directories, 6 files

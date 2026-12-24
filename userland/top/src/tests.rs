@@ -1,6 +1,6 @@
 use super::*;
 use bu_proc::Proc;
-use std::fs;
+use std::{collections::BTreeMap, fs, rc::Rc};
 
 fn options(args: &[&[u8]]) -> Options {
     parse(args).unwrap()
@@ -131,6 +131,30 @@ fn thread_group_and_bytes() {
     fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
 }
 #[test]
+fn a_thread_shows_what_it_has_of_its_own() {
+    let p = fixture("own");
+    let ns = |at: &str, id: u32| {
+        let dir = p.process(7).join(at);
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(format!("net:[{id}]"), dir.join("net")).unwrap();
+    };
+    ns("ns", 100);
+    ns("task/7/ns", 100);
+    ns("task/8/ns", 200);
+    fs::write(p.process(7).join("task/8/status"), "Uid:\t12 56 56 56\n").unwrap();
+    let shared = Rc::new(fields::Shared::read(&p, 7));
+    let seen = [None, Some(7), Some(8)].map(|tid| {
+        let process = fields::Process::read(&p, &shared, tid, &mut BTreeMap::new());
+        process.own(&p).namespace(7, "net").unwrap()
+    });
+    assert_eq!(seen, [100, 100, 200]);
+    let o = options(&[b"-H", b"-p7", b"-u56"]);
+    let mut f = History::default().read(&p, &o).unwrap();
+    let last = f.lines(&o, 160).pop().unwrap();
+    assert_eq!(last.trim_ascii_start()[0], b'8');
+    fs::remove_dir_all(p.procfs().parent().unwrap()).unwrap();
+}
+#[test]
 fn renice_cancel_and_default_target() {
     let mut o = options(&[]);
     o.first = Some(99);
@@ -225,8 +249,8 @@ fn sort_by_proc_fields_and_distinguish_unavailable_data() {
         assert_eq!(frame.first(), Some(9), "{field}");
     }
     assert_eq!(
-        parse(&[b"-onsIPC"]).err().unwrap(),
-        b"unsupported field name 'nsIPC'"
+        parse(&[b"-oDocker"]).err().unwrap(),
+        b"unsupported field name 'Docker'"
     );
     assert_eq!(
         parse(&[b"-oNLWP"]).err().unwrap(),

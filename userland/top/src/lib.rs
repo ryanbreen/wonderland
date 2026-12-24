@@ -101,7 +101,7 @@ fn bad(label: &[u8], v: &[u8]) -> Vec<u8> {
 // top(1) sections 1 and 3. Spelling and listing order from bcapture
 // --linux top -O (procps 4.0.4). Keep field names case sensitive.
 pub const FIELDS: &str = "PID PPID UID USER RUID RUSER SUID SUSER GID GROUP PGRP TTY TPGID SID PR NI nTH P %CPU TIME TIME+ %MEM VIRT SWAP RES CODE DATA SHR nMaj nMin nDRT S COMMAND WCHAN Flags CGROUPS SUPGIDS SUPGRPS TGID OOMa OOMs ENVIRON vMj vMn USED nsIPC nsMNT nsNET nsPID nsUSER nsUTS LXC RSan RSfd RSlk RSsh CGNAME NU LOGID EXE RSS PSS PSan PSfd PSsh USS ioR ioRop ioW ioWop AGID AGNI STARTED ELAPSED %CUU %CUC nsCGROUP nsTIME";
-const UNAVAILABLE: &str = "Docker WCHAN CGROUPS OOMa OOMs nsIPC nsMNT nsNET nsPID nsUSER nsUTS LXC CGNAME NU LOGID AGID AGNI nsCGROUP nsTIME";
+const UNAVAILABLE: &str = "Docker";
 // top(1) section 5. Keep filters attached to names across field moves.
 struct Predicate {
     name: &'static str,

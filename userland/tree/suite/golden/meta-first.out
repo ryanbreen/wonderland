@@ -1,0 +1,9 @@
+[drwxr-xr-x]  p/sub
+[drwxr-xr-x]  ├── deep
+[-rw-r--r--]  │   └── end.c
+[-rw-r--r--]  ├── keep.o
+[-rw-r--r--]  ├── main.c
+[lrwxrwxrwx]  ├── up -> ..
+[-rw-r--r--]  └── x.o
+
+3 directories, 4 files

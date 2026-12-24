@@ -1,5 +1,5 @@
 use super::{
-    fields::{Process, Row},
+    fields::{Process, Row, Shared},
     window, Options, Window,
 };
 use bu_proc::Proc;
@@ -206,8 +206,10 @@ impl History {
             } else {
                 continue;
             };
-            let process = Rc::new(Process::read(p, pid, &mut users));
+            let shared = Rc::new(Shared::read(p, pid));
             for stat in stats {
+                let tid = o.threads.then_some(stat.pid);
+                let process = Rc::new(Process::read(p, &shared, tid, &mut users));
                 let ticks = (stat.field(14).unwrap_or(0) + stat.field(15).unwrap_or(0)) as u64;
                 let key = (stat.pid, stat.field(22).unwrap_or(0));
                 // top(1) Irix mode: one busy CPU is 100%, even on SMP.
@@ -223,7 +225,7 @@ impl History {
                 let age = (uptime * 100.0 - key.1 as f64).max(0.);
                 rows.push(Row {
                     stat,
-                    process: process.clone(),
+                    process,
                     faults: [minor.saturating_sub(min), major.saturating_sub(maj)],
                     age,
                     ticks,
@@ -360,7 +362,7 @@ impl Table {
             };
             let variable = matches!(
                 name,
-                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS"
+                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS" | "CGNAME"
             );
             let n = if adjustable > 0 {
                 if o.extra_width >= 0 {
@@ -387,12 +389,16 @@ impl Table {
                 name.len().min(room)
             } else {
                 match name {
-                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" => 7,
-                    "PR" | "NI" | "CLS" => 3,
+                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" | "DATA" => 7,
+                    "STARTED" | "ELAPSED" | "%CUC" => 7,
+                    "PR" | "NI" | "CLS" | "nTH" | "vMj" | "vMn" => 3,
+                    "P" | "NU" => 2,
+                    "nMaj" | "nMin" | "nDRT" | "OOMs" | "AGNI" => 4,
+                    "OOMa" | "AGID" | "ioRop" | "ioWop" => 5,
                     "S" => 1,
                     "%CPU" | "%MEM" => 5,
                     "TIME+" => 9,
-                    "Flags" | "TIME" | "STARTED" | "ELAPSED" => 8,
+                    "Flags" => 8,
                     _ => 6,
                 }
             };

@@ -52,6 +52,9 @@ pub struct File {
     pub inode: Option<u64>,
     pub size: Option<u64>,
     pub pos: Option<u64>,
+    pub links: Option<u64>,
+    /// proc_pid_fdinfo(5), empty where there is none.
+    pub info: Vec<u8>,
     pub access: u8,
     /// The socket itself, where the descriptor's record holds its addresses.
     socket: Option<net::Socket>,
@@ -92,6 +95,7 @@ impl File {
             .as_ref()
             .filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device())
             .map(|m| Id::device(m.rdev()));
+        let links = meta.as_ref().map(MetadataExt::nlink);
         let size = meta.filter(|m| m.is_file() || m.is_dir()).map(|m| m.len());
         Self {
             fd,
@@ -102,6 +106,8 @@ impl File {
             inode,
             size,
             pos: None,
+            links,
+            info: Vec::new(),
             access,
             socket: None,
         }
@@ -184,6 +190,10 @@ pub fn user(p: &Proc, id: Option<u32>) -> Vec<u8> {
 }
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     let mut name = link.into_os_string();
+    let error = match error.kind() {
+        std::io::ErrorKind::PermissionDenied => "Permission denied".into(),
+        _ => error.to_string(),
+    };
     name.push(format!(" ({op}: {error})"));
     File::new(fd.into(), name.into(), None, 0)
 }
@@ -231,8 +241,13 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         if map.inode == 0 || !map.path.starts_with(b"/") || !seen.insert(id) {
             continue;
         }
-        let path = PathBuf::from(OsString::from_vec(map.path));
-        let mut file = File::new("mem".into(), path, None, b'm');
+        // A mapped file that has been deleted since.
+        let gone = map.path.strip_suffix(b" (deleted)");
+        let fd = if gone.is_some() { "DEL" } else { "mem" };
+        let path = PathBuf::from(OsString::from_vec(
+            gone.map(<[u8]>::to_vec).unwrap_or(map.path),
+        ));
+        let mut file = File::new(fd.into(), path, None, b'm');
         file.id = Some(id);
         file.inode = Some(id.inode);
         file.kind = "REG";
@@ -250,7 +265,8 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
     for (n, open) in descriptors {
         let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
         if let Some(info) = open.info {
-            file.info(&info)
+            file.info(&info);
+            file.info = info;
         }
         file.socket = open.internet.map(Into::into);
         files.push(file)

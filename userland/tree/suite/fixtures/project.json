@@ -1,0 +1,120 @@
+{
+  "entries": [
+    {
+      "path": "p",
+      "kind": "directory"
+    },
+    {
+      "path": "p/empty",
+      "kind": "directory"
+    },
+    {
+      "path": "p/sub",
+      "kind": "directory"
+    },
+    {
+      "path": "p/sub/deep",
+      "kind": "directory"
+    },
+    {
+      "path": "p/big",
+      "kind": "file",
+      "text": "x",
+      "mtime": 1000000000,
+      "repeat": 123456
+    },
+    {
+      "path": "p/B9",
+      "kind": "file",
+      "text": "ab",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/B10",
+      "kind": "file",
+      "text": "abc",
+      "mtime": 1200000000
+    },
+    {
+      "path": "p/run.sh",
+      "kind": "file",
+      "text": "#!/bin/sh\n",
+      "mtime": 1577934245,
+      "mode": "0755"
+    },
+    {
+      "path": "p/a&b<c>",
+      "kind": "file",
+      "text": "",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/two words",
+      "kind": "file",
+      "text": "q",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/café",
+      "kind": "file",
+      "text": "",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/.hidden",
+      "kind": "file",
+      "text": "h",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/.gitignore",
+      "kind": "file",
+      "text": "*.o\n!keep.o\n/sub/deep/\nB*\n",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/sub/x.o",
+      "kind": "file",
+      "text": "o",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/sub/keep.o",
+      "kind": "file",
+      "text": "o",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/sub/main.c",
+      "kind": "file",
+      "text": "int",
+      "mtime": 1577934245
+    },
+    {
+      "path": "p/sub/deep/end.c",
+      "kind": "file",
+      "text": "c",
+      "mtime": 1577934245
+    },
+    {
+      "kind": "symlink",
+      "path": "p/link",
+      "target": "run.sh"
+    },
+    {
+      "kind": "symlink",
+      "path": "p/there",
+      "target": "sub"
+    },
+    {
+      "kind": "symlink",
+      "path": "p/gone",
+      "target": "nowhere"
+    },
+    {
+      "kind": "symlink",
+      "path": "p/sub/up",
+      "target": ".."
+    }
+  ]
+}

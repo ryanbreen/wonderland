@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tree>
+  <directory name="p">
+    <directory name="empty"></directory>
+    <directory name="sub">
+      <directory name="deep">
+        <file name="end.c"></file>
+      </directory>
+      <file name="main.c"></file>
+      <link name="up" target=".."><error>recursive, not followed</error>      </link>
+    </directory>
+    <link name="there" target="sub"><error>recursive, not followed</error>    </link>
+  </directory>
+  <report>
+    <directories>6</directories>
+    <files>2</files>
+  </report>
+</tree>
