@@ -1,0 +1,10 @@
+1 40
+2 60
+CAPA
+STLS
+(TLS)
+CAPA
+USER ann
+PASS pw
+LIST
+XLOG

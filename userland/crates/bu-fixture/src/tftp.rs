@@ -19,7 +19,9 @@ pub(crate) enum Request {
 pub(crate) fn request(packet: &[u8]) -> Option<Request> {
     let (op, rest) = packet.split_at_checked(2)?;
     let mut fields = rest.split(|&b| b == 0);
-    let name = std::str::from_utf8(fields.next()?).ok()?.trim_start_matches('/');
+    let name = std::str::from_utf8(fields.next()?)
+        .ok()?
+        .trim_start_matches('/');
     let mode = fields.next()?.to_ascii_lowercase();
     let ascii = match &mode[..] {
         b"netascii" => true,
@@ -51,7 +53,12 @@ pub(crate) fn serve(socket: UdpSocket, mut tree: Tree) {
     }
 }
 
-fn transfer(socket: &UdpSocket, packet: &[u8], client: SocketAddr, tree: &mut Tree) -> io::Result<()> {
+fn transfer(
+    socket: &UdpSocket,
+    packet: &[u8],
+    client: SocketAddr,
+    tree: &mut Tree,
+) -> io::Result<()> {
     let own = UdpSocket::bind(SocketAddr::new(socket.local_addr()?.ip(), 0))?;
     own.set_read_timeout(Some(IDLE))?;
     let Some(request) = request(packet) else {
@@ -76,16 +83,22 @@ fn transfer(socket: &UdpSocket, packet: &[u8], client: SocketAddr, tree: &mut Tr
             let bytes = if ascii {
                 bytes
                     .iter()
-                    .flat_map(|&b| if b == b'\n' { vec![b'\r', b'\n'] } else { vec![b] })
+                    .flat_map(|&b| {
+                        if b == b'\n' {
+                            vec![b'\r', b'\n']
+                        } else {
+                            vec![b]
+                        }
+                    })
                     .collect()
             } else {
                 bytes.clone()
             };
             // A final short block, possibly empty, ends the transfer.
-            for (index, chunk) in bytes.chunks(BLOCK).chain(
-                (bytes.len() % BLOCK == 0).then_some(&[][..]),
-            )
-            .enumerate()
+            for (index, chunk) in bytes
+                .chunks(BLOCK)
+                .chain((bytes.len() % BLOCK == 0).then_some(&[][..]))
+                .enumerate()
             {
                 let block = (index + 1) as u16;
                 let mut data = vec![0, 3];
@@ -137,8 +150,12 @@ mod tests {
 
     #[test]
     fn requests_parse() {
-        assert!(matches!(request(b"\0\x01/a/../b\0octet\0"), Some(Request::Read(n, false)) if n == "b"));
-        assert!(matches!(request(b"\0\x02x\0NetASCII\0"), Some(Request::Write(n, true)) if n == "x"));
+        assert!(
+            matches!(request(b"\0\x01/a/../b\0octet\0"), Some(Request::Read(n, false)) if n == "b")
+        );
+        assert!(
+            matches!(request(b"\0\x02x\0NetASCII\0"), Some(Request::Write(n, true)) if n == "x")
+        );
         assert!(request(b"\0\x01x\0mail\0").is_none());
         assert!(request(b"\0\x03x\0octet\0").is_none());
     }

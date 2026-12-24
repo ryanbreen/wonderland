@@ -1945,6 +1945,1665 @@
       }
     },
     {
+      "id": "imap-list",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-list-one",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/a%20b/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-list-none",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/none",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-no-user",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-index",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX/;MAILINDEX=2",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-part",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;uid=1/;SECTION=TEXT;PARTIAL=0.99",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-valid",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;UIDVALIDITY=7;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-invalid",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX;UIDVALIDITY=8;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-missing",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;UID=3",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-nothing",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;UID=9",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-cut",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "10",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-fetch-file",
+      "argv": [
+        "--no-progress-meter",
+        "-D",
+        "heads",
+        "-o",
+        "mail",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "tree": [
+        "heads",
+        "mail"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-select-none",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/none;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-url-parameter",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX;SIZE=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-url-control",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/a%0d%0ab;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-search",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX?SUBJECT%20one",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-search-data",
+      "argv": [
+        "--no-progress-meter",
+        "-G",
+        "-d",
+        "UNSEEN",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-command",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-X",
+        "NOOP"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-command-store",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "-u",
+        "ann:pw",
+        "-X",
+        "STORE%201 +Flags \\Deleted"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-command-fetch",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-X",
+        "FETCH 1 BODY[TEXT]"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-command-bad",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "-X",
+        "WHAT"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-kept",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX;UID=1",
+        "imap://127.0.0.1:29472/INBOX;UID=2",
+        "imap://127.0.0.1:29472/other;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-two-connections",
+      "argv": [
+        "--no-progress-meter",
+        "-D",
+        "-",
+        "imap://127.0.0.1:29472/",
+        "imap://mail.test:29472/",
+        "-u",
+        "ann:pw",
+        "--resolve",
+        "mail.test:29472:127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-quoted",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "a \"b\\:p{w"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-disabled",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-known",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-busy",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-login",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=LOGIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-cram",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=CRAM-MD5"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-digest",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=DIGEST-MD5",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "--login-options",
+        "AUTH=DIGEST-MD5",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-early",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-early-asked",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN",
+        "--sasl-ir"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-bearer",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:",
+        "--oauth2-bearer",
+        "tok"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-external",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://ann;AUTH=EXTERNAL@127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:no",
+        "--login-options",
+        "AUTH=PLAIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-sasl-plus",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=+LOGIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-login-no-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-try",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-no-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-no-tls-try",
+      "argv": [
+        "--no-progress-meter",
+        "--ssl",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-refused-try",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-ahead",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-known",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-tls-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "--ssl-reqd",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imaps-list",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "imaps://127.0.0.1:29473/",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imaps://127.0.0.1:29473/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imaps-write",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-o",
+        "mail",
+        "-w",
+        "%{scheme} %{size_download} %{response_code} %{num_connects} %{method} %{url.port} %{url_effective} %{exitcode}\\n",
+        "imaps://127.0.0.1:29473/INBOX;UID=1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-log",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/a%20b",
+        "-u",
+        "ann:pw",
+        "-T",
+        "{m,m}",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-flags",
+      "argv": [
+        "--no-progress-meter",
+        "--upload-flags",
+        "draft,-seen,answered",
+        "--upload-flags",
+        "flagged,-draft",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-no-flags",
+      "argv": [
+        "--no-progress-meter",
+        "--upload-flags",
+        "-seen",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-bad-flags",
+      "argv": [
+        "--no-progress-meter",
+        "--upload-flags",
+        "Seen",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-none",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/none",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-full",
+      "argv": [
+        "--no-progress-meter",
+        "imap://127.0.0.1:29472/full",
+        "-u",
+        "ann:pw",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-input",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-T",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-append-nowhere",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw",
+        "-T",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-write",
+      "argv": [
+        "--no-progress-meter",
+        "-o",
+        "x",
+        "-T",
+        "m",
+        "imap://127.0.0.1:29472/INBOX",
+        "-u",
+        "ann:pw",
+        "-w",
+        "%{scheme} %{size_upload} %{response_code} %{method} %{exitcode}\\n"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-list",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-list-one",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-l",
+        "pop3://127.0.0.1:29474/2",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-no-user",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-dots",
+      "argv": [
+        "--no-progress-meter",
+        "pop3://127.0.0.1:29474/2?x",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-missing",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/3",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-control",
+      "argv": [
+        "--no-progress-meter",
+        "pop3://127.0.0.1:29474/1%0a2",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-head",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-I",
+        "pop3://127.0.0.1:29474/1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "10",
+        "pop3://127.0.0.1:29474/1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-get-file",
+      "argv": [
+        "--no-progress-meter",
+        "-D",
+        "heads",
+        "-o",
+        "mail",
+        "pop3://127.0.0.1:29474/1",
+        "-u",
+        "ann:pw"
+      ],
+      "tree": [
+        "heads",
+        "mail"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-command",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "-X",
+        "STAT"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-command-one",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/1",
+        "-u",
+        "ann:pw",
+        "-X",
+        "DELE"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-command-long",
+      "argv": [
+        "--no-progress-meter",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "-X",
+        "TOP%202 0",
+        "--next",
+        "-u",
+        "ann:pw",
+        "pop3://127.0.0.1:29474/",
+        "-X",
+        "uidl"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-command-bad",
+      "argv": [
+        "--no-progress-meter",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "-X",
+        "WHAT"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-kept",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/1",
+        "pop3://127.0.0.1:29474/2",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-login-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-login-old",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-login-disabled",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-busy",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-apop",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-apop-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-apop-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=+APOP"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-no-stamp",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=+APOP"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-sasl-digest",
+      "argv": [
+        "--no-progress-meter",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=DIGEST-MD5",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "pop3://127.0.0.1:29474/",
+        "--login-options",
+        "AUTH=DIGEST-MD5"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-sasl-early",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN",
+        "--sasl-ir"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-sasl-bearer",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:",
+        "--oauth2-bearer",
+        "no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "--ssl-reqd",
+        "pop3://127.0.0.1:29474/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-no-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-no-tls-try",
+      "argv": [
+        "--no-progress-meter",
+        "--ssl",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-tls-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-tls-ahead",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "pop3://127.0.0.1:29474/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3s-list",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "pop3s://127.0.0.1:29475/",
+        "-u",
+        "ann:pw",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "pop3s://127.0.0.1:29475/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3s-write",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-o",
+        "mail",
+        "-w",
+        "%{scheme} %{size_download} %{response_code} %{num_connects} %{method} %{url.port} %{exitcode}\\n",
+        "pop3s://127.0.0.1:29475/1",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-list-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-u",
+        "ann:pw",
+        "--proto-redir",
+        "=http,imap",
+        "-w",
+        "%{scheme} %{url_effective} %{num_redirects} %{response_code}\\n",
+        "http://127.0.0.1:29472/",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-redirect-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-L",
+        "-u",
+        "ann:pw",
+        "-w",
+        "%{scheme} %{url_effective} %{num_redirects} %{response_code}\\n",
+        "http://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-forbidden",
+      "argv": [
+        "--no-progress-meter",
+        "--proto",
+        "-all,http",
+        "imap://127.0.0.1:29472/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "pop3-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--proto-redir",
+        "=all",
+        "http://127.0.0.1:29474/",
+        "--next",
+        "-s",
+        "-k",
+        "-u",
+        "ann:pw",
+        "-X",
+        "XLOG",
+        "pop3://127.0.0.1:29474/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-quiet",
       "argv": [
         "--no-progress-meter",

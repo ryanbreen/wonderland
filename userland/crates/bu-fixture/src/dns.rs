@@ -103,8 +103,14 @@ mod tests {
             data: vec![0, 5, 1, b'm', 0],
         }];
         let reply = answer(&query(b"MAIL.test.", 15), &rows).unwrap();
-        assert_eq!(&reply[..12], [0x12, 0x34, 0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
-        assert_eq!(&reply[reply.len() - 17..], [0xc0, 12, 0, 15, 0, 1, 0, 0, 0, 60, 0, 5, 0, 5, 1, b'm', 0]);
+        assert_eq!(
+            &reply[..12],
+            [0x12, 0x34, 0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            &reply[reply.len() - 17..],
+            [0xc0, 12, 0, 15, 0, 1, 0, 0, 0, 60, 0, 5, 0, 5, 1, b'm', 0]
+        );
         let empty = answer(&query(b"mail.test", 16), &rows).unwrap();
         assert_eq!((empty[3], empty[7]), (0x80, 0));
         let missing = answer(&query(b"other.test", 15), &rows).unwrap();
@@ -119,6 +125,8 @@ mod tests {
         });
         let chased = answer(&query(b"alias.test", 15), &aliased).unwrap();
         assert_eq!(chased[7], 2);
-        assert!(chased.ends_with(b"\x04mail\x04test\x00\x00\x0f\x00\x01\x00\x00\x00\x3c\x00\x05\x00\x05\x01m\x00"));
+        assert!(chased.ends_with(
+            b"\x04mail\x04test\x00\x00\x0f\x00\x01\x00\x00\x00\x3c\x00\x05\x00\x05\x01m\x00"
+        ));
     }
 }

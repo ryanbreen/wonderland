@@ -6,8 +6,9 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, ftps, tftp, smtp, smtps, file, ipfs, and ipns. A URL
-without one uses HTTP, or FTP or SMTP when its host starts with ftp or smtp.
+schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
+file, ipfs, and ipns. A URL without one uses HTTP, or FTP, IMAP, POP3, or SMTP when
+the first name of its host is ftp, imap, pop3, or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -233,14 +234,19 @@ Send braces and brackets in the URL as they are.
 .B \-L, \-\-location, \-\-max\-redirs N
 Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
 or 303 drops the POST body. An upload goes again, except after a 303. Requests
-that a login needs count as redirects here.
+that a login needs count as redirects here. A redirect can lead to an FTP server
+too, but to other protocols only if
+.B \-\-proto\-redir
+names them. Outside HTTP, the server gets the login of its own URL, never that of
+.BR \-u .
 .TP
 .B \-\-post301, \-\-post302, \-\-post303
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, ftps, tftp, smtp, and smtps, at all or after a
-redirect.
+Allow only some of the schemes above, at all or after a redirect. Without the
+options, a redirect can lead to http, https, ftp, and ftps. An unknown name counts for
+nothing.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
@@ -726,7 +732,7 @@ default) or this side (active). The original curl 8.14.1 fails after that. This
 one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
 waits, for as long as \-m lets it.
 .sp
-The first three count for mail too.
+\-\-ssl, \-\-ssl\-reqd, and \-\-ftp\-ssl\-control count for mail too.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
@@ -791,6 +797,52 @@ Start the login in the first command instead of waiting for the server to ask.
 .TP
 .B \-\-sasl\-authzid NAME
 Act as another user, which PLAIN can ask for.
+.SH MAILBOXES
+IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and 110.
+The schemes imaps and pop3s start with TLS, on the ports 993 and 995. The options about
+TLS and logins that MAIL names work here too. Without SASL, IMAP has a login of its
+own, which AUTH=+LOGIN asks for. POP3 has two: AUTH=+APOP, which hides the password, and
+AUTH=+LOGIN, with USER and PASS. An IMAP server that forbids its login before TLS
+gets no password.
+.TP
+.B imap://HOST/MAILBOX;UID=N
+Write one message. MAILINDEX=N counts from the first message of the mailbox instead,
+SECTION=NAME after it (;SECTION=1.2 or ;SECTION=HEADER) takes a part of the message, and
+PARTIAL=START.LENGTH a few bytes. MAILBOX;UIDVALIDITY=N fails with status 78 if the
+server has given out new numbers since.
+.TP
+.B imap://HOST/MAILBOX?WORDS
+Search, as in ?SUBJECT%20Hello or ?UNSEEN. The answer is a line of numbers.
+.TP
+.B imap://HOST/MAILBOX
+List what is below MAILBOX, or every mailbox without a name. A name with a special
+character needs percent signs.
+.B \-X
+sends another command to that mailbox, or without one to the server, and writes the lines of the reply.
+.TP
+.BR "\-T FILE" " imap://HOST/MAILBOX"
+Add FILE to the mailbox as a message. The server has to know its length first, so
+this takes no standard input that is not a file. The parts of
+.B \-F
+work too.
+.TP
+.B \-\-upload\-flags LIST
+Mark the new message. Commas separate answered, deleted, draft, flagged, and seen, and a
+minus sign takes one back. Without the option, the message is seen.
+.TP
+.B pop3://HOST/N
+Write the message with the number N, or list the numbers and sizes of all of them
+without N. With
+.BR \-l ,
+ask only for the size of that message. With
+.BR \-X ,
+send another command, such as UIDL or "TOP 1 0", with N behind it if there is one.
+.B \-I
+writes no body.
+.PP
+.B \-Q
+does nothing here. Quoted lines of a POP3 message come out as they were before
+the server quoted them.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -1003,6 +1055,14 @@ in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
 .PP
+The command refuses a control character in the user name or the password for a mailbox.
+It takes nothing from inside a message for a reply of the server. A POP3 message that the server
+does not end gives status 18, where the original curl reports success. With
+.B \-\-crlf
+an IMAP server gets the length of what it will read, where the original
+names the length of the file and leaves the server waiting or with a cut message.
+A mailbox connection serves another transfer only with the same options about the login.
+.PP
 HTTP/3, logins with Negotiate or Kerberos, alternative services, name
 servers of one's own choice, and DNS over HTTPS have no support. The options
 below say so and end with status 2, as the original curl
@@ -1036,8 +1096,8 @@ Change nothing.
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
-RFC 1350, RFC 1928, RFC 1929, RFC 2195, RFC 2347, RFC 2348, RFC 2349, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
-4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
+RFC 1350, RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2595, RFC 2831, RFC 3207, RFC 3492, RFC 3501, RFC 4217, RFC 4422, RFC
+4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
 RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO

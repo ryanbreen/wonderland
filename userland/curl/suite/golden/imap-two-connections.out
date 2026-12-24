@@ -1,0 +1,20 @@
+* OK ready
+* CAPABILITY IMAP4rev1
+A001 OK done
+A002 OK done
+* LIST (\HasNoChildren) "/" INBOX
+* LIST (\HasNoChildren) "/" INBOX
+* 2 EXISTS
+* LIST () "/" "a b"
+* LIST () "/" "a b"
+A003 OK done
+* OK ready
+* CAPABILITY IMAP4rev1
+B001 OK done
+B002 OK done
+* LIST (\HasNoChildren) "/" INBOX
+* LIST (\HasNoChildren) "/" INBOX
+* 2 EXISTS
+* LIST () "/" "a b"
+* LIST () "/" "a b"
+B003 OK done

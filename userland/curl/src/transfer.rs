@@ -4,12 +4,12 @@ use super::{
     address::{self, Parts},
     connect, console,
     door::{Door, Pass, Way, Ways},
-    file, ftp, login, message,
+    file, ftp, imap, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
     output::{How, Sink, FULL},
     plan::Job,
-    reason,
+    pop3, reason,
     report::Report,
     request::{self, Ask},
     route, sign, smtp, split,
@@ -269,6 +269,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             put: upload.is_some(),
             alone: board.is_none(),
             deadline: None,
+            away: false,
         };
         let mut result = this.run();
         info.total = info.start.elapsed();
@@ -470,7 +471,10 @@ fn timed(error: Error, info: &Report) -> Error {
     let spent = info.start.elapsed().as_millis();
     let connects = !matches!(info.scheme, Some("tftp" | "file"));
     // The first connection is not there before its TLS is.
-    let secure = matches!(info.scheme, Some("https" | "ftps" | "smtps")) && !info.proxied;
+    let secure = matches!(
+        info.scheme,
+        Some("https" | "ftps" | "imaps" | "pop3s" | "smtps")
+    ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     if connects && (info.connects == 0 || half) && info.asked == 0 {
         return message(
@@ -607,8 +611,17 @@ pub(crate) struct Try<'a, 'o> {
     /// Whether the transfer has a meter of its own.
     alone: bool,
     pub(crate) deadline: Option<Instant>,
+    /// A redirect led to another server than the one that the user named.
+    pub(crate) away: bool,
 }
 impl Try<'_, '_> {
+    /// The user and the password for a server.
+    pub(crate) fn login(&self, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        match self.away {
+            true => login::other(self.opts, url),
+            false => login::find(self.opts, url),
+        }
+    }
     fn run(&mut self) -> Result<()> {
         let opts = self.opts;
         self.info.start = Instant::now();
@@ -629,8 +642,7 @@ impl Try<'_, '_> {
         }
         let (parts, mut url) = address::read(opts, text)?;
         let name = String::from_utf8_lossy(&parts.scheme);
-        let known = address::SCHEMES.iter().find(|known| **known == name);
-        let known = *known.unwrap_or(&"http");
+        let known = address::known(name.as_bytes()).map_or("http", |(name, _)| name);
         route::permitted(opts, known, false)?;
         self.query(&mut url)?;
         self.info.scheme = Some(known);
@@ -639,10 +651,18 @@ impl Try<'_, '_> {
         self.begin();
         connect::announce(opts);
         match known {
-            "tftp" => ftp::tftp(self, &url),
-            "ftp" | "ftps" => ftp::ftp(self, &url),
-            "smtp" | "smtps" => smtp::smtp(self, &url, known),
-            _ => self.http(&parts, url),
+            "http" | "https" => self.http(&parts, url),
+            _ => self.other(known, &url),
+        }
+    }
+    /// Transfer with a protocol that is not HTTP.
+    fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
+        match name {
+            "tftp" => ftp::tftp(self, url),
+            "ftp" | "ftps" => ftp::ftp(self, url),
+            "imap" | "imaps" => imap::imap(self, url, name),
+            "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            _ => smtp::smtp(self, url, name),
         }
     }
     /// Start the meter.
@@ -1049,13 +1069,42 @@ impl Try<'_, '_> {
                 self.over(line, reply, needed)?;
                 continue;
             }
+            if let Some(name) = reply
+                .header(b"location")
+                .filter(|_| next.is_some())
+                .and_then(address::absolute)
+                .filter(|name| !matches!(&name[..], b"http" | b"https"))
+            {
+                let location = reply.header(b"location").unwrap_or_default().to_vec();
+                let Some((name, _)) = address::known(&name) else {
+                    let text =
+                        "The redirect target URL could not be parsed: Unsupported URL scheme";
+                    return Err((1, text));
+                };
+                let (parts, next) = match name {
+                    "file" => (Parts::read(Some(opts), &location), url.clone()),
+                    _ => address::read(opts, &location)?,
+                };
+                self.info.effective = match name {
+                    "file" => parts.whole(&parts.path),
+                    _ => parts.whole(&next.target),
+                };
+                self.over(line, reply, false)?;
+                route::permitted(opts, name, true)?;
+                // Another protocol is another server, wherever it is.
+                self.away = true;
+                self.info.scheme = Some(name);
+                self.info.expected = None;
+                self.info.url = Some(next.clone());
+                if name == "file" {
+                    return file::fetch(self, &parts);
+                }
+                return self.other(name, &next);
+            }
             if let Some(next) = next {
                 let mut next =
                     next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
                 route::permitted(opts, address::word(next.scheme), true)?;
-                if next.scheme == Scheme::Ftp {
-                    return Err((1, "Protocol \"ftp\" not supported"));
-                }
                 self.secured(&mut next);
                 if !url.allows(&next, false) {
                     known = if origin.allows(&next, false) {

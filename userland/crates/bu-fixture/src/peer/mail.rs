@@ -1,7 +1,7 @@
 //! Mail servers for curl's cases. The name in EHLO says what the server can
 //! do, one word after another with dots between them, and HELP answers with
 //! every line that the server got, on any connection.
-use super::TIME;
+use super::{mailbox, TIME};
 use bu_http::auth::{base64, unbase64};
 use bu_mac::{digest, hex, hmac, same};
 use std::{
@@ -14,14 +14,14 @@ use std::{
     thread,
 };
 
-const USER: &str = "ann";
-const PASSWORD: &str = "pw";
+pub(super) const USER: &str = "ann";
+pub(super) const PASSWORD: &str = "pw";
 const TOKEN: &str = "tok";
 /// The longest line that a client can send here.
 const LINE: usize = 65536;
 
 /// One connection, which can become a secure one.
-struct Link<'a> {
+pub(super) struct Link<'a> {
     wire: Option<Wire>,
     /// Whether the client said nothing so far.
     silent: bool,
@@ -37,7 +37,14 @@ impl Link<'_> {
         self.silent = false;
         self.log.lock().unwrap().push(text);
     }
-    fn secure(&mut self) -> io::Result<()> {
+    /// What the clients said so far.
+    pub(super) fn told(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+    pub(super) fn is_secure(&self) -> bool {
+        matches!(self.wire, Some(Wire::Secure(_)))
+    }
+    pub(super) fn secure(&mut self) -> io::Result<()> {
         if let Some(Wire::Plain(stream)) = self.wire.take() {
             let site = bu_tls::fixture::Site::default();
             let server = bu_tls::fixture::accept(stream, &site)?;
@@ -56,12 +63,25 @@ impl Link<'_> {
         Ok((count > 0).then_some(byte[0]))
     }
     /// A line without its end, or None after the last one.
-    fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+    pub(super) fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
         let line = self.unnoted()?;
         if let Some(line) = &line {
             self.note(line.escape_ascii().to_string());
         }
         Ok(line)
+    }
+    /// This many bytes, which need not end a line.
+    pub(super) fn body(&mut self, size: usize) -> io::Result<()> {
+        super::check(size < LINE)?;
+        let mut body = Vec::new();
+        while body.len() < size {
+            match self.byte()? {
+                Some(byte) => body.push(byte),
+                None => return Err(io::ErrorKind::UnexpectedEof.into()),
+            }
+        }
+        self.note(body.escape_ascii().to_string());
+        Ok(())
     }
     fn unnoted(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
@@ -75,7 +95,7 @@ impl Link<'_> {
         }
         Ok(None)
     }
-    fn say(&mut self, text: &str) -> io::Result<()> {
+    pub(super) fn say(&mut self, text: &str) -> io::Result<()> {
         match &mut self.wire {
             Some(Wire::Plain(stream)) => stream.write_all(text.as_bytes()),
             Some(Wire::Secure(server)) => server.write_all(text.as_bytes()),
@@ -101,7 +121,12 @@ impl Link<'_> {
         ))
     }
     /// Hear out a mechanism of SASL. `lead` starts each challenge.
-    fn login(&mut self, name: &str, first: Option<&[u8]>, lead: &str) -> io::Result<bool> {
+    pub(super) fn login(
+        &mut self,
+        name: &str,
+        first: Option<&[u8]>,
+        lead: &str,
+    ) -> io::Result<bool> {
         let first = first.map(|text| unbase64(text).unwrap_or_default());
         let early = |this: &mut Self, text: &[u8]| match &first {
             Some(text) => Ok(text.clone()),
@@ -228,10 +253,15 @@ fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Resul
     Ok(link.silent)
 }
 fn session(link: &mut Link, id: &str) -> io::Result<()> {
-    if id.starts_with("smtps-") {
+    let kind = id.split('-').next().unwrap_or_default();
+    if kind.ends_with('s') {
         link.secure()?;
     }
-    smtp(link, id)
+    match kind {
+        "imap" | "imaps" => mailbox::imap(link, id),
+        "pop3" | "pop3s" => mailbox::pop3(link, id),
+        _ => smtp(link, id),
+    }
 }
 
 fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
@@ -336,9 +366,7 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
             }
             "HELP" => {
                 let lines = link
-                    .log
-                    .lock()
-                    .unwrap()
+                    .told()
                     .iter()
                     .map(|l| format!("214-{l}\r\n"))
                     .collect::<String>();

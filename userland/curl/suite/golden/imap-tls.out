@@ -1,0 +1,9 @@
+* LIST (\HasNoChildren) "/" INBOX
+* LIST () "/" "a b"
+* XLOG <A001 CAPABILITY>
+* XLOG <A002 STARTTLS>
+* XLOG <(TLS)>
+* XLOG <A003 CAPABILITY>
+* XLOG <A004 LOGIN ann pw>
+* XLOG <A005 LIST \"\" *>
+* XLOG <A006 XLOG>

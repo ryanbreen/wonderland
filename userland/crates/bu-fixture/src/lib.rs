@@ -6,8 +6,8 @@
 //! fixtured(1). `peer` holds the scripted per-case peers that the network
 //! client suites use in btest, breplay, and bcapture.
 #![forbid(unsafe_code)]
-pub mod fixture;
 mod dns;
+pub mod fixture;
 mod ftp;
 mod http;
 pub mod peer;

@@ -1,0 +1,6 @@
+*   Trying 127.0.0.1:29472...
+* Connected to 127.0.0.1 (127.0.0.1) port 29472
+< * BYE Not today
+* Got unexpected imap-server response
+* closing connection #0
+{prog}: (8) Got unexpected imap-server response

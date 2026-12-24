@@ -1,0 +1,17 @@
+*   Trying 127.0.0.1:29474...
+* Connected to 127.0.0.1 (127.0.0.1) port 29474
+< +OK ready
+> CAPA
+< +OK here
+< TOP
+< UIDL
+< USER
+< .
+> USER ann
+< +OK
+> PASS pw
+< +OK Welcome
+> RETR 1
+< +OK here
+{ [12 bytes data]
+* Connection #0 to host 127.0.0.1 left intact

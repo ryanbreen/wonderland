@@ -4,7 +4,7 @@
 //! (or PASV), TYPE, and the transfer.
 use super::{
     connect::{self, Connection},
-    login, message, meter,
+    message, meter,
     options::Options,
     output::{How, FULL},
     report::Report,
@@ -502,7 +502,12 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
 }
 
 /// Log in, and give the directory of the user to %{ftp_entry_path}.
-fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Result<()> {
+fn enter(
+    opts: &Options,
+    login: Option<(Vec<u8>, Vec<u8>)>,
+    c: &mut Control,
+    info: &mut Report,
+) -> Result<()> {
     let implicit = info.scheme == Some("ftps");
     if implicit {
         c.cover(false, info)?;
@@ -529,7 +534,6 @@ fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Resul
             return Err(LEVEL);
         }
     }
-    let login = login::find(opts, url)?;
     let login = login.unwrap_or_else(|| (b"anonymous".to_vec(), b"ftp@example.com".to_vec()));
     let mut reply = c.send(b"USER", Some(&login.0))?;
     if reply[0] >= b'4' {
@@ -634,7 +638,8 @@ fn joined(names: &[Vec<u8>]) -> Vec<u8> {
 
 fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
     let opts = this.opts;
-    enter(opts, url, c, this.info)?;
+    let login = this.login(url)?;
+    enter(opts, login, c, this.info)?;
     // The time for connecting covers all of that.
     c.line.settle(opts, this.deadline);
     let (path, kind) = kind(url);

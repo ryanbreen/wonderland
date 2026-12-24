@@ -2,15 +2,19 @@
 //! to TLS on the way, and it can serve several transfers.
 use super::{
     connect::{self, Connection, Place, Reached, Wire},
-    login, message, meter,
+    message, meter,
     options::Options,
     output::FULL,
     route, tls, trace,
-    transfer::{held, sending, Try, TIME},
+    transfer::{held, sending, transport, Counted, Try, LARGE, TIME},
     Error, Result,
 };
-use bu_http::url::Url;
+use bu_http::{
+    url::{decode, Url},
+    Paced,
+};
 use std::{
+    cell::Cell,
     io::{self, Read, Write},
     time::{Duration, Instant},
 };
@@ -34,6 +38,8 @@ struct Key {
     options: Vec<crate::options::Given>,
     tls: Upgrade,
 }
+/// What takes the bytes of a body. See `Talk::stream`.
+type Taker<'a> = dyn FnMut(&[u8], &mut Vec<u8>) -> Option<usize> + 'a;
 /// Whether a connection without TLS gets some.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Upgrade {
@@ -88,7 +94,7 @@ pub(crate) struct Talk {
     /// NTLM logged the connection in at a proxy. As in the reference, no other
     /// transfer uses it then.
     bound: bool,
-    id: u64,
+    pub(crate) id: u64,
     host: String,
     pub(crate) secure: bool,
     /// Whether another transfer used the connection before.
@@ -97,6 +103,10 @@ pub(crate) struct Talk {
     pub(crate) farewell: Vec<u8>,
     /// What a protocol keeps from one transfer to the next.
     pub(crate) flags: u32,
+    /// How many commands went out, for IMAP.
+    pub(crate) count: u32,
+    /// The mailbox that is open there, and its UIDVALIDITY.
+    pub(crate) folder: Option<(Vec<u8>, Option<Vec<u8>>)>,
 }
 impl Drop for Talk {
     fn drop(&mut self) {
@@ -104,6 +114,24 @@ impl Drop for Talk {
             let _ = wire.write_all(&self.farewell).and_then(|()| wire.flush());
         }
     }
+}
+
+/// A part of a URL or of -X without its escapes. No byte of it can end the
+/// line of a command.
+pub(crate) fn clean(text: &[u8]) -> Result<Vec<u8>> {
+    let text = decode(text);
+    match text.iter().any(|b| *b < b' ') {
+        true => Err(URL),
+        false => Ok(text),
+    }
+}
+/// Write a line of a server that is a part of the output.
+pub(crate) fn pass(this: &mut Try, line: &[u8]) -> Result<()> {
+    trace::got(line);
+    meter::got(line.len());
+    let written = this.sink.write_all(line);
+    this.info.size = this.sink.count;
+    written.map_err(|_| this.sink.cause(FULL))
 }
 
 /// Say what went wrong now, because the end of the connection comes next.
@@ -127,7 +155,7 @@ impl Talk {
         let key = Key {
             name,
             place: Place::new(opts, url, path, true)?,
-            login: login::find(opts, url)?,
+            login: this.login(url)?,
             options: opts.uses(SHAPE).collect(),
             tls: if secure {
                 Upgrade::Must
@@ -187,6 +215,8 @@ impl Talk {
             old: false,
             farewell: Vec::new(),
             flags: 0,
+            count: 0,
+            folder: None,
         };
         if secure {
             talk.protect(this, url)?;
@@ -205,7 +235,9 @@ impl Talk {
     fn settle(&self, this: &mut Try) {
         this.info.connection = Some(self.id);
         this.info.reached = true;
-        this.info.version = "0";
+        if !this.away {
+            this.info.version = "0";
+        }
         this.info.method = if this.put { b"PUT" } else { b"GET" }.to_vec();
         (this.info.remote, this.info.local) = self.connection.ends();
     }
@@ -388,8 +420,95 @@ impl Talk {
         let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
         wire.write_all(bytes).and_then(|()| wire.flush())
     }
-    pub(crate) fn wire(&mut self) -> Result<&mut Wire> {
-        self.wire.as_mut().ok_or(WEIRD)
+    /// Send a body of these pieces.
+    pub(crate) fn upload(&mut self, this: &mut Try, pieces: &[&[u8]]) -> Result<()> {
+        let wire = self.wire.as_mut().ok_or(WEIRD)?;
+        let mut paced = Paced::new(wire, this.opts.size("limit-rate"), this.deadline);
+        let mut count = 0;
+        for piece in pieces.iter().flat_map(|piece| piece.chunks(1 << 16)) {
+            paced.write_all(piece).map_err(sending)?;
+            trace::sent(piece);
+            meter::sent(piece.len());
+            count += piece.len() as u64;
+            this.info.uploaded = count;
+            this.info.asked = count;
+        }
+        paced.flush().map_err(transport)?;
+        trace::info(&match count {
+            0 => "Request completely sent off".into(),
+            _ => format!("upload completely sent off: {count} bytes"),
+        });
+        Ok(())
+    }
+    /// Take a body. `read` gets the bytes that came, adds what they mean to the
+    /// output, and tells the trace. At the end of the body, it gives how many of
+    /// the bytes belong to it. The result is false if the connection ended first.
+    pub(crate) fn stream(&mut self, this: &mut Try, read: &mut Taker) -> Result<bool> {
+        let opts = this.opts;
+        let written = Cell::new(0);
+        let counted = Counted::new(&mut *this.sink, opts, &written);
+        let mut paced = Paced::new(counted, opts.size("limit-rate"), this.deadline);
+        let mut text = Vec::new();
+        let result = loop {
+            if self.at == self.ahead.len() {
+                match self.more() {
+                    Ok(Some(_)) => {}
+                    Ok(None) => break Ok(false),
+                    Err(error) => break Err(error),
+                }
+            }
+            text.clear();
+            let end = read(self.waiting(), &mut text);
+            let taken = end.unwrap_or(self.waiting().len());
+            self.consume(taken);
+            meter::got(text.len());
+            if let Err(error) = paced.write_all(&text) {
+                break Err(error);
+            }
+            if end.is_some() {
+                break Ok(true);
+            }
+        };
+        this.info.size = this.sink.count;
+        result.map_err(|error| {
+            let error = this.sink.cause(transport(error));
+            if error.0 == LARGE.0 {
+                trace::info(error.1);
+            }
+            error
+        })
+    }
+    /// Take a body of this many bytes.
+    pub(crate) fn body(&mut self, this: &mut Try, size: u64) -> Result<()> {
+        meter::expect(Some(size));
+        this.info.expected = Some(size);
+        let mut left = size;
+        if left == 0 {
+            return Ok(());
+        }
+        // The reference tells how much came along with the reply before it.
+        let along = !self.waiting().is_empty();
+        let mut early = None;
+        let whole = self.stream(this, &mut |bytes, out| {
+            let count = usize::try_from(left).map_or(bytes.len(), |left| left.min(bytes.len()));
+            trace::got(&bytes[..count]);
+            out.extend(&bytes[..count]);
+            left -= count as u64;
+            early.get_or_insert((count, left));
+            (left == 0).then_some(count)
+        })?;
+        if let Some((count, left)) = early.filter(|_| along) {
+            let text = format!("Written {count} bytes, {left} bytes are left for transfer");
+            trace::info(&text);
+        }
+        match whole {
+            true => Ok(()),
+            false => {
+                trace::info("abort upload");
+                let text = format!("end of response with {left} bytes missing");
+                Err(failed(18, text))
+            }
+        }
     }
 }
 fn unanswered(code: i32) -> Error {
