@@ -259,10 +259,8 @@ pub fn authenticate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bu_mac::hex;
 
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
     const LOGIN: Login = Login {
         domain: b"Domain",
         user: b"User",

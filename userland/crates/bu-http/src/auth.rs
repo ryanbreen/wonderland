@@ -509,6 +509,16 @@ impl Auth {
 mod tests {
     use super::*;
 
+    #[test]
+    fn base64_comes_back() {
+        for text in ["f", "fo", "foo", "foob", "fooba", "foobar"] {
+            assert_eq!(unbase64(&base64(text.as_bytes())).unwrap(), text.as_bytes());
+        }
+        for text in ["", "Zg", "====", "Z===", "Zg=a", "Zm9*"] {
+            assert!(unbase64(text.as_bytes()).is_none(), "{text}");
+        }
+    }
+
     fn login(user: &[u8], password: &[u8]) -> Login {
         Login {
             user: user.to_vec(),

@@ -3,7 +3,7 @@
 //! query, the fields of -H, and a digest of the body.
 use super::{door::Pass, options::Options, request::host, split, trace, Error, Payload, Result};
 use bu_http::url::{decode, Url};
-use bu_mac::{digest, hmac};
+use bu_mac::{digest, hex, hmac};
 use bu_time::{Timestamp, Zone};
 
 /// Who signs, for what, and where.
@@ -71,9 +71,6 @@ impl Scope {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
 /// Text with %XX for all but the characters that need none, and those of
 /// `stays`.
 fn escape(text: &[u8], stays: &[u8]) -> String {

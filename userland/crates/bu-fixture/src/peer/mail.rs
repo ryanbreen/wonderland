@@ -2,8 +2,8 @@
 //! do, one word after another with dots between them, and HELP answers with
 //! every line that the server got, on any connection.
 use super::TIME;
-use bu_http::auth::base64;
-use bu_mac::{digest, hmac, same};
+use bu_http::auth::{base64, unbase64};
+use bu_mac::{digest, hex, hmac, same};
 use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
@@ -86,11 +86,11 @@ impl Link<'_> {
     fn ask(&mut self, lead: &str, text: &[u8]) -> io::Result<Vec<u8>> {
         self.say(&format!("{lead}{}\r\n", String::from_utf8_lossy(&base64(text))))?;
         let line = self.line()?.unwrap_or_default();
-        Ok(plain(&line))
+        Ok(unbase64(&line).unwrap_or_default())
     }
     /// Hear out a mechanism of SASL. `lead` starts each challenge.
     fn login(&mut self, name: &str, first: Option<&[u8]>, lead: &str) -> io::Result<bool> {
-        let first = first.map(plain);
+        let first = first.map(|text| unbase64(text).unwrap_or_default());
         let early = |this: &mut Self, text: &[u8]| match &first {
             Some(text) => Ok(text.clone()),
             None => this.ask(lead, text),
@@ -139,30 +139,6 @@ impl Link<'_> {
             _ => false,
         })
     }
-}
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-/// The bytes behind some Base64.
-fn plain(text: &[u8]) -> Vec<u8> {
-    let (mut out, mut word, mut bits) = (Vec::new(), 0_u32, 0);
-    for byte in text {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => break,
-        };
-        word = word << 6 | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((word >> bits) as u8);
-        }
-    }
-    out
 }
 /// Whether an answer of DIGEST-MD5 has the right proof (RFC 2831).
 fn proven(answer: &str) -> bool {

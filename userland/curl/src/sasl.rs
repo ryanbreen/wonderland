@@ -2,10 +2,10 @@
 //! and what it says. Debian's curl has no SCRAM, so this one has none either.
 use super::{login, options::Options, split, talk, trace, Error, Result};
 use bu_http::{
-    auth::base64,
+    auth::{base64, unbase64},
     url::{decode, Url},
 };
-use bu_mac::{digest, hmac};
+use bu_mac::{digest, hex, hmac};
 
 const DENIED: Error = (67, "Login denied");
 /// The mechanisms that the reference knows, the best first. EXTERNAL counts
@@ -245,7 +245,11 @@ impl Login {
             let answer = match first {
                 Some(first) if name == "EXTERNAL" => Some(coded(&first)),
                 Some(first) => Some(base64(&first)),
-                None => unbase64(text.trim_ascii())
+                None => Some(text.trim_ascii())
+                    .and_then(|text| match text {
+                        b"" => Some(Vec::new()),
+                        text => unbase64(text),
+                    })
                     .and_then(|text| match name {
                         "CRAM-MD5" => Some(self.cram(&text)),
                         _ => self.digest(&text),
@@ -351,9 +355,6 @@ impl Login {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
 /// The value of a directive such as realm="x", without its quotes.
 fn directive(mut text: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     loop {
@@ -389,40 +390,6 @@ fn directive(mut text: &[u8], name: &[u8]) -> Option<Vec<u8>> {
         }
     }
 }
-/// The bytes behind some Base64 (RFC 4648 section 4), all of it or nothing.
-pub(crate) fn unbase64(text: &[u8]) -> Option<Vec<u8>> {
-    if text.len() % 4 != 0 {
-        return None;
-    }
-    let pad = text.iter().rev().take_while(|b| **b == b'=').count();
-    if pad > 2 {
-        return None;
-    }
-    let mut out = Vec::new();
-    let mut word = 0_u32;
-    for (at, &byte) in text[..text.len() - pad].iter().enumerate() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        word = word << 6 | u32::from(value);
-        if at % 4 == 3 {
-            out.extend(&word.to_be_bytes()[1..]);
-            word = 0;
-        }
-    }
-    match pad {
-        1 => out.extend(&(word << 6).to_be_bytes()[1..3]),
-        2 => out.push((word >> 4) as u8),
-        _ => {}
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,17 +438,11 @@ mod tests {
         }
     }
     #[test]
-    fn directives_and_base64() {
+    fn directives() {
         let text = b"a=\"x, \\\"b=1\" , b = 2,c=";
         assert_eq!(directive(text, b"a").unwrap(), b"x, \"b=1");
         assert_eq!(directive(text, b"b").unwrap(), b"2");
         assert_eq!(directive(text, b"c").unwrap(), b"");
-        for text in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] {
-            assert_eq!(unbase64(&base64(text.as_bytes())).unwrap(), text.as_bytes());
-        }
-        for text in ["Zg", "====", "Z===", "Zg=a", "Zm9*"] {
-            assert!(unbase64(text.as_bytes()).is_none(), "{text}");
-        }
     }
     #[test]
     fn options_in_a_login() {

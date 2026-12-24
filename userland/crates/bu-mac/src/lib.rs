@@ -1,10 +1,11 @@
-//! Keyed hashes: HMAC (RFC 2104) over the digests of bu-hash.
+//! Keyed hashes: HMAC (RFC 2104) over the digests of bu-hash, and how secrets
+//! are shown and compared.
 #![forbid(unsafe_code)]
 
 /// The size of the block that a digest works on.
 fn block(hash: &str) -> usize {
     match hash {
-        "sha384" | "sha512" => 128,
+        "sha384" | "sha512" | "sha512-256" | "blake2b" => 128,
         _ => 64,
     }
 }
@@ -42,6 +43,11 @@ pub fn hmac(hash: &str, key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
     digest(hash, &[&outer, &digest(hash, &all)])
 }
 
+/// Bytes as digits of base 16, in small letters.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Whether two secrets are the same, in a time that depends only on their
 /// lengths.
 pub fn same(one: &[u8], two: &[u8]) -> bool {
@@ -52,10 +58,6 @@ pub fn same(one: &[u8], two: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
 
     /// RFC 2202 sections 2 and 3, and RFC 4231 sections 4.3 and 4.7.
     #[test]
