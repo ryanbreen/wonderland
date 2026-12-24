@@ -163,6 +163,9 @@ pub struct Editor {
     /// The place in the history of the line that shows. The new line comes
     /// after the last one.
     pub place: usize,
+    /// The command there went while its line showed, and the place is that
+    /// of the one after it.
+    pub(crate) is_loose: bool,
     /// The new line and the changes of the lines that are not the current
     /// one.
     pub(crate) draft: Vec<u8>,
@@ -362,6 +365,8 @@ impl Editor {
             self.mode = Mode::Insert;
         }
         self.place = history.len();
+        self.is_loose = false;
+        history.forget();
         self.seen = history.stamp();
         self.draft.clear();
         self.undone.clear();
@@ -411,21 +416,15 @@ impl Editor {
         if old == now {
             return;
         }
-        let gone = now.oldest.checked_sub(old.oldest);
-        let gone = gone.filter(|_| now.others == old.others);
-        let moved = |place: usize| {
-            if place >= old.len {
-                Some(now.len)
-            } else {
-                place.checked_sub(gone?)
-            }
-        };
-        self.place = moved(self.place).unwrap_or(now.len);
+        let (place, stays) = history.follow(old, self.place);
+        self.place = place;
+        self.is_loose |= !stays;
         let undone = std::mem::take(&mut self.undone).into_iter();
-        let undone = undone.filter_map(|(place, changes)| Some((moved(place)?, changes)));
+        let undone = undone.filter_map(|(place, changes)| {
+            let (place, stays) = history.follow(old, place);
+            stays.then_some((place, changes))
+        });
         self.undone = undone.collect();
-        // The line that shows has its own.
-        self.undone.remove(&self.place);
         self.argument = None;
     }
 
@@ -509,6 +508,7 @@ impl Editor {
 
     /// Put a byte in the line that has no command here.
     pub fn put_byte(&mut self, byte: u8) {
+        self.region = Region::default();
         self.insert_text(&[byte]);
     }
 

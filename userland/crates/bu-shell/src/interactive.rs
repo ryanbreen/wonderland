@@ -63,7 +63,7 @@ pub struct Typing {
     /// Text that the next line starts with.
     pub draft: Option<Bytes>,
     /// Lines that came with the last one.
-    ahead: VecDeque<Bytes>,
+    pub ahead: VecDeque<Bytes>,
     /// The rows and columns that `LINES` and `COLUMNS` have.
     size: (usize, usize),
 }
@@ -664,8 +664,9 @@ impl Shell {
                 drawing.write(self);
                 return Ok(typed);
             }
-            // Text that arrives at once is drawn at once.
-            if !ready(Duration::ZERO)? {
+            // Text that arrives at once is drawn at once, and a paste shows
+            // when all of it is there.
+            if !drawing.editor.is_pasting() && !ready(Duration::ZERO)? {
                 drawing.draw();
                 drawing.write(self);
             }
@@ -752,7 +753,8 @@ impl Shell {
         if interrupted(self) {
             return Ok(Waited::Signal);
         }
-        if window() != drawing.editor.size && window().1 != 0 {
+        let pastes = drawing.editor.is_pasting();
+        if !pastes && window() != drawing.editor.size && window().1 != 0 {
             drawing.editor.size = window();
             self.follow_size(false);
             drawing.erase();

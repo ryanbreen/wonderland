@@ -153,9 +153,19 @@ impl Job {
         if let Some(state) = stopped.or(states().find(|state| *state == State::Running)) {
             return state;
         }
-        let last = states().next_back().unwrap_or(State::Ended(None));
         let failed = states().rfind(|state| self.pipefail && state.status() != 0);
-        failed.unwrap_or(last)
+        failed.unwrap_or(self.last_state())
+    }
+    /// How the last process is, which is what bash shows of a job.
+    fn last_state(&self) -> State {
+        let last = self.processes.last();
+        last.map_or(State::Ended(None), |process| process.state)
+    }
+    fn shown_state(&self) -> State {
+        match self.state() {
+            State::Ended(_) => self.last_state(),
+            state => state,
+        }
     }
     fn ended(&self) -> bool {
         matches!(self.state(), State::Ended(_))
@@ -287,7 +297,8 @@ impl Jobs {
         let job = self.list.remove(index);
         self.recent.retain(|&n| n != job.number);
         if job.ended() && !job.hidden {
-            self.past.push_front((job.last(), job.state().status()));
+            self.past
+                .push_front((job.last(), job.last_state().status()));
             self.past.truncate(MOST_JOBS);
         }
         job
@@ -660,7 +671,7 @@ impl Shell {
         let text = if long {
             table(job, &commands)
         } else {
-            let state = match job.state() {
+            let state = match job.shown_state() {
                 State::Stopped(_) => described(State::Stopped(SIGTSTP)),
                 state => described(state),
             };
@@ -674,6 +685,15 @@ impl Shell {
             b"\n",
         ]
         .concat()
+    }
+
+    /// The command of a job, as `fg` and `bg` show it.
+    fn job_text(&self, job: &Job) -> Bytes {
+        if !self.bash {
+            return job.text.to_vec();
+        }
+        self.job_commands(&job.text, job.processes.len())
+            .join(&b" | "[..])
     }
 
     /// The line about a job for the user, who may not know that the shell is
@@ -1152,7 +1172,7 @@ pub fn fg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(1);
     }
     let job = &shell.jobs.list[index];
-    let line = [&job.text, &shell.job_place(job, b" ")[..], b"\n"].concat();
+    let line = [&shell.job_text(job)[..], &shell.job_place(job, b" "), b"\n"].concat();
     write_out(shell, b"fg", &line)?;
     let mut job = shell.jobs.remove(index);
     job.terminal = shell.terminal.has_group(sys::own_group());
@@ -1198,7 +1218,8 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let line = if shell.bash {
             let start = format!("[{number}]{} ", shell.jobs.mark(job));
             let place = shell.job_place(job, b"  ");
-            [start.as_bytes(), &job.text, b" &", &place, b"\n"].concat()
+            let text = shell.job_text(job);
+            [start.as_bytes(), &text, b" &", &place, b"\n"].concat()
         } else {
             [format!("[{number}] ").as_bytes(), &job.text, b"\n"].concat()
         };

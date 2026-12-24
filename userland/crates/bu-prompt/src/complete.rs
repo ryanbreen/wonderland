@@ -76,7 +76,7 @@ pub struct Pager {
 }
 
 /// The start that all names have.
-fn common(names: &[Vec<u8>], any_case: bool) -> Vec<u8> {
+pub fn common(names: &[Vec<u8>], any_case: bool) -> Vec<u8> {
     let Some(first) = names.first() else {
         return Vec::new();
     };

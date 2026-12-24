@@ -1,5 +1,5 @@
 //! The list of commands that came before.
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ops::Range};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -26,27 +26,44 @@ pub struct History {
     /// How many commands the limit has pushed out.
     dropped: usize,
     limit: Option<usize>,
-    /// What went since the start: the oldest commands, and any others.
-    gone: (usize, usize),
+    /// The places of the commands that went since `forget`, one change after
+    /// the other.
+    gone: Vec<Range<usize>>,
 }
 
 /// What an editor compares to see that the places of the commands changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stamp {
-    /// How many of the oldest commands went.
-    pub oldest: usize,
-    /// How often others did.
-    pub others: usize,
-    pub len: usize,
+    /// How often some commands went.
+    changes: usize,
+    len: usize,
 }
 
 impl History {
     pub(crate) fn stamp(&self) -> Stamp {
         Stamp {
-            oldest: self.gone.0,
-            others: self.gone.1,
+            changes: self.gone.len(),
             len: self.len(),
         }
+    }
+
+    /// Begin with a new editor, which asks only about later changes.
+    pub(crate) fn forget(&mut self) {
+        self.gone.clear();
+    }
+
+    /// Where the command at a place is now, and whether it is still there. If
+    /// not, the place is that of the one after it.
+    pub(crate) fn follow(&self, old: Stamp, mut place: usize) -> (usize, bool) {
+        if place >= old.len {
+            return (self.len(), true);
+        }
+        let mut stays = true;
+        for gone in &self.gone[old.changes..] {
+            stays &= !gone.contains(&place);
+            place -= place.min(gone.end).saturating_sub(gone.start);
+        }
+        (place, stays)
     }
 
     pub fn len(&self) -> usize {
@@ -99,7 +116,9 @@ impl History {
             .len()
             .saturating_sub(self.limit.unwrap_or(usize::MAX));
         self.entries.drain(..extra);
-        self.gone.0 += extra;
+        if extra > 0 {
+            self.gone.push(0..extra);
+        }
         extra
     }
 
@@ -112,13 +131,14 @@ impl History {
     }
 
     pub fn remove(&mut self, place: usize) -> Option<Entry> {
-        self.gone.1 += 1;
-        self.entries.remove(place)
+        let entry = self.entries.remove(place)?;
+        self.gone.push(place..place + 1);
+        Some(entry)
     }
 
     pub fn clear(&mut self) {
+        self.gone.push(0..self.len());
         self.entries.clear();
         self.dropped = 0;
-        self.gone.1 += 1;
     }
 }

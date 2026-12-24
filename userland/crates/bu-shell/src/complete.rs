@@ -13,7 +13,7 @@ use crate::{
     toggles::Toggle,
 };
 use bu_prompt::{
-    complete::{Kind, Matches},
+    complete::{common, Kind, Matches},
     editor::{Expansion, Host},
     expansion,
     history::History,
@@ -22,7 +22,10 @@ use bu_prompt::{
 use std::{
     ffi::OsStr,
     fs,
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
 };
 
 /// The characters that end a word for the completion, unless
@@ -228,7 +231,17 @@ impl Shell {
         all.extend(self.functions.keys().cloned());
         all.retain(|name| starts(name, typed, settings));
         let path = self.value(b"PATH").unwrap_or_default();
+        // One directory often has several names, as `/bin` and `/usr/bin`.
+        let mut seen = Vec::new();
         for directory in candidates(b"", &path) {
+            let file = fs::metadata(OsStr::from_bytes(&directory));
+            let Ok(own) = file.map(|file| (file.dev(), file.ino())) else {
+                continue;
+            };
+            if seen.contains(&own) {
+                continue;
+            }
+            seen.push(own);
             for name in names_in(&directory) {
                 if starts(&name, typed, settings)
                     && is_executable(&[&directory[..], &name].concat())
@@ -592,72 +605,19 @@ impl Host for Words<'_> {
         kind: Kind,
         settings: &Settings,
     ) -> Option<Matches> {
-        let shell = &mut *self.shell;
-        let breaks = shell.value(b"COMP_WORDBREAKS");
-        let line = &line[..point];
-        let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
-        // A backslash is there to avoid the aliases, and names no command.
-        place.command &= self.command && !line[place.start..].starts_with(b"\\");
-        let typed = match place.quote {
-            // A quote from before the last slash is still open there.
-            Some((quote, at)) if at < place.tail => {
-                unquoted(&[&[quote][..], &line[place.tail..]].concat())
-            }
-            _ => unquoted(&line[place.tail..]),
-        };
-        let word = Word {
-            line,
-            place,
-            typed,
-            settings,
-        };
-        let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
-        match kind {
-            Kind::Commands => return word.commands(shell),
-            Kind::Files => return word.files(shell),
-            Kind::Users => return word.users(),
-            Kind::Hosts => return word.hosts(shell),
-            Kind::Variables => return word.variables(shell),
-            Kind::Glob => return word.pattern(shell, b"*"),
-            Kind::Any => {}
-        }
-        let open = word.place.quote.map(|(_, at)| at + 1);
-        let start = open.unwrap_or(word.place.start).max(word.place.start);
-        if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
-            return word.variables(shell);
-        }
-        if word.is_simple() && word.raw().starts_with(b"~") {
-            if let Some(found) = some(word.users()) {
-                return Some(found);
-            }
-        }
-        let after_at = word.follows_at() || word.typed.contains(&b'@');
-        if after_at && word.is_simple() && open.is_none() && shell.toggles.is(Toggle::HostComplete)
-        {
-            if let Some(found) = some(word.hosts(shell)) {
-                return Some(found);
-            }
-        }
-        let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
-        let found = if word.place.command {
-            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
-            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
-                return None;
-            }
-            word.commands(shell)
-        } else {
-            word.files(shell)
-        };
-        match some(found) {
-            // More than one name for a pattern could only lose the pattern.
-            None if magic => word
-                .pattern(shell, b"")
-                .filter(|found| found.names.len() == 1),
-            found => found,
-        }
+        let mut found = self.find(line, point, kind, settings)?;
+        self.unquote_events(line, point, &mut found);
+        Some(found)
     }
 
     fn quote(&mut self, text: &[u8], quote: Option<u8>, starts: bool) -> Bytes {
+        if quote == Some(b'"') && self.command && self.shell.option(Opt::HistExpand) {
+            // An event expands in double quotes, also after a backslash.
+            let event = self.shell.event_rules().event;
+            let parts = text.split(|&b| b == event);
+            let parts: Vec<_> = parts.map(|part| quoted(part, quote, false, b"")).collect();
+            return parts.join(&[b"\"\\", &[event][..], b"\""].concat()[..]);
+        }
         let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
         quoted(text, quote, starts, &breaks)
     }
@@ -744,7 +704,116 @@ impl Host for Words<'_> {
     }
 }
 
+/// The place after `${...}`, which can have others in it.
+fn after_braces(line: &[u8], start: usize) -> usize {
+    let mut at = start + 2;
+    while let Some(&b) = line.get(at) {
+        at = match b {
+            b'}' => return at + 1,
+            b'$' if line.get(at + 1) == Some(&b'{') => after_braces(line, at),
+            _ => expansion::after_quoted(line, at),
+        };
+    }
+    line.len()
+}
+
 impl Words<'_> {
+    /// What can stand at a place in the line.
+    fn find(
+        &mut self,
+        line: &[u8],
+        point: usize,
+        kind: Kind,
+        settings: &Settings,
+    ) -> Option<Matches> {
+        let shell = &mut *self.shell;
+        let breaks = shell.value(b"COMP_WORDBREAKS");
+        let line = &line[..point];
+        let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
+        // A backslash is there to avoid the aliases, and names no command.
+        place.command &= self.command && !line[place.start..].starts_with(b"\\");
+        let typed = match place.quote {
+            // A quote from before the last slash is still open there.
+            Some((quote, at)) if at < place.tail => {
+                unquoted(&[&[quote][..], &line[place.tail..]].concat())
+            }
+            _ => unquoted(&line[place.tail..]),
+        };
+        let word = Word {
+            line,
+            place,
+            typed,
+            settings,
+        };
+        let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
+        match kind {
+            Kind::Commands => return word.commands(shell),
+            Kind::Files => return word.files(shell),
+            Kind::Users => return word.users(),
+            Kind::Hosts => return word.hosts(shell),
+            Kind::Variables => return word.variables(shell),
+            Kind::Glob => return word.pattern(shell, b"*"),
+            Kind::Any => {}
+        }
+        let open = word.place.quote.map(|(_, at)| at + 1);
+        let start = open.unwrap_or(word.place.start).max(word.place.start);
+        if word.is_simple() && line[start..].starts_with(b"$") && !line[..start].ends_with(b"\\") {
+            return word.variables(shell);
+        }
+        if word.is_simple() && word.raw().starts_with(b"~") {
+            if let Some(found) = some(word.users()) {
+                return Some(found);
+            }
+        }
+        let after_at = word.follows_at() || word.typed.contains(&b'@');
+        if after_at && word.is_simple() && open.is_none() && shell.toggles.is(Toggle::HostComplete)
+        {
+            if let Some(found) = some(word.hosts(shell)) {
+                return Some(found);
+            }
+        }
+        let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
+        let found = if word.place.command {
+            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
+            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
+                return None;
+            }
+            word.commands(shell)
+        } else {
+            word.files(shell)
+        };
+        match some(found) {
+            // More than one name for a pattern could only lose the pattern.
+            None if magic => word
+                .pattern(shell, b"")
+                .filter(|found| found.names.len() == 1),
+            found => found,
+        }
+    }
+
+    /// Give a word with `!` backslashes in place of its double quote, where
+    /// that character would start an expansion of the history.
+    fn unquote_events(&self, line: &[u8], point: usize, found: &mut Matches) {
+        let event = self.shell.event_rules().event;
+        let expands = self.command && self.shell.option(Opt::HistExpand);
+        let closed = line[point..].starts_with(b"\"");
+        if !expands || found.ready || closed || found.quote != Some(b'"') {
+            return;
+        }
+        let old = &line[found.start..point];
+        let whole = old.starts_with(b"\"") && !old.iter().any(|b| b"$`".contains(b));
+        let start = common(&found.names, false);
+        if whole && [&found.head[..], &start].concat().contains(&event) {
+            found.head = self.escaped(&unquoted(&found.head), true);
+            (found.quote, found.opens) = (None, false);
+        }
+    }
+
+    fn escaped(&self, text: &[u8], starts: bool) -> Bytes {
+        let breaks = self.shell.value(b"COMP_WORDBREAKS").unwrap_or_default();
+        quoted(text, None, starts, &breaks)
+    }
+
     /// Replace variables, commands, and arithmetic in a line. What a quote
     /// protects, and the quotes, stay. No character of a value has a meaning
     /// for the shell that it did not have as a value.
@@ -761,10 +830,7 @@ impl Words<'_> {
                     at + 1
                 }
                 b'\'' if double => at + 1,
-                b'$' if next == Some(&b'{') => {
-                    let end = line[at..].iter().position(|&b| b == b'}');
-                    end.map_or(line.len(), |end| at + end + 1)
-                }
+                b'$' if next == Some(&b'{') => after_braces(line, at),
                 b'$' if next.is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_') => {
                     let name = line[at + 1..].iter();
                     let name = name.take_while(|b| b.is_ascii_alphanumeric() || **b == b'_');

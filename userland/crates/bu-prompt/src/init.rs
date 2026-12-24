@@ -59,9 +59,6 @@ pub struct Surroundings<'a> {
 
 /// The version that `$if version` compares with.
 const VERSION: (u32, u32) = (8, 2);
-/// Files that name one another.
-const MOST_FILES: usize = 16;
-
 /// The conditions that are open: whether the lines count, and whether there
 /// was an `$else`.
 #[derive(Default)]
@@ -95,18 +92,20 @@ pub fn read(
 ) -> Vec<u8> {
     let mut out = Vec::new();
     editor.prepare();
-    read_file(editor, history, (name, text), around, 0, &mut out);
+    read_file(editor, history, &[name], text, around, &mut out);
     out
 }
 
+/// Read a file, whose name comes last in the names of those that are open.
 fn read_file(
     editor: &mut Editor,
     history: &mut History,
-    (name, text): (&[u8], &[u8]),
+    names: &[&[u8]],
+    text: &[u8],
     around: &Surroundings,
-    depth: usize,
     out: &mut Vec<u8>,
 ) {
+    let name = names.last().copied().unwrap_or_default();
     let mut conditions = Conditions::default();
     for (i, line) in text.split(|&b| b == b'\n').enumerate() {
         let line = trimmed(line);
@@ -133,9 +132,11 @@ fn read_file(
                         say(b"$endif without matching $if");
                     }
                 }
-                b"include" if conditions.hold() && depth < MOST_FILES => {
+                // One that is open already would never end.
+                b"include" if conditions.hold() && !names.contains(&rest) => {
                     if let Some(text) = (around.read)(rest) {
-                        read_file(editor, history, (rest, &text), around, depth + 1, out);
+                        let names = [names, &[rest]].concat();
+                        read_file(editor, history, &names, &text, around, out);
                     }
                 }
                 b"include" => {}

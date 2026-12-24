@@ -1244,6 +1244,8 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// What `read` was asked for.
 struct Reading {
     raw: bool,
+    /// Whether a backslash keeps a delimiter that is no newline.
+    keeps: bool,
     delimiter: u8,
     /// Read on after a delimiter, as `-N` asks.
     exact: bool,
@@ -1294,16 +1296,33 @@ impl Reading {
                 escaped.push(false);
             }
         }
-        end == End::Delimiter && (self.exact || std::mem::take(backslash))
+        if end != End::Delimiter || self.exact {
+            return end == End::Delimiter;
+        }
+        // A delimiter of its own is text there, unlike a newline.
+        let goes_on = std::mem::take(backslash);
+        if goes_on && self.keeps && self.delimiter != b'\n' {
+            line.extend(Some(self.delimiter).filter(|&b| b != 0));
+            escaped.resize(line.len(), true);
+        }
+        goes_on
     }
 
     /// The part of an edited line that was asked for. A paste can put a
-    /// delimiter in the line, and more characters than there is room for.
+    /// delimiter in the line, and more characters than there is room for,
+    /// where a backslash is none of them.
     fn cut(&self, mut text: Bytes, charset: Charset, most: usize) -> Bytes {
-        let end = text.iter().position(|&b| b == self.delimiter);
-        text.truncate(end.filter(|_| !self.exact).unwrap_or(text.len()));
-        let units = charset.units(&text).take(most);
-        let len = units.map(|unit| unit.width()).sum();
+        let (mut len, mut count, mut backslash) = (0, 0, false);
+        for unit in charset.units(&text) {
+            let own = &text[len..len + unit.width()];
+            if count == most || !self.exact && !backslash && own == [self.delimiter] {
+                break;
+            }
+            let hides = !self.raw && !backslash && own == b"\\";
+            count += usize::from(!hides && !(backslash && own == b"\n"));
+            backslash = hides;
+            len += own.len();
+        }
         text.truncate(len);
         text
     }
@@ -1337,7 +1356,12 @@ impl Reading {
                 Typed::Time => return Ok((Vec::new(), Vec::new(), End::Time)),
                 Typed::Signal => return Err(io::ErrorKind::Interrupted.into()),
             };
-            let text = self.cut(text, charset, self.missing(charset, &line));
+            let most = self.missing(charset, &line);
+            // The line can end because it has enough characters, which a
+            // backslash at its end does not change.
+            let full = charset.units(&text).count() >= most;
+            let end = if full { End::Full } else { end };
+            let text = self.cut(text, charset, most);
             if !self.take(text, end, &mut line, &mut escaped, &mut backslash) {
                 return Ok((line, escaped, end));
             }
@@ -1403,6 +1427,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (mut array, mut edits, mut first) = (None, false, None);
     let mut reading = Reading {
         raw: false,
+        keeps: shell.bash,
         exact: false,
         delimiter: b'\n',
         count: None,

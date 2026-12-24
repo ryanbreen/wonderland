@@ -4,6 +4,7 @@
 //! box.
 #![forbid(unsafe_code)]
 use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_sys::signal::SIGINT;
 use input::Input;
 use options::Parsed;
 use script::Script;
@@ -319,6 +320,10 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         let result = shell.run(&mut input, label);
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
             continue;
+        }
+        // After Ctrl-C the rest of the lines that were pasted does not run.
+        if matches!(result, Err(Unwind::Interrupt)) && shell.status == 128 + SIGINT {
+            shell.typing.ahead.clear();
         }
         // A script goes on with its next line after a job that stopped.
         if matches!(result, Err(Unwind::Interrupt)) && (input.is_stdin() || !shell.interactive) {
