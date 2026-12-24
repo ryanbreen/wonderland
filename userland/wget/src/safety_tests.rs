@@ -197,8 +197,8 @@ fn a_part_is_as_long_as_the_server_said() {
     assert_eq!(place.read("f"), "0123456789");
 }
 
-/// An FTP server for one client, which gets every file it asks for. What the
-/// client said comes when it is gone.
+/// An FTP server, which has every file that a client asks for. What the client
+/// said comes when it is gone.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -207,32 +207,35 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
         let data = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = data.local_addr().unwrap().port();
         let port = format!("227 (127,0,0,1,{},{})", port >> 8, port & 255);
-        let mut stream = listener.accept().unwrap().0;
-        let mut input = BufReader::new(stream.try_clone().unwrap());
-        let mut seen = String::new();
-        stream.write_all(b"220 ready\r\n").unwrap();
-        loop {
-            let start = seen.len();
-            if input.read_line(&mut seen).unwrap() == 0 {
-                return done.send(seen);
-            }
-            let send = |text: &str| {
-                data.accept().unwrap().0.write_all(text.as_bytes()).unwrap();
-                "150 file\r\n226 done"
-            };
-            let reply = match &seen[start..start + 4] {
-                "USER" => "331 word",
-                "PASS" => "230 in",
-                "PWD\r" => "257 \"/\"",
-                "PASV" => &port,
-                "LIST" => {
-                    let row = "-rw-r--r-- 1 0 0 4 Jan 01 2025";
-                    send(&format!("{row} a?b\r\n{row} a%20b\r\n{row} a#b\r\n"))
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut input = BufReader::new(stream.try_clone().unwrap());
+            let mut seen = String::new();
+            stream.write_all(b"220 ready\r\n").unwrap();
+            loop {
+                let start = seen.len();
+                if input.read_line(&mut seen).unwrap() == 0 {
+                    let _ = done.send(seen);
+                    break;
                 }
-                "RETR" => send("file"),
-                _ => "200 ok",
-            };
-            stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
+                let send = |text: &str| {
+                    data.accept().unwrap().0.write_all(text.as_bytes()).unwrap();
+                    "150 file\r\n226 done"
+                };
+                let reply = match &seen[start..start + 4] {
+                    "USER" => "331 word",
+                    "PASS" => "230 in",
+                    "PWD\r" => "257 \"/\"",
+                    "PASV" => &port,
+                    "LIST" => {
+                        let row = "-rw-r--r-- 1 0 0 4 Jan 01 2025";
+                        send(&format!("{row} a?b\r\n{row} a%20b\r\n{row} a#b\r\n"))
+                    }
+                    "RETR" => send("file"),
+                    _ => "200 ok",
+                };
+                stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
+            }
         }
     });
     (origin, said)
@@ -303,6 +306,32 @@ fn a_list_from_a_server_names_no_one_who_gets_secrets() {
     assert_eq!(site.logins()[2..], ["Basic dTpw"; 2]);
     assert_eq!(other.logins(), ["-"; 2]);
     assert!(!other.fields().contains("Cookie: "));
+}
+
+#[test]
+fn a_list_can_come_over_ftp_and_name_logins() {
+    let (other, server) = files();
+    let heard = || server.recv_timeout(Duration::from_secs(10)).unwrap();
+    let site = Site::new(move |line, _| match line {
+        "GET /list" => text(&format!("ftp://ann:word@{other}/f\n")),
+        _ => status("302 Found", &format!("Location: ftp://{other}/list\r\n")),
+    });
+    let place = Place::new("moved");
+    let out = place.path("f");
+    let get = |out: &str, name: &str| {
+        let url = format!("http://{}/{name}", site.origin);
+        assert_eq!(wget(&["-qt1", "-T4", "-O", out, "-i", &url]), 0, "{name}");
+    };
+    get(&out, "list");
+    let said = heard();
+    assert!(said.starts_with("USER ann\r\nPASS word\r\n"), "{said}");
+    // The server's list names `file`, which it has as well.
+    get(&out, "moved");
+    assert!(heard().ends_with("RETR list\r\n") && heard().ends_with("RETR file\r\n"));
+    assert_eq!(place.read("f"), "filefile");
+    // Standard output takes a list that nothing reads back.
+    get("-", "moved");
+    assert!(heard().ends_with("RETR list\r\n") && server.try_recv().is_err());
 }
 
 #[test]
@@ -383,6 +412,47 @@ fn the_hsts_file_keeps_what_others_learned() {
     rows.sort();
     let want = row("a.test", 8443) + &row("b.test", 0);
     assert_eq!(rows, want.lines().collect::<Vec<_>>());
+    assert_eq!(place.names(), ["known"]);
+}
+
+#[test]
+fn runs_at_the_same_time_share_the_hsts_file() {
+    let place = Place::new("shared");
+    let name = place.path("known");
+    let row = |host: &str| format!("{host}\t0\t0\t{}\t1000\n", now());
+    place.put("known", &row("old.test"));
+    let runs = 24;
+    let start = std::sync::Barrier::new(runs);
+    std::thread::scope(|scope| {
+        for run in 0..runs {
+            let (name, start) = (&name, &start);
+            scope.spawn(move || {
+                let args = [&*format!("--hsts-file={name}"), "http://a.test/"];
+                let (opt, _) = Options::parse(args.map(OsString::from).into_iter()).unwrap();
+                opt.open_hsts();
+                start.wait();
+                // The first run hears that a host wants no TLS any more.
+                let (host, age) = match run {
+                    0 => ("old".into(), 0),
+                    _ => (format!("h{run}"), 1000),
+                };
+                let field = format!("Strict-Transport-Security: max-age={age}\r\n");
+                let reply = status("200 OK", &field);
+                let reply =
+                    bu_http::Response::read_raw(&mut reply.as_bytes(), false, &mut Vec::new());
+                let url = Url::parse(format!("https://{host}.test/").as_bytes()).unwrap();
+                opt.learn(&url, &reply.unwrap());
+                opt.save_hsts();
+            });
+        }
+    });
+    let text = place.read("known");
+    let hosts = text.lines().filter(|row| !row.starts_with('#'));
+    let mut hosts: Vec<_> = hosts.map(|row| row.split('\t').next().unwrap()).collect();
+    hosts.sort();
+    let mut want: Vec<_> = (1..runs).map(|run| format!("h{run}.test")).collect();
+    want.sort();
+    assert_eq!(hosts, want);
     assert_eq!(place.names(), ["known"]);
 }
 

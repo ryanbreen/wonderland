@@ -182,9 +182,9 @@ impl<'a> Job<'a> {
         };
         self.note(code)
     }
-    /// Keep the lowest nonzero status.
+    /// Keep the lowest nonzero status, except that 1 yields to every other.
     fn note(&mut self, code: u8) {
-        if self.status == 0 || code < self.status {
+        if self.status <= 1 || code > 1 && code < self.status {
             self.status = code
         }
     }
@@ -421,8 +421,11 @@ impl<'a> Job<'a> {
     fn list(&mut self, name: &OsStr) {
         let opt = self.opt;
         let shown = name.to_string_lossy();
+        // The file with the text, which is another one for a list from a server.
+        let mut place = shown.to_string();
         let mut html = opt.html;
-        let mut base = opt.base.as_ref().map(|base| base.as_bytes().to_vec());
+        let base = opt.base.as_ref();
+        let mut start = base.and_then(|base| web::address(base.as_bytes(), opt).ok());
         let known = [&b"http://"[..], b"https://", b"ftp://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
         // A server that gives the list does not get to say who hears of a login.
@@ -432,22 +435,26 @@ impl<'a> Job<'a> {
             let mut text = Vec::new();
             io::stdin().lock().read_to_end(&mut text).map(|_| text)
         } else if remote {
-            match self.remote(name.as_bytes(), &mut html) {
-                Some((text, last)) => {
-                    base = base.or(Some(show(&last).into_bytes()));
-                    Ok(text)
+            let got = self.remote(name.as_bytes());
+            got.map_or(Ok(Vec::new()), |got| {
+                html |= got.html;
+                if opt.base.is_none() {
+                    start = Some(got.url.clone());
                 }
-                None => return,
-            }
+                place = got.target.planned(opt);
+                if opt.checks() && opt.output.is_some() {
+                    place += &got.target.suffix;
+                }
+                got.target.text(self)
+            })
         } else {
             std::fs::read(name)
         };
         let text = text.unwrap_or_else(|error| {
-            opt.note(format_args!("{shown}: {}\n", bu_inet::reason(&error)));
+            opt.note(format_args!("{place}: {}\n", bu_inet::reason(&error)));
             Vec::new()
         });
-        let start = base.and_then(|base| web::address(&base, opt).ok());
-        let mut found: Vec<Vec<u8>> = Vec::new();
+        let mut found: Vec<Url> = Vec::new();
         if html {
             let mut links = links::Links::page(opt.strict_comments);
             let _ = links.write_all(&text);
@@ -457,22 +464,26 @@ impl<'a> Job<'a> {
                 None => web::address(own, opt).ok(),
             });
             let start = own.unwrap_or(start);
+            // A page can lead to more than files, so what is no URL is no error.
             for link in &links.found {
                 match &start {
-                    Some(start) => {
-                        let link = web::resolve(start, link);
-                        found.extend(link.ok().map(|url| show(&url).into_bytes()));
-                    }
-                    None => found.push(link.to_vec()),
+                    Some(start) => found.extend(web::resolve(start, link).ok()),
+                    None => found.extend(web::address(link, opt).ok()),
                 }
             }
         } else {
-            for line in text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii) {
+            let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+            for line in lines.filter(|line| !line.is_empty()) {
                 let whole = start
                     .as_ref()
                     .and_then(|start| web::resolve(start, line).ok());
-                if !line.is_empty() {
-                    found.push(whole.map_or(line.to_vec(), |url| show(&url).into_bytes()));
+                match whole.map_or_else(|| web::address(line, opt), Ok) {
+                    Ok(url) => found.push(url),
+                    Err(text) => {
+                        let url = masked(line);
+                        opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
+                        self.note(1);
+                    }
                 }
             }
         }
@@ -484,49 +495,29 @@ impl<'a> Job<'a> {
                 self.status = 1;
                 return;
             }
-            // A bad line is not a failure.
-            match web::address(&url, opt) {
-                Ok(url) => {
-                    let own = from.as_ref().is_none_or(|from| from.allows(&url, false));
-                    self.open(url, own)
-                }
-                Err(text) => {
-                    let url = masked(&url);
-                    opt.note(format_args!("{shown}: Invalid URL {url}: {text}\n"));
-                }
-            }
+            let own = from.as_ref().is_none_or(|from| from.allows(&url, false));
+            self.open(url, own)
         }
     }
     /// Download a list of URLs. With -O it goes there too, as in the original.
-    fn remote(&mut self, name: &[u8], html: &mut bool) -> Option<(Vec<u8>, Url)> {
-        let url = web::address(name, self.opt).ok()?;
+    fn remote(&mut self, name: &[u8]) -> Option<web::Got> {
+        let url = match web::address(name, self.opt) {
+            Ok(url) => url,
+            Err(text) => {
+                self.opt.note(format_args!("{}: {text}.\n", masked(name)));
+                self.note(1);
+                return None;
+            }
+        };
         self.opt.ask(Some(&url));
         let got = self.welcome(&url, true).and_then(|()| {
             let want = web::Want {
                 list: true,
                 ..web::Want::default()
             };
-            let mut got = web::get(self, &url, &want)?;
-            let text = match got.text.take() {
-                Some(text) => text,
-                None => {
-                    let mut text = Vec::new();
-                    got.target.read()?.read_to_end(&mut text)?;
-                    text
-                }
-            };
-            Ok((text, got))
+            web::get(self, &url, &want)
         });
-        match got {
-            Ok((text, got)) => {
-                *html |= got.html;
-                Some((text, got.url))
-            }
-            Err(error) => {
-                self.fail(&error);
-                None
-            }
-        }
+        got.map_err(|error| self.fail(&error)).ok()
     }
 
     fn run(&mut self, urls: Vec<OsString>) -> Result<()> {
@@ -539,7 +530,9 @@ impl<'a> Job<'a> {
                 self.status = 1;
                 return Ok(());
             }
-            if opt.unlink && !opt.resume && !opt.checks() {
+            // Also with -c, which then has nothing to go on with. An older file
+            // can be a link to one that must not change.
+            if opt.unlink && !opt.checks() {
                 let _ = std::fs::remove_file(name);
             }
             // --spider writes nothing, so what is there stays.

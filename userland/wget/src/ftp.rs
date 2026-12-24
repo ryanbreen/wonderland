@@ -435,9 +435,6 @@ struct Visit<'j, 'a> {
     kind: u8,
     /// The user named the server.
     own: bool,
-    /// The file is a list of URLs, and all of it that came.
-    list: bool,
-    text: Option<Vec<u8>>,
 }
 /// Whether a name is a pattern.
 fn wild(name: &[u8]) -> bool {
@@ -468,9 +465,9 @@ pub(super) fn linked(job: &mut Job<'_>, url: &Url) -> Result<()> {
     visit(job, url, false, false)
 }
 /// What a file that does not stay has after its name, so that it takes the place
-/// of no other.
+/// of no other. One that gets a number needs nothing else.
 fn suffix(opt: &Options) -> &'static str {
-    match opt.delete {
+    match opt.delete && opt.replaces() {
         true => ".tmp",
         false => "",
     }
@@ -484,8 +481,6 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
-        list: false,
-        text: None,
     };
     let path = plain.path().to_vec();
     let name = url::decode(&path[plain.dir().len()..]);
@@ -501,13 +496,8 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
     visit.file(&plain, &show(url), &mut target, None)
 }
 /// Go on from a redirect of an HTTP server, or get a list of URLs, for which
-/// `own` is set. That gives the text of the list, if all of it came now.
-pub(super) fn moved(
-    job: &mut Job<'_>,
-    url: &Url,
-    target: &mut Target,
-    own: bool,
-) -> Result<Option<Vec<u8>>> {
+/// `own` is set.
+pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool) -> Result<()> {
     let opt = job.opt;
     let (plain, kind) = typed(url);
     let mut visit = Visit {
@@ -516,14 +506,11 @@ pub(super) fn moved(
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
-        list: own,
-        text: None,
     };
     if plain.path().ends_with(b"/") || kind == b'd' {
-        return visit.directory(&plain, target).map(|()| None);
+        return visit.directory(&plain, target);
     }
-    visit.file(&plain, &show(url), target, None)?;
-    Ok(visit.text)
+    visit.file(&plain, &show(url), target, None)
 }
 
 impl<'a> Visit<'_, 'a> {
@@ -571,9 +558,6 @@ impl<'a> Visit<'_, 'a> {
                     if let Err(error) = out.write_all(&buffer[..n]) {
                         *failed = Some(error);
                         break;
-                    }
-                    if let Some(text) = &mut self.text {
-                        text.extend(&buffer[..n]);
                     }
                     count += n as u64;
                     meter.add(n as u64);
@@ -926,7 +910,7 @@ impl<'a> Visit<'_, 'a> {
         let session = self.session.as_mut().expect("opened above");
         let had = target.offset;
         target.same(size, [None, None])?;
-        if had > 0 && opt.resume && !target.written && size.is_some_and(|size| size <= had) {
+        if had > 0 && !target.written && size.is_some_and(|size| size <= had) {
             opt.say(format_args!("File has already been retrieved.\n"));
             self.finish(shown, &target.shown(opt), had, 0, Duration::ZERO, tries);
             return Ok(());
@@ -969,12 +953,6 @@ impl<'a> Visit<'_, 'a> {
                 ""
             };
             opt.say(format_args!("Length: {}{rest}{end}\n", sized(size)));
-        }
-        match append {
-            false => self.text = self.list.then(Vec::new),
-            // The start of the text is on disk alone.
-            true if !target.written => self.text = None,
-            true => {}
         }
         target.open(self.job, url, append)?;
         let place = target.shown(opt);

@@ -47,8 +47,17 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
         }
     })
 }
-/// Follow a reference. The scheme decides what the error is about.
+/// Follow a reference. The scheme decides what the error is about. One that
+/// has something else than a scheme before its colon is a path.
 pub(super) fn resolve(base: &Url, reference: &[u8]) -> Result<Url> {
+    let reference = reference.trim_ascii();
+    let first = reference.split(|b| b"/?#".contains(b)).next();
+    let first = first.unwrap_or_default();
+    let (name, _) = split(first, b':');
+    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
+    if first.contains(&b':') && (name.is_empty() || !name.iter().all(scheme)) {
+        return base.resolve(&[b"./", reference].concat());
+    }
     base.resolve(reference)
 }
 
@@ -284,10 +293,10 @@ fn copied(opt: &Options, name: &OsStr) -> Option<Kind> {
 }
 /// The type of a reply, without its parameters.
 pub(super) fn media(reply: &Response) -> Option<&[u8]> {
-    let kind = split(reply.header(b"Content-Type")?, b';').0.trim_ascii();
-    Some(kind).filter(|kind| !kind.is_empty())
+    Some(split(reply.header(b"Content-Type")?, b';').0.trim_ascii())
 }
-/// What a reply holds, if it gives a type.
+/// What a reply holds, if it gives a type. One without a type is a page to the
+/// original.
 fn page(reply: &Response) -> Option<Kind> {
     Some(match &media(reply)?.to_ascii_lowercase()[..] {
         b"text/html" | b"application/xhtml+xml" => Kind::Html,
@@ -332,8 +341,7 @@ pub(super) struct Got {
     pub url: Url,
     pub target: Target,
     pub links: Option<Links>,
-    /// The text of the rules for robots, or of a list of URLs. None if that is
-    /// only on disk.
+    /// The text of the rules for robots.
     pub text: Option<Vec<u8>>,
     /// The reply said that the file is HTML.
     pub html: bool,
@@ -383,7 +391,7 @@ struct Fetch<'j, 'w, 'a> {
 fn suffix(opt: &Options, want: &Want, url: &Url) -> &'static str {
     let listed = !opt.accept.is_empty() || !opt.reject.is_empty();
     let rejected = || listed && !spider::fits(opt, opt.file_name(url).as_bytes());
-    if opt.checks() && want.walk {
+    if opt.checks() && (want.walk || want.list) {
         ".tmp.tmp"
     } else if opt.delete || opt.checks() && want.rules || !opt.checks() && rejected() {
         ".tmp"
@@ -400,10 +408,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         _ => (b"GET".to_vec(), None),
     };
     let checks = opt.checks() && !want.rules;
-    let mut target = Target::new(job, first, suffix(opt, want, first))?;
-    if want.rules || want.list {
-        target.entire()
-    }
+    let target = Target::new(job, first, suffix(opt, want, first))?;
     let looks = opt.timestamp && opt.no_since && target.file.is_some()
         || opt.given_name && (opt.timestamp || opt.resume);
     let looks = looks && !want.rules;
@@ -498,10 +503,13 @@ impl<'a> Fetch<'_, '_, 'a> {
         loop {
             self.tries += 1;
             if self.url.scheme == Scheme::Ftp && opt.proxy(&self.url)?.is_none() {
+                if opt.checks() && self.want.list {
+                    // Nothing comes, so there is no file for the time being.
+                    self.target.suffix.clear();
+                }
                 // The first URL is that of a list. Links have their own way.
                 let own = self.hops == 0;
-                self.text = ftp::moved(self.job, &self.url, &mut self.target, own)?;
-                return Ok(());
+                return ftp::moved(self.job, &self.url, &mut self.target, own);
             }
             match self.attempt() {
                 Ok(Step::Done) => return Ok(()),
@@ -700,7 +708,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if known {
             self.measure(&reply, None);
         }
-        let leads = page(&reply).is_some_and(|kind| kind != Kind::Other) && known;
+        let leads = page(&reply) != Some(Kind::Other) && known;
         if opt.recursive && leads {
             opt.say(format_args!(
                 "Remote file exists and could contain links to other resources -- \
@@ -730,10 +738,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             reply.status
         ));
         input.skip(reply);
-        if self.want.walk {
+        if self.want.walk || self.want.list {
             self.target.suffix = ".tmp".into();
             self.target.spare = true;
-            if !opt.recursive {
+            // The list is missed when it is read.
+            if !opt.recursive && !self.want.list {
                 let name = self.target.shown(opt);
                 opt.note(format_args!("{name}: No such file or directory\n"));
             }
@@ -806,12 +815,12 @@ impl<'a> Fetch<'_, '_, 'a> {
         let opt = self.opt;
         let given = opt.given_name.then(|| opt.named(reply)).flatten();
         let mut name = given.unwrap_or_else(|| self.target.name.clone());
-        let kind = page(reply);
-        if opt.adjust && opt.output.is_none() && kind != named(&name) {
+        let kind = page(reply).unwrap_or(Kind::Html);
+        if opt.adjust && opt.output.is_none() && Some(kind) != named(&name) {
             match kind {
-                Some(Kind::Html) => name.push(".html"),
-                Some(Kind::Css) => name.push(".css"),
-                _ => {}
+                Kind::Html => name.push(".html"),
+                Kind::Css => name.push(".css"),
+                Kind::Other => {}
             }
         }
         if !self.target.written {
@@ -865,10 +874,10 @@ impl<'a> Fetch<'_, '_, 'a> {
             return self.keep(false, page(&reply)).map(|()| Step::Done);
         }
         let length = reply.length();
-        let kind = page(&reply);
+        let kind = Some(page(&reply).unwrap_or(Kind::Html));
         self.html = kind == Some(Kind::Html);
         let fresh = !self.target.written;
-        if !partial && fresh && opt.resume && had > 0 && length.is_some_and(|n| n <= had) {
+        if !partial && fresh && had > 0 && length.is_some_and(|n| n <= had) {
             return self.complete(kind);
         }
         let rest = if partial {
@@ -917,14 +926,9 @@ impl<'a> Fetch<'_, '_, 'a> {
                 .filter(|_| reads && !partial)
                 .and_then(|kind| kind.links(opt, Some(&reply))),
             text: match partial {
-                false => (self.want.rules || self.want.list).then(Vec::new),
+                false => self.want.rules.then(Vec::new),
                 // The rest of what an earlier try began.
                 true => self.text.take(),
-            },
-            room: if self.want.list {
-                usize::MAX
-            } else {
-                RULES as usize
             },
         };
         let first = self.first.clone();
@@ -1121,8 +1125,8 @@ impl<'a> Fetch<'_, '_, 'a> {
     /// that its links start from, which is the last one after redirects. Some
     /// servers refuse HEAD or leave the type out of its reply (RFC 9110
     /// section 9.3.2), so fall back to the header of a GET and drop the
-    /// connection. A GET without a type means no links, as in a first
-    /// download. The log has nothing of it unless it fails.
+    /// connection. A GET without a type gives a page, as in a first download.
+    /// The log has nothing of it unless it fails.
     fn inquire(&mut self) -> Result<(Kind, Url)> {
         self.opt.log.mute(true);
         let head = self.header(b"HEAD");
@@ -1143,7 +1147,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             let reason = String::from_utf8_lossy(&reply.reason);
             return Err(self.refuse(reply.status, &reason, &url));
         }
-        Ok((page(&reply).unwrap_or(Kind::Other), url))
+        Ok((page(&reply).unwrap_or(Kind::Html), url))
     }
     /// The header of the reply that the URL leads to, and the URL that gave it.
     fn header(&mut self, verb: &[u8]) -> Result<(Response, Url)> {
@@ -1185,8 +1189,6 @@ fn announced(reply: &Response) -> Option<u64> {
 struct Tee {
     links: Option<Links>,
     text: Option<Vec<u8>>,
-    /// The most that the text can have.
-    room: usize,
 }
 /// The output of a transfer, which remembers its own errors.
 struct Sink<'a, W> {
@@ -1205,7 +1207,7 @@ impl<W: Write> Write for Sink<'_, W> {
             links.write_all(data)?;
         }
         if let Some(text) = &mut self.tee.text {
-            let room = self.tee.room.saturating_sub(text.len());
+            let room = (RULES as usize).saturating_sub(text.len());
             text.extend(&data[..data.len().min(room)]);
         }
         Ok(data.len())

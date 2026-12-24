@@ -2464,6 +2464,430 @@
       }
     },
     {
+      "id": "site-unlink-output",
+      "argv": [
+        "-c",
+        "--unlink",
+        "-O",
+        "files/a",
+        "http://127.0.0.1:49417/digits"
+      ],
+      "source": "gnu",
+      "fixture": "linked",
+      "tree": [
+        "files",
+        "files/a",
+        "kept"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-spider-list",
+      "argv": [
+        "--spider",
+        "-r",
+        "-l1",
+        "-nH",
+        "-i",
+        "http://127.0.0.1:49417/site/sub/deep.html"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "site",
+        "site/sub",
+        "site/sub/deep.html",
+        "site/sub/deep.html.tmp.tmp"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-spider-text-list",
+      "argv": [
+        "--spider",
+        "-i",
+        "http://127.0.0.1:49417/site/notes.txt"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "notes.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-rest-list",
+      "argv": [
+        "-c",
+        "-i",
+        "http://127.0.0.1:49417/files/b",
+        "-O",
+        "x"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-rest-list-part",
+      "argv": [
+        "-c",
+        "-i",
+        "http://127.0.0.1:49417/digits",
+        "-O",
+        "f"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "f"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-start-list",
+      "argv": [
+        "--start-pos=4",
+        "-i",
+        "http://127.0.0.1:49417/files/http://127.0.0.1:49417/files/b"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b",
+        "b.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-output",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:49417/files/b",
+        "-O",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-login",
+      "argv": [
+        "-q",
+        "-i",
+        "http://ann:secret@127.0.0.1:49417/files//auth"
+      ],
+      "source": "gnu",
+      "tree": [
+        "auth",
+        "auth.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-list-bad",
+      "argv": [
+        "-nv",
+        "-B",
+        "http://127.0.0.1:49417/files/",
+        "-i",
+        "bad"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "a",
+        "b",
+        "odd"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-missing",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:49417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-nowhere",
+      "argv": [
+        "-nv",
+        "-i",
+        "http://a:x/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-mixed-errors",
+      "argv": [
+        "-nv",
+        "http://a:x/",
+        "http://127.0.0.1:49417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-deleted-number",
+      "argv": [
+        "--delete-after",
+        "http://127.0.0.1:49417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits",
+        "digits.1",
+        "digits.2"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-backups-dated",
+      "argv": [
+        "-q",
+        "-N",
+        "--no-if-modified-since",
+        "--backups=2",
+        "http://127.0.0.1:49417/dated"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "dated",
+        "dated.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-backups-tree",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--backups=2",
+        "http://127.0.0.1:49417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "files",
+        "files/digits",
+        "files/digits.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-error-kept",
+      "argv": [
+        "-q",
+        "-c",
+        "--content-on-error",
+        "http://127.0.0.1:49417/gone"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "gone"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-output",
+      "argv": [
+        "-q",
+        "--start-pos=4",
+        "-O",
+        "f",
+        "http://127.0.0.1:49417/digits"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "f"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-untyped",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-E",
+        "http://127.0.0.1:49417/untyped"
+      ],
+      "source": "gnu",
+      "tree": [
+        "untyped",
+        "untyped.html",
+        "files"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-whole",
+      "argv": [
+        "-q",
+        "--start-pos=4",
+        "-O",
+        "-",
+        "http://127.0.0.1:49417/files/0123456789"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-past",
+      "argv": [
+        "--start-pos=20",
+        "http://127.0.0.1:49417/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-untyped",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:49417/untyped"
+      ],
+      "source": "gnu",
+      "tree": [
+        "untyped",
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-list",
+      "argv": [
+        "-i",
+        "ftp://127.0.0.1:49435/a",
+        "-O",
+        "x"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-list-output",
+      "argv": [
+        "-i",
+        "ftp://127.0.0.1:49435/a",
+        "-O",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-hsts-nowhere",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--hsts-file=no/known",
+        "-O",
+        "-",
+        "https://localhost:49433/hsts"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-hsts-end",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--hsts-file=known",
+        "-O",
+        "-",
+        "https://localhost:49433/hsts-end"
+      ],
+      "source": "gnu",
+      "fixture": "hosts",
+      "tree": [
+        "known"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "lacks-dns-servers",
       "argv": [
         "--dns-servers=127.0.0.1",

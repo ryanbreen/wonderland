@@ -827,7 +827,7 @@ pub(super) fn send<'a>(
         if let Some(all) = &mut all {
             all.update(&raw);
         }
-        let media = web::media(&reply);
+        let media = web::media(&reply).filter(|media| !media.is_empty());
         tape = archive.spool(opt).map(|data| Tape {
             url: place,
             request,

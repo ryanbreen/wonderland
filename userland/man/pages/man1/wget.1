@@ -95,7 +95,11 @@ keep what they have, and a symbolic link gives way to a file. With
 .B \-\-backups
 the file is moved, not removed, and one that
 .B \-c
-continues stays.
+continues stays. The file of
+.B \-O
+always goes, so with
+.B \-c
+its download starts over.
 .TP
 .BI "\-\-restrict\-file\-names=" LIST
 Escape what these systems cannot have in names: unix (the default), windows, or
@@ -112,7 +116,9 @@ Start the directories with the name of the protocol.
 Leave out the first SIZE bytes of each file. The rest replaces a file that is
 there. A robots.txt file and a list for
 .B \-i
-are read from their start.
+from a server lose their first bytes too, as in GNU wget, so their first lines
+may no longer count. After a lost connection another try goes on where the last
+one ended, where GNU wget saves the first part twice.
 .TP
 .B \-\-no\-use\-server\-timestamps
 Leave new files with the current time.
@@ -146,12 +152,17 @@ it is an HTML page, whose links start from the URL of
 .BI \-B " URL"
 or
 .BI \-\-base= URL\fR.
-A FILE that is missing gives a message and does not change the exit status.
+A FILE that is missing gives a message and does not change the exit status. A
+line that is no URL gives a message and status 1, and the others are still
+downloaded.
 .IP
-A list from a server is saved like any download. With
+A list from a server is saved like any download, and is an HTML page if the
+server says so or gives no type. With
 .B \-O
-it goes to that file first, and the files of its URLs follow. GNU wget stops
-after the list when that file is standard output.
+it goes to that file first, and the files of its URLs follow. Standard output
+and other files that take nothing back get the list alone. Its URLs are not
+downloaded then, and there is a message but no error, as in GNU wget. Save the
+list first to get them.
 .TP
 .B \-q, \-\-quiet
 Suppress ordinary diagnostics and progress messages.
@@ -196,6 +207,18 @@ as it is, even when the server has a shorter one now. What comes with an error
 status is never a part of the file. A header that an earlier run saved with
 .B \-\-save\-headers
 counts as a part of the file.
+.IP
+With
+.BR \-O ,
+each download of the run starts at the length of the whole FILE, as in GNU wget.
+Something shorter that comes after another download, or after a list from a
+server for
+.BR \-i ,
+counts as complete and adds nothing. Use
+.B \-c
+and
+.B \-O
+together for a single URL only.
 .TP
 .B \-N, \-\-timestamping
 Compare sizes and modification times and request changed files.
@@ -364,6 +387,7 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 Follow same-origin links to depth five and create directories under
 the server name. Scan href, src, and CSS url() references.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
+A reply without a media type counts as an HTML page.
 For FTP, walk Unix-style listings.
 .IP
 When a page shares its name with a directory, as /docs and /docs/intro do,
@@ -440,7 +464,8 @@ End an HTML comment as SGML does, where each \-\- starts or ends one inside
 Follow links from HTML pages to FTP servers.
 .TP
 .B \-\-delete\-after
-Remove each file once it is complete and its links are known.
+Remove each file once it is complete and its links are known. It has a name of
+its own until then, so a file that is here already stays.
 .TP
 .B \-nd, \-\-no\-directories
 Save all files in one directory, and number those with the same name.
@@ -465,7 +490,13 @@ Test availability without writing files. HTTP uses HEAD for a single
 resource and retrieves documents when following links, under names in .tmp that
 do not stay. The file of
 .B \-O
-is left alone, where GNU wget empties it.
+is left alone, where GNU wget empties it. With
+.BR \-r ,
+a page for
+.B \-i
+from a server stays as NAME.tmp.tmp. Without
+.B \-r
+such a list is not retrieved, so its URLs are not tested.
 .TP
 .B \-\-no\-passive\-ftp
 Let the FTP server open the data connection.
@@ -491,8 +522,11 @@ In a recursive run, follow only links with HTTPS.
 Keep the hosts that ask for HTTPS (RFC 6797) in FILE, not in ~/.wget\-hsts. A
 request to such a host goes out with HTTPS even when its URL has HTTP. A file
 that everyone can write is not used. At the end, what this run learned is added
-to the file as it is then, in a new file that takes the place of the old one. If
-that fails, the old one stays, and there is a message.
+to the file as it is then, in a new file that takes the place of the old one.
+Runs that end together wait for each other, so none loses what another learned,
+where GNU wget can. If writing fails, the old file stays, and there is a
+message. There is none when the directory of FILE is missing, as in GNU wget.
+Nothing is kept then, so make the directory first.
 .B \-\-no\-hsts
 neither reads nor writes one.
 .TP
@@ -586,7 +620,8 @@ Keep a body in DIR while it arrives. Its file there has no name.
 All downloads succeeded. A quota that ends a recursive download is a success.
 .TP
 .B 1
-A quota left URLs of the input file unread, a URL is invalid,
+A quota left URLs of the input file unread, a URL or a line of a list is
+invalid,
 .B \-r
 has an unsuitable output file, options exclude each other, or
 .B \-nc
@@ -617,7 +652,8 @@ these replies, and tries others again.
 .B 8
 The server reported an error.
 .PP
-After several errors, the status is the lowest of their numbers.
+After several errors, the status is the lowest of their numbers, but 1 only if
+there is no other.
 .SH LIMITS
 File data streams to the destination. Each URL and request target can
 hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget.
@@ -673,10 +709,11 @@ current. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
-a robots.txt file still counts. An output file that is a symbolic link is
+a robots.txt file still counts. A symbolic link in the place of a new file is
 refused unless
 .B \-\-unlink
-is given.
+is given, except for the file of
+.BR \-O .
 .PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
 the login out. The record of a repetition has the digest of what it holds. The

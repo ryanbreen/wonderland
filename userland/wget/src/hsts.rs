@@ -1,7 +1,10 @@
 //! The hosts that asked for TLS in every request (RFC 6797), and the file that
 //! remembers them, `~/.wget-hsts`.
 use super::{table::Table, *};
-use std::{cell::RefCell, os::unix::fs::PermissionsExt};
+use std::{
+    cell::RefCell,
+    os::{fd::AsRawFd, unix::fs::PermissionsExt},
+};
 
 const HEAD: &str = "# HSTS 1.0 Known Hosts database for GNU Wget.\n\
                     # Edit at your own risk.\n\
@@ -180,7 +183,7 @@ impl Options {
             return;
         }
         match update(name, &known.learned) {
-            // No home, no file.
+            // The original has no word for a directory that is missing either.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
                 let (name, reason) = (bu_quote::locale(name), bu_inet::reason(&e));
@@ -190,24 +193,36 @@ impl Options {
         }
     }
 }
+/// LOCK_EX of flock(2), which waits for its turn.
+const EXCLUSIVE: i32 = 2;
+/// Open the file, and keep other runs from it until it is closed.
+fn hold(place: &Path) -> Result<File> {
+    loop {
+        let mut options = OpenOptions::new();
+        let options = options.read(true).write(true).create(true).truncate(false);
+        let file = options.open(place)?;
+        // Not every file system has locks. The file is better without one than
+        // without what this run learned.
+        let lock = || bu_sys::launch::lock_number(file.as_raw_fd(), EXCLUSIVE);
+        while lock().is_err_and(|e| e.kind() == io::ErrorKind::Interrupted) {}
+        // The run that had the lock can have put another file in its place.
+        let (own, now) = (file.metadata()?, std::fs::metadata(place));
+        if now.is_ok_and(|now| (now.dev(), now.ino()) == (own.dev(), own.ino())) {
+            return Ok(file);
+        }
+    }
+}
 /// Put what a run learned into the file as it is now, since another run can have
 /// written it. A new file takes the place of the old one, which stays whole if
 /// something fails.
 fn update(name: &Path, learned: &[(Vec<u8>, Option<Host>)]) -> Result<()> {
     // A link to the file stays.
     let place = std::fs::canonicalize(name).unwrap_or(name.to_path_buf());
-    let mut hosts = Table::default();
-    let mut mode = None;
-    match OpenOptions::new().read(true).write(true).open(&place) {
-        Ok(mut file) => {
-            let mut text = Vec::new();
-            file.read_to_end(&mut text)?;
-            hosts = read(&text);
-            mode = Some(file.metadata()?.permissions());
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
+    let mut held = hold(&place)?;
+    let mut text = Vec::new();
+    held.read_to_end(&mut text)?;
+    let mut hosts = read(&text);
+    let mode = held.metadata()?.permissions();
     for (name, about) in learned {
         enter(&mut hosts, name, about.clone());
     }
@@ -231,7 +246,7 @@ fn update(name: &Path, learned: &[(Vec<u8>, Option<Host>)]) -> Result<()> {
     };
     let written = file
         .write_all(&text)
-        .and_then(|()| mode.map_or(Ok(()), |mode| file.set_permissions(mode)))
+        .and_then(|()| file.set_permissions(mode))
         .and_then(|()| std::fs::rename(&own, &place));
     if written.is_err() {
         let _ = std::fs::remove_file(&own);

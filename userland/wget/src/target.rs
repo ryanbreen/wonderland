@@ -216,7 +216,7 @@ pub(super) struct Target {
 impl Options {
     /// Whether a download that finds its name taken replaces that file.
     /// Others take the next free number.
-    fn replaces(&self) -> bool {
+    pub fn replaces(&self) -> bool {
         self.resume || self.timestamp || self.unlink || self.walks() && self.tree()
     }
     /// The name of a file as the messages have it.
@@ -300,12 +300,6 @@ impl Target {
         target.modified = None;
         Ok(target)
     }
-    /// Take the whole file, which this program reads itself.
-    pub fn entire(&mut self) {
-        if std::mem::take(&mut self.lead) > 0 {
-            self.offset = 0
-        }
-    }
     /// Find what is there, without changing it.
     fn look(&mut self, job: &Job, url: &Url) -> Result<()> {
         let opt = job.opt;
@@ -343,6 +337,11 @@ impl Target {
     fn locate(&mut self, job: &Job, url: &Url) -> Result<()> {
         let opt = job.opt;
         let shares = opt.walks() && opt.tree() && url.scheme != Scheme::Ftp;
+        let numbers = !opt.replaces() && !opt.no_clobber && opt.backups == 0;
+        if !self.suffix.is_empty() && numbers && self.exists() {
+            // The number comes before the suffix.
+            self.name = self.free(&self.name)?;
+        }
         // A file that does not stay is not what a local one of that name is.
         while (opt.replaces() || self.fixed) && self.suffix.is_empty() {
             match entry(&self.parent, &self.name).open_write_nofollow() {
@@ -449,6 +448,27 @@ impl Target {
             }
         }
         Ok(file)
+    }
+    /// The text that a download saved. With -O it begins where the file does in
+    /// the output, and one that takes nothing back has none. Another file of the
+    /// same name is not it.
+    pub fn text(&self, job: &Job) -> Result<Vec<u8>> {
+        let opt = job.opt;
+        let mut text = Vec::new();
+        if self.onward {
+            return Ok(text);
+        }
+        let own = self.written || self.file.is_some() || job.output.is_some();
+        if !own && (!opt.no_clobber || opt.checks()) {
+            return Err(io::Error::from_raw_os_error(ENOENT));
+        }
+        let mut file = match &opt.output {
+            Some(name) => File::open(name)?,
+            None => self.read()?,
+        };
+        file.seek(SeekFrom::Start(self.start + self.header.unwrap_or(0)))?;
+        file.read_to_end(&mut text)?;
+        Ok(text)
     }
     /// Remove what this run wrote.
     pub fn remove(&self) -> Result<()> {

@@ -193,7 +193,7 @@ pub fn command(
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {
             profile.push_str(r#"(allow network-outbound (remote tcp "localhost:49408"))"#);
         }
-        if program == "wget" && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-no-hsts") {
+        if program == "wget" && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-hsts-end" | "web-hsts-nowhere" | "web-no-hsts") {
             // The redirect or the link names localhost, so the second host differs.
             profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
         }
