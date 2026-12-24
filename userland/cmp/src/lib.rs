@@ -3,6 +3,7 @@ mod options;
 use bu_diag::Diagnostics;
 use std::{
     io::{self, Read, Write},
+    os::unix::fs::MetadataExt,
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -13,7 +14,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(options::OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage(e, 2),
+        Err(e) => return diag.error(format_args!("{e}\n{HINT}"), 2),
     };
     for o in &parsed.options {
         match o.name {
@@ -22,7 +23,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed) {
+    match run(parsed, &args) {
         Ok(s) => ExitCode::from(s),
         Err(e) => {
             let _ = io::stderr().write_all(&[b"cmp: ".as_slice(), &e, b"\n"].concat());
@@ -40,11 +41,13 @@ Compare bytes, reading stdin for an omitted second file or a dash.
   -n, --bytes=N           compare at most N bytes
   --help                  show usage    -v, --version  show release
 ";
-fn usage(reason: &[u8]) -> Vec<u8> {
-    [reason, b"\ncmp: Try 'cmp --help' for more information."].concat()
+const HINT: &str = "cmp: Try 'cmp --help' for more information.";
+/// A usage error that quotes a word.
+fn usage(reason: &str, word: &[u8]) -> Vec<u8> {
+    [reason.as_bytes(), b" '", word, b"'\n", HINT.as_bytes()].concat()
 }
 fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
-    let invalid = || usage(&[format!("invalid {option} value '").as_bytes(), raw, b"'"].concat());
+    let invalid = || usage(&format!("invalid {option} value"), raw);
     let s = std::str::from_utf8(raw).map_err(|_| invalid())?;
     if s.ends_with('b') {
         return Err(invalid());
@@ -86,7 +89,7 @@ fn position_unit(print_bytes: bool) -> &'static str {
         "byte"
     }
 }
-fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
+fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     let (mut list, mut quiet, mut bytes, mut limit, mut skip) =
         (false, false, false, u64::MAX, [0, 0]);
     for o in p.options {
@@ -109,14 +112,20 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         }
     }
     if list && quiet {
-        return Err(usage(b"options -l and -s are incompatible"));
+        return Err(format!("options -l and -s are incompatible\n{HINT}").into());
     }
     let args = p.operands;
-    if args.is_empty() || args.len() > 4 {
-        return Err("expected one or two files and optional skips".into());
+    if args.is_empty() {
+        let last = argv
+            .last()
+            .map_or(b"cmp".as_slice(), |s| s.as_encoded_bytes());
+        return Err(usage("missing operand after", last));
+    }
+    if let Some(extra) = args.get(4) {
+        return Err(usage("extra operand", extra.as_encoded_bytes()));
     }
     for (i, s) in args.iter().skip(2).enumerate() {
-        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "skip")?);
+        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "--ignore-initial")?);
     }
     let names = [
         args[0],
@@ -126,6 +135,13 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     ];
     if names.iter().all(|s| *s == "-") {
         return Ok(0);
+    }
+    // A file is equal to itself, and a directory too.
+    if let (Ok(a), Ok(b)) = (std::fs::metadata(names[0]), std::fs::metadata(names[1])) {
+        let named = names.iter().all(|name| *name != "-");
+        if named && skip[0] == skip[1] && (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+            return Ok(0);
+        }
     }
     let mut files = Vec::new();
     let mut length = limit;
@@ -146,9 +162,6 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         if *name != "-" {
             if let Ok(m) = std::fs::metadata(name) {
                 if m.is_dir() {
-                    if quiet {
-                        return Ok(2);
-                    }
                     return Err([name.as_encoded_bytes(), b": Is a directory"].concat());
                 }
                 if m.is_file() {
@@ -170,6 +183,11 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let (a, b) = (names[0].as_encoded_bytes(), names[1].as_encoded_bytes());
     let (mut line, mut status) = (1u64, 0);
     let mut last_lf = false;
+    let read = |byte: Option<io::Result<u8>>, name: &std::ffi::OsStr| {
+        byte.transpose().map_err(|e| {
+            io::Error::other(format!("{}: {}", name.display(), bu_diag::file_error(&e)))
+        })
+    };
     let mut y = files.pop().unwrap().bytes();
     let mut x = files.pop().unwrap().bytes();
     // GNU cmp keeps the comparison status when stdout was closed at exec.
@@ -177,7 +195,7 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let stdout_open = bu_sys::stdout_ready().is_ok();
     bu_io::stdout(|out| {
         for i in 0..limit {
-            let pair = (x.next().transpose()?, y.next().transpose()?);
+            let pair = (read(x.next(), names[0])?, read(y.next(), names[1])?);
             let (l, r) = match pair {
                 (None, None) => break,
                 (Some(l), Some(r)) => (l, r),
@@ -234,6 +252,9 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         }
         Ok(())
     })
-    .map_err(|e| e.to_string().into_bytes())?;
+    .map_err(|e| match e.get_ref() {
+        Some(e) => e.to_string(),
+        None => format!("standard output: {}", bu_diag::file_error(&e)),
+    })?;
     Ok(status)
 }

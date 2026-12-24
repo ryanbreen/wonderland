@@ -1,23 +1,26 @@
-quoted	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-nul	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-delim	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-lines	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-insert	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-empty	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-stop	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-size	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-parallel	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-file	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-no-end	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-partial	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-nul-word	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-backslash	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-long-word	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-missing-input	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
-together	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 xargs	findutils 4.10.0-3
-fit	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 xargs	findutils 4.10.0-3
-slot	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
-exit-if-large	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
-exit-too-large	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
-prompt	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
-open-terminal	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
+quoted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+nul	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+delim	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+insert	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+stop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+parallel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+no-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+partial	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+nul-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+backslash	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+long-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+missing-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+together	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+fit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+slot	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+exit-if-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+exit-too-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+prompt	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+open-terminal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+bad-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+later-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+small-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3

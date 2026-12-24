@@ -9,9 +9,16 @@ in each ORACLE row for reproducibility. When upgrading, check the version
 banner in the image, update the reference file, rebuild both tools, and
 recapture the affected rows together.
 
-Also use Linux for platform-specific results such as errno text, syscall
-names, account lookup failures, and locale data. Reserve Homebrew for
-portable results from other packages.
+Use `--linux` for the other commands too. Its image has the packages of
+the current Debian stable, whose versions the suites follow, and
+[`docs/compatibility.md`](../../docs/compatibility.md) lists each command's.
+Build the image with
+
+    docker build -t breenix-bcapture-linux -f linux.Dockerfile .
+
+and give bcapture its full ID in `BCAPTURE_LINUX_IMAGE`. The `absent` lines of
+[`scripts/reference-projects.tsv`](../../scripts/reference-projects.tsv) name
+the commands that Debian stable does not have, and where theirs come from.
 
 In the Linux image, `process.pl` starts two named workers for the pidwait,
 killall, and pmap captures. It waits for each executable to acknowledge
@@ -144,11 +151,10 @@ The lzop suite was captured later, with lzop 1.04-2+b1. The suites of file,
 envsubst, gettext, and ngettext used file 1:5.46-5 and gettext-base 0.23.1-2.
 The catalogs in the last two were built with msgfmt from gettext 0.23.1-2.
 
-## Homebrew and existing captures
+## Cases and older captures
 
-Run `bcapture userland/<program>/suite` for portable cases outside coreutils.
 Use a reviewed suite with deterministic inputs. Keep help, host-specific
-diagnostics and other hand-written expectations marked `"source":"manual"`.
+diagnostics, and other hand-written expectations marked `"source":"manual"`.
 
 An `argv` entry may be a string or a byte sequence such as
 `{"hex":"ff2de9"}`. The latter supplies one argument with three bytes.
@@ -160,14 +166,12 @@ For `clear`, bcapture uses Homebrew ncurses and verifies its version with
 For `bc` and `dc`, use the Homebrew `bc` formula. Both binaries are
 unprefixed. The GNU bc version banner identifies the publisher after
 the version line.
-The Homebrew backend uses the g-prefixed binary from findutils, grep,
-gnu-sed, gawk, or diffutils. Install the formula for the
-suite's binary. The Mac sandbox permits writes to the fresh fixture
-directory, a private `TMPDIR` and `/dev/null`. It denies forks and
-network access and allows execution only of the selected oracle.
-Use trusted cases with relative fixture operands. Avoid destructive
-commands. Use `--linux` for env, nice, nohup, xargs and find actions
-that invoke other programs.
+Without `--linux` or `--debian`, bcapture runs Homebrew's g-prefixed binary
+from gawk and other formulas, as older captures did. The Mac sandbox permits
+writes to the fresh fixture directory, a private `TMPDIR`, and `/dev/null`. It
+denies forks and network access and allows execution only of the selected
+oracle. Use trusted cases with relative fixture operands. Avoid destructive
+commands.
 
 For older captures, `bcapture --debian userland/<program>/suite` remains available.
 Docker runs the pinned Debian bookworm-slim image with a read-only

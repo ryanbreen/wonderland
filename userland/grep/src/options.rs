@@ -37,6 +37,7 @@ pub const TABLE: &[Spec] = &[
     Spec::new("label", None, Required),
     Spec::new("line-number", Some('n'), Flag),
     Spec::new("initial-tab", Some('T'), Flag),
+    Spec::new("unix-byte-offsets", Some('u'), Flag),
     Spec::new("null", Some('Z'), Flag),
     Spec::new("null-data", Some('z'), Flag),
     Spec::new("after-context", Some('A'), Required),
@@ -274,6 +275,9 @@ impl Options {
                 "label" => o.label = raw.to_owned(),
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
+                "unix-byte-offsets" => {
+                    eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
+                }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,
                 "before-context" => before = Some(n()?),

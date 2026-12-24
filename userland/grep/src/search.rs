@@ -9,19 +9,58 @@ enum Pattern {
 }
 
 fn diagnostic(e: bu_regex::Error) -> String {
-    use bu_regex::Error::*;
-    match e {
-        Bracket => "Unmatched [, [^, [:, [., or [=",
-        Parenthesis => r"Unmatched ( or \(",
-        Escape => "Trailing backslash",
-        Reference => "Invalid back reference",
-        Range => "Invalid range end",
-        Class => "Invalid character class name",
-        Bounds => "Invalid content of \\{\\}",
-        Repetition => "Invalid preceding regular expression",
-        _ => return e.to_string(),
+    e.regcomp(b"").into()
+}
+
+/// Drop each repetition that an extended expression starts a branch with, and
+/// say so, as grep does. `None` when there is none.
+fn leading_repetitions(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut start = true;
+    let mut rest = raw;
+    while let Some((&byte, tail)) = rest.split_first() {
+        let interval = byte == b'{' && {
+            let end = tail.iter().position(|b| !b.is_ascii_digit() && *b != b',');
+            let body = &tail[..end.unwrap_or(tail.len())];
+            end.is_some_and(|end| tail[end] == b'}')
+                && !body.is_empty()
+                && body.iter().filter(|b| **b == b',').count() <= 1
+        };
+        if start && (interval || matches!(byte, b'*' | b'+' | b'?')) {
+            if interval {
+                eprintln!("grep: warning: {{...}} at start of expression");
+                rest = &tail[tail.iter().position(|b| *b == b'}').unwrap() + 1..];
+            } else {
+                eprintln!("grep: warning: {} at start of expression", char::from(byte));
+                rest = tail;
+            }
+            continue;
+        }
+        let mut length = 1;
+        match byte {
+            b'\\' => length = rest.len().min(2),
+            b'[' => {
+                // A `]` that comes first, and those of `[:class:]`, close nothing.
+                let mut at = 1 + usize::from(tail.first() == Some(&b'^'));
+                at += usize::from(rest.get(at) == Some(&b']'));
+                while at < rest.len() && rest[at] != b']' {
+                    if let Some(&kind @ (b':' | b'.' | b'=')) =
+                        rest.get(at + 1).filter(|_| rest[at] == b'[')
+                    {
+                        let close = rest[at + 2..].windows(2).position(|w| w == [kind, b']']);
+                        at += close.map_or(0, |n| n + 3);
+                    }
+                    at += 1;
+                }
+                length = rest.len().min(at + 1);
+            }
+            _ => (),
+        }
+        start = matches!(byte, b'(' | b'|') || start && byte == b'^';
+        out.extend_from_slice(&rest[..length]);
+        rest = &rest[length..];
     }
-    .into()
+    (out.len() != raw.len()).then_some(out)
 }
 
 impl Pattern {
@@ -123,30 +162,15 @@ impl Search {
             let mut raw = raw.as_slice();
             if let Some(name) = raw.strip_prefix(b"[:").and_then(|r| r.strip_suffix(b":]")) {
                 if !name.is_empty() && name.iter().all(u8::is_ascii_alphabetic) {
-                    let class = std::str::from_utf8(raw).unwrap();
-                    return Err(format!("character class syntax is [{class}], not {class}"));
+                    return Err("character class syntax is [[:space:]], not [:space:]".into());
                 }
             }
-            let anchor = raw.starts_with(b"^");
-            let mut body = &raw[usize::from(anchor)..];
-            let mut cleaned = Vec::new();
-            if o.mode == 'E' {
-                while let Some((&op @ (b'*' | b'+' | b'?'), rest)) = body.split_first() {
-                    eprintln!("grep: warning: {} at start of expression", char::from(op));
-                    body = rest;
-                }
-                if body.len() + usize::from(anchor) != raw.len() {
-                    cleaned.extend_from_slice(&raw[..usize::from(anchor)]);
-                    cleaned.extend_from_slice(body);
-                    raw = &cleaned;
-                }
-            }
-            let mut chars = raw.iter();
-            while let Some(b) = chars.next() {
-                if *b == b'\\' && chars.next() == Some(&b'd') {
-                    eprintln!(r"grep: warning: stray \ before d");
-                }
-            }
+            let cleaned = if o.mode == 'E' {
+                leading_repetitions(raw)
+            } else {
+                None
+            };
+            raw = cleaned.as_deref().unwrap_or(raw);
             let arm = bu_regex::Regex::new_bytes(
                 raw,
                 bu_regex::Options {
@@ -156,13 +180,7 @@ impl Search {
                     ..Default::default()
                 },
             )
-            .map_err(|err| match err {
-                bu_regex::Error::Brace => r"Unmatched \{".into(),
-                bu_regex::Error::Parenthesis if raw.ends_with(br"\)") => {
-                    r"Unmatched ) or \)".into()
-                }
-                _ => diagnostic(err),
-            })?;
+            .map_err(|err| err.regcomp(raw).to_string())?;
             let (key, literal) = arm.literal_prefix();
             if literal {
                 literals.insert(key.as_bytes());

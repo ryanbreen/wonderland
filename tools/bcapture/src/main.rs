@@ -307,8 +307,8 @@ impl Oracle {
             }
             Self::Debian(path) | Self::Linux { path, .. } => {
                 // A shell's cases also run the scripts in their fixtures, and
-                // access(2) finds no file executable on a noexec mount, which
-                // which would report.
+                // access(2) finds no file executable on a noexec mount, so
+                // the program `which` would report none.
                 // The loader must be able to map executable segments of the
                 // trusted version fixture even when tracing dependencies.
                 let process = case.is_some_and(|c| c.env.contains_key("BTEST_PROCESS"));

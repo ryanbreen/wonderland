@@ -27,14 +27,26 @@ impl Exec {
             }
         }
         if words.is_empty() {
-            return Err("missing argument to ‘-exec’".into());
+            return Err("missing argument to `-exec'".into());
         }
         if local {
             if words[0] != "{}" && words[0].as_bytes().windows(2).any(|w| w == b"{}") {
                 return Err("The command name in -execdir may not contain ‘{}’".into());
             }
-            if env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|x| !x.is_absolute())) {
-                return Err("The PATH environment variable contains a relative directory, which is insecure in combination with the -execdir action of find.".into());
+            const INSECURE: &str = "is included in the PATH environment variable, which is insecure in combination with the -execdir action of find.  Please remove";
+            let path = env::var_os("PATH").unwrap_or_default();
+            if let Some(entry) =
+                env::split_paths(&path).find(|p| !path.is_empty() && !p.is_absolute())
+            {
+                let entry = entry.as_os_str().as_bytes();
+                return Err(if matches!(entry, b"" | b".") {
+                    format!("The current directory {INSECURE} the current directory from your $PATH (that is, remove \".\", doubled colons, or leading or trailing colons)")
+                } else {
+                    format!(
+                        "The relative path ‘{}’ {INSECURE} that entry from $PATH",
+                        entry.diagnostic()
+                    )
+                });
             }
         }
         let fixed: usize = words.iter().map(|w| w.len() + 1).sum();

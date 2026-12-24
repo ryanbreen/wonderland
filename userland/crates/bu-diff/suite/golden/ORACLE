@@ -1,16 +1,16 @@
-normal	Homebrew gdiff	diff (GNU diffutils) 3.12
-context	Homebrew gdiff	diff (GNU diffutils) 3.12
-unified	Homebrew gdiff	diff (GNU diffutils) 3.12
-color	Homebrew gdiff	diff (GNU diffutils) 3.12
-side	Homebrew gdiff	diff (GNU diffutils) 3.12
-ed	Homebrew gdiff	diff (GNU diffutils) 3.12
-dot	Homebrew gdiff	diff (GNU diffutils) 3.12
-partial	Homebrew gdiff	diff (GNU diffutils) 3.12
-ignored	Homebrew gdiff	diff (GNU diffutils) 3.12
-visible	Homebrew gdiff	diff (GNU diffutils) 3.12
+normal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+unified	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+side	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+ed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+dot	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+partial	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+visible	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 fuzz	Homebrew gpatch	GNU patch 2.8.1
 reverse	Homebrew gpatch	GNU patch 2.8.1
 offset	Homebrew gpatch	GNU patch 2.8.1
-normal-color	Homebrew gdiff	diff (GNU diffutils) 3.12
-context-color	Homebrew gdiff	diff (GNU diffutils) 3.12
-wide	Homebrew gdiff	diff (GNU diffutils) 3.12
+normal-color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+context-color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+wide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4

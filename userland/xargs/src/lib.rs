@@ -66,6 +66,15 @@ enum Group {
     Lines(usize),
     Replace(Vec<u8>),
 }
+/// The option that sets a group, as a later option's warning names it.
+fn newer(option: &str) -> &str {
+    match option {
+        "max-args" => "--max-args/-n",
+        "max-lines" => "--max-lines/-l",
+        "L" => "-L",
+        _ => "--replace/-I/-i",
+    }
+}
 impl Group {
     fn label(&self) -> &str {
         match self {
@@ -96,16 +105,52 @@ fn delimiter(bytes: &[u8]) -> Result<u8, String> {
     if let [b] = bytes {
         return Ok(*b);
     }
-    let mut input = bytes
-        .strip_prefix(b"\\")
-        .ok_or("expected one delimiter byte")?;
-    let mut out = vec![];
-    bu_fmt::escape::one(&mut out, &mut input, bu_fmt::escape::Mode::Format)
-        .map_err(|e| e.to_string())?;
-    if !input.is_empty() || out.len() != 1 {
-        return Err("invalid delimiter".into());
+    let text = String::from_utf8_lossy(bytes);
+    let Some(escape) = bytes.strip_prefix(b"\\") else {
+        return Err(format!("Invalid input delimiter specification {text}: the delimiter must be either a single character or an escape sequence starting with \\."));
+    };
+    let base = match escape {
+        [c @ (b'a' | b'b' | b'f' | b'n' | b'r' | b't' | b'v' | b'\\'), ..] => {
+            return Ok(match c {
+                b'a' => 7,
+                b'b' => 8,
+                b'f' => 12,
+                b'n' => b'\n',
+                b'r' => b'\r',
+                b't' => b'\t',
+                b'v' => 11,
+                _ => b'\\',
+            })
+        }
+        [b'x', ..] => 16,
+        [b'0'..=b'7', ..] => 8,
+        _ => {
+            return Err(format!(
+                "Invalid escape sequence {text} in input delimiter specification."
+            ))
+        }
+    };
+    let digits = &escape[usize::from(base == 16)..];
+    let count = digits
+        .iter()
+        .take_while(|&&b| char::from(b).is_digit(base))
+        .count();
+    let value = digits[..count].iter().fold(0u32, |n, &b| {
+        n.saturating_mul(base)
+            .saturating_add(char::from(b).to_digit(base).unwrap())
+    });
+    let invalid = format!("Invalid escape sequence {text} in input delimiter specification;");
+    match u8::try_from(value) {
+        Err(_) => Err(format!(
+            "{invalid} character values must not exceed {}.",
+            if base == 16 { "ff" } else { "377" }
+        )),
+        Ok(_) if count < digits.len() => Err(format!(
+            "{invalid} trailing characters {} not recognised.",
+            String::from_utf8_lossy(&digits[count..])
+        )),
+        Ok(byte) => Ok(byte),
     }
-    Ok(out[0])
 }
 fn argument_limit() -> usize {
     // execve(2) on Linux uses the soft stack limit. A static sysconf
@@ -132,34 +177,63 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Result<Options, ExitCod
     let mut limits = false;
     for opt in parsed.options {
         let v = opt.value.unwrap_or_default();
-        let number = |min| {
-            v.to_str()
-                .and_then(|s| s.parse::<usize>().ok())
-                .filter(|&n| n >= min)
-                .ok_or_else(|| format!("invalid number for -{} option", opt.name))
+        let number = |letter: char, min: i128| {
+            let text = v.to_str().unwrap_or_default().trim_start();
+            let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "invalid number \"{}\" for -{letter} option",
+                    v.to_string_lossy()
+                ));
+            }
+            // A count past the largest is as good as no limit.
+            let n =
+                text.parse::<i128>()
+                    .unwrap_or(if text.starts_with('-') { -1 } else { i128::MAX });
+            if n < min {
+                return Err(format!(
+                    "value {text} for -{letter} option should be >= {min}"
+                ));
+            }
+            Ok(n.min(i64::MAX.into()) as usize)
         };
         let group = match opt.name {
             "help" => return Ok(Err(DIAG.help(HELP, 0))),
             "version" => return Ok(Err(DIAG.version(env!("CARGO_PKG_VERSION"), 0))),
-            "max-args" => Group::Args(number(1)?),
-            "L" | "max-lines" => Group::Lines(if opt.value.is_none() { 1 } else { number(1)? }),
+            "max-args" => Group::Args(number('n', 1)?),
+            "L" => Group::Lines(number('L', 1)?),
+            "max-lines" => Group::Lines(if opt.value.is_none() {
+                1
+            } else {
+                number('l', 1)?
+            }),
             "I" | "replace" => {
                 let key = opt.value.unwrap_or(OsStr::new("{}"));
-                if key.is_empty() {
-                    return Err("the replacement string cannot be empty".into());
-                }
                 Group::Replace(key.as_bytes().to_vec())
             }
             other => {
                 match other {
                     "null" => o.delim = Some(0),
-                    "delimiter" => o.delim = Some(delimiter(v.as_bytes())?),
+                    "delimiter" => match delimiter(v.as_bytes()) {
+                        Ok(byte) => o.delim = Some(byte),
+                        Err(reason) => return Ok(Err(DIAG.error(reason, 1))),
+                    },
                     "E" | "eof" => {
                         o.end = Some(opt.value.unwrap_or_default().as_bytes().to_vec())
                             .filter(|s| !s.is_empty())
                     }
                     "max-chars" => {
-                        o.size = number(1)?;
+                        // A size too small, unlike another count, is not the end.
+                        o.size = match number('s', i128::MIN)? {
+                            _ if v.as_bytes().starts_with(b"-") || v == "0" => {
+                                eprintln!(
+                                    "xargs: value {} for -s option should be >= 1",
+                                    v.to_string_lossy()
+                                );
+                                1
+                            }
+                            size => size,
+                        };
                         if o.size > capacity {
                             eprintln!(
                                 "xargs: value {} for -s option should be <= {capacity}",
@@ -168,12 +242,26 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Result<Options, ExitCod
                             o.size = capacity
                         }
                     }
-                    "max-procs" => o.parallel = Some(number(0)?.min(i32::MAX as usize)),
-                    "process-slot-var" => {
-                        if v.is_empty() || v.as_bytes().contains(&b'=') {
-                            return Err("invalid variable name".into());
+                    "max-procs" => {
+                        let n = number('P', 0)?;
+                        if n > i32::MAX as usize {
+                            return Err(format!(
+                                "value {n} for -P option should be <= {}",
+                                i32::MAX
+                            ));
                         }
-                        o.slot = Some(v.into())
+                        o.parallel = Some(n)
+                    }
+                    "process-slot-var" => {
+                        let reason = if v.is_empty() {
+                            "failed to unset environment variable : Invalid argument"
+                        } else if v.as_bytes().contains(&b'=') {
+                            "option --process-slot-var may not be set to a value which includes `='"
+                        } else {
+                            o.slot = Some(v.into());
+                            continue;
+                        };
+                        return Ok(Err(DIAG.error(reason, 1)));
                     }
                     "arg-file" => o.file = Some(v.into()),
                     "open-tty" => o.tty = true,
@@ -191,7 +279,7 @@ fn parse(argv: impl Iterator<Item = OsString>) -> Result<Result<Options, ExitCod
             continue;
         }
         if !matches!(o.group, Group::Auto) && o.group.label() != group.label() {
-            eprintln!("xargs: warning: options {} and {} are mutually exclusive, ignoring previous {} value",o.group.label(),group.label(),o.group.label());
+            eprintln!("xargs: warning: options {} and {} are mutually exclusive, ignoring previous {} value", o.group.label(), newer(opt.name), o.group.label());
         }
         o.group = group;
     }
@@ -322,10 +410,16 @@ impl Jobs<'_> {
                 .join(&b' ');
             io::stderr().write_all(&line)?;
             if o.prompt {
+                let tty = File::open("/dev/tty").map_err(|e| {
+                    io::Error::other(format!(
+                        "failed to open /dev/tty for reading: {}",
+                        bu_diag::file_error(&e)
+                    ))
+                })?;
                 eprint!("?...");
                 io::stderr().flush()?;
                 let mut reply = Vec::new();
-                io::BufReader::new(File::open("/dev/tty")?).read_until(b'\n', &mut reply)?;
+                io::BufReader::new(tty).read_until(b'\n', &mut reply)?;
                 if !matches!(reply.first(), Some(b'y' | b'Y')) {
                     return Ok(());
                 }
@@ -336,7 +430,9 @@ impl Jobs<'_> {
         let mut cmd = Command::new(&words[0]);
         cmd.args(&words[1..]);
         if o.tty {
-            cmd.stdin(File::open("/dev/tty")?);
+            cmd.stdin(File::open("/dev/tty").map_err(|e| {
+                io::Error::other(format!("‘/dev/tty’: {}", bu_diag::file_error(&e)))
+            })?);
         } else if o.file.is_none() {
             cmd.stdin(Stdio::null());
         }
@@ -381,6 +477,9 @@ fn cost(words: &[OsString]) -> usize {
     words.iter().map(|w| w.len() + 1).sum()
 }
 fn replace(word: &OsStr, key: &[u8], item: &[u8], limit: usize) -> io::Result<OsString> {
+    if key.is_empty() {
+        return Ok(word.into());
+    }
     let mut bytes = word.as_bytes();
     let mut out = Vec::new();
     while let Some(i) = bytes.windows(key.len()).position(|x| x == key) {
@@ -404,11 +503,11 @@ struct Batch<'a, 'b> {
 }
 impl Batch<'_, '_> {
     fn flush(&mut self) -> io::Result<()> {
-        self.jobs.launch(&self.words)?;
+        let launched = self.jobs.launch(&self.words);
         self.words.truncate(self.jobs.o.cmd.len());
         self.bytes = cost(&self.words);
         self.lines = 0;
-        Ok(())
+        launched
     }
     fn item(&mut self, mut word: Vec<u8>) -> io::Result<bool> {
         let o = self.jobs.o;

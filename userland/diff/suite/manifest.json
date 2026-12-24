@@ -373,6 +373,24 @@
     {"id": "name-case", "argv": ["-r", "--ignore-file-name-case", "-xzlink", "l", "r"], "source": "gnu", "fixture": "folders"},
     {"id": "name-case-kept", "argv": ["-r", "--ignore-file-name-case", "--no-ignore-file-name-case", "-xzlink", "l", "r"], "source": "gnu", "fixture": "folders"},
     {"id": "from-file", "argv": ["--from-file=one", "l/File", "r/file"], "source": "gnu", "fixture": "folders"},
-    {"id": "to-file", "argv": ["--to-file=one", "r/file", "l/gone"], "source": "gnu", "fixture": "folders"}
+    {"id": "to-file", "argv": ["--to-file=one", "r/file", "l/gone"], "source": "gnu", "fixture": "folders"},
+    {"id": "context-dates", "argv": ["-c", "a", "b"], "env": {"LC_ALL": "C.UTF-8", "TZ": "UTC"}, "fixture": "conflict", "source": "gnu"},
+    {"id": "context-dates-posix", "argv": ["-c", "a", "b"], "env": {"LC_ALL": "C", "TZ": "UTC"}, "fixture": "conflict", "source": "gnu"},
+    {"id": "ed-incomplete", "argv": ["-e", "a", "b"], "fixture": "incomplete", "source": "gnu"},
+    {"id": "initial-tab", "argv": ["-uT", "-La", "-Lb", "a", "b"], "fixture": "code", "source": "gnu"},
+    {"id": "longest-context", "argv": ["-U2", "-1", "-La", "-Lb", "a", "b"], "fixture": "code", "source": "gnu"},
+    {"id": "literal-formats", "argv": ["--line-format=%-3dn%c'\\56'%q%l%", "--changed-group-format=%(n=N?same:%(n=1?%<:%>))%n|", "a", "b"], "fixture": "code", "source": "gnu"},
+    {"id": "bad-palette", "argv": ["--color=always", "--palette=xx=1", "a", "b"], "fixture": "conflict", "source": "gnu"},
+    {"id": "reset-color", "argv": ["--color=always", "--palette=rs=7", "a", "b"], "fixture": "conflict", "source": "gnu"},
+    {"id": "links", "argv": ["--no-dereference", "l/zlink", "l/File"], "fixture": "folders", "source": "gnu"},
+    {"id": "same-folder", "argv": ["-rs", "l", "l/."], "fixture": "folders", "source": "gnu"},
+    {"id": "stdin-folder", "argv": ["-", "l"], "fixture": "folders", "source": "gnu"},
+    {"id": "both-missing", "argv": ["gone", "lost"], "source": "gnu"},
+    {"id": "bad-context", "argv": ["-U", "1k", "a", "b"], "source": "gnu"},
+    {"id": "one-operand", "argv": ["a"], "source": "gnu"},
+    {"id": "extra-operand", "argv": ["a", "b", "c"], "source": "gnu"},
+    {"id": "two-widths", "argv": ["-y", "-W20", "-W30", "a", "b"], "source": "gnu"},
+    {"id": "two-formats", "argv": ["--line-format=a", "--old-line-format=b", "a", "b"], "source": "gnu"},
+    {"id": "bad-expression", "argv": ["-I", "\\(", "a", "b"], "source": "gnu"}
   ]
 }

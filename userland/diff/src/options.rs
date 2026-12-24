@@ -10,6 +10,8 @@ pub const OPTIONS: &[Spec] = &[
     Spec::short_only("7", '7'),
     Spec::short_only("8", '8'),
     Spec::short_only("9", '9'),
+    // An old option for speed, which diff still takes and ignores.
+    Spec::short_only("h", 'h'),
     Spec::new("paginate", Some('l'), Arg::Flag),
     Spec::new("palette", None, Arg::Required),
     Spec::new("normal", None, Arg::Flag),

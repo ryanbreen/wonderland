@@ -75,6 +75,29 @@ pub enum Error {
     Limit,
 }
 
+impl Error {
+    /// The message that regcomp(3) has for `pattern`, as GNU's programs print it.
+    pub fn regcomp(self, pattern: &[u8]) -> &'static str {
+        match self {
+            Self::Parenthesis if pattern.ends_with(br"\)") => r"Unmatched ) or \)",
+            Self::Parenthesis => r"Unmatched ( or \(",
+            Self::Bracket if pattern.ends_with(b"[") => "Invalid regular expression",
+            Self::Bracket => "Unmatched [, [^, [:, [., or [=",
+            Self::Escape => "Trailing backslash",
+            Self::Repetition => "Invalid preceding regular expression",
+            Self::Brace => r"Unmatched \{",
+            Self::Bounds if !pattern.contains(&b'}') => r"Unmatched \{",
+            Self::Bounds => r"Invalid content of \{\}",
+            Self::Class => "Invalid character class name",
+            Self::Range => "Invalid range end",
+            Self::Reference => "Invalid back reference",
+            Self::Collation => "Invalid collation character",
+            Self::Limit => "Regular expression too big",
+            Self::Pattern | Self::Offset => "Invalid regular expression",
+        }
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
