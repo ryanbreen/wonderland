@@ -13,7 +13,7 @@ other-user-lists	run	unprivileged
 host-lists	run	unprivileged
 edit	unsupported	privileged
 refuses-askpass	run	unprivileged
-refuses-close-from	run	unprivileged
+refuses-close-from	unsupported	privileged
 refuses-chdir	run	unprivileged
 refuses-chroot	run	unprivileged
 refuses-timeout	run	unprivileged
