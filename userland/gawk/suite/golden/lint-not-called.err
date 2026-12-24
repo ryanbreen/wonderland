@@ -1,0 +1,2 @@
+{prog}: warning: function `b' defined but never called directly
+{prog}: warning: function `c' defined but never called directly

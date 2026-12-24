@@ -786,12 +786,17 @@ impl Vm {
                 "reference to uninitialized variable `{}'",
                 self.describe(place)
             );
-            if &*self.globals[LINT as usize].plain() == b"fatal" {
-                return Err(msg.into());
-            }
-            self.warn(&msg);
+            self.remark(&msg)?;
         }
         Ok(Unset)
+    }
+    /// Say what lint found.
+    fn remark(&self, text: &str) -> Res<()> {
+        if &*self.globals[LINT as usize].plain() == b"fatal" {
+            return Err(text.into());
+        }
+        self.warn(text);
+        Ok(())
     }
     #[inline]
     fn scalar(&self, v: &Value, place: impl FnOnce() -> Place) -> Res<Value> {
@@ -1214,6 +1219,11 @@ impl Vm {
                 Op::Concat(n) => self.join(n as usize, None)?,
                 Op::Pop => {
                     self.pop();
+                }
+                Op::Tested => {
+                    if self.lint {
+                        self.remark("assignment used in conditional context")?;
+                    }
                 }
                 Op::Store(Target::Global(i), keep) => {
                     let slot = &mut self.globals[i as usize];

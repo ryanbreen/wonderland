@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: POSIX does not allow operator `**'
+{prog}: cmd. line:1: warning: POSIX does not allow operator `**='

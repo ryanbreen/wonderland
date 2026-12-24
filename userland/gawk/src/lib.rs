@@ -148,7 +148,10 @@ pub fn run_with_args(
     };
     let program = match parser::compile(&cfg, cfg.pot || cfg.pretty.is_some()) {
         Ok(p) => p,
-        Err(e) => return failed(if e.contains(": fatal: ") { 2 } else { 1 }, &e),
+        Err(e) => {
+            let fatal = e.starts_with("fatal: ") || e.contains(": fatal: ");
+            return failed(if fatal { 2 } else { 1 }, &e);
+        }
     };
     let written = if cfg.pot {
         let messages = report::messages(&cfg, &program);

@@ -609,8 +609,9 @@ fn parse_options(
                     }
                 }
                 "gen-pot" => config.pot = true,
-                // Intervals are always enabled. The single Breenix locale
-                // uses a decimal point, and evaluation has no optimizer.
+                // Intervals are always enabled, numbers are read and written
+                // with a decimal point in every locale, and evaluation has no
+                // optimizer. The manual page says so.
                 "re-interval" | "use-lc-numeric" | "optimize" | "no-optimize" => {}
                 _ => unreachable!(),
             }
