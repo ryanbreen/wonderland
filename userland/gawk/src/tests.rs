@@ -1,4 +1,4 @@
-use super::*;
+use super::{vm::Vm, *};
 
 #[test]
 fn deep_calls_resume_the_caller() {
@@ -19,16 +19,54 @@ fn assignment_order_and_record_separator() {
     }"#,
         Default::default(),
     );
-    assert_eq!(vm.get("result").text(), b"ABB!");
-    assert_eq!(vm.get("first").text(), b"one:two:1");
-    assert_eq!(vm.get("second").text(), b"one-two");
-    assert_eq!(vm.get("last").text(), b"one-two--end");
+    assert_eq!(vm.get("result").plain().to_vec(), b"ABB!");
+    assert_eq!(vm.get("first").plain().to_vec(), b"one:two:1");
+    assert_eq!(vm.get("second").plain().to_vec(), b"one-two");
+    assert_eq!(vm.get("last").plain().to_vec(), b"one-two--end");
 }
 
 fn execute(source: &str, cfg: cli::Config) -> Vm {
-    let mut vm = Vm::new(cfg, parser::parse(source).unwrap());
+    let mut vm = Vm::new(cfg, &parser::parse(source).unwrap()).unwrap();
     vm.execute().unwrap();
     vm
+}
+
+#[test]
+fn a_kept_piece_does_not_hold_the_whole_record() {
+    let source = r#"{ split($1, a, ":"); f($2) } function f(x) { y = x }"#;
+    let mut vm = Vm::new(Default::default(), &parser::parse(source).unwrap()).unwrap();
+    let mut record = vec![b'x'; 40];
+    record.extend_from_slice(b":x yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy ");
+    record.resize(1 << 15, b'z');
+    vm.input_from(record);
+    vm.execute().unwrap();
+    let a = vm.get("a").array().unwrap();
+    let a = a.borrow();
+    let piece = a.get(table::Look::Int(1)).unwrap();
+    assert_eq!((piece.held(), piece.bytes().unwrap().len()), (40, 40));
+}
+
+#[test]
+fn strings_of_waiting_calls_count_toward_the_limit() {
+    // Each call keeps a string of its own, as an argument or in a variable.
+    for call in ["f(s \"x\")", "f(t = s \"x\")"] {
+        let source = format!(
+            "function f(s, t) {{ return length(s) < 1100000 ? {call} : 0 }} \
+             BEGIN {{ s = sprintf(\"%1000000s\", \"\"); f(s) }}"
+        );
+        let mut vm = Vm::new(Default::default(), &parser::parse(&source).unwrap()).unwrap();
+        let Err(Flow::Fail(e)) = vm.execute() else {
+            panic!("{call} has no limit");
+        };
+        assert!(e.text().contains("memory exhausted"), "{}", e.text());
+    }
+    // One string that they all share counts about once.
+    let vm = execute(
+        "function f(s, n) { return n ? 1 + f(s, n - 1) : 0 } \
+         BEGIN { s = sprintf(\"%100000s\", \"\"); answer = f(s s, 20000) }",
+        Default::default(),
+    );
+    assert_eq!(vm.get("answer").num(), 20000.);
 }
 
 #[test]
@@ -62,7 +100,7 @@ fn traditional_field_variables_are_ordinary_scalars() {
             ..Default::default()
         },
     );
-    assert_eq!(vm.get("first").text(), b"a");
+    assert_eq!(vm.get("first").plain().to_vec(), b"a");
 }
 
 #[test]
@@ -80,8 +118,8 @@ fn coprocess_half_close_and_pipe_input() {
     }"#,
         Default::default(),
     );
-    assert_eq!(vm.get("reply").text(), b"through");
-    assert_eq!(vm.get("line").text(), b"line");
+    assert_eq!(vm.get("reply").plain().to_vec(), b"through");
+    assert_eq!(vm.get("line").plain().to_vec(), b"line");
     assert_eq!(vm.get("NR").num(), 0.);
 }
 
@@ -90,16 +128,15 @@ fn profile_counts_what_ran() {
     let source = "BEGIN { while (i < 3) if (++i > 1) f(i); else x++\nswitch (i) { case 3: y; break; default: z } }\nfunction f(a) { return a + 1 } /x/\n";
     let cfg = cli::Config {
         source: source.into(),
+        profile: Some("-".into()),
         ..Default::default()
     };
-    let mut vm = Vm::new(cfg, Program::default());
-    vm.program = Rc::new(parser::compile(&vm.cfg, false).unwrap());
-    vm.counts = Some(HashMap::new());
-    vm.set("ARGC", Num(0.));
+    let program = parser::compile(&cfg, false).unwrap();
+    let mut vm = Vm::new(cfg, &program).unwrap();
     vm.input_from(b"ax\nb\n".to_vec());
     vm.execute().unwrap();
     let program = parser::compile(&vm.cfg, true).unwrap();
-    let text = String::from_utf8(pretty::source(&vm.cfg, &program, vm.counts.as_ref())).unwrap();
+    let text = String::from_utf8(pretty::source(&vm.cfg, &program, Some(&vm.profile()))).unwrap();
     let (_, body) = text.split_once("\n\n").unwrap();
     assert_eq!(
         body,
