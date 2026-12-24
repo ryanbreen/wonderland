@@ -31,6 +31,14 @@ and without any of them, each byte is one, and those outside ASCII are printed b
 %q and in messages as octal escapes, and by \euHHHH as the escape.
 Otherwise text is UTF-8, also under a name that the original does not find
 installed and reads as C.
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Its decimal mark is that
+of the output. A number among the values can have this mark or a point. The flag \(aq,
+as in %\(aqd, puts the marks of the locale between groups of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH LIMITS
 Output goes to the standard stream. Shell variable assignment with -v is
 not provided.

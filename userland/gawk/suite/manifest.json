@@ -640,6 +640,11 @@
     {"id": "inplace-exit", "argv": ["-i", "inplace", "{print $1*2; exit 3} END{print \"end\"}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
     {"id": "inplace-fatal", "argv": ["-i", "inplace", "{print $1*2} FILENAME == \"b\" {print 1/(NR-3)}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
     {"id": "inplace-stdout", "argv": ["-i", "inplace", "{print $1*2; print $1*3 > \"/dev/stdout\"; printf \"%s;\", $1 > \"-\"}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
-    {"id": "inplace-sandbox", "argv": ["-S", "-i", "inplace", "{print $1*2}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"}
+    {"id": "inplace-sandbox", "argv": ["-S", "-i", "inplace", "{print $1*2}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "locale-time", "argv": ["BEGIN { print strftime(\"%A %B %c|%x|%p|%EY\", 951782400, 1); print strftime(\"\", 0, 1) \"|\" }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "locale-numbers", "argv": ["-N", "{ print $1 + 1, 1.5; printf \"%.2f %'d %'.1f\\n\", $1, 1234567, 1234567.5; print \"2,5\" + 0 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-point-stays", "argv": ["{ print $1 + 1, 1.5; printf \"%.2f %'d\\n\", $1, 1234567 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-big-numbers", "argv": ["-M", "-N", "BEGIN { n = 98765; printf \"%.2f %'.2f %'.8g %'.3g %'.12G %'20.8g|%'d\\n\", n, n, n, n, 2 ^ 70, n, 2 ^ 70 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-large-numbers", "argv": ["BEGIN { printf \"%'.1f %'.8g %#.0f\\n\", 2 ^ 70, 1234567, 2 ^ 70 }"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
   ]
 }

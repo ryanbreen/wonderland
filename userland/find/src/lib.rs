@@ -9,7 +9,7 @@ use bu_bytes::{ByteSlice, Charset};
 use bu_diag::Diagnostics;
 use bu_quote::locale;
 use bu_regex::Regex;
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use bu_walk::Follow;
 use std::{
     collections::{HashMap, HashSet},
@@ -62,6 +62,7 @@ struct Plan {
     debug: HashSet<String>,
     files: Option<OsString>,
     zone: Zone,
+    times: Times,
     now: Timestamp,
     daystart: bool,
     roots: Vec<PathBuf>,

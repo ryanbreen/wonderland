@@ -4,7 +4,9 @@
 use super::{
     inplace, modules,
     parser::{unescape, KEYWORDS, NEW},
-    raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt,
+    raw, syntax,
+    value::set_point,
+    ByteSlice, OsStr, OsStrExt, OsStringExt,
 };
 use bu_bytes::Charset;
 use bu_opt::{
@@ -37,6 +39,8 @@ pub struct Config {
     pub sandbox: bool,
     pub exec: bool,
     pub non_decimal: bool,
+    /// Numbers have the decimal point of the locale.
+    pub numeric: bool,
     pub dump: Option<OsString>,
     pub pretty: Option<OsString>,
     pub profile: Option<OsString>,
@@ -630,10 +634,10 @@ fn parse_options(
                     }
                 }
                 "gen-pot" => config.pot = true,
-                // Intervals are always enabled, numbers are read and written
-                // with a decimal point in every locale, and evaluation has no
+                "use-lc-numeric" => config.numeric = true,
+                // Intervals are always enabled, and evaluation has no
                 // optimizer. The manual page says so.
-                "re-interval" | "use-lc-numeric" | "optimize" | "no-optimize" => {}
+                "re-interval" | "optimize" | "no-optimize" => {}
                 _ => unreachable!(),
             }
         }
@@ -649,6 +653,13 @@ fn parse_options(
         config.traditional = true;
         config.bytes = false;
         config.non_decimal = false;
+        config.numeric = true;
+    }
+    if config.numeric {
+        // A mark of more than one byte is left out.
+        if let [point] = bu_nls::Numbers::current().point[..] {
+            set_point(point);
+        }
     }
     // --posix cancels -b, but the C locale itself is single-byte.
     config.ascii = Charset::of_locale() == Charset::Bytes;

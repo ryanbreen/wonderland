@@ -66,6 +66,7 @@
     {"id": "terse", "argv": ["-t", "empty"], "source": "gnu", "fixture": "empty", "stdout_prefix_bytes": 15},
     {"id": "odd-escape", "argv": ["--printf", "%s\\q\\8\\n", "data"], "source": "gnu", "fixture": "data"},
     {"id": "last-backslash", "argv": ["--printf", "%s\\", "data"], "source": "gnu", "fixture": "data"},
-    {"id": "empty-mode", "argv": ["--cached=", "data"], "source": "gnu", "fixture": "data"}
+    {"id": "empty-mode", "argv": ["--cached=", "data"], "source": "gnu", "fixture": "data"},
+    {"id": "locale-numbers", "argv": ["-c", "%'s %.2Y %'.3Y", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
   ]
 }

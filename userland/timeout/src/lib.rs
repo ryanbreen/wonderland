@@ -12,11 +12,12 @@ use std::{
 const FOREVER: Duration = Duration::from_secs(i32::MAX as u64);
 fn duration(a: &OsStr) -> Duration {
     let parse = || {
-        let s = a.to_str()?.trim_start();
-        let (n, unit) = if let Some((n, used)) = bu_fmt::hex_prefix(s) {
+        let numbers = bu_nls::Numbers::current();
+        let s = numbers.plain(a.to_str()?.trim_start());
+        let (n, unit) = if let Some((n, used)) = bu_fmt::hex_prefix(&s) {
             (n, &s[used..])
         } else {
-            let num = s.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(s);
+            let num = s.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(&s);
             (num.parse::<f64>().ok()?, &s[num.len()..])
         };
         let scale = match unit {

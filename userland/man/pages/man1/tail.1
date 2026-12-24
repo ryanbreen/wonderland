@@ -27,6 +27,14 @@ End following when the writer exits. A warning says when nothing is followed.
 .TP
 .B \-q, \-\-silent, \-v
 Suppress headings or print one for every file.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. The seconds of \-s can
+have its decimal mark or a point.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 tail -n 20 -F events.log

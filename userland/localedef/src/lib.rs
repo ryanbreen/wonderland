@@ -11,9 +11,9 @@ mod store;
 mod table;
 
 use bu_locale::charset::Charset;
+use bu_nls::format::{Category, CATEGORIES};
 use bu_opt::{Arg, Parsed, Spec};
 use charmap::{Charmap, Repertoire};
-use locale::format::{Category, CATEGORIES};
 use report::Report;
 use source::{Context, Fatal, Source};
 use std::cell::RefCell;
@@ -134,10 +134,10 @@ impl<'a> Options<'a> {
         match self.value("prefix") {
             Some(prefix) => {
                 let mut path = OsString::from(prefix);
-                path.push(locale::find::SYSTEM);
+                path.push(bu_nls::find::SYSTEM);
                 path.into()
             }
-            None => locale::find::SYSTEM.into(),
+            None => bu_nls::find::SYSTEM.into(),
         }
     }
 }
@@ -258,7 +258,7 @@ fn compile(options: &Options<'_>, report: &Report) -> Result<(Vec<u8>, Compiled)
 
 fn execute(parsed: &Parsed<'_>) -> u8 {
     let options = Options::new(parsed);
-    let archive = options.root().join(locale::archive::NAME);
+    let archive = options.root().join(bu_nls::archive::NAME);
     if options.has("list-archive") {
         let file = match parsed.operands.first() {
             Some(name) => Path::new(name),
@@ -303,7 +303,7 @@ fn execute(parsed: &Parsed<'_>) -> u8 {
         let dir = if is_path {
             PathBuf::from(output)
         } else {
-            options.root().join(locale::find::normalized(output))
+            options.root().join(bu_nls::find::normalized(output))
         };
         if let Err(e) = store::write(&dir, &compiled, !options.has("no-hard-links")) {
             report.fatal(

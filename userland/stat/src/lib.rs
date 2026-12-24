@@ -2,6 +2,7 @@
 use bu_bytes::Charset;
 use bu_diag::Diagnostics;
 use bu_fmt::escape;
+use bu_nls::{numbers, Numbers};
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
 use bu_time::{Timestamp, Zone};
@@ -152,9 +153,10 @@ struct Field<'a> {
     width: usize,
     precision: Option<usize>,
     layout: &'a str,
+    numbers: &'a Numbers,
 }
 impl<'a> Field<'a> {
-    fn parse(input: &mut &'a [u8]) -> io::Result<Self> {
+    fn parse(input: &mut &'a [u8], numbers: &'a Numbers) -> io::Result<Self> {
         let start = *input;
         fn take<'b>(input: &mut &'b [u8], allowed: &[u8]) -> &'b str {
             let n = input.iter().take_while(|b| allowed.contains(b)).count();
@@ -186,10 +188,16 @@ impl<'a> Field<'a> {
             width,
             precision,
             layout,
+            numbers,
         })
     }
-    fn number(&self, n: u64, base: char) -> String {
-        bu_fmt::number(&format!("%{}{base}", self.layout), &n.to_string())
+    fn number(&self, n: u64, base: char) -> Vec<u8> {
+        let numbers = if base == 'u' {
+            self.numbers
+        } else {
+            &numbers::C
+        };
+        bu_fmt::number_in(&format!("%{}{base}", self.layout), &n.to_string(), numbers)
             .expect("checked numeric field")
     }
     fn write_name(&self, out: &mut impl Write, mut bytes: &[u8]) -> io::Result<()> {
@@ -206,7 +214,7 @@ impl<'a> Field<'a> {
         }
         Ok(())
     }
-    fn text(&self, mut value: String) -> String {
+    fn text(&self, mut value: String) -> Vec<u8> {
         if let Some(mut limit) = self.precision {
             limit = limit.min(value.len());
             while !value.is_char_boundary(limit) {
@@ -214,21 +222,22 @@ impl<'a> Field<'a> {
             }
             value.truncate(limit);
         }
-        self.pad(value, false)
+        self.pad(value.into_bytes(), false)
     }
-    fn pad(&self, mut value: String, numeric: bool) -> String {
+    fn pad(&self, mut value: Vec<u8>, numeric: bool) -> Vec<u8> {
         let n = self.width.saturating_sub(value.len());
         if self.flags.contains('-') {
-            value.push_str(&" ".repeat(n));
-        } else if numeric && self.flags.contains('0') {
-            let offset = usize::from(value.starts_with(['-', '+', ' ']));
-            value.insert_str(offset, &"0".repeat(n));
+            value.resize(value.len() + n, b' ');
         } else {
-            value.insert_str(0, &" ".repeat(n));
+            let zeros = numeric && self.flags.contains('0');
+            let is_signed = matches!(value.first(), Some(b'-' | b'+' | b' '));
+            let at = usize::from(zeros && is_signed);
+            let fill = if zeros { b'0' } else { b' ' };
+            value.splice(at..at, std::iter::repeat_n(fill, n));
         }
         value
     }
-    fn time(&self, zone: &Zone, sec: i64, nano: i64, human: bool) -> String {
+    fn time(&self, zone: &Zone, sec: i64, nano: i64, human: bool) -> Vec<u8> {
         if human {
             return self.text(
                 Timestamp::new(sec, nano as u32)
@@ -258,16 +267,22 @@ impl<'a> Field<'a> {
         .to_owned();
         if p == 0 {
             value.push_str(&sec.unsigned_abs().to_string());
-            return self.pad(value, true);
+            return self.pad(self.localize(&value), true);
         }
         value.push_str(&(nanos.abs() / 1_000_000_000).to_string());
         value.push('.');
         value.push_str(&format!("{:09}", nanos.abs() % 1_000_000_000)[..p.min(9)]);
         value.push_str(&"0".repeat(p.saturating_sub(9)));
-        self.pad(value, true)
+        self.pad(self.localize(&value), true)
+    }
+    fn localize(&self, number: &str) -> Vec<u8> {
+        let is_grouped = self.flags.contains('\'');
+        self.numbers
+            .localize(number.as_bytes(), is_grouped)
+            .into_owned()
     }
 
-    fn volume(&self, s: &bu_sys::FsStatus, code: u8) -> String {
+    fn volume(&self, s: &bu_sys::FsStatus, code: u8) -> Vec<u8> {
         let value = match code {
             b'a' => s.f_bavail,
             b'b' => s.f_blocks,
@@ -296,7 +311,7 @@ impl<'a> Field<'a> {
         self.number(value, 'u')
     }
 
-    fn file(&self, _path: &Path, m: &fs::Metadata, code: u8, modifier: u8, zone: &Zone) -> String {
+    fn file(&self, _path: &Path, m: &fs::Metadata, code: u8, modifier: u8, zone: &Zone) -> Vec<u8> {
         let value = match code {
             b'a' => return self.number(u64::from(m.mode() & 0o7777), 'o'),
             b'A' => return self.text(bu_sys::mode_string(m.mode())),
@@ -364,6 +379,7 @@ struct Format<'a> {
     terse: bool,
     escapes: bool,
     zone: Zone,
+    numbers: Numbers,
     quote: Option<Style>,
 }
 
@@ -414,7 +430,7 @@ impl Format<'_> {
                 out.write_all(&[byte])?;
                 continue;
             }
-            let field = Field::parse(&mut input)?;
+            let field = Field::parse(&mut input, &self.numbers)?;
             if (input.first() == Some(&b'I'))
                 || (!field.layout.is_empty() && matches!(input.first(), None | Some(b'%')))
             {
@@ -509,7 +525,7 @@ impl Format<'_> {
                     Record::File(m) => field.file(path, m, code, modifier, &self.zone),
                 },
             };
-            out.write_all(value.as_bytes())?;
+            out.write_all(&value)?;
         }
         if !self.escapes {
             writeln!(out)?;
@@ -533,6 +549,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         custom: None,
         terse: false,
         escapes: false,
+        numbers: Numbers::current(),
         zone: Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc()),
         quote: std::env::var("QUOTING_STYLE")
             .ok()
@@ -605,7 +622,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 #[test]
 fn name_precision_counts_bytes() {
     let mut out = Vec::new();
-    Field::parse(&mut b".1n".as_slice())
+    Field::parse(&mut b".1n".as_slice(), &numbers::C)
         .unwrap()
         .write_name(&mut out, "é".as_bytes())
         .unwrap();

@@ -136,6 +136,7 @@
     {"id": "pages-word", "argv": ["--pages=2:"], "source": "gnu"},
     {"id": "pages-order", "argv": ["--pages=2:1"], "source": "gnu"},
     {"id": "digit-among-letters", "argv": ["-t2d"], "source": "gnu"},
-    {"id": "double-odd", "argv": ["-d", "-l13", "-hx", "-DDATE"], "source": "gnu"}
+    {"id": "double-odd", "argv": ["-d", "-l13", "-hx", "-DDATE"], "source": "gnu"},
+    {"id": "locale-date", "argv": ["-D", "%A %d %B", "-l", "12", "-h", "title", "h"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}}
   ]
 }

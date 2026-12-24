@@ -1,6 +1,6 @@
 //! What stands for a character that a character set does not have.
-use crate::format::File;
 use bu_locale::charset::Charset;
+use bu_nls::format::File;
 use std::sync::OnceLock;
 
 // The elements of LC_CTYPE that hold the replacements.

@@ -943,6 +943,7 @@
     {"id": "not-a-folder-in-link", "argv": ["d", "-xtype", "l", "-printf", "%p %Y\n"], "fixture": "link-over-two", "source": "gnu"},
     {"id": "word-that-is-no-file", "argv": ["d", "-name", "f", "g"], "fixture": "link-over-two", "source": "gnu"},
     {"id": "folder-of-trailing-slashes", "argv": ["d//", "d/.", "d//f", "-maxdepth", "0", "-printf", "[%h] [%f]\n"], "fixture": "link-over-two", "source": "gnu"},
-    {"id": "loop-at-the-last-depth", "argv": ["-L", "d", "-maxdepth", "2", "-name", "l"], "fixture": "loop-of-two", "source": "gnu"}
+    {"id": "loop-at-the-last-depth", "argv": ["-L", "d", "-maxdepth", "2", "-name", "l"], "fixture": "loop-of-two", "source": "gnu"},
+    {"id": "locale-time", "argv": ["f", "-printf", "%Ta %TA %Tb %TB|%Tc|%Tx|%TX|%Tr|%Tp\n"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}}
   ]
 }

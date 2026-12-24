@@ -102,6 +102,14 @@ holds them.
 .PP
 A mask of signals has 16 digits, or 9 places where the line has no room for more.
 With \-\-signames the real-time signals are RTMIN, RTMIN+01, and so on.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names in the start time of a process. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH LIMITS
 Unit and session names come from the control group's path alone, without
 asking the service manager. machine and seat, which only it could tell, always show

@@ -57,7 +57,8 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     let swap = get("SwapTotal");
     let remaining = get("SwapFree");
     let swapped = swap.saturating_sub(remaining);
-    let size = |n| o.size(n);
+    let numbers = bu_nls::Numbers::current();
+    let size = |n| numbers.text(&o.size(n));
     // Widths and labels from the C locale Linux capture.
     if o.line {
         return Ok(format!(

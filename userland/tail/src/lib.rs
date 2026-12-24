@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use std::process::ExitCode;
 const HELP: &str = "Usage: tail [OPTION]... [FILE]...
@@ -198,7 +199,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 },
                 _ => return diag.error(format!("invalid PID: ‘{}’", text(o.value)), 1),
             },
-            "sleep-interval" => match text(o.value).parse::<f64>() {
+            "sleep-interval" => match Numbers::current().plain(&text(o.value)).parse::<f64>() {
                 Ok(n) if n >= 0. => interval = ((n * 1e9) as u64).max(1_000_000),
                 _ => {
                     return diag

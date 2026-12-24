@@ -1,6 +1,12 @@
 //! Suite-only adapter. No command is installed.
 #![forbid(unsafe_code)]
 use bu_time::{TimeStyle, Timestamp, Zone};
+
+fn styled(style: &str, z: &Zone, t: Timestamp, now: Timestamp) -> String {
+    let style = TimeStyle::parse(style.as_bytes()).unwrap();
+    let text = style.format(z, t, now, &bu_nls::times::C).unwrap();
+    String::from_utf8(text).unwrap()
+}
 fn main() {
     let a: Vec<_> = std::env::args().skip(1).collect();
     let utc = Zone::utc();
@@ -16,7 +22,6 @@ fn main() {
             return;
         }
         "-gGo" => {
-            let style = TimeStyle::parse(&a[1][13..]).unwrap();
             let meta = std::fs::metadata(&a[2]).unwrap();
             let sec = meta
                 .modified()
@@ -24,9 +29,8 @@ fn main() {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_secs();
-            let text = style
-                .format(&utc, Timestamp::new(sec as i64, 0).unwrap(), now)
-                .unwrap();
+            let time = Timestamp::new(sec as i64, 0).unwrap();
+            let text = styled(&a[1][13..], &utc, time, now);
             println!("-rw-r--r-- 1 {} {} file", meta.len(), text);
             return;
         }
@@ -53,16 +57,10 @@ fn main() {
                 assert_eq!(parse(input), parse(expected), "{input}");
             }
             assert!(utc.parse("2024-06-15 12:00 +30 days", now).is_err());
-            let style = TimeStyle::parse("+old\n%R").unwrap();
-            assert_eq!(style.format(&utc, now, now).unwrap(), "12:00");
-            assert_eq!(style.format(&utc, parse("1 second"), now).unwrap(), "old");
-            assert_eq!(
-                TimeStyle::parse("iso")
-                    .unwrap()
-                    .format(&utc, now, now)
-                    .unwrap(),
-                "01-01 12:00"
-            );
+            let of = |style, t| styled(style, &utc, t, now);
+            assert_eq!(of("+old\n%R", now), "12:00");
+            assert_eq!(of("+old\n%R", parse("1 second")), "old");
+            assert_eq!(of("iso", now), "01-01 12:00");
         }
         "rules" => {
             let z = Zone::posix("NST3:30NDT,M3.2.0,M11.1.0").unwrap();
@@ -166,7 +164,7 @@ fn main() {
             ] {
                 assert!(utc.parse(s, now).is_err(), "{s}")
             }
-            assert!(TimeStyle::parse("+a\nb\nc").is_err());
+            assert!(TimeStyle::parse(b"+a\nb\nc").is_err());
             assert!(Zone::posix("EST5EDT,M13.1.1,M8.1.0").is_err());
         }
         _ => panic!(),

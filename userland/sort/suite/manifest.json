@@ -232,6 +232,11 @@
     {"id": "merge-disorder", "argv": ["-m", "left", "right"], "source": "gnu", "fixture": "merge-disorder"},
     {"id": "merge-unique", "argv": ["-m", "-u", "-k1,1f", "left", "right"], "source": "gnu", "fixture": "merge-unique"},
     {"id": "check-missing", "argv": ["-C", "missing"], "source": "gnu"},
-    {"id": "check-directory", "argv": ["-c", "."], "source": "gnu"}
+    {"id": "check-directory", "argv": ["-c", "."], "source": "gnu"},
+    {"id": "locale-numeric", "argv": ["-n", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-general", "argv": ["-g", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-human", "argv": ["-h", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-month", "argv": ["-M", "-s"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "locale-debug", "argv": ["-t.", "-n", "-k1", "--debug"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
   ]
 }

@@ -1,37 +1,50 @@
 use super::*;
+use bu_nls::times;
+use std::borrow::Cow;
+use std::iter;
 
 /// File listing formats, in old/recent order.
 #[derive(Debug, Clone, Copy)]
 pub struct TimeStyle<'a> {
-    old: &'a str,
-    recent: &'a str,
+    old: &'a [u8],
+    recent: &'a [u8],
 }
 impl<'a> TimeStyle<'a> {
-    pub fn resolve(option: Option<&'a str>, env: Option<&'a str>) -> Result<Self> {
-        Self::parse(option.or(env).unwrap_or("locale"))
+    pub fn resolve(option: Option<&'a [u8]>, env: Option<&'a [u8]>) -> Result<Self> {
+        Self::parse(option.or(env).unwrap_or(b"locale"))
     }
-    pub fn parse(s: &'a str) -> Result<Self> {
-        let s = s.strip_prefix("posix-").unwrap_or(s);
-        let (old, recent) = match s {
-            "full-iso" => ("%F %T.%N %z", "%F %T.%N %z"),
-            "long-iso" => ("%F %R", "%F %R"),
-            "iso" => ("%F ", "%m-%d %R"),
-            "locale" => ("%b %e  %Y", "%b %e %R"),
+    pub fn parse(s: &'a [u8]) -> Result<Self> {
+        let s = s.strip_prefix(b"posix-").unwrap_or(s);
+        let (old, recent): (&[u8], &[u8]) = match s {
+            b"full-iso" => (b"%F %T.%N %z", b"%F %T.%N %z"),
+            b"long-iso" => (b"%F %R", b"%F %R"),
+            b"iso" => (b"%F ", b"%m-%d %R"),
+            b"locale" => (b"%b %e  %Y", b"%b %e %R"),
             _ => {
-                let fmt = s.strip_prefix('+').ok_or(Error::Style)?;
-                let pair = fmt.split_once('\n').unwrap_or((fmt, fmt));
-                if pair.1.contains('\n') {
-                    return Err(Error::Style);
+                let fmt = s.strip_prefix(b"+").ok_or(Error::Style)?;
+                match fmt.iter().position(|&b| b == b'\n') {
+                    Some(at) => (&fmt[..at], &fmt[at + 1..]),
+                    None => (fmt, fmt),
                 }
-                pair
             }
         };
+        if recent.contains(&b'\n') {
+            return Err(Error::Style);
+        }
         Ok(Self { old, recent })
     }
-    pub fn format(&self, z: &Zone, t: Timestamp, now: Timestamp) -> Result<String> {
+    /// The format for this time: files of the last half a year have another.
+    pub fn choose(&self, t: Timestamp, now: Timestamp) -> &'a [u8] {
         let age = now.nanos() - t.nanos();
         let recent = (0..15_778_476 * BILLION).contains(&age);
-        z.format(t, if recent { self.recent } else { self.old })
+        if recent {
+            self.recent
+        } else {
+            self.old
+        }
+    }
+    pub fn format(&self, z: &Zone, t: Timestamp, now: Timestamp, times: &Times) -> Result<Vec<u8>> {
+        z.format_in(t, self.choose(t, now), times)
     }
 }
 
@@ -52,173 +65,460 @@ fn iso(day: i64) -> (i64, i64) {
     let year = civil(thursday).0;
     (year, (thursday - jan(year)) / 7 + 1)
 }
+
+/// The conversions of the C library, or those of GNU date, which has more.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Library,
+    Date,
+}
+
+/// A time on the calendar and the clock of a zone, and the words for it.
+struct Moment<'a> {
+    zone: &'a zone::Offset,
+    time: Timestamp,
+    day: i64,
+    date: (i64, i64, i64),
+    /// Hours, minutes, and seconds.
+    clock: (i64, i64, i64),
+    times: &'a Times,
+    kind: Kind,
+}
+
+/// What stands between the percent sign and the letter.
+#[derive(Clone, Copy, Default)]
+struct Options {
+    pad: Option<u8>,
+    upper: bool,
+    swap: bool,
+    width: Option<usize>,
+    /// E for the forms of an era, and O for the digits of the locale.
+    modifier: Option<u8>,
+    colons: usize,
+    /// Whether a number has no more digits than it needs.
+    is_bare: bool,
+    /// Whether there is nothing there.
+    is_plain: bool,
+}
+
+/// What a conversion gives, before its width counts.
+enum Field<'a> {
+    /// A number, how many digits it has at least, and what fills it.
+    Number(i64, usize, u8),
+    Text(Cow<'a, [u8]>),
+    /// The format that it stands for.
+    Format(&'a [u8]),
+    Unknown,
+}
+use Field::{Format, Number};
+
+impl<'a> Moment<'a> {
+    /// Whether the C library writes this one, also for GNU date.
+    fn asks_library(&self, c: u8, o: &Options) -> bool {
+        self.kind == Kind::Library
+            || b"cxXr".contains(&c)
+            || match o.modifier {
+                None => false,
+                Some(b'E') => !b"squ".contains(&c),
+                Some(_) if self.date.0 < 0 => !b"sqCG".contains(&c),
+                Some(_) => !b"sq".contains(&c),
+            }
+    }
+
+    fn field(&self, c: u8, o: &Options) -> Field<'a> {
+        let is_date = self.kind == Kind::Date;
+        // Only some conversions have another form in a locale.
+        let takes = match o.modifier {
+            None => true,
+            Some(b'E') => !b"aAbBhdDeFgGHIjklmMNSUVwW".contains(&c),
+            Some(_) => !b"aAcDFqxXY".contains(&c),
+        };
+        let takes = takes && (o.colons == 0 || c == b'z' && o.colons <= 3);
+        if !takes {
+            return Field::Unknown;
+        }
+        let times = self.times;
+        let is_era = o.modifier == Some(b'E');
+        let (y, m, d) = self.date;
+        let (h, min, s) = self.clock;
+        let (day, w) = (self.day, weekday(self.day));
+        let month = m as usize - 1;
+        let alone = o.modifier == Some(b'O');
+        let number = |n, digits| Number(n, digits, b'0');
+        let name = |name: &'a [u8]| Field::Text(Cow::Borrowed(name));
+        let half = &times.halves[usize::from(h >= 12)][..];
+        let form = |era: &'a [u8], format: &'a [u8]| {
+            Format(if is_era && !era.is_empty() {
+                era
+            } else {
+                format
+            })
+        };
+        // They count the years before 0 differently.
+        let is_library = self.asks_library(c, o);
+        let short = |year: i64| match is_library {
+            true => year.rem_euclid(100),
+            false => (year % 100).abs(),
+        };
+        let era = if is_era { times.era(self.date) } else { None };
+        match c {
+            b'%' if self.kind == Kind::Library || o.is_plain => name(b"%"),
+            b'n' => name(b"\n"),
+            b't' => name(b"\t"),
+            b'a' => name(&times.short_days[w as usize]),
+            b'A' => name(&times.days[w as usize]),
+            b'b' | b'h' if alone => name(&times.short_months_alone[month]),
+            b'b' | b'h' => name(&times.short_months[month]),
+            b'B' if alone => name(&times.months_alone[month]),
+            b'B' => name(&times.months[month]),
+            b'c' => form(&times.era_date_and_time, &times.date_and_time),
+            b'x' => form(&times.era_date, &times.date),
+            b'X' => form(&times.era_time, &times.time),
+            b'r' => Format(&times.short_time),
+            b'D' if is_date => {
+                let mut text = format!("{m:02}/{d:02}/").into_bytes();
+                let plain = Options {
+                    pad: o.pad,
+                    ..Options::default()
+                };
+                self.number(&mut text, short(y), 2, b'0', &plain, false);
+                Field::Text(text.into())
+            }
+            b'D' => Format(b"%m/%d/%y"),
+            b'F' => Format(b"%Y-%m-%d"),
+            b'R' => Format(b"%H:%M"),
+            b'T' => Format(b"%H:%M:%S"),
+            b'C' => match era {
+                Some(era) => name(&era.name),
+                None if is_library => number(y.div_euclid(100), 1),
+                None if (-99..0).contains(&y) => name(b"-0"),
+                None => number(y / 100, 2),
+            },
+            b'y' => match era {
+                Some(era) => number(era.year(y), 2),
+                None => number(short(y), 2),
+            },
+            b'Y' => match era {
+                Some(era) => Format(&era.format),
+                None => number(y, if is_library { 1 } else { 4 }),
+            },
+            b'd' => number(d, 2),
+            b'e' => Number(d, 2, b' '),
+            b'g' => number(short(iso(day).0), 2),
+            b'G' => number(iso(day).0, 4),
+            b'H' => number(h, 2),
+            b'k' => Number(h, 2, b' '),
+            b'I' => number((h + 11) % 12 + 1, 2),
+            b'l' => Number((h + 11) % 12 + 1, 2, b' '),
+            b'j' => number(day - jan(y) + 1, 3),
+            b'm' => number(m, 2),
+            b'M' => number(min, 2),
+            b'p' => name(half),
+            b'P' => Field::Text(half.to_ascii_lowercase().into()),
+            b'q' if is_date => number((m + 2) / 3, 1),
+            b's' => number(self.time.sec, 1),
+            b'S' => number(s, 2),
+            b'u' => number((w + 6) % 7 + 1, 1),
+            b'U' => number((day - jan(y) + 7 - w) / 7, 2),
+            b'V' => number(iso(day).1, 2),
+            b'w' => number(w, 1),
+            b'W' => number((day - jan(y) + 7 - (w + 6) % 7) / 7, 2),
+            b'Z' => name(self.zone.name.as_bytes()),
+            _ => Field::Unknown,
+        }
+    }
+
+    /// The date of ISO 8601, whose width is that of its year and the rest.
+    fn iso_date(&self, o: &Options) -> Vec<u8> {
+        let (y, m, d) = self.date;
+        let mut out = Vec::new();
+        let width = o.width.unwrap_or(0);
+        let year = Options {
+            // A year with more digits than four has a sign.
+            pad: o.pad.or(o.width.is_none().then_some(b'+')),
+            width: (width > 6 || o.pad.is_some()).then_some(width.saturating_sub(6).max(1)),
+            ..Options::default()
+        };
+        self.number(&mut out, y, 4, b'0', &year, true);
+        out.extend(format!("-{m:02}-{d:02}").as_bytes());
+        out
+    }
+
+    fn nanoseconds(&self, o: &Options, literal: &[u8]) -> String {
+        let n = o.width.filter(|&n| n != 0).unwrap_or(9);
+        let mut v = format!("{:09}", self.time.nano);
+        v.truncate(n);
+        // %-N alone has as many digits as the clock.
+        if o.pad == Some(b'_') || (o.pad == Some(b'-') && literal != b"%-N") {
+            v.truncate(v.trim_end_matches('0').len().max(1));
+        }
+        if o.pad != Some(b'-') {
+            let fill = if o.pad == Some(b'_') { ' ' } else { '0' };
+            v.extend(iter::repeat_n(fill, n.saturating_sub(v.len())));
+        }
+        v
+    }
+
+    /// The offset from UTC, as a sign and digits.
+    fn offset(&self, out: &mut Vec<u8>, o: &Options) {
+        let is_date = self.kind == Kind::Date;
+        let east = self.zone.east;
+        let clock = east.abs() / 60;
+        let digits = self
+            .times
+            .digits
+            .get((clock / 60 * 100 + clock % 60) as usize);
+        let mut text = offset(east, o.colons);
+        let natural = text.len();
+        match (o.modifier, digits) {
+            (Some(b'O'), Some(digits)) => {
+                let sign = text.as_bytes()[0];
+                return pad(out, &[&[sign], &digits[..]].concat(), o, b' ');
+            }
+            (Some(b'O'), None) if is_date => return pad(out, text.as_bytes(), o, b' '),
+            _ => {}
+        }
+        if matches!(o.pad, Some(b'-' | b'_')) || o.width.is_some() {
+            let tail = &text[1..];
+            let hours = tail.split(':').next().unwrap_or("");
+            let zeros = hours.len() - hours.trim_start_matches('0').len();
+            let skip = hours.len().saturating_sub(1).min(zeros);
+            text.replace_range(1..1 + skip, "");
+        }
+        let width = o.width.unwrap_or(natural);
+        fill(out, text.as_bytes(), o.pad, b'0', width);
+    }
+
+    fn number(
+        &self,
+        out: &mut Vec<u8>,
+        n: i64,
+        digits: usize,
+        default: u8,
+        o: &Options,
+        is_year: bool,
+    ) {
+        let mut text = n.to_string();
+        let width = match o.width {
+            None => digits,
+            Some(width) if self.kind == Kind::Library && !o.is_bare => width.max(digits),
+            Some(width) => width,
+        };
+        if o.pad == Some(b'+') && is_year && n >= 0 && (width > digits || text.len() > digits) {
+            text.insert(0, '+');
+        }
+        fill(out, text.as_bytes(), o.pad, default, width);
+    }
+
+    /// Write one conversion, whose whole text is `literal`.
+    fn convert(&self, out: &mut Vec<u8>, c: u8, o: &Options, literal: &[u8]) -> Result<()> {
+        let is_date = self.kind == Kind::Date;
+        if is_date && c == b'N' && o.colons == 0 && o.modifier != Some(b'E') {
+            out.extend(self.nanoseconds(o, literal).as_bytes());
+            return Ok(());
+        }
+        if c == b'z' && o.colons <= 3 && (o.colons == 0 || o.modifier != Some(b'O')) {
+            self.offset(out, o);
+            return Ok(());
+        }
+        if is_date && c == b'F' && o.modifier.is_none() && o.colons == 0 {
+            pad(out, &self.iso_date(o), o, b' ');
+            return Ok(());
+        }
+        let mut text = match self.field(c, o) {
+            Number(n, digits, default) => {
+                let is_year = b"YGCyg".contains(&c);
+                let index = usize::try_from(n).ok();
+                let digit = index.and_then(|n| self.times.digits.get(n));
+                match (o.modifier, digit) {
+                    (Some(b'O'), Some(digit)) => Cow::Borrowed(&digit[..]),
+                    _ if self.kind == Kind::Date && self.asks_library(c, o) => {
+                        let mut text = Vec::new();
+                        let plain = Options::default();
+                        self.number(&mut text, n, digits, default, &plain, false);
+                        Cow::Owned(text)
+                    }
+                    _ => {
+                        self.number(out, n, digits, default, o, is_year);
+                        return Ok(());
+                    }
+                }
+            }
+            Field::Text(text) => text,
+            Format(format) => {
+                let kind = match self.asks_library(c, o) {
+                    true => Kind::Library,
+                    false => self.kind,
+                };
+                let moment = Moment { kind, ..*self };
+                if o.width.is_none() {
+                    return moment.write(out, format, o.upper);
+                }
+                let mut text = Vec::new();
+                moment.write(&mut text, format, o.upper)?;
+                Cow::Owned(text)
+            }
+            Field::Unknown => {
+                let mut o = *o;
+                // The original does not count the last percent sign.
+                o.width = o.width.map(|w| w + usize::from(c == b'%'));
+                let mut text = literal.to_vec();
+                if o.upper || o.swap && b"bh".contains(&c) {
+                    text.make_ascii_uppercase();
+                }
+                pad(out, &text, &o, b' ');
+                return Ok(());
+            }
+        };
+        if o.upper && c != b'P' || o.swap && b"aAbBh".contains(&c) {
+            text.to_mut().make_ascii_uppercase();
+        }
+        if o.swap && matches!(c, b'Z' | b'p') {
+            text.to_mut().make_ascii_lowercase();
+        }
+        pad(out, &text, o, b' ');
+        Ok(())
+    }
+
+    fn write(&self, out: &mut Vec<u8>, format: &[u8], upper: bool) -> Result<()> {
+        let mut rest = format;
+        while let Some(at) = rest.iter().position(|&b| b == b'%') {
+            out.extend(&rest[..at]);
+            let start = &rest[at..];
+            let (o, letter) = self.options(&start[1..], upper)?;
+            let len = start.len() - letter.len();
+            let Some((&c, after)) = letter.split_first() else {
+                // The end came before the letter.
+                pad(out, start, &o, b' ');
+                return Ok(());
+            };
+            self.convert(out, c, &o, &start[..len + 1])?;
+            rest = after;
+        }
+        out.extend(rest);
+        Ok(())
+    }
+
+    /// Read what comes before the letter, and give the letter and the rest.
+    fn options<'f>(&self, mut rest: &'f [u8], upper: bool) -> Result<(Options, &'f [u8])> {
+        let is_date = self.kind == Kind::Date;
+        let length = rest.len();
+        let mut o = Options {
+            upper,
+            ..Options::default()
+        };
+        while let Some((&flag, after)) = rest.split_first() {
+            match flag {
+                b'_' | b'-' | b'0' => o.pad = Some(flag),
+                b'+' if is_date => o.pad = Some(flag),
+                b'^' => o.upper = true,
+                b'#' => o.swap = true,
+                _ => break,
+            }
+            rest = after;
+        }
+        while let Some((digit @ b'0'..=b'9', after)) = rest.split_first() {
+            let width = o.width.unwrap_or(0) * 10 + usize::from(digit - b'0');
+            if width > 1_048_576 {
+                return Err(Error::Width);
+            }
+            o.width = Some(width);
+            rest = after;
+        }
+        if let Some((&modifier @ (b'E' | b'O'), after)) = rest.split_first() {
+            o.modifier = Some(modifier);
+            rest = after;
+        }
+        while let Some(after) = rest.strip_prefix(b":").filter(|_| is_date) {
+            o.colons += 1;
+            rest = after;
+        }
+        o.is_plain = rest.len() == length;
+        // A width counts for the C library, also after a minus.
+        if !is_date && o.pad == Some(b'-') && o.width.is_some() {
+            o.pad = Some(b'_');
+            o.is_bare = true;
+        }
+        Ok((o, rest))
+    }
+}
+
+/// Write a text at the end of a field.
+fn pad(out: &mut Vec<u8>, text: &[u8], o: &Options, default: u8) {
+    if let Some(fill) = filling(o.pad, default) {
+        let width = o.width.unwrap_or(0);
+        out.extend(iter::repeat_n(fill, width.saturating_sub(text.len())));
+    }
+    out.extend(text);
+}
+
+/// Write a number, with zeros after the sign or spaces before it.
+fn fill(out: &mut Vec<u8>, number: &[u8], pad: Option<u8>, default: u8, width: usize) {
+    let missing = width.saturating_sub(number.len());
+    let (sign, digits) = number.split_at(usize::from(
+        number.starts_with(b"-") || number.starts_with(b"+"),
+    ));
+    match filling(pad, default) {
+        Some(b'0') => {
+            out.extend(sign);
+            out.extend(iter::repeat_n(b'0', missing));
+            out.extend(digits);
+        }
+        Some(fill) => {
+            out.extend(iter::repeat_n(fill, missing));
+            out.extend(number);
+        }
+        None => out.extend(number),
+    }
+}
+
+fn filling(pad: Option<u8>, default: u8) -> Option<u8> {
+    match pad {
+        Some(b'-') => None,
+        Some(b'_') => Some(b' '),
+        Some(b'0' | b'+') => Some(b'0'),
+        _ => Some(default),
+    }
+}
+
 impl Zone {
-    /// strftime with GNU date extensions. Unknown conversions stay literal.
-    pub fn format(&self, t: Timestamp, fmt: &str) -> Result<String> {
+    /// strftime with the extensions of GNU date, in the words of the C
+    /// locale. Unknown conversions stay as they are.
+    pub fn format(&self, t: Timestamp, format: &str) -> Result<String> {
+        let text = self.write(t, format.as_bytes(), &times::C, Kind::Date)?;
+        // The names of zones, and all else that is added, are UTF-8.
+        String::from_utf8(text).map_err(|_| Error::Date)
+    }
+
+    /// The same, in the words of a locale.
+    pub fn format_in(&self, t: Timestamp, format: &[u8], times: &Times) -> Result<Vec<u8>> {
+        self.write(t, format, times, Kind::Date)
+    }
+
+    /// strftime(3) as the C library has it, in the words of a locale.
+    pub fn strftime(&self, t: Timestamp, format: &[u8], times: &Times) -> Result<Vec<u8>> {
+        self.write(t, format, times, Kind::Library)
+    }
+
+    fn write(&self, t: Timestamp, format: &[u8], times: &Times, kind: Kind) -> Result<Vec<u8>> {
         let zone = self.at(t.sec);
         let wall = t.sec + zone.east;
         let day = wall.div_euclid(DAY);
-        let (y, m, d) = civil(day);
-        let w = weekday(day);
-        let dow = DAYS[w as usize];
-        let month = MONTHS[m as usize - 1];
-        let (h, min, s) = (
-            wall.div_euclid(3600).rem_euclid(24),
-            wall.div_euclid(60).rem_euclid(60),
-            wall.rem_euclid(60),
-        );
-        let clock = (h + 11) % 12 + 1;
-        let period = if h < 12 { "AM" } else { "PM" };
-        let mut out = String::new();
-        let mut iter = fmt.char_indices().peekable();
-        while let Some((start, ch)) = iter.next() {
-            if ch != '%' {
-                out.push(ch);
-                continue;
-            }
-            let mut pad = None;
-            let mut upper = false;
-            let mut swap = false;
-            while let Some(&(_, c)) = iter.peek() {
-                match c {
-                    '_' | '-' | '0' | '+' => pad = Some(c),
-                    '^' => upper = true,
-                    '#' => swap = true,
-                    _ => break,
-                }
-                iter.next();
-            }
-            let mut width = 0;
-            while let Some((_, c)) = iter.next_if(|(_, c)| c.is_ascii_digit()) {
-                width = width * 10 + (c as usize - '0' as usize);
-                if width > 1_048_576 {
-                    return Err(Error::Width);
-                }
-            }
-            iter.next_if(|(_, c)| matches!(c, 'E' | 'O'));
-            let mut colons = 0;
-            while iter.next_if(|(_, c)| *c == ':').is_some() {
-                colons += 1
-            }
-            let Some((end, c)) = iter.next() else {
-                out.push_str(&fmt[start..]);
-                break;
-            };
-            let literal = &fmt[start..end + c.len_utf8()];
-            if colons > 3 || colons > 0 && c != 'z' {
-                out.push_str(literal);
-                continue;
-            }
-            let mut natural = 0;
-            let mut num = |n: i64, len: usize| {
-                natural = len;
-                n.to_string()
-            };
-            let mut field = match c {
-                '%' => "%".into(),
-                'n' => "\n".into(),
-                't' => "\t".into(),
-                'a' => dow[..3].into(),
-                'A' => dow.into(),
-                'b' | 'h' => month[..3].into(),
-                'B' => month.into(),
-                'c' => self.format(t, "%a %b %e %T %Y")?,
-                'C' => num(y.div_euclid(100), 2),
-                'd' | 'e' => num(d, 2),
-                'D' | 'x' => self.format(t, "%m/%d/%y")?,
-                'F' => {
-                    let year = if width > 6 || pad.is_some() {
-                        let f = pad.unwrap_or('0');
-                        self.format(t, &format!("%{f}{}Y", width.saturating_sub(6).max(1)))?
-                    } else {
-                        self.format(t, "%Y")?
-                    };
-                    format!("{year}-{m:02}-{d:02}")
-                }
-                'g' => num(iso(day).0.rem_euclid(100), 2),
-                'G' => num(iso(day).0, 4),
-                'H' | 'k' => num(h, 2),
-                'I' | 'l' => num(clock, 2),
-                'j' => num(day - jan(y) + 1, 3),
-                'm' => num(m, 2),
-                'M' => num(min, 2),
-                'N' => {
-                    let n = if width == 0 { 9 } else { width };
-                    let mut v = format!("{:09}", t.nano);
-                    v.truncate(n);
-                    if pad == Some('_') || (pad == Some('-') && width != 0) {
-                        v.truncate(v.trim_end_matches('0').len().max(1));
-                    }
-                    if pad != Some('-') {
-                        v.extend(std::iter::repeat_n(
-                            if pad == Some('_') { ' ' } else { '0' },
-                            n.saturating_sub(v.len()),
-                        ))
-                    }
-                    out.push_str(&v);
-                    continue;
-                }
-                'p' => period.into(),
-                'P' => period.to_ascii_lowercase(),
-                'q' => num((m + 2) / 3, 1),
-                'r' => format!("{clock:02}:{min:02}:{s:02} {period}"),
-                'R' => format!("{h:02}:{min:02}"),
-                's' => num(t.sec, 1),
-                'S' => num(s, 2),
-                'T' | 'X' => format!("{h:02}:{min:02}:{s:02}"),
-                'u' => num((w + 6) % 7 + 1, 1),
-                'U' => num((day - jan(y) + 7 - w) / 7, 2),
-                'V' => num(iso(day).1, 2),
-                'w' => num(w, 1),
-                'W' => num((day - jan(y) + 7 - (w + 6) % 7) / 7, 2),
-                'y' => num(y.rem_euclid(100), 2),
-                'Y' => num(y, 4),
-                'z' => {
-                    let mut text = offset(zone.east, colons);
-                    natural = text.len();
-                    if matches!(pad, Some('-' | '_')) {
-                        let tail = &text[1..];
-                        let hours = tail.split(':').next().unwrap();
-                        let skip = hours
-                            .len()
-                            .saturating_sub(1)
-                            .min(hours.len() - hours.trim_start_matches('0').len());
-                        text.replace_range(1..1 + skip, "");
-                    }
-                    text
-                }
-                'Z' => zone.name.clone(),
-                _ => literal.into(),
-            };
-            if upper || swap && matches!(c, 'a' | 'A' | 'b' | 'B' | 'h') {
-                field.make_ascii_uppercase()
-            }
-            if swap && matches!(c, 'Z' | 'p') {
-                field.make_ascii_lowercase()
-            }
-            if pad == Some('+')
-                && matches!(c, 'Y' | 'G' | 'C')
-                && !field.starts_with('-')
-                && (width > natural || field.len() > natural)
-            {
-                field.insert(0, '+')
-            }
-            let len = if width == 0 { natural } else { width };
-            let fill = match pad {
-                Some('_') => ' ',
-                Some('0' | '+') => '0',
-                _ if natural == 0 || matches!(c, 'e' | 'k' | 'l') => ' ',
-                _ => '0',
-            };
-            if pad != Some('-') && len > field.len() {
-                let n = len - field.len();
-                if fill == '0' && field.starts_with(['-', '+']) {
-                    out.push(field.remove(0))
-                }
-                out.extend(std::iter::repeat_n(fill, n));
-            }
-            out.push_str(&field);
-        }
+        let moment = Moment {
+            zone,
+            time: t,
+            day,
+            date: civil(day),
+            clock: (
+                wall.div_euclid(3600).rem_euclid(24),
+                wall.div_euclid(60).rem_euclid(60),
+                wall.rem_euclid(60),
+            ),
+            times,
+            kind,
+        };
+        let mut out = Vec::new();
+        moment.write(&mut out, format, false)?;
         Ok(out)
     }
 }
