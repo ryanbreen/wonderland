@@ -1,0 +1,4 @@
+{prog}: the argument ‘0102’ lacks a leading '+';
+when using an option to specify date(s), any non-option
+argument must be a format string beginning with '+'
+Try '{prog} --help' for more information.

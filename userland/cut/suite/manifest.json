@@ -48,6 +48,13 @@
     {"id": "whole-range", "argv": ["-b1-5", "-n", "-O:"], "source": "gnu"},
     {"id": "raw-output", "argv": ["-f1,3", "-d:", {"hex": "2d2d6f75747075742d64656c696d697465723dffe9"}], "source": "gnu"},
     {"id": "whole-characters", "argv": ["-nb1-2"], "source": "gnu"},
-    {"id": "zero-ended", "argv": ["-z", "-d:", "-f2"], "source": "gnu"}
+    {"id": "zero-ended", "argv": ["-z", "-d:", "-f2"], "source": "gnu"},
+    {"id": "bad-byte", "argv": ["-c1,2x"], "source": "gnu"},
+    {"id": "empty-item", "argv": ["-b1,,3"], "source": "gnu"},
+    {"id": "two-dashes", "argv": ["-f1-2-3"], "source": "gnu"},
+    {"id": "large-field", "argv": ["-f99999999999999999999"], "source": "gnu"},
+    {"id": "large-byte", "argv": ["-b1-18446744073709551615"], "source": "gnu"},
+    {"id": "zero-end", "argv": ["-c1-0"], "source": "gnu"},
+    {"id": "bytes-first", "argv": ["-d:", "-bx"], "source": "gnu"}
   ]
 }

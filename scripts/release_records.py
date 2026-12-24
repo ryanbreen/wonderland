@@ -27,13 +27,8 @@ ACID_REFERENCES = ("dash", "bash --posix")
 # Smoosh's own runner, whose rules decide its score, at the commit that the cases come from.
 SMOOSH_RUNNER = ("https://github.com/mgree/smoosh/blob/cc67dbe6a4953e51431997eac025b5e3f46c3d2d"
                  "/tests/shell_tests.sh")
-# breplay's option inventory and manifest. Breenix keeps a copy of this file for its shell
-# acid battery, and its copy loses the marked lines at the cut, when tools/breplay moves to
-# Wonderland (scripts/wonderland-import.py --cut). Without them it has no inventory, and
-# refuses to save option records.
-BREPLAY = {}
-BREPLAY["options"] = ROOT / "tools/breplay/options.tsv"  # wonderland: cut
-BREPLAY["manifest"] = ROOT / "tools/breplay/Cargo.toml"  # wonderland: cut
+# breplay's option inventory and manifest.
+BREPLAY = {"options": ROOT / "tools/breplay/options.tsv", "manifest": ROOT / "tools/breplay/Cargo.toml"}
 
 
 @dataclass(frozen=True)
@@ -90,8 +85,7 @@ def inventories(text):
     return result, families, local, witnesses
 
 
-OPTIONS, ALIASES, LOCAL, WITNESSES = {}, {}, {}, {}
-OPTIONS, ALIASES, LOCAL, WITNESSES = inventories(BREPLAY["options"].read_text())  # wonderland: cut
+OPTIONS, ALIASES, LOCAL, WITNESSES = inventories(BREPLAY["options"].read_text())
 
 
 def workspace_commands():

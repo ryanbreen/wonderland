@@ -1,0 +1,6 @@
+{prog}: invalid argument 'x' for '--sparse'
+Valid arguments are:
+  - 'never'
+  - 'auto'
+  - 'always'
+Try '{prog} --help' for more information.

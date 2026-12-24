@@ -50,66 +50,48 @@ fn small_sigma1(x: u32) -> u32 {
     x.rotate_right(17) ^ x.rotate_right(19) ^ (x >> 10)
 }
 
-/// Process a single 512-bit (64-byte) block, updating the hash state in place.
-pub(super) fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
-    // Prepare the message schedule W[0..64].
-    let mut w = [0u32; 64];
-
-    // W[0..16]: big-endian decode from the block.
-    for t in 0..16 {
-        w[t] = u32::from_be_bytes([
-            block[4 * t],
-            block[4 * t + 1],
-            block[4 * t + 2],
-            block[4 * t + 3],
-        ]);
+pub(super) fn compress(state: &mut [u32; 8], blocks: &[u8]) {
+    if !bu_sys::sha::sha256(state, &K, blocks) {
+        portable(state, blocks);
     }
+}
 
-    // W[16..64]: expansion.
-    for t in 16..64 {
-        w[t] = small_sigma1(w[t - 2])
-            .wrapping_add(w[t - 7])
-            .wrapping_add(small_sigma0(w[t - 15]))
-            .wrapping_add(w[t - 16]);
+fn portable(state: &mut [u32; 8], blocks: &[u8]) {
+    // The last sixteen words of the message schedule.
+    let mut w = [0u32; 16];
+    for block in blocks.chunks_exact(64) {
+        for (word, chunk) in w.iter_mut().zip(block.as_chunks().0) {
+            *word = u32::from_be_bytes(*chunk);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+        for (part, k) in K.as_chunks::<16>().0.iter().enumerate() {
+            if part > 0 {
+                for t in 0..16 {
+                    w[t] = small_sigma1(w[(t + 14) % 16])
+                        .wrapping_add(w[(t + 9) % 16])
+                        .wrapping_add(small_sigma0(w[(t + 1) % 16]))
+                        .wrapping_add(w[t]);
+                }
+            }
+            for (k, w) in k.iter().zip(&w) {
+                let t1 = h
+                    .wrapping_add(big_sigma1(e))
+                    .wrapping_add(ch(e, f, g))
+                    .wrapping_add(*k)
+                    .wrapping_add(*w);
+                let t2 = big_sigma0(a).wrapping_add(maj(a, b, c));
+                (h, g, f, e) = (g, f, e, d.wrapping_add(t1));
+                (d, c, b, a) = (c, b, a, t1.wrapping_add(t2));
+            }
+        }
+        for (sum, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *sum = sum.wrapping_add(value);
+        }
     }
-
-    // Initialize working variables.
-    let mut a = state[0];
-    let mut b = state[1];
-    let mut c = state[2];
-    let mut d = state[3];
-    let mut e = state[4];
-    let mut f = state[5];
-    let mut g = state[6];
-    let mut h = state[7];
-
-    // 64 rounds.
-    for t in 0..64 {
-        let t1 = h
-            .wrapping_add(big_sigma1(e))
-            .wrapping_add(ch(e, f, g))
-            .wrapping_add(K[t])
-            .wrapping_add(w[t]);
-        let t2 = big_sigma0(a).wrapping_add(maj(a, b, c));
-
-        h = g;
-        g = f;
-        f = e;
-        e = d.wrapping_add(t1);
-        d = c;
-        c = b;
-        b = a;
-        a = t1.wrapping_add(t2);
-    }
-
-    // Add the compressed chunk to the current hash value.
-    state[0] = state[0].wrapping_add(a);
-    state[1] = state[1].wrapping_add(b);
-    state[2] = state[2].wrapping_add(c);
-    state[3] = state[3].wrapping_add(d);
-    state[4] = state[4].wrapping_add(e);
-    state[5] = state[5].wrapping_add(f);
-    state[6] = state[6].wrapping_add(g);
-    state[7] = state[7].wrapping_add(h);
     bu_sys::wipe(&mut w);
+}
+
+#[test]
+fn both_ways_agree() {
+    super::both_ways(compress, portable, H_INIT);
 }
