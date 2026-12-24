@@ -144,6 +144,10 @@ impl Memory {
         // The pairs of a kind of row are ranked one by one if all such kinds make no more
         // than this many for each row. Those with the fewest pairs come first.
         const FEW: usize = 2;
+        // All pairs are if they are no more than this many for each row, and take fewer steps
+        // so than 64 rows at a time. One pair counts as this many steps.
+        const MOST: usize = 8;
+        const PAIR: usize = 2;
         // The pairs, by how many their kind has: up to 1, 2, 4, and so on.
         let mut sizes = [0usize; usize::BITS as usize];
         for &id in &self.rows[0] {
@@ -161,7 +165,8 @@ impl Memory {
             }
             limit = 1 << power;
         }
-        let all = total <= FEW * (n + m);
+        let every: usize = sizes.iter().sum();
+        let mut all = every <= FEW * (n + m);
         let [a, _, b, _] = &self.rows;
         self.few
             .rank(a, b, making(&self.counts, limit), &mut self.places);
@@ -170,7 +175,16 @@ impl Memory {
             let most = n + m - 2 * self.few.kept;
             let known = known.filter(|known| known.most <= most);
             let known = known.unwrap_or(Edits { most, exact: false });
-            if let Some(split) = self.dense(n, m, known, steps) {
+            let one_way = PAIR * every;
+            let less = one_way < n * Band::new(n, m, known.most).words(m);
+            if every <= MOST * (n + m) && less && 2 * one_way <= *steps {
+                *steps -= 2 * one_way;
+                all = true;
+                limit = usize::MAX;
+                let [a, _, b, _] = &self.rows;
+                self.few
+                    .rank(a, b, making(&self.counts, limit), &mut self.places);
+            } else if let Some(split) = self.dense(n, m, known, steps) {
                 return Found::Split(split);
             }
         }
@@ -300,12 +314,15 @@ impl Pairs {
                 } else if !fits(near) {
                     near = least.partition_point(|&n| n < j);
                 }
+                let l = near as u32;
+                // One with the same rank and the same row there makes a later one useless.
+                if least.get(near) != Some(&j) {
+                    self.pairs.push([i as u32 - l, j - l, l + 1]);
+                }
                 match least.get_mut(near) {
                     Some(n) => *n = j,
                     None => least.push(j),
                 }
-                let l = near as u32;
-                self.pairs.push([i as u32 - l, j - l, l + 1]);
                 j = next[j as usize];
             }
         }

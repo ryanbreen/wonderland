@@ -378,6 +378,10 @@ fn search(
     const STEPS: usize = 96;
     const MORE_STEPS: usize = 1 << 21;
     let mut steps = STEPS * (x.len() + y.len()) + MORE_STEPS;
+    // How many times `pairs` may go over all rows, when it takes a few steps for each. The
+    // most in 22 hard pairs of 900,000 lines a side was 17.
+    const TIMES: usize = 32;
+    let mut rows = TIMES * (x.len() + y.len());
     let mut pending = vec![(0..x.len(), 0..y.len(), None, usize::MAX)];
     while let Some((mut l, mut r, known, mut fit)) = pending.pop() {
         while !l.is_empty() && !r.is_empty() && x[l.start] == y[r.start] {
@@ -394,7 +398,7 @@ fn search(
             continue;
         }
         let (a, b) = (&x[l.clone()], &y[r.clone()]);
-        let work = (&mut memory, &mut steps, &mut fit);
+        let work = (&mut memory, &mut steps, &mut rows, &mut fit);
         if let Some(split) = bisect(a, b, kinds, known, options.minimal, work) {
             let (i, j) = (l.start + split.at.0, r.start + split.at.1);
             let [first, second] = split.parts;
@@ -405,15 +409,15 @@ fn search(
 }
 
 /// Where to split two sides that differ at both ends, or nothing if they share no row.
-/// The numbers are the steps that are left, and how many rows two sides can have for
-/// `pairs` to try them.
+/// The numbers are the steps that are left, the rows that `pairs` may still go over, and how
+/// many rows two sides can have for it to try them.
 fn bisect(
     a: &[usize],
     b: &[usize],
     kinds: usize,
     known: Option<Edits>,
     minimal: bool,
-    (memory, steps, fit): (&mut Memory, &mut usize, &mut usize),
+    (memory, steps, rows, fit): (&mut Memory, &mut usize, &mut usize, &mut usize),
 ) -> Option<Split> {
     let (n, m) = (a.len(), b.len());
     // The frontiers take time that grows with the square of their depth, and `pairs` finds
@@ -424,7 +428,13 @@ fn bisect(
     // rows, the time is linear too.
     const DEPTH: usize = 155;
     let limit = (n + m).div_ceil(2);
-    let tried = n + m > *fit;
+    // Without `pairs`, the time is linear. Three frontiers in a row pass at least as many
+    // rows as they are deep: where the path of one ends early, no pair is near for the next
+    // one from the same side.
+    let tried = !minimal && n + m > (*rows).min(*fit);
+    if !minimal && !tried {
+        *rows -= n + m;
+    }
     let mut depth = if tried {
         DEPTH
     } else {
@@ -455,7 +465,7 @@ fn bisect(
             *steps = *left;
         }
         match found {
-            Found::Split(split) if split.exact() || !minimal => return Some(split),
+            Found::Split(split) if split.exact() => return Some(split),
             Found::Nothing => return None,
             // Another try goes over all rows. A part that is hardly smaller would end so too.
             Found::Crowd if !minimal => *fit = (n + m) / 2,

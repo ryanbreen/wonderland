@@ -58,6 +58,22 @@ fn readings_that_drift() {
     assert!(changed < 7_000, "{changed}");
 }
 
+/// Each number comes 9 times on both sides, but a line too early the last time. A split at
+/// one of the few rare lines would take 9 lines off, and the search the square of their
+/// number. Debian 13's diff 3.10 changes 26,675 lines.
+#[test]
+fn copies_in_the_place_of_their_neighbors() {
+    const KINDS: usize = 13_334;
+    let row = |i: usize| format!("{i}\n");
+    let a: String = (1..KINDS).map(|i| row(i + 1).repeat(8) + &row(i)).collect();
+    let b: String = (1..=KINDS).map(|i| row(i).repeat(9)).collect();
+    let start = std::time::Instant::now();
+    let diff = compare(a.as_bytes(), b.as_bytes(), &Options::default());
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    let changed = diff.distance();
+    assert!(changed < 27_000, "{changed}");
+}
+
 /// The number of changed lines is that of Debian 13's diff 3.10. A search that stops at depth
 /// 155 gives 1600, 2800, and 2396.
 #[test]
