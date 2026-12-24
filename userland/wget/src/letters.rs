@@ -133,15 +133,7 @@ fn name(host: &[u8]) -> Option<Vec<u8>> {
     if host.is_ascii() {
         return None;
     }
-    // A letter and a mark that has to join it are another name than the one
-    // letter that they show as, and nothing here joins them.
-    let small = std::str::from_utf8(&host).ok()?.to_lowercase();
-    if small.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
-        return None;
-    }
-    let name = bu_http::idn::ascii(&host)?;
-    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
-    name.iter().all(fits).then_some(name)
+    bu_http::idn::ascii(&host)
 }
 
 #[test]
@@ -168,7 +160,9 @@ fn names_of_hosts() {
         // What decodes to more than a name must not move the end of the host.
         ("http://\u{e9}%2F@a.test/", "http://\u{e9}%2F@a.test/"),
         ("http://\u{e9}%2F.test/", "http://\u{e9}%2F.test/"),
-        ("http://bu\u{308}cher.test/", "http://bu\u{308}cher.test/"),
+        ("http://bu\u{308}cher.test/", "http://xn--bcher-kva.test/"),
+        ("http://\u{e9}\u{ff0f}.test/", "http://\u{e9}\u{ff0f}.test/"),
+        ("http://-\u{e9}.test/", "http://-\u{e9}.test/"),
     ] {
         assert_eq!(spelled(text.as_bytes(), &opt), wanted.as_bytes());
     }

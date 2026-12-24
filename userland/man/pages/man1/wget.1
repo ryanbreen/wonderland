@@ -20,7 +20,7 @@ variables http_proxy, https_proxy, ftp_proxy, ftps_proxy, and no_proxy name
 proxies. No setting stands for ftps_proxy.
 .PP
 The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
-that DNS has for it (RFC 5890), so http://b\(:ucher.example/ is
+that DNS has for it (RFC 5890 and UTS 46 for Unicode 17), so http://b\(:ucher.example/ is
 http://xn\-\-bcher\-kva.example/ in requests, in messages, and in the names of
 directories. The rest of a URL goes out in UTF-8.
 .SH LOGINS
@@ -826,10 +826,12 @@ are unknown, as in builds of GNU wget without them.
 The options for FTP over TLS are only about ftps:// URLs. An ftp:// URL goes over
 plain FTP with them too, the login included, as in GNU wget.
 .PP
-A letter and an accent that is a character of its own make no name of a host here.
-Write them as one character, or give the name as DNS has it. The names for
+A name of a host with a character that no name can have is an error here, where GNU
+wget looks up the name as it is. So is one where a character that joins letters, such
+as U+200D, has none to join. GNU wget leaves that character out, and then asks for
+\(oqss\(cq in the place of \(oq\(ss\(cq. The names for
 .B \-\-domains
-do not become those of DNS either, as in GNU wget.
+do not become those of DNS, as in GNU wget.
 .PP
 A file over FTP that ends before the size that the server gave is asked for
 again, and the run ends with status 4 if the rest never comes. GNU wget keeps the
