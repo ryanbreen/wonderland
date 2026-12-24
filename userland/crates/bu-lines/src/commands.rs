@@ -1,12 +1,14 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    command_line, read_line, seen, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
+    command_line, more, read_line, seen,
+    substitute::replacement_field,
+    Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
 };
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::ffi::OsStrExt,
 };
 
@@ -60,10 +62,6 @@ fn ex_command(s: &mut &[u8]) -> Result<u8> {
         });
     }
     let cmd = match &s[..n] {
-        b"ab" | b"abbr" | b"abbreviate" => b'A',
-        b"una" | b"unab" | b"unabbreviate" => b'B',
-        b"map" => b'C',
-        b"unm" | b"unmap" => b'D',
         b"ar" | b"args" => b'F',
         b"cd" | b"chdir" => b'I',
         b"ne" | b"next" => b'N',
@@ -120,11 +118,10 @@ fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
         return Ok(None);
     }
     let mut rest = args;
-    if cmd == b's' && !rest.is_empty() {
+    let fields = |b: &u8| !b.is_ascii_alphanumeric() && !b" &|\"\\".contains(b);
+    if cmd == b's' && rest.first().is_some_and(fields) {
         let delim = take(&mut rest)?;
-        if !editor.pattern_field(&mut rest, delim)?.1
-            || !editor.replacement_field(&mut rest, delim)?.1
-        {
+        if !editor.pattern_field(&mut rest, delim)?.1 || !replacement_field(&mut rest, delim).1 {
             return Ok(None);
         }
     }
@@ -140,7 +137,125 @@ fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
     Ok(None)
 }
 
+/// A command with nothing before it but its address.
+fn bare(line: &[u8]) -> &[u8] {
+    let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
+    &line[line.iter().take_while(|b| range(b)).count()..]
+}
+
+/// Whether a command line starts with a substitution.
+pub fn is_substitution(line: &[u8]) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii();
+    let name = bare(line);
+    name.starts_with(b"&")
+        || name
+            .strip_prefix(b"s")
+            .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')))
+}
+
+/// Whether a command goes to a line though it changes nothing: one with an address does,
+/// and a substitution that only counts.
+fn moves(line: &[u8]) -> bool {
+    let line = line.trim_ascii_start();
+    let line = line.strip_prefix(b":").unwrap_or(line).trim_ascii_start();
+    if is_substitution(line) {
+        let flags = line.rsplit(|b| !b.is_ascii_alphanumeric()).next();
+        return flags.unwrap_or_default().contains(&b'n');
+    }
+    let address = |b: &u8| b.is_ascii_digit() || b".$'/?\\+-%,;".contains(b);
+    // Measured: a mark, a yank, and a write do not go to their lines.
+    let name = bare(line);
+    let name = &name[..name.iter().take_while(|b| b.is_ascii_alphabetic()).count()];
+    let stays = name.starts_with(b"k")
+        || name.starts_with(b"ma")
+        || name.starts_with(b"ret")
+        || matches!(
+            name,
+            b"y" | b"ya" | b"yan" | b"yank" | b"w" | b"wr" | b"wri" | b"writ" | b"write"
+        )
+        || line.ends_with(b"=");
+    line.first().is_some_and(address) && !stays
+}
+
+/// What comes after a substitution that asks. The lines of :g have its command, and the
+/// lines where it did not run yet by their identities.
+pub(crate) enum Later {
+    /// Commands, one on each line, and whether they are those of :g.
+    Lines(Vec<u8>, bool),
+    Global(Vec<u64>, Vec<u8>),
+}
+
+impl Later {
+    pub(crate) fn is_global(&self) -> bool {
+        matches!(self, Self::Lines(_, true) | Self::Global(..))
+    }
+}
+
 impl Editor {
+    /// Run commands with one on each line, until one asks something.
+    fn run_list(&mut self, list: &mut &[u8], out: &mut dyn Write) -> Result<()> {
+        while let Some(line) = command_line(list)? {
+            self.execute(&line, list, out)?;
+            if self.quit {
+                break;
+            }
+            if self.asking.is_some() {
+                self.defer(list);
+                break;
+            }
+        }
+        Ok(())
+    }
+    /// Keep commands for when a substitution has its answers.
+    pub fn defer(&mut self, list: &[u8]) {
+        if list.is_empty() {
+            return;
+        }
+        match self.later.back_mut() {
+            Some(Later::Lines(text, global)) if *global == self.in_global => {
+                text.push(b'\n');
+                text.extend_from_slice(list);
+            }
+            _ => {
+                let lines = Later::Lines(list.to_vec(), self.in_global);
+                self.later.push_back(lines);
+            }
+        }
+    }
+    /// Run some of the commands that a substitution kept waiting.
+    pub(crate) fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
+        match step {
+            Later::Lines(text, global) => {
+                let before = std::mem::replace(&mut self.in_global, global);
+                let result = self.run_list(&mut &text[..], out);
+                self.in_global = before;
+                result
+            }
+            Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut io::empty(), out),
+        }
+    }
+    /// End the editor, unless there is text to save. ed says so once.
+    fn leave_text(&mut self, force: bool) -> Result<()> {
+        if !force && self.buffer.modified() && (!self.warned || self.options.ex) {
+            return Err(MODIFIED);
+        }
+        self.quit = true;
+        Ok(())
+    }
+    /// Undo or redo. On the screen the other commands of the line run when there is nothing.
+    fn undone(
+        &mut self,
+        run: fn(&mut crate::Buffer) -> Result<(usize, Option<usize>)>,
+    ) -> Result<()> {
+        match run(&mut self.buffer) {
+            Ok(place) if self.ask => self.went = Some(place),
+            Err(e) if self.ask => self.note = String::from_utf8_lossy(&self.explain(e)).into(),
+            result => {
+                result?;
+            }
+        }
+        Ok(())
+    }
     /// The print suffix after a command: ed's strict form, or ex's.
     fn print_suffix(&self, s: &[u8]) -> Result<Option<u8>> {
         if self.options.ex {
@@ -215,47 +330,56 @@ impl Editor {
         if self.in_global {
             return Err("Cannot nest global commands");
         }
+        self.substituted = (0, 0);
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
         let (pattern, _) = self.pattern_field(&mut s, delim)?;
-        let re = self.regex(&pattern, None)?;
+        let re = self.matcher(&pattern)?;
         let positive = matches!(kind, b'g' | b'G');
         let mut ids = Vec::new();
-        for line in &self.buffer.lines[lo - 1..hi] {
+        for row in lo..=hi {
             self.checkpoint()?;
-            if re
-                .is_match_bytes(&line.text)
-                .map_err(|_| "Invalid pattern")?
-                == positive
-            {
-                ids.push(line.id)
+            if re.matches(&self.buffer, row)? == positive {
+                ids.push(self.buffer.lines[row - 1].id)
             }
         }
         if s.is_empty() {
             s = b"p"
         }
+        if ids.is_empty() && self.options.ex {
+            let pattern = String::from_utf8_lossy(&self.last_pattern);
+            self.note = match positive {
+                true => format!("Pattern not found: {pattern}"),
+                false => format!("Pattern found in every line: {pattern}"),
+            };
+        }
+        self.over_lines(ids, kind, s, input, out)
+    }
+    /// Run the commands of :g on some lines.
+    fn over_lines(
+        &mut self,
+        ids: Vec<u64>,
+        kind: u8,
+        s: &[u8],
+        input: &mut dyn BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         self.in_global = true;
         let result = (|| {
             let mut previous = Vec::new();
-            let mut hint = lo - 1;
-            for id in ids {
+            let mut hint = 1;
+            let mut ids = ids.into_iter();
+            while let Some(id) = ids.next() {
                 self.checkpoint()?;
-                let index = if let Some(relative) = self.buffer.lines[hint.min(self.buffer.len())..]
-                    .iter()
-                    .position(|l| l.id == id)
-                {
-                    hint + relative
-                } else if let Some(n) = self.buffer.position(id) {
-                    n - 1
-                } else {
+                let Some(row) = self.buffer.position_near(id, hint) else {
                     continue;
                 };
-                hint = index;
-                self.buffer.dot = index + 1;
+                hint = row;
+                self.buffer.dot = row;
                 let mut list = s;
                 if kind.is_ascii_uppercase() {
-                    self.print(index + 1, index + 1, b'p', out)?;
+                    self.print(row, row, b'p', out)?;
                     out.flush().map_err(|_| WRITE)?;
                     let line = command_line(input)?.ok_or("Unexpected end of file")?;
                     if line.is_empty() {
@@ -269,11 +393,11 @@ impl Editor {
                     }
                     list = &previous;
                 }
-                while let Some(cmd) = command_line(&mut list)? {
-                    self.execute(&cmd, &mut list, out)?;
-                    if self.quit {
-                        break;
-                    }
+                self.run_list(&mut list, out)?;
+                if self.asking.is_some() {
+                    self.later
+                        .push_back(Later::Global(ids.collect(), s.to_vec()));
+                    break;
                 }
                 if self.quit {
                     break;
@@ -282,6 +406,9 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
+        if self.options.ex && self.asking.is_none() {
+            self.tell_substitutions();
+        }
         result
     }
     fn source(&mut self, path: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -289,13 +416,25 @@ impl Editor {
         if self.depth != 0 || self.in_global {
             return Err("Nested source is unavailable");
         }
-        let file = File::open(OsStr::from_bytes(path)).map_err(|_| "Cannot open command file")?;
+        let file = File::open(OsStr::from_bytes(path))
+            .map_err(|_| self.blame(path, "Cannot open command file"))?;
         let mut reader = BufReader::new(file);
         self.depth += 1;
         let result = (|| {
             while let Some(line) = command_line(&mut reader)? {
-                self.command(&line, &mut reader, out)?;
+                // Measured: on the screen all of the file is one change for undo.
+                if self.ask {
+                    self.execute(&line, &mut reader, out)?;
+                } else {
+                    self.command(&line, &mut reader, out)?;
+                }
                 if self.quit {
+                    break;
+                }
+                if self.asking.is_some() {
+                    let mut rest = Vec::new();
+                    reader.read_to_end(&mut rest).map_err(|_| "Read error")?;
+                    self.defer(&rest);
                     break;
                 }
             }
@@ -313,15 +452,57 @@ impl Editor {
         let mut next = Some(line);
         while let Some(part) = next.take() {
             self.checkpoint()?;
-            self.single(part, &mut next, input, out)?;
+            let before = (self.buffer.dot, self.buffer.revision(), self.went);
+            let typed = std::mem::take(&mut self.typed);
+            let result = self.single(part, &mut next, input, out);
+            if self.options.ex {
+                let own = part.len() - next.map_or(0, |rest| rest.len() + 1);
+                self.land(&part[..own], before, typed, result.is_ok());
+            }
+            result?;
             if self.quit {
                 break;
             }
-            if next.is_some() && !self.in_global && self.buffer.finish() {
+            if self.asking.is_some() {
+                // A newline inside a command had a backslash.
+                let rest = next.unwrap_or_default().split(|&b| b == b'\n');
+                self.defer(&rest.collect::<Vec<_>>().join(&b"\\\n"[..]));
+                break;
+            }
+            // Measured: on the screen the commands of a line are undone together.
+            if next.is_some() && !self.in_global && !self.ask && self.buffer.finish() {
                 self.toggle = false
             }
         }
         Ok(())
+    }
+    /// Keep where a command of a line left the cursor, for the ones after it.
+    fn land(
+        &mut self,
+        part: &[u8],
+        (dot, revision, went): (usize, u64, Option<(usize, Option<usize>)>),
+        typed: bool,
+        done: bool,
+    ) {
+        if self.typed {
+            return;
+        }
+        let changed = (dot, revision) != (self.buffer.dot, self.buffer.revision());
+        if !changed && !(done && moves(part)) {
+            self.typed = typed;
+            return;
+        }
+        self.moved = true;
+        if self.went == went {
+            self.went = None;
+        }
+        self.cursor = self.first_text();
+    }
+    /// The column of the first text in the current line, or of its last blank.
+    pub(crate) fn first_text(&self) -> usize {
+        let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
+        let blanks = line.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        blanks.count().min(line.len().saturating_sub(1))
     }
     fn single<'a>(
         &mut self,
@@ -348,7 +529,19 @@ impl Editor {
                 *next = Some(rest);
             }
             let n = range.map_or(dot + 1, |r| r.1);
+            if self.ask && range.is_some() {
+                // On the screen the cursor goes there, and the line is there to see.
+                self.buffer.dot = n.min(len);
+                return Ok(());
+            }
             return self.print(n, n, b'p', out);
+        }
+        // ed has none of these, and its own commands start with the same letters.
+        if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
+            let end = what.end(self, s);
+            *next = end.map(|end| &s[end + 1..]);
+            let args = &s[..end.unwrap_or(s.len())];
+            return self.more(what, bang, range, args, out);
         }
         let exit_if_clean = ex && s.starts_with(b"x");
         let mut cmd = if ex {
@@ -388,8 +581,6 @@ impl Editor {
                     | b'e'
                     | b'j'
                     | b'g'
-                    | b'C'
-                    | b'D'
                     | b'I'
                     | b'N'
                     | b'T'
@@ -493,7 +684,7 @@ impl Editor {
                         Err(err) => {
                             // POSIX ex Asynchronous Events requires keeping
                             // completed lines and discarding the partial line.
-                            if self.interrupted() && !data.is_empty() {
+                            if crate::interrupted() && !data.is_empty() {
                                 self.buffer.replace(at, remove, data);
                             }
                             return Err(err);
@@ -526,10 +717,12 @@ impl Editor {
                 let data = self
                     .buffer
                     .register(reg.unwrap_or(b'"'))
-                    .ok_or("Nothing to put")?
+                    .ok_or("Nothing in the register")?
                     .0
                     .to_vec();
-                self.buffer.replace(hi, 0, data)
+                let last = hi + data.len();
+                self.buffer.replace(hi, 0, data);
+                self.buffer.span_lines(hi + 1, last);
             }
             b'j' => {
                 print = self.print_suffix(s)?;
@@ -546,7 +739,8 @@ impl Editor {
                 }
                 let (data, _) = self.joined(lo, hi, !ex || force);
                 self.buffer
-                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)])
+                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
+                self.quiet = true;
             }
             b'k' => {
                 self.buffer.check(lo, hi)?;
@@ -590,13 +784,15 @@ impl Editor {
                 print = self.print_suffix(s)?;
                 // GNU ed and compatible ex toggle a change on consecutive u.
                 // The engine's undo and redo operations remain independent.
+                // The screen has the whole history.
+                let ex = ex && !self.ask;
                 if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
                     if !ex || self.toggle {
-                        self.buffer.redo()?;
+                        self.undone(crate::Buffer::redo)?;
                     }
                     self.toggle = false;
                 } else {
-                    self.buffer.undo()?;
+                    self.undone(crate::Buffer::undo)?;
                     self.toggle = true;
                 }
             }
@@ -623,17 +819,12 @@ impl Editor {
                 }
                 self.file_command(cmd, range, s.trim_ascii_start(), force, out)?;
                 if cmd == b'X' {
-                    self.quit = true
+                    // Measured: wq does not leave text that its file does not have, in ed
+                    // and in ex.
+                    self.leave_text(force)?;
                 }
             }
             b'!' => self.escape(range, s, out)?,
-            b'A' | b'B' | b'C' | b'D' if ex => self.map_command(
-                matches!(cmd, b'A' | b'B'),
-                force,
-                matches!(cmd, b'B' | b'D'),
-                s.trim_ascii_start(),
-                out,
-            )?,
             b'F' if ex => self.show_args(out)?,
             b'N' | b'L' if ex => self.advance(cmd == b'L', force, s.trim_ascii(), out)?,
             b'I' if ex => {
@@ -645,7 +836,8 @@ impl Editor {
                 } else {
                     OsStr::from_bytes(&self.filename(s.trim_ascii())?).to_owned()
                 };
-                std::env::set_current_dir(path).map_err(|_| "Cannot change directory")?;
+                std::env::set_current_dir(&path)
+                    .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,
@@ -674,12 +866,7 @@ impl Editor {
                 let text = self.macro_bytes(*s.trim_ascii().first().ok_or("Missing buffer")?)?;
                 self.depth += 1;
                 let mut list = text.as_slice();
-                let result = (|| {
-                    while let Some(line) = command_line(&mut list)? {
-                        self.execute(&line, &mut list, out)?;
-                    }
-                    Ok(())
-                })();
+                let result = self.run_list(&mut list, out);
                 self.depth -= 1;
                 result?;
             }
@@ -731,10 +918,7 @@ impl Editor {
                 if !ex {
                     self.print_suffix(s)?;
                 }
-                if cmd == b'q' && !force && self.buffer.modified() && (!self.warned || ex) {
-                    return Err(MODIFIED);
-                }
-                self.quit = true
+                self.leave_text(force || cmd == b'Q')?;
             }
             b'S' if ex => self.set(s, out)?,
             b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, out)?,

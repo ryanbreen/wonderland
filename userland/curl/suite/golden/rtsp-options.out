@@ -1,0 +1,15 @@
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: Range: 10-20
+X-Got: Referer: http://a.test/
+X-Got: User-Agent: x
+X-Got: Authorization: Basic YW5uOnB3
+X-Got: X-One: 1
+X-Got: X-Two:
+X-Got: Accept: application/sdp
+Content-Type: application/sdp
+Content-Length: 13
+
+rtsp 200 0 299 1 PLAY 1.1 0

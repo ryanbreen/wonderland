@@ -1,0 +1,21 @@
+n:
+a:b
+c\ d:e
+it's:f
+plain
+q":g
+
+n/a\:b:
+x\ y
+
+n/c d\:e:
+x\ y
+
+n/it's\:f:
+x\ y
+
+n/plain:
+x\ y
+
+n/q"\:g:
+x\ y

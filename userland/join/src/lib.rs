@@ -35,7 +35,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-use bu_collate::{bytes, find};
+use bu_collate::{bytes, find, Collation};
+use bu_nls::Letters;
 use std::{
     cmp::Ordering,
     io::{BufRead, BufReader},
@@ -149,7 +150,7 @@ impl Row {
         }
     }
     /// Find the fields, and the key.
-    fn split(&mut self, sep: Option<&[u8]>, insensitive: bool) {
+    fn split(&mut self, sep: Option<&[u8]>, insensitive: Option<&Letters>) {
         self.fields.clear();
         let mut start = 0;
         match sep {
@@ -187,12 +188,12 @@ impl Row {
                 self.plain &= self.raw.len() != start;
             }
         }
-        if insensitive {
+        if let Some(letters) = insensitive {
             let mut folded = self.folded.take().unwrap_or_default();
             folded.clear();
-            folded.extend_from_slice(self.field(self.index).unwrap_or_default());
-            // The original compares bytes: no letter outside ASCII has two cases.
-            folded.make_ascii_uppercase();
+            // The original compares bytes: no letter of UTF-8 outside ASCII has two cases.
+            let key = self.field(self.index).unwrap_or_default();
+            folded.extend(key.iter().map(|&b| letters.upper[usize::from(b)]));
             self.folded = Some(folded);
         }
     }
@@ -209,7 +210,8 @@ struct Source<'a> {
     end: u8,
     name: &'a std::ffi::OsStr,
     sep: Option<&'a [u8]>,
-    insensitive: bool,
+    insensitive: Option<&'a Letters>,
+    collation: &'a Collation,
     line: usize,
     warned: bool,
     current: Row,
@@ -223,7 +225,14 @@ impl Source<'_> {
         self.live.then_some(&self.current)
     }
     fn matches(&self, key: &[u8]) -> bool {
-        self.live && self.current.key() == key
+        self.live && self.compare(self.current.key(), key).is_eq()
+    }
+    /// Compare two keys. Those of --ignore-case are in the order of their bytes.
+    fn compare(&self, a: &[u8], b: &[u8]) -> Ordering {
+        match self.insensitive {
+            Some(_) => bytes(a, b),
+            None => self.collation.compare(a, b),
+        }
     }
     fn advance(&mut self) -> io::Result<()> {
         std::mem::swap(&mut self.current, &mut self.last);
@@ -261,7 +270,7 @@ impl Source<'_> {
         if self.live
             && !self.warned
             && check.unwrap_or(unpaired)
-            && bytes(self.last.key(), self.current.key()).is_gt()
+            && self.compare(self.last.key(), self.current.key()).is_gt()
         {
             // GNU prints the record verbatim, including malformed bytes.
             let mut err = io::stderr().lock();
@@ -487,6 +496,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     cfg.term = term;
     cfg.keys = keys;
+    let letters = insensitive.then(Letters::current);
+    let collation = match insensitive {
+        true => Collation::default(),
+        false => Collation::current(),
+    };
     let mut sources = Vec::new();
     for (i, f) in [left, right].into_iter().enumerate() {
         let input = match bu_io::input(f) {
@@ -504,7 +518,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             end: term,
             name: f,
             sep: cfg.sep,
-            insensitive,
+            insensitive: letters.as_ref(),
+            collation: &collation,
             line: 0,
             warned: false,
             current: Row {
@@ -577,7 +592,7 @@ fn pair(
             (None, None) => break,
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (Some(a), Some(b)) => bytes(a.key(), b.key()),
+            (Some(a), Some(b)) => left.compare(a.key(), b.key()),
         };
         if order.is_eq() {
             let mut count = 0;

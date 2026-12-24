@@ -1,8 +1,10 @@
 //! Transfers over HTTP, WebSocket, FTP, TFTP, SMTP, IMAP, POP3, DICT, Gopher,
-//! and Telnet, and from files. Only a command-line URL selects credentials.
+//! LDAP, Telnet, MQTT, and RTSP, and from files. Only a command-line URL selects
+//! credentials.
 #![forbid(unsafe_code)]
 mod address;
 mod ahead;
+mod body;
 mod config;
 mod connect;
 mod console;
@@ -16,8 +18,10 @@ mod glob;
 mod gopher;
 mod help;
 mod imap;
+mod ldap;
 mod login;
 mod meter;
+mod mqtt;
 mod mux;
 mod options;
 mod origin;
@@ -28,6 +32,7 @@ mod quic;
 mod report;
 mod request;
 mod route;
+mod rtsp;
 mod sample;
 mod sasl;
 mod services;
@@ -61,7 +66,7 @@ use bu_diag::file_error as reason;
 
 /// What a request sends, and its media type. An upload has none.
 struct Payload {
-    bytes: Vec<u8>,
+    bytes: body::Body,
     kind: Option<Vec<u8>>,
     /// Whether its length is known when the request starts. If not, it goes
     /// out in chunks.

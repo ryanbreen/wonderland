@@ -160,14 +160,14 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         let mut bytes = heading(opts, &form.boundary);
         bytes.extend(form.body);
         return Ok(Some(Payload {
-            bytes,
+            bytes: bytes.into(),
             kind: None,
             sized: !quoted,
             asks: false,
         }));
     }
     Ok(Some(Payload {
-        bytes: form.body,
+        bytes: form.body.into(),
         kind: Some([b"multipart/form-data; boundary=", &form.boundary[..]].concat()),
         sized: !quoted,
         asks: quoted,

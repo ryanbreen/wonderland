@@ -14,6 +14,7 @@ use crate::{
     variables::Item,
     Program,
 };
+use bu_collate::Collation;
 use bu_nls::{Numbers, Reader, Times};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
@@ -243,6 +244,7 @@ pub struct Shell {
     pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
     numbers: RefCell<Localized<Numbers>>,
     times: RefCell<Localized<Times>>,
+    collation: RefCell<Localized<Collation>>,
     pub saved: Vec<Saved>,
     /// The files that commands come from, the innermost last.
     pub scripts: Vec<Script>,
@@ -352,6 +354,7 @@ impl Shell {
             substituted: None,
             hashed: BTreeMap::new(),
             numbers: Default::default(),
+            collation: Default::default(),
             times: Default::default(),
             saved: Vec::new(),
             scripts: Vec::new(),
@@ -585,6 +588,11 @@ impl Shell {
     /// The names and the formats of dates.
     pub fn times(&self) -> Rc<Times> {
         self.localized(&self.times, "LC_TIME", Times::of)
+    }
+
+    /// How texts are ordered.
+    pub fn collation(&self) -> Rc<Collation> {
+        self.localized(&self.collation, "LC_COLLATE", Collation::of)
     }
 
     /// What a character is, by the variables of the shell itself.

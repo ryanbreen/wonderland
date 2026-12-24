@@ -2,7 +2,7 @@
 use super::*;
 use std::{
     fs,
-    io::{BufRead, BufReader},
+    io::BufRead,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
@@ -12,7 +12,7 @@ mod record;
 mod repair;
 mod report;
 mod update;
-mod volumes;
+pub(super) mod volumes;
 use record::{Archive, Create, Input, Item};
 use volumes::Source;
 #[cfg(test)]
@@ -76,37 +76,6 @@ impl Args {
     }
 }
 
-fn extract_first(mut reader: impl Read) -> Result<()> {
-    // A pipe can deliver the signature in pieces; read up to four bytes first.
-    let mut head = Vec::with_capacity(4);
-    match reader.by_ref().take(4).read_to_end(&mut head) {
-        // Nothing can be read from a directory, so it has no signature.
-        Err(e) if e.kind() != io::ErrorKind::IsADirectory => return Err(e),
-        _ => {}
-    }
-    let gzip = head.starts_with(&[31, 139]);
-    if !gzip && head != b"PK\x03\x04" {
-        return Err(fail(
-            io::stderr(),
-            &[b"funzip error: input not a zip or gzip file\n"],
-            3,
-        ));
-    }
-    let mut r = BufReader::new(io::Cursor::new(head).chain(reader));
-    let mut w = io::stdout().lock();
-    let mut work = bu_flate::Work::default();
-    if gzip {
-        bu_flate::decode_member(&mut r, &mut w, &mut work)?;
-    } else {
-        bu_flate::first_member(&mut r, &mut w, &mut work)?;
-        let mut next = [0; 4];
-        if r.read_exact(&mut next).is_ok() && next == *b"PK\x03\x04" {
-            eprintln!("funzip warning: zipfile has more than one entry--rest ignored")
-        }
-    }
-    w.flush()
-}
-
 /// zipnote's reason for a file without an end record.
 fn no_end(name: &[u8]) -> io::Error {
     let lines: &[&[u8]] = &[
@@ -135,27 +104,9 @@ fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
     if args.peek().is_some_and(|s| s == b"--help" || s == b"-h") {
         let usage=match cmd{
 "zipnote"=>"[-w] ARCHIVE\nPrint notes or read changes on standard input.",
-"zipsplit"=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
-_=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
+_=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
 };
         return writeln!(io::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
-    }
-    if cmd == "funzip" {
-        let mut input = args.next();
-        if input
-            .as_ref()
-            .is_some_and(|p| p.starts_with(b"-") && p.len() > 1)
-        {
-            input = args.next()
-        }
-        return match input {
-            Some(p) if p != b"-" => extract_first(File::open(path(&p)).map_err(|_| {
-                let line: &[u8] = b"funzip error: cannot find input file\n";
-                fail(io::stderr(), &[line], 2)
-            })?),
-            _ => extract_first(io::stdin().lock()),
-        }
-        .map(|()| 0);
     }
     let a = Args::parse(cmd, args)?;
     let mut name = a
@@ -212,6 +163,8 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
             version,
             argv.into_iter().skip(1).map(OsString::into_vec).collect(),
         )
+    } else if cmd == "funzip" {
+        funzip::run(argv.into_iter().skip(1).map(OsString::into_vec))
     } else {
         execute(cmd, argv.into_iter())
     };

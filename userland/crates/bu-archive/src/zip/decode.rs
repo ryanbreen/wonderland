@@ -1,4 +1,4 @@
-//! APPNOTE §§4.4.4–5 and 5.8. Each decoder sees only its member.
+//! APPNOTE §§4.4.4–5, 5.6, and 5.8. Each decoder sees only its member.
 //! Check output before handing each chunk to the destination.
 use super::*;
 use std::io::{BufReader, SeekFrom};
@@ -39,7 +39,7 @@ impl std::fmt::Display for WrongSize {
     }
 }
 impl WrongSize {
-    fn error() -> io::Error {
+    pub(super) fn error() -> io::Error {
         io::Error::new(io::ErrorKind::InvalidData, Self)
     }
 }
@@ -80,7 +80,7 @@ impl Member {
             left: self.size,
             crc: 0,
         };
-        match self.method {
+        match self.packing() {
             0 => {
                 work.charge(self.size)?;
                 io::copy(&mut input, &mut dest)?;
@@ -92,6 +92,13 @@ impl Member {
                     bu_flate::decode(&mut stream, &mut dest, bu_flate::Format::Raw, &mut meter);
                 work.charge(meter.steps)?;
                 result?;
+                if !stream.buffer().is_empty() {
+                    return Err(bad("incorrect compressed size"));
+                }
+            }
+            9 => {
+                let mut stream = BufReader::new(&mut input);
+                deflate64::decode(&mut stream, &mut dest, work)?;
                 if !stream.buffer().is_empty() {
                     return Err(bad("incorrect compressed size"));
                 }
@@ -113,7 +120,7 @@ impl Member {
             }
             14 | 95 => {
                 let mut prefix = Vec::new();
-                let format = if self.method == 14 {
+                let format = if self.packing() == 14 {
                     // §5.8.8. Forward the five properties as an LZMA-alone
                     // header. Bit 1 promises EOS, otherwise supply the size
                     // (Pavlov, LZMA specification, "lzma file format").
@@ -151,10 +158,12 @@ impl Member {
             }
             _ => return Err(bad("invalid ZIP method")),
         }
+        input.finish()?;
         if raw.limit() != 0 || dest.left != 0 {
             return Err(WrongSize::error());
         }
-        if dest.crc != self.crc {
+        let unchecked = self.aes.as_ref().is_some_and(|aes| aes.unchecked);
+        if dest.crc != self.crc && !unchecked {
             let mismatch = Mismatch {
                 found: dest.crc,
                 wanted: self.crc,

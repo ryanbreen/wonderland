@@ -1,0 +1,13 @@
+{"entries": [
+  {"path": "n", "kind": "directory"},
+  {"path": "n/a:b", "kind": "directory"},
+  {"path": "n/a:b/x y", "kind": "file", "text": ""},
+  {"path": "n/c d:e", "kind": "directory"},
+  {"path": "n/c d:e/x y", "kind": "file", "text": ""},
+  {"path": "n/it's:f", "kind": "directory"},
+  {"path": "n/it's:f/x y", "kind": "file", "text": ""},
+  {"path": "n/q\":g", "kind": "directory"},
+  {"path": "n/q\":g/x y", "kind": "file", "text": ""},
+  {"path": "n/plain", "kind": "directory"},
+  {"path": "n/plain/x y", "kind": "file", "text": ""}
+]}

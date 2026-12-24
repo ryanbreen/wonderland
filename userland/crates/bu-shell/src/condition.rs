@@ -78,10 +78,12 @@ impl Shell {
                 };
                 let found = match *operator {
                     "=~" => return self.search(&left, expression(&right)),
-                    "=" | "==" => Pattern::new(&right, rules).matches(&left),
-                    "!=" => !Pattern::new(&right, rules).matches(&left),
-                    "<" => left[..] < *right.bytes(),
-                    ">" => left[..] > *right.bytes(),
+                    "=" | "==" | "!=" => {
+                        let pattern = Pattern::new(&right, rules, &|| self.collation());
+                        pattern.matches(&left) == (*operator != "!=")
+                    }
+                    "<" => self.collation().compare(&left, right.bytes()).is_lt(),
+                    ">" => self.collation().compare(&left, right.bytes()).is_gt(),
                     "-nt" | "-ot" | "-ef" => {
                         test_expr::file_pair(&left, operator.as_bytes(), right.bytes())
                     }

@@ -72,8 +72,8 @@ enum Locked {
 /// The passwords of an archive's members can differ.
 #[derive(Default)]
 struct Passwords {
-    /// The last one that was right.
-    good: Option<Vec<u8>>,
+    /// The last answer.
+    last: Option<Vec<u8>>,
     /// Why not to ask again.
     stopped: Option<Locked>,
 }
@@ -86,14 +86,21 @@ impl Passwords {
         e: &Member,
         archive: &[u8],
     ) -> Result<std::result::Result<Vec<u8>, Locked>> {
-        let mut fits = |password: &[u8]| -> Result<bool> {
-            r.seek(io::SeekFrom::Start(e.offset))?;
-            let input = (&mut *r).take(e.compressed);
-            Ok(crypt::Opened::new(input, e, Some(password)).is_ok())
+        let mut fits = |password: &[u8]| -> Result<Option<Vec<u8>>> {
+            // A program of MS-DOS had code page 850 where Latin-1 is typed.
+            let other = survey::to_dos(password);
+            for password in [Some(password), other.as_deref()].into_iter().flatten() {
+                r.seek(io::SeekFrom::Start(e.offset))?;
+                let input = (&mut *r).take(e.compressed);
+                if crypt::Opened::new(input, e, Some(password)).is_ok() {
+                    return Ok(Some(password.to_vec()));
+                }
+            }
+            Ok(None)
         };
-        if let Some(password) = given.or(self.good.as_deref()) {
-            if fits(password)? {
-                return Ok(Ok(password.to_vec()));
+        if let Some(password) = given.or(self.last.as_deref()) {
+            if let Some(good) = fits(password)? {
+                return Ok(Ok(good));
             }
             if given.is_some() {
                 return Ok(Err(Locked::Wrong));
@@ -106,18 +113,20 @@ impl Passwords {
         let [archive, name] = [archive, &e.name].map(|n| shown(n, true));
         let mut prompt = [b"[", &archive[..], b"] ", &name, b" password: "].concat();
         for _ in 0..3 {
-            let answer = crypt::ask(&prompt).map_err(|_| Locked::Missing);
-            // An empty answer gives up on all that follow.
-            let answer = match answer.and_then(|a| if a.is_empty() { Err(Locked::Wrong) } else { Ok(a) }) {
-                Ok(answer) => answer,
-                Err(reason) => {
-                    self.stopped = Some(reason);
-                    return Ok(Err(reason));
-                }
+            let Ok(answer) = crypt::ask(&prompt) else {
+                self.stopped = Some(Locked::Missing);
+                return Ok(Err(Locked::Missing));
             };
-            if fits(&answer)? {
-                self.good = Some(answer.clone());
-                return Ok(Ok(answer));
+            let good = fits(&answer)?;
+            let empty = answer.is_empty();
+            self.last = Some(answer);
+            if let Some(good) = good {
+                return Ok(Ok(good));
+            }
+            if empty {
+                // It gives up on all that follow.
+                self.stopped = Some(Locked::Wrong);
+                return Ok(Err(Locked::Wrong));
             }
             prompt = b"password incorrect--reenter: ".to_vec();
         }
@@ -187,10 +196,10 @@ pub(super) fn is_text(o: &Options, e: &Member) -> bool {
 /// The start of the line about a member that is unpacked: `name` padded, and
 /// what -a makes of it.
 pub(super) fn progress(o: &Options, e: &Member, name: Vec<u8>) -> Vec<u8> {
-    let action = match (e.kind, e.method) {
+    let action = match (e.kind, e.packing()) {
         (SYM, _) if o.mode == Mode::Extract => "linking",
         (_, 0) => "extracting",
-        (_, 8) => "inflating",
+        (_, 8 | 9) => "inflating",
         (_, 12) => "bunzipping",
         _ => "unpacking",
     };
@@ -227,9 +236,17 @@ pub(super) fn damaged(
         }
         return talk.warn(&[&start, mismatch.as_bytes()]);
     }
-    let verb = match e.method {
+    if err.get_ref().is_some_and(|e| e.is::<crypt::Forged>()) {
+        // Only this program opens such members, so the words are its own.
+        let text = b"  error:  the data do not match their authentication code";
+        let start: &[u8] = if open { b"\n" } else { b"" };
+        let colon: &[u8] = if open { b"" } else { b"  " };
+        let name = if open { b"" } else { &name[..] };
+        return talk.warn(&[start, text, colon, name, b"\n"]);
+    }
+    let verb = match e.packing() {
         0 => "extract",
-        8 => "inflate",
+        8 | 9 => "inflate",
         12 => "bunzip",
         _ => "unpack",
     };

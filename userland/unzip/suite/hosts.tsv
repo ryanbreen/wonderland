@@ -1,3 +1,5 @@
 native	create	tree
 native	refused-name	macos
 set-id	macos-unsupported	host lacks the facility
+dos-names-extract	create	tree
+dos-names-extract	refused-name	macos

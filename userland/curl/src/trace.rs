@@ -31,9 +31,13 @@ struct Trace {
     /// Whether the last line of -v is about data. One line stands for all the
     /// data until something else happens.
     data: bool,
+    /// Whether the last line has no end yet, which happens to headers that are
+    /// not text. What follows goes on in it, as in the reference.
+    open: bool,
 }
 static TRACE: Mutex<Trace> = Mutex::new(Trace {
     data: false,
+    open: false,
     style: Style::Off,
     out: None,
     time: false,
@@ -143,6 +147,10 @@ pub(crate) fn mute() {
 pub(crate) fn on() -> bool {
     !MUTE.get() && trace().style != Style::Off
 }
+/// Whether the records show the bytes themselves, and not only that there are some.
+pub(crate) fn dumps() -> bool {
+    !MUTE.get() && matches!(trace().style, Style::Bytes | Style::Text)
+}
 
 /// Leave the records of TLS out while a connection closes.
 pub(crate) fn hush(on: bool) {
@@ -195,8 +203,10 @@ impl Trace {
         let mark = self.mark();
         let mut out = Vec::new();
         for line in text.split_inclusive(|b| *b == b'\n') {
-            out.extend(mark.bytes());
-            out.extend(sign.bytes());
+            if !std::mem::replace(&mut self.open, !line.ends_with(b"\n")) {
+                out.extend(mark.bytes());
+                out.extend(sign.bytes());
+            }
             out.extend(line);
         }
         self.write(&out);
@@ -244,6 +254,7 @@ impl Trace {
                 let text = format!("{sign} [{} bytes data]\n", data.len());
                 let mark = self.mark();
                 self.write((mark + &text).as_bytes());
+                self.open = false;
                 self.data = true;
             }
             _ => self.dump(what, data),
@@ -263,7 +274,10 @@ pub(crate) fn note(text: &[u8]) {
         Style::Lines => "* ",
         _ => "== Info: ",
     };
-    let line = [trace.mark().as_bytes(), sign.as_bytes(), text, b"\n"].concat();
+    let line = match std::mem::take(&mut trace.open) {
+        true => [text, b"\n"].concat(),
+        false => [trace.mark().as_bytes(), sign.as_bytes(), text, b"\n"].concat(),
+    };
     trace.write(&line);
 }
 /// A part of a record of TLS.
@@ -319,6 +333,7 @@ fn rows_of_the_dumps() {
         let out = Shared::default();
         let mut trace = Trace {
             data: false,
+            open: false,
             style,
             out: Some(Box::new(out.clone())),
             time: false,

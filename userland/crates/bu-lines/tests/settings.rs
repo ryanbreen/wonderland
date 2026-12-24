@@ -20,7 +20,7 @@ fn settings_queries() {
     .unwrap();
     assert_eq!(
         out,
-        b"noautoindent\nautoindent\ntabstop=8\ntabstop=4\ntags=a b\xff\n"
+        b"noautoindent\n  autoindent\n  tabstop=8\n  tabstop=4\n  tags=a b\xff\n"
     );
     assert!(e
         .command(b"set para=abc", &mut std::io::empty(), &mut out)
@@ -29,7 +29,7 @@ fn settings_queries() {
     e.command(b"set noai", &mut std::io::empty(), &mut out)
         .unwrap();
     e.command(b"set", &mut std::io::empty(), &mut out).unwrap();
-    assert!(out.starts_with(b"tabstop=4\ntags=a b\xff\nterm="));
+    assert!(out.starts_with(b"  tabstop=4\n  tags=a b\xff\n  term="));
 }
 
 #[test]
