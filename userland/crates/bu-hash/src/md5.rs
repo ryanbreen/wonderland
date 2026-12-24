@@ -24,6 +24,12 @@ impl crate::Digest for Md5 {
     fn update(&mut self, mut data: &[u8]) {
         self.length = self.length.wrapping_add(data.len() as u64);
         while !data.is_empty() {
+            if self.used == 0 && data.len() >= 64 {
+                let (blocks, rest) = data.as_chunks();
+                blocks.iter().for_each(|block| self.compress(block));
+                data = rest;
+                continue;
+            }
             let count = (64 - self.used).min(data.len());
             self.buffer[self.used..self.used + count].copy_from_slice(&data[..count]);
             self.used += count;
@@ -74,24 +80,33 @@ impl Md5 {
             0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
             0xeb86d391,
         ];
-        for (i, &constant) in T.iter().enumerate() {
-            let j = i % 16;
-            let (f, k, shift) = match i / 16 {
-                0 => ((b & c) | (!b & d), j, [7, 12, 17, 22][j % 4]),
-                1 => ((b & d) | (c & !d), (5 * j + 1) % 16, [5, 9, 14, 20][j % 4]),
-                2 => (b ^ c ^ d, (3 * j + 5) % 16, [4, 11, 16, 23][j % 4]),
-                _ => (c ^ (b | !d), (7 * j) % 16, [6, 10, 15, 21][j % 4]),
+        // Four steps give each register back its place.
+        macro_rules! steps {
+            ($first:expr, $times:expr, $plus:expr, $shifts:expr, $f:expr) => {
+                for j in ($first..$first + 16).step_by(4) {
+                    let at = |i: usize| words[($times * i + $plus) % 16].wrapping_add(T[i]);
+                    let f = $f;
+                    a = step(a, b, f(b, c, d), at(j), $shifts[0]);
+                    d = step(d, a, f(a, b, c), at(j + 1), $shifts[1]);
+                    c = step(c, d, f(d, a, b), at(j + 2), $shifts[2]);
+                    b = step(b, c, f(c, d, a), at(j + 3), $shifts[3]);
+                }
             };
-            let next = b.wrapping_add(
-                a.wrapping_add(f)
-                    .wrapping_add(words[k])
-                    .wrapping_add(constant)
-                    .rotate_left(shift),
-            );
-            (a, b, c, d) = (d, next, b, c);
         }
+        steps!(0, 1, 0, [7, 12, 17, 22], |b: u32, c, d| (b & c) | (!b & d));
+        steps!(16, 5, 1, [5, 9, 14, 20], |b, c, d: u32| (b & d) | (c & !d));
+        steps!(32, 3, 5, [4, 11, 16, 23], |b, c, d| b ^ c ^ d);
+        steps!(48, 7, 0, [6, 10, 15, 21], |b, c, d: u32| c ^ (b | !d));
         for (state, value) in self.state.iter_mut().zip([a, b, c, d]) {
             *state = state.wrapping_add(value);
         }
     }
+}
+
+#[inline(always)]
+fn step(a: u32, b: u32, f: u32, word: u32, shift: u32) -> u32 {
+    a.wrapping_add(f)
+        .wrapping_add(word)
+        .rotate_left(shift)
+        .wrapping_add(b)
 }
