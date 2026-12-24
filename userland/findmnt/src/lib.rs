@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 mod columns;
-mod tags;
 
 use bu_diag::Diagnostics;
 use bu_mount::Mount;
@@ -486,8 +485,8 @@ impl<'a> Finder<'a> {
         let given = self.given;
         let source = source.map(|name| Source {
             name,
-            device: match tags::split(name) {
-                Some(_) => tags::device(name),
+            device: match bu_probe::tags::split(name) {
+                Some(_) => bu_probe::tags::device(name),
                 None if Path::new(name).is_absolute() => self.full(name),
                 None => None,
             },
@@ -540,7 +539,7 @@ impl Source<'_> {
         };
         let name = Path::new(&m.source);
         name == device
-            || tags::device(&m.source).is_some_and(|d| d == *device)
+            || bu_probe::tags::device(&m.source).is_some_and(|d| d == *device)
             || (name.starts_with("/dev") && name.canonicalize().is_ok_and(|d| d == *device))
     }
 }

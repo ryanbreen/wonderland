@@ -282,6 +282,22 @@ pub fn options_match(list: &[u8], options: &[u8]) -> bool {
         },
     )
 }
+/// Join the mount namespace of a process, or the one that a file names. A
+/// failure comes with the name of the file.
+pub fn enter(namespace: &OsStr) -> Result<(), (OsString, io::Error)> {
+    use std::os::fd::AsFd;
+    const NEW_MOUNTS: u32 = 0x20000;
+    let digits = !namespace.is_empty() && namespace.as_bytes().iter().all(u8::is_ascii_digit);
+    let file = if digits {
+        let id = namespace.to_string_lossy();
+        format!("/proc/{id}/ns/mnt").into()
+    } else {
+        namespace.to_owned()
+    };
+    File::open(&file)
+        .and_then(|f| bu_sys::namespace::setns(f.as_fd(), NEW_MOUNTS))
+        .map_err(|e| (file, e))
+}
 
 pub fn device(dev: u64) -> (u64, u64) {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]

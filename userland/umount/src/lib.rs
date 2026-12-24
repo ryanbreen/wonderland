@@ -74,7 +74,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_mount::Mount;
-use std::{ffi::OsStr, fs::File, os::fd::AsFd, os::unix::ffi::OsStrExt, path::Path};
+use std::{ffi::OsStr, fs::File, os::unix::ffi::OsStrExt, path::Path};
 
 /// What this asks of the kernel.
 trait System {
@@ -117,26 +117,6 @@ impl System for Kernel {
     }
 }
 
-const NEW_MOUNTS: u32 = 0x20000;
-
-/// Join the mount namespace of a process, or the one that a file names.
-fn enter(namespace: &OsStr) -> Result<(), Vec<u8>> {
-    let digits = !namespace.is_empty() && namespace.as_bytes().iter().all(u8::is_ascii_digit);
-    let file = if digits {
-        let id = namespace.to_string_lossy();
-        format!("/proc/{id}/ns/mnt").into()
-    } else {
-        namespace.to_owned()
-    };
-    File::open(&file)
-        .and_then(|f| bu_sys::namespace::setns(f.as_fd(), NEW_MOUNTS))
-        .map_err(|e| {
-            let what = b"failed to set target namespace to ";
-            let error = bu_diag::file_error(&e);
-            [&what[..], file.as_bytes(), b": ", error.as_bytes()].concat()
-        })
-}
-
 fn say(pieces: &[&[u8]]) -> io::Result<()> {
     io::stderr().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
 }
@@ -144,8 +124,10 @@ fn say(pieces: &[&[u8]]) -> io::Result<()> {
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let namespace = p.options.iter().rev().find(|o| o.name == "namespace");
     if let Some(namespace) = namespace.and_then(|o| o.value) {
-        if let Err(message) = enter(namespace) {
-            say(&[&message])?;
+        if let Err((file, e)) = bu_mount::enter(namespace) {
+            let what = b"failed to set target namespace to ";
+            let error = bu_diag::file_error(&e);
+            say(&[what, file.as_bytes(), b": ", error.as_bytes()])?;
             return Ok(2);
         }
     }

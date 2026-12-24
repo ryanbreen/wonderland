@@ -1,6 +1,6 @@
 //! The columns of the list, and how each one shows a mount.
-use crate::tags;
 use bu_mount::Mount;
+use bu_probe::tags;
 use bu_table::{Column, Kind};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
 
