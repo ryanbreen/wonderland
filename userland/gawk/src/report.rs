@@ -1,7 +1,18 @@
 //! What gawk can tell about a program: its messages to translate, its
 //! variables, its functions, and the process.
-use super::*;
-use std::{fs, io::Write};
+use super::{
+    cli,
+    code::{NF, PROCINFO},
+    modules,
+    parser::{self, Expr, Program},
+    syntax,
+    table::Table,
+    value::{float, Value},
+    vm::Vm,
+    ByteSlice, OsStr, OsStrExt, OsStringExt, Res,
+};
+use std::{cell::RefCell, fs, io::Write, rc::Rc};
+use Value::*;
 
 /// Write to a file, or to standard output for "-".
 pub(super) fn write(path: &OsStr, text: &[u8]) -> Result<(), String> {
@@ -40,6 +51,10 @@ pub(super) fn quoted(s: &[u8]) -> String {
     out
 }
 
+fn array(table: Table) -> Value {
+    Arr(Rc::new(RefCell::new(table)))
+}
+
 /// The strings marked for translation, as a template for translators.
 pub(super) fn messages(cfg: &cli::Config, program: &Program) -> Vec<u8> {
     let mut out = String::new();
@@ -67,48 +82,50 @@ pub(super) fn messages(cfg: &cli::Config, program: &Program) -> Vec<u8> {
 }
 
 impl Vm {
-    /// Is this the name of a table that shows the program itself?
-    pub(super) fn table(&self, name: &str) -> bool {
-        matches!(name, "SYMTAB" | "FUNCTAB")
-            && !self.cfg.traditional
-            && !self.globals.contains_key(name)
-    }
-    pub(super) fn symbols(&self, name: &str) -> bool {
-        name == "SYMTAB" && self.table(name)
-    }
-    /// The names of all functions, or all variables with their values.
-    pub(super) fn names(&self, table: &str) -> Value {
-        let mut all = BTreeMap::new();
-        if table == "FUNCTAB" {
-            let modules = &self.cfg.modules;
-            let builtins = modules::BUILTINS.iter();
-            let old = |s: &&&str| !self.cfg.traditional || !parser::NEW.contains(*s);
-            let builtins = builtins.filter(old).map(|s| (*s).to_owned());
-            let own = self.program.functions.keys().cloned();
-            for name in builtins.chain(own).chain(modules::functions(modules)) {
-                all.insert(name.clone().into_bytes(), Str(name.into_bytes()));
+    /// The names of all functions, or with SYMBOLS all variables with their
+    /// values.
+    pub(super) fn table(&mut self, symbols: bool) -> Res<Value> {
+        let mut all = Table::default();
+        if symbols {
+            self.count_fields()?;
+            for (name, v) in self.variables() {
+                all.set(name.as_bytes(), v.clone());
             }
         } else {
-            for name in self.variables() {
-                all.insert(name.as_bytes().to_vec(), self.global(name));
+            for name in self.functions() {
+                all.set(name.as_bytes(), Value::text(name.as_bytes()));
             }
         }
-        Arr(Rc::new(RefCell::new(all)))
+        Ok(array(all))
     }
-    fn variables(&self) -> std::collections::BTreeSet<&str> {
-        let mut names = parser::globals(&self.program);
-        names.extend(self.globals.keys().map(String::as_str));
-        for hidden in ["$0", "SYMTAB", "FUNCTAB"] {
-            names.remove(hidden);
-        }
-        names
+    /// Make the value of NF the one that its variable has.
+    pub(super) fn count_fields(&mut self) -> Res<()> {
+        let nf = self.record.count(&self.splitter)?;
+        self.globals[NF as usize] = Num(nf as f64);
+        Ok(())
+    }
+    fn functions(&self) -> Vec<String> {
+        let old = |s: &&&str| !self.cfg.traditional || !parser::NEW.contains(*s);
+        let builtins = modules::BUILTINS.iter().filter(old);
+        let own = self.code.functions.iter().map(|f| f.name.clone());
+        builtins
+            .map(|s| (*s).to_owned())
+            .chain(own)
+            .chain(modules::functions(&self.cfg.modules))
+            .collect()
+    }
+    fn variables(&self) -> impl Iterator<Item = (&str, &Value)> {
+        let all = self.names.iter().zip(&self.globals).enumerate();
+        // Traditional awk has no PROCINFO.
+        let shown = |&(i, (_, v)): &(usize, (&String, &Value))| {
+            i != PROCINFO as usize || !self.cfg.traditional || !v.is_unset()
+        };
+        all.filter(shown).map(|(_, (name, v))| (name.as_str(), v))
     }
     /// What PROCINFO says from the start.
-    pub(super) fn process(&self) -> BTreeMap<Vec<u8>, Value> {
-        let mut info = BTreeMap::new();
-        let mut add = |name: &str, value| {
-            info.insert(name.as_bytes().to_vec(), value);
-        };
+    pub(super) fn process(&self) -> Table {
+        let mut info = Table::default();
+        let mut add = |name: &str, value| info.set(name.as_bytes(), value);
         let (uid, euid) = bu_sys::user_ids();
         for (name, id) in [
             ("pid", std::process::id()),
@@ -127,64 +144,72 @@ impl Vm {
             ("platform", "posix"),
             ("strftime", "%a %b %e %H:%M:%S %Z %Y"),
         ] {
-            add(name, Str(value.into()));
+            add(name, Value::text(value.as_bytes()));
         }
-        let words = std::env::args_os().enumerate();
-        let words = words.map(|(i, s)| (i.to_string().into_bytes(), Input(s.into_vec())));
-        add("argv", Arr(Rc::new(RefCell::new(words.collect()))));
+        let mut words = Table::default();
+        for (i, s) in std::env::args_os().enumerate() {
+            words.set(i.to_string().as_bytes(), Value::input(&s.into_vec()));
+        }
+        add("argv", array(words));
+        if self.cfg.csv {
+            add("CSV", Num(1.));
+        }
         info
     }
     /// What each name is before the program runs, for PROCINFO.
     pub(super) fn identifiers(&self) -> Value {
-        let mut all = BTreeMap::new();
-        for name in ["SYMTAB", "FUNCTAB"] {
-            all.insert(name.into(), Str("array".into()));
-        }
-        for name in self.variables() {
-            let kind = match self.global(name) {
+        let mut all = Table::default();
+        let mut add = |name: &str, kind: &str| {
+            all.set(name.as_bytes(), Value::text(kind.as_bytes()));
+        };
+        add("SYMTAB", "array");
+        add("FUNCTAB", "array");
+        for (name, v) in self.variables() {
+            let kind = match v {
                 Arr(_) => "array",
                 Unset => "untyped",
                 _ => "scalar",
             };
-            all.insert(name.as_bytes().to_vec(), Str(kind.into()));
+            add(name, kind);
         }
         for name in modules::BUILTINS {
-            all.insert(name.into(), Str("builtin".into()));
+            add(name, "builtin");
         }
         for name in modules::functions(&self.cfg.modules) {
-            all.insert(name.into_bytes(), Str("extension".into()));
+            add(&name, "extension");
         }
-        for name in self.program.functions.keys() {
-            all.insert(name.clone().into_bytes(), Str("user".into()));
+        for f in &self.code.functions {
+            add(&f.name, "user");
         }
-        Arr(Rc::new(RefCell::new(all)))
+        array(all)
     }
     /// The global variables and their values, for -d.
     pub(super) fn dump(&self) -> Vec<u8> {
-        let size = |name| match self.names(name) {
-            Arr(a) => a.borrow().len(),
-            _ => 0,
-        };
-        let mut lines: Vec<_> = ["FUNCTAB", "SYMTAB"]
-            .iter()
-            .map(|name| (*name, format!("array, {} elements", size(name))))
-            .collect();
-        for name in self.variables() {
-            let text = match self.global(name) {
-                Str(s) | Input(s) => quoted(&s),
-                Arr(a) => format!("array, {} elements", a.borrow().len()),
-                Unset => "untyped variable".into(),
-                Big(n) => n,
-                n @ Num(_) => {
-                    let whole = n.num().fract() == 0. && n.num().abs() < 1e16;
-                    let text = if whole {
-                        n.text()
+        let sizes = [
+            ("FUNCTAB", self.functions().len()),
+            ("SYMTAB", self.variables().count()),
+        ];
+        let mut lines: Vec<_> = sizes
+            .map(|(name, size)| (name, format!("array, {size} elements")))
+            .into();
+        for (name, v) in self.variables() {
+            // The command line can give a number.
+            let number = v.is_input().then(|| v.numeric()).flatten().map(Num);
+            let v = number.as_ref().unwrap_or(v);
+            let text = match (v.array(), v.bytes(), v) {
+                (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
+                (_, Some(s), _) => quoted(s),
+                (_, _, Num(n)) => {
+                    let mut text = Vec::new();
+                    if n.fract() == 0. && n.abs() < 1e16 {
+                        text.extend_from_slice(&v.plain());
                     } else {
-                        let same = |v: &Value| Ok(v.text());
-                        self.format_with(b"%.17g", &[n], same).unwrap_or_default()
-                    };
+                        float(&mut text, *n, b'g', 17);
+                    }
                     syntax(&text)
                 }
+                (_, _, Big(n)) => n.to_string(),
+                _ => "untyped variable".into(),
             };
             lines.push((name, text));
         }

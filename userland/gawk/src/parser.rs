@@ -1235,6 +1235,15 @@ impl<'a> Parser<'a> {
     }
 }
 
+impl Expr {
+    /// The name, if this is a variable.
+    pub fn variable(&self) -> Option<&str> {
+        match self {
+            Self::Var(name) => Some(name),
+            _ => None,
+        }
+    }
+}
 fn lvalue(e: &Expr) -> bool {
     matches!(e, Expr::Var(_) | Expr::Field(_) | Expr::Index(_, _))
 }
@@ -1340,8 +1349,8 @@ fn check(cfg: &Config, program: &Program) -> Parsed<()> {
     let zero = |e: &Expr| matches!(e, Expr::Num(n) if n.parse() == Ok(0.));
     let mut look = |local: &[String], e: &Expr, line| {
         let message = match e {
-            Expr::Binary(op, a, b)
-                if matches!(op.as_str(), "/" | "%") && matches!(**a, Expr::Num(_)) && zero(b) =>
+            Expr::Binary(op, _, b)
+                if matches!(op.as_str(), "/" | "%") && zero(b) =>
             {
                 let which = if op == "%" { " in `%'" } else { "" };
                 format!("error: division by zero attempted{which}")
@@ -1423,21 +1432,6 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
 pub fn visit<'a>(program: &'a Program, f: &mut dyn FnMut(&'a Expr, usize)) {
     let items = program.items();
     items.iter().for_each(|item| program.visit(item, f));
-}
-/// The variables of the program that are not local to a function.
-pub fn globals(program: &Program) -> std::collections::BTreeSet<&str> {
-    let mut names = std::collections::BTreeSet::new();
-    for item in program.items() {
-        let local = program.local(&item);
-        program.visit(&item, &mut |e, _| {
-            if let Expr::Var(id) = e {
-                if !local.contains(id) {
-                    names.insert(id.as_str());
-                }
-            }
-        });
-    }
-    names
 }
 pub enum Item<'a> {
     Rule(usize),
