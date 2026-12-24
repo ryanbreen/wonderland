@@ -141,14 +141,8 @@ fn rejects_malformed_addresses_and_prefixes_without_lossy_decoding() {
 
 #[test]
 fn addresses_parse_as_inet_aton_parses_them() {
-    assert_eq!(
-        inet_aton(b"127.1"),
-        Some(Ipv4Addr::new(127, 0, 0, 1))
-    );
-    assert_eq!(
-        inet_aton(b"127.1.258"),
-        Some(Ipv4Addr::new(127, 1, 1, 2))
-    );
+    assert_eq!(inet_aton(b"127.1"), Some(Ipv4Addr::new(127, 0, 0, 1)));
+    assert_eq!(inet_aton(b"127.1.258"), Some(Ipv4Addr::new(127, 1, 1, 2)));
     assert_eq!(
         inet_aton(b"0x7F.010.0.1"),
         Some(Ipv4Addr::new(127, 8, 0, 1))
