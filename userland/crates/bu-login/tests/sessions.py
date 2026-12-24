@@ -510,7 +510,9 @@ def test_account_removal():
     run("deluser", "ua", "ua", code=43)
     run("deluser", "ua", "extra")
     run("delgroup", "--only-if-empty", "extra")
-    run("deluser", "--group", "new")
+    # Debian's deluser ignores --group, and there is no user of that name.
+    run("deluser", "--group", "new", code=12)
+    run("delgroup", "new")
     run("deluser", "root", code=55)
     run("deluser", "--system", "ua", code=13)
     run("deluser", "--shell", "x", "ua", code=51)

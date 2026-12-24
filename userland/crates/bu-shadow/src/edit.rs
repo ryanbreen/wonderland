@@ -642,7 +642,10 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
     let shell = a.get("shell").unwrap_or_else(|| c.value("SHELL", usual_shell(root).as_bytes()));
     if !shell.is_empty() {
         absolute("shell", shell)?;
-        check_shell("useradd", system_root(a, root), shell);
+        // As in the reference, without a word about the usual shell.
+        if a.has("shell") {
+            check_shell("useradd", system_root(a, root), shell);
+        }
     }
     db.users.push(vec![
         user.to_vec(),
