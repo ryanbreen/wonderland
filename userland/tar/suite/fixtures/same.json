@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "empty",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "name",
+      "kind": "symlink",
+      "target": "empty"
+    }
+  ]
+}

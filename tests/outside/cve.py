@@ -138,7 +138,13 @@ def unpack(name, text, archive, *, argv=("-xf", "-", "-C", "dest"), files=PEN, d
          tree=tree, **more)
 
 
-REFUSED = b"{prog}: member escapes extraction directory\n"
+def climbs(name, cut):
+    """What the reference says about a member whose name has parent components."""
+    return (b"{prog}: Removing leading `" + cut + b"' from member names\n{prog}: " + name
+            + b": Member name contains '..'\n" + FAILED)
+
+
+FAILED = b"{prog}: Exiting with failure status due to previous errors\n"
 # The existing-link cases of tar, cpio, and unzip refuse the link as something that is not
 # a directory. Their messages are the ones the pinned tar 1.35, cpio 2.15, and unzip 6.0
 # print for the same archive when a regular file stands in the link's place.
@@ -157,21 +163,29 @@ unpack("cve-2025-45582-one-archive", "a link member and a file below it arrive i
        dest={b"dest/link": L(b"../outside"), **ONE}, err=THROUGH, status=2)
 unpack("cve-2016-6321-requested-name", "the requested name is a prefix of a name that climbs out",
        tar(tar_member(b"etc/motd/../../../outside/victim", BAIT)),
-       argv=("-xf", "-", "-C", "dest", "etc/motd"), err=REFUSED, status=2)
+       argv=("-xf", "-", "-C", "dest", "etc/motd"),
+       err=climbs(b"etc/motd/../../../outside/victim", b"etc/motd/../../../"), status=2, source="gnu")
 unpack("cve-2001-1267-parent", "a member name starts with a parent component",
-       tar(tar_member(b"../outside/victim", BAIT), PLAIN), dest=ONE, err=REFUSED, status=2)
+       tar(tar_member(b"../outside/victim", BAIT), PLAIN), dest=ONE,
+       err=climbs(b"../outside/victim", b"../"), status=2, source="gnu")
 unpack("cve-2002-0399-rooted-parent", "a leading slash hides a parent component",
-       tar(tar_member(b"/../outside/victim", BAIT), PLAIN), dest=ONE, err=REFUSED, status=2)
+       tar(tar_member(b"/../outside/victim", BAIT), PLAIN), dest=ONE,
+       err=climbs(b"/../outside/victim", b"/../"), status=2, source="gnu")
 unpack("cve-2002-1216-link-then-file", "a file member reuses the name of a link member",
        tar(tar_member(b"victim", kind=SYMLINK, link=b"../outside/victim"), tar_member(b"victim", BAIT)),
        dest={b"dest/victim": F(BAIT)})
 unpack("cve-2005-1918-inner-parent", "parent components follow a rooted prefix",
-       tar(tar_member(b"/a/../../outside/victim", BAIT), PLAIN), dest=ONE, err=REFUSED, status=2)
+       tar(tar_member(b"/a/../../outside/victim", BAIT), PLAIN), dest=ONE,
+       err=climbs(b"/a/../../outside/victim", b"/a/../../"), status=2, source="gnu")
 unpack("cve-2007-4131-double-slash", "parent components follow a doubled slash",
-       tar(tar_member(b"a//..//../outside/victim", BAIT), PLAIN), dest=ONE, err=REFUSED, status=2)
+       tar(tar_member(b"a//..//../outside/victim", BAIT), PLAIN), dest=ONE,
+       err=climbs(b"a//..//../outside/victim", b"a//..//../"), status=2, source="gnu")
 unpack("cve-2007-4131-link-target", "a hard link names a target above the tree after a doubled slash",
        tar(tar_member(b"copy", kind=HARD, link=b"a//../../outside/victim"), PLAIN),
-       dest=ONE, err=REFUSED, status=2)
+       dest=ONE,
+       err="{prog}: Removing leading `a//../../' from hard link targets\n"
+           "{prog}: copy: Cannot hard link to ‘outside/victim’: No such file or directory\n".encode() + FAILED,
+       status=2, source="gnu")
 unpack("cve-2006-6097-names-record", "an obsolete name table record asks for a link",
        tar(tar_member(b"names", b"Symlink ../outside to link\n", kind=b"N"),
            tar_member(b"link/victim", BAIT)), dest=None, err=b"{prog}: unknown tar member type\n", status=2)
@@ -192,7 +206,8 @@ unpack("cve-2005-2541-set-id", "a member carries the set-user-ID and set-group-I
        tar(tar_member(b"tool", b"#!\n", mode=0o6755)), dest={b"dest/tool": F(b"#!\n", 0o755)})
 unpack("cve-2007-4476-long-prefix", "a name consists of more than a thousand parent components",
        tar(pax(pax_record(b"path", b"../" * 1300 + b"outside/victim")), tar_member(b"x", BAIT), PLAIN),
-       dest=ONE, err=REFUSED, status=2)
+       dest=ONE,
+       err=climbs(b"../" * 1300 + b"outside/victim", b"../" * 1300), status=2, source="gnu")
 unpack("cve-2011-5325-hard-link", "a hard link reaches a file outside the tree through a link member",
        tar(tar_member(b"way", kind=SYMLINK, link=b"../outside"),
            tar_member(b"copy", kind=HARD, link=b"way/victim"), tar_member(b"copy", BAIT)),
@@ -563,7 +578,7 @@ METAL = b"note;echo x >pwned;"
 edit("cve-2019-13638-shell-name", "an ed diff names a file that holds a command",
      b"--- " + METAL + b"\n+++ " + METAL + b"\n1c\ntwo\n.\n", files={b"dest/" + METAL: F(b"one\n")},
      err=GARBAGE,
-     out=b"patching file " + METAL + b"\n")
+     out=b"patching file '" + METAL + b"'\n")
 edit("cve-2019-13636-target-link", "the file to patch is a link",
      changing(b"note", b"note"), files={b"dest/note": L(b"../outside/victim")},
      out=SKIPPED,

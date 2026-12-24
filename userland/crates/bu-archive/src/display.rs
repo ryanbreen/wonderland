@@ -22,6 +22,8 @@ pub struct Display {
     zone: OnceCell<bu_time::Zone>,
     time_width: Cell<usize>,
     terminal: OnceCell<bool>,
+    /// The prefixes already reported as removed, from names and from link targets.
+    removed: RefCell<std::collections::BTreeSet<(bool, Vec<u8>)>>,
 }
 
 impl Display {
@@ -30,7 +32,7 @@ impl Display {
     }
 }
 
-fn open_error(name: &[u8], err: io::Error) -> io::Error {
+pub(crate) fn open_error(name: &[u8], err: io::Error) -> io::Error {
     let mut out = io::stderr().lock();
     let _ = out.write_all(&[b"tar: ", name].concat());
     let _ = writeln!(out, ": Cannot open: {}", bu_diag::file_error(&err));
@@ -38,6 +40,20 @@ fn open_error(name: &[u8], err: io::Error) -> io::Error {
 }
 
 impl Options {
+    /// An archive that cannot be opened.
+    pub fn unopened(&self, err: io::Error) -> io::Error {
+        if self.tar {
+            return open_error(&self.archive, err);
+        }
+        let _ = io::stderr().write_all(b"cpio: Cannot open ");
+        report(&[
+            &self.archive,
+            b": ",
+            bu_diag::file_error(&err).as_bytes(),
+            b"\n",
+        ])
+    }
+
     pub fn verbose(&mut self) {
         self.display.detailed = self.tar && self.verbose;
         self.verbose = true;
@@ -114,32 +130,49 @@ impl Options {
         Ok(())
     }
 
+    /// The length of the leading slashes of a name, or of the prefix through its
+    /// last parent component. Without -P the archive or the file system does not get
+    /// this part, and the first removal of each prefix is reported.
+    pub fn unrooted(&self, name: &[u8], link: bool) -> Result<usize> {
+        let mut cut = 0;
+        if self.absolute {
+            return Ok(cut);
+        }
+        let mut offset = 0;
+        for part in name.split_inclusive(|&b| b == b'/') {
+            if matches!(part, b".." | b"../") || (offset == cut && part == b"/") {
+                cut = offset + part.len();
+            }
+            offset += part.len();
+        }
+        let prefix = &name[..cut];
+        if cut != 0
+            && self
+                .display
+                .removed
+                .borrow_mut()
+                .insert((link, prefix.to_vec()))
+        {
+            let what = if link {
+                "hard link targets"
+            } else {
+                "member names"
+            };
+            let mut err = io::stderr().lock();
+            err.write_all(if self.tar { b"tar" } else { b"cpio" })?;
+            err.write_all(b": Removing leading `")?;
+            err.write_all(&reporting::named(prefix))?;
+            writeln!(err, "' from {what}")?;
+        }
+        Ok(cut)
+    }
+
     // A preview is only a listing. Drop the prefix through the last parent
     // component before stripping, even if that leaves a blank listing line.
     // Extraction separately validates each destination with extract::clean.
     fn preview_name(&self, name: &mut Vec<u8>, kind: usize) -> Result<()> {
         *name = self.rewrite(std::mem::take(name), kind)?;
-        let mut cut = 0;
-        if !self.absolute {
-            let mut offset = 0;
-            for part in name.split_inclusive(|&b| b == b'/') {
-                if matches!(part, b".." | b"../") || (offset == cut && part == b"/") {
-                    cut = offset + part.len();
-                }
-                offset += part.len();
-            }
-            if cut != 0 {
-                let what = if kind == 0 {
-                    "member names"
-                } else {
-                    "hard link targets"
-                };
-                let mut err = io::stderr().lock();
-                err.write_all(b"tar: Removing leading `")?;
-                err.write_all(&reporting::named(&name[..cut]))?;
-                writeln!(err, "' from {what}")?;
-            }
-        }
+        let mut cut = self.unrooted(name, kind != 0)?;
         for _ in 0..self.strip {
             let Some(slash) = name[cut..].iter().position(|&b| b == b'/') else {
                 name.clear();
@@ -158,6 +191,12 @@ impl Options {
                 self.preview_name(&mut e.link, 2)?;
             } else if e.kind() == SYM {
                 e.link = self.rewrite(std::mem::take(&mut e.link), 1)?;
+            }
+        } else if self.tar {
+            self.unrooted(&self.rewrite(e.name.clone(), 0)?, false)?;
+            if e.hard {
+                let link = self.rewrite(e.link.clone(), 2)?;
+                e.link = link[self.unrooted(&link, true)?..].to_vec();
             }
         }
         listing(self, e, e.header_block, &e.name)
@@ -297,8 +336,9 @@ pub(super) fn describe(
         } else {
             out.write_all(&mode(e))?;
         }
-        if o.xattrs.enabled {
-            out.write_all(if e.xattrs.is_empty() { b" " } else { b"*" })?;
+        if o.xattrs.enabled || o.labels.acls || o.labels.selinux {
+            let xattr = if e.xattrs.is_empty() { b' ' } else { b'*' };
+            out.write_all(&[e.labels.mark().unwrap_or(xattr)])?;
         }
         let (user, group) = (o.plain(&user), o.plain(&group));
         if o.tar {
@@ -347,6 +387,13 @@ pub(super) fn describe(
     }
     out.write_all(b"\n")?;
     if o.op == b't' && o.display.detailed {
+        for (mark, text) in [("s", e.labels.context.clone()), ("a", e.labels.line())] {
+            if let Some(text) = text {
+                write!(out, "  {mark}: ")?;
+                out.write_all(&o.plain(&text))?;
+                out.write_all(b"\n")?;
+            }
+        }
         for attr in &e.xattrs {
             write!(out, "  x: {} ", attr.value.len())?;
             out.write_all(&o.plain(&attr.name))?;
