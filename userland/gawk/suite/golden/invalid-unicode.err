@@ -1,1 +1,1 @@
-{prog}: cmd. line:1: warning: invalid `\u' escape sequence
+{prog}: cmd. line:1: warning: escape sequence `\u' treated as plain `u'

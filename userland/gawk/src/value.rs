@@ -9,7 +9,7 @@ use std::{
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -477,18 +477,92 @@ const TENS: [f64; 23] = [
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
-/// Whether --non-decimal-data is in effect, for every string there is.
-static NON_DECIMAL: AtomicBool = AtomicBool::new(false);
+/// Which numbers a string can spell.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Numbers {
+    Decimal,
+    /// Octal and hexadecimal ones too, with --non-decimal-data.
+    NonDecimal,
+    /// Those of strtod, with --posix.
+    Posix,
+}
+/// The choice for every string there is.
+static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
 
-pub(super) fn read_non_decimal(on: bool) {
-    NON_DECIMAL.store(on, Relaxed);
+pub(super) fn read_numbers_as(numbers: Numbers) {
+    NUMBERS.store(numbers as u8, Relaxed);
 }
 
-/// The octal or hexadecimal number at the start of S and its length, with
-/// --non-decimal-data.
-pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
-    if !NON_DECIMAL.load(Relaxed) {
+/// The hexadecimal number, infinity, or NaN that strtod finds at the start of
+/// S, and its length.
+fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
+    let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let signed = |n: f64| if s[0] == b'-' { -n } else { n };
+    let rest = &s[sign..];
+    let starts = |word: &[u8]| {
+        rest.get(..word.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(word))
+    };
+    if starts(b"inf") {
+        let len = if starts(b"infinity") { 8 } else { 3 };
+        return Some((signed(f64::INFINITY), sign + len));
+    }
+    if starts(b"nan") {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let tail = rest[3..].strip_prefix(b"(").and_then(|tail| {
+            let n = tail.iter().take_while(|b| word(b)).count();
+            (tail.get(n) == Some(&b')')).then_some(n + 2)
+        });
+        return Some((signed(f64::NAN), sign + 3 + tail.unwrap_or(0)));
+    }
+    if !starts(b"0x") {
         return None;
+    }
+    let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
+    let (mut n, mut i, mut places, mut digits) = (0., 2, 0i32, 0);
+    let mut point = false;
+    loop {
+        if let Some(d) = digit(i) {
+            n = n * 16. + f64::from(d);
+            digits += 1;
+            places += i32::from(point);
+        } else if !point && rest.get(i) == Some(&b'.') {
+            point = true;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mut power = 0i32;
+    if matches!(rest.get(i), Some(b'p' | b'P')) {
+        let down = rest.get(i + 1) == Some(&b'-');
+        let from = i + 1 + usize::from(matches!(rest.get(i + 1), Some(b'+' | b'-')));
+        let len = rest[from.min(rest.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if len > 0 {
+            i = from + len;
+            power = rest[from..i].iter().fold(0i32, |n, d| {
+                n.saturating_mul(10).saturating_add(i32::from(d - b'0'))
+            });
+            power = if down { -power } else { power };
+        }
+    }
+    let n = n * 2f64.powi(power.saturating_sub(places.saturating_mul(4)));
+    Some((signed(n), sign + i))
+}
+
+/// The number at the start of S and its length, when it is one that the
+/// language reads only by an option.
+pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
+    match NUMBERS.load(Relaxed) {
+        n if n == Numbers::Decimal as u8 => return None,
+        n if n == Numbers::Posix as u8 => return strtod_only(s),
+        _ => {}
     }
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (base, from) = match &s[sign..] {
@@ -586,7 +660,7 @@ pub(super) fn prefix(s: &[u8]) -> f64 {
 /// The number S spells, when it spells one and nothing else.
 pub(super) fn looks_numeric(s: &[u8]) -> Option<f64> {
     let first = *s.first()?;
-    if first > b'9' {
+    if first > b'9' && NUMBERS.load(Relaxed) != Numbers::Posix as u8 {
         return None;
     }
     let s = if first <= b' ' || *s.last()? <= b' ' {

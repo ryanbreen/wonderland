@@ -7,6 +7,7 @@ use super::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -86,13 +87,22 @@ pub enum Stmt {
 
 type Parsed<T> = Result<T, String>;
 
-pub fn unescape(s: &[u8], bytes: bool) -> Vec<u8> {
-    escapes(s, false, bytes, None)
+/// The value of a command-line assignment, which has no line to name.
+pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
+    // The backslash at the end stands for nothing.
+    let odd = s.iter().rev().take_while(|&&b| b == b'\\').count() % 2;
+    escapes(&s[..s.len() - odd], false, cfg.posix, |text| {
+        eprintln!("{}: warning: {text}", cfg.name());
+    })
 }
 
-fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -> Vec<u8> {
+/// The unknown escapes that a warning has named, of strings and of patterns.
+static NAMED: [[AtomicU64; 4]; 2] = [const { [const { AtomicU64::new(0) }; 4] }; 2];
+
+fn escapes(s: &[u8], ere: bool, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut chars = s.iter().copied().peekable();
+    let kind = if ere { "regexp escape" } else { "escape" };
     while let Some(c) = chars.next() {
         if c != b'\\' {
             out.push(c);
@@ -111,41 +121,45 @@ fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -
             b'r' => b'\r',
             b't' => b'\t',
             b'v' => b'\x0b',
-            b'x' | b'u' | b'0'..=b'7' => {
-                let (radix, n, mut code) = match next {
-                    b'x' => (16, 2, None),
-                    b'u' => (16, 8, None),
-                    _ => (8, 2, char::from(next).to_digit(8)),
+            b'x' if posix => next,
+            b'x' | b'0'..=b'7' => {
+                let (radix, mut code) = match next {
+                    b'x' => (16, None),
+                    _ => (8, char::from(next).to_digit(8)),
                 };
-                for _ in 0..n {
+                for _ in 0..2 {
                     let Some(d) = chars.peek().and_then(|x| char::from(*x).to_digit(radix)) else {
                         break;
                     };
                     chars.next();
                     code = Some(code.unwrap_or(0) * radix + d);
                 }
-                if let Some(v) = code {
-                    if next == b'u' {
-                        if bytes {
-                            out.push(u8::try_from(v).unwrap_or(b'?'));
-                            continue;
-                        }
-                        let c = char::from_u32(v).unwrap_or_else(|| {
-                            if let Some((program,line))=location {
-                                eprintln!("{}: cmd. line:{line}: warning: invalid \x60\\u' escape sequence",program.diagnostic());
-                            }
-                            '?'
-                        });
-                        out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-                        continue;
+                match code {
+                    Some(v) => v as u8,
+                    None => {
+                        warn("no hex digits in `\\x' escape sequence");
+                        next
                     }
-                    v as u8
-                } else {
-                    next
                 }
             }
+            b'/' if ere => next,
+            b'"' | b'\\' if !ere => next,
             other => {
-                if ere && other != b'/' {
+                let plain = !ere || matches!(other, b'8' | b'9');
+                let bit = 1 << (other % 64);
+                if !(ere && b"$'()*+-.<>?BSW[]^`swy{|}\"\\".contains(&other))
+                    && NAMED[usize::from(ere)][usize::from(other / 64)].fetch_or(bit, Relaxed) & bit
+                        == 0
+                {
+                    let shown = [other];
+                    let shown = shown.diagnostic();
+                    warn(&if plain {
+                        format!("{kind} sequence `\\{shown}' treated as plain `{shown}'")
+                    } else {
+                        format!("{kind} sequence `\\{shown}' is not a known regexp operator")
+                    });
+                }
+                if !plain {
                     out.push(b'\\')
                 }
                 other
@@ -158,9 +172,9 @@ fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -
 
 // bu-regex uses POSIX bracket syntax. Quote escaped members as
 // single collating elements so even ']' and '-' retain literal meaning.
-pub(super) fn regex_pattern(s: &[u8], bytes: bool) -> Vec<u8> {
+pub(super) fn regex_pattern(s: &[u8], posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
     // Both computed patterns and slash literals get one ERE escape pass.
-    let s = escapes(s, true, bytes, None);
+    let s = escapes(s, true, posix, warn);
     let mut out = ByteString::default();
     let mut chars = s.units().peekable();
     let mut class = false;
@@ -235,9 +249,14 @@ pub fn shared(id: &str) -> bool {
     id.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-fn number_len(s: &str) -> usize {
-    if s.starts_with("0x") || s.starts_with("0X") {
-        return 2 + s.bytes().skip(2).take_while(u8::is_ascii_hexdigit).count();
+/// The length of the number at the start of S. The original awk knows only
+/// decimal ones, and reads 0x as 0 and a name.
+fn number_len(s: &str, traditional: bool) -> usize {
+    if !traditional && (s.starts_with("0x") || s.starts_with("0X")) {
+        let digits = s.bytes().skip(2).take_while(u8::is_ascii_hexdigit).count();
+        if digits > 0 {
+            return 2 + digits;
+        }
     }
     let digits = |i| s.bytes().skip(i).take_while(u8::is_ascii_digit).count();
     let mut n = digits(0);
@@ -263,7 +282,6 @@ struct Parser<'a> {
     source_len: usize,
     traditional: bool,
     posix: bool,
-    bytes: bool,
     /// Keep what only the printed source needs.
     keep: bool,
     comments: &'a RefCell<BTreeMap<usize, usize>>,
@@ -325,7 +343,7 @@ impl<'a> Parser<'a> {
                 .count()
         } else if b[0].is_ascii_digit() || b[0] == b'.' && b.get(1).is_some_and(u8::is_ascii_digit)
         {
-            number_len(s)
+            number_len(s, self.traditional)
         } else {
             [
                 "**=", "**", "==", "!=", "<=", ">=", "++", "--", "&&", "||", "!~", "+=", "-=",
@@ -374,19 +392,21 @@ impl<'a> Parser<'a> {
                 first = true
             } else if c == if ere { '/' } else { '"' } {
                 self.scan(&body[i + 1..]);
-                return Ok(if ere {
-                    raw(&body[..i])
-                } else {
-                    let line = self
-                        .lines_at
-                        .partition_point(|&start| start <= self.source_len - body.len());
-                    escapes(
-                        &raw(&body[..i]),
-                        false,
-                        self.bytes,
-                        Some((self.program_name, line)),
-                    )
+                let line = self
+                    .lines_at
+                    .partition_point(|&start| start <= self.source_len - body.len());
+                let text = raw(&body[..i]);
+                let plain = escapes(&text, ere, self.posix, |text| {
+                    let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
+                    eprintln!("{name}: {place}: warning: {text}");
                 });
+                if ere && text.iter().any(|b| b"([{".contains(b)) {
+                    let checked = super::pattern::Pattern::build(&text, self.cfg, false, |_| {});
+                    if let Err(e) = checked {
+                        return Err(format!("error: {e}"));
+                    }
+                }
+                return Ok(if ere { text } else { plain });
             }
         }
         Err(if ere {
@@ -460,6 +480,25 @@ impl<'a> Parser<'a> {
         self.warned |= 1 << i;
         let operator = if name(word) { "" } else { "operator " };
         self.warn(&format!("{operator}`{word}' is {text}"))
+    }
+    /// Warn that a pattern among ARGS is matched with the record at once.
+    fn truth_values(&self, args: &[Expr]) {
+        // The program is read again for its profile.
+        if self.keep && self.cfg.profile.is_some() {
+            return;
+        }
+        let place = self.cfg.place(self.spot().line);
+        for (i, _) in args
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, Expr::Regex(_)))
+        {
+            eprintln!(
+                "{}: {place}: warning: regexp constant for parameter #{} yields boolean value",
+                self.program_name.diagnostic(),
+                i + 1
+            );
+        }
     }
     fn warn(&self, text: &str) -> Parsed<()> {
         if self.cfg.lint == Lint::Fatal {
@@ -562,6 +601,7 @@ impl<'a> Parser<'a> {
                 if self.traditional {
                     return Err("indirect function calls are a gawk extension".into());
                 }
+                self.truth_values(&args);
                 Ok(Expr::Call(format!("@{id}"), args))
             }
             "@" => {
@@ -640,6 +680,9 @@ impl<'a> Parser<'a> {
                 }
                 if (builtin || !self.space) && self.eat("(") {
                     let args = self.expr_list(")")?;
+                    if matches!(s, "and" | "or" | "xor") && builtin && args.len() < 2 {
+                        return Err(format!("fatal: {s}: called with less than two arguments"));
+                    }
                     if builtin && !super::builtins::arity(s).contains(&args.len()) {
                         return Err(format!(
                             "{} is invalid as number of arguments for {s}",
@@ -649,6 +692,7 @@ impl<'a> Parser<'a> {
                     let id = if builtin {
                         s.into()
                     } else {
+                        self.truth_values(&args);
                         self.qualified(full)
                     };
                     Ok(Expr::Call(id, args))
@@ -671,6 +715,7 @@ impl<'a> Parser<'a> {
                         .to_string()
                 } else if s.starts_with('0')
                     && s.len() > 1
+                    && !self.traditional
                     && s.bytes().all(|x| matches!(x, b'0'..=b'7'))
                 {
                     u128::from_str_radix(s, 8)
@@ -1143,6 +1188,7 @@ impl<'a> Parser<'a> {
                 }
                 let id = self.ident()?;
                 let known = result.functions.contains_key(&id)
+                    || self.cfg.vars.iter().any(|(name, _)| *name == id)
                     || modules::function(&self.cfg.modules, &id).is_some();
                 if known {
                     return Err(format!("error: function name `{id}' previously defined"));
@@ -1263,6 +1309,45 @@ const OLD: [&str; 22] = [
     "match", "atan2", "cos", "sin", "rand", "srand", "tolower", "toupper", "**", "**=", "^", "^=",
 ];
 /// What only gawk has.
+/// The words of the language that are not functions of ours.
+pub const KEYWORDS: [&str; 36] = [
+    "BEGIN",
+    "BEGINFILE",
+    "END",
+    "ENDFILE",
+    "asort",
+    "asorti",
+    "break",
+    "case",
+    "continue",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "eval",
+    "exit",
+    "for",
+    "func",
+    "function",
+    "gensub",
+    "getline",
+    "gsub",
+    "if",
+    "in",
+    "include",
+    "load",
+    "match",
+    "namespace",
+    "next",
+    "nextfile",
+    "patsplit",
+    "print",
+    "printf",
+    "return",
+    "split",
+    "sub",
+    "switch",
+];
 pub const NEW: [&str; 27] = [
     "BEGINFILE",
     "ENDFILE",
@@ -1319,7 +1404,6 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         source_len: source.len(),
         traditional: cfg.traditional,
         posix: cfg.posix,
-        bytes: cfg.bytes,
         keep,
         cfg,
         warned: 0,

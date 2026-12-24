@@ -22,10 +22,9 @@ use std::{ops::Range, sync::Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WordEdges {
-    /// Malformed bytes count as their Latin-1 letters for assertions only.
+    /// Malformed bytes count as their Latin-1 letters for assertions only. This is
+    /// gawk's rule too.
     Sed,
-    /// Malformed bytes separate words.
-    Gawk,
     /// Each byte is projected to a scalar, but only ASCII forms words.
     GawkBytes,
     /// Like sed for explicit assertions, like gawk for -w.

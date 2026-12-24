@@ -67,7 +67,8 @@ fn now() -> i64 {
 
 fn zone(utc: bool) -> Zone {
     if utc {
-        return Zone::utc();
+        // The C library calls it GMT.
+        return Zone::load(Some("GMT0")).unwrap_or_else(|_| Zone::utc());
     }
     Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
 }
@@ -184,6 +185,9 @@ impl Vm {
         if let Some(a) = &dest {
             a.borrow_mut().clear();
         }
+        if !caps.is_empty() {
+            self.check_characters(&s);
+        }
         let (mut start, mut length) = (0., -1.);
         for (i, r) in caps.into_iter().enumerate() {
             let Some(r) = r else {
@@ -279,7 +283,14 @@ impl Vm {
         let how = self.pop();
         let nth = match how.plain().first() {
             Some(b'g' | b'G') => 0,
-            _ => (how.num() as usize).max(1),
+            _ => {
+                if how.num() <= 0. {
+                    let shown = how.plain();
+                    let shown = shown.diagnostic();
+                    self.warn(&format!("gensub: third argument `{shown}' treated as 1"));
+                }
+                (how.num() as usize).max(1)
+            }
         };
         let replacement = self.pop();
         let replacement = self.text(&replacement)?;
@@ -463,6 +474,9 @@ impl Vm {
         if matches!(name, "sub" | "gsub") && n != 2 {
             return Err(format!("{name}: can be called indirectly only with two arguments").into());
         }
+        if matches!(name, "and" | "or" | "xor") && n < 2 {
+            return Err(format!("{name}: called with less than two arguments").into());
+        }
         if !arity(name).contains(&n) || name == "length" && n == 0 {
             return Err(format!("{name}: called with {n} arguments").into());
         }
@@ -504,6 +518,7 @@ impl Vm {
         let v = match name {
             Builtin::Length if n == 0 => {
                 self.build_record()?;
+                self.check_characters(self.record.text());
                 Num(self.count(self.record.text()) as f64)
             }
             // The operand is a field, which has no type of its own.
@@ -539,7 +554,7 @@ impl Vm {
             }
             Builtin::System | Builtin::Close | Builtin::Fflush => {
                 if self.cfg.sandbox && name == Builtin::System {
-                    return Err("system: not allowed in sandbox mode".into());
+                    return Err("'system' function not allowed in sandbox mode".into());
                 }
                 let mut words = [Vec::new(), Vec::new()];
                 for (word, v) in words.iter_mut().zip(&self.stack[base..]) {
@@ -575,7 +590,11 @@ impl Vm {
         Ok(match name {
             Builtin::Length => Num(match x.array() {
                 Some(a) => a.borrow().len(),
-                None => self.count(&self.text(x)?),
+                None => {
+                    let s = self.text(x)?;
+                    self.check_characters(&s);
+                    self.count(&s)
+                }
             } as f64),
             Builtin::Typeof => Value::text(kind(x).as_bytes()),
             Builtin::Isarray => x.array().is_some().into(),
@@ -588,6 +607,7 @@ impl Vm {
                     let end = start.saturating_add(take).min(s.len());
                     return Ok(x.part(&s, start..end, false));
                 }
+                self.check_characters(&s);
                 let width = |s: &[u8], n| units(s, false).take(n).map(Unit::width).sum::<usize>();
                 let start = width(&s, skip);
                 let end = start + width(&s[start..], take);
@@ -596,10 +616,13 @@ impl Vm {
             Builtin::Tolower | Builtin::Toupper => {
                 let upper = name == Builtin::Toupper;
                 let s = self.text(x)?;
+                self.check_characters(&s);
                 Value::text(&case(&s, upper, bytes || s.is_ascii()))
             }
             Builtin::Index => {
                 let (s, needle) = (self.text(x)?, self.text(&args[1])?);
+                self.check_characters(&s);
+                self.check_characters(&needle);
                 Num(self.index(&s, &needle) as f64)
             }
             Builtin::Int => match x {
@@ -628,7 +651,16 @@ impl Vm {
             }
             Builtin::Sin => Num(x.num().sin()),
             Builtin::Cos => Num(x.num().cos()),
-            Builtin::Exp => Num(x.num().exp()),
+            Builtin::Exp => {
+                let n = x.num();
+                let v = n.exp();
+                if n.is_finite() && (v == 0. || v.is_infinite()) {
+                    let n = self.number_text(&Num(n), false)?;
+                    let n = n.diagnostic();
+                    self.warn(&format!("exp: argument {n} is out of range"));
+                }
+                Num(v)
+            }
             Builtin::Atan2 => Num(x.num().atan2(second())),
             Builtin::Strtonum => {
                 let text = syntax(&x.plain());
@@ -756,6 +788,21 @@ fn replace(
 }
 
 fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
+    let n = |i: usize| values.get(i).map_or(0., Value::num);
+    match name {
+        "compl" if n(0) < 0. => {
+            return Err(format!("compl({:.6}): negative value is not allowed", n(0)).into());
+        }
+        "lshift" | "rshift" if n(0) < 0. || n(1) < 0. => {
+            return Err(format!(
+                "{name}({:.6}, {:.6}): negative values are not allowed",
+                n(0),
+                n(1)
+            )
+            .into());
+        }
+        _ => {}
+    }
     if let Some(i) = values.iter().position(|v| v.num() < 0.0) {
         return Err(format!(
             "{name}: argument {} negative value {} is not allowed",

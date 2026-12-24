@@ -1,7 +1,11 @@
 //! Program fragments stay in command-line order. An include, unlike -f,
 //! doesn't consume the position of the main program. See the GNU Awk
 //! User's Guide, sections 2.2, 2.5.1 and 2.7.
-use super::{modules, parser::unescape, raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt};
+use super::{
+    modules,
+    parser::{unescape, KEYWORDS, NEW},
+    raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt,
+};
 use bu_opt::{
     Arg::{self, Flag, Optional, Required},
     Spec,
@@ -199,7 +203,7 @@ fn output(s: impl AsRef<[u8]>) -> Result<Option<Config>, Vec<u8>> {
     Ok(None)
 }
 
-pub fn assignment(word: &[u8], bytes: bool) -> Option<(String, Vec<u8>)> {
+pub fn assignment(word: &[u8], cfg: &Config) -> Option<(String, Vec<u8>)> {
     let sep = word.iter().position(|&b| b == b'=')?;
     let name = std::str::from_utf8(&word[..sep]).ok()?;
     let value = &word[sep + 1..];
@@ -217,8 +221,20 @@ pub fn assignment(word: &[u8], bytes: bool) -> Option<(String, Vec<u8>)> {
     }
     Some((
         if space == "awk" { id } else { name }.into(),
-        unescape(value, bytes),
+        unescape(value, cfg),
     ))
+}
+
+/// Does the assignment WORD name a word or a function of the language?
+pub fn reserved(word: &[u8], cfg: &Config) -> bool {
+    let name = word.split(|&b| b == b'=').next().unwrap_or_default();
+    std::str::from_utf8(name).is_ok_and(|name| {
+        let old = !NEW.contains(&name)
+            && !matches!(name, "default" | "eval" | "include" | "load" | "namespace");
+        (KEYWORDS.contains(&name) || crate::code::builtin(name).is_some())
+            && (old || !cfg.traditional)
+            && !(cfg.posix && name == "func")
+    })
 }
 
 /// Refuse a namespace in an assignment where there are none.
@@ -372,18 +388,18 @@ impl Sources {
                     let at = if file == 0 { "cmd. line" } else { at };
                     self.directive = Some((format!("{at}:{}", place.1), line.to_owned()));
                 }
-                if prefix == "load" {
-                    self.load(&name)?;
+                let read = if prefix == "load" {
+                    self.load(&name)
                 } else {
-                    let library = OsStr::from_bytes(&name);
-                    self.library(library, depth + 1).map_err(|e| {
-                        let at = self.files[file].as_str();
-                        let at = if file == 0 { "cmd. line" } else { at };
-                        let at = format!("{at}:{}: error: ", place.1);
-                        let e = e.strip_prefix(b"fatal: ".as_slice()).unwrap_or(&e);
-                        [at.as_bytes(), e].concat()
-                    })?;
-                }
+                    self.library(OsStr::from_bytes(&name), depth + 1)
+                };
+                read.map_err(|e| {
+                    let at = self.files[file].as_str();
+                    let at = if file == 0 { "cmd. line" } else { at };
+                    let at = format!("{at}:{}: error: ", place.1);
+                    let e = e.strip_prefix(b"fatal: ".as_slice()).unwrap_or(&e);
+                    [at.as_bytes(), e].concat()
+                })?;
                 // The library had a namespace of its own.
                 if space != "awk" {
                     self.implied.push(self.text.len());
@@ -619,27 +635,32 @@ fn parse_options(
                 if let Some(e) = unqualified(bytes, config.traditional) {
                     return Err(e.into_bytes());
                 }
-                config
-                    .vars
-                    .push(assignment(bytes, config.bytes).ok_or_else(|| {
-                        if !bytes.contains(&b'=') {
-                            return b"option requires an assignment -- 'v'".to_vec();
-                        }
-                        let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
-                        [
-                            b"fatal: \x60".as_slice(),
-                            var,
-                            b"' is not a legal variable name",
-                        ]
-                        .concat()
-                    })?)
+                if reserved(bytes, &config) {
+                    let var = s.split('=').next().unwrap_or_default();
+                    return Err(
+                        format!("fatal: cannot use gawk builtin `{var}' as variable name")
+                            .into_bytes(),
+                    );
+                }
+                config.vars.push(assignment(bytes, &config).ok_or_else(|| {
+                    if !bytes.contains(&b'=') {
+                        return b"option requires an assignment -- 'v'".to_vec();
+                    }
+                    let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
+                    [
+                        b"fatal: \x60".as_slice(),
+                        var,
+                        b"' is not a legal variable name",
+                    ]
+                    .concat()
+                })?)
             }
             "field-separator" => config.vars.push((
                 "FS".into(),
                 if config.traditional && !config.posix && s == "t" {
                     "\t".into()
                 } else {
-                    unescape(bytes, config.bytes)
+                    unescape(bytes, &config)
                 },
             )),
             _ => unreachable!(),

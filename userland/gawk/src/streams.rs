@@ -341,6 +341,10 @@ struct Channel {
     output: Option<Box<dyn Write>>,
     child: Option<Child>,
 }
+/// The error of a redirection with no name behind OPERATOR.
+pub(super) fn nameless(operator: &str) -> Flow {
+    format!("expression for `{operator}' redirection has null string value").into()
+}
 fn shell(cmd: &[u8]) -> Command {
     let mut sh = Command::new("/bin/sh");
     sh.arg("-c").arg(OsStr::from_bytes(cmd));

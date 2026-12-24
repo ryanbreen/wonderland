@@ -118,6 +118,7 @@ options	crond	own
 options	klogd	own
 options	psh	none
 options	tar	1.35
+note	gawk	Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
 note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`.
