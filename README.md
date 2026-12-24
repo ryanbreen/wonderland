@@ -337,10 +337,10 @@ to check the result.
 
 ## Breenix
 
-Breenix consumes Wonderland at pinned commits. Builds for Breenix come from the
-Breenix tree, which supplies the real `libs/libbreenix`. The copy here is a
-placeholder: `scripts/check.py` requires each dependency on it to be gated to
-`target_os = "breenix"`, so builds for other hosts do not compile it.
+Breenix builds its commands from a Wonderland checkout and supplies the real
+`libs/libbreenix`. The copy here is a placeholder: `scripts/check.py` requires each
+dependency on it to be gated to `target_os = "breenix"`, so builds for other hosts do not
+compile it. Its `Cargo.toml` names the oldest Breenix commit that the commands need.
 
 ## Contributing
 
@@ -355,13 +355,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 9,039 cases. bcapture records the 8,106 marked
-`"source":"gnu"`, and the 933 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 8,490 rows, for 561 commands: 8,375 name a pinned reference program
+The suites' manifests hold 8,961 cases. bcapture records the 8,034 marked
+`"source":"gnu"`, and the 927 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 8,418 rows, for 561 commands: 8,303 name a pinned reference program
 (328 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 584 of 9,039 cases
-have no ORACLE row (584 of the 933 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 578 of 8,961 cases
+have no ORACLE row (578 of the 927 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

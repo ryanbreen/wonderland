@@ -5,6 +5,7 @@ use std::{
     io::{BufRead, BufReader},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 mod inspect;
 mod options;
@@ -37,8 +38,12 @@ fn fail(mut out: impl Write, lines: &[&[u8]], status: u8) -> io::Error {
     io::Error::other(Exit(status))
 }
 
-fn zone() -> Zone {
-    Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
+/// The local time zone, read once.
+fn zone() -> &'static Zone {
+    static ZONE: OnceLock<Zone> = OnceLock::new();
+    ZONE.get_or_init(|| {
+        Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
+    })
 }
 
 /// The options of zipinfo, zipnote, and zipsplit.
