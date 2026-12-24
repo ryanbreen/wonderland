@@ -3,7 +3,10 @@
 //! structure; on Breenix the server also derives the public key from the
 //! seed and checks that it matches
 //! (`libbreenix::ssh::keys::HostKey::from_openssh`).
-use crate::{config::Settings, log, Exit};
+use crate::{
+    config::{Settings, Task},
+    log, Exit,
+};
 use std::{
     fs,
     io::Read,
@@ -40,7 +43,7 @@ pub struct Loaded {
     pub generate: bool,
 }
 
-fn base64(input: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn base64(input: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() * 3 / 4);
     let mut bits = 0u32;
     let mut count = 0;
@@ -142,7 +145,7 @@ fn structure(body: &[u8]) -> Option<()> {
         .then_some(())
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub fn absolute(path: &Path) -> PathBuf {
     match std::env::current_dir() {
         Ok(dir) if path.is_relative() => dir.join(path),
         _ => path.to_owned(),
@@ -281,23 +284,21 @@ fn load(path: &Path, serving: bool) -> Option<Key> {
 
 pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     let named = settings.key_files();
+    let serving = settings.task == Task::Serve;
     let mut loaded = Loaded {
         keys: Vec::new(),
-        generate: named.is_empty() && !settings.test,
+        generate: named.is_none() && serving,
     };
     if loaded.generate {
         return Ok(loaded);
     }
-    if named.is_empty() {
+    if let Some(named) = named {
+        let keys = named.iter().filter_map(|path| load(path, serving));
+        loaded.keys.extend(keys);
+    } else if Path::new(DEFAULT_HOST_KEY).exists() {
         // -t with no key named checks the key the server would use, if it
         // was made. A missing one is no error until no key is left.
-        if Path::new(DEFAULT_HOST_KEY).exists() {
-            loaded.keys.extend(load(Path::new(DEFAULT_HOST_KEY), false));
-        }
-    } else {
-        loaded
-            .keys
-            .extend(named.iter().filter_map(|path| load(path, !settings.test)));
+        loaded.keys.extend(load(Path::new(DEFAULT_HOST_KEY), false));
     }
     if loaded.keys.is_empty() {
         return Err(log(&[b"sshd: no hostkeys available -- exiting."], 1));
@@ -306,7 +307,7 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn put(out: &mut Vec<u8>, field: &[u8]) {
@@ -314,7 +315,7 @@ mod tests {
         out.extend_from_slice(field);
     }
 
-    fn encode(data: &[u8]) -> Vec<u8> {
+    pub fn encode(data: &[u8]) -> Vec<u8> {
         const ALPHABET: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = Vec::new();
