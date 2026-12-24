@@ -1,0 +1,155 @@
+//! What cpio leaves alone. GNU cpio 2.15 loses data in each of these, as black-box
+//! runs of it show, so the safe result is stated here instead of captured.
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::{fs, os::unix::fs::symlink};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cpio-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn cpio(dir: &Path, args: &[&str], input: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cpio"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// A newc archive in which every member is a name of one file. As the format has it,
+/// only the last carries the data.
+fn linked(names: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut member = |name: &str, mode, nlink, data: &[u8]| {
+        let fields = [7, mode, 0, 0, nlink, 1000, data.len(), 0, 0, 0, 0];
+        out.extend(b"070701");
+        for v in fields.into_iter().chain([name.len() + 1, 0]) {
+            out.extend(format!("{v:08X}").bytes());
+        }
+        out.extend(name.bytes().chain([0]));
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+    };
+    for (n, name) in names.iter().enumerate() {
+        let last = n + 1 == names.len();
+        let data: &[u8] = if last { b"data\n" } else { b"" };
+        member(name, 0o100644, names.len(), data);
+    }
+    member("TRAILER!!!", 0, 1, b"");
+    out.resize(out.len().next_multiple_of(512), 0);
+    out
+}
+
+#[test]
+fn a_file_is_not_copied_onto_itself() {
+    let dir = scratch("onto-itself");
+    fs::write(dir.join("file"), "text\n").unwrap();
+    fs::hard_link(dir.join("file"), dir.join("other")).unwrap();
+    symlink("file", dir.join("link")).unwrap();
+    symlink(".", dir.join("here")).unwrap();
+    for flags in ["-plu", "-pu", "-pdu"] {
+        for target in [".", "here"] {
+            for name in ["file", "other", "link"] {
+                let out = cpio(
+                    &dir,
+                    &[flags, "--quiet", target],
+                    format!("{name}\n").as_bytes(),
+                );
+                let text = format!("cpio: {name}: source and destination are the same file\n");
+                assert_eq!(
+                    String::from_utf8_lossy(&out.stderr),
+                    text,
+                    "{flags} {target}"
+                );
+                assert_eq!(out.status.code(), Some(2));
+            }
+        }
+    }
+    for name in ["file", "other"] {
+        assert_eq!(fs::read(dir.join(name)).unwrap(), b"text\n");
+    }
+    assert_eq!(fs::read_link(dir.join("link")).unwrap(), Path::new("file"));
+
+    // Another name of the file is no obstacle, and -l finds its work done.
+    fs::create_dir(dir.join("copy")).unwrap();
+    for flags in ["-plu", "-plu", "-pu"] {
+        let out = cpio(&dir, &[flags, "--quiet", "copy"], b"file\n");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(fs::read(dir.join("copy/file")).unwrap(), b"text\n");
+    }
+}
+
+#[test]
+fn copy_pass_stays_below_its_directory() {
+    let dir = scratch("pass-link");
+    for name in ["sub", "backup", "outside"] {
+        fs::create_dir(dir.join(name)).unwrap();
+    }
+    fs::write(dir.join("sub/file"), "new\n").unwrap();
+    fs::write(dir.join("outside/file"), "old\n").unwrap();
+    symlink("../outside", dir.join("backup/sub")).unwrap();
+    for flags in ["-pdu", "-pu", "-pdlu"] {
+        let out = cpio(&dir, &[flags, "backup"], b"sub\nsub/file\n");
+        assert_eq!(out.status.code(), Some(2), "{flags} {out:?}");
+        assert_eq!(fs::read(dir.join("outside/file")).unwrap(), b"old\n");
+    }
+    let follow = ["-pdu", "--absolute-filenames", "--quiet", "backup"];
+    let out = cpio(&dir, &follow, b"sub/file\n");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(fs::read(dir.join("outside/file")).unwrap(), b"new\n");
+}
+
+#[test]
+fn append_keeps_what_follows_the_archive() {
+    let dir = scratch("append-after");
+    fs::write(dir.join("more"), "more\n").unwrap();
+    let append = ["-oA", "--quiet", "-O", "a"];
+    for tail in [linked(&["later"]), b"\x1f\x8bcompressed".to_vec()] {
+        let whole = [linked(&["early"]), vec![0; 512], tail].concat();
+        fs::write(dir.join("a"), &whole).unwrap();
+        let out = cpio(&dir, &append, b"more\n");
+        let text = "cpio: a: Cannot append: more data follows the end of the archive\n";
+        assert_eq!(String::from_utf8_lossy(&out.stderr), text);
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(fs::read(dir.join("a")).unwrap(), whole);
+    }
+    // Padding is no data.
+    fs::write(
+        dir.join("a"),
+        [linked(&["early"]), vec![0; 40_000]].concat(),
+    )
+    .unwrap();
+    assert!(cpio(&dir, &append, b"more\n").status.success());
+    let out = cpio(&dir, &["-t", "--quiet", "-F", "a"], b"");
+    assert_eq!(out.stdout, b"early\nmore\n");
+}
+
+/// The rename-linked case of the suite leaves the last name out at the prompt.
+#[test]
+fn links_get_the_data_when_its_name_stays_out() {
+    let dir = scratch("link-data");
+    let names = ["one", "two", "last"];
+    fs::write(dir.join("last"), "newer\n").unwrap();
+    let out = cpio(&dir, &["-i", "--quiet"], &linked(&names));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(fs::read(dir.join("one")).unwrap(), b"data\n");
+    assert_eq!(fs::read(dir.join("two")).unwrap(), b"data\n");
+    assert_eq!(fs::read(dir.join("last")).unwrap(), b"newer\n");
+
+    for last in ["../last", "absent/last"] {
+        fs::remove_file(dir.join("one")).unwrap();
+        let out = cpio(&dir, &["-i", "--quiet"], &linked(&["one", last]));
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert_eq!(fs::read(dir.join("one")).unwrap(), b"data\n");
+    }
+}

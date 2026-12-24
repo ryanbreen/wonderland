@@ -1,8 +1,9 @@
 # Tar options and reference cases
 
-**Daily 10/10, full 146/150** after part 3.
+**Daily 10/10, full 150/150.**
 [REMAINING.md](REMAINING.md) records the stage 3 baseline of 94, additions
-of 15, 19, and 18, and four uncounted refusals.
+of 15, 19, and 18, and the four refusals that later became options
+(`--acls`, `--selinux`, `--rmt-command`, and `--rsh-command`).
 
 ## Creation, snapshots, verification, and reporting
 
@@ -162,6 +163,20 @@ Run `python3 userland/tar/volumes.py PATH_TO_BUILT_TAR` on a Linux host for
 scripted and interactive changes, byte names, damaged continuations,
 directory inventories, and counter collisions.
 
+## Labels, absolute names, and directories
+
+The inputs of `acls`, `selinux`, `leading-list`, `absolute-list`, `absolute-extract`,
+`directories`, `same`, `zstd`, `lzip`, and `lzop` were built for these cases:
+small archives with fixed owners and times, pax records such as
+`SCHILY.acl.access` and `RHT.security.selinux`, names with leading slashes and
+parent components, and a hard link whose target has one. The reference's own
+zstd, lzip, and lzop compressed the last three. All were captured with
+`bcapture --linux`, and `lzop` runs the workspace's lzop on replay.
+
+A container's file system has access control lists only when an account may set
+them, so storing and restoring a list was compared with the reference by hand, on
+a tmpfs, with setfacl and getfacl on both sides. The same was done for a context.
+
 ## Extended attributes
 
 Group (i) adds `--xattrs`, `--xattrs-include`, and `--xattrs-exclude`.
@@ -291,8 +306,8 @@ The board's daily ten are `-c`, `-x`, `-t`, `-f`, `-v`, `-C`, `-z`, `-j`, `-J`, 
 The plan also includes `-p`, `--numeric-owner`, `--strip-components`, `--exclude`,
 `-T`, `-X`, `--transform`, and `-S`. For the full count, retain stage 1's
 16 and add the four daily filters, `--lzma`, `-Z`, `-I`, `--lzip`, `--lzop`,
-`--zstd`, and `--no-auto-compress`. Count aliases once. The ACL, SELinux,
-and remote archive refusals earn no credit.
+`--zstd`, and `--no-auto-compress`. Count aliases once. The refusal of an
+archive on another host earns no credit.
 
 ## Progress and output
 

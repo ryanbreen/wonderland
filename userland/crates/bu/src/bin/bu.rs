@@ -2,7 +2,10 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::{ffi::OsStrExt, fs::symlink};
+use std::os::unix::{
+    ffi::OsStrExt,
+    fs::{symlink, MetadataExt},
+};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -39,6 +42,22 @@ const PRIVILEGED: &[&str] = &[
     "write",
 ];
 
+/// The names that would break builds on macOS if they came before Apple's.
+/// Apple's linker rejects the GNU archives that ar and ranlib write, and none of
+/// these reads Mach-O files. --install leaves them out there unless
+/// --object-tools asks for them.
+const OBJECT_TOOLS: &[&str] = &[
+    "ar", "nm", "objcopy", "objdump", "ranlib", "readelf", "size", "strip",
+];
+
+const USAGE: &str = "\
+Usage: bu COMMAND [ARG...]
+       bu --list
+       bu --help
+       bu --version
+       bu --install DIR [--symlink|--hardlink] [--privileged] [--object-tools]
+";
+
 fn main() -> ExitCode {
     // One file holds every command, so a set-user-ID bit meant for sudo would
     // also cover cp and the shell. The separate programs may have the bit.
@@ -70,23 +89,39 @@ fn main() -> ExitCode {
         let Some(command) = argv.first() else {
             return usage();
         };
+        // bu's own output stops quietly when a reader such as head(1) has enough.
+        if command.as_bytes().starts_with(b"--") {
+            if let Err(error) = bu_sys::default_sigpipe() {
+                return report(Err(error));
+            }
+        }
         match command.as_bytes() {
+            b"--help" if argv.len() == 1 => {
+                return report(io::stdout().write_all(USAGE.as_bytes()))
+            }
             b"--list" if argv.len() == 1 => return report(list()),
             b"--version" if argv.len() == 1 => return report(version()),
             b"--install" => {
                 let Some((dir, options)) = argv[1..].split_first() else {
                     return usage();
                 };
-                let (mut hard, mut privileged) = (None, false);
+                let (mut hard, mut privileged, mut object_tools) = (None, false, false);
                 for option in options {
                     match option.as_bytes() {
                         b"--symlink" if hard.is_none() => hard = Some(false),
                         b"--hardlink" if hard.is_none() => hard = Some(true),
                         b"--privileged" if !privileged => privileged = true,
+                        b"--object-tools" if !object_tools => object_tools = true,
                         _ => return usage(),
                     }
                 }
-                return report(install(dir, hard.unwrap_or(false), privileged));
+                let object_tools = object_tools || !cfg!(target_os = "macos");
+                return report(install(
+                    Path::new(dir),
+                    hard.unwrap_or(false),
+                    privileged,
+                    object_tools,
+                ));
             }
             _ => name = command,
         }
@@ -133,20 +168,59 @@ fn version() -> io::Result<()> {
     writeln!(io::stdout(), "{}", bu_diag::version_line("bu", release))
 }
 
-fn install(dir: &OsStr, hard: bool, privileged: bool) -> io::Result<()> {
+fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::Result<()> {
     let exe = std::env::current_exe()?;
-    let exe = if hard { exe.canonicalize()? } else { exe };
-    let dir = Path::new(dir);
-    fs::create_dir_all(dir)?;
-    let wanted = |name: &str| privileged || !PRIVILEGED.contains(&name);
+    let file = exe.canonicalize()?;
+    let this = file.metadata()?;
+    let place = dir.display();
+    let failed = |e: io::Error| {
+        let reason = bu_diag::file_error(&e);
+        io::Error::other(if hard {
+            format!("cannot make hard links in {place}: {reason}; try --symlink")
+        } else {
+            format!("cannot make symbolic links in {place}: {reason}")
+        })
+    };
+    let link = |dest: &Path| {
+        if hard {
+            fs::hard_link(&file, dest)
+        } else {
+            symlink(&exe, dest)
+        }
+    };
+    fs::create_dir_all(dir)
+        .map_err(|e| io::Error::other(format!("{place}: {}", bu_diag::file_error(&e))))?;
+    let wanted = |name: &str| {
+        (privileged || !PRIVILEGED.contains(&name))
+            && (object_tools || !OBJECT_TOOLS.contains(&name))
+    };
     for (name, ..) in COMMANDS.iter().filter(|(name, ..)| wanted(name)) {
         let dest = dir.join(name);
-        let result = if hard {
-            fs::hard_link(&exe, &dest)
-        } else {
-            symlink(&exe, &dest)
-        };
-        result.map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+        match link(&dest) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            other => {
+                other.map_err(failed)?;
+                continue;
+            }
+        }
+        // An earlier installation left this name. A link that leads to this bu
+        // works already. Nothing else is ours to replace.
+        let ours = dest
+            .metadata()
+            .is_ok_and(|found| (found.dev(), found.ino()) == (this.dev(), this.ino()));
+        if !ours {
+            return Err(io::Error::other(format!(
+                "{} exists and is not a link to this bu; remove it, or choose another folder",
+                dest.display()
+            )));
+        }
+        if hard && dest.is_symlink() {
+            // Make the hard link beside it, so the name never goes missing.
+            let new = dir.join(format!(".bu-{}", std::process::id()));
+            link(&new)
+                .and_then(|()| fs::rename(&new, &dest))
+                .map_err(failed)?;
+        }
     }
     let mut out = io::stdout().lock();
     if !privileged {
@@ -156,6 +230,16 @@ fn install(dir: &OsStr, hard: bool, privileged: bool) -> io::Result<()> {
              Add --privileged to link them too. As links to bu, most of them work only for root.",
             PRIVILEGED.len(),
             PRIVILEGED.join(" ")
+        )?;
+    }
+    if !object_tools {
+        writeln!(
+            out,
+            "Left out {} names that would break builds of C code on macOS if this folder came first in PATH:\n  {}\n\
+             Apple's linker rejects the archives they write, and they cannot read macOS object files.\n\
+             Add --object-tools to link them too.",
+            OBJECT_TOOLS.len(),
+            OBJECT_TOOLS.join(" ")
         )?;
     }
     writeln!(
@@ -175,6 +259,6 @@ fn report(result: io::Result<()>) -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    let _ = io::stderr().write_all(b"Usage: bu COMMAND [ARG...]\n       bu --list\n       bu --version\n       bu --install DIR [--symlink|--hardlink] [--privileged]\n");
+    let _ = io::stderr().write_all(USAGE.as_bytes());
     ExitCode::from(2)
 }

@@ -103,7 +103,6 @@ pub fn header(
         FILE if f == Format::V7 => 0,
         FILE => b'0',
         SYM => b'2',
-        DIR if f == Format::V7 => 0,
         DIR => b'5',
         CHAR => b'3',
         BLOCK => b'4',
@@ -221,6 +220,11 @@ pub fn header(
                 if !rules.deleted(key.as_bytes()) {
                     record(&mut p, key, keywords::time(t).as_bytes())?;
                 }
+            }
+        }
+        for (key, value) in e.labels.records() {
+            if !rules.deleted(key) {
+                record(&mut p, key, value)?;
             }
         }
         for attr in &e.xattrs {

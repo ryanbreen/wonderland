@@ -166,6 +166,11 @@ fn identity(m: &Metadata) -> Identity {
     (m.dev(), m.ino())
 }
 
+fn unopened(snapshot: &Path, err: &io::Error) -> Result<io::Error> {
+    let reason = format!("Cannot open: {}", bu_diag::file_error(err));
+    super::edit::operand_error(snapshot.as_os_str().as_bytes(), reason)
+}
+
 impl Backup {
     pub(crate) fn begin(o: &Options) -> Result<Self> {
         let mut previous = Snapshot::default();
@@ -181,6 +186,10 @@ impl Backup {
             }
             match fs::symlink_metadata(snapshot) {
                 Ok(m) => {
+                    if m.is_dir() {
+                        let err = io::ErrorKind::IsADirectory.into();
+                        return Err(unopened(snapshot, &err)?);
+                    }
                     if !m.is_file() {
                         return Err(bad("expected a regular snapshot file"));
                     }
@@ -196,8 +205,10 @@ impl Backup {
                         previous = Snapshot::parse(&input)?;
                     }
                 }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        && fs::metadata(snapshot.with_file_name(".")).is_ok() => {}
+                Err(e) => return Err(unopened(snapshot, &e)?),
             }
         }
         let start = SystemTime::now()

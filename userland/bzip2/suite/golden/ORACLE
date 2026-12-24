@@ -32,3 +32,5 @@ level-3	Breenix bzip2 aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8
 level-4	Breenix bzip2 aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 bzip2	bzip2 1.0.8-6
 level-5	Breenix bzip2 aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 bzip2	bzip2 1.0.8-6
 level-8	Breenix bzip2 aarch64-unknown-linux-musl	decoded by sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 bzip2	bzip2 1.0.8-6
+level-2	Breenix bzip2 aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 bzip2	bzip2 1.0.8-6
+force	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 bzip2	bzip2 1.0.8-6

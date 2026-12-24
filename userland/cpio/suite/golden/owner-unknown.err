@@ -1,0 +1,2 @@
+{prog}: no-such-user: invalid user
+Try '{prog} --help' or '/usr/bin/cpio --usage' for more information.

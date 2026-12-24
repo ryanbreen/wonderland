@@ -4,7 +4,7 @@
 use super::options::{self, Mode, Options, Unicode};
 use super::record::{Output, Verb};
 use super::report::{Progress, Report};
-use super::volumes::{Source, Volumes};
+use super::volumes::{Pause, Source, Volumes};
 use super::*;
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
@@ -48,7 +48,7 @@ pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
         bu_diag::print_version("zip", version)?;
         writeln!(
             out,
-            "Methods: store, deflate, and bzip2\nZIP64 and split archives: yes\nEncryption: no"
+            "Methods: store, deflate, and bzip2\nZIP64 and split archives: yes\nEncryption: traditional PKWARE only"
         )?;
         for name in ["ZIPOPT", "ZIP"] {
             let value = std::env::var_os(name).map_or(b"[none]".to_vec(), OsString::into_vec);
@@ -224,6 +224,23 @@ impl Zip {
             let text: &[u8] =
                 b"Invalid command arguments (--out path must be different than in path: ";
             return Err(report.fail(&[text, &name, b")"], 16));
+        }
+        if o.has("e") && o.password.is_none() && !o.lists() {
+            let Ok(password) = crypt::ask(b"Enter password: ") else {
+                let reason: &[u8] = b"Invalid command arguments (stderr is not a tty)";
+                return Err(report.fail(&[reason], 16));
+            };
+            let reason: &[u8] = if password.is_empty() {
+                b"zero length password not allowed"
+            } else if crypt::ask(b"Verify password: ")? != password {
+                b"password verification failed"
+            } else {
+                b""
+            };
+            if !reason.is_empty() {
+                return Err(report.fail(&[b"Invalid command arguments (", reason, b")"], 16));
+            }
+            o.password = Some(password);
         }
         report.open_log(&o, &arguments)?;
         Ok(Self {
@@ -907,7 +924,7 @@ impl Zip {
                 limit: u64::MAX,
                 steps: 0,
             };
-            let result = e.decode(source, io::sink(), &mut work);
+            let result = e.decode(source, io::sink(), &mut work, self.o.password.as_deref());
             let pad = vec![b' '; 22usize.saturating_sub(e.name.len())];
             match result {
                 Ok(()) if verbose => {
@@ -947,6 +964,7 @@ impl Zip {
             p.ask_archive = false;
         }
         self.archive.progress = Some(p);
+        self.archive.password = self.o.password.clone();
         let all: Vec<usize> = (0..self.archive.items.len()).collect();
         let mut status;
         if self.target == b"-" {
@@ -964,6 +982,10 @@ impl Zip {
             let (guard, mut file) = self.temporary(&target)?;
             if let Some(size) = split {
                 let mut volumes = Volumes::create(guard.path(), size)?;
+                volumes.pause = self.o.has("sp").then(|| Pause {
+                    bell: self.o.has("sb"),
+                    stderr: self.o.has("q"),
+                });
                 // The scratch file is read back, so it needs its own handle.
                 let mut scratch = File::options().read(true).write(true).open(guard.path())?;
                 status = self

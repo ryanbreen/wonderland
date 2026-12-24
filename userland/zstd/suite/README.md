@@ -39,9 +39,10 @@ data or leaves the chosen directory there:
 - no output takes the name of its own temporary file, in any spelling;
 - `--output-dir-mirror` follows no link below its directory, and no output directory
   leads to a device through a link;
+- `--trace` adds nothing to an input, a dictionary, or an output;
+- a dictionary that `--train` cannot finish leaves the older one as it was;
 - `-T`, `-B`, and `-M` need their number attached. The reference reads `-T 2` as `-T0`
   and a file named `2`.
 
-We leave out dictionary training (`--train` and its companions, `--maxdict`, and
-`--dictID`), the benchmark (`-b`, `-e`, `-i`, and `-S`), and `--trace`. The
-reference's build rejects `--mmap` and `--no-mmap`.
+With `--train` and a `-B` above 128 KiB the reference stops at an assertion, and ours
+takes pieces of that size. The reference's build rejects `--mmap` and `--no-mmap`.

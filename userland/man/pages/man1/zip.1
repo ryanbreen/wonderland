@@ -111,6 +111,11 @@ Turn the line ends of text into CR LF, or CR LF into LF.
 .B \-X, \-\-no\-extra
 Leave out the owner and the times in seconds.
 .TP
+.B \-e, \-\-encrypt, \-P password, \-\-password password
+Encrypt the files that are added. \-e asks for the password twice on the terminal.
+With \-P, other users can see it in the list of processes; messages and the log don't show it.
+\-T needs the same option to test an encrypted archive.
+.TP
 .B \-c, \-\-entry\-comments, \-z, \-\-archive\-comment
 Read one line for each entry as its comment, or an archive comment up to a line with a single dot.
 .TP
@@ -136,6 +141,9 @@ No volume is kept when one would replace another, or a file named as an input, e
 .TP
 .B \-sv, \-\-split\-verbose
 Report each volume.
+.TP
+.B \-sp, \-\-split\-pause, \-sb, \-\-split\-bell
+Wait for Enter before each new volume after the first, and ring the bell of the terminal too.
 .TP
 .B \-b dir, \-\-temp\-path
 Put the temporary file in this directory.
@@ -207,7 +215,14 @@ directory records grows with the number of members.
 Large files, large offsets, and long streams of unknown size use ZIP64.
 Use a ZIP64 reader for these archives.
 .PP
-Encryption (\-e and \-P) and pauses between volumes (\-sp and \-sb) are not supported.
+Encryption is the traditional kind of PKWARE's APPNOTE, which every unzip can read.
+It is weak: whoever knows some of the plain data can find the rest.
+Use another program for secrets. Names, sizes, and times are not encrypted.
+Entries that are in the archive already stay as they are.
+AES is not supported.
+.PP
+All volumes go to the directory of the archive, so \-sp accepts no other directory.
+.PP
 unzip reads single files, so join volumes first: zip \-s 0 big.zip \-\-out whole.zip
 .SH SEE ALSO
 unzip(1), zipinfo(1), zipnote(1), zipsplit(1)
