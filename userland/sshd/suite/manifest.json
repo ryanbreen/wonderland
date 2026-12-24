@@ -278,6 +278,224 @@
       ],
       "source": "manual",
       "fixture": "config"
+    },
+    {
+      "id": "debian-file",
+      "argv": [
+        "-t",
+        "-f",
+        "debian",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "settings",
+      "argv": [
+        "-t",
+        "-f",
+        "settings",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "old-settings",
+      "argv": [
+        "-t",
+        "-f",
+        "old",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "show",
+      "argv": [
+        "-G",
+        "-T",
+        "-f",
+        "settings",
+        "-C",
+        "user=al,addr=10.1.1.1,lport=22",
+        "-h",
+        "/nonexistent/key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "show-connection",
+      "argv": [
+        "-G",
+        "-T",
+        "-f",
+        "settings",
+        "-C",
+        "user=bob,addr=10.1.1.1,lport=22",
+        "-o",
+        "MaxStartups=5",
+        "-p",
+        "99",
+        "-g",
+        "1m",
+        "-h",
+        "/nonexistent/key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "show-refusal",
+      "argv": [
+        "-G",
+        "-T",
+        "-f",
+        "settings",
+        "-C",
+        "user=bob,addr=10.1.1.1,lport=22",
+        "-C",
+        "laddr=10.0.0.1,host=10.1.1.1",
+        "-h",
+        "/nonexistent/key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "show-absent-key",
+      "argv": [
+        "-T",
+        "-f",
+        "plain",
+        "-h",
+        "/nonexistent/key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "ciphers",
+      "argv": [
+        "-t",
+        "-f",
+        "ciphers",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-match",
+      "argv": [
+        "-t",
+        "-f",
+        "attribute",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "not-in-match",
+      "argv": [
+        "-t",
+        "-f",
+        "directive",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-network",
+      "argv": [
+        "-t",
+        "-f",
+        "network",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-q",
+        "-t",
+        "-f",
+        "network",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-option-line",
+      "argv": [
+        "-t",
+        "-f",
+        "plain",
+        "-o",
+        "Bogus=1",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-grace-option",
+      "argv": [
+        "-t",
+        "-f",
+        "plain",
+        "-g",
+        "soon",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-connection",
+      "argv": [
+        "-T",
+        "-f",
+        "plain",
+        "-C",
+        "color=1",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "connection-without-show",
+      "argv": [
+        "-t",
+        "-f",
+        "plain",
+        "-C",
+        "user=bob",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
     }
   ]
 }

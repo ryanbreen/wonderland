@@ -283,9 +283,14 @@ impl Reader<'_> {
 
     fn file(&mut self, path: &Path, depth: usize) -> io::Result<()> {
         let mut bytes = Vec::new();
-        File::open(path)?
-            .take(self.budget + 1)
-            .read_to_end(&mut bytes)?;
+        File::open(path)
+            .and_then(|file| file.take(self.budget + 1).read_to_end(&mut bytes))
+            .map_err(|e| {
+                let mut words = path.as_os_str().to_owned();
+                words.push(": ");
+                words.push(bu_diag::file_error(&e));
+                io::Error::new(e.kind(), words.to_string_lossy())
+            })?;
         self.budget = self
             .budget
             .checked_sub(bytes.len() as u64)
@@ -329,8 +334,9 @@ impl Reader<'_> {
                         .unwrap_or(Path::new(""))
                         .join(OsStr::from_bytes(name));
                     let place = self.place.clone();
-                    self.include(&name, depth + 1)
-                        .map_err(|e| io::Error::new(e.kind(), format!("{place}: {}", bu_diag::file_error(&e))))?;
+                    self.include(&name, depth + 1).map_err(|e| {
+                        io::Error::new(e.kind(), format!("{place}: {}", bu_diag::file_error(&e)))
+                    })?;
                 }
                 b"nts" | b"crypto" => return Err(self.unauthenticated(kind)),
                 _ => match find(IGNORED, kind) {

@@ -419,3 +419,30 @@ fn rate_pause_is_not_a_failed_poll() {
     assert!(collect(&mut peers, false).is_ok_and(|samples| samples.is_empty()));
     assert_eq!(peers[0].skip, 0);
 }
+
+#[test]
+fn debians_configuration_file_comes_first() {
+    let [debian, plain] = FILES;
+    assert_eq!(default_file(|_| true), debian);
+    assert_eq!(default_file(|file| file == plain), plain);
+    // With neither file, the error names the first.
+    assert_eq!(default_file(|_| false), debian);
+    let missing = std::env::temp_dir().join(format!("ntpd-none-{}", std::process::id()));
+    // A folder that is shut does not hide the file in it: the file counts as
+    // there, and the reading says what is wrong.
+    use std::os::unix::fs::PermissionsExt;
+    let file = missing.join("ntp.conf");
+    std::fs::create_dir(&missing).unwrap();
+    std::fs::write(&file, "").unwrap();
+    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0)).unwrap();
+    let there = present(file.to_str().unwrap());
+    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0o700)).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(there && !present(file.to_str().unwrap()));
+    std::fs::remove_dir(&missing).unwrap();
+    let error = config::load(missing.as_os_str(), &mut |_| {})
+        .err()
+        .unwrap();
+    let expected = format!("{}: No such file or directory", missing.display());
+    assert_eq!(error.to_string(), expected);
+}
