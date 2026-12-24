@@ -5,6 +5,7 @@ mod charset;
 mod display;
 mod files;
 mod filter;
+mod glyph;
 mod history;
 mod input;
 mod keyfiles;
@@ -25,6 +26,7 @@ mod style;
 use bu_screen::{Decoder, Input, Key};
 use bu_sys::signal::{SIGHUP, SIGINT};
 use display::{Bottom, Display};
+use glyph::Ruler;
 use history::{History, Mark};
 use input::{InputFile, Source};
 use layout::{Layout, Page, Position};
@@ -122,6 +124,13 @@ impl Visit {
             self.marks
                 .insert(mark.letter, (file, mark.byte, mark.line > 1));
         }
+    }
+
+    /// The last pattern of the history, which can come from an earlier less or
+    /// from a filter. It counts as the last search where there was none.
+    fn last_search(&self, opt: &Options) -> Option<Search> {
+        let pattern = self.history.search.last().filter(|_| !opt.more)?;
+        Search::new(pattern, false, opt, &[search::LITERAL]).ok()
     }
 
     /// Save the history, and the marks of files that have a name.
@@ -505,7 +514,7 @@ fn view(
         if first && (src.len != 0 || src.eof) {
             while skip > 0 && top.byte < src.len {
                 let end = src.next(top.byte, false)?;
-                if end == src.len {
+                if end == src.len && (skip > 1 || opt.more || !src.eof) {
                     break;
                 }
                 top = Position::at(end);
@@ -541,7 +550,7 @@ fn view(
             }
         }
         if let (Some(pos), Some(query)) = (initial_target, search.as_ref()) {
-            shift = query.visible_shift(src, pos, opt, width, shift)?;
+            shift = query.visible_shift(src, pos, Ruler { opt, tabs: &tabs }, width, shift)?;
         }
         if opt.file_size && src.eof {
             src.count_lines()?
@@ -962,11 +971,14 @@ fn view(
                         continue;
                     }
                     Ask::Filter => {
+                        bottom_align = false;
                         number.clear();
                         if line.is_empty() {
                             opt.filters.clear();
                         } else {
                             visit.history.add_search(&line, opt);
+                            // Only ! and the control characters are switches here.
+                            modifiers.push(search::LITERAL);
                             match Search::new(&line, false, opt, &modifiers) {
                                 Ok(filter) => opt.filters.push(filter),
                                 Err(_) => {
@@ -1082,7 +1094,8 @@ fn view(
                     Ask::Search(mark) => {
                         if line.is_empty() {
                             // The last pattern, as n does it.
-                            if let Some(query) = search.take() {
+                            let last = || visit.last_search(opt);
+                            if let Some(query) = search.take().or_else(last) {
                                 let back = mark == b'?';
                                 *search = Some(query.again(back, opt, &modifiers)?);
                                 new_search = modifiers.contains(&b'F');
@@ -1293,6 +1306,7 @@ fn view(
                 (Wait::Mark(cmd @ (b'm' | b'M' | b'u')), Key::Byte(id))
                     if id.is_ascii_alphabetic() =>
                 {
+                    bottom_align = false;
                     let row = match cmd {
                         b'm' => Some(top),
                         b'M' => Some(layout.back(src, page.next, 1)?),
@@ -1488,7 +1502,8 @@ fn view(
             if let Key::Byte(d) = key {
                 if digit {
                     number.push(d);
-                    if !opt.more {
+                    // The commands of + come before the first screen.
+                    if !opt.more && display.drawn {
                         display.prompt(&[b":", number.as_slice()].concat(), b"")?
                     }
                     continue;
@@ -1616,8 +1631,11 @@ fn view(
                     })
                 }
                 Key::Byte(b'g' | b'<') | Key::Home => {
-                    let at = src.line(0, n.saturating_sub(1))?;
-                    if n > 1 && at >= src.len && src.eof && !opt.more {
+                    // The end of the text counts as a line.
+                    let above = src.line(0, n.saturating_sub(2))?;
+                    let at = src.line(above, (n > 1).into())?;
+                    let beyond = if opt.more { at } else { above } >= src.len;
+                    if n > 1 && beyond && src.eof && !opt.more {
                         message = say(format!("Cannot seek to line number {n}"));
                     } else {
                         top = if n == 0 {
@@ -1682,7 +1700,11 @@ fn view(
                                 if n != 0 && !opt.more {
                                     half = n
                                 }
-                                default(if half == 0 { height.div_ceil(2) } else { half })
+                                default(if half == 0 {
+                                    (height + 1).div_ceil(2)
+                                } else {
+                                    half
+                                })
                             }
                             _ => default(step),
                         };
@@ -1760,7 +1782,11 @@ fn view(
                             if n != 0 && !opt.more {
                                 half = n
                             }
-                            default(if half == 0 { height.div_ceil(2) } else { half })
+                            default(if half == 0 {
+                                (height + 1).div_ceil(2)
+                            } else {
+                                half
+                            })
                         }
                         Key::Byte(b's') if opt.more => height.saturating_add(default(1)),
                         Key::Byte(b'f') if opt.more => {
@@ -1868,6 +1894,9 @@ fn view(
             }
         }
         if let Some(repeat) = repeat {
+            if search.is_none() {
+                *search = visit.last_search(opt);
+            }
             let nothing_left = |src: &mut Source| {
                 Ok::<_, io::Error>(
                     !opt.filters.is_empty()
@@ -1925,6 +1954,8 @@ fn view(
                     match found {
                         Some((file, pos)) if file == index => {
                             query.hit = Some(pos);
+                            // From the first file, or the last one, on.
+                            filename |= query.begin && new_search;
                             if !query.keep || turn + 1 < repeat.count {
                                 top = if top.row > 0 && pos > top.byte && new_search && {
                                     pos < src.next(top.byte, false)?
@@ -1946,7 +1977,13 @@ fn view(
                     }
                     Some(_) if query.keep => top = before,
                     Some((_, pos)) => {
-                        shift = query.visible_shift(src, pos, opt, width, shift)?;
+                        shift = query.visible_shift(
+                            src,
+                            pos,
+                            Ruler { opt, tabs: &tabs },
+                            width,
+                            shift,
+                        )?;
                         if !near(&layout, src, &shown, before, Position::at(pos))? {
                             last = before
                         }

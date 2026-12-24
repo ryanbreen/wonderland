@@ -576,7 +576,9 @@ impl Options {
             if b"bhjxyz#".contains(&flag) {
                 // A number ends where its digits do, and options may follow.
                 let mut end = Amount::leading(value).map_or(0, |(_, len)| len);
-                while value.get(end) == Some(&if flag == b'x' { b',' } else { b'.' }) {
+                while value.get(end) == Some(&b',') && flag == b'x'
+                    || end == 0 && value.starts_with(b".")
+                {
                     end += 1 + digits(&value[end + 1..]);
                 }
                 let (number, after) = value.split_at(end);

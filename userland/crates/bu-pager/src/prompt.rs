@@ -31,7 +31,7 @@ impl PromptInfo<'_> {
         };
         let at = self
             .page
-            .offsets
+            .starts
             .get(line)
             .copied()
             .unwrap_or(self.page.below);

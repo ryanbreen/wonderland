@@ -927,15 +927,25 @@ pub(crate) fn letter(c: u8) -> Option<Named> {
     })
 }
 
-/// The settings whose names begin with `name`.
+/// The settings whose names begin with `name`. After a capital, it stands for
+/// the names in capitals too, and for any other in small letters.
 fn names(name: &[u8]) -> Vec<(&'static str, Named)> {
     let mut found = Vec::new();
+    let capital = name.first().is_some_and(u8::is_ascii_uppercase);
     for setting in SETTINGS {
         let twin = setting.names[0].as_bytes()[0].is_ascii_lowercase();
         for &full in setting.names {
-            if full.as_bytes().starts_with(name) {
-                let capital = twin && full.as_bytes()[0].is_ascii_uppercase();
-                let state = 1 + u8::from(capital);
+            let begins = if capital {
+                let start = full.as_bytes().get(..name.len());
+                let upper = full.to_ascii_uppercase();
+                start.is_some_and(|start| start.eq_ignore_ascii_case(name))
+                    && (upper == full || !setting.names.contains(&upper.as_str()))
+            } else {
+                full.as_bytes().starts_with(name)
+            };
+            if begins {
+                let second = twin && full.as_bytes()[0].is_ascii_uppercase();
+                let state = 1 + u8::from(second);
                 found.push((full, Named { setting, state }));
             }
         }
@@ -944,12 +954,9 @@ fn names(name: &[u8]) -> Vec<(&'static str, Named)> {
 }
 
 /// A long name or the beginning of just one. The error tells whether several
-/// names begin that way. Capitals do where no name has them.
+/// names begin that way.
 pub(crate) fn long(name: &[u8]) -> Result<Named, bool> {
-    let mut found = names(name);
-    if found.is_empty() {
-        found = names(&name.to_ascii_lowercase());
-    }
+    let found = names(name);
     let exact = found.iter().find(|(full, _)| full.len() == name.len());
     match (exact, found.as_slice()) {
         (Some((_, named)), _) | (None, [(_, named)]) => Ok(*named),

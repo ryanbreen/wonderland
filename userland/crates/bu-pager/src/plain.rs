@@ -147,11 +147,6 @@ impl Plain {
         seen.starts.push(at);
         Some(seen)
     }
-
-    pub fn columns(&self, text: &[u8]) -> usize {
-        let seen = self.of(text);
-        bu_screen::columns(seen.as_ref().map_or(text, |seen| &seen.text))
-    }
 }
 
 #[cfg(test)]
@@ -197,6 +192,5 @@ mod tests {
         assert_eq!(seen.starts, [0, 3, 6, 7, 14, 18]);
         assert_eq!(seen.ends, [3, 6, 7, 10, 15]);
         assert!(plain.of(b"plain").is_none());
-        assert_eq!(plain.columns(b"_\x08\xc3\xa9x"), 2);
     }
 }

@@ -2,6 +2,7 @@
 //! relative to the original byte stream, including invalid UTF-8.
 use super::{
     filter,
+    glyph::Ruler,
     layout::{Layout, Page, Position},
     plain::Plain,
     Display, InputFile, Options, Source,
@@ -121,6 +122,13 @@ impl Search {
                 quoted.push(b)
             }
         }
+        // There is nothing before it to repeat.
+        if !opt.more
+            && !flags.contains(&b'R')
+            && pattern.first().is_some_and(|c| b"*+?{".contains(c))
+        {
+            return Err(io::Error::other("Invalid pattern"));
+        }
         let pattern = if flags.contains(&b'R') {
             quoted.as_slice()
         } else {
@@ -176,26 +184,26 @@ impl Search {
         &self,
         src: &mut Source,
         pos: usize,
-        opt: &Options,
+        ruler: Ruler<'_>,
         width: usize,
         shift: usize,
     ) -> io::Result<usize> {
+        let opt = ruler.opt;
         if !opt.chops() || opt.one_match || self.keep || self.invert {
             return Ok(shift);
         }
         let end = src.next(pos, false)?;
         let text = src.text(pos, end)?;
-        let text = self.plain.of(&text).map_or(text, |plain| plain.text);
         let from = if opt.skip_columns {
             column_end(&text, opt.columns)
         } else {
             0
         };
-        let Some(span) = self.found(&text, from)? else {
+        let Some(span) = self.range(&text, from)? else {
             return Ok(shift);
         };
-        let col = bu_screen::columns(&text[..span.start]);
-        let last = bu_screen::columns(&text[..span.end]);
+        let col = ruler.columns(&text, span.start);
+        let last = ruler.columns(&text, span.end);
         let gutter = if opt.number {
             opt.number_width.min(width) + 1
         } else {
@@ -217,7 +225,7 @@ impl Search {
             };
             let line = text.strip_suffix(b"\n").unwrap_or(&text);
             // The end of the line, where that shows the match.
-            let end = bu_screen::columns(line).saturating_sub(room);
+            let end = ruler.columns(line, line.len()).saturating_sub(room);
             Ok(if col >= end {
                 end
             } else {
@@ -287,7 +295,9 @@ impl Search {
         } = view;
         let opt = layout.opt;
         let backwards = self.backwards ^ reverse;
-        let edge = if page.next.row == 0 {
+        // A search backwards from the bottom starts in the part of a long last
+        // line that is on the screen.
+        let edge = if page.next.row == 0 || backwards && !opt.more {
             page.next.byte
         } else {
             src.next(page.next.byte, false)?
@@ -337,6 +347,23 @@ impl Search {
         } else {
             src.next(target, false)?
         };
+        // The part of a line whose first rows are above the place to start at.
+        if backwards && !opt.more && !(self.begin && new_search) && at < src.len {
+            let place = if at == page.next.byte {
+                page.next
+            } else if at == top.byte {
+                top
+            } else {
+                Position::at(at)
+            };
+            if place.row > 0 {
+                let start = layout.start(src, place)?;
+                let text = src.text(at, start)?;
+                if self.range(&text, 0)?.is_some() != self.invert {
+                    return Ok(Some((index, at)));
+                }
+            }
+        }
         let mut file = if self.begin && new_search {
             if backwards {
                 opt.files.len() - 1

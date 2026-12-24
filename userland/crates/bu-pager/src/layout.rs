@@ -3,12 +3,14 @@
 use super::{
     charset::unprintable,
     filter,
+    glyph::Ruler,
     input::Source,
     options::{Options, Processing},
-    plain::{Plain, Sequence},
+    plain::Sequence,
     search::{column_end, Search},
 };
 use bu_bytes::{ByteSlice, Unit};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::{io, ops::Range};
 
@@ -30,6 +32,8 @@ impl Position {
 
 pub(crate) struct Page {
     pub offsets: Vec<usize>,
+    /// The byte that each row starts at, which can be inside a line.
+    pub starts: Vec<usize>,
     pub rows: Vec<Vec<u8>>,
     pub next: Position,
     /// The byte that follows the last row, which can be inside a line.
@@ -83,7 +87,7 @@ pub fn printable(s: &[u8]) -> Vec<u8> {
 }
 
 /// ^X, and ESC for Escape, as less shows it.
-fn caret(c: u8) -> Vec<u8> {
+pub(super) fn caret(c: u8) -> Vec<u8> {
     if c == 27 {
         b"ESC".to_vec()
     } else {
@@ -211,6 +215,13 @@ impl Layout<'_, '_> {
         width
     }
 
+    fn ruler(&self) -> Ruler<'_> {
+        Ruler {
+            opt: self.opt,
+            tabs: self.tabs,
+        }
+    }
+
     /// Text that is shifted is cut at the right edge, with or without -S.
     fn chop(&self) -> bool {
         self.opt.chops() || self.shift > 0
@@ -229,7 +240,6 @@ impl Layout<'_, '_> {
         let mut line = Vec::new();
         let mut width = self.width;
         let mut rows: Vec<Vec<u8>> = Vec::new();
-        let plain = Plain::new(opt);
         let unread = self.unread == Some(at);
         let mark = self
             .marks
@@ -278,7 +288,9 @@ impl Layout<'_, '_> {
         let first = line.len();
         let mut cell = 0usize;
         let mut offset = 0;
-        let mut last = (0, 0);
+        // Where the last character starts, and what came before it.
+        let mut last = (0, 0, (0, 0, 0));
+        let mut limit = width;
         let mut colored = false;
         let mut link = false;
         // The colors and fonts in effect. They end before a margin, and the
@@ -296,8 +308,7 @@ impl Layout<'_, '_> {
         let mut original = 0usize;
         let mut word: Option<(usize, usize, Pen, usize)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
-        let cr = opt.cr.unwrap_or(opt.special);
-        let tab = opt.tab.unwrap_or(opt.special);
+        let ruler = self.ruler();
         while offset < text.len() {
             let tail = &text[offset..];
             if opt.ansi && tail[0] == 27 {
@@ -313,77 +324,20 @@ impl Layout<'_, '_> {
                 }
                 continue;
             }
-            let Some(unit) = opt.charset.unit(tail) else {
+            let Some(glyph) = ruler.glyph(tail, original) else {
                 break;
             };
-            let bytes = &tail[..unit.width()];
-            let mut consumed = bytes.len();
-            let mut effect = None;
-            let code;
-            let spaces;
-            let (mut part, mut cols) = match unit {
-                Unit::Scalar('\t') if tab != Processing::Control => {
-                    let stops = self.tabs;
-                    let last = *stops.last().unwrap_or(&8);
-                    let step = last - stops.iter().rev().nth(1).copied().unwrap_or(0);
-                    let cols = stops.iter().find(|&&n| n > original).map_or_else(
-                        || step - original.saturating_sub(last) % step,
-                        |n| n - original,
-                    );
-                    spaces = vec![b' '; cols.min(self.width)];
-                    (spaces.as_slice(), cols.min(self.width))
-                }
-                Unit::Scalar('\x08') if bs == Processing::Raw => (bytes, 0),
-                Unit::Scalar('\r') if cr == Processing::Raw => (bytes, 0),
-                Unit::Scalar(c) if c.is_ascii_control() && !opt.raw => {
-                    // less(1), NATIONAL CHARACTER SETS and -D (C).
-                    effect = (!opt.more).then_some(b'C');
-                    code = if opt.more {
-                        vec![b'^', bytes[0] ^ 0x40]
-                    } else {
-                        caret(bytes[0])
-                    };
-                    (&code[..], code.len())
-                }
-                // The less 668 capture shows both as codes, and more(1) shows neither.
-                Unit::Scalar(c) if unprintable(c) && !opt.raw && !opt.more => {
-                    effect = Some(b'B');
-                    code = opt.charset.point(c);
-                    (&code[..], code.len())
-                }
-                Unit::Invalid(b) if !opt.more && !opt.charset.is_text(b) => {
-                    effect = Some(b'C');
-                    code = opt.charset.byte(b);
-                    (&code[..], code.len())
-                }
-                _ if !opt.more
-                    && bs == Processing::Normal
-                    && tail.get(consumed) == Some(&8)
-                    && tail.len() > consumed + 1 =>
-                {
-                    let next = &tail[consumed + 1..];
-                    // less 668 drops the first character and shows a control or a malformed
-                    // byte after the backspace as it does anywhere else.
-                    let Some(next_unit) = opt.charset.unit(next).filter(|unit| match *unit {
-                        Unit::Scalar(c) => !c.is_control(),
-                        Unit::Invalid(b) => opt.charset.is_text(b),
-                    }) else {
-                        offset += consumed + 1;
-                        continue;
-                    };
-                    let after = &next[..next_unit.width()];
-                    consumed += 1 + after.len();
-                    let display = if after == b"_" { bytes } else { after };
-                    if after == b"_" || bytes == b"_" {
-                        effect = Some(b'u')
-                    } else if bytes == after {
-                        effect = Some(b'd')
-                    }
-                    (display, bu_screen::columns(display))
-                }
-                Unit::Scalar(c) => (bytes, bu_locale::wcwidth(c).max(0) as usize),
-                Unit::Invalid(_) => (bytes, 1),
-            };
+            let (mut cols, mut consumed, mut effect) = (glyph.cols, glyph.consumed, glyph.effect);
+            if glyph.part.is_empty() && cols == 0 {
+                offset += consumed;
+                continue;
+            }
+            let tab = glyph.part.is_empty();
+            let mut part = glyph.part;
+            if tab && !self.chop() {
+                cols = cols.min(self.width);
+            }
+            let before = (offset, original, skip);
             let pinned = original < opt.columns;
             original = original.saturating_add(cols);
             if !pinned && skip > 0 {
@@ -392,34 +346,55 @@ impl Layout<'_, '_> {
                     offset += consumed;
                     continue;
                 }
-                // The end of a tab, or half of a wide character, is on the screen.
-                if tail[0] == b'\t' {
-                    part = &part[skip..];
-                } else {
-                    part = b" ";
+                // The end of a tab or of a code, or half of a wide character, is
+                // on the screen.
+                if part.len() == cols {
+                    part = Cow::Owned(part[skip..].to_vec());
+                } else if !tab {
+                    part = Cow::Borrowed(b" ");
                     effect = Some(b's');
                 }
                 cols -= skip;
                 skip = 0;
             }
-            if cell + cols > width && !opt.logical {
+            if tab {
+                part = Cow::Owned(vec![b' '; cols.min(self.width)]);
+            }
+            if cell + cols > limit && !opt.logical {
                 if self.chop() {
-                    if !opt.marker.is_empty() {
-                        if cell == width {
-                            line.truncate(last.0);
-                            line.resize(line.len() + width - 1 - last.1, b' ');
-                        }
-                        let (attr, marker) = match opt.marker.as_slice() {
-                            [b'*', kind, rest @ ..] => (*kind, rest),
-                            other => (b'R', other),
-                        };
-                        line.extend_from_slice(&opt.style(attr));
-                        line.extend_from_slice(marker);
-                        line.extend_from_slice(b"\x1b[m");
+                    let marker = usize::from(!opt.marker.is_empty());
+                    if cell > width - marker {
+                        // The mark takes the last column from what is there.
+                        line.truncate(last.0);
+                        cell = last.1;
+                        (offset, original, skip) = last.2;
+                        limit = width - marker;
+                        continue;
                     }
-                    break;
-                }
-                if cell > 0 {
+                    let room = width - marker - cell;
+                    if room > 0 && (tab || part.len() == cols) {
+                        // The start of a tab or of a code is on the screen.
+                        part = Cow::Owned(part[..room].to_vec());
+                        cols = room;
+                        consumed = 0;
+                        original = before.1;
+                    } else {
+                        line.resize(line.len() + room, b' ');
+                        if !opt.marker.is_empty() {
+                            let (attr, marker) = match opt.marker.as_slice() {
+                                [b'*', kind, rest @ ..] => (*kind, rest),
+                                other => (b'R', other),
+                            };
+                            if colored {
+                                line.extend_from_slice(b"\x1b[m");
+                            }
+                            line.extend_from_slice(&opt.style(attr));
+                            line.extend_from_slice(marker);
+                            line.extend_from_slice(b"\x1b[m");
+                        }
+                        break;
+                    }
+                } else if cell > 0 {
                     // Tab stops count from where the row starts.
                     original = cols;
                     if opt.wrap && tail[0].is_ascii_whitespace() {
@@ -450,7 +425,7 @@ impl Layout<'_, '_> {
                 }
             }
             if cols > 0 {
-                last = (line.len(), cell)
+                last = (line.len(), cell, before)
             }
             while let Some(r) = active.as_ref().filter(|r| offset >= r.end) {
                 // The next match can start where nothing is shown.
@@ -478,7 +453,7 @@ impl Layout<'_, '_> {
                 standout |= matches!(kind, b'B' | b'C') && *style == *b"\x1b[7m";
                 line.extend_from_slice(&style)
             }
-            line.extend_from_slice(part);
+            line.extend_from_slice(&part);
             if effect.is_some() {
                 line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" })
             }
@@ -528,7 +503,7 @@ impl Layout<'_, '_> {
                 let start = if i == 0 { 0 } else { starts[i - 1] };
                 let end = starts.get(i).copied().unwrap_or(text.len());
                 let symbol = if self.chop() {
-                    self.symbol(&plain, text, &found)
+                    self.symbol(text, &found)
                 } else {
                     let here = |r: &Range<usize>| r.start < end && r.end > start;
                     found.iter().any(here).then_some(b'*')
@@ -560,16 +535,17 @@ impl Layout<'_, '_> {
 
     /// What the status column says about the matches in a line that is cut, the
     /// ones off the screen included.
-    fn symbol(&self, plain: &Plain, text: &[u8], found: &[Range<usize>]) -> Option<u8> {
+    fn symbol(&self, text: &[u8], found: &[Range<usize>]) -> Option<u8> {
+        let ruler = self.ruler();
         let right = self.shift.saturating_add(self.columns());
-        let before = |r: &Range<usize>| plain.columns(&text[..r.start]) < self.shift;
-        let after = |r: &Range<usize>| plain.columns(&text[..r.end]) > right;
-        let last = found.last()?;
-        if self.shift > 0 && plain.columns(text) <= self.shift {
+        let (first, last) = (found.first()?, found.last()?);
+        let before = ruler.columns(text, first.start) < self.shift;
+        let after = ruler.columns(text, last.end) > right;
+        if self.shift > 0 && ruler.columns(text, text.len()) <= self.shift {
             // Nothing of the line is on the screen.
             return None;
         }
-        Some(match (found.iter().any(before), after(last)) {
+        Some(match (before, after) {
             (true, true) => b'=',
             (true, false) => b'<',
             (false, true) => b'>',
@@ -605,8 +581,10 @@ impl Layout<'_, '_> {
             let mut head = head.head(src)?;
             head.rows.append(&mut page.rows);
             head.offsets.append(&mut page.offsets);
+            head.starts.append(&mut page.starts);
             page.rows = head.rows;
             page.offsets = head.offsets;
+            page.starts = head.starts;
         }
         Ok(page)
     }
@@ -694,6 +672,7 @@ impl Layout<'_, '_> {
         };
         // A row without text counts as the line below it.
         let mut offsets = vec![top.byte; rows.len()];
+        let mut row_starts = offsets.clone();
         let mut blank = self.opt.squeeze && src.blank_before(top.byte)?;
         let mut pause = false;
         // Where the rows of a long line start, and where the last one ends.
@@ -746,6 +725,8 @@ impl Layout<'_, '_> {
                 let take = (limit - rows.len()).min(lines.len() - skip);
                 let split = skip + take < lines.len();
                 offsets.extend(std::iter::repeat_n(next.byte, take));
+                let inside = std::iter::once(0).chain(starts.iter().copied());
+                row_starts.extend(inside.skip(skip).take(take).map(|at| next.byte + at));
                 rows.extend(lines.into_iter().skip(skip).take(take));
                 if split {
                     next.row = skip + take;
@@ -764,6 +745,7 @@ impl Layout<'_, '_> {
         Ok(Page {
             below: below.unwrap_or(next.byte),
             offsets,
+            starts: row_starts,
             rows,
             end: src.eof && next.byte >= src.len && next.lead == 0,
             next,
@@ -894,10 +876,11 @@ impl Layout<'_, '_> {
     /// The columns of the longest line on a page.
     pub fn widest(&self, src: &mut Source, page: &Page) -> io::Result<usize> {
         let mut most = 0;
-        let plain = Plain::new(self.opt);
+        let ruler = self.ruler();
         for &at in &page.offsets {
             let end = src.next(at, true)?;
-            most = most.max(plain.columns(&src.text(at, end)?));
+            let text = src.text(at, end)?;
+            most = most.max(ruler.columns(&text, text.len()));
         }
         Ok(most)
     }
