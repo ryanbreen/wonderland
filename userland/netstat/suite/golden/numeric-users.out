@@ -1,0 +1,10 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     
+tcp        0      0 a-host-whose-name:65000 0.0.0.0:*               LISTEN      0          33116162  
+tcp        0      0 0.0.0.0:http-alt        0.0.0.0:*               LISTEN      0          33101822  
+tcp        0      0 localhost:ssh           0.0.0.0:*               LISTEN      0          33101821  
+tcp        1      0 localhost:ssh           localhost:40001         CLOSE_WAIT  0          33116164  
+tcp        5      0 localhost:ssh           localhost:40000         ESTABLISHED 0          33116161  
+tcp        2      0 localhost:40000         localhost:ssh           ESTABLISHED 0          33101824  
+tcp        0      0 localhost:40001         localhost:ssh           FIN_WAIT2   0          33116163  
+tcp6       0      0 localhost6:https        [::]:*                  LISTEN      0          33101823  

@@ -1,0 +1,12 @@
+connection 1, TLS 1.3, ALPN h2, request 1
+POST /x HTTP/2
+:method: POST
+:scheme: https
+:authority: x.test:29380
+:path: /x
+accept: */*
+alt-used: {loopback}:29433
+content-length: 4
+content-type: application/x-www-form-urlencoded
+
+text

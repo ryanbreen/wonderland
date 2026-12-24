@@ -2,7 +2,8 @@
 //! stanza names do, and -v shows them. A kernel without netlink gets the
 //! requests in their place where it has them.
 use crate::config::Stanza;
-use std::net::Ipv4Addr as Ip;
+use bu_netcfg::optional;
+use std::{ffi::OsStr, net::Ipv4Addr as Ip, os::unix::ffi::OsStrExt, path::Path};
 
 pub fn family(word: &[u8]) -> bool {
     matches!(word, b"inet" | b"inet6" | b"ipx" | b"can")
@@ -82,23 +83,32 @@ pub struct Job<'a> {
     pub client: Client,
     /// Whether this is one of all interfaces that -a names.
     pub all: bool,
+    /// Its parent and number, if it is a VLAN.
+    pub vlan: Option<(&'a [u8], &'a [u8])>,
 }
 
 /// A VLAN's parent and number: "eth0.5" is number 5 on eth0. A name such as
 /// "br.prod" can be that of any device, which must not be deleted on the way
-/// down. The number of an InfiniBand partition is hexadecimal.
-pub fn vlan(dev: &[u8]) -> Option<(&[u8], &[u8])> {
+/// down. The number of an InfiniBand partition is hexadecimal: its parent is
+/// ib0 or the like, or sysfs(5) under `root` says so of another name.
+pub fn vlan<'a>(dev: &'a [u8], root: &Path) -> Option<(&'a [u8], &'a [u8])> {
     let end = dev.iter().position(|b| *b == b':').unwrap_or(dev.len());
     let dot = dev[..end].iter().position(|b| *b == b'.')?;
     let (parent, rest) = (&dev[..dot], &dev[dot + 1..end]);
-    let digit = |b: &u8| match parent.starts_with(b"ib") {
-        true => b.is_ascii_hexdigit(),
-        false => b.is_ascii_digit(),
+    let numbers = rest.split(|b| *b == b'.');
+    let all = |digit: fn(&u8) -> bool| {
+        let mut numbers = numbers.clone();
+        numbers.all(|n| !n.is_empty() && n.iter().all(digit))
     };
-    let mut numbers = rest.split(|b| *b == b'.');
-    let first = numbers.clone().next()?;
-    let known = numbers.all(|n| !n.is_empty() && n.iter().all(digit));
-    (dot > 0 && known).then_some((parent, first))
+    // ARPHRD_INFINIBAND of the kernel's if_arp.h.
+    let partitioned = || {
+        let device = root.join("sys/class/net").join(OsStr::from_bytes(parent));
+        let kind = optional(device.join("type")).unwrap_or_default();
+        parent.starts_with(b"ib") || kind.trim_ascii() == b"32"
+    };
+    let known = dot > 0
+        && (all(u8::is_ascii_digit) || all(u8::is_ascii_hexdigit) && partitioned());
+    known.then_some((parent, numbers.clone().next()?))
 }
 
 fn number(text: &[u8]) -> Option<u32> {
@@ -234,7 +244,7 @@ impl Job<'_> {
     }
     /// Whether this is another name or a VLAN of a device, which stays up.
     fn shared(&self) -> bool {
-        self.dev.contains(&b':') || vlan(self.dev).is_some()
+        self.dev.contains(&b':') || self.vlan.is_some()
     }
     /// The commands before all others of an interface that comes up.
     pub fn first(&self) -> Vec<Action> {
@@ -245,7 +255,7 @@ impl Job<'_> {
                 vec![Native::Up(true)],
             ));
         }
-        if let Some((parent, id)) = vlan(self.dev) {
+        if let Some((parent, id)) = self.vlan {
             let end = self.dev.iter().position(|b| *b == b':');
             let dev = &self.dev[..end.unwrap_or(self.dev.len())];
             // ip(8) reads a leading zero as octal.
@@ -287,7 +297,7 @@ impl Job<'_> {
             ));
         }
         // Another name of a VLAN leaves the VLAN.
-        if let (Some((parent, id)), false) = (vlan(self.dev), self.dev.contains(&b':')) {
+        if let (Some((parent, id)), false) = (self.vlan, self.dev.contains(&b':')) {
             list.push(shell(&[
                 b"if test -d /sys/class/net/", parent,
                 b"/device/infiniband; then         if test `cat /sys/class/net/", parent,
@@ -708,6 +718,7 @@ mod tests {
             stanza: &complete(&stanza),
             client: Client::Dhclient,
             all: false,
+            vlan: None,
         };
         let text = |action| match action {
             Shell(text, _) => String::from_utf8(text).unwrap(),
@@ -765,6 +776,7 @@ mod tests {
                 stanza: &complete(&stanza),
                 client: Client::Kernel,
                 all: false,
+                vlan: None,
             };
             let Shell(_, found) = &job.commands(true).unwrap()[0] else {
                 panic!()
@@ -775,6 +787,15 @@ mod tests {
 
     #[test]
     fn vlan_names() {
+        let root = std::env::temp_dir().join(format!("ifup-vlan-{}", std::process::id()));
+        for (dev, kind) in [("fabric0", "32\n"), ("br", "1\n")] {
+            let device = root.join("sys/class/net").join(dev);
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(device.join("type"), kind).unwrap();
+        }
+        let vlan = |dev: &'static [u8]| super::vlan(dev, &root);
+        assert_eq!(vlan(b"fabric0.8f01"), Some((&b"fabric0"[..], &b"8f01"[..])));
+        assert_eq!(vlan(b"fabric1.8f01"), None);
         assert_eq!(vlan(b"e0.5"), Some((&b"e0"[..], &b"5"[..])));
         assert_eq!(vlan(b"e0.5:1"), Some((&b"e0"[..], &b"5"[..])));
         assert_eq!(vlan(b"e0:1.5"), None);
@@ -785,13 +806,14 @@ mod tests {
         for other in ["br.prod", "br.5x", "br.dead", "br.5.prod", "e0..5", "e0.5.", "ib0.x"] {
             assert_eq!(vlan(other.as_bytes()), None, "{other}");
         }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn a_description_is_one_word_for_the_shell() {
         let mut stanza = Stanza::default();
         stanza.add(b"description", b"a\"b $(id) `x`");
-        let job = Job { dev: b"e0", stanza: &stanza, client: Client::None, all: false };
+        let job = Job { dev: b"e0", stanza: &stanza, client: Client::None, all: false, vlan: None };
         let Shell(text, _) = &job.first()[0] else { panic!() };
         assert_eq!(text, b"ip link set e0 alias \"a\\\"b \\$(id) \\`x\\`\"");
     }

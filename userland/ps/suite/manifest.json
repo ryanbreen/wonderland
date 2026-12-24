@@ -417,6 +417,10 @@
     {"id": "list-and-more", "argv": ["L", "u"], "source": "gnu"},
     {"id": "unknown-capabilities", "argv": ["-o", "pcap"], "source": "gnu"},
     {"id": "unknown-container", "argv": ["-eo", "pid,docker"], "source": "gnu"},
-    {"id": "unfilled", "argv": ["-o", "machine,seat,alarm,tmout", "-p", "99999999"], "source": "gnu"}
+    {"id": "unfilled", "argv": ["-o", "machine,seat,alarm,tmout", "-p", "99999999"], "source": "gnu"},
+    {"id": "info-exclusive", "argv": ["-e", "--info"], "source": "gnu"},
+    {"id": "wrapped-mask", "argv": ["-o", "pid,blocked,args", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "12"}},
+    {"id": "wide-mask", "argv": ["-o", "pid,blocked:20,ppid", "-p", "99999999"], "source": "gnu"},
+    {"id": "masks-fit", "argv": ["-o", "pending,blocked,user", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "41"}}
   ]
 }

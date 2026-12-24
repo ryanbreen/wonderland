@@ -1,0 +1,9 @@
+connection 2, TLS 1.3, ALPN h2, request 1
+GET /x HTTP/2
+:method: GET
+:scheme: https
+:authority: a.test:29433
+:path: /x
+authorization: Basic bWU6cHc=
+accept: */*
+

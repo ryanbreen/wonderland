@@ -1,4 +1,6 @@
-headers	sha256:fa333c675675bc8a6e5159212237139d9ae10a1fc988c303ee8d5e31afb148d3 sendmail	sendmail-bin 8.18.1-6+b1
-keep	sha256:fa333c675675bc8a6e5159212237139d9ae10a1fc988c303ee8d5e31afb148d3 sendmail	sendmail-bin 8.18.1-6+b1
-stop	sha256:fa333c675675bc8a6e5159212237139d9ae10a1fc988c303ee8d5e31afb148d3 sendmail	sendmail-bin 8.18.1-6+b1
-missing-sender	sha256:fa333c675675bc8a6e5159212237139d9ae10a1fc988c303ee8d5e31afb148d3 sendmail	sendmail-bin 8.18.1-6+b1
+headers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+keep	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+stop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+missing-sender	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+cron	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1
+cron-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sendmail	sendmail-bin 8.18.1-6+b1

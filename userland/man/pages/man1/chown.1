@@ -6,7 +6,9 @@ chown \- change file ownership
 .SH DESCRIPTION
 Use an account name or numeric ID. Add a colon and a group to set both. A
 trailing colon selects the primary group for a named account. A numeric ID
-with a trailing colon is refused. A leading colon changes only the group.
+with a trailing colon is refused. A leading colon changes only the group. An empty
+owner, or a colon alone, changes neither. On Linux the kernel still clears the
+set\-user\-ID and set\-group\-ID bits of a program then.
 .SH OPTIONS
 .TP
 .B \-\-from=OWNER[:GROUP]

@@ -260,7 +260,7 @@ fn run(
         if ready && up && !all && allow.is_some() {
             // The VLANs of the class come up with their device.
             for (child, logical) in &members {
-                let on_it = vlan(child).is_some_and(|v| v.0 == *dev);
+                let on_it = vlan(child, &runner.net.root).is_some_and(|v| v.0 == *dev);
                 if on_it && !runner.excludes(child) {
                     worked &= runner.interface(child, logical.as_deref(), false);
                 }

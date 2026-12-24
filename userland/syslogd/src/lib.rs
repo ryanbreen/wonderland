@@ -1,5 +1,6 @@
 //! syslogd
 #![forbid(unsafe_code)]
+mod forward;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
@@ -65,6 +66,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_sys::signal::{sigaction, Sigaction, SIGHUP};
+use forward::Forward;
 use std::{
     fs::{self, OpenOptions},
     io::BufRead,
@@ -76,27 +78,54 @@ use std::{
     path::Path,
 };
 fn config(file: Option<&OsStr>) -> io::Result<Vec<bu_syslog::Rule>> {
-    match fs::read(file.unwrap_or(OsStr::new("/etc/syslog.conf"))) {
-        Ok(text) => bu_syslog::rules(&text),
+    let path = file.unwrap_or(OsStr::new("/etc/syslog.conf"));
+    let text = match fs::read(path) {
         Err(e) if file.is_none() && e.kind() == io::ErrorKind::NotFound => {
-            bu_syslog::rules(b"*.* /var/log/messages")
+            b"*.* /var/log/messages".to_vec()
         }
-        Err(e) => Err(e),
+        text => text?,
+    };
+    Ok(bu_syslog::rules(&text, |line| {
+        eprintln!(
+            "syslogd: {}: line {line} is not a rule; skipping it",
+            path.to_string_lossy()
+        )
+    }))
+}
+/// The rules, and the hosts that they name.
+#[derive(Default)]
+struct Routes {
+    rules: Vec<bu_syslog::Rule>,
+    hosts: Vec<Forward>,
+}
+impl Routes {
+    /// Read the rules, or keep the old ones if that fails. A host that both name keeps
+    /// the messages that wait for it.
+    fn load(&mut self, file: Option<&OsStr>) -> io::Result<()> {
+        self.rules = config(file)?;
+        let mut old = std::mem::take(&mut self.hosts);
+        for name in self
+            .rules
+            .iter()
+            .filter_map(|r| r.action.strip_prefix(b"@"))
+        {
+            if self.hosts.iter().any(|h| h.name() == name) {
+                continue;
+            }
+            let host = match old.iter().position(|h| h.name() == name) {
+                Some(i) => {
+                    let host = old.swap_remove(i);
+                    host.renew();
+                    host
+                }
+                None => Forward::new(name),
+            };
+            self.hosts.push(host);
+        }
+        Ok(())
     }
 }
-fn deliver(action: &[u8], wire: &[u8], record: &[u8], remote: bool, sync: bool) -> io::Result<()> {
-    if let Some(name) = action.strip_prefix(b"@") {
-        if !remote {
-            UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?.send_to(
-                wire,
-                (
-                    std::str::from_utf8(name).map_err(|_| bad("invalid destination"))?,
-                    514,
-                ),
-            )?;
-        }
-        return Ok(());
-    }
+fn deliver(action: &[u8], record: &[u8], sync: bool) -> io::Result<()> {
     if let Some(path) = action.strip_prefix(b"|") {
         let mut out = OpenOptions::new()
             .write(true)
@@ -164,12 +193,7 @@ fn stamped(msg: &[u8]) -> bool {
             .iter()
             .all(|&i| msg[i].is_ascii_digit())
 }
-fn route(
-    rules: &[bu_syslog::Rule],
-    wire: &[u8],
-    peer: Option<IpAddr>,
-    sync: bool,
-) -> io::Result<()> {
+fn route(routes: &mut Routes, wire: &[u8], peer: Option<IpAddr>, sync: bool) -> io::Result<()> {
     let (pri, msg) = bu_syslog::decode(wire);
     let mut record = msg
         .strip_suffix(b"\0")
@@ -197,12 +221,20 @@ fn route(
     };
     let line = [stamp, b" ", host.as_bytes(), b" ", body].concat();
     let mut result = Ok(());
-    for rule in rules.iter().filter(|r| r.matches(pri)) {
-        let sent = if rule.action == b"-" {
+    let chosen = |r: &&bu_syslog::Rule| r.matches(pri) && r.takes(body);
+    for rule in routes.rules.iter().filter(chosen) {
+        let sent = if let Some(name) = rule.action.strip_prefix(b"@") {
+            // What another host sent here is not sent on.
+            let host = routes.hosts.iter_mut().find(|h| h.name() == name);
+            if let Some(host) = host.filter(|_| peer.is_none()) {
+                host.send(wire);
+            }
+            Ok(())
+        } else if rule.action == b"-" {
             // The stdout preview exposes the selected input without local metadata.
             io::stdout().write_all(&record)
         } else {
-            deliver(&rule.action, wire, &line, peer.is_some(), sync)
+            deliver(&rule.action, &line, sync)
         };
         if let Err(e) = sent {
             result = Err(e)
@@ -220,16 +252,19 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
             .and_then(|o| o.value)
     };
     let file = value("rcfile");
-    let mut rules = config(file)?;
+
     let path = Path::new(value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET)));
     let sync = has("sync");
     if !p.operands.is_empty() || value("input").is_some_and(|v| v != "-") {
         return Err(bad("unexpected input"));
     }
     if !has("no-detach") && !has("input") {
+        config(file)?;
         detach(args)?;
         return Ok(0);
     }
+    let mut routes = Routes::default();
+    routes.load(file)?;
     if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
         let test = UnixDatagram::unbound()?;
         if test
@@ -282,7 +317,10 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
                     (local.recv(&mut buf)?, None)
                 }
             };
-            route(&rules, &buf[..n], peer, sync)?;
+            route(&mut routes, &buf[..n], peer, sync)?;
+        }
+        for host in routes.hosts {
+            host.finish();
         }
         fs::remove_file(path)?;
         return Ok(0);
@@ -314,12 +352,11 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         let current = bu_sys::handlers::caught(SIGHUP);
         if generation != current {
             generation = current;
-            match config(file) {
-                Ok(new) => rules = new,
-                Err(e) => eprintln!("syslogd: {}", bu_diag::file_error(&e)),
+            if let Err(e) = routes.load(file) {
+                eprintln!("syslogd: {}", bu_diag::file_error(&e))
             }
         }
-        if let Err(e) = route(&rules, &msg, remote, sync) {
+        if let Err(e) = route(&mut routes, &msg, remote, sync) {
             eprintln!("syslogd: {}", bu_diag::file_error(&e))
         }
     }

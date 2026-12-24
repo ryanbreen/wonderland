@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {"kind":"directory","path":"etc"},
+    {"kind":"file","path":"etc/hosts","text":"127.0.0.1 localhost\n127.5.0.7 a-host-whose-name-is-very-long\n::1 localhost6\n::5:1 six\n224.0.0.1 all-hosts\n"},
+    {"kind":"file","path":"etc/resolv.conf","text":"nameserver 127.5.9.9\n"},
+    {"kind":"file","path":"etc/services","text":"ssh 22/tcp\nntp 123/udp\ndomain 53/tcp\ndomain 53/udp\nhttps 443/tcp\nhttp-alt 8080/tcp webcache\n"},
+    {"kind":"file","path":"etc/protocols","text":"icmp 1 ICMP\nipv6-icmp 58 IPv6-ICMP\n"},
+    {"kind":"file","path":"etc/passwd","text":"root:x:0:0:root:/root:/bin/sh\na-user-with-a-long-name:x:33:33::/:/bin/sh\n"},
+    {"kind":"directory","path":"proc"},
+    {"kind":"directory","path":"proc/net"},
+    {"kind":"file","path":"proc/net/tcp","text":"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"},
+    {"kind":"file","path":"proc/net/dev","text":""}
+  ]
+}

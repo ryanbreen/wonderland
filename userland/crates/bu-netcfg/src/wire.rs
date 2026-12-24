@@ -79,20 +79,25 @@ pub(super) fn route(
 // layout is the 64-bit one. Keep the unused compatibility slots zero and store
 // addresses as sockaddr_in. A zero metric means unspecified in the ioctl
 // interface.
-pub(super) fn route_entry(dst: Cidr, gw: Option<Ip>, metric: Option<u32>) -> Result<[u8; 120]> {
+/// An rtentry without a device. The flags are the ones besides RTF_UP and
+/// RTF_GATEWAY.
+pub fn route_entry(
+    to: Ip,
+    mask: Ip,
+    gateway: Option<Ip>,
+    flags: u16,
+    metric: Option<u32>,
+) -> Result<[u8; 120]> {
     let mut buf = [0; 120];
     for (i, ip) in [
-        (8, dst.address()),
-        (24, gw.unwrap_or(Ip::UNSPECIFIED).into()),
-        (40, dst.netmask()),
+        (8, to),
+        (24, gateway.unwrap_or(Ip::UNSPECIFIED)),
+        (40, mask),
     ] {
-        let std::net::IpAddr::V4(a) = ip else {
-            return Err(invalid());
-        };
         buf[i..i + 2].copy_from_slice(&2u16.to_ne_bytes());
-        buf[i + 4..i + 8].copy_from_slice(&a.octets());
+        buf[i + 4..i + 8].copy_from_slice(&ip.octets());
     }
-    let flags = 1u16 | (u16::from(gw.is_some()) << 1) | (u16::from(dst.prefix_len() == 32) << 2);
+    let flags = flags | 1 | u16::from(gateway.is_some()) << 1;
     buf[56..58].copy_from_slice(&flags.to_ne_bytes());
     if let Some(m) = metric {
         let value = i16::try_from(m)

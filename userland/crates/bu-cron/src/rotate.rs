@@ -1437,8 +1437,9 @@ impl Runner<'_> {
             }
         }
     }
-    /// Write a new state file beside the old one, then put it in its place.
-    fn save_state(&mut self, state: &State, old: &File) -> Step {
+    /// Write a new state file beside the old one, then put it in its place. An old
+    /// one that is not a state file may be anything, so it stays under another name.
+    fn save_state(&mut self, state: &State, old: &File, unknown: bool) -> Step {
         let path = self.opts.state;
         let temporary = joined(path, b".tmp");
         let write = || {
@@ -1450,6 +1451,16 @@ impl Runner<'_> {
             let mut f = create_as(&temporary, meta.uid(), meta.gid(), meta.mode() & 0o7770)?;
             f.write_all(&state_bytes(state))?;
             f.sync_all()?;
+            if unknown {
+                // An earlier one that was kept stays too.
+                let mut kept = joined(path, b".damaged");
+                let mut count = 0;
+                while exists(&kept) {
+                    count += 1;
+                    kept = joined(path, format!(".damaged.{count}").as_bytes());
+                }
+                fs::rename(path, kept)?;
+            }
             fs::rename(&temporary, path)
         };
         write().or_else(|e| {
@@ -1540,6 +1551,7 @@ impl Options<'_> {
             Err(status) => return status,
         };
         let mut state = State::new();
+        let mut unknown = false;
         if let Some(f) = file.as_mut() {
             let shown = self.state.display();
             run.report
@@ -1554,10 +1566,15 @@ impl Options<'_> {
                         good = false;
                     }
                 }
-                Err(_) => {
-                    // It may be another file, so it stays as it is.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     run.report
                         .error(&format!("bad top line in state file {shown}"));
+                    good = false;
+                    unknown = true;
+                }
+                Err(e) => {
+                    run.report
+                        .error(&format!("error reading state file {shown}: {}", why(&e)));
                     return 1;
                 }
             }
@@ -1577,7 +1594,7 @@ impl Options<'_> {
         let named = |name: &OsStr| sets.iter().flat_map(|s| &s.paths).any(|p| p == name);
         state.retain(|name, last| now.day() - last.day() <= 366 || named(name));
         if let Some(f) = file.filter(|_| !self.debug) {
-            good &= run.save_state(&state, &f).is_ok();
+            good &= run.save_state(&state, &f, unknown).is_ok();
         }
         u8::from(!good)
     }
@@ -1606,6 +1623,21 @@ mod tests {
     }
     fn stamp(s: &str) -> Stamp {
         Stamp::parse(s.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn every_damaged_state_file_is_kept() {
+        let root = folder("damaged");
+        let (config, state) = (root.join("config"), root.join("state"));
+        fs::write(&config, "").unwrap();
+        for text in ["one", "two", "three"] {
+            fs::write(&state, text).unwrap();
+            assert_eq!(options(&state).execute(&[config.as_os_str()]), 1);
+        }
+        let kept = ["", ".1", ".2"]
+            .map(|tail| fs::read_to_string(root.join(format!("state.damaged{tail}"))).unwrap());
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(kept, ["one", "two", "three"]);
     }
 
     #[test]

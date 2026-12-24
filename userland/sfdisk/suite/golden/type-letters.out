@@ -1,0 +1,29 @@
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+
+Old situation:
+
+Device Start End Sectors Size Type
+disk1     34  49      16   8K EFI System
+disk2     50  57       8   4K Linux filesystem
+
+disk3: Created a new partition 3 of type 'Linux home' and of size 1 KiB.
+disk4: Created a new partition 4 of type 'Linux extended boot' and of size 1 KiB.
+disk5: Created a new partition 5 of type 'Linux home' and of size 1 KiB.
+disk6: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+
+Device Start End Sectors Size Type
+disk1     34  49      16   8K EFI System
+disk2     50  57       8   4K Linux filesystem
+disk3     58  59       2   1K Linux home
+disk4     60  61       2   1K Linux extended boot
+disk5     62  63       2   1K Linux home
+The partition table is unchanged (--no-act).

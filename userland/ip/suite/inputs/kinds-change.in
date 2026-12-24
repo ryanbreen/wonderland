@@ -1,0 +1,52 @@
+link add br0 index 110 address 02:00:00:00:00:10 type bridge forward_delay 1600 hello_time 150 max_age 1800 stp_state 0 priority 100 vlan_filtering 1 vlan_protocol 802.1ad fdb_max_learned 50 vlan_default_pvid 3 vlan_stats_enabled 1 vlan_stats_per_port 1 group_fwd_mask 0x8 group_address 01:80:c2:00:00:05 mcast_snooping 0 no_linklocal_learn 1 mst_enabled 0
+link set br0 type bridge mcast_router 2 mcast_query_use_ifaddr 1 mcast_querier 0 mcast_hash_elasticity 8 mcast_hash_max 512 mcast_last_member_count 3 mcast_startup_query_count 4 mcast_last_member_interval 200 mcast_membership_interval 20000 mcast_querier_interval 21000 mcast_query_interval 11000 mcast_query_response_interval 900 mcast_startup_query_interval 3000 mcast_stats_enabled 1 mcast_igmp_version 3 mcast_mld_version 2 nf_call_iptables 1 nf_call_ip6tables 1 nf_call_arptables 1 fdb_flush
+link show br0
+link set test0 master br0 addrgenmode none
+link set test0 type bridge_slave priority 9 cost 77 hairpin on guard on root_block on fastleave on learning on flood off proxy_arp on proxy_arp_wifi on mcast_router 2 mcast_fast_leave off mcast_flood off bcast_flood off mcast_to_unicast on neigh_suppress on neigh_vlan_suppress on group_fwd_mask 0x4008 vlan_tunnel on isolated on locked on mab on backup_nhid 7 fdb_flush
+link show test0
+link set test0 type bridge_slave nobackup_port
+link add bo0 index 111 address 02:00:00:00:00:11 type bond mode active-backup miimon 100 updelay 200 downdelay 300 peer_notify_delay 400 use_carrier 1 primary_reselect better fail_over_mac active resend_igmp 3 num_unsol_na 4 all_slaves_active 1 min_links 0 lp_interval 5 clear_active_slave
+link show bo0
+link add test4 index 104 address 02:00:00:00:00:06 type dummy
+link set test4 addrgenmode none
+link set test4 master bo0
+link set test4 type bond_slave prio -4
+link show test4
+link add bo1 index 112 address 02:00:00:00:00:12 type bond mode active-backup arp_interval 1000 arp_missed_max 4 arp_ip_target 127.5.0.2,127.5.0.3 ns_ip6_target ::2 arp_validate filter_active arp_all_targets all
+link show bo1
+link set bo1 type bond arp_ip_target 127.5.0.4 arp_validate none
+link show bo1
+link add bo2 index 113 address 02:00:00:00:00:13 type bond mode 802.3ad miimon 100 lacp_active off lacp_rate fast coupled_control off ad_select bandwidth ad_actor_sys_prio 9 ad_user_port_key 5 ad_actor_system 02:00:00:00:00:77 xmit_hash_policy layer3+4
+link set test1 master bo2 addrgenmode none
+link set test1 type bond_slave queue_id 3
+link show bo2
+link show test1
+link add vx0 index 114 address 02:00:00:00:00:14 type vxlan id 42 group 239.1.1.1 local 127.5.0.1 dev test2 srcport 100 200 dstport 4789 ttl inherit tos 0x28 df set ageing 60 maxaddress 9 noudpcsum udp6zerocsumtx udp6zerocsumrx proxy rsc l2miss l3miss remcsumtx remcsumrx nolocalbypass
+link show vx0
+link set vx0 type vxlan ttl 5 tos inherit df unset ageing none nolearning
+link show vx0
+link add vx1 index 115 address 02:00:00:00:00:15 type vxlan external vnifilter gbp dstport 4790 reserved_bits 0xff
+link show vx1
+link add vx2 index 116 address 02:00:00:00:00:16 type vxlan id 43 remote ::2 local ::1 flowlabel 0x5 dstport 0
+link show vx2
+link add mv0 index 117 link test2 address 02:00:00:00:00:17 type macvlan mode source macaddr set 02:00:00:00:00:a1 02:00:00:00:00:a2 bcqueuelen 200 bclim -1 flag nodst
+link set mv0 type macvlan macaddr add 02:00:00:00:00:a3
+link set mv0 type macvlan macaddr del 02:00:00:00:00:a1
+link show mv0
+link set mv0 type macvlan macaddr flush
+link show mv0
+link add test3 index 105 address 02:00:00:00:00:07 type dummy
+link add iv0 index 118 link test3 type ipvlan mode l3s vepa
+link show iv0
+link add vl0 index 119 link test2 type vlan proto 802.1ad id 7 reorder_hdr off gvrp on mvrp on loose_binding on bridge_binding on ingress-qos-map 1:2 3:4 egress-qos-map 5:6
+link show vl0
+link set vl0 type vlan gvrp off mvrp off loose_binding off bridge_binding off
+link show vl0
+link add ve0 index 120 address 02:00:00:00:00:20 type veth peer name ve1 index 121 address 02:00:00:00:00:21
+link set mv0 protodown_reason 4 on protodown on
+link show mv0
+link se ve1 addr 02:00:00:00:00:22 txq 77
+link show ve1
+link delete vx0 type vxlan
+link add br1 type bridge ageing_time 10000
+link delete br1 type bridge
