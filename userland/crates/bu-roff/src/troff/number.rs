@@ -62,9 +62,9 @@ impl Troff<'_> {
             self.blanks(inside);
             let right = self.term(scale)?;
             left = match (op, second) {
-                ('+', _) => left.wrapping_add(right),
-                ('-', _) => left.wrapping_sub(right),
-                ('*', _) => left.wrapping_mul(right),
+                ('+', _) => self.fitting("addition", left.saturating_add(right))?,
+                ('-', _) => self.fitting("subtraction", left.saturating_sub(right))?,
+                ('*', _) => self.fitting("multiplication", left.saturating_mul(right))?,
                 ('/' | '%', _) if right == 0 => {
                     let what = if op == '/' { "division" } else { "modulus" };
                     self.say(&format!("error: {what} by zero"));
@@ -83,6 +83,15 @@ impl Troff<'_> {
                 _ => i64::from(left > 0 || right > 0),
             };
         }
+    }
+
+    /// A result, unless it is too large for a number.
+    fn fitting(&mut self, what: &str, value: i64) -> Option<i64> {
+        if i32::try_from(value).is_err() {
+            self.say(&format!("error: {what} overflow"));
+            return None;
+        }
+        Some(value)
     }
 
     fn term(&mut self, scale: char) -> Option<i64> {
@@ -175,7 +184,12 @@ impl Troff<'_> {
             'f' => (65536, 1),
             _ => (1, 1),
         };
-        Some(digits.saturating_mul(times) / (divisor * over))
+        let value = digits.saturating_mul(times) / (divisor * over);
+        let most = i64::from(i32::MAX);
+        if value > most {
+            self.say("error: numeric overflow");
+        }
+        Some(value.min(most))
     }
 
     /// Evaluate an expression held in a string.

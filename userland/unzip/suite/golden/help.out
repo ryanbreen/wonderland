@@ -1,0 +1,24 @@
+Usage: unzip [OPTION]... ARCHIVE [PATTERN]... [-x PATTERN...] [-d DIR]
+Extract the members of a ZIP archive, or list or test them. Quote patterns.
+ARCHIVE gets .zip added if there is no such file, and can be a pattern too.
+
+  -l  list sizes, dates, and names       -t  test the data
+  -v  list methods and checksums too     -z  show the archive's comment
+  -p  write the data to standard output  -c  the same, with the names
+  -f  replace older files, add none      -u  replace older files, add new ones
+  -T  give the archive its newest time   -Z  list like zipinfo(1)
+  -x  leave out the PATTERNs behind it   -d  extract into DIR
+
+  -n  never replace a file               -o  replace files without a question
+  -B  keep a replaced file as FILE~      -j  leave out the directories
+  -q  say less, -qq nothing              -P  PASSWORD for encrypted members
+  -a  convert the line ends of text      -aa  of all files, -b of none
+  -C  ignore case in patterns            -W  * and ? do not match a slash
+  -L  lowercase names from old systems   -LL  lowercase all names
+  -K  keep the set-ID and sticky bits    -X  restore the owner and group
+  -D  no times for directories           -DD  nor for files
+  -U  escape Unicode names               -UU  ignore them
+  -V  keep version numbers such as ;1    -^  keep control characters in names
+
+A dash in front of a letter turns the option off, as in -q-q. The variable
+UNZIP, or else UNZIPOPT, can hold options that go first.

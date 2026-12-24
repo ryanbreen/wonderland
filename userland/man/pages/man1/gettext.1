@@ -68,7 +68,8 @@ Exit 0 on success, and 1 after an error.
 .SH EXAMPLE
 .nf
 gettext \-s 'Backup finished'
-LANG=fr_FR.UTF\-8 TEXTDOMAINDIR=$HOME/locale gettext backup 'Backup finished'
+export TEXTDOMAINDIR=$HOME/locale
+LANG=fr_FR.UTF\-8 gettext backup 'Backup finished'
 echo "$(gettext backup 'Files copied:') $count"
 .fi
 .SH SEE ALSO

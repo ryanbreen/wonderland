@@ -96,9 +96,9 @@ pub(crate) fn warn(text: &str) {
         say(lines("Warning: ", text, columns()).as_bytes());
     }
 }
-/// Something that -v tells.
+/// Something that -v tells, unless -s is there.
 pub(crate) fn note(text: &str) {
-    if VERBOSE.load(Relaxed) {
+    if VERBOSE.load(Relaxed) && !silenced() {
         say(lines("Note: ", text, columns()).as_bytes());
     }
 }

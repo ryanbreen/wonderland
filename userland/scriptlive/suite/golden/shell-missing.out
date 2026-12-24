@@ -1,0 +1,4 @@
+>>> scriptlive: Starting your typescript execution by /nonexistent/nosuchsh.
+scriptlive: failed to execute /nonexistent/nosuchsh: No such file or directory
+
+>>> scriptlive: done.

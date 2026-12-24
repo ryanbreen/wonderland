@@ -1,0 +1,2 @@
+{prog}: option --vlan-priority: too large number
+{prog}: try 'curl --help' or 'curl --manual' for more information

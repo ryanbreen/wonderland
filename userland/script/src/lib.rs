@@ -6,6 +6,7 @@ mod options;
 #[cfg_attr(any(target_os = "macos", target_os = "freebsd"), path = "macos.rs")]
 mod platform;
 mod record;
+mod shell;
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     record::main(argv)

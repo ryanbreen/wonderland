@@ -71,23 +71,17 @@ pub(crate) const GONE: [&str; 8] = [
 
 /// Options for parts of libcurl that this build does not have. The reference
 /// built without them says the same.
-pub(crate) const LACKING: [&str; 16] = [
-    "alt-svc",
+pub(crate) const LACKING: [&str; 10] = [
     "dns-interface",
     "dns-ipv4-addr",
     "dns-ipv6-addr",
     "dns-servers",
-    "doh-url",
     "ech",
     "http3",
     "http3-only",
-    "interface",
-    "ip-tos",
-    "libcurl",
     "negotiate",
     "proxy-negotiate",
     "ssl-sessions",
-    "vlan-priority",
 ];
 
 /// The rule for a long name.

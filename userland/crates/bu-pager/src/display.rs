@@ -5,6 +5,7 @@ use super::{
     layout::{printable, Page},
     options::Options,
 };
+use bu_bytes::ByteSlice;
 use bu_screen::{InputMode, Screen, Terminal};
 use bu_sys::{
     screen,
@@ -35,17 +36,40 @@ impl Write for Output {
     }
 }
 
+/// The part of `text` that has room in the last line. More would wrap, and
+/// move the screen. An edited line shows its end.
+fn fit(text: &[u8], cols: usize, edit: bool) -> &[u8] {
+    // The cursor stands behind what is typed.
+    let room = cols.saturating_sub(usize::from(edit)).max(1);
+    let units = || {
+        text.unit_indices()
+            .map(|(at, unit)| (at, at + unit.width()))
+    };
+    if bu_screen::columns(text) <= room {
+        text
+    } else if edit {
+        let from = units().find(|&(at, _)| bu_screen::columns(&text[at..]) <= room);
+        &text[from.map_or(text.len(), |(at, _)| at)..]
+    } else {
+        let to = units().take_while(|&(_, end)| bu_screen::columns(&text[..end]) <= room);
+        &text[..to.last().map_or(0, |(_, end)| end)]
+    }
+}
+
 pub(crate) struct Display {
     pub tty: Terminal,
     attrs: Termios,
     screen: Option<Screen<Output>>,
     more: bool,
+    /// -X, or -+X while less runs, counts from the next file.
+    primary: bool,
     drawn: bool,
     redraw: Vec<Vec<u8>>,
 }
 
 impl Display {
-    pub fn new(more: bool) -> io::Result<Self> {
+    pub fn new(opt: &Options) -> io::Result<Self> {
+        let more = opt.more;
         let mut attrs = bu_sys::terminal_attributes(io::stdout().as_fd())?;
         let tty = Terminal::open_in(InputMode::Prompt)?;
         // more(1) takes commands on the diagnostic terminal. If it has
@@ -64,6 +88,9 @@ impl Display {
                 screen::VSTOP,
                 screen::VDISCARD,
                 screen::VLNEXT,
+                // ^Y is a command, and not a stop.
+                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+                bu_sys::terminal::cc::VDSUSP,
             ] {
                 attrs.c_cc[slot] = screen::DISABLED;
             }
@@ -73,6 +100,7 @@ impl Display {
             attrs,
             screen: None,
             more,
+            primary: opt.primary,
             drawn: false,
             redraw: Vec::new(),
         };
@@ -125,7 +153,7 @@ impl Display {
         edit: bool,
     ) -> io::Result<()> {
         let (rows, cols) = self.tty.size();
-        if !opt.primary && self.screen.is_none() {
+        if !self.primary && self.screen.is_none() {
             self.screen = Some(Screen::new(
                 Output {
                     keypad: !opt.no_keypad,
@@ -175,10 +203,10 @@ impl Display {
             rows.saturating_sub(1),
             if opt.blank { Vec::new() } else { b"~".to_vec() },
         );
-        if opt.redraw && !opt.primary {
+        if opt.redraw && !self.primary {
             self.redraw.clone_from(&lines)
         }
-        let mut label = printable(prompt);
+        let mut label = fit(&printable(prompt), cols, edit).to_vec();
         let column = bu_screen::columns(&label).saturating_add(1).min(cols);
         if !edit && (label != b":" || opt.use_color) {
             label.splice(..0, opt.style(b'P').iter().copied());
@@ -213,9 +241,10 @@ impl Display {
         if let Some(screen) = &mut self.screen {
             screen.invalidate();
         }
+        let cols = self.tty.size().1;
         let mut out = io::stdout().lock();
         out.write_all(b"\r\x1b[K")?;
-        out.write_all(&printable(text))?;
+        out.write_all(fit(&printable(text), cols, true))?;
         out.flush()
     }
 }

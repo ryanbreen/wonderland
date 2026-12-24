@@ -32,6 +32,8 @@ Choose what is stored:
   -k  use MS-DOS 8.3 names and attributes
   -l, -ll  convert the line ends of text to CR LF, or back
   -X  leave out times in seconds and owners
+  -e, -P PASSWORD  encrypt files. -e asks for the password; other users can
+      see the one behind -P. This old method is weak
   -c, -z  read comments for the entries, or for the archive
 
 Choose the output:
@@ -40,6 +42,7 @@ Choose the output:
   -g  grow the archive
   -s SIZE  split into volumes of SIZE, such as 100m; 0 joins them
   -sv  report each volume
+  -sp, -sb  wait for Enter before each new volume, and ring the bell
   -b DIR  put the temporary file in DIR
   -o  give the archive the time of its newest entry
   -T, -TT COMMAND  test the new archive before keeping it

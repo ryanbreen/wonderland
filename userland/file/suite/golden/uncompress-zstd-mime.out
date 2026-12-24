@@ -1,0 +1,7 @@
+words:  text/plain; charset=us-ascii compressed-encoding=application/zstd; charset=binary
+script: text/x-shellscript; charset=us-ascii compressed-encoding=application/zstd; charset=binary
+empty:  application/x-empty; charset=binary compressed-encoding=application/zstd; charset=binary
+two:    text/plain; charset=us-ascii compressed-encoding=application/zstd; charset=binary
+tar:    application/x-tar; charset=binary compressed-encoding=application/zstd; charset=binary
+gzip:   application/gzip; charset=binary compressed-encoding=application/zstd; charset=binary
+plain:  text/plain; charset=us-ascii compressed-encoding=application/zstd; charset=binary

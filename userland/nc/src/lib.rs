@@ -311,7 +311,7 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
             http(&mut stream, host, port)?;
             return Ok(stream);
         }
-        Proxy::Five => (5, socks::five(&mut stream, place, None, false)),
+        Proxy::Five => (5, socks::five(&mut stream, place, None)),
         // Version 4 has numeric addresses only.
         Proxy::Four => {
             let four = Options {

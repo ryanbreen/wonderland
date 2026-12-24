@@ -1,0 +1,11 @@
+Archive:  z.zip
+the comment
+second line
+    testing: hello.txt                OK
+    testing: numbers                  OK
+    testing: d/                       OK
+    testing: d/bin.dat                OK
+    testing: d/unix.txt               OK
+    testing: d/e/                     OK
+    testing: d/e/Deep.TXT             OK
+No errors detected in compressed data of z.zip.

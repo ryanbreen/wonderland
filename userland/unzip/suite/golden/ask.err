@@ -1,0 +1,2 @@
+replace hello.txt? [y]es, [n]o, [A]ll, [N]one, [r]ename: error:  invalid response [maybe]
+replace hello.txt? [y]es, [n]o, [A]ll, [N]one, [r]ename: replace numbers? [y]es, [n]o, [A]ll, [N]one, [r]ename: replace d/unix.txt? [y]es, [n]o, [A]ll, [N]one, [r]ename: new name: 

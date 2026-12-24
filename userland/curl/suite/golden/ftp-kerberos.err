@@ -1,0 +1,10 @@
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
+< 220 Fixture FTP server ready.
+* Trying mechanism GSSAPI...
+> AUTH GSSAPI
+< 502 Command not implemented.
+* server does not support the security extensions
+* secure login failed
+* closing connection #0
+{prog}: (8) secure login failed

@@ -65,18 +65,20 @@ fn complain(what: &str, path: &Path, error: &io::Error) {
     command::report(NAME, &command::message(&parts));
 }
 
-/// A page's source as it looks on a terminal of 80 columns.
-fn format(text: &[u8], name: &Path, pages: &Path) -> io::Result<Vec<u8>> {
+/// A page's source as it looks on a terminal of 80 columns. The files that it
+/// includes come from the first of `roots`, its own hierarchy, or else from
+/// the others, as man(1) has it.
+fn format(text: &[u8], name: &Path, roots: &[PathBuf]) -> io::Result<Vec<u8>> {
     let expander = Expander {
         command: NAME,
         here: false,
-        hierarchies: vec![pages.to_owned()],
-        root: Some(pages.to_owned()),
+        hierarchies: roots.to_vec(),
+        root: roots.first().cloned(),
     };
     let mut whole = Vec::new();
     expander
         .expand(name.as_os_str(), text, &mut whole)
-        .map_err(|_| io::Error::other("its .so requests do not end"))?;
+        .map_err(|endless| io::Error::other(endless.reason()))?;
     let settings = bu_roff::Settings {
         overstrike: true,
         man: true,
@@ -97,9 +99,10 @@ fn format(text: &[u8], name: &Path, pages: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Write one formatted page, unless the one there is as new as its source.
-fn update(entry: &Entry, pages: &Path, cats: &Path) -> io::Result<()> {
+fn update(entry: &Entry, roots: &[PathBuf], cats: &Path) -> io::Result<()> {
     let file = name::file(&entry.name, &entry.extension);
-    let source = match page::find(&pages.join(format!("man{}", entry.section)).join(&file)) {
+    let directory = roots[0].join(format!("man{}", entry.section));
+    let source = match page::find(&directory.join(&file)) {
         Ok(source) => source,
         // mandb(8) drops the entry of a page that is gone.
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -112,7 +115,7 @@ fn update(entry: &Entry, pages: &Path, cats: &Path) -> io::Result<()> {
     if fs::metadata(&target).is_ok_and(|m| m.mtime() == modified) {
         return Ok(());
     }
-    let text = format(&page::read(&source)?, &source, pages)?;
+    let text = format(&page::read(&source)?, &source, roots)?;
     let mut packed = Vec::new();
     bu_flate::encode(&mut &text[..], &mut packed, Format::Gzip, 9, None, 0)?;
     // A reader sees the old page or the new one whole.
@@ -135,8 +138,9 @@ fn writable(directory: &Path) -> io::Result<()> {
     fs::remove_file(trial)
 }
 
-/// Format one section, and return the status it calls for.
-fn section(index: &Index, name: &str, pages: &Path, cache: &Path) -> io::Result<u8> {
+/// Format one section of the first of `roots`, and return the status it calls
+/// for.
+fn section(index: &Index, name: &str, roots: &[PathBuf], cache: &Path) -> io::Result<u8> {
     let mut entries: Vec<&Entry> = index
         .entries
         .iter()
@@ -153,14 +157,14 @@ fn section(index: &Index, name: &str, pages: &Path, cache: &Path) -> io::Result<
     }
     let mut out = io::stdout();
     let title = format!("\nUpdating cat files for section {name} of man hierarchy ");
-    out.write_all(&[title.as_bytes(), pages.as_os_str().as_bytes(), b"\n"].concat())?;
+    out.write_all(&[title.as_bytes(), roots[0].as_os_str().as_bytes(), b"\n"].concat())?;
     let mut status = 0;
     for (i, entry) in entries.iter().enumerate() {
         let end = if i + 1 < entries.len() { ", " } else { ".\n" };
         let name = name::encode(&entry.name);
         out.write_all(&[&name, end.as_bytes()].concat())?;
         out.flush()?;
-        if let Err(e) = update(entry, pages, &cats) {
+        if let Err(e) = update(entry, roots, &cats) {
             complain("cannot format ", Path::new(OsStr::from_bytes(&name)), &e);
             status = UNFORMATTED;
         }
@@ -211,20 +215,24 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         None => config.global(),
     };
-    let mut done: Vec<PathBuf> = Vec::new();
-    let mut statuses = Vec::new();
+    let mut hierarchies: Vec<PathBuf> = Vec::new();
     for path in paths {
-        let pages = match config::absolute(&path) {
-            Ok(pages) => pages,
+        match config::absolute(&path) {
+            Ok(pages) if !pages.is_dir() => (),
+            Ok(pages) if hierarchies.iter().any(|d| config::same(d, &pages)) => (),
+            Ok(pages) => hierarchies.push(pages),
             Err(e) => {
                 command::report(NAME, bu_diag::file_error(&e).as_bytes());
                 return ExitCode::FAILURE;
             }
-        };
-        if !pages.is_dir() || done.iter().any(|d| config::same(d, &pages)) {
-            continue;
         }
-        let cache = config.cache(&pages);
+    }
+    let mut statuses = Vec::new();
+    for pages in &hierarchies {
+        // Its own files come first, and then those of the others in order.
+        let others = hierarchies.iter().filter(|other| *other != pages);
+        let roots: Vec<_> = [pages].into_iter().chain(others).cloned().collect();
+        let cache = config.cache(pages);
         let file = cache.join(index::FILE);
         let index = match Index::read(&file) {
             Ok(index) => index,
@@ -235,7 +243,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
         };
         for name in &sections {
-            match section(&index, name, &pages, &cache) {
+            match section(&index, name, &roots, &cache) {
                 Ok(status) => statuses.push(status),
                 Err(e) => {
                     let diag = bu_diag::Diagnostics(NAME);
@@ -243,7 +251,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 }
             }
         }
-        done.push(pages);
     }
     // An operational error matters more than a page's.
     [bu_diag::FAILURE, UNFORMATTED]

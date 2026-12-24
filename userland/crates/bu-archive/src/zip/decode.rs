@@ -29,6 +29,21 @@ impl Mismatch {
     }
 }
 
+/// The data are fine as such, but there are more or fewer than the archive says.
+#[derive(Debug)]
+pub(super) struct WrongSize;
+impl std::error::Error for WrongSize {}
+impl std::fmt::Display for WrongSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("incorrect ZIP member size")
+    }
+}
+impl WrongSize {
+    fn error() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidData, Self)
+    }
+}
+
 struct Checked<W> {
     out: W,
     left: u64,
@@ -37,7 +52,7 @@ struct Checked<W> {
 impl<W: Write> Write for Checked<W> {
     fn write(&mut self, data: &[u8]) -> Result<usize> {
         if data.len() as u64 > self.left {
-            return Err(bad("ZIP output exceeds declared size"));
+            return Err(WrongSize::error());
         }
         let n = self.out.write(data)?;
         self.crc = bu_crc::crc32(self.crc, &data[..n]);
@@ -137,7 +152,7 @@ impl Member {
             _ => return Err(bad("invalid ZIP method")),
         }
         if raw.limit() != 0 || dest.left != 0 {
-            return Err(bad("incorrect ZIP member size"));
+            return Err(WrongSize::error());
         }
         if dest.crc != self.crc {
             let mismatch = Mismatch {

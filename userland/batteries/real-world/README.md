@@ -117,8 +117,9 @@ conversation, both times.
 The scripts run in a throwaway container without privileges, mounts, credentials, or a way
 to the Internet, with limits on memory, processes, and time. Every host name in it
 leads to mitmproxy, whose throwaway certificate authority is in the system's store, so
-a script needs no change. Each run gets a new container. The two sides are alike except
-for what the first folder in PATH links to: Debian's program, or ours.
+a script needs no change. All runs of a comparison share one container, and each run gets a
+private space and an empty work folder in it. The two sides are alike except for what the
+first folder in PATH links to: Debian's program, or ours.
 
 ## What is compared
 

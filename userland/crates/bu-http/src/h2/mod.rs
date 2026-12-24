@@ -46,6 +46,9 @@ pub const END_HEADERS: u8 = 4;
 const PADDED: u8 = 8;
 const PRIORITIZED: u8 = 32;
 
+/// What is wrong with a server whose first bytes are no HTTP/2.
+pub const FOREIGN: &str = "the server did not start with its settings";
+
 /// Why an exchange failed. It is inside the `io::Error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -516,7 +519,12 @@ impl<S: Read + Write> Exchange<S> {
                 [high, middle, low, ..] => u32::from_be_bytes([0, high, middle, low]) as usize,
                 _ => 0,
             };
-            ensure(size <= FRAME, "frame too large")?;
+            let reason = if self.settled {
+                "frame too large"
+            } else {
+                FOREIGN
+            };
+            ensure(size <= FRAME, reason)?;
             let whole = if self.raw.len() < 9 { 9 } else { 9 + size };
             let left = whole - self.raw.len();
             if left == 0 {
@@ -559,10 +567,7 @@ impl<S: Read + Write> Exchange<S> {
     fn receive(&mut self, next: &Frame) -> io::Result<()> {
         let first = std::mem::replace(&mut self.settled, true);
         let settles = next.kind == SETTINGS && next.flags & END == 0;
-        ensure(
-            first || settles,
-            "the server did not start with its settings",
-        )?;
+        ensure(first || settles, FOREIGN)?;
         self.idle += 1;
         ensure(self.idle <= IDLE, "too many frames without a reply")?;
         // An earlier stream has ended, and what still comes for it means

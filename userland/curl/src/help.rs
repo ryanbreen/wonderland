@@ -27,6 +27,7 @@ Output
  -v, --trace FILE, --trace-ascii FILE
                  show what goes on, with every byte in FILE
  -w FORMAT       print transfer information such as %{http_code}
+ --libcurl FILE  write a C program that does the same as this command
 Requests
  -L, -f          follow redirects or fail on HTTP errors
  -I, -i, -D FILE request headers only, include headers, or save them
@@ -60,6 +61,7 @@ Credentials and TLS
                  show the server a certificate, and prove it with the key
  -k              skip certificate checks (unsafe)
  --hsts FILE     remember which hosts want HTTPS
+ --alt-svc FILE  remember where else a server gives its replies
  --ssl-reqd      demand TLS from an FTP server (--ssl only asks for it)
 Connections
  --proto LIST    allow only the listed protocols, as in =https
@@ -68,6 +70,9 @@ Connections
                  use a SOCKS proxy (also --socks4, --socks4a, --socks5)
  --unix-socket FILE
                  connect to a socket in the file system
+ --interface NAME, --doh-url URL
+                 start at this interface or address, or look up names
+                 with DNS over HTTPS
  -4, -6          use only IPv4, or only IPv6
  --http1.1, --http2
                  speak this version of HTTP
@@ -84,7 +89,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns pop3 pop3s smtp smtps telnet tftp ws wss
-Features: brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
+Features: alt-svc brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 
@@ -115,7 +120,22 @@ pub(crate) fn show(name: &str, next: Option<Text>) {
 }
 
 fn page(text: &[u8]) -> Vec<u8> {
-    let text = bu_roff::render(text, console::columns().min(100), false);
+    // Neither move text to the right margin nor cut words. The title of a
+    // whole page sets these from the registers and the string.
+    let width = console::columns().min(100);
+    let settings = bu_roff::Settings {
+        plain: true,
+        man: true,
+        registers: vec![
+            ("LL".into(), format!("{width}n")),
+            ("HY".into(), "0".into()),
+        ],
+        strings: vec![("AD".into(), "l".into())],
+        ..Default::default()
+    };
+    let text = String::from_utf8_lossy(text);
+    let document = ("curl.1".into(), format!(".ll {width}n\n.nh\n.ad l\n{text}"));
+    let (text, _) = bu_roff::nroff(&settings, &[document], &mut io::sink());
     let start = text.iter().position(|b| *b != b'\n').unwrap_or(0);
     [text[start..].trim_ascii_end(), b"\n"].concat()
 }

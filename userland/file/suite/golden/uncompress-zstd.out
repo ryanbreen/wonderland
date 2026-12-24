@@ -1,0 +1,7 @@
+words:  ASCII text (Zstandard compressed data (v0.8+), Dictionary ID: None)
+script: POSIX shell script, ASCII text executable (Zstandard compressed data (v0.8+), Dictionary ID: None)
+empty:  empty (Zstandard compressed data (v0.8+), Dictionary ID: None)
+two:    ASCII text (Zstandard compressed data (v0.8+), Dictionary ID: None)
+tar:    POSIX tar archive (GNU) (Zstandard compressed data (v0.8+), Dictionary ID: None)
+gzip:   gzip compressed data, was "words", last modified: Thu Dec 24 14:37:29 2026, from Unix (Zstandard compressed data (v0.8+), Dictionary ID: None)
+plain:  ASCII text (Zstandard compressed data (v0.8+), Dictionary ID: None)

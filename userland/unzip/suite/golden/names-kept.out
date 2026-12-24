@@ -1,0 +1,15 @@
+Archive:  z.zip
+ extracting: dest/a;1                
+ extracting: dest/b;12               
+ extracting: dest/c;x                
+ extracting: dest/d;                 
+ extracting: dest/e;1/f              
+ extracting: dest/sp ace             
+ extracting: dest/ctl^A^[[2J         
+ extracting: dest/tab^Inl^J          
+ extracting: dest/back\slash         
+ extracting: dest/q"uote             
+ extracting: dest/-dash              
+ extracting: dest/dot.               
+ extracting: dest/.hid               
+ extracting: dest/tr                 

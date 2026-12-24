@@ -1,0 +1,20 @@
+Archive:  z.zip
+Zip file size: 1530 bytes, number of entries: 17
+-rw-a--     3.0 fat        5 b- stor 20-Feb-03 04:05 FAT.TXT
+-r-x-hs     3.0 fat        5 b- stor 20-Feb-03 04:05 RUN.EXE
+drwx---     3.0 fat        0 b- stor 20-Feb-03 04:05 DIR
+-rw-r--r--  3.0 fat        5 b- stor 20-Feb-03 04:05 agrees
+-rw----     3.0 fat        5 b- stor 20-Feb-03 04:05 differs
+Vrw----     3.0 ntf        0 b- stor 20-Feb-03 04:05 LABEL
+-h---rwed   3.0 ami        5 b- stor 20-Feb-03 04:05 amiga
+RWED,RE,R   3.0 vms        5 b- stor 20-Feb-03 04:05 vms
+-rw-r--r--  3.0 mac        5 b- stor 20-Feb-03 04:05 mac
+-rw-r--r--  3.0 ???        5 b- stor 20-Feb-03 04:05 unknown
+prw-r--r--  3.0 unx        0 b- stor 20-Feb-03 04:05 fifo
+crw-------  3.0 unx        0 b- stor 20-Feb-03 04:05 char
+brw-------  3.0 unx        0 b- stor 20-Feb-03 04:05 block
+srwxr-xr-x  3.0 unx        0 b- stor 20-Feb-03 04:05 socket
+lrwxrwxrwx  3.0 unx        2 b- stor 20-Feb-03 04:05 link
+-rwsr-sr-t  3.0 unx        5 b- stor 20-Feb-03 04:05 set
+-rwSr-Sr-T  3.0 unx        5 b- stor 20-Feb-03 04:05 Set
+17 files, 52 bytes uncompressed, 52 bytes compressed:  0.0%

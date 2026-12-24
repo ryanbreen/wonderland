@@ -1,0 +1,967 @@
+//! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
+use crate::edit::{word, Result, Text, Visual, ESCAPE, NO_CHARACTER};
+use crate::motion::{blank, next, prev, Keys, Pos};
+use crate::operate::{MOST_TEXT, TOO_LONG};
+use bu_bytes::ByteSlice;
+use bu_lines::RegisterShape;
+use bu_screen::Key;
+
+/// What an insertion remembers until Escape.
+#[derive(Default)]
+pub struct Insertion {
+    /// The text of the last insertion, which Ctrl-A types again.
+    pub(crate) last: Vec<u8>,
+    /// Ctrl-O runs one command and comes back. If the cursor was past the last character,
+    /// it keeps the line.
+    pub(crate) once: Option<Option<usize>>,
+    start: Pos,
+    copies: usize,
+    /// Each copy goes on a new line.
+    open: bool,
+    replace: bool,
+    /// The characters that replace mode wrote over, or nothing where it added one.
+    replaced: Vec<Vec<u8>>,
+    /// The text so far, as it was typed.
+    typed: Vec<u8>,
+    /// The line has only the blanks that autoindent put there.
+    pub(crate) indented: bool,
+    /// The indent that ^ Ctrl-D took from this line only.
+    kept: Option<Vec<u8>>,
+    /// The other lines of a block that get the same text.
+    block: Option<(Vec<usize>, Edge)>,
+    /// The column that the cursor goes to after that.
+    left: usize,
+    quote: Option<Quote>,
+    /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
+    register: Option<bool>,
+}
+
+/// Where a block's text goes on each of its lines.
+#[derive(Clone, Copy)]
+pub(crate) enum Edge {
+    /// A display column. Shorter lines are skipped.
+    Column(usize),
+    /// A display column. Shorter lines get spaces up to it.
+    Padded(usize),
+    /// The end of the line.
+    End,
+}
+
+/// A character given by its number after Ctrl-V.
+#[derive(Default)]
+struct Quote {
+    radix: u32,
+    digits: usize,
+    value: u32,
+}
+
+impl Quote {
+    /// Take a key. Returns whether the number can go on.
+    fn digit(&mut self, b: u8) -> bool {
+        if self.digits == 0 && self.radix == 0 {
+            self.radix = match b {
+                b'0'..=b'9' => 10,
+                b'x' | b'X' | b'u' | b'U' => 16,
+                b'o' | b'O' => 8,
+                _ => return false,
+            };
+            if !b.is_ascii_digit() {
+                // The number of digits is at most what is left to 8.
+                self.digits = match b {
+                    b'x' | b'X' => 6,
+                    b'u' => 4,
+                    b'U' => 0,
+                    _ => 5,
+                };
+                return true;
+            }
+            self.digits = 5;
+        }
+        let Some(digit) = char::from(b).to_digit(self.radix) else {
+            return false;
+        };
+        let value = self.value * self.radix + digit;
+        if matches!(self.radix, 8 | 10) && value > 255 || self.digits == 8 {
+            return false;
+        }
+        self.value = value;
+        self.digits += 1;
+        true
+    }
+    fn full(&self) -> bool {
+        self.digits == 8
+    }
+    fn text(&self) -> Result<Vec<u8>> {
+        let c = char::from_u32(self.value).ok_or("No such character")?;
+        // A line cannot hold a newline. As in Vim, it stands for a NUL.
+        let c = if c == '\n' { '\0' } else { c };
+        Ok(c.to_string().into_bytes())
+    }
+}
+
+impl Insertion {
+    /// Whether the next key is data, and not a command or a mapping.
+    pub(crate) fn quoting(&self) -> bool {
+        self.quote.is_some() || self.register.is_some()
+    }
+    pub(crate) fn replacing(&self) -> bool {
+        self.replace
+    }
+    /// Forget typed text that was erased.
+    fn forget(&mut self, mut erased: &[u8]) {
+        while !erased.is_empty() {
+            let (rest, character) = erased.split_at(prev(erased, erased.len()));
+            if !self.typed.ends_with(character) {
+                break;
+            }
+            self.typed.truncate(self.typed.len() - character.len());
+            erased = rest;
+        }
+    }
+}
+
+impl Visual {
+    /// Start an insertion that Escape repeats up to `copies` times.
+    pub(crate) fn begin(&mut self, copies: usize, open: bool) {
+        self.anchor = None;
+        if let Some(saved) = &mut self.watched {
+            saved.2 = self.pos.col;
+        }
+        self.insertion = Insertion {
+            last: std::mem::take(&mut self.insertion.last),
+            start: self.pos,
+            copies,
+            open,
+            indented: self.insertion.indented,
+            ..Insertion::default()
+        };
+        self.inserting = true;
+    }
+
+    /// Insert at the cursor's line, and with Escape in the other lines of a block.
+    pub(crate) fn begin_block(&mut self, rows: Vec<usize>, edge: Edge, left: usize) -> Result<()> {
+        if let Some(&row) = rows.first() {
+            let col = self.edge(row, edge)?.unwrap_or(0);
+            self.pos = Pos::new(row, col);
+        }
+        self.begin(1, false);
+        self.insertion.block = Some((rows, edge));
+        self.insertion.left = left;
+        Ok(())
+    }
+
+    /// The offset of a block's edge in a line, which gets the spaces that it needs. A tab
+    /// that lies across the edge is split into spaces.
+    fn edge(&mut self, row: usize, edge: Edge) -> Result<Option<usize>> {
+        let line = self.line(row);
+        let (column, pad) = match edge {
+            Edge::End => return Ok(Some(line.len())),
+            Edge::Column(column) => (column, false),
+            Edge::Padded(column) => (column, true),
+        };
+        let (at, short) = self.columns().reach(line, column);
+        if short == 0 {
+            return Ok(Some(at));
+        }
+        let rest = match line[at..].strip_prefix(b"\t") {
+            Some(rest) => {
+                let start = column - short;
+                let width = self.columns().width(&line[..=at]) - start;
+                [vec![b' '; width - short].as_slice(), rest].concat()
+            }
+            None if !pad => return Ok((at < line.len()).then_some(at)),
+            // A wide character moves on whole.
+            None => line[at..].to_vec(),
+        };
+        let text = [&line[..at], &vec![b' '; short], &rest].concat();
+        self.editor.buffer.edit(row - 1, 1, vec![text.into()])?;
+        Ok(Some(at + short))
+    }
+
+    /// The commands that start an insertion.
+    pub(crate) fn insert_command(&mut self, keys: Keys, n: usize) -> Result<()> {
+        let line = self.line(self.pos.row);
+        match keys {
+            (b'g', b'I') => self.pos.col = 0,
+            (b'g', _) => {
+                if let Ok((row, col)) = self.editor.buffer.marked(b'^') {
+                    self.pos = self.clamp(Pos::new(row, col), true);
+                }
+            }
+            (_, b'a') => self.pos.col = next(line, self.pos.col),
+            (_, b'A') => self.pos.col = line.len(),
+            (_, b'I') => {
+                let blanks = line.iter().take_while(|b| blank(b)).count();
+                self.pos.col = blanks;
+            }
+            (_, b'o' | b'O') => self.open_line(keys.1 == b'o')?,
+            _ => (),
+        }
+        if !matches!(keys, (0, b'o' | b'O')) {
+            self.set_place(self.pos);
+        }
+        self.begin(n, matches!(keys, (0, b'o' | b'O')));
+        if keys == (0, b'R') {
+            self.insertion.replace = true;
+        }
+        Ok(())
+    }
+
+    fn open_line(&mut self, below: bool) -> Result<()> {
+        if self.editor.buffer.is_empty() {
+            // A text without lines shows an empty one, which stays.
+            self.editor.buffer.edit(0, 0, vec![Text::from(&b""[..])])?;
+        }
+        let row = self.pos.row;
+        let line = self.line(row);
+        let blanks = line.iter().take_while(|b| blank(b)).count();
+        let mut indent = self.indent_after(line, below);
+        if !below && self.smart() && line[blanks..].starts_with(b"}") {
+            // The new line is inside the block that ends here.
+            let width = self.columns().width(&indent);
+            indent = self.editor.gap(0, width + self.editor.shift_width());
+        }
+        let at = row - usize::from(!below);
+        self.pos = Pos::new(at + 1, indent.len());
+        self.insertion.indented = !indent.is_empty();
+        self.editor.buffer.edit(at, 0, vec![indent.into()])
+    }
+
+    /// The blanks that autoindent keeps from a line.
+    pub(crate) fn indent_of(&self, row: usize) -> Vec<u8> {
+        self.indent_after(self.line(row), false)
+    }
+
+    fn smart(&self) -> bool {
+        self.editor.flag("smartindent") && self.editor.flag("autoindent")
+    }
+
+    /// The indent of a new line next to this text, and with `below` after it.
+    fn indent_after(&self, line: &[u8], below: bool) -> Vec<u8> {
+        if !self.editor.flag("autoindent") {
+            return vec![];
+        }
+        let blanks = line.iter().take_while(|b| blank(b)).count();
+        let mut width = self.columns().width(&line[..blanks]);
+        if self.editor.flag("smartindent") && below {
+            // Vim's reference manual, smartindent and cinwords.
+            let text = line[blanks..].trim_ascii_end();
+            let start = text.iter().take_while(|&&b| word(b)).count();
+            let keywords: [&[u8]; 6] = [b"if", b"else", b"while", b"do", b"for", b"switch"];
+            if text.ends_with(b"{") || keywords.contains(&&text[..start]) {
+                width += self.editor.shift_width();
+            }
+        }
+        self.editor.gap(0, width)
+    }
+
+    /// Return from the command that Ctrl-O asked for.
+    pub(crate) fn resume_insertion(&mut self) {
+        if let Some(end) = self.insertion.once.take() {
+            // After the end of a line, the insertion goes on after its last character.
+            let line = self.line(self.pos.row);
+            let last = self.pos.col == prev(line, line.len());
+            let same = end == Some(self.pos.row) && !self.moved;
+            if last && (same || self.goal == Some(usize::MAX)) {
+                self.pos.col = line.len();
+            }
+        }
+        let replace = self.insertion.replace;
+        self.begin(1, false);
+        self.insertion.replace = replace;
+        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+    }
+
+    /// End the change so far, for a cursor key: what comes after it is another.
+    fn pause(&mut self) {
+        self.keys.pop();
+        self.keys.push(Key::Escape);
+        self.remember_change();
+        let replace = self.insertion.replace;
+        self.begin(1, false);
+        self.insertion.replace = replace;
+        self.keys = vec![Key::Byte(if replace { b'R' } else { b'i' })];
+    }
+
+    /// Take a key of insert or replace mode.
+    pub(crate) fn input_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
+        if self.insertion.quoting() {
+            return self.quoted_key(key, character);
+        }
+        let p = self.pos;
+        let line = self.line(p.row);
+        match key {
+            Key::Escape | Key::Byte(3) => {
+                self.end_insertion(key == Key::Escape)?;
+                self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+            }
+            // Ctrl-O
+            Key::Byte(15) => {
+                self.end_insertion(true)?;
+                let line = self.line(self.pos.row);
+                let past = self.pos.col > 0 && self.pos.col == line.len();
+                if past {
+                    self.pos.col = prev(line, self.pos.col);
+                }
+                self.insertion.once = Some(past.then_some(self.pos.row));
+                self.keys.pop();
+                self.keys.push(Key::Escape);
+            }
+            // Ctrl-V and Ctrl-Q
+            Key::Byte(22 | 17) => self.insertion.quote = Some(Quote::default()),
+            // Ctrl-R
+            Key::Byte(18) => self.insertion.register = Some(false),
+            // Ctrl-A, and Ctrl-@ which also ends the insertion
+            Key::Byte(b @ (0 | 1)) => {
+                if self.insertion.last.is_empty() {
+                    return self.refuse("No inserted text yet");
+                }
+                let last = self.insertion.last.clone();
+                self.type_text(&last)?;
+                if b == 0 {
+                    self.input_key(Key::Escape, &[])?;
+                }
+            }
+            // Ctrl-E and Ctrl-Y copy the character below or above.
+            Key::Byte(b @ (5 | 25)) => {
+                let row = if b == 5 { p.row + 1 } else { p.row - 1 };
+                let other = self.editor.buffer.line(row).unwrap_or_default();
+                let columns = self.columns();
+                let (at, _) = columns.reach(other, columns.width(&line[..p.col]));
+                if at < other.len() {
+                    let text = other[at..next(other, at)].to_vec();
+                    self.insertion.indented = false;
+                    self.wrap(&text)?;
+                    self.type_plain(&text)?;
+                }
+            }
+            // Ctrl-U and Ctrl-W
+            Key::Byte(b @ (21 | 23)) => self.erase_back(b == 23)?,
+            Key::Byte(b @ (4 | 20)) => self.indent_line(b == 20)?,
+            // Ctrl-] completes an abbreviation.
+            Key::Byte(29) => self.abbreviate()?,
+            // Ctrl-G, Ctrl-K, Ctrl-N, Ctrl-P, Ctrl-X
+            Key::Byte(b @ (7 | 11 | 14 | 16 | 24)) => {
+                let what = match b {
+                    7 => "Ctrl-G is not available in insert mode",
+                    11 => "Digraphs are not available; use Ctrl-V u and the character's number",
+                    _ => "Completion is not available",
+                };
+                return self.refuse(what);
+            }
+            Key::Byte(b) => {
+                if !word(b) {
+                    self.abbreviate()?;
+                }
+                if b.is_ascii_control() && b != b'\t' && self.editor.flag("beautify") {
+                    return Ok(());
+                }
+                self.type_character(character)?;
+                if matches!(b, b')' | b'}' | b']') && self.editor.flag("showmatch") {
+                    let after = self.pos;
+                    self.pos.col = prev(self.line(after.row), after.col);
+                    self.show_match = self.motion((0, b'%'), 0, None).ok().map(|m| m.0);
+                    self.pos = after;
+                }
+            }
+            Key::Enter => {
+                self.abbreviate()?;
+                self.new_line()?;
+            }
+            Key::Paste(data) => self.paste(&data)?,
+            Key::Backspace => self.backspace()?,
+            Key::Delete if p.col < line.len() => {
+                self.erase(p, Pos::new(p.row, next(line, p.col)))?
+            }
+            Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
+            Key::Insert => self.insertion.replace = !self.insertion.replace,
+            Key::Left | Key::Right | Key::Home | Key::End => {
+                let col = match key {
+                    Key::Left => prev(line, p.col),
+                    Key::Right => next(line, p.col),
+                    Key::Home => 0,
+                    _ => line.len(),
+                };
+                self.pause();
+                self.pos.col = col;
+                self.insertion.start = self.pos;
+                self.goal = None;
+            }
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
+                let columns = self.columns();
+                let goal = match self.goal {
+                    Some(goal) => goal,
+                    None => columns.width(&line[..p.col]),
+                };
+                self.pause();
+                let page = self.height.saturating_sub(2).max(1);
+                let row = match key {
+                    Key::Up => p.row.saturating_sub(1),
+                    Key::Down => p.row + 1,
+                    Key::PageUp => p.row.saturating_sub(page),
+                    _ => p.row + page,
+                }
+                .clamp(1, self.end());
+                self.pos = Pos::new(row, columns.reach(self.line(row), goal).0);
+                self.insertion.start = self.pos;
+                self.goal = Some(goal);
+                return Ok(());
+            }
+            _ => (),
+        }
+        self.goal = None;
+        Ok(())
+    }
+
+    /// Say why a key does nothing, and stay in insert mode.
+    fn refuse(&mut self, why: &str) -> Result<()> {
+        self.message = why.as_bytes().to_vec();
+        self.alert = self.editor.flag("errorbells");
+        Ok(())
+    }
+
+    /// A key after Ctrl-V or Ctrl-R.
+    fn quoted_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
+        if let Some(plain) = self.insertion.register.take() {
+            let Key::Byte(name) = key else { return Ok(()) };
+            // Ctrl-O and Ctrl-P before the name put the text in as it is.
+            if matches!(name, 15 | 16 | 18) && !plain {
+                self.insertion.register = Some(name != 18);
+                return Ok(());
+            }
+            let Ok((lines, shape)) = self.contents(name) else {
+                return Ok(());
+            };
+            let mut text = lines.join(&b'\n');
+            if shape != RegisterShape::Chars {
+                text.push(b'\n');
+            }
+            return if plain {
+                self.paste(&text)
+            } else {
+                self.type_text(&text)
+            };
+        }
+        let Some(mut quote) = self.insertion.quote.take() else {
+            return Ok(());
+        };
+        if let Key::Byte(b) = key {
+            if quote.digit(b) {
+                if quote.full() {
+                    let text = quote.text()?;
+                    self.wrap(&text)?;
+                    return self.type_plain(&text);
+                }
+                self.insertion.quote = Some(quote);
+                return Ok(());
+            }
+        }
+        let number = quote.radix > 0;
+        if number {
+            let text = quote.text()?;
+            self.wrap(&text)?;
+            self.type_plain(&text)?;
+        }
+        let text: &[u8] = match key {
+            // The key that ends a number has its own meaning.
+            _ if number => return self.input_key(key, character),
+            Key::Byte(10) => b"\0",
+            Key::Byte(_) => character,
+            Key::Escape => &[ESCAPE],
+            Key::Enter => b"\r",
+            Key::Backspace => b"\x7f",
+            Key::Paste(data) => return self.paste(&data),
+            _ => return self.refuse(NO_CHARACTER),
+        };
+        self.wrap(text)?;
+        self.type_plain(text)
+    }
+
+    /// Type text as from the keyboard, but without abbreviations.
+    fn type_text(&mut self, text: &[u8]) -> Result<()> {
+        for (i, unit) in text.unit_indices() {
+            if text[i] == b'\n' {
+                self.new_line()?;
+            } else {
+                self.type_character(&text[i..i + unit.width()])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn type_character(&mut self, character: &[u8]) -> Result<()> {
+        self.smart_indent(character)?;
+        self.insertion.indented = false;
+        if !character.first().is_some_and(blank) {
+            self.wrap(character)?;
+        }
+        if character == b"\t" {
+            let text = self.tab();
+            if text != b"\t" {
+                // The tabs and spaces before the cursor are put together again.
+                let typed = self.insertion.typed.clone();
+                self.type_plain(&text)?;
+                self.tidy_blanks()?;
+                self.insertion.typed = [typed.as_slice(), b"\t"].concat();
+                return Ok(());
+            }
+        }
+        self.type_plain(character)
+    }
+
+    /// Insert one character, or write over the one at the cursor.
+    fn type_plain(&mut self, text: &[u8]) -> Result<()> {
+        if self.insertion.replace {
+            let mut rest = text;
+            while !rest.is_empty() {
+                let (character, tail) = rest.split_at(next(rest, 0));
+                let p = self.pos;
+                let line = self.line(p.row);
+                let end = Pos::new(p.row, next(line, p.col));
+                self.insertion.replaced.push(line[p.col..end.col].to_vec());
+                self.erase(p, end)?;
+                self.insert(character)?;
+                rest = tail;
+            }
+        } else {
+            self.insert(text)?;
+        }
+        self.insertion.typed.extend_from_slice(text);
+        Ok(())
+    }
+
+    /// What a Tab adds at the cursor.
+    fn tab(&self) -> Vec<u8> {
+        let line = &self.line(self.pos.row)[..self.pos.col];
+        let step = self.tab_step(line);
+        let column = self.columns().width(line);
+        if step == self.editor.num("tabstop") && !self.editor.flag("expandtab") {
+            b"\t".to_vec()
+        } else {
+            vec![b' '; step - column % step]
+        }
+    }
+
+    /// How far apart the places are that a Tab after this text goes to.
+    fn tab_step(&self, before: &[u8]) -> usize {
+        let soft = self.editor.num("softtabstop");
+        if self.editor.flag("smarttab") && before.iter().all(blank) {
+            self.editor.shift_width()
+        } else if soft > 0 {
+            soft
+        } else {
+            self.editor.num("tabstop")
+        }
+        .max(1)
+    }
+
+    /// Without expandtab, use tabs for the blanks before the cursor.
+    fn tidy_blanks(&mut self) -> Result<()> {
+        if self.editor.flag("expandtab") || self.insertion.replace {
+            return Ok(());
+        }
+        let p = self.pos;
+        let line = self.line(p.row);
+        let start = p.col - line[..p.col].iter().rev().take_while(|b| blank(b)).count();
+        let columns = self.columns();
+        let from = columns.width(&line[..start]);
+        let to = columns.width(&line[..p.col]);
+        let blanks = self.editor.gap(from, to - from);
+        self.erase(Pos::new(p.row, start), p)?;
+        self.insert(&blanks)
+    }
+
+    /// With smartindent, a closing brace that starts a line goes under the line of its
+    /// opening brace, and # to the first column.
+    fn smart_indent(&mut self, character: &[u8]) -> Result<()> {
+        let p = self.pos;
+        let line = self.line(p.row);
+        if !self.editor.flag("smartindent")
+            || !matches!(character, b"}" | b"#")
+            || p.col == 0
+            || !line[..p.col].iter().all(blank)
+        {
+            return Ok(());
+        }
+        let indent = if character == b"#" {
+            vec![]
+        } else {
+            match self.unmatched(p, b'{', true, 1) {
+                Some(open) => self.indent_after(self.line(open.row), false),
+                None => {
+                    let width = self.columns().width(&line[..p.col]);
+                    let step = self.editor.shift_width();
+                    self.editor.gap(0, width.saturating_sub(1) / step * step)
+                }
+            }
+        };
+        self.erase(Pos::new(p.row, 0), p)?;
+        self.insert(&indent)
+    }
+
+    /// Go on to a new line before a character that would pass the margin.
+    fn wrap(&mut self, character: &[u8]) -> Result<()> {
+        if self.insertion.replace && self.pos.col < self.line(self.pos.row).len() {
+            // Writing over a line does not make it longer.
+            return Ok(());
+        }
+        let margin = self.editor.num("wrapmargin");
+        let limit = match self.editor.num("textwidth") {
+            0 if margin == 0 || self.cols <= margin => return Ok(()),
+            0 => self.cols - margin,
+            width => width,
+        };
+        loop {
+            let p = self.pos;
+            let line = self.line(p.row);
+            let columns = self.columns();
+            let typed = columns.width(character);
+            if columns.width(&line[..p.col]) + typed <= limit {
+                return Ok(());
+            }
+            // The last blanks that start within the limit, or else the first after it.
+            let indent = line.iter().take_while(|b| blank(b)).count();
+            let mut found = None;
+            for (i, b) in line[..p.col].iter().enumerate().skip(indent) {
+                if !blank(b) || i > 0 && blank(&line[i - 1]) {
+                    continue;
+                }
+                let fits = columns.width(&line[..i]) <= limit;
+                if fits || found.is_none() {
+                    found = Some(i);
+                }
+            }
+            let Some(at) = found else { return Ok(()) };
+            let mut after = at + line[at..].iter().take_while(|b| blank(b)).count();
+            if !self.editor.flag("autoindent") {
+                after = after.min(p.col);
+            }
+            let indent = self.indent_after(&line[..at], true);
+            let tail = [indent.as_slice(), &line[after..]].concat();
+            let head = Text::from(&line[..at]);
+            let col = p.col.saturating_sub(after) + indent.len();
+            self.editor
+                .buffer
+                .edit(p.row - 1, 1, vec![head, tail.into()])?;
+            self.pos = Pos::new(p.row + 1, col);
+        }
+    }
+
+    fn new_line(&mut self) -> Result<()> {
+        let p = self.pos;
+        let indented = std::mem::take(&mut self.insertion.indented);
+        let kept = self.insertion.kept.take();
+        let line = self.line(p.row);
+        let (mut head, mut tail) = (&line[..p.col], &line[p.col..]);
+        let brace = tail.trim_ascii_start().starts_with(b"{");
+        let mut indent = self.indent_after(head, !brace || head.trim_ascii_end().ends_with(b"{"));
+        if let Some(kept) = kept {
+            indent = kept;
+        }
+        if indented && head.iter().all(blank) {
+            head = b"";
+        }
+        if self.editor.flag("autoindent") {
+            tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
+        }
+        let lines = vec![
+            Text::from(head),
+            Text::from([indent.as_slice(), tail].concat()),
+        ];
+        let old = usize::from(!self.editor.buffer.is_empty());
+        self.editor.buffer.edit(p.row - 1, old, lines)?;
+        self.pos = Pos::new(p.row + 1, indent.len());
+        self.insertion.indented = !indent.is_empty();
+        self.insertion.typed.push(b'\n');
+        self.insertion.replaced.clear();
+        Ok(())
+    }
+
+    fn backspace(&mut self) -> Result<()> {
+        let p = self.pos;
+        if self.insertion.replace {
+            let replaced = self.insertion.replaced.pop();
+            let line = self.line(p.row);
+            let Some(old) = replaced else {
+                self.pos.col = prev(line, p.col);
+                self.insertion.start = self.insertion.start.min(self.pos);
+                return Ok(());
+            };
+            let start = Pos::new(p.row, prev(line, p.col));
+            let erased = line[start.col..p.col].to_vec();
+            self.erase(start, p)?;
+            self.insert(&old)?;
+            self.pos = start;
+            self.insertion.forget(&erased);
+            return Ok(());
+        }
+        let line = self.line(p.row);
+        if p.col == 0 {
+            if p.row > 1 {
+                let end = Pos::new(p.row - 1, self.line(p.row - 1).len());
+                self.erase(end, p)?;
+                self.insertion.forget(b"\n");
+            }
+        } else {
+            let before = &line[..p.col];
+            let step = self.tab_step(before);
+            let mut start = prev(line, p.col);
+            let mut fill = 0;
+            // A space that was typed goes alone.
+            let typed = self.insertion.typed.last() == Some(&b' ');
+            let stops = self.editor.num("softtabstop") > 0 && !typed
+                || self.editor.flag("smarttab") && before.iter().all(blank);
+            if stops && blank(&line[start]) {
+                // Back to the place before, which can be inside a tab.
+                let columns = self.columns();
+                let wanted = (columns.width(before) - 1) / step * step;
+                while start > 0 && blank(&line[start - 1]) && columns.width(&line[..start]) > wanted
+                {
+                    start -= 1;
+                }
+                fill = wanted.saturating_sub(columns.width(&line[..start]));
+            }
+            let erased = line[start..p.col].to_vec();
+            self.erase(Pos::new(p.row, start), p)?;
+            self.insert(&vec![b' '; fill])?;
+            if self.insertion.typed.last() == Some(&b'\t') {
+                self.insertion.typed.pop();
+            } else {
+                self.insertion.forget(&erased);
+            }
+        }
+        self.insertion.start = self.insertion.start.min(self.pos);
+        Ok(())
+    }
+
+    /// Ctrl-W erases the word before the cursor, and Ctrl-U the text typed on the line.
+    /// At the place where the insertion started they stop once, and then go on.
+    fn erase_back(&mut self, one: bool) -> Result<()> {
+        let p = self.pos;
+        if p.col == 0 {
+            return self.backspace();
+        }
+        let start = self.insertion.start;
+        let line = self.line(p.row);
+        let limit = if start.row == p.row && start.col < p.col {
+            start.col
+        } else if !one && (start.row < p.row || self.editor.flag("autoindent")) {
+            // The indent of a new line was not typed.
+            let blanks = line.iter().take_while(|b| blank(b)).count();
+            if blanks < p.col {
+                blanks
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        let mut col = limit;
+        if one {
+            col = p.col;
+            while col > limit && blank(&line[col - 1]) {
+                col -= 1;
+            }
+            if col > limit {
+                let kind = |col| self.kind(Pos::new(p.row, col), false);
+                let last = kind(prev(line, col));
+                while col > limit && kind(prev(line, col)) == last {
+                    col = prev(line, col);
+                }
+            }
+        }
+        if self.insertion.replace {
+            while self.pos.col > col {
+                self.backspace()?;
+            }
+            return Ok(());
+        }
+        let erased = line[col..p.col].to_vec();
+        self.erase(Pos::new(p.row, col), p)?;
+        self.insertion.forget(&erased);
+        self.insertion.start = self.insertion.start.min(self.pos);
+        Ok(())
+    }
+
+    /// Ctrl-T and Ctrl-D change the indent of the line to a multiple of shiftwidth.
+    fn indent_line(&mut self, right: bool) -> Result<()> {
+        let p = self.pos;
+        let line = self.line(p.row);
+        let old = line.iter().take_while(|b| blank(b)).count();
+        let columns = self.columns();
+        let width = columns.width(&line[..old]);
+        let step = self.editor.shift_width();
+        // "0" or "^" before Ctrl-D takes all of the indent.
+        let mark = !right
+            && p.col == old + 1
+            && matches!(line[old], b'0' | b'^')
+            && self.insertion.typed.last() == Some(&line[old]);
+        let kept = (mark && line[old] == b'^').then(|| line[..old].to_vec());
+        let width = match right {
+            true => (width / step + 1) * step,
+            false if mark || width == 0 => 0,
+            false => (width - 1) / step * step,
+        };
+        let rest = old + usize::from(mark);
+        let mut indent = self.editor.gap(0, width);
+        let mut at = indent.len();
+        if p.col < old {
+            // Inside the indent the cursor moves as far as the text does.
+            let before = columns.width(&line[..p.col]);
+            let now = (before + width).saturating_sub(columns.width(&line[..old]));
+            let head = self.editor.gap(0, now);
+            at = head.len();
+            indent = [head, self.editor.gap(now, width - now)].concat();
+        }
+        let text = [indent.as_slice(), &line[rest..]].concat();
+        self.pos.col = p.col.saturating_sub(rest) + at;
+        self.insertion.kept = kept;
+        if self.insertion.start.row == p.row {
+            let start = self.insertion.start.col.saturating_sub(rest);
+            self.insertion.start.col = start + indent.len();
+        }
+        if mark {
+            self.insertion.typed.pop();
+        }
+        self.editor.buffer.edit(p.row - 1, 1, vec![text.into()])
+    }
+
+    /// Put the value of an abbreviation in the place of the word before the cursor.
+    fn abbreviate(&mut self) -> Result<()> {
+        if self.editor.flag("paste") || self.insertion.replace {
+            return Ok(());
+        }
+        let p = self.pos;
+        let line = self.line(p.row);
+        let limit = if self.insertion.start.row == p.row {
+            self.insertion.start.col.min(p.col)
+        } else {
+            0
+        };
+        let mut start = p.col;
+        while start > limit && word(line[start - 1]) {
+            start -= 1;
+        }
+        let name = line[start..p.col].to_vec();
+        if let Some(value) = self.editor.abbreviation(&name) {
+            self.erase(Pos::new(p.row, start), p)?;
+            self.insertion.forget(&name);
+            self.insert(&value)?;
+            self.insertion.typed.extend_from_slice(&value);
+        }
+        Ok(())
+    }
+
+    /// The end of an insertion: its copies, and the other lines of a block.
+    fn end_insertion(&mut self, abbreviations: bool) -> Result<()> {
+        if abbreviations {
+            self.abbreviate()?;
+        }
+        let text = self.insertion.typed.clone();
+        let copies = std::mem::replace(&mut self.insertion.copies, 1).max(1) - 1;
+        if text.len().saturating_mul(copies) > MOST_TEXT {
+            return Err(TOO_LONG);
+        }
+        let indents = self.editor.flag("autoindent") || self.editor.num("softtabstop") > 0;
+        let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
+        let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
+        if copies > 0 && plain && (!text.is_empty() || self.insertion.open) {
+            let one = if self.insertion.open {
+                [b"\n", text.as_slice()].concat()
+            } else {
+                text.clone()
+            };
+            self.insert(&one.repeat(copies))?;
+        } else {
+            for _ in 0..copies {
+                if self.insertion.open {
+                    self.open_line(true)?;
+                }
+                self.type_text(&text)?;
+            }
+        }
+        self.trim_indent()?;
+        if let Some((rows, edge)) = self.insertion.block.take() {
+            let start = self.insertion.start;
+            if !text.contains(&b'\n') {
+                for row in rows.into_iter().skip(1) {
+                    let Some(col) = self.edge(row, edge)? else {
+                        continue;
+                    };
+                    let line = self.line(row);
+                    let line = [&line[..col], &text, &line[col..]].concat();
+                    self.editor.buffer.edit(row - 1, 1, vec![line.into()])?;
+                }
+                // Escape moves back over a character.
+                let line = self.line(start.row);
+                let col = self.columns().at_column(line, self.insertion.left);
+                self.pos = Pos::new(start.row, next(line, col));
+            }
+        }
+        let _ = self.editor.buffer.mark(b'^', self.pos.row, self.pos.col);
+        if !text.is_empty() {
+            self.insertion.last = text;
+        }
+        self.insertion.replaced.clear();
+        self.inserting = false;
+        Ok(())
+    }
+
+    /// Take back the indent of a line that got no text.
+    fn trim_indent(&mut self) -> Result<()> {
+        let p = self.pos;
+        if std::mem::take(&mut self.insertion.indented)
+            && self.editor.flag("autoindent")
+            && self.line(p.row).iter().all(blank)
+        {
+            self.erase(Pos::new(p.row, 0), Pos::new(p.row, self.line(p.row).len()))?;
+        }
+        Ok(())
+    }
+
+    /// Put text in as it is: what a terminal says was pasted, and Ctrl-R Ctrl-R.
+    pub(crate) fn paste(&mut self, data: &[u8]) -> Result<()> {
+        // A terminal sends a pasted newline as a carriage return.
+        let mut text = Vec::with_capacity(data.len());
+        for (i, &b) in data.iter().enumerate() {
+            match b {
+                b'\n' if i > 0 && data[i - 1] == b'\r' => (),
+                b'\r' => text.push(b'\n'),
+                _ => text.push(b),
+            }
+        }
+        if self.inserting {
+            self.insertion.indented = false;
+            self.insert(&text)?;
+            self.insertion.typed.extend_from_slice(&text);
+            return Ok(());
+        }
+        self.reset();
+        self.keys.push(Key::Paste(data.to_vec()));
+        let line = self.line(self.pos.row);
+        self.pos.col = next(line, self.pos.col);
+        self.insert(&text)?;
+        self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+        Ok(())
+    }
+
+    /// Insert text at the cursor, which goes to its end.
+    pub(crate) fn insert(&mut self, data: &[u8]) -> Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let Pos { row, col } = self.pos;
+        let line = self.line(row);
+        let bytes = [&line[..col], data, &line[col..]].concat();
+        let lines: Vec<_> = bytes.split(|&b| b == b'\n').map(Text::from).collect();
+        let last = data.rsplit(|&b| b == b'\n').next().unwrap_or_default();
+        self.pos = if last.len() == data.len() {
+            Pos::new(row, col + data.len())
+        } else {
+            Pos::new(row + lines.len() - 1, last.len())
+        };
+        self.changed = Some(Pos::new(self.pos.row, self.pos.col.saturating_sub(1)));
+        let old = usize::from(!self.editor.buffer.is_empty());
+        self.editor.buffer.edit(row - 1, old, lines)
+    }
+}

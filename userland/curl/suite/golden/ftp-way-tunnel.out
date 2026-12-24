@@ -1,0 +1,16 @@
+HTTP/1.1 200 Go on
+
+220 Fixture FTP server ready.
+331 Password required.
+230 Login successful.
+257 "/" is the current directory.
+250 Directory changed.
+229 Entering Extended Passive Mode (|||29436|).
+HTTP/1.1 200 Go on
+
+200 Type set to I.
+213 3
+150 Opening data connection.
+bb
+226 Transfer complete.
+226 2 ftp 1 200 44

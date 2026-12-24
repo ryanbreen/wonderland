@@ -2,65 +2,443 @@
 .SH NAME
 less \- page through text and follow growing files
 .SH SYNOPSIS
-.B less [OPTIONS] [+COMMAND] [FILE ...]
+.B less
+[\fIOPTION\fP]... [+\fICOMMAND\fP] [\fIFILE\fP]...
 .SH DESCRIPTION
-Read FILE or a pipe a screen at a time. Space advances a screen, b moves
-back and q quits. Use g for the beginning and G for the end.
-Search forward with / or backward with ?. Repeat with n and reverse with N.
-.TP
-.B +G, +F
-Start at the end. With +F keep displaying new data as it arrives.
-.TP
-.B \-R
-Allow color sequences through to the terminal.
-Without it, control characters show as ^X, U+0080 to U+009F as
-<U+009B>, and bytes that are not UTF-8 as <FF>.
-.TP
-.B \-S
-Clip long lines at the right edge instead of folding them.
-.TP
-.B \-N
-Show line numbers beside the text.
-.TP
-.B \-i
-Ignore case for patterns without uppercase letters.
-.TP
-.B \-F
-Quit when the text fits on one screen.
-.TP
-.B \-X
-Leave terminal initialization and teardown sequences out.
-.SH DISPLAY
-Use \-m for progress, \-M for line ranges and \-P for a custom prompt.
-For example, \-Ps%f shows the file name. Press = to inspect the position.
-Use \-\-file-size to count all lines when opening the input.
+Show each FILE, or what comes in through a pipe, a screen at a time. Press Space to go on, b to go back,
+q to leave, and h for a page with every command and option. A pipe is read only as far as it is shown, so
+less starts at once on long text.
 .PP
-Use \-J for a status column and \-w to highlight the first new line
-after paging forward. Set tab stops with \-x and the page step with \-z.
-Use \-s to collapse runs of blank lines.
-Use \-\-wordwrap to break at spaces when possible.
+Options come before the first FILE. What follows it is taken as a file name. A \- stands for standard input.
+Options in the LESS variable come first, and need no dash.
 .PP
-With \-\-header=L,C,N keep L lines from line N and C columns at the
-left in view. Omit N to start at line one. Use \-\-no-search-headers
-to search only the scrolling text.
-.SH SEARCH AND FILES
-Use \-p PATTERN to start at a match and \-j LINE to position it.
-Use \-I to fold case even for uppercase patterns, \-a to skip the
-visible page or \-\-incsearch to move while typing.
+Without \-R, control characters show as ^X and ESC, U+0080 to U+009F as <U+009B>, and bytes that are not
+UTF-8 as <FF>. So do the names of files in messages. Text cannot change the terminal.
 .PP
-Use \-t TAG to visit a tag and \-T FILE to choose its index.
-Type :n and :p to switch files, :e to examine another file and :t
-to find a tag. Use \-\-follow-name with +F to follow a replaced file.
-.SH KEY BINDINGS
-Use \-\-lesskey-src=FILE to read text bindings or
-\-\-lesskey-content=TEXT for inline bindings. For example,
-a line containing Z goto-end binds Z to the last page.
-The compiled format for \-k is undocumented. Terminal mouse
-reports are unavailable.
-.SH ENVIRONMENT
-LESS supplies initial options. LESSOPEN selects a command to prepare a
-named input file before display.
-.SH EXAMPLE
+When standard output is not a terminal, less copies the files to it.
+.SH COMMANDS
+A number typed first is the N below. ^X is Ctrl-X. ESC-x is Escape, and then x.
+.SS Moving
+.TP
+.B Space, f, ^F, ^V
+Go a screen forward, or N lines.
+.TP
+.B b, ^B, ESC-v
+Go a screen back, or N lines.
+.TP
+.B z, w
+Go a screen forward or back. N becomes the size of a screen.
+.TP
+.B Return, j, e, ^N, ^E
+Go a line forward, or N lines.
+.TP
+.B k, y, ^K, ^P, ^Y
+Go a line back, or N lines.
+.TP
+.B J, ESC-Space
+Go a line or a screen forward, past the end of the text too.
+.TP
+.B d, ^D, u, ^U
+Go half a screen forward or back. N lines stay for the next time.
+.TP
+.B g, <, ESC-<
+Go to the first line, or to line N.
+.TP
+.B G, >, ESC->
+Go to the last line, or to line N.
+.TP
+.B p, %
+Go to the start, or N percent into the text. N can have a point, as in 12.5%.
+.TP
+.B P
+Go to the line that holds byte N.
+.TP
+.B ESC-(, ESC-), Left, Right
+Shift the text half a screen to the side, or N columns from now on. Long lines are cut while they are
+shifted.
+.TP
+.B ESC-{, ESC-}
+Shift to the start or to the end of the longest line on the screen.
+.TP
+.B F
+Go to the end, and show what is added to the file. ^C or ^X stops that.
+.SS Searching
+.TP
+.BI / PATTERN
+Go to the next line that matches, or to the Nth. PATTERN is an extended regular expression as in
+.BR grep (1).
+.TP
+.BI ? PATTERN
+Search back.
+.TP
+.B n, N
+Search again, or again in the other direction.
+.TP
+.B ESC-n, ESC-N
+Search again, and go on in the other files.
+.TP
+.B ESC-u, ESC-U
+Hide or show the matches, or stop showing them.
+.PP
+These keys in front of a pattern change how it is searched for: ^N or ! finds lines without a match, ^E or *
+goes on in the next files, ^F or @ starts at the first file, ^K stays in place and only shows the matches,
+^R takes the pattern as plain text, and ^W goes around the end.
+.SS Marks and files
+.TP
+.BI m x
+Give the first line on the screen the mark x, a letter.
+.BI M x
+marks the last line.
+.TP
+.BI ' x
+Go to the mark, in another file too. '' goes back to where you were, '^ to the start, and '$ to the end. ^X^X
+does the same as '.
+.TP
+.BI ESC-m x
+Remove the mark.
+.TP
+.BI ":e " FILE
+Show another file. E and ^X^V do the same.
+.TP
+.B :n, :p
+Go to the next or the previous file, or to the Nth from here.
+.TP
+.B :x
+Go to the first file, or to file N.
+.TP
+.B :d
+Take the file off the list.
+.TP
+.BI ":t " TAG
+Go to a place that the tags file names. t and T go to the next and the previous place of that tag.
+.TP
+.B =, ^G, :f
+Tell the file, the lines, the bytes, and how far along they are.
+.SS Options and the rest
+.TP
+.BI \- x
+Change an option while less runs, and say what it became. An option with a value asks for it.
+.BI \-\- NAME
+takes the long name. The first letters are enough: the rest fills in once no other name fits.
+.TP
+.BI \-+ x
+Put the option back to what it is without any options.
+.TP
+.BI \-! x
+Choose the other setting.
+.TP
+.BI _ x
+Tell what the option is set to.
+.BI _\|_ NAME
+takes the long name.
+.TP
+.B r, ^R, ^L
+Draw the screen again. R reads the file again, too.
+.TP
+.B h, H
+Show the help. V tells the version.
+.TP
+.B q, Q, :q, ZZ
+Leave.
+.SH OPTIONS
+.SS Moving and searching
+.TP
+.B \-a, \-\-search-skip-screen
+Search from the line after the screen.
+.B \-A
+searches from the line after the target line.
+.TP
+.BI "\-h " N "\fR,\fP \-\-max-back-scroll=" N
+Draw the screen again instead of scrolling back more than N lines.
+.BI "\-y " N "\fR,\fP \-\-max-forw-scroll=" N
+does so forward.
+.TP
+.B \-i, \-\-ignore-case
+Ignore case, unless the pattern has a capital letter.
+.B \-I
+ignores it always.
+.TP
+.BI "\-j " N "\fR,\fP \-\-jump-target=" N
+Show a match, a mark, or a line that was asked for on line N of the screen. A negative N counts from the
+bottom, and .5 is the middle.
+.TP
+.BI "\-p " PATTERN "\fR,\fP \-\-pattern=" PATTERN
+Start at the first match.
+.TP
+.BI "\-z " N "\fR,\fP \-\-window=" N
+Scroll by N lines, or by N less than a screen if N is negative.
+.TP
+.BI "\-# " N "\fR,\fP \-\-shift=" N
+Shift by N columns, or by a part of the screen such as .5.
+.TP
+.B \-\-incsearch
+Search while the pattern is typed.
+.TP
+.BI \-\-match-shift= N
+Leave N columns before a match that a shift brings into view, or a part of the screen. Half a screen is usual.
+.TP
+.BI \-\-search-options= LETTERS
+Start every search with these: E, F, K, N, R, and W stand for the control keys above.
+.TP
+.B \-\-no-histdups
+Keep a pattern once among the earlier ones.
+.TP
+.BI + COMMAND
+Run a command at the start.
+.B +G
+starts at the end,
+.B +F
+follows the file,
+.BI + N
+starts at line N, and
+.BI +/ PATTERN
+at a match.
+.B ++
+does so for every file.
+.SS The text
+.TP
+.B \-R, \-\-RAW-CONTROL-CHARS
+Let colors and links through.
+.B \-r
+lets every control character through, which can change the terminal.
+.TP
+.B \-S, \-\-chop-long-lines
+Cut long lines at the right edge instead of folding them.
+.B \-\-wordwrap
+folds at spaces.
+.TP
+.BI \-\-rscroll= X
+Mark a cut line with X instead of >. A \- marks nothing.
+.TP
+.B \-N, \-\-LINE-NUMBERS
+Show line numbers.
+.B \-n
+leaves them out of the prompts, and
+.BI \-\-line-num-width= N
+sets how wide they are.
+.TP
+.B \-J, \-\-status-column
+Show marks and matches in a column at the left.
+.BI \-\-status-col-width= N
+sets its width, and
+.B \-\-status-line
+colors the whole line.
+.TP
+.B \-s, \-\-squeeze-blank-lines
+Show several blank lines as one.
+.TP
+.BI "\-x " N,...
+Set the tab stops.
+.BI \-\-modelines= N
+takes them from a vi modeline in the first N lines.
+.TP
+.B \-u, \-U
+Send backspaces and carriage returns to the terminal, or show them, and tabs, as control characters.
+.BR \-\-proc-backspace ,
+.BR \-\-proc-return ,
+and
+.B \-\-proc-tab
+decide about each. The names in capitals show the character.
+.TP
+.BI \-\-header= L,C,N
+Keep L lines from line N, and C columns, in view.
+.B \-\-no-number-headers
+gives those lines no number.
+.BR \-\-no-search-headers ,
+.BR \-\-no-search-header-lines ,
+and
+.B \-\-no-search-header-columns
+keep searches out of them.
+.TP
+.B \-g, \-G
+Highlight only the match that a search found, or none.
+.TP
+.B \-w, \-W
+Highlight the first new line after a move of a screen, or after every move of more than a line.
+.TP
+.B \-~, \-\-tilde
+Show nothing after the end of the text, instead of ~.
+.TP
+.BI "\-D " XCOLOR "\fR,\fP \-\-color=" XCOLOR
+Show X in COLOR. d, k, s, and u are bold, blinking, standout, and underlined text. With
+.BR \-\-use-color ,
+B, C, E, H, M, N, P, R, S, W, and 1 to 5 are binary bytes, control characters, messages, headers, marks,
+line numbers, prompts, the mark of a cut line, matches, the new line, and the parts of a match. COLOR has
+letters or numbers for the text and the background, as in
+.BR \-DSky .
+.SS Prompts and the terminal
+.TP
+.B \-m, \-M
+Show the percentage in the prompt, or the lines too.
+.TP
+.BI "\-P " FORM "\fR,\fP \-\-prompt=" FORM
+Choose a prompt. %f is the file, %l the line, %L the number of lines, %p the percentage, and %b the byte.
+?e, ?f, ?m, ?p, and others start a part that ends at a point and is there only at the end, with a file name,
+with several files, and so on. A first letter of m, M, h, =, or w sets the prompt of \-m, of \-M, of the help,
+of the = command, or of F.
+.TP
+.B \-\-file-size
+Count the lines when a file is opened, for the prompt.
+.TP
+.B \-F, \-\-quit-if-one-screen
+Leave at once if the text fits on one screen.
+.TP
+.B \-e, \-E
+Leave when a command goes on at the end of the text, or as soon as the end shows.
+.TP
+.B \-X, \-\-no-init
+Do not use the terminal's other screen.
+.B \-\-redraw-on-quit
+leaves the last page on the first screen.
+.TP
+.B \-c, \-C
+Draw each screen from the top.
+.TP
+.B \-q, \-Q
+Ring the bell less, or never. The screen flashes instead, unless
+.B \-\-no-vbell
+is given.
+.TP
+.B \-d, \-\-dumb
+Do not complain about a terminal that cannot do much.
+.TP
+.B \-K, \-\-quit-on-intr
+Leave at ^C, with status 2.
+.TP
+.BI \-\-intr= X
+Stop F with X as well as with ^C. ^X is usual.
+.TP
+.B \-\-no-keypad
+Leave the keypad of the terminal alone.
+.SS Files
+.TP
+.B \-f, \-\-force
+Open devices and other files that are not regular.
+.TP
+.BI "\-b " N "\fR,\fP \-\-buffers=" N
+Keep N kilobytes of a pipe.
+.B \-B
+keeps no more than that, so that earlier text is lost.
+.TP
+.B \-L, \-\-no-lessopen
+Do not run the command in LESSOPEN.
+.TP
+.B \-\-follow-name
+With F, open a file of that name again when another one takes its place.
+.TP
+.B \-\-exit-follow-on-close
+Stop F when the writer of the pipe is done.
+.TP
+.BI "\-t " TAG "\fR,\fP \-\-tag=" TAG
+Start at a tag.
+.BI "\-T " FILE
+names the tags file.
+.TP
+\fB\-"\fP\fIXY\fP, \fB\-\-quotes=\fP\fIXY\fP
+Take X and Y as the quotes around a file name that has a space in it.
+.TP
+.BI "\-k " FILE "\fR,\fP \-\-lesskey-file=" FILE
+Read keys that
+.BR lesskey (1)
+made.
+.BI \-\-lesskey-src= FILE
+reads them as text, and
+.BI \-\-lesskey-content= TEXT
+takes them from TEXT, with semicolons between the lines.
+.TP
+.B \-\-use-backslash
+Take a backslash in the options after this one as the quote of the next character.
+.TP
+.B \-V, \-\-version
+Print the version.
+.TP
+.B \-?, \-\-help
+Print a short help.
+.SH "KEY BINDINGS"
+A key file has a line for each binding: the keys, and the name of what they do.
 .EX
-less -SN /etc/passwd
+#command
+Z       goto-end
+^A      goto-line
+\ekh     toggle-option S\er
+#line-edit
+^B      left
+#env
+LESS = -RS
 .EE
+.PP
+What comes after the name is typed in behind it. A line of #stop turns off all other keys of its part. A key
+file with a wrong line changes nothing, and less tells which lines those are.
+.SH ENVIRONMENT
+.TP
+.B LESS
+Options that come before those of the command line. A $ ends the value of an option.
+.TP
+.B LESSOPEN
+A command that prepares each file, as in "|filter %s".
+.TP
+.B LESSSECURE
+Any value turns off :e, :t, LESSOPEN, and key files.
+.TP
+.B HOME
+Holds .less, a key file that
+.BR lesskey (1)
+made.
+.TP
+.BR VISUAL ", " EDITOR
+What %E in a prompt stands for.
+.SH "EXIT STATUS"
+0 after the text was shown, 1 when nothing could be shown on the terminal, 2 after ^C with \-K, or the number
+that the quit action of a key file gives.
+.SH LIMITS
+.IP \(bu 2
+The commands !, #, |, s, v, &, and + are missing. They run a shell, save a pipe, start an editor, show only
+the lines that match, and set a command for each file. less says so.
+.IP \(bu 2
+The commands that find brackets, ESC-^F, ESC-^B, ESC-F, and those for links, starting with ^O, are missing
+too, and ring the bell. K and Y do not go past the start of the text.
+.IP \(bu 2
+.BR \-o ,
+.BR \-O ,
+.BR \-\-log-file ,
+.BR \-\-LOG-FILE ,
+.BR \-\-mouse ,
+.BR \-\-MOUSE ,
+.BR \-\-wheel-lines ,
+.BR \-\-save-marks ,
+and
+.B \-\-show-preproc-errors
+do nothing. less says so, and goes on.
+.IP \(bu 2
+Searches and marks are forgotten when less ends. There is no history file.
+.IP \(bu 2
+less does not ask before it shows a file that looks binary.
+.IP \(bu 2
+While a pattern, a name, or a value is typed, no key completes a file name, moves by words, or takes the next
+key as it is. The actions of a key file with those names do nothing.
+.IP \(bu 2
+Of the variables, LESSCLOSE, LESSCHARSET, LESSKEY, LESSKEYIN, LESSEDIT, LESSBINFMT, LINES, and COLUMNS are
+not used, and neither are ~/.lesskey and a key file for the whole system.
+.IP \(bu 2
+A message or a prompt that is wider than the screen is cut. The original folds it, and the text moves up.
+.IP \(bu 2
+A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
+.SH EXAMPLES
+Look at a table with its first line in view, and shift it with the arrow keys.
+.EX
+less \-S \-\-header=1 table.txt
+.EE
+.PP
+Follow a log, also after it is replaced.
+.EX
+less \-\-follow-name +F /var/log/messages
+.EE
+.PP
+Keep some options for every session.
+.EX
+export LESS='\-R \-i \-M'
+.EE
+.SH SEE ALSO
+.BR lesskey (1),
+.BR more (1),
+.BR tail (1)

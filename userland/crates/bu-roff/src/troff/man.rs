@@ -740,6 +740,7 @@ impl Troff<'_> {
                     "-"
                 };
                 let columns = self.man_state().title_length / HORIZONTAL + 1;
+                let columns = columns.min(super::tty::COLUMNS);
                 let rule = self.nodes_of(&text(&rule.repeat(columns as usize)));
                 self.output(rule);
             }

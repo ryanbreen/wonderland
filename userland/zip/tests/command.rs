@@ -302,7 +302,7 @@ fn information_about_the_program() {
     let version = concat!("zip (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");
     assert_eq!(shown("--version"), version);
     let features = "Methods: store, deflate, and bzip2\nZIP64 and split archives: yes\n\
-                    Encryption: no\nZIPOPT: [none]\nZIP: [none]\n";
+                    Encryption: traditional PKWARE only\nZIPOPT: [none]\nZIP: [none]\n";
     assert_eq!(shown("-v"), [version, features].concat());
     assert!(shown("-L").contains("MIT"));
     let out = dir.zip(&["-sc", "-X", "a.zip", "text"]);

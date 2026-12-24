@@ -331,8 +331,19 @@ fn options(
         Spec::new("zero", Some('0'), Flag),
         Spec::new("modernbindings", Some('/'), Flag),
     ];
-    let p = bu_opt::getopt_native(&specs, args)
-        .map_err(|_| io::Error::other("unknown option or missing argument"))?;
+    let (before, name) = if restricted {
+        ("rnano: ", "rnano")
+    } else {
+        ("nano: ", "nano")
+    };
+    let p = bu_opt::getopt_native(&specs, args).map_err(|e| {
+        // The reference sends the hint to standard output.
+        let _ = writeln!(
+            io::stdout(),
+            "Type '{name} -h' for a list of available options."
+        );
+        complain(before, e.as_bytes(), "")
+    })?;
     let mut o = Config {
         restricted,
         tab: 8,
@@ -342,7 +353,6 @@ fn options(
     };
     let last = |name: &str| p.options.iter().rev().find(|a| a.name == name);
     if last("version").is_some() {
-        let name = if restricted { "rnano" } else { "nano" };
         writeln!(io::stdout(), "{}", bu_diag::version_line(name, version))?;
         return Ok(None);
     }
