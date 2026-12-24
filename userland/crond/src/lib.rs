@@ -188,8 +188,11 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     if user.is_none() && !set.scratch {
         return Err(spool::denied());
     }
-    let (name, home) = user.map_or_else(Default::default, |a| (a.name, a.home));
-    let (name, home): (OsString, OsString) = (name, home);
+    // They are text on Breenix, and not elsewhere.
+    let owned = |s: &OsStr| s.to_owned();
+    let (name, home) = user.map_or_else(Default::default, |a| {
+        (owned(OsStr::new(&a.name)), owned(OsStr::new(&a.home)))
+    });
     // crontab(5): a table can set SHELL, HOME, and PATH, but not LOGNAME.
     let mut env = Env::new();
     for (key, value) in job.env.iter() {

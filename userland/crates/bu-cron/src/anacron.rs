@@ -337,7 +337,10 @@ impl Options<'_> {
         if output.metadata()?.len() > 0 {
             let user =
                 bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0)
-                    .map_or_else(|| "root".to_owned(), |a| a.name.display().to_string());
+                    .map_or_else(
+                        || "root".to_owned(),
+                        |a| OsStr::new(&a.name).to_string_lossy().into_owned(),
+                    );
             let to = job.env.get(b"MAILTO").map_or(user.as_bytes(), |v| v);
             if to.is_empty() {
                 how.push_str(" (output discarded)");
