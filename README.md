@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **582 commands.** 581 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **365,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **388,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 7,800 test cases.** For more than 6,800 of them, the expected output was
+- **More than 8,500 test cases.** For more than 7,500 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -156,19 +156,22 @@ Some of these names are large programs in their own right:
   passed 158, and `dash` passed 145.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
   mode.
-- **`tar`** handles incremental backups, multi-volume archives, sparse files, and
-  extended attributes.
+- **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
+  attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
   certificate checks included. `curl` also speaks HTTP/2, goes through SOCKS proxies,
   sends multipart forms, and keeps cookies, and `wget` downloads recursively.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
-- **`nano`** has undo, regular expression search, and several open files at once, and it
-  replaces a file only after the new text is safely on disk.
+- **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
+  file browser, and several open files at once, and it replaces a file only after the new
+  text is safely on disk.
+- **`dig`** traces a name from the root servers, transfers zones, and signs queries with
+  TSIG keys.
 - **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
   pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
-  codecs written here.
+  codecs written here, and `zstd` trains dictionaries.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
 
@@ -186,6 +189,13 @@ And some facts about the whole:
   [shell batteries](userland/batteries/README.md) run 1,127 steps that pass data between
   112 commands. After each step, the output, the exit status, and the changed files are
   compared with what the real tools did.
+- **Other people's scripts are a test, too.** The
+  [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
+  projects, that use `curl` or `wget`. In the only
+  [recorded run](userland/batteries/real-world/results.tsv), none of them passed: each did
+  something that it does not do with the original programs. In 40, only the requests
+  differed. Of the 88 that were timed, 62 took more than 1.2 times as long. That run came
+  before `curl` and `wget` gained TLS 1.2 and kept connections, and `curl` gained HTTP/2.
 - **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
   Breenix.
 
@@ -193,22 +203,26 @@ And some facts about the whole:
 
 Wonderland is pre-release, and being on the list does not mean that every option works.
 
-- **Versions.** Compatibility is claimed against named versions of the originals, not
-  whatever is newest. [docs/compatibility.md](docs/compatibility.md) names the version each
-  command is compared with, the cases that differ by system, and the commands that no
-  original has checked.
+- **Versions.** The goal is for every command to match the version in the current Debian
+  stable, which is Debian 13 (trixie) today, and to follow it as it updates.
+  [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
+  with: most with Debian stable's version, some with another, and a few with no original yet.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
-  and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
-  the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
-  work, may be missing, or may be wrong.
+  and modes for these commands. 4,278 of them, or 51.7%, are used by at least one test case.
+  Of the 2,171 marked as being in daily use, 1,986 are, or 91%. `tar`, `find`, `grep`,
+  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, but `curl` has one for
+  only 92 of 258, and `wget` for 70 of 150. An option without a case may work, may be
+  missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, URL
-  globbing, parallel transfers, or NTLM and Kerberos logins. `e2fsck` checks classic ext2
-  images of up to 4 GiB, and `fdisk` edits disk images, not devices. `objdump`
-  disassembles AArch64 only. `sshd` accepts connections only on Breenix; elsewhere it
-  checks its configuration and keys. The manual pages in
+  globbing, parallel transfers, HTTPS proxies, or NTLM and Kerberos logins, and `wget`
+  cannot use a proxy. `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits
+  disk images, not devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot
+  format mdoc pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections
+  only on Breenix; elsewhere it checks its configuration and keys. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
-  FreeBSD. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
+  FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
+  not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
   made before this repository existed, covers 161 commands: 2,464 cases passed, and 31
   could not run there. For macOS, `docs/portable` holds only the shell's results.
 

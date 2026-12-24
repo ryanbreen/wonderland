@@ -1,0 +1,119 @@
+# Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.
+# release, its version, its codename, and the day that its package index was read
+# package, its project, its name, its version, and which of our commands it has
+release	13.8	trixie	2026-12-23
+package	GNU Accounting Utilities	acct	6.6.4-8	ac accton dump-acct dump-utmp lastcomm sa
+package	acl	acl	2.3.2-2+b1	chacl getfacl setfacl
+package	adduser	adduser	3.152	addgroup adduser delgroup deluser
+package	adjtimex	adjtimex	1.29-12	adjtimex
+package	anacron	anacron	2.3-43	anacron
+package	attr	attr	1:2.5.2-3	attr getfattr setfattr
+package	GNU Bash	bash	5.2.37-2+b10	
+package	GNU bc	bc	1.07.1-4+b1	bc
+package	beep	beep	1.4.9-1.1+b1	beep
+package	BIND 9	bind9-dnsutils	1:9.20.30-1~deb13u1	dig nslookup
+package	BIND 9	bind9-host	1:9.20.30-1~deb13u1	host
+package	GNU Binutils	binutils	2.44-3	addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip
+package	util-linux	bsdextrautils	2.41.5-0+deb13u1	col colcrt colrm column hd hexdump look ul
+package	util-linux	bsdutils	1:2.41.5-0+deb13u1	logger renice script scriptlive scriptreplay wall
+package	bzip2	bzip2	1.0.8-6	bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore
+package	GNU Coreutils	coreutils	9.7-3	[ arch b2sum base32 base64 basename basenc cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes
+package	GNU cpio	cpio	2.15+dfsg-2	cpio
+package	cron	cron	3.0pl1-197	cron crontab
+package	cronie	cronie	1.7.2-4	crond cronnext crontab
+package	curl	curl	8.14.1-2+deb13u7	curl
+package	dash	dash	0.5.12-12	
+package	GNU bc	dc	1.07.1-4+b1	dc
+package	debianutils	debianutils	5.23.2	run-parts which
+package	GNU Diffutils	diffutils	1:3.10-4	cmp diff diff3 sdiff
+package	dos2unix	dos2unix	7.5.2-1+b1	dos2unix unix2dos
+package	dosfstools	dosfstools	4.2-1.2	dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat
+package	dpkg	dpkg	1.22.22	start-stop-daemon
+package	e2fsprogs	e2fsprogs	1.47.2-3+b12	badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 lsattr mke2fs mkfs.ext2 mklost+found resize2fs tune2fs
+package	GNU ed	ed	1.21.1-1	ed red
+package	fbset	fbset	2.1-34	fbset
+package	util-linux	fdisk	2.41.5-0+deb13u1	cfdisk fdisk sfdisk
+package	file	file	1:5.46-5	file
+package	GNU Findutils	findutils	4.10.0-3	find xargs
+package	GNU Awk	gawk	1:5.2.1-2+b2	gawk
+package	GNU gettext	gettext-base	0.23.1-2	envsubst gettext ngettext
+package	GNU which	gnu-which	2.21+dfsg-5+b1	which
+package	GNU Grep	grep	3.11-4+b1	egrep fgrep grep
+package	GNU groff	groff-base	1.23.0-9	nroff
+package	GNU Gzip	gzip	1.13-1+deb13u1	gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+package	hexedit	hexedit	1.6-2	hexedit
+package	hostname	hostname	3.25	dnsdomainname domainname hostname nisdomainname ypdomainname
+package	ifupdown	ifupdown	0.8.44+deb13u1	ifdown ifup
+package	GNU Inetutils	inetutils-ftp	2:2.6-3+deb13u3	
+package	GNU Inetutils	inetutils-ftpd	2:2.6-3+deb13u3	ftpd
+package	GNU Inetutils	inetutils-inetd	2:2.6-3+deb13u3	
+package	GNU Inetutils	inetutils-ping	2:2.6-3+deb13u3	ping ping6
+package	GNU Inetutils	inetutils-syslogd	2:2.6-3+deb13u3	syslogd
+package	GNU Inetutils	inetutils-telnet	2:2.6-3+deb13u3	
+package	GNU Inetutils	inetutils-telnetd	2:2.6-3+deb13u3	telnetd
+package	GNU Inetutils	inetutils-traceroute	2:2.6-3+deb13u3	
+package	GNU Texinfo	info	7.1.1-1+b1	info
+package	ipcalc-ng	ipcalc-ng	1.0.3-2+b1	
+package	iproute2	iproute2	6.15.0-1	ip ss
+package	iputils	iputils-arping	3:20240905-3	arping
+package	iputils	iputils-clockdiff	3:20240905-3	clockdiff
+package	iputils	iputils-ping	3:20240905-3	ping ping6
+package	iputils	iputils-tracepath	3:20240905-3	tracepath
+package	kbd	kbd	2.7.1-2	chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop
+package	GNU less	less	668-1	less lessecho lesskey
+package	GNU C Library	libc-bin	2.41-12+deb13u6	getconf getent iconv ldd locale localedef tzselect zdump zic
+package	GNU Findutils	locate	4.10.0-3	locate updatedb
+package	util-linux	login	1:4.16.0-2+really2.41.5-0+deb13u1	login newgrp nologin sg
+package	logrotate	logrotate	3.22.0-1+b2	logrotate
+package	e2fsprogs	logsave	1.47.2-3+b12	logsave
+package	lsof	lsof	4.99.4+dfsg-2	lsof
+package	lzop	lzop	1.04-2+b1	lzop
+package	GNU M4	m4	1.4.19-8	m4
+package	man-db	man-db	2.13.1-1	accessdb apropos catman lexgrog man man-recode mandb manpath whatis
+package	moreutils	moreutils	0.69-1+b1	ts
+package	util-linux	mount	2.41.5-0+deb13u1	losetup mount swapoff swapon umount
+package	GNU nano	nano	8.4-1+deb13u1	nano rnano
+package	GNU ncurses	ncurses-bin	6.5+20250216-2	captoinfo clear infocmp infotocap reset tabs tic toe tput tset
+package	net-tools	net-tools	2.10-1.3	arp ifconfig ipmaddr iptunnel nameif netstat route
+package	OpenBSD netcat	netcat-openbsd	1.229-1	nc
+package	NTPsec	ntpsec	1.2.3+dfsg1-8	ntpd
+package	OpenSSH	openssh-server	1:10.0p1-7+deb13u4	sshd
+package	GNU Parted	parted	3.6-5+deb13u1	partprobe
+package	shadow-utils	passwd	1:4.17.5-0+deb13u1	chage chfn chgpasswd chpasswd chsh expiry gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw
+package	GNU patch	patch	2.8-2+deb13u1	patch
+package	pciutils	pciutils	1:3.13.0-2	lspci
+package	procps	procps	2:4.0.4-9	free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch
+package	psmisc	psmisc	23.7-2	fuser killall peekfd prtstat pslog pstree
+package	pv	pv	1.9.31-1	pv
+package	rdate	rdate	1:1.11-3+b1	rdate
+package	GNU sed	sed	4.9-2+deb13u1	sed
+package	Sendmail	sendmail-bin	8.18.1-6+b1	
+package	GNU Sharutils	sharutils	1:4.15.2-12	shar unshar uudecode uuencode
+package	socat	socat	1.8.0.3-1+deb13u1	socat
+package	sudo	sudo	1.9.16p2-3+deb13u9	sudo visudo
+package	sudo	sudo-ldap	1.9.16p2-3+deb13u9	sudo visudo
+package	sysstat	sysstat	12.7.5-2+b2	iostat mpstat pidstat sadf sar
+package	sysvinit	sysvinit-core	3.14-4	halt poweroff reboot runlevel shutdown telinit
+package	sysvinit	sysvinit-utils	3.14-4	killall5 pidof
+package	GNU tar	tar	1.35+dfsg-3.1	tar
+package	tftp-hpa	tftp-hpa	5.2+20240610-3	tftp
+package	tftp-hpa	tftpd-hpa	5.2+20240610-3	
+package	GNU Time	time	1.9-0.2+b1	time
+package	tree	tree	2.2.1-1	tree
+package	shadow-utils	uidmap	1:4.17.5-0+deb13u1	getsubids newgidmap newuidmap
+package	UnZip	unzip	6.0-29+deb13u1	funzip unzip zipinfo
+package	usbutils	usbutils	1:018-2	lsusb
+package	util-linux	util-linux	2.41.5-0+deb13u1	agetty blkdiscard blkid blockdev chcpu chmem choom chrt dmesg fallocate findfs findmnt flock fsck fsfreeze fstrim getopt getty hardlink ionice ipcmk ipcrm ipcs isosize linux32 linux64 lsblk lscpu lsipc lslocks lslogins lsmem lsns mcookie mkfs mkswap more mountpoint namei nsenter partx prlimit readprofile rename rev rtcwake runuser setarch setpriv setsid setterm su sulogin swaplabel switch_root taskset uclampset unshare wdctl whereis wipefs
+package	util-linux	util-linux-extra	2.41.5-0+deb13u1	bits coresched ctrlaltdel enosys exch fadvise fincore fsck.minix hwclock lsfd lsirq mkfs.minix pipesz resizepart waitpid
+package	util-linux	uuid-runtime	2.41.5-0+deb13u1	uuidgen uuidparse
+package	Vim	vim	2:9.1.1230-2+deb13u2	
+package	vlock	vlock	2.2.2-12+b1	vlock
+package	watchdog	watchdog	5.16-1.1	watchdog
+package	GNU Wget	wget	1.25.0-2	wget
+package	whois	whois	5.6.3	mkpasswd whois
+package	xterm	xterm	398-1	resize
+package	Vim	xxd	2:9.1.1230-2+deb13u2	xxd
+package	XZ Utils	xz-utils	5.8.1-1+deb13u2	lzmainfo unxz xz xzcat xzcmp xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+package	XZ Utils	xzdec	5.8.1-1+deb13u2	lzmadec xzdec
+package	Zip	zip	3.0-15+deb13u1	zip zipnote zipsplit
+package	Zstandard	zstd	1.5.7+dfsg-1+deb13u1	unzstd zstd zstdcat zstdgrep zstdless zstdmt
