@@ -66,6 +66,11 @@ pub const COLUMNS: &[(Column, &str)] = &[
     (Column::text("VFS-OPTIONS"), "options of the mount"),
 ];
 
+/// Whether a column asks the file system at the mount point how full it is.
+pub fn measured(name: &str) -> bool {
+    matches!(name, "SIZE" | "USED" | "AVAIL" | "USE%") || name.starts_with("INO.")
+}
+
 pub fn find(name: &[u8]) -> Option<Column> {
     let same = |c: &&(Column, &str)| c.0.name.as_bytes().eq_ignore_ascii_case(name);
     COLUMNS.iter().find(same).map(|(column, _)| *column)
@@ -113,9 +118,9 @@ impl Show {
             "LABEL" | "UUID" | "PARTLABEL" | "PARTUUID" => {
                 tags::of(&m.source, column).unwrap_or_default()
             }
-            "SIZE" | "USED" | "AVAIL" | "USE%" => self.space(column, m),
-            "INO.TOTAL" | "INO.USED" | "INO.AVAIL" | "INO.USE%" => inodes(column, m),
-            _ => Vec::new(),
+            _ if !measured(column) => Vec::new(),
+            _ if column.starts_with("INO.") => inodes(column, m),
+            _ => self.space(column, m),
         }
     }
 

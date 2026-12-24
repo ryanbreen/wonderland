@@ -312,13 +312,19 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
     let filter = given.value("filter").filter(|text| !text.is_empty());
     let filter = filter.map(|text| filter_of(text, &show)).transpose()?;
     let (mounts, parse_errors) = read(&given)?;
+    let first_only = |rows: &mut Vec<usize>| {
+        if given.has("first-only") {
+            rows.truncate(1);
+        }
+    };
     if given.has("verify") {
         let mut finder = Finder::new(&given, &mounts)?;
         let whole = !named && p.operands.is_empty() && !finder.narrows();
         let mut rows = finder.select();
-        if given.has("first-only") {
-            rows.truncate(1);
+        if backward && given.has("first-only") {
+            rows.reverse();
         }
+        first_only(&mut rows);
         let mut report = verify::Report {
             parse_errors,
             verbose: given.has("verbose"),
@@ -355,9 +361,7 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
     if backward {
         rows.reverse();
     }
-    if given.has("first-only") {
-        rows.truncate(1);
-    }
+    first_only(&mut rows);
     if below {
         rows = filtered(with_submounts(&mounts, &rows))?;
     }
@@ -471,6 +475,8 @@ fn polled(
                 "ACTION" => event.action.into(),
                 "OLD-TARGET" => told(&["move", "umount"], |m| &m.target),
                 "OLD-OPTIONS" => told(&["remount", "umount"], |m| &m.options),
+                // What the mount point shows now is of the file system below.
+                name if event.new.is_none() && columns::measured(name) => Vec::new(),
                 name => show.cell(name, mount),
             };
             let table = Table {
@@ -503,10 +509,10 @@ fn filter_of(text: &OsStr, show: &Show) -> Result<Filter, Failure> {
             let word = String::from_utf8_lossy(word);
             return Err(io::Error::other(format!("unknown column: {word}")));
         };
-        let size = show.bytes && matches!(column.name, "SIZE" | "USED" | "AVAIL");
-        let kind = match column.kind {
-            bu_table::Kind::Number => bu_filter::Kind::Number,
-            _ if size => bu_filter::Kind::Number,
+        let kind = match column.name {
+            "INO.TOTAL" | "INO.USED" | "INO.AVAIL" => bu_filter::Kind::Number,
+            "SIZE" | "USED" | "AVAIL" if show.bytes => bu_filter::Kind::Number,
+            _ if column.kind == bu_table::Kind::Number => bu_filter::Kind::Number,
             _ => bu_filter::Kind::Text,
         };
         Ok((column.name.to_owned(), kind))
@@ -859,6 +865,86 @@ mod tests {
         let mounts = bu_mount::parse(text, true).unwrap();
         assert_eq!(with_submounts(&mounts, &[0]), [0, 1]);
         assert_eq!(parents(&mounts, &[0]), [Some(0)]);
+    }
+
+    /// Inode counts are numbers beside one another, as beside a number.
+    #[test]
+    fn filters_compare_inode_counts_as_numbers() {
+        let cell = |name: &str| match name {
+            "INO.USED" => b"900".to_vec(),
+            "INO.AVAIL" => b"1000".to_vec(),
+            _ => b"9%".to_vec(),
+        };
+        for (text, holds) in [
+            ("INO.USED > INO.AVAIL", false),
+            ("INO.USED < INO.AVAIL", true),
+            ("INO.USED > 1000", false),
+            ("INO.USED =~ \"^9\" && INO.USE% > \"5\"", true),
+        ] {
+            let filter = filter_of(OsStr::new(text), &Show::default()).unwrap();
+            assert_eq!(filter.test(&cell).unwrap(), holds, "{text}");
+        }
+    }
+
+    #[test]
+    fn verify_checks_what_it_is_pointed_at() {
+        let dir = std::env::temp_dir().join(format!("findmnt-verify-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("dir")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("file"), "").unwrap();
+        let shown = dir.display();
+        let table = dir.join("table");
+        let verify = |text: String, more: &[&str]| {
+            std::fs::write(&table, text).unwrap();
+            let mut args: Vec<OsString> = vec!["--verify".into(), "-F".into(), (&table).into()];
+            args.extend(more.iter().map(OsString::from));
+            let parsed = bu_opt::getopt_native(OPTIONS, &args).unwrap();
+            let mut out = Vec::new();
+            let good = run(&parsed, &mut out).unwrap();
+            (good, String::from_utf8(out).unwrap())
+        };
+        // The last entry is the one with the mistake.
+        let two = format!("none {shown}/dir tmpfs\nnone {shown}/no\\033e tmpfs\n");
+        let missing = "[E] unreachable on boot required target: No such file or directory";
+        assert!(verify(two.clone(), &["-f"]).0);
+        assert_eq!(
+            verify(two, &["-f", "-d", "backward"]),
+            (false, format!("{shown}/no\\x1be\n   {missing}\n"))
+        );
+        for (source, target, options, mistake) in [
+            (
+                "file",
+                "dir",
+                "bind",
+                "target is a directory, and the source is not",
+            ),
+            (
+                "file",
+                "dir",
+                "rbind",
+                "target is a directory, and the source is not",
+            ),
+            (
+                "file",
+                "dir",
+                "move",
+                "target is a directory, and the source is not",
+            ),
+            ("dir", "file", "bind", "target is not a directory"),
+            ("file", "file", "bind", ""),
+            ("dir", "dir", "bind", ""),
+            ("missing", "dir", "bind", ""),
+        ] {
+            let line = format!("{shown}/{source} {shown}/{target} none {options} 0 0\n");
+            let (good, out) = verify(line, &[]);
+            let found = out.contains(&format!("[E] {mistake}\n"));
+            assert_eq!(
+                (good, found),
+                (mistake.is_empty(), !good),
+                "{source} {target} {out}"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -115,7 +115,7 @@ pub fn list<T>(text: &[u8], find: impl Fn(&[u8]) -> Option<T>) -> Result<Vec<T>,
 
 /// Replace what could move the cursor with `\xHH`. The raw forms name their
 /// separators in `special`, and keep only ASCII.
-fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
+pub fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for (c, bytes) in units(text) {
         let malformed = c == char::REPLACEMENT_CHARACTER && bytes.len() == 1;

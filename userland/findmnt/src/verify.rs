@@ -2,6 +2,7 @@
 use crate::{is_pseudo, options};
 use bu_mount::Mount;
 use bu_probe::{image, tags};
+use bu_table::escape;
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -56,11 +57,11 @@ impl Entry<'_> {
             Note => {}
         }
         if !std::mem::replace(&mut self.named, true) {
-            self.out
-                .write_all(&[self.mount.target.as_bytes(), b"\n"].concat())?;
+            let target = escape(self.mount.target.as_bytes(), b"");
+            self.out.write_all(&[&target[..], b"\n"].concat())?;
         }
         write!(self.out, "   [{mark}] ")?;
-        self.out.write_all(&parts.concat())?;
+        self.out.write_all(&escape(&parts.concat(), b""))?;
         self.out.write_all(b"\n")
     }
 }
@@ -187,13 +188,22 @@ impl Entry<'_> {
             let real = real.as_os_str().as_bytes();
             self.say(Warning, &[b"non-canonical target path (real: ", real, b")"])?;
         }
-        // One file can be mounted on another, and on what is mounted already.
-        let file = self.mount.id.is_some()
-            || self.has(&["bind", "rbind"]) && !Path::new(&self.mount.source).is_dir();
-        if real.is_dir() || file {
-            self.say(Note, &[b"target exists"])
-        } else {
-            self.say(Error, &[b"target is not a directory"])
+        if self.mount.id.is_some() {
+            return self.say(Note, &[b"target exists"]);
+        }
+        // A bind mount puts a directory on a directory, or a file on a file.
+        let source = Path::new(&self.mount.source);
+        let source = source.is_absolute().then(|| fs::metadata(source).ok());
+        let source = source.flatten().map(|found| found.is_dir());
+        let bind = self.has(&["bind", "rbind"]);
+        match (real.is_dir(), source) {
+            (true, Some(false)) if bind || self.has(&["move"]) => {
+                self.say(Error, &[b"target is a directory, and the source is not"])
+            }
+            (false, source) if !bind || source == Some(true) => {
+                self.say(Error, &[b"target is not a directory"])
+            }
+            _ => self.say(Note, &[b"target exists"]),
         }
     }
 
