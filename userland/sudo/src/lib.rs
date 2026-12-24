@@ -320,13 +320,15 @@ fn find(word: &OsStr, defaults: &Defaults) -> Result<Found, Absent> {
 /// of -i or -s.
 struct Program {
     path: PathBuf,
+    /// The path as typed, or as the search path gave it.
+    typed: PathBuf,
     args: Vec<OsString>,
     arg0: OsString,
     shell: OsString,
 }
 impl Program {
     fn task(&self) -> Task<'_> {
-        Task::Run(&self.path, &self.args)
+        Task::Run(&self.path, &self.typed, &self.args)
     }
 }
 
@@ -339,8 +341,8 @@ struct Permit {
     directory: Option<Vec<u8>>,
     /// The seconds that the command may take, where 0 has no end.
     timeout: u32,
-    /// What the rule says about the file.
-    digests: Option<Rc<Vec<Digest>>>,
+    /// What each rule says about the file.
+    digests: Vec<Rc<Vec<Digest>>>,
 }
 
 /// One invocation, once its caller is known.
@@ -520,19 +522,31 @@ impl Call<'_> {
         self.host.split(|&b| b == b'.').next().unwrap_or_default()
     }
 
+    /// Refuse a call that the policy has no answer for, and name the line.
+    fn unanswered(&self, error: Error) -> u8 {
+        let why = [&b"no answer from "[..], &error.bytes()].concat();
+        report(&[error], &self.policy.files);
+        self.refuse_as(
+            "policy",
+            Matter::Other,
+            &why,
+            &[b"the policy gives no answer for this command"],
+        )
+    }
     /// The settings for this caller, a target, and the command if there is one.
-    fn settings(&self, target: &Person, task: Option<Task>) -> Defaults {
+    fn settings(&self, target: &Person, task: Option<Task>) -> Result<Defaults, u8> {
         let mut defaults = self.policy.defaults(Some((&self.caller.person, target)));
         if let Some(task) = task {
-            self.policy.command_defaults(&mut defaults, task);
+            let done = self.policy.command_defaults(&mut defaults, task);
+            done.map_err(|e| self.unanswered(e))?;
         }
-        defaults
+        Ok(defaults)
     }
     /// Take these settings, and refuse what they refuse to everyone. They also
     /// say whose password counts and what is remembered, so those for a command
     /// have to be among them from the start.
     fn settle(&mut self, db: &Database, target: &Known, task: Option<Task>) -> Result<(), u8> {
-        self.defaults = self.settings(&target.person, task);
+        self.defaults = self.settings(&target.person, task)?;
         let list = matches!(self.request.mode, Mode::List);
         self.asked = if list {
             // What the caller may do is only the caller's to ask.
@@ -624,7 +638,7 @@ impl Call<'_> {
         self.settle(db, &target, None)?;
         // As in the original, the target of a rule without a list is that of the
         // caller's settings, also with -U.
-        let usual = self.usual(db, None);
+        let usual = self.usual(db, None)?;
         let other = request.other.as_deref();
         let subject = match other {
             Some(other) => Known::find(db, other)?,
@@ -638,10 +652,12 @@ impl Call<'_> {
         self.authenticate(!free)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
             let zero = Known::find(db, OsStr::new("root"))?;
-            let all = [&zero, &subject].iter().any(|target| {
+            let mut all = false;
+            for target in [&zero, &subject] {
                 let wish = self.wish(&self.caller, target, None, usual);
-                self.policy.decide(&wish, Task::List).is_some()
-            });
+                let grant = self.policy.decide(&wish, Task::List);
+                all |= grant.map_err(|e| self.unanswered(e))?.is_some();
+            }
             if !all {
                 let blank: &[u8] = if asked.is_empty() { b"" } else { b" " };
                 return Err(self.refuse_as(
@@ -693,7 +709,9 @@ impl Call<'_> {
             let found = find(word, &self.defaults).map_err(|absent| self.missing(&absent))?;
             let args = &request.command[1..];
             let wish = self.wish(&subject, &target, group.as_ref(), usual);
-            let Some(grant) = self.policy.decide(&wish, Task::Run(&found.real, args)) else {
+            let task = Task::Run(&found.real, &found.shown, args);
+            let grant = self.policy.decide(&wish, task);
+            let Some(grant) = grant.map_err(|e| self.unanswered(e))? else {
                 return Ok(1);
             };
             if request.long {
@@ -764,7 +782,7 @@ impl Call<'_> {
             (Some(user), _) => Known::find(db, user)?,
             (None, Some(_)) => Known::new(db, self.caller.account.clone()),
             (None, None) => {
-                let name = self.usual_name(db, task);
+                let name = self.usual_name(db, task)?;
                 let word = OsStr::from_bytes(&name);
                 // As in the original, a name of no account leaves the target at
                 // root, and a number does not.
@@ -778,17 +796,19 @@ impl Call<'_> {
         Ok((target, group))
     }
     /// What `runas_default` says to this caller for this command.
-    fn usual_name(&self, db: &Database, task: Option<Task>) -> Vec<u8> {
+    fn usual_name(&self, db: &Database, task: Option<Task>) -> Result<Vec<u8>, u8> {
         let zero = db
             .account("root")
             .map(|account| Known::new(db, account).person);
-        self.settings(&zero.unwrap_or_default(), task).runas_default
+        let settings = self.settings(&zero.unwrap_or_default(), task)?;
+        Ok(settings.runas_default)
     }
     /// The user ID of that account, if it exists. Rules without a list of
     /// targets are for that one.
-    fn usual(&self, db: &Database, task: Option<Task>) -> Option<u32> {
-        let name = self.usual_name(db, task);
-        Some(Known::look(db, OsStr::from_bytes(&name))?.account.uid)
+    fn usual(&self, db: &Database, task: Option<Task>) -> Result<Option<u32>, u8> {
+        let name = self.usual_name(db, task)?;
+        let known = Known::look(db, OsStr::from_bytes(&name));
+        Ok(known.map(|known| known.account.uid))
     }
     fn wish<'a>(
         &self,
@@ -827,13 +847,16 @@ impl Call<'_> {
     /// What to run, or the word that names nothing to run.
     fn program(&self, target: &Known) -> Result<Program, Absent> {
         let request = self.request;
-        let settings = self.settings(&target.person, None);
-        let find = |word: &OsStr| find(word, &settings).map(|found| found.real);
+        let settings = self
+            .policy
+            .defaults(Some((&self.caller.person, &target.person)));
         let Some(kind) = request.shell else {
             // The command sees its name as it was typed.
             let arg0 = request.command[0].clone();
+            let found = find(&arg0, &settings)?;
             return Ok(Program {
-                path: find(&arg0)?,
+                path: found.real,
+                typed: found.shown,
                 args: request.command[1..].to_vec(),
                 arg0,
                 shell: OsString::new(),
@@ -849,8 +872,10 @@ impl Call<'_> {
         if !request.command.is_empty() {
             args = vec!["-c".into(), request::escaped(&request.command)];
         }
+        let found = find(&shell, &settings)?;
         Ok(Program {
-            path: find(&shell)?,
+            path: found.real,
+            typed: found.shown,
             args,
             arg0: match kind {
                 Shell::Login => launch::arg0(&shell, true),
@@ -874,7 +899,7 @@ impl Call<'_> {
             }
         }
         let task = program.as_ref().ok().map(Program::task);
-        if request.bare && !self.settings(&target.person, task).shell_noargs {
+        if request.bare && !self.settings(&target.person, task)?.shell_noargs {
             return Err(bare());
         }
         self.record(&target, group.as_ref(), request.command.clone());
@@ -886,12 +911,9 @@ impl Call<'_> {
                 // not there.
                 if let (Absent::Missing(word), false) = (&absent, self.defaults.path_info) {
                     let args = request.command.get(1..).unwrap_or_default();
-                    self.permit(
-                        db,
-                        &target,
-                        group.as_ref(),
-                        Task::Run(Path::new(word), args),
-                    )?;
+                    let word = Path::new(word);
+                    let task = Task::Run(word, word, args);
+                    self.permit(db, &target, group.as_ref(), task)?;
                 }
                 return Err(self.missing(&absent));
             }
@@ -909,6 +931,7 @@ impl Call<'_> {
             args,
             arg0,
             shell,
+            ..
         } = program;
         let scene = env::Scene {
             request,
@@ -942,7 +965,7 @@ impl Call<'_> {
         let tell = |end| {
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self.open(path, permit.digests.as_deref())?;
+        let (file, _open) = self.open(path, &permit.digests)?;
         let start = Start {
             name: name(),
             account: &target.account,
@@ -1068,20 +1091,20 @@ impl Call<'_> {
     fn open(
         &self,
         path: PathBuf,
-        digests: Option<&Vec<Digest>>,
+        digests: &[Rc<Vec<Digest>>],
     ) -> Result<(OsString, Option<File>), u8> {
         let kept = match self.defaults.fdexec {
             Descriptor::Always => true,
-            Descriptor::Digest => digests.is_some(),
+            Descriptor::Digest => !digests.is_empty(),
             Descriptor::Never => false,
         };
-        if digests.is_none() && !kept {
+        if digests.is_empty() && !kept {
             return Ok((path.into_os_string(), None));
         }
         let name = path.as_os_str().as_bytes();
         let failed = |e: io::Error| fail(&[name, b": ", bu_diag::file_error(&e).as_bytes()]);
         let mut file = File::open(&path).map_err(failed)?;
-        if digests.is_some_and(|digests| !Digest::any(digests, &mut file)) {
+        if digests.iter().any(|own| !Digest::any(own, &mut file)) {
             return Err(fail(&[name, b": the file has changed"]));
         }
         if !kept {
@@ -1144,9 +1167,10 @@ impl Call<'_> {
         group: Option<&Group>,
         task: Task,
     ) -> Result<Permit, u8> {
-        let usual = self.usual(db, Some(task));
+        let usual = self.usual(db, Some(task))?;
         let wish = self.wish(&self.caller, target, group, usual);
         let found = self.policy.last_match(&wish, task);
+        let found = found.map_err(|e| self.unanswered(e))?;
         if let Some((rule, _)) = &found {
             rule.mail(&mut self.defaults);
         }
@@ -1177,7 +1201,7 @@ impl Call<'_> {
                 follow: grant.follow(&self.defaults),
                 directory: grant.directory(&self.defaults).map(<[u8]>::to_vec),
                 timeout: grant.timeout(&self.defaults),
-                digests: grant.digests.cloned(),
+                digests: grant.digests.into_iter().cloned().collect(),
             });
         }
         let (matter, record) = self.verdict.unwrap_or((Matter::NoRule, NOT_ALLOWED));

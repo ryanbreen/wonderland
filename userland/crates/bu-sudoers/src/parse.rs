@@ -1156,7 +1156,7 @@ impl<'a> Parser<'a> {
                             None | Some(b' ' | b'\t' | b'\n' | b',' | b':' | b'#')
                         ) =>
                         {
-                            return match Expression::new(text) {
+                            return match Expression::new(text, self.place(start)) {
                                 Ok(own) => Ok(Some(own)),
                                 Err(why) => {
                                     self.at = start;

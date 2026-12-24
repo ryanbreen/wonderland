@@ -385,10 +385,42 @@ def test_more_settings():
         policy(f"ua ALL, !{name}=(root) NOPASSWD: ALL\n")
         status, out, err = plain("-n", "id")
         assert (status, out) == (1, b"") and err.startswith(b"sudo: /etc/hosts has no full name for ") and name.encode() in err, err
+        # Two rules that both allow it do so together, and what each asks for counts.
+        policy(f"ua ALL=(root) NOPASSWD: ALL\nua {name}=(root) NOPASSWD: !ALL, NOEXEC: ALL\n")
+        assert plain("-n", "bash", "-c", "/bin/true || echo $?")[:2] == (0, b"126\n")
+        policy(f"ua ALL=(root) NOPASSWD: ALL\nua {name}=(root) !/usr/bin/id\n")
+        assert plain("-n", "id")[0] == 1 and plain("-n", "true")[0] == 0
         policy(f"ua ALL, !x{name}=(root) NOPASSWD: ALL\n")
         assert plain("-n", "id")[::2] == (0, b"")
     finally:
         Path("/etc/hosts").write_text(hosts)
+
+
+def test_the_path_as_typed():
+    # /bin is a link to /usr/bin. Each answer is Debian's, but for the last rule, which allows a command there.
+    assert os.path.realpath("/bin") == "/usr/bin"
+    free = "ua ALL=(root) NOPASSWD: ALL"
+    for rule, allowed in ((free + ", !^/bin/(ba)?sh$", False), (free + ", !^/usr/bin/sh$", False), (free + ", !/b*/sh", False),
+                          (free + ", !/*/sh", False), (free + ", !/b*/", False), (free + ", PASSWD: ^/bin/sh$", False),
+                          ("Defaults !authenticate\nDefaults!^/bin/sh$ authenticate\nua ALL=(root) ALL", False),
+                          (free + ", !^/bin/bash$", True), (free + ", !^/bin/sh$, ^/bin/.*$", True),
+                          ("ua ALL=(root) NOPASSWD: ^/bin/sh$", False)):
+        policy(rule + "\n")
+        for word in ("/bin/sh", "sh"):
+            done = plain("-n", word, "-c", "echo ran")
+            assert done[:2] == ((0, b"ran\n") if allowed else (1, b"")), (rule, word, done)
+    policy(free + ", !^/bin/(ba)?sh$\n")
+    assert plain("-n", "/usr/bin/sh", "-c", "echo ran")[:2] == (0, b"ran\n")
+    assert plain("-n", "-s", "echo", "ran", env={"SHELL": "/bin/sh"})[:2] == (1, b"")
+
+
+def test_an_expression_without_an_answer():
+    policy(ROOT_RULE + "ua ALL=(root) NOPASSWD: ALL, !/usr/bin/echo ^(a|aa)*(b*)\\2$\n")
+    assert plain("-n", "echo", "aac")[:2] == (0, b"aac\n") and plain("-n", "echo", "aabb")[0] == 1
+    for argv in (("-n",), ("-l",)):
+        status, out, err = plain(*argv, "echo", "a" * 4000 + "c")
+        assert (status, out) == (1, b"") and err.startswith(b"/etc/sudoers:2:") and b"no answer" in err, err
+    assert "refused:policy" in last()
 
 
 def test_what_is_logged():

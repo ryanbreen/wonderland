@@ -39,7 +39,7 @@ pub struct Place {
 }
 
 impl Place {
-    fn error(&self, why: String) -> Error {
+    pub(crate) fn error(&self, why: String) -> Error {
         Error {
             kind: super::Kind::Stop,
             file: self.file.clone(),

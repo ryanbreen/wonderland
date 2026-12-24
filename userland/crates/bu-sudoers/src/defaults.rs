@@ -689,10 +689,21 @@ pub fn escaped(text: &[u8], special: &[u8]) -> Vec<u8> {
 }
 
 impl Defaults {
-    /// Apply entries that the parser has checked.
-    pub(super) fn take<'a>(&mut self, entries: impl Iterator<Item = &'a Entry>) {
-        for setting in entries.flat_map(|entry| &entry.settings) {
-            let _ = self.apply(setting);
+    /// Apply an entry that the parser has checked, if it holds. Where that is in
+    /// doubt, only what it takes from the caller counts.
+    pub(super) fn take(&mut self, entry: &Entry, holds: Option<bool>) {
+        for setting in &entry.settings {
+            let name = &setting.name[..];
+            let takes = setting.value.is_none() && LOOSE.contains(&(name, !setting.on));
+            let time = name == "command_timeout";
+            if holds == Some(true) || holds.is_none() && (takes || time) {
+                let before = self.command_timeout;
+                let _ = self.apply(setting);
+                if holds.is_none() && before > 0 {
+                    let least = [before, self.command_timeout].into_iter();
+                    self.command_timeout = least.filter(|time| *time > 0).min().unwrap_or(0);
+                }
+            }
         }
     }
 

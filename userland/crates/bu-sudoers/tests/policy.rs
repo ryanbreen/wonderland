@@ -47,10 +47,11 @@ fn decide(
     };
     let mut defaults = policy.defaults(Some((caller, target)));
     let args = words(args);
-    let task = Task::Run(Path::new(command), &args);
-    policy.command_defaults(&mut defaults, task);
+    let task = Task::Run(Path::new(command), Path::new(command), &args);
+    policy.command_defaults(&mut defaults, task).unwrap();
     policy
         .decide(&wish, task)
+        .unwrap()
         .map(|grant| grant.needs_password(&defaults))
 }
 
@@ -438,9 +439,14 @@ fn options_digests_and_expressions() {
         );
         fs::write(&path, "abc").unwrap();
         let rules = policy(&text);
-        let grant = rules.decide(&wish, Task::Run(&path, &[])).unwrap();
+        let grant = rules.decide(&wish, Task::Run(&path, &path, &[]));
+        let grant = grant.unwrap().unwrap();
         fs::write(&path, "abcd").unwrap();
-        assert_eq!(grant.digests.unwrap()[0].text, hex, "{rule}");
+        assert_eq!(
+            (grant.digests.len(), &grant.digests[0][0].text[..]),
+            (1, hex),
+            "{rule}"
+        );
     }
     fs::remove_file(&path).unwrap();
     assert_eq!(found, [true, true, false]);
@@ -476,17 +482,19 @@ fn a_host_without_its_full_name() {
         ),
         // The last member decides without it.
         ("ua !db1.example.com, ALL = ALL", (Some(true), 0)),
-        // Such a rule allows nothing, and still forbids.
+        // Such a rule allows nothing alone, and what it asks for still counts.
         ("ua db1.example.com = ALL", (None, 1)),
         (&format!("{free}ua db1.example.com = !/n/a"), (None, 1)),
         (
             &format!("{free}ua db1.example.com = NOEXEC: ALL"),
-            (None, 1),
+            (Some(true), 1),
         ),
+        // The last command that matches is the one that counts.
         (
-            &format!("{free}ua db1.example.com = TIMEOUT=9 ALL"),
-            (None, 1),
+            "ua ALL = /n/a\nua db1.example.com = !ALL, /n/a",
+            (Some(true), 1),
         ),
+        ("ua ALL = /n/a\nua db1.example.com = /n/a, !ALL", (None, 1)),
         (&format!("{free}ua db1.example.com = ALL"), (Some(true), 1)),
         (
             &format!("{free}ua db1.example.com = !/n/b"),
@@ -500,12 +508,261 @@ fn a_host_without_its_full_name() {
             &format!("Defaults@db1.example.com insults\n{free}"),
             (Some(false), 1),
         ),
+        // A setting counts as far as it takes something away.
+        (
+            "Defaults !authenticate\nDefaults@db1.example.com authenticate\nua ALL = ALL",
+            (Some(true), 1),
+        ),
+        (
+            "Defaults@db1.example.com !authenticate\nua ALL = ALL",
+            (Some(true), 1),
+        ),
     ] {
         assert_eq!(ask(rules, true), wanted, "{rules}");
         assert_eq!(ask(rules, false).1, 0, "{rules}");
     }
     let full = "ua ALL, !db1.example.com = ALL";
     assert_eq!(ask(full, false), (Some(true), 0));
+}
+
+/// Two rules, one of which may not be for this host. What each asks for counts.
+#[test]
+fn rules_in_doubt_add_up() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let path = Path::new("/n/a");
+    let task = Task::Run(path, path, &[]);
+    // The time, the directory, NOEXEC, and SETENV.
+    let ask = |general: &str, own: &str| {
+        let mut rules = policy(&format!(
+            "Defaults command_timeout=50\nua ALL = {general}\nua db1.example.com = {own}\n"
+        ));
+        (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+        let grant = rules.decide(&wish, task).unwrap()?;
+        let settings = rules.defaults(None);
+        Some((
+            grant.timeout(&settings),
+            grant
+                .directory(&settings)
+                .map(|dir| String::from_utf8_lossy(dir).into_owned()),
+            grant.noexec(&settings),
+            grant.setenv(&settings),
+        ))
+    };
+    let dir = |name: &str| Some(name.to_string());
+    for (general, own, wanted) in [
+        ("/n/a", "/n/a", Some((50, None, false, false))),
+        (
+            "TIMEOUT=60 /n/a",
+            "TIMEOUT=60 /n/a",
+            Some((60, None, false, false)),
+        ),
+        (
+            "TIMEOUT=60 /n/a",
+            "TIMEOUT=70 /n/a",
+            Some((60, None, false, false)),
+        ),
+        ("TIMEOUT=60 /n/a", "/n/a", Some((50, None, false, false))),
+        ("/n/a", "TIMEOUT=9 /n/a", Some((9, None, false, false))),
+        ("NOEXEC: /n/a", "/n/a", Some((50, None, true, false))),
+        ("EXEC: /n/a", "NOEXEC: /n/a", Some((50, None, true, false))),
+        // ALL implies SETENV.
+        ("ALL", "ALL", Some((50, None, false, true))),
+        ("ALL", "SETENV: /n/a", Some((50, None, false, true))),
+        ("ALL", "/n/a", Some((50, None, false, false))),
+        ("/n/a", "ALL", Some((50, None, false, false))),
+        (
+            "CWD=/x /n/a",
+            "CWD=* /n/a",
+            Some((50, dir("/x"), false, false)),
+        ),
+        (
+            "CWD=* /n/a",
+            "CWD=/x /n/a",
+            Some((50, dir("/x"), false, false)),
+        ),
+        ("CWD=* /n/a", "/n/a", Some((50, None, false, false))),
+        ("CWD=/x /n/a", "CWD=/y /n/a", None),
+        ("CWD=/x /n/a", "/n/a", None),
+    ] {
+        assert_eq!(ask(general, own), wanted, "{general}; {own}");
+    }
+    let mut rules = policy(
+        "Defaults command_timeout=50\nDefaults@db1.a command_timeout=9\n\
+         Defaults@db1.b command_timeout=70, !noexec, setenv\nDefaults@db1.c noexec\n",
+    );
+    (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+    let settings = rules.defaults(None);
+    assert_eq!(
+        (settings.command_timeout, settings.noexec, settings.setenv),
+        (9, true, false)
+    );
+}
+
+/// Without the full name of the host, a call goes on when the rules allow it by
+/// each full name that the host could have, and only then.
+#[test]
+fn a_doubt_allows_what_every_name_allows() {
+    let ua = person("ua", 2001, &[]);
+    let names = [
+        "db1",
+        "db1.a.com",
+        "db1.b.com",
+        "db1.x.a.com",
+        "db1.x.b.com",
+        "db1.c.com",
+        "db1.org",
+    ];
+    let mut hosts = vec!["ALL".to_string()];
+    for name in [
+        "db1.a.com",
+        "db?.a.com",
+        "db1.b.com",
+        "db?.org",
+        "*.a.com",
+        "*.com",
+        "db1.*",
+        "db1.b.com, db1.a.com",
+    ] {
+        hosts.push(name.into());
+        hosts.push(format!("ALL, !{}", name.replace(", ", ", !")));
+    }
+    hosts.push("ALL, !db1.a.com, db1.b.com".into());
+    for one in &hosts {
+        for other in &hosts {
+            for not in 0..8 {
+                let mark = |bit: u32| if not & bit == 0 { "" } else { "!" };
+                let text = format!(
+                    "ua ALL = {}/n/a\nua {one} = {}/n/a\nua {other} = {}/n/a\n",
+                    mark(1),
+                    mark(2),
+                    mark(4)
+                );
+                let mut rules = policy(&text);
+                let mut ask = |name: &str, unnamed| {
+                    (rules.host, rules.unnamed) = (name.into(), unnamed);
+                    decide(&rules, &ua, &root(), "/n/a", &[]).is_some()
+                };
+                let every = names.iter().all(|name| ask(name, false));
+                assert_eq!(ask("db1", true), every, "{text}");
+            }
+        }
+    }
+    // Many patterns that no name can match together are no trouble, and with too
+    // many that one name can match, nothing is allowed.
+    let list = |end: &str| {
+        let names: Vec<_> = (0..40).map(|n| format!("*.{n}{end}")).collect();
+        format!("ua ALL = /n/a\nua {} = /n/a\n", names.join(", "))
+    };
+    for (end, allowed) in [(".com", true), (".*", false)] {
+        let mut rules = policy(&list(end));
+        (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+        let found = decide(&rules, &ua, &root(), "/n/a", &[]);
+        assert_eq!(found.is_some(), allowed, "{end}");
+    }
+}
+
+/// A command whose directory is a link has two paths. A rule that allows it has
+/// to be for the real one, and one that takes something away can be for either.
+#[test]
+fn a_typed_path_can_only_take_away() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    // The real path is /r/bin/sh, and the caller typed /l/sh.
+    let (real, typed) = (Path::new("/r/bin/sh"), Path::new("/l/sh"));
+    let task = Task::Run(real, typed, &[]);
+    // Whether it takes a password, and whether NOEXEC holds.
+    let ask = |text: &str| {
+        let rules = policy(text);
+        let mut settings = rules.defaults(None);
+        rules.command_defaults(&mut settings, task).unwrap();
+        let grant = rules.decide(&wish, task).unwrap()?;
+        Some((grant.needs_password(&settings), grant.noexec(&settings)))
+    };
+    let free = Some((false, false));
+    for (rule, wanted) in [
+        ("ALL, !^/l/(ba)?sh$", None),
+        ("ALL, !^/r/bin/(ba)?sh$", None),
+        ("ALL, !^/x/(ba)?sh$", free),
+        ("ALL, !OUT", None),
+        ("IN", None),
+        // Neither do the names of directories hide it from a pattern.
+        ("ALL, !/l*/sh", None),
+        ("ALL, !/*/", None),
+        ("ALL, !/l*/x", free),
+        ("^/l/sh$", None),
+        ("/l*/sh", None),
+        ("^/r/bin/sh$", free),
+        ("ALL, !/r/bin/sh, ^/l/sh$", None),
+        ("ALL, !^/l/sh$, ^/r/.*$", free),
+        ("ALL, PASSWD: ^/l/sh$", Some((true, false))),
+        ("ALL, NOEXEC: ^/l/sh$", Some((false, true))),
+        ("PASSWD: ALL, NOPASSWD: ^/l/sh$", Some((true, false))),
+        ("NOEXEC: ALL, EXEC: ^/l/sh$", Some((false, true))),
+    ] {
+        let text =
+            format!("Cmnd_Alias OUT = ^/l/sh$, /x : IN = ALL, !OUT\nua ALL = NOPASSWD: {rule}\n");
+        assert_eq!(ask(&text), wanted, "{rule}");
+    }
+    for (settings, wanted) in [
+        ("Defaults!^/l/sh$ noexec", (true, true)),
+        ("Defaults!^/r/bin/sh$ noexec", (true, true)),
+        ("Defaults!^/l/sh$ !authenticate", (true, false)),
+        ("Defaults!^/r/bin/sh$ !authenticate", (false, false)),
+        (
+            "Defaults !authenticate\nDefaults!^/l/sh$ authenticate",
+            (true, false),
+        ),
+        ("Defaults!ALL,!^/l/sh$ !authenticate", (true, false)),
+    ] {
+        let text = format!("{settings}\nua ALL = ALL\n");
+        assert_eq!(ask(&text), Some(wanted), "{settings}");
+    }
+}
+
+/// An expression that gives no answer refuses the call, and its line is named.
+#[test]
+fn an_expression_without_an_answer_refuses_the_call() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let path = Path::new("/n/a");
+    let hard = "^(a|aa)*(b*)\\2$";
+    let long = words(&[&("a".repeat(4000) + "c")]);
+    let short = words(&["aac"]);
+    let rules = policy(&format!("ua ALL = ALL, \\\n  !/n/a {hard}\n"));
+    assert!(rules
+        .decide(&wish, Task::Run(path, path, &short))
+        .unwrap()
+        .is_some());
+    let error = rules
+        .decide(&wish, Task::Run(path, path, &long))
+        .unwrap_err();
+    assert_eq!(
+        (error.kind, error.at),
+        (Kind::Stop, Some((2, 9))),
+        "{error}"
+    );
+    // One that nothing asks is no trouble.
+    let rules = policy(&format!("ua ALL = !/n/a {hard}, ALL\nua ALL = ALL"));
+    assert!(rules
+        .decide(&wish, Task::Run(path, path, &long))
+        .unwrap()
+        .is_some());
 }
 
 /// The original reads the line behind such a comment too.
@@ -621,9 +878,9 @@ fn runas_lists_cover_users_and_groups() {
             target: target.unwrap_or(&ua),
             group: group.map(|(name, gid)| (name.as_bytes(), gid)),
         };
-        rules
-            .decide(&wish, Task::Run(Path::new("/nowhere/a"), &[]))
-            .is_some()
+        let path = Path::new("/nowhere/a");
+        let grant = rules.decide(&wish, Task::Run(path, path, &[]));
+        grant.unwrap().is_some()
     };
     let zero = root();
     assert!(ask("", Some(&zero), None) && ask("", Some(&zero), Some(("root", 0))));
@@ -709,9 +966,9 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     };
     let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
     let allowed = |path: &[u8], args: &[OsString]| {
-        rules
-            .decide(&wish, Task::Run(Path::new(&bytes(path)), args))
-            .is_some()
+        let path = PathBuf::from(bytes(path));
+        let grant = rules.decide(&wish, Task::Run(&path, &path, args));
+        grant.unwrap().is_some()
     };
     assert!(
         allowed(b"/n/\xff", &[])
@@ -937,9 +1194,10 @@ fn a_character_is_one_in_utf8_and_in_bytes() {
     ] {
         let rules = read(&[b"ua ALL=ALL, !", rule].concat()).unwrap();
         let args = [bytes(arg)];
-        let found = rules.decide(&wish, Task::Run(Path::new("/n/a"), &args));
+        let path = Path::new("/n/a");
+        let found = rules.decide(&wish, Task::Run(path, path, &args));
         assert_eq!(
-            found.is_none(),
+            found.unwrap().is_none(),
             forbidden,
             "{} {arg:?}",
             rule.escape_ascii()
@@ -977,12 +1235,14 @@ fn sudoedit_has_rules_of_its_own() {
         let rules = policy(&format!("ua ALL={rule}"));
         let files: Vec<OsString> = files.split(' ').map(OsString::from).collect();
         let found = rules.decide(&wish, Task::Edit(&files));
-        assert_eq!(found.is_some(), allowed, "{rule}");
+        assert_eq!(found.unwrap().is_some(), allowed, "{rule}");
     }
     // The files it may open are no arguments of a program.
     let args = words(&["/n/a"]);
-    let program = Task::Run(Path::new("/usr/bin/sudoedit"), &args);
-    assert!(policy("ua ALL=sudoedit").decide(&wish, program).is_none());
+    let path = Path::new("/usr/bin/sudoedit");
+    let rules = policy("ua ALL=sudoedit");
+    let found = rules.decide(&wish, Task::Run(path, path, &args));
+    assert!(found.unwrap().is_none());
 }
 
 #[test]
@@ -999,9 +1259,9 @@ fn tags_and_settings_say_how_a_command_runs() {
          ua ALL=/n/a, EXEC: NOFOLLOW: NOMAIL: /n/b, NOEXEC: MAIL: /n/c, NOINTERCEPT: !/n/d\n",
     );
     let ask = |command: &str| {
-        let (grant, allowed) = rules
-            .last_match(&wish, Task::Run(Path::new(command), &[]))
-            .unwrap();
+        let path = Path::new(command);
+        let found = rules.last_match(&wish, Task::Run(path, path, &[]));
+        let (grant, allowed) = found.unwrap().unwrap();
         let mut defaults = rules.defaults(None);
         assert_eq!(defaults.lecture, Lecture::Once);
         grant.mail(&mut defaults);
