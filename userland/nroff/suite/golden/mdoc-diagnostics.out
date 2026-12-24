@@ -1,0 +1,51 @@
+_U(3)                        Library Functions Manual                      _U(3)
+
+NNAAMMEE
+       u — tests
+
+DDIIAAGGNNOOSSTTIICCSS
+       bbffee%%dd:: ccoouullddnn''tt mmaapp mmeemmoorryy  A fatal initialization error has occurred.
+
+       bbffee%%dd::  ccoouullddnn''tt  mmaapp  iinntteerrrruupptt   A fatal initialization error has oc‐
+       curred.
+
+       bbffee%%dd:: ffaaiilleedd ttoo aallllooccaattee DDMMAA rreessoouurrcceess  There  are  not  enough  mbufs
+       available for allocation.
+
+       bbffee%%dd::  wwaattcchhddoogg  ttiimmeeoouutt ---- rreesseettttiinngg iitt aallll ooff tthhee ttiimmee aanndd mmaannyy mmoorree
+       wwoorrddss tthhaann oonnee  The device has stopped responding to  the  network,  or
+       there is a problem with
+
+       bbffee%%dd:: wwaattcchhddoogg ttiimmeeoouutt ---- rreesseettttiinngg iitt aallll ooff tthhee ttiimmee aanndd  The device
+       has stopped
+
+       ??!!    The  device  has stopped responding to the network, or there is a
+       problem with
+
+       ccaabbllee  %%dd..  The network connection (cable).
+
+       oonnee ttwwoo
+       tthhrreeee ffoouurr
+
+       Text.
+       oonnee ttwwoo
+       tthhrreeee ffoouurr
+       tthhrreeee ffoouurr ffiivvee  text
+             oonnee ttwwoo
+             tthhrreeee ffoouurr ffiivvee  text
+
+RREETTUURRNN VVAALLUUEESS
+       The aa() and bb() functions return the value 0 if  successful;  otherwise
+       the  value -1 is returned and the global variable _e_r_r_n_o is set to indi‐
+       cate the error.
+       Upon successful completion, the value  0  is  returned;  otherwise  the
+       value  -1  is returned and the global variable _e_r_r_n_o is set to indicate
+       the error.
+
+             DSC.NEW DSC.OLD
+             a b     c
+
+       DSC.NEW DSC.OLD
+       a b     c
+
+Debian                            May 1, 2006                             _U(3)

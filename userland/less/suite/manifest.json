@@ -1296,6 +1296,11 @@
       ]
     },
     {"id": "missing", "argv": ["absent"], "source": "gnu"},
-    {"id": "directory", "argv": ["sub"], "source": "gnu", "fixture": "directory"}
+    {"id": "directory", "argv": ["sub"], "source": "gnu", "fixture": "directory"},
+    {"id": "number-wrap", "argv": ["-N", "-m", "long"], "source": "gnu", "fixture": "long", "env": {"TERM": "xterm"}, "steps": [{"resize": true, "rows": 7, "cols": 40}, {"wait": "%", "row": 7, "any_col": true}, {"screen": true}, {"send": "G"}, {"wait": "(END)", "row": 7, "any_col": true}, {"screen": true}, {"send": "q"}, {"exit": true}]},
+    {"id": "number-wrap-words", "argv": ["-N", "-m", "--wordwrap", "long"], "source": "gnu", "fixture": "long", "env": {"TERM": "xterm"}, "steps": [{"resize": true, "rows": 7, "cols": 40}, {"wait": "%", "row": 7, "any_col": true}, {"screen": true}, {"send": "G"}, {"wait": "(END)", "row": 7, "any_col": true}, {"screen": true}, {"send": "q"}, {"exit": true}]},
+    {"id": "number-wrap-status", "argv": ["-N", "-J", "-m", "long"], "source": "gnu", "fixture": "long", "env": {"TERM": "xterm"}, "steps": [{"resize": true, "rows": 7, "cols": 40}, {"wait": "%", "row": 7, "any_col": true}, {"screen": true}, {"send": "G"}, {"wait": "(END)", "row": 7, "any_col": true}, {"screen": true}, {"send": "q"}, {"exit": true}]},
+    {"id": "numbers-joined", "argv": ["long"], "source": "gnu", "fixture": "long", "env": {"TERM": "xterm", "LESS": "-ix8RmPmMy line %lt?e (END).$PMother$"}, "steps": [{"resize": true, "rows": 7, "cols": 40}, {"wait": "My line 1", "row": 7, "any_col": true}, {"screen": true}, {"send": "G"}, {"wait": "(END)", "row": 7, "any_col": true}, {"screen": true}, {"send": "q"}, {"exit": true}]},
+    {"id": "numbers-joined-more", "argv": ["long"], "source": "gnu", "fixture": "long", "env": {"TERM": "xterm", "LESS": "-j3#8x4mN"}, "steps": [{"resize": true, "rows": 7, "cols": 40}, {"wait": "%", "row": 7, "any_col": true}, {"screen": true}, {"send": "G"}, {"wait": "(END)", "row": 7, "any_col": true}, {"screen": true}, {"send": "q"}, {"exit": true}]}
   ]
 }

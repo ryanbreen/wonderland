@@ -1,0 +1,22 @@
+_C_O_L_O_R_S(7)                         Lamp Manual                        _C_O_L_O_R_S(7)
+
+NNAAMMEE
+       colors - the colors of lamps
+
+DDEESSCCRRIIPPTTIIOONN
+       The numbers are the ones that charts use.
+
+       allbox center tab(@); cb cb cb l n c.  Color@Range@Side white@12.5@both
+       red@9@port green@7.25@starboard
+
+       Longer notes stand in blocks of their own:
+
+       tab(:);  lb  lbx  lfI  l.   Name:Meaning  _ fixed:T{ The light does not
+       change at all, by day or by night, whatever the  weather  may  be.   T}
+       flashing:T{  The  light is out for longer than it is lit. A chart gives
+       the period, such as FFll 1100ss ,, in seconds.  T} occulting:The opposite.
+
+SSEEEE AALLSSOO
+       llaammpp(8)
+
+Lamps 1.2                         2026-12-01                         _C_O_L_O_R_S(7)

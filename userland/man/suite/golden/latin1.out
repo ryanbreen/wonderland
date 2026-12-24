@@ -1,0 +1,37 @@
+LAMP_LIGHT(3)               Library Functions Manual              LAMP_LIGHT(3)
+
+NAME
+       lamp_light, lamp_quench -- light a lamp, or put it out
+
+LIBRARY
+       Standard C Library (libc, -lc)
+
+SYNOPSIS
+       #include <sys/types.h>
+       #include <lamp.h>
+
+       extern int lamp_count;
+
+       int
+       lamp_light(struct lamp *l, int power);
+
+       ssize_t
+       lamp_quench(struct lamp *restrict l,        const char *restrict reason,
+           size_t length_of_the_reason);
+
+       #define LAMP_MAX 16
+
+DESCRIPTION
+       lamp_light() lights l with power, which is at most LAMP_MAX.
+
+RETURN VALUES
+       The lamp_light() function returns the value 0 if  successful;  otherwise
+       the  value  -1 is returned and the global variable errno is set to indi-
+       cate the error.
+
+ERRORS
+       [EINVAL]           power is above LAMP_MAX.
+
+       [EIO]              There is no oil.
+
+Debian                          December 2, 2026                  LAMP_LIGHT(3)

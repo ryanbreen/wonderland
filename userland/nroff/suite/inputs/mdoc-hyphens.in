@@ -1,0 +1,35 @@
+.Dd May 1, 2006
+.Dt A 3
+.Os
+.Sh A
+.Fn aaaa-bbbb-cccc-dddd
+.br
+.Nm aaaa-bbbb-cccc-dddd
+.br
+.Fn aaaa-bbbb-cccc-dddd "int a"
+.br
+.Fn a:::bbbb-cccc-dddd
+.br
+.Nm a:::bbbb-cccc-dddd
+.br
+.Fo aaaa-bbbb-cccc-dddd
+.Fa aaaa-bbbb-cccc-dddd
+.Fc
+.br
+.Fa aaaa-bbbb-cccc-dddd
+.br
+.Fn a:b-bbb-cccc-dddd
+.br
+.Nm a:b-bbb-cccc-dddd
+.br
+a:b-bbb-cccc-dddd
+.br
+\%a:b-bbb-cccc-dddd
+.br
+\%aab-bbb-cccc-dddd
+.br
+\%ab.-bbb-cccc-dddd
+.br
+\%ab/-bbb-cccc-dddd
+.br
+aabcccccccc;b-bbb-cccc-dddd

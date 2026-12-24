@@ -1,0 +1,20 @@
+before 8x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+during 8x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x72 cursor 8 68 visible true
+1|             lamp_power     candela    1200
+3|ENVIRONMENT
+4|       LAMP_CONF        Another file instead of /etc/lamp.conf.
+6|FILES
+7|       /etc/lamp.conf     The settings.
+8| Manual page lamp(8) line 47/97 60% (press h for help or q to quit)
+during 8x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x72 cursor 8 70 visible true
+1|BUGS
+2|       It cannot tell the sun from a lamp (see “Colors”).
+4|CAVEATS
+5|       Never ‘look into’ the light.
+7|Debian                      December 1, 2026                    LAMP(8)
+8| Manual page lamp(8) line 91/97 (END) (press h for help or q to quit)
+after 8x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x72 cursor 1 1 visible true

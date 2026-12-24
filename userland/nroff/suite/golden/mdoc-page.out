@@ -1,0 +1,97 @@
+_L_A_M_P(8)                     System Manager's Manual                    _L_A_M_P(8)
+
+NNAAMMEE
+       lamp, lampd — tend the lamps of a lighthouse
+
+SSYYNNOOPPSSIISS
+       llaammpp [--ddvv] [--cc _f_i_l_e] [--ii _s_e_c_o_n_d_s | nneevveerr] _l_a_m_p _._._.
+       llaammppdd --ff
+
+DDEESSCCRRIIPPTTIIOONN
+       The  llaammpp  command  lights  each  _l_a_m_p  and  keeps  it  lit.   It reads
+       _/_e_t_c_/_l_a_m_p_._c_o_n_f, described in _l_a_m_p_._c_o_n_f(5), and then the  file  that  --cc
+       names.
+
+       The options are as follows:
+
+       --cc _f_i_l_e     Read _f_i_l_e after the usual one.
+
+       --dd, ----ddeebbuugg
+                   Stay  in the foreground, and write what happens to standard
+                   error.
+
+       --ii _s_e_c_o_n_d_s | nneevveerr
+                   Look at the lamps again after so many _s_e_c_o_n_d_s.  With nneevveerr,
+                   look once.
+
+       --vv          Say more.
+
+   CCoolloorrss
+       The colors are:
+             ••   white, which every lighthouse has
+             ••   red, for the _p_o_r_t side
+             ••   green, for the ssttaarrbbooaarrdd side
+
+       A lamp goes through these steps:
+
+       1.   It is dark.
+
+       2.   It warms up, for as long as _l_a_m_p___w_a_r_m_u_p says.
+
+       3.   It shines.
+
+       The settings and their units:
+
+             SSeettttiinngg        UUnniitt       DDeeffaauulltt
+             _l_a_m_p___w_a_r_m_u_p    seconds    30
+             _l_a_m_p___p_o_w_e_r     candela    1200
+
+EENNVVIIRROONNMMEENNTT
+       LAMP_CONF        Another file instead of _/_e_t_c_/_l_a_m_p_._c_o_n_f.
+
+FFIILLEESS
+       _/_e_t_c_/_l_a_m_p_._c_o_n_f     The settings.
+
+       _/_v_a_r_/_r_u_n_/_l_a_m_p_._p_i_d  The process that tends the lamps.
+
+EEXXIITT SSTTAATTUUSS
+       The llaammpp and llaammppdd utilities exit 0 on success, and >0 if an error  oc‐
+       curs.
+
+EEXXAAMMPPLLEESS
+       Light two lamps, and look at them every minute:
+
+             $ lamp -i 60 north south
+             north: lit
+             south: lit
+
+       Do it once:
+             llaammpp --ii nneevveerr nnoorrtthh
+
+DDIIAAGGNNOOSSTTIICCSS
+       llaammpp %%ss:: nnoo ooiill  The lamp has run dry.
+
+       llaammpp %%ss:: ttoooo mmuucchh wwiinndd  Close the window.
+
+SSEEEE AALLSSOO
+       _k_i_l_l(1), _l_a_m_p_._c_o_n_f(5)
+
+       A.  Keeper and B. Keeper, “Notes on Light”, _T_h_e _L_i_g_h_t_h_o_u_s_e _B_o_o_k, 2, pp.
+       10-14, 1901.
+
+SSTTAANNDDAARRDDSS
+       The exit status is that of IEEE Std 1003.1-2008 (“POSIX.1”).
+
+HHIISSTTOORRYY
+       A llaammpp command appeared in 4.4BSD.
+
+AAUUTTHHOORRSS
+       A. Keeper <_k_e_e_p_e_r_@_e_x_a_m_p_l_e_._o_r_g>
+
+BBUUGGSS
+       It cannot tell the sun from a lamp (see “Colors”).
+
+CCAAVVEEAATTSS
+       Never ‘look into’ the light.
+
+Debian                         December 1, 2026                        _L_A_M_P(8)

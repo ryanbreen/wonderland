@@ -188,11 +188,21 @@ impl Troff<'_> {
         let mut start = true;
         let mut continued = false;
         while self.fault.is_none() {
-            self.next();
             if start {
+                self.touched = false;
+            }
+            self.next();
+            if start && self.touched {
+                if self.tok == Tok::Space && !continued && self.leading_spaces() {
+                    continue;
+                }
+            } else if start {
                 match self.tok {
                     Tok::Eof => return,
-                    Tok::Char(c) if c == self.env.control || c == self.env.control_no_break => {
+                    // `\\.` hides a dot only while a macro is being defined.
+                    Tok::Char(c) | Tok::Quoted(c)
+                        if c == self.env.control || c == self.env.control_no_break =>
+                    {
                         self.breaks = c == self.env.control;
                         self.control_line();
                         continue;
@@ -201,7 +211,7 @@ impl Troff<'_> {
                         self.opened();
                         continue;
                     }
-                    Tok::Right => continue,
+                    Tok::Right => {}
                     Tok::Loop => {
                         self.test_loop();
                         continue;
@@ -279,10 +289,16 @@ impl Troff<'_> {
         if let Some(name) = self.space_macro.clone() {
             self.spring(&name);
         } else {
-            self.break_line(false);
+            // mdoc lets them follow a tag.
+            let tagged = matches!(self.env.partial.nodes.last(), Some(Node::Motion(_)));
+            if !(tagged && self.mdoc.is_some()) {
+                self.break_line(false);
+            }
             self.append(Node::Motion(count * self.env.space));
         }
-        self.env.partial.start = self.env.partial.width;
+        if self.mdoc.is_none() {
+            self.env.partial.start = self.env.partial.width;
+        }
         false
     }
 
@@ -348,6 +364,12 @@ impl Troff<'_> {
 
     fn dispatch(&mut self) {
         let name = self.bare_word();
+        if name == "TS" && self.settings.tables {
+            if !self.ended() {
+                self.arguments();
+            }
+            return self.table();
+        }
         match self.names.get(&name) {
             Some(&Name::Object(index)) => {
                 let body = self.objects[index].clone();
@@ -359,6 +381,14 @@ impl Troff<'_> {
                 self.push(body, Kind::Macro, &name, Some(args));
             }
             Some(&Name::Request(request)) => self.request(request),
+            Some(&Name::Mdoc(name)) => {
+                let args = if self.ended() {
+                    vec![]
+                } else {
+                    self.arguments()
+                };
+                self.mdoc_macro(name, &args);
+            }
             Some(&Name::Man(request)) => {
                 let args = if self.ended() {
                     vec![]
@@ -601,7 +631,7 @@ impl Troff<'_> {
                 self.select_color(&color, name == "fcolor");
             }
             "color" => self.colors = self.count() != 0,
-            "hy" => self.env.hyphenation = self.optional('u', 0).unwrap_or(4),
+            "hy" => self.env.hyphenation = self.optional('u', 0).unwrap_or(1),
             "nh" => self.env.hyphenation = 0,
             "hlm" => self.env.hyphen_limit = self.optional('u', 0).unwrap_or(-1),
             // The margins within which a line may stay short have no effect
@@ -622,8 +652,13 @@ impl Troff<'_> {
             "lc" => self.env.leader_glyph = self.glyph_argument(),
             "mc" => {
                 self.skip_spaces();
-                self.env.margin = None;
-                if !self.ended() {
+                if self.ended() {
+                    self.env.margin_ends = !self.env.margin_shown;
+                    if self.env.margin_shown {
+                        self.env.margin = None;
+                    }
+                } else {
+                    (self.env.margin_ends, self.env.margin_shown) = (false, false);
                     let glyph = self.glyph_argument();
                     let distance = self.optional('m', 0).unwrap_or(HORIZONTAL);
                     self.env.margin = glyph.map(|g| (vec![g], distance));
@@ -721,7 +756,6 @@ impl Troff<'_> {
                 }
                 let value = self.rest();
                 if name.starts_with('d') {
-                    self.names.remove(&key);
                     self.define(&key, value);
                 } else {
                     self.extend(&key, value);
@@ -736,7 +770,6 @@ impl Troff<'_> {
                     return;
                 }
                 if name.starts_with('d') {
-                    self.names.remove(&key);
                     self.define(&key, body);
                 } else {
                     self.extend(&key, body);
@@ -1234,8 +1267,13 @@ impl Troff<'_> {
 
     /// Go on with the rest of a conditional's line, or skip it.
     fn choose(&mut self, value: bool) {
+        // With nothing at all after a false condition, the next line is what
+        // depends on it.
+        let bare = self.tok == Tok::Newline;
         self.skip_spaces();
-        if value {
+        if !value && bare {
+            self.skip_block(false);
+        } else if value {
             self.resume();
         } else if !self.ended() {
             self.skip_block(self.tok == Tok::Left);
@@ -1248,6 +1286,9 @@ impl Troff<'_> {
         self.skip_spaces();
         if self.tok == Tok::Left {
             self.opened();
+            while self.peek_is(' ') {
+                self.raw();
+            }
             self.tok = Tok::Newline;
         } else {
             self.hold = true;
@@ -1308,6 +1349,9 @@ impl Troff<'_> {
         ];
         if request.starts_with('m') && BUILT_IN.contains(&file) {
             return;
+        }
+        if request.starts_with('m') && file == "www.tmac" && self.man.is_some() {
+            return self.load_www();
         }
         match std::fs::read(file) {
             Ok(data) => self.push_file(&String::from_utf8_lossy(&data), file),

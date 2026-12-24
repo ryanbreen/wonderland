@@ -1,0 +1,26 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH a
+foo
+.bp
+bar
+.SH b
+foo
+.bp +1
+bar
+.P
+baz
+.SH c
+foo
+.bp +1
+.P
+baz
+.SH d
+foo
+.bp +1
+.TS
+tab(:);
+l l.
+a:b
+.TE
+.P
+baz

@@ -157,7 +157,11 @@ impl Layout<'_, '_> {
                 width -= size;
             }
         }
+        // The rows after a long line's first have the same margin, without a
+        // mark or a match in the status column.
+        let mut margin = vec![b' '; self.width - width];
         if opt.number {
+            let start = line.len();
             let digits = match number {
                 Some(0) => String::new(),
                 Some(n) => n.to_string(),
@@ -169,6 +173,7 @@ impl Layout<'_, '_> {
             line.extend_from_slice(&opt.style(b'N'));
             line.extend_from_slice(digits.as_bytes());
             line.extend_from_slice(b"\x1b[m ");
+            margin.extend_from_slice(&line[start..]);
         }
         let highlight = (unread && !opt.status) || opt.status_line && (unread || mark.is_some());
         let mut cell = 0usize;
@@ -283,22 +288,21 @@ impl Layout<'_, '_> {
                 }
                 if cell > 0 {
                     if opt.wrap && tail[0].is_ascii_whitespace() {
-                        rows.push(std::mem::take(&mut line));
+                        rows.push(std::mem::replace(&mut line, margin.clone()));
                         cell = 0;
-                        width = self.width;
                         word = None;
                         offset += consumed;
                         continue;
                     }
                     if let Some((boundary, used)) = word.take() {
                         let remainder = line.split_off(boundary);
-                        rows.push(std::mem::replace(&mut line, remainder));
+                        rows.push(std::mem::replace(&mut line, margin.clone()));
+                        line.extend_from_slice(&remainder);
                         cell -= used;
                     } else {
-                        rows.push(std::mem::take(&mut line));
+                        rows.push(std::mem::replace(&mut line, margin.clone()));
                         cell = 0;
                     }
-                    width = self.width;
                 }
             }
             if cols > 0 {

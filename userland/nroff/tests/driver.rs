@@ -40,14 +40,14 @@ fn equivalent_command() {
 
 #[test]
 fn preprocessors_run_only_when_needed() {
-    let host = Host::new("nroff-tbl");
+    let host = Host::new("nroff-pic");
     host.file("plain", "text\n")
-        .file("table", ".TS\nl.\nx\n.TE\n");
+        .file("picture", ".PS\nbox\n.PE\n");
     let variables = [("PATH", "/nonexistent")];
-    let (status, out, err) = host.with(BIN, &["-t", "plain"], &variables, b"");
+    let (status, out, err) = host.with(BIN, &["-p", "plain"], &variables, b"");
     assert!(status == 0 && out.starts_with("text\n") && err.is_empty());
-    let (status, _, err) = host.with(BIN, &["-t", "table"], &variables, b"");
-    let message = "nroff: cannot run tbl: No such file or directory\n";
+    let (status, _, err) = host.with(BIN, &["-p", "picture"], &variables, b"");
+    let message = "nroff: cannot run pic: No such file or directory\n";
     assert_eq!((status, err.as_str()), (1, message));
 }
 
@@ -68,8 +68,10 @@ fn refusals() {
         "{err}"
     );
     assert!(!host.exists("made"));
-    let (_, _, err) = host.with(BIN, &["-man"], &[], b".Dd today\n.Dt X 1\n.Os\n");
-    assert!(err.contains("mdoc(7) pages are not supported"), "{err}");
+    // No control character reaches the terminal, whatever the device.
+    let (_, out, err) = host.with(BIN, &["-Tutf8"], &[], b"a\x1b]0;b\x07\x7fc\n");
+    assert!(out.starts_with("a]0;bc\n"), "{out:?}");
+    assert_eq!(err.matches("not defined").count(), 2, "{err}");
 }
 
 /// bcapture: a declaration on the second line counts after a comment.

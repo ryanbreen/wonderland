@@ -1,0 +1,1 @@
+{prog}: ./man7/sums.7: needs eqn, which is not available: some of it is shown as its source

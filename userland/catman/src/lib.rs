@@ -78,6 +78,8 @@ fn format(text: &[u8], name: &Path, pages: &Path) -> io::Result<Vec<u8>> {
     let settings = bu_roff::Settings {
         overstrike: true,
         man: true,
+        mandoc: true,
+        tables: true,
         registers: vec![("LL".into(), WIDTH.into())],
         ..Default::default()
     };

@@ -1,0 +1,32 @@
+COLORS(7)                     Lamp Manual                     COLORS(7)
+
+NAME
+       colors - the colors of lamps
+
+DESCRIPTION
+       The numbers are the ones that charts use.
+
+                        +-------+-------+-----------+
+                        | Color | Range |   Side    |
+                        +-------+-------+-----------+
+                        | white | 12.5  |   both    |
+                        +-------+-------+-----------+
+                        | red   |  9    |   port    |
+                        +-------+-------+-----------+
+                        | green |  7.25 | starboard |
+                        +-------+-------+-----------+
+
+       Longer notes stand in blocks of their own:
+
+       Name        Meaning
+       -----------------------------------------------------------------
+       fixed       The  light  does  not  change  at  all, by day or by
+                   night, whatever the weather may be.
+       flashing    The light is out for longer than it is lit. A  chart
+                   gives the period, such as Fl 10s , in seconds.
+       occulting   The opposite.
+
+SEE ALSO
+       lamp(8)
+
+Lamps 1.2                      2026-12-01                     COLORS(7)

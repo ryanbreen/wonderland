@@ -1,0 +1,85 @@
+_W(3)                        Library Functions Manual                      _W(3)
+
+AA
+       a
+         4
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+         4
+       a    4
+       a   12
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           12
+         a    12
+       a             12n
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+                     12n
+                   a    12n
+       a             12m
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+                     12m
+                   a    12m
+       a    240
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+            240
+          a    240
+       a           240u
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+                   240u
+                 a    240u
+       a           1i
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+                   1i
+                 a    1i
+       a
+         0
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+         0
+       a    0
+       a   10
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           10
+         a    10
+       a    100
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+            100
+          a    100
+       a
+         1.5
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+         1.5
+       a    1.5
+       a                1.5i
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+                        1.5i
+                      a    1.5i
+       a   5x
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           5x
+         a    5x
+       a     12en
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+             12en
+           a    12en
+       a
+         00n
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+         00n
+       a    00n
+       a   24
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           24
+         a    24
+       a   25
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           25
+         a    25
+       a   48
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           48
+         a    48
+       a   72
+       aaaaaaaaaaaaaaaaaaaaaaaaaaa
+           72
+         a    72
+
+Debian                            May 1, 2006                             _W(3)

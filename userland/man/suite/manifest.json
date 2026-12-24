@@ -270,6 +270,1212 @@
         "MANWIDTH": "60",
         "PAGER": "cat"
       }
+    },
+    {
+      "id": "gzip",
+      "argv": [
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "gzip-narrow",
+      "argv": [
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "50"
+      }
+    },
+    {
+      "id": "mdoc",
+      "argv": [
+        "8",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "mdoc-fonts",
+      "argv": [
+        "8",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72",
+        "MAN_KEEP_FORMATTING": "1"
+      }
+    },
+    {
+      "id": "mdoc-overstrike",
+      "argv": [
+        "3",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "80",
+        "MAN_KEEP_FORMATTING": "1",
+        "GROFF_NO_SGR": "1"
+      }
+    },
+    {
+      "id": "mdoc-ascii",
+      "argv": [
+        "-E",
+        "ascii",
+        "8",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "tables",
+      "argv": [
+        "colors"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "tables-ascii",
+      "argv": [
+        "-E",
+        "ascii",
+        "colors"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "locale-c",
+      "argv": [
+        "colors"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "latin1",
+      "argv": [
+        "-E",
+        "latin1",
+        "3",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "80"
+      }
+    },
+    {
+      "id": "charset",
+      "argv": [
+        "-E",
+        "ISO-8859-2",
+        "8",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "bzip2",
+      "argv": [
+        "lamp.conf"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "xz",
+      "argv": [
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "alias",
+      "argv": [
+        "light"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "alias-gzip",
+      "argv": [
+        "glow"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "alias-lost",
+      "argv": [
+        "dark"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "alias-within",
+      "argv": [
+        "part"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "where-path",
+      "argv": [
+        "--path"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": "a:b",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "sections",
+      "argv": [
+        "-a",
+        "-s",
+        "3,8",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "sections-colons",
+      "argv": [
+        "-a",
+        "-S",
+        "7:3",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "sections-variable",
+      "argv": [
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72",
+        "MANSECT": "3:8"
+      }
+    },
+    {
+      "id": "extension",
+      "argv": [
+        "-e",
+        "pm",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "extension-section",
+      "argv": [
+        "--extension=3pm",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "subsection",
+      "argv": [
+        "3pm",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "match-case",
+      "argv": [
+        "-a",
+        "-I",
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "ignore-case",
+      "argv": [
+        "-i",
+        "OIL"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "own-case",
+      "argv": [
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "suffix",
+      "argv": [
+        "wick.3"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "suffix-parentheses",
+      "argv": [
+        "wick(8)"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "dotted-name",
+      "argv": [
+        "lamp.conf"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "subpage",
+      "argv": [
+        "oil",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "no-subpages",
+      "argv": [
+        "--no-subpages",
+        "oil",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "wildcard",
+      "argv": [
+        "--wildcard",
+        "--names-only",
+        "*.c?nf"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "contents",
+      "argv": [
+        "-K",
+        "candela"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "contents-regex",
+      "argv": [
+        "-K",
+        "--regex",
+        "^cand.la"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "contents-case",
+      "argv": [
+        "-K",
+        "-I",
+        "candela"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "contents-section",
+      "argv": [
+        "-K",
+        "3",
+        "candela"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "local",
+      "argv": [
+        "-l",
+        "man5/shade.5",
+        "man7/LAMP.7"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "local-missing",
+      "argv": [
+        "-l",
+        "nope.1",
+        "man7/LAMP.7"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "file",
+      "argv": [
+        "./man7/LAMP.7"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "file-missing",
+      "argv": [
+        "./nope.1"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "translation",
+      "argv": [
+        "-L",
+        "de_DE.UTF-8",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "recode",
+      "argv": [
+        "-L",
+        "de_DE.UTF-8",
+        "-R",
+        "ISO-8859-1",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "ragged",
+      "argv": [
+        "--nj",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "ragged-long",
+      "argv": [
+        "--no-justification",
+        "--no-hyphenation",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "whole-words",
+      "argv": [
+        "--nh",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "50"
+      }
+    },
+    {
+      "id": "variable-options",
+      "argv": [
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72",
+        "MANOPT": "-a -s 5:7"
+      }
+    },
+    {
+      "id": "default",
+      "argv": [
+        "-a",
+        "--default",
+        "7",
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "no-page",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "no-page-section",
+      "argv": [
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "missing-section",
+      "argv": [
+        "9",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "missing-one",
+      "argv": [
+        "nope",
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "path-variable",
+      "argv": [
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": "nowhere:.",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "path-option",
+      "argv": [
+        "-M",
+        ".",
+        "WICK"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": "nowhere",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "path-missing",
+      "argv": [
+        "-M",
+        "nowhere",
+        "oil"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "refuse-c",
+      "argv": [
+        "-c",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-d",
+      "argv": [
+        "-d",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-u",
+      "argv": [
+        "-u",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-w",
+      "argv": [
+        "-W",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-location-cat",
+      "argv": [
+        "--location-cat",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-warnings",
+      "argv": [
+        "--warnings",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-device",
+      "argv": [
+        "-Tps",
+        "passwd"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "refuse-preprocessor",
+      "argv": [
+        "-p",
+        "e",
+        "LAMP"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "equation",
+      "argv": [
+        "sums"
+      ],
+      "source": "manual",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "less",
+      "argv": [
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "line 1",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "less-search",
+      "argv": [
+        "8",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "line 1",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "send": "/candela\r"
+        },
+        {
+          "wait": "candela",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "G"
+        },
+        {
+          "wait": "(END)",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "less-prompt",
+      "argv": [
+        "-r",
+        "Page $MAN_PN now",
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "Page LAMP(7) now",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "less-variable",
+      "argv": [
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm",
+        "MANLESS": "$MAN_PN here"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "LAMP(7) here",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "less-own",
+      "argv": [
+        "LAMP"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm",
+        "LESS": "-N"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "line 1",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "less-file",
+      "argv": [
+        "./man7/LAMP.7"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 72
+        },
+        {
+          "wait": "LAMP.7 line 1",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "ascii-option",
+      "argv": [
+        "--ascii",
+        "colors"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "order",
+      "argv": [
+        "-a",
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "first-section",
+      "argv": [
+        "wick"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "subpage-underscore",
+      "argv": [
+        "oil",
+        "can"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "section-then-pages",
+      "argv": [
+        "3",
+        "wick",
+        "lamp"
+      ],
+      "source": "gnu",
+      "fixture": "sections",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "where-file",
+      "argv": [
+        "-w",
+        "./man7/LAMP.7"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "where-local",
+      "argv": [
+        "-w",
+        "-l",
+        "man8/lamp.8.gz"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "local-missing-last",
+      "argv": [
+        "-l",
+        "man7/LAMP.7",
+        "nope.1"
+      ],
+      "source": "gnu",
+      "fixture": "library",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".",
+        "MANWIDTH": "72"
+      }
     }
   ]
 }

@@ -132,7 +132,8 @@ pub fn hierarchy(file: &Path) -> PathBuf {
 }
 
 /// Follow a chain of pages that only include another, each named from the
-/// top of the hierarchy. The error is the name that could not be found.
+/// top of the hierarchy, or else by a page beside it. The error is the name
+/// that could not be found.
 pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
     // groff_man(7) pages chain once or twice; a longer chain is a loop.
@@ -142,9 +143,14 @@ pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>)
             return Ok(Ok((path, text)));
         };
         let name = OsStr::from_bytes(name);
-        match find(&root.join(name)) {
-            Ok(next) => path = next,
-            Err(_) => return Ok(Err(name.to_owned())),
+        let beside = || {
+            let directory = path.parent().unwrap_or(Path::new(""));
+            Some(directory.join(name)).filter(|_| !name.as_bytes().contains(&b'/'))
+        };
+        let next = find(&root.join(name)).ok();
+        match next.or_else(|| find(&beside()?).ok()) {
+            Some(next) => path = next,
+            None => return Ok(Err(name.to_owned())),
         }
     }
     Ok(Err(OsString::from_vec(file.as_os_str().as_bytes().into())))

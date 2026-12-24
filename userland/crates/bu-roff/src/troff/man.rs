@@ -3,13 +3,13 @@ use super::{
     input::{text, Item, Text},
     layout::{quantum, width, Env, Tabs},
     request::plain,
-    Font, Node, Troff, HORIZONTAL, INCH, VERTICAL,
+    Font, Name, Node, Troff, HORIZONTAL, INCH, VERTICAL,
 };
 
 pub(crate) const MACROS: &[&str] = &[
     "TH", "SH", "SS", "P", "PP", "LP", "TP", "TQ", "IP", "HP", "RS", "RE", "PD", "B", "I", "SM",
     "SB", "BR", "BI", "IB", "IR", "RB", "RI", "EX", "EE", "UR", "UE", "MT", "ME", "MR", "SY", "OP",
-    "YS", "AT", "UC", "DT", "TS", "TE", "Dd", "an-next", "an-tag", "an-head", "an-top", "an-foot",
+    "YS", "AT", "UC", "DT", "TS", "TE", "an-next", "an-tag", "an-head", "an-top", "an-foot",
 ];
 
 /// What to do at the end of the next line of text.
@@ -45,7 +45,6 @@ pub(crate) struct Man {
     tag: i64,
     outer: Vec<(i64, i64)>,
     /// The space before a paragraph.
-    space: i64,
     next: Vec<Next>,
     /// Filling and adjustment outside a tag, which is always filled and never
     /// adjusted.
@@ -53,8 +52,11 @@ pub(crate) struct Man {
     adjust: bool,
     /// How text is aligned until a page says otherwise, and after each tag.
     alignment: char,
+    hyphenation: i64,
     /// A heading is being read.
     in_heading: bool,
+    /// `.HP` was used, after which the next tag leaves two columns free.
+    hanging: bool,
     /// Adjustment and hyphenation outside `.SY`.
     synopsis: Option<(bool, i64)>,
     /// `.UR`'s address, and how many characters were read before it.
@@ -62,7 +64,7 @@ pub(crate) struct Man {
 }
 
 /// The names of the manual's sections (groff_man(7), ".TH").
-fn manual_of(section: &str) -> &'static str {
+pub(crate) fn manual_of(section: &str) -> &'static str {
     match section {
         "1" => "General Commands Manual",
         "2" => "System Calls Manual",
@@ -81,7 +83,7 @@ fn join(parts: &[&[Item]]) -> Vec<Item> {
     parts.concat()
 }
 
-fn strip_spaces(env: &mut Env) {
+pub(crate) fn strip_spaces(env: &mut Env) {
     while matches!(
         env.partial.nodes.last(),
         Some(Node::Space { breaks: true, .. })
@@ -115,29 +117,41 @@ impl Troff<'_> {
             margin: 0,
             tag: indent,
             outer: vec![],
-            space: VERTICAL,
             next: vec![],
             fill: true,
             adjust: true,
             alignment: 'b',
+            hyphenation: set(self, "HY", 4),
             in_heading: false,
+            hanging: false,
             synopsis: None,
             link: None,
         };
-        self.env.length = length;
-        self.env.previous_length = length;
-        self.env.title_length = title_length;
-        self.env.hyphenation = set(self, "HY", 4);
-        self.env.tabs = Tabs {
-            stops: vec![],
-            repeat: vec![(INCH / 2, 'L')],
-        };
         let alignment = self.object("AD").and_then(|v| plain(&v).chars().next());
         man.alignment = alignment.filter(|c| "lrc".contains(*c)).unwrap_or('b');
-        self.env.alignment = man.alignment;
         if man.continuous {
-            // No page is this long; the end sets the length it came to.
-            self.top.length = i64::from(i32::MAX) * VERTICAL;
+            self.define("bp", vec![]);
+        }
+        // Pages read these settings, and change hyphenation by them.
+        for (name, value) in [
+            ("HY", 1),
+            ("IN", indent),
+            ("SN", man.heading),
+            ("LL", length),
+            ("LT", title_length),
+            ("cR", 1),
+            ("mS", VERTICAL),
+            ("PD", VERTICAL),
+            ("U", 1),
+        ] {
+            if !self.register_names.contains_key(name) {
+                self.set_register(name, value);
+            }
+        }
+        for (name, value) in [("AD", "b"), ("HF", "B"), ("MF", "I")] {
+            if self.object(name).is_none() {
+                self.define(name, text(value));
+            }
         }
         for (name, value) in [
             ("R", "\\[rg]"),
@@ -151,7 +165,22 @@ impl Troff<'_> {
         self.man = Some(man);
     }
 
-    fn realign(&mut self) {
+    /// Give the text the settings of a manual page, once there is a title.
+    fn man_layout(&mut self) {
+        let length = self.number_of("LL").max(HORIZONTAL);
+        let man = self.man.as_ref().expect("the man macros are loaded");
+        self.env.length = length;
+        self.env.previous_length = length;
+        self.env.title_length = man.title_length;
+        self.env.hyphenation = man.hyphenation;
+        self.env.alignment = man.alignment;
+        self.env.tabs = Tabs {
+            stops: vec![],
+            repeat: vec![(INCH / 2, 'L')],
+        };
+    }
+
+    pub(crate) fn realign(&mut self) {
         self.env.alignment = self.man_state().alignment;
         self.env.adjust = true;
     }
@@ -161,7 +190,7 @@ impl Troff<'_> {
     }
 
     /// Have the line's text read next, ahead of the rest of the input.
-    fn insert(&mut self, parts: &[&[Item]], then: &str) {
+    pub(crate) fn insert(&mut self, parts: &[&[Item]], then: &str) {
         let mut items = join(parts);
         items.push(Item::Char('\n'));
         if !then.is_empty() {
@@ -175,13 +204,14 @@ impl Troff<'_> {
         self.env.input_trap = Some((1, "an-next".into(), true));
     }
 
-    fn roman(&mut self) {
+    pub(crate) fn roman(&mut self) {
         self.env.font = Font::ROMAN;
         self.env.previous_font = Font::ROMAN;
     }
 
     /// End a paragraph and forget what was to follow it.
     fn end_paragraph(&mut self) {
+        let blank = self.env.partial.nodes.is_empty() && self.env.temporary.is_some();
         self.break_line(false);
         let man = self.man_state();
         let tagged = man.next.contains(&Next::Tag);
@@ -192,15 +222,23 @@ impl Troff<'_> {
         if tagged {
             self.env.fill = fill;
             self.env.adjust = adjust;
+            // The space before a paragraph without a tag was its last.
+            self.top.no_space |= blank;
         }
         self.env.input_trap = None;
-        self.env.indent = margin;
+        self.indent_to(margin);
         self.env.temporary = None;
         self.roman();
     }
 
-    fn paragraph_space(&mut self) {
-        let space = self.man_state().space;
+    /// A margin left of the page is an indentation less than the last one.
+    fn indent_to(&mut self, margin: i64) {
+        let from = if margin < 0 { self.env.indent } else { 0 };
+        self.env.indent = (from + margin).max(0);
+    }
+
+    pub(crate) fn paragraph_space(&mut self) {
+        let space = quantum(self.number_of("PD"), VERTICAL).max(0);
         if !self.top.no_space {
             self.space(space);
         }
@@ -218,7 +256,7 @@ impl Troff<'_> {
     fn set_tag(&mut self, arg: Option<&Text>) {
         if let Some(arg) = arg.filter(|a| !a.is_empty()) {
             if let Some(n) = self.measure(&source(arg), 'n') {
-                self.man_state().tag = quantum(n, HORIZONTAL);
+                self.man_state().tag = n;
             }
         }
     }
@@ -228,31 +266,47 @@ impl Troff<'_> {
             "TH" => self.heading_line(args),
             "SH" | "SS" => {
                 self.end_synopsis();
+                // After `.TP` without a tag, the heading is the tag.
+                let tagged = self.man_state().next.contains(&Next::Tag);
                 self.end_paragraph();
                 let man = self.man_state();
                 man.outer.clear();
                 man.margin = man.indent;
                 man.tag = man.indent;
+                man.hanging = false;
                 let (margin, sub) = (man.margin, man.heading);
                 self.env.fill = true;
                 self.paragraph_space();
                 self.env.indent = margin;
-                self.env.temporary = Some(if name == "SH" { 0 } else { sub });
-                self.env.font = Font::BOLD;
-                self.env.previous_font = Font::BOLD;
-                self.man_state().in_heading = true;
+                let mut from = if name == "SH" { 0 } else { sub };
+                let (mut next, mut then) = (Next::Heading, "an-head");
+                if tagged {
+                    self.start_tag();
+                    from += margin;
+                    (next, then) = (Next::Tag, "an-tag");
+                }
+                self.env.temporary = Some(from);
+                self.start_heading();
                 if args.is_empty() {
-                    self.after_line(Next::Heading);
+                    self.after_line(next);
                 } else {
                     let words = args.join(&Item::Char(' '));
-                    self.insert(&[&text("\\&"), &words], "an-head");
+                    self.insert(&[&text("\\&"), &words], then);
                 }
             }
             "P" | "PP" | "LP" => {
+                let tagged = self.man_state().next.contains(&Next::Tag);
                 self.end_paragraph();
                 let man = self.man_state();
                 man.tag = man.indent;
+                man.hanging = false;
+                let margin = man.margin;
                 self.paragraph_space();
+                if tagged {
+                    self.start_tag();
+                    self.env.temporary = Some(2 * margin);
+                    self.after_line(Next::Tag);
+                }
             }
             "TP" | "TQ" => {
                 self.end_paragraph();
@@ -267,7 +321,7 @@ impl Troff<'_> {
                 self.end_paragraph();
                 self.set_tag(args.get(1));
                 self.paragraph_space();
-                match args.first().filter(|a| !a.is_empty()) {
+                match args.first() {
                     Some(tag) => {
                         self.start_tag();
                         self.man_state().next.push(Next::Tag);
@@ -280,13 +334,19 @@ impl Troff<'_> {
                 }
             }
             "HP" => {
+                // The reference has text without width on both sides of the
+                // space, so a line of its own is above it unless text is.
+                self.append(Node::Dummy);
+                self.fill();
                 self.end_paragraph();
                 self.set_tag(args.first());
                 self.paragraph_space();
                 let man = self.man_state();
+                man.hanging = true;
                 let (margin, tag) = (man.margin, man.tag);
                 self.env.indent = margin + tag;
                 self.env.temporary = Some(margin);
+                self.append(Node::Dummy);
             }
             "RS" => {
                 self.break_line(false);
@@ -297,9 +357,10 @@ impl Troff<'_> {
                 };
                 let man = self.man_state();
                 man.outer.push((man.margin, man.tag));
-                man.margin = (man.margin + quantum(by, HORIZONTAL)).max(0);
+                man.margin += by;
                 man.tag = man.indent;
-                self.env.indent = self.man_state().margin;
+                let margin = man.margin;
+                self.indent_to(margin);
             }
             "RE" => {
                 self.break_line(false);
@@ -319,7 +380,7 @@ impl Troff<'_> {
                     Some(arg) => self.measure(&source(arg), 'v').unwrap_or(VERTICAL),
                     None => VERTICAL,
                 };
-                self.man_state().space = quantum(space, VERTICAL).max(0);
+                self.set_register("PD", space);
             }
             "B" | "I" | "SB" | "SM" => {
                 let font = match name {
@@ -375,8 +436,7 @@ impl Troff<'_> {
                 if self.characters_read == before {
                     // The address is the text.
                     if !address.is_empty() {
-                        line = text("\\%");
-                        line.extend(address.iter().cloned());
+                        line = address.to_vec();
                     }
                 } else {
                     strip_spaces(&mut self.env);
@@ -389,9 +449,8 @@ impl Troff<'_> {
                 let link = format!("\\X'tty: link man:{page}({})'", target(part(1)));
                 self.insert(
                     &[
-                        &text("\\&"),
-                        &text(&link),
                         &text("\\%"),
+                        &text(&link),
                         &text("\\f[I]"),
                         part(0),
                         &text("\\f[R]("),
@@ -460,7 +519,7 @@ impl Troff<'_> {
                     repeat: vec![(INCH / 2, 'L')],
                 }
             }
-            "Dd" => self.say("error: mdoc(7) pages are not supported"),
+            "an-url" | "an-mto" | "LINKSTYLE" => self.www_macro(name, args),
             "an-next" => {
                 let mut next = std::mem::take(&mut self.man_state().next);
                 if next.contains(&Next::Roman) {
@@ -474,7 +533,12 @@ impl Troff<'_> {
                     }
                 }
             }
-            "an-head" => self.end_heading(),
+            "an-head" => {
+                self.end_heading();
+                if self.mdoc.is_some() {
+                    self.env.indent = self.man_indent().0;
+                }
+            }
             "an-tag" => {
                 self.man_state().next.clear();
                 self.end_tag();
@@ -513,12 +577,32 @@ impl Troff<'_> {
         }
     }
 
+    pub(crate) fn in_link(&self) -> bool {
+        self.man.as_ref().is_some_and(|man| man.link.is_some())
+    }
+
+    /// The left margin, which pages read as the register `an-margin`.
+    pub(crate) fn margin(&self) -> Option<i64> {
+        self.man.as_ref().map(|man| man.margin)
+    }
+
     pub(crate) fn in_heading(&self) -> bool {
         self.man.as_ref().is_some_and(|man| man.in_heading)
     }
 
     fn end_heading(&mut self) {
-        self.break_line(false);
+        // The reference has more to print than the text, without width, and a
+        // full line leaves that for a line of its own. Of the two spaces after
+        // a sentence, the first counts.
+        let trailing = match self.env.partial.nodes.last() {
+            Some(Node::Space { width, .. }) => (*width).min(self.env.space),
+            _ => 0,
+        };
+        let full = self.env.partial.width - trailing >= self.env.output_length();
+        self.break_line(full);
+        if full {
+            self.output(vec![]);
+        }
         self.man_state().in_heading = false;
         self.roman();
         self.top.no_space = true;
@@ -530,13 +614,21 @@ impl Troff<'_> {
         let man = self.man_state();
         man.fill = fill;
         man.adjust = adjust;
-        self.env.indent = man.margin;
+        let margin = man.margin;
+        self.env.indent = margin;
+        self.env.temporary = Some(margin);
     }
 
     /// Text goes beside a tag that leaves a column free, and else below it.
     fn end_tag(&mut self) {
         let man = self.man_state();
         let (fill, margin, tag) = (man.fill, man.margin, man.tag);
+        let least = 1 + i64::from(std::mem::take(&mut man.hanging));
+        man.in_heading = false;
+        // Nothing is beside a tag of more than one line, or one that a margin
+        // character follows.
+        let first = self.env.temporary;
+        let from = first.unwrap_or(margin);
         self.env.partial.pending = 0;
         strip_spaces(&mut self.env);
         // The tag's own spaces do not stretch with the line.
@@ -545,9 +637,10 @@ impl Troff<'_> {
                 *node = Node::Motion(width);
             }
         }
-        let room = tag - self.env.partial.width;
-        if room >= HORIZONTAL {
-            self.env.temporary = Some(margin);
+        let column = |at: i64| quantum(at, HORIZONTAL);
+        let room = column(margin + tag) - column(from) - self.env.partial.width;
+        let marked = self.env.margin.is_some();
+        if first.is_some() && !marked && room >= least * HORIZONTAL {
             self.append(Node::Motion(room));
             self.env.partial.start = self.env.partial.width;
         } else {
@@ -561,30 +654,62 @@ impl Troff<'_> {
 
     fn heading_line(&mut self, args: &[Text]) {
         self.end_synopsis();
-        // The first page starts once its header is known.
-        if self.top.started || !self.env.partial.nodes.is_empty() {
-            self.end_paragraph();
+        if std::mem::take(&mut self.choosing) {
+            self.env.hyphenation = self.man_state().hyphenation;
+            for name in MACROS {
+                self.names.insert((*name).into(), Name::Man(name));
+            }
         }
-        self.realign();
-        let mut part = |i: usize| match args.get(i) {
-            Some(arg) => self.nodes_of(&join(&[&text("\\&"), arg])),
+        let part = |i: usize| match args.get(i) {
+            Some(arg) => join(&[&text("\\&"), arg]),
             None => vec![],
-        };
-        let mut title = Title {
-            date: part(2),
-            source: part(3),
-            manual: part(4),
-            ..Title::default()
         };
         let name = args.first().map_or(&[][..], |a| a);
         let section = args.get(1).map_or(&[][..], |a| a);
-        title.name = self.nodes_of(&join(&[&text("\\f[I]"), name]));
-        title.section = self.nodes_of(&join(&[&text("("), section, &text(")")]));
-        if args.len() < 5 {
-            title.manual = self.nodes_of(&text(manual_of(&plain(section))));
-        }
+        self.title_page([
+            join(&[&text("\\f[I]"), name]),
+            join(&[&text("("), section, &text(")")]),
+            part(2),
+            part(3),
+            if args.len() < 5 {
+                text(manual_of(&plain(section)))
+            } else {
+                part(4)
+            },
+        ]);
+    }
+
+    /// How far text and subheadings stand from the headings.
+    pub(crate) fn man_indent(&mut self) -> (i64, i64) {
         let man = self.man_state();
-        man.margin = 0;
+        (man.indent, man.heading)
+    }
+
+    pub(crate) fn start_heading(&mut self) {
+        self.env.font = Font::BOLD;
+        self.env.previous_font = Font::BOLD;
+        self.man_state().in_heading = true;
+    }
+
+    /// Start a manual page with its name, section, date, source, and manual.
+    pub(crate) fn title_page(&mut self, parts: [Vec<Item>; 5]) {
+        // Text before the first header becomes part of what follows it.
+        if self.man_state().title.is_some() {
+            self.end_paragraph();
+        } else {
+            self.man_layout();
+        }
+        self.realign();
+        let [name, section, date, source, manual] = parts.map(|part| self.nodes_of(&part));
+        let title = Title {
+            name,
+            section,
+            date,
+            source,
+            manual,
+        };
+        let man = self.man_state();
+        man.margin = man.indent;
         man.tag = man.indent;
         man.outer.clear();
         self.env.indent = 0;
@@ -601,6 +726,8 @@ impl Troff<'_> {
                 let rule = self.nodes_of(&text(&rule.repeat(columns as usize)));
                 self.output(rule);
             }
+            // No page is this long; the end sets the length it came to.
+            self.top.length = i64::from(i32::MAX) * VERTICAL;
             self.man_state().title = Some(title);
             self.print_header();
             self.space(VERTICAL);
@@ -628,18 +755,44 @@ impl Troff<'_> {
         self.env = old;
     }
 
+    pub(crate) fn rename(&mut self, name: Vec<Node>, section: Vec<Node>) {
+        if let Some(title) = &mut self.man_state().title {
+            title.name = name;
+            title.section = section;
+        }
+    }
+
     /// The page's name and section, with the middle of a long name left out.
-    fn label(&mut self) -> Vec<Node> {
+    fn label(&mut self, header: bool) -> Vec<Node> {
         let length = self.man_state().title_length;
         let title = self.man_state().title.clone().unwrap_or_default();
-        let room = (length - width(&title.manual)) / 2 / HORIZONTAL * HORIZONTAL;
+        let room = length - width(&title.manual) - 1;
         let own = width(&title.section);
         let mut name = title.name;
-        if width(&name) + own > room {
+        if self.mdoc.is_some() {
+            // Only its beginning, above the page, and all of it below.
+            if header {
+                let room = (length + HORIZONTAL - width(&title.manual)) / 2 - 3 * HORIZONTAL;
+                while name.len() > 1 && width(&name) > room {
+                    name.pop();
+                }
+            }
+            name.extend(title.section);
+            return name;
+        }
+        if name.len() > 2 && 2 * (width(&name) + own) > room {
             let dots = self.nodes_of(&text("\\f[I]..."));
-            let half = ((room - own - width(&dots)) / 2 / HORIZONTAL).max(1) as usize;
-            if name.len() > 2 * half {
-                let end = name.split_off(name.len() - half);
+            let room = room - 2 * (own + width(&dots));
+            // As many go from each side of the middle, and what has no width
+            // counts too.
+            let start = |half: usize| name.len() - half - name.len() % 2;
+            let kept = |half: usize| width(&name[..half]) + width(&name[start(half)..]);
+            let half = (1..name.len() / 2)
+                .rev()
+                .find(|&half| 2 * kept(half) <= room);
+            let half = half.unwrap_or(1);
+            if half < start(half) {
+                let end = name.split_off(start(half));
                 name.truncate(half);
                 name.extend(dots);
                 name.extend(end);
@@ -650,13 +803,13 @@ impl Troff<'_> {
     }
 
     fn print_header(&mut self) {
-        let label = self.label();
+        let label = self.label(true);
         let manual = self.man_state().title.clone().unwrap_or_default().manual;
         self.man_title(label.clone(), manual, label);
     }
 
     fn print_footer(&mut self, numbered: bool) {
-        let label = self.label();
+        let label = self.label(false);
         let title = self.man_state().title.clone().unwrap_or_default();
         let room = (self.man_state().title_length - width(&title.date)) / 2;
         let room = room / HORIZONTAL * HORIZONTAL;
@@ -692,7 +845,7 @@ impl Troff<'_> {
         while !self.diversions.is_empty() {
             self.end_diversion();
         }
-        if self.man_state().continuous && self.top.started {
+        if self.man_state().continuous && self.man_state().title.is_some() {
             self.end_page();
             self.top.length = self.top.position.max(VERTICAL);
         }

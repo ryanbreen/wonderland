@@ -216,10 +216,10 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, FTP
   over TLS, or Kerberos logins, and `wget` cannot use a proxy.
   `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
-  devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
-  pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
-  Breenix; elsewhere it checks its configuration and keys. The manual pages in
-  [`userland/man/pages`](userland/man/pages) state limits like these.
+  devices. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations
+  or pictures. `sshd` accepts connections only on Breenix; elsewhere it checks its
+  configuration and keys. The manual pages in [`userland/man/pages`](userland/man/pages)
+  state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
