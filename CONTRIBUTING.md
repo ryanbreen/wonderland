@@ -6,7 +6,8 @@ Pull requests merge here, with merge commits. Before you open one, run
 python3 scripts/check.py
 ```
 
-which runs the policy checks and the Python tests.
+which runs the policy checks and the Python tests. It needs Python 3.11 or later. The
+`python3` in Apple's developer tools is older.
 
 ## Conventions
 
