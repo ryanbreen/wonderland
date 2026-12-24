@@ -81,8 +81,14 @@ mod c {
     unsafe extern "C" {
         pub fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
         pub fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
-        pub fn sendto(fd: i32, buf: *const u8, len: usize, flags: i32, to: *const u32, tolen: u32)
-            -> isize;
+        pub fn sendto(
+            fd: i32,
+            buf: *const u8,
+            len: usize,
+            flags: i32,
+            to: *const u32,
+            tolen: u32,
+        ) -> isize;
         pub fn recvfrom(
             fd: i32,
             buf: *mut u8,
@@ -107,7 +113,9 @@ impl PacketSocket {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: the descriptor is new, and nothing else owns it.
-        Ok(Self { fd: unsafe { OwnedFd::from_raw_fd(fd) } })
+        Ok(Self {
+            fd: unsafe { OwnedFd::from_raw_fd(fd) },
+        })
     }
 
     /// Take only `to`'s protocol on its interface (bind(2)).
@@ -204,7 +212,10 @@ mod tests {
         assert_eq!(&raw[2..4], &[0x08, 0x06]);
         assert_eq!(raw[11], 6);
         assert_eq!(LinkAddress::decode(&raw), address);
-        let long = LinkAddress { address: vec![0; 9], ..address };
+        let long = LinkAddress {
+            address: vec![0; 9],
+            ..address
+        };
         assert!(long.encode().is_err());
     }
 }

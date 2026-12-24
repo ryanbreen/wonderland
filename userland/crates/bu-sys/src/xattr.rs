@@ -60,27 +60,30 @@ pub fn get(file: &File, name: &[u8], value: &mut [u8]) -> io::Result<usize> {
     let name = CString::new(name)?;
     // SAFETY: name is NUL-terminated and outlives the call, which writes at
     // most value.len() bytes to that exclusive slice. Std cannot read one.
-    let read = |value: &mut [u8]| count(unsafe {
-        fgetxattr(
-            file.as_raw_fd(),
-            name.as_ptr(),
-            if value.is_empty() { std::ptr::null_mut() } else { value.as_mut_ptr() },
-            value.len(),
-            #[cfg(target_os = "macos")]
-            0,
-            #[cfg(target_os = "macos")]
-            0,
-        )
-    });
+    let read = |value: &mut [u8]| {
+        count(unsafe {
+            fgetxattr(
+                file.as_raw_fd(),
+                name.as_ptr(),
+                if value.is_empty() {
+                    std::ptr::null_mut()
+                } else {
+                    value.as_mut_ptr()
+                },
+                value.len(),
+                #[cfg(target_os = "macos")]
+                0,
+                #[cfg(target_os = "macos")]
+                0,
+            )
+        })
+    };
     whole(read, value)
 }
 
 /// macOS fills a short buffer with the front of a resource fork and reports no
 /// error, so ask for the size of a value that fills the buffer.
-fn whole(
-    read: impl Fn(&mut [u8]) -> io::Result<usize>,
-    value: &mut [u8],
-) -> io::Result<usize> {
+fn whole(read: impl Fn(&mut [u8]) -> io::Result<usize>, value: &mut [u8]) -> io::Result<usize> {
     let len = read(value)?;
     if cfg!(target_os = "macos") && len != 0 && len == value.len() && read(&mut [])? > len {
         return Err(io::Error::from_raw_os_error(34)); // ERANGE

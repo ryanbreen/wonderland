@@ -177,7 +177,11 @@ impl Settings {
             }
             if let Err(e) = env::set_current_dir(dir) {
                 return DIAG.error(
-                    format!("cannot change directory to {}: {}", locale(dir), bu_diag::file_error(&e)),
+                    format!(
+                        "cannot change directory to {}: {}",
+                        locale(dir),
+                        bu_diag::file_error(&e)
+                    ),
                     INTERNAL_ERROR,
                 );
             }
@@ -203,7 +207,10 @@ impl Settings {
         } else {
             CANNOT_EXECUTE
         };
-        DIAG.error(format!("{}: {}", locale(program), bu_diag::file_error(&error)), status)
+        DIAG.error(
+            format!("{}: {}", locale(program), bu_diag::file_error(&error)),
+            status,
+        )
     }
 }
 

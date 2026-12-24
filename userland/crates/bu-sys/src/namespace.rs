@@ -34,7 +34,13 @@ pub fn unshare(flags: u32) -> io::Result<()> {
 pub fn setns(file: BorrowedFd<'_>, flags: u32) -> io::Result<()> {
     // SAFETY: the call takes a live descriptor and a flag word, no pointer.
     // Std has no namespace calls.
-    unsafe { call(number::SETNS, [file.as_raw_fd() as usize, flags as usize, 0, 0, 0, 0]) }.map(drop)
+    unsafe {
+        call(
+            number::SETNS,
+            [file.as_raw_fd() as usize, flags as usize, 0, 0, 0, 0],
+        )
+    }
+    .map(drop)
 }
 
 /// Own the descriptor a call returned.
@@ -66,7 +72,14 @@ pub fn filesystem_type(file: BorrowedFd<'_>) -> io::Result<u64> {
     // struct statfs is 120 bytes on both LP64 architectures, and its first
     // word is f_type.
     let mut record = [0u64; 15];
-    let args = [file.as_raw_fd() as usize, record.as_mut_ptr() as usize, 0, 0, 0, 0];
+    let args = [
+        file.as_raw_fd() as usize,
+        record.as_mut_ptr() as usize,
+        0,
+        0,
+        0,
+        0,
+    ];
     // SAFETY: the call writes one 120-byte record to the live array, which is
     // that long. Std has no statfs.
     unsafe { call(number::FSTATFS, args) }?;
@@ -105,7 +118,13 @@ pub fn kind(file: &File) -> io::Result<u32> {
 pub fn owner_uid(file: &File) -> io::Result<u32> {
     let mut uid = 0u32;
     // SAFETY: the request writes one uid_t to the live local.
-    unsafe { ioctl(file.as_fd(), NS_GET_OWNER_UID, &mut uid as *mut u32 as usize) }?;
+    unsafe {
+        ioctl(
+            file.as_fd(),
+            NS_GET_OWNER_UID,
+            &mut uid as *mut u32 as usize,
+        )
+    }?;
     Ok(uid)
 }
 
@@ -129,11 +148,20 @@ pub fn network_id(file: &File) -> io::Result<Option<u32>> {
     let mut socket: File = unsafe { descriptor(call(number::SOCKET, args)) }?.into();
     // struct nlmsghdr (length, RTM_GETNSID with NLM_F_REQUEST, sequence, and
     // port), struct rtgenmsg padded to a word, and a NETNSA_FD attribute.
-    let words = [28, 90 | 1 << 16, 1, 0, 0, 8 | 3 << 16, file.as_raw_fd() as u32];
+    let words = [
+        28,
+        90 | 1 << 16,
+        1,
+        0,
+        0,
+        8 | 3 << 16,
+        file.as_raw_fd() as u32,
+    ];
     socket.write_all(&words.map(u32::to_ne_bytes).concat())?;
     let mut reply = [0; 256];
     let length = socket.read(&mut reply)?;
-    let word = |at: usize| u32::from_ne_bytes([reply[at], reply[at + 1], reply[at + 2], reply[at + 3]]);
+    let word =
+        |at: usize| u32::from_ne_bytes([reply[at], reply[at + 1], reply[at + 2], reply[at + 3]]);
     // RTM_NEWNSID with a NETNSA_NSID attribute. Anything else is a refusal.
     if length < 28 || word(4) & 0xffff != 88 || word(20) >> 16 != 1 {
         return Err(io::ErrorKind::Unsupported.into());
@@ -159,7 +187,12 @@ mod tests {
         // A namespace has no number for itself until something asks for one.
         network_id(&File::open("/proc/self/ns/net").unwrap()).unwrap();
         assert!(network_id(&uts).is_err());
-        assert_eq!(kind(&File::open("/proc/self/status").unwrap()).unwrap_err().raw_os_error(), Some(25));
+        assert_eq!(
+            kind(&File::open("/proc/self/status").unwrap())
+                .unwrap_err()
+                .raw_os_error(),
+            Some(25)
+        );
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
@@ -167,6 +200,11 @@ mod tests {
     fn other_hosts_refuse() {
         assert_eq!(unshare(NEWUTS).unwrap_err().raw_os_error(), Some(78));
         assert_eq!(open_process(1).unwrap_err().raw_os_error(), Some(78));
-        assert_eq!(owner(&File::open("/dev/null").unwrap()).unwrap_err().raw_os_error(), Some(25));
+        assert_eq!(
+            owner(&File::open("/dev/null").unwrap())
+                .unwrap_err()
+                .raw_os_error(),
+            Some(25)
+        );
     }
 }

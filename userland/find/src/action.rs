@@ -75,7 +75,7 @@ impl Exec {
             );
         }
         let mut cmd = Command::new(&args[0]);
-        cmd.args(&args[1..]);
+        bu_sys::preserve_sigpipe(cmd.args(&args[1..]));
         let dir = match self.dir.as_deref() {
             Some(dir) => dir,
             None => s.origin()?,
@@ -93,7 +93,10 @@ impl Exec {
             }
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("‘{}’: {reason}", args[0].as_bytes().diagnostic()), 1);
+                DIAG.error(
+                    format!("‘{}’: {reason}", args[0].as_bytes().diagnostic()),
+                    1,
+                );
                 s.failed |= self.batch;
                 Ok(false)
             }

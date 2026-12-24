@@ -62,6 +62,12 @@ fn pipe_sizes_round_trip_and_count_unread_bytes() {
 fn hosts_without_pipe_sizes_say_so() {
     use std::os::fd::AsRawFd;
     let (reader, _writer) = std::io::pipe().unwrap();
-    assert_eq!(pipe_size(reader.as_raw_fd()).err().unwrap().raw_os_error(), Some(78));
-    assert_eq!(set_ctrl_alt_del(true).err().unwrap().raw_os_error(), Some(78));
+    assert_eq!(
+        pipe_size(reader.as_raw_fd()).err().unwrap().raw_os_error(),
+        Some(78)
+    );
+    assert_eq!(
+        set_ctrl_alt_del(true).err().unwrap().raw_os_error(),
+        Some(78)
+    );
 }

@@ -17,14 +17,24 @@ use std::{
 unsafe extern "C" {
     fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
-    fn setsockopt(fd: i32, level: i32, option: i32, value: *const std::ffi::c_void, len: u32) -> i32;
+    fn setsockopt(
+        fd: i32,
+        level: i32,
+        option: i32,
+        value: *const std::ffi::c_void,
+        len: u32,
+    ) -> i32;
     pub(crate) fn recvmsg(fd: i32, message: *mut Header, flags: i32) -> isize;
 }
 
 const IPPROTO_IPV6: i32 = 41;
 const IPPROTO_ICMPV6: i32 = 58;
 /// MSG_CTRUNC, the flag that says control data was cut off.
-const CONTROL_CUT: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 8 } else { 0x20 };
+const CONTROL_CUT: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    8
+} else {
+    0x20
+};
 
 /// The options a caller can set, each to an integer.
 #[derive(Clone, Copy)]
@@ -99,7 +109,10 @@ mod host {
             Setting::MulticastInterface => (IPPROTO_IPV6, 9),
             Setting::MulticastHops => (IPPROTO_IPV6, 10),
             Setting::MulticastLoop => (IPPROTO_IPV6, 11),
-            Setting::TrafficClass => (IPPROTO_IPV6, if cfg!(target_os = "macos") { 36 } else { 61 }),
+            Setting::TrafficClass => (
+                IPPROTO_IPV6,
+                if cfg!(target_os = "macos") { 36 } else { 61 },
+            ),
             Setting::Mark | Setting::Discovery => return None,
         })
     }
@@ -194,7 +207,8 @@ impl Socket {
         match create(false) {
             // EPROTONOSUPPORT is a kernel without echo sockets.
             Err((error, _))
-                if error.kind() == io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(43 | 93)) =>
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    || matches!(error.raw_os_error(), Some(43 | 93)) =>
             {
                 create(true)
             }
@@ -205,7 +219,13 @@ impl Socket {
     fn write_option(&self, (level, option): (i32, i32), value: &[u8]) -> io::Result<()> {
         // SAFETY: the option reads value.len() live bytes during this call.
         checked(unsafe {
-            setsockopt(self.socket.as_raw_fd(), level, option, value.as_ptr().cast(), value.len() as u32)
+            setsockopt(
+                self.socket.as_raw_fd(),
+                level,
+                option,
+                value.as_ptr().cast(),
+                value.len() as u32,
+            )
         })
     }
 
@@ -252,7 +272,8 @@ impl Socket {
     /// The echo identifier the kernel gave an echo socket on Linux.
     pub fn identifier(&self) -> Option<u16> {
         let own = cfg!(any(target_os = "linux", target_os = "breenix")) && !self.raw;
-        own.then(|| self.socket.local_addr().ok().map(|a| a.port())).flatten()
+        own.then(|| self.socket.local_addr().ok().map(|a| a.port()))
+            .flatten()
     }
 
     /// Take the next error about this socket's packets, if one waits.
@@ -278,7 +299,10 @@ impl Socket {
     fn read(&self, data: &mut [u8], flags: i32) -> io::Result<Message> {
         let mut name = Address([0; 28]);
         let mut control = [0u64; 64];
-        let mut vector = Vector { base: data.as_mut_ptr(), len: data.len() };
+        let mut vector = Vector {
+            base: data.as_mut_ptr(),
+            len: data.len(),
+        };
         let mut header = Header {
             name: name.0.as_mut_ptr(),
             name_len: 28,
@@ -296,7 +320,11 @@ impl Socket {
         }
         let size = (size as usize).min(data.len());
         let bytes: Vec<u8> = control.into_iter().flat_map(u64::to_ne_bytes).collect();
-        let length = if header.flags & CONTROL_CUT != 0 { 0 } else { bytes.len().min(header.control_len as usize) };
+        let length = if header.flags & CONTROL_CUT != 0 {
+            0
+        } else {
+            bytes.len().min(header.control_len as usize)
+        };
         let mut message = details(&bytes[..length]);
         message.size = size;
         // The name in an error is where the packet was going.
@@ -333,17 +361,27 @@ fn address(bytes: &[u8]) -> Option<SocketAddrV6> {
 
 /// Read the control messages: a run of cmsghdr records.
 fn details(mut control: &[u8]) -> Message {
-    let mut message = Message { from: None, size: 0, hops: None, time: None, trouble: None };
+    let mut message = Message {
+        from: None,
+        size: 0,
+        hops: None,
+        time: None,
+        trouble: None,
+    };
     while let Some((length, level, kind)) = control_header(control) {
         let Some(data) = control.get(host::CONTROL_HEADER..length) else {
             break;
         };
-        let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]));
+        let word = |at: usize| {
+            data.get(at..at + 4)
+                .map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+        };
         if (level, kind) == (host::TIMESTAMP.0, host::TIMESTAMP_DATA) {
             // A timeval: 64-bit seconds, then microseconds in 32 or 64 bits.
             let seconds = data.first_chunk::<8>().map(|b| u64::from_ne_bytes(*b));
             if let (Some(seconds), Some(micros @ 0..1_000_000)) = (seconds, word(8)) {
-                message.time = SystemTime::UNIX_EPOCH.checked_add(Duration::new(seconds, micros * 1000));
+                message.time =
+                    SystemTime::UNIX_EPOCH.checked_add(Duration::new(seconds, micros * 1000));
             }
         } else if (level, kind) == (IPPROTO_IPV6, host::HOPS_DATA) {
             message.hops = word(0).and_then(|hops| u8::try_from(hops).ok());
@@ -353,11 +391,17 @@ fn details(mut control: &[u8]) -> Message {
         // send has already reported.
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         if (level, kind) == (IPPROTO_IPV6, host::ERRORS) && data.len() >= 16 && data[4] == 3 {
-            message.trouble = 
-                Some(Trouble { target: Ipv6Addr::UNSPECIFIED, kind: data[5], code: data[6], info: word(8).unwrap_or(0) });
+            message.trouble = Some(Trouble {
+                target: Ipv6Addr::UNSPECIFIED,
+                kind: data[5],
+                code: data[6],
+                info: word(8).unwrap_or(0),
+            });
             message.from = data.get(16..44).and_then(address);
         }
-        control = control.get(length.next_multiple_of(host::ALIGN)..).unwrap_or_default();
+        control = control
+            .get(length.next_multiple_of(host::ALIGN)..)
+            .unwrap_or_default();
     }
     message
 }
@@ -365,8 +409,16 @@ fn details(mut control: &[u8]) -> Message {
 /// The length, level, and type of the first cmsghdr.
 fn control_header(control: &[u8]) -> Option<(usize, i32, i32)> {
     let width = size_of::<Length>();
-    let length = control.get(..width)?.iter().rev().fold(0usize, |n, b| n << 8 | usize::from(*b));
-    let word = |at: usize| control.get(at..at + 4).map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]]));
+    let length = control
+        .get(..width)?
+        .iter()
+        .rev()
+        .fold(0usize, |n, b| n << 8 | usize::from(*b));
+    let word = |at: usize| {
+        control
+            .get(at..at + 4)
+            .map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
+    };
     (length >= host::CONTROL_HEADER).then_some((length, word(width)?, word(width + 4)?))
 }
 
@@ -381,7 +433,15 @@ fn bind_device(socket: &UdpSocket, name: &[u8], index: u32) -> io::Result<()> {
         return Err(io::ErrorKind::Unsupported.into());
     };
     // SAFETY: the option reads value.len() live bytes during this call.
-    checked(unsafe { setsockopt(socket.as_raw_fd(), level, option, value.as_ptr().cast(), value.len() as u32) })
+    checked(unsafe {
+        setsockopt(
+            socket.as_raw_fd(),
+            level,
+            option,
+            value.as_ptr().cast(),
+            value.len() as u32,
+        )
+    })
 }
 
 /// The address this host would send from to reach the target, found by
@@ -398,7 +458,12 @@ pub fn source(target: SocketAddrV6, device: Option<(&[u8], u32)>) -> io::Result<
         let _ = bind_device(&probe, name, index);
     }
     // The port is discard's. Port 0 is not a destination that macOS takes.
-    probe.connect(SocketAddrV6::new(*target.ip(), 9, target.flowinfo(), target.scope_id()))?;
+    probe.connect(SocketAddrV6::new(
+        *target.ip(),
+        9,
+        target.flowinfo(),
+        target.scope_id(),
+    ))?;
     match probe.local_addr()? {
         SocketAddr::V6(local) => Ok(local),
         SocketAddr::V4(_) => Err(io::ErrorKind::AddrNotAvailable.into()),
@@ -415,7 +480,12 @@ pub fn interface_index(name: &[u8]) -> io::Result<u32> {
     }
     request[..name.len()].copy_from_slice(name);
     crate::netcfg::interface(0x8933, &mut request)?;
-    Ok(u32::from_ne_bytes([request[16], request[17], request[18], request[19]]))
+    Ok(u32::from_ne_bytes([
+        request[16],
+        request[17],
+        request[18],
+        request[19],
+    ]))
 }
 
 /// The name of the interface with this index.
@@ -424,7 +494,11 @@ pub fn interface_name(index: u32) -> Option<Vec<u8>> {
     let mut request = [0; crate::netcfg::IFREQ];
     request[16..20].copy_from_slice(&index.to_ne_bytes());
     crate::netcfg::interface(0x8910, &mut request).ok()?;
-    request[..16].split(|b| *b == 0).next().filter(|name| !name.is_empty()).map(Vec::from)
+    request[..16]
+        .split(|b| *b == 0)
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(Vec::from)
 }
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -478,7 +552,10 @@ mod tests {
         control.extend(record(host::TIMESTAMP.0, host::TIMESTAMP_DATA, &time));
         let message = details(&control);
         assert_eq!(message.hops, Some(64));
-        assert_eq!(message.time, Some(SystemTime::UNIX_EPOCH + Duration::from_millis(1_700_000_000_250)));
+        assert_eq!(
+            message.time,
+            Some(SystemTime::UNIX_EPOCH + Duration::from_millis(1_700_000_000_250))
+        );
         // A record that claims more than there is ends the list.
         let message = details(&control[..control.len() - 8]);
         assert_eq!((message.hops, message.time), (Some(64), None));
@@ -492,11 +569,33 @@ mod tests {
         let mut data = vec![113, 0, 0, 0, 3, 1, 3, 0];
         data.extend(1300u32.to_ne_bytes());
         data.extend([0; 4]);
-        data.extend(Address::of(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 0, 0, 7))).0);
+        data.extend(
+            Address::of(SocketAddr::V6(SocketAddrV6::new(
+                Ipv6Addr::LOCALHOST,
+                0,
+                0,
+                7,
+            )))
+            .0,
+        );
         let message = details(&record(IPPROTO_IPV6, host::ERRORS, &data));
-        assert_eq!(message.trouble, Some(Trouble { target: Ipv6Addr::UNSPECIFIED, kind: 1, code: 3, info: 1300 }));
-        assert_eq!(message.from, Some(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 0, 0, 7)));
+        assert_eq!(
+            message.trouble,
+            Some(Trouble {
+                target: Ipv6Addr::UNSPECIFIED,
+                kind: 1,
+                code: 3,
+                info: 1300
+            })
+        );
+        assert_eq!(
+            message.from,
+            Some(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 0, 0, 7))
+        );
         data[4] = 1;
-        assert_eq!(details(&record(IPPROTO_IPV6, host::ERRORS, &data)).trouble, None);
+        assert_eq!(
+            details(&record(IPPROTO_IPV6, host::ERRORS, &data)).trouble,
+            None
+        );
     }
 }

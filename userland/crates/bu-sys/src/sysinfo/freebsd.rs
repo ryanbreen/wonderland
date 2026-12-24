@@ -53,9 +53,8 @@ pub const KEY_HIGH: usize = 5;
 
 /// The slot as Linux's msgctl(2), shmctl(2), and semctl(2) write it.
 fn linux(kind: Ipc, s: &[u8]) -> [u64; 16] {
-    let pair = |low: usize, high: usize| {
-        u64::from(u32_at(s, low)) | u64::from(u32_at(s, high)) << 32
-    };
+    let pair =
+        |low: usize, high: usize| u64::from(u32_at(s, low)) | u64::from(u32_at(s, high)) << 32;
     let word = |at| u64_at(s, at);
     let mut r = [0; 16];
     let mode = u16_at(s, 16);
@@ -229,7 +228,10 @@ mod tests {
         let at = unsafe { shmat(id, std::ptr::null(), 0) };
         assert_ne!(at as isize, -1);
         let r = row(Ipc::Memory, id).unwrap();
-        assert_eq!((r[6], r[10] as u32, r[10] >> 32, r[11]), (8192, me as u32, me, 1));
+        assert_eq!(
+            (r[6], r[10] as u32, r[10] >> 32, r[11]),
+            (8192, me as u32, me, 1)
+        );
         assert_eq!(r[2] >> 32, 0o600);
         // Removed, but attached: Linux's SHM_DEST.
         ipc_ctl(Ipc::Memory, id, Query::Remove).unwrap();
