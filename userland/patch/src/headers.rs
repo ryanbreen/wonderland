@@ -29,21 +29,20 @@ pub(crate) fn header(row: &[u8]) -> io::Result<(PathBuf, &[u8])> {
         .next()
         .unwrap_or_default();
     if !name.starts_with(b"\"") {
+        // Without a tab, a blank ends the name too.
         let name = if row.contains(&b'\t') {
             name
         } else {
-            let end = name
-                .windows(6)
-                .position(|w| {
-                    w[0] == b' ' && w[1..5].iter().all(u8::is_ascii_digit) && w[5] == b'-'
-                })
-                .unwrap_or(name.len());
-            name[..end].trim_ascii_end()
+            name.split(|&b| b == b' ').next().unwrap_or_default()
         };
         let rest = line.get(name.len()..).unwrap_or_default();
         return Ok((std::ffi::OsStr::from_bytes(name).into(), rest));
     }
     let rest = line.get(name.len()..).unwrap_or_default();
+    Ok((unquote(name)?, rest))
+}
+/// A name in quotes, as Git and diff write one that has odd characters.
+fn unquote(name: &[u8]) -> io::Result<PathBuf> {
     let mut bytes = name[1..]
         .strip_suffix(b"\"")
         .ok_or_else(|| invalid(GARBAGE))?
@@ -77,28 +76,168 @@ pub(crate) fn header(row: &[u8]) -> io::Result<(PathBuf, &[u8])> {
             _ => return Err(invalid(GARBAGE)),
         });
     }
-    Ok((std::ffi::OsStr::from_bytes(&decoded).into(), rest))
+    Ok(std::ffi::OsStr::from_bytes(&decoded).into())
 }
-// Never let a path taken from the patch traverse a link or escape its root.
-pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Option<PathBuf> {
+
+/// A file's part of a Git patch: the lines above its hunks.
+#[derive(Default)]
+pub(crate) struct Git {
+    /// The old and the new name, with the first component that Git adds.
+    pub names: Option<[PathBuf; 2]>,
+    /// The mode that the patch gives when applied forward, and in reverse.
+    pub modes: [Option<u32>; 2],
+    /// Whether the file is made (false) or deleted (true).
+    pub change: Option<bool>,
+    pub moves: Option<Move>,
+    /// Whether the change itself is a binary patch.
+    pub binary: bool,
+    /// The bytes before the line that starts the hunks' own header.
+    pub header: usize,
+    /// The bytes up to the end of the last line that belongs to the header.
+    pub known: usize,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Move {
+    Rename,
+    Copy,
+}
+/// The two names after `diff --git`. Blanks in them make them ambiguous.
+fn two_names(mut text: &[u8]) -> Option<[PathBuf; 2]> {
+    let mut take = || {
+        let name = if text.starts_with(b"\"") {
+            let mut escaped = false;
+            let end = text[1..].iter().position(|&c| {
+                let end = c == b'"' && !escaped;
+                escaped = c == b'\\' && !escaped;
+                end
+            })?;
+            let (name, rest) = text.split_at(end + 2);
+            text = rest;
+            unquote(name).ok()?
+        } else {
+            let end = text.iter().position(|&c| c == b' ');
+            let (name, rest) = text.split_at(end.unwrap_or(text.len()));
+            text = rest;
+            std::ffi::OsStr::from_bytes(name).into()
+        };
+        text = text.strip_prefix(b" ").unwrap_or(text);
+        (!name.as_os_str().is_empty()).then_some(name)
+    };
+    let names = [take()?, take()?];
+    text.is_empty().then_some(names)
+}
+pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
+    let mut rows = chunk.split_inclusive(|&c| c == b'\n');
+    let Some(names) = rows.next().and_then(|r| r.strip_prefix(b"diff --git ")) else {
+        return Ok(None);
+    };
+    let mut git = Git {
+        names: two_names(names.trim_ascii_end()),
+        ..Git::default()
+    };
+    // The names on the lines of a rename or a copy, without a first component.
+    let mut said = [None, None];
+    let mut moves = [None; 2];
+    let mut pos = b"diff --git ".len() + names.len();
+    git.known = pos;
+    git.header = chunk.len();
+    for row in rows {
+        if row.starts_with(b"--- ") {
+            git.header = pos;
+            git.known = pos;
+            break;
+        }
+        pos += row.len();
+        if row.starts_with(b"GIT binary patch") {
+            git.binary = true;
+            break;
+        }
+        for (words, kind, new) in [
+            (b"rename from ".as_slice(), Move::Rename, false),
+            (b"rename to ", Move::Rename, true),
+            (b"copy from ", Move::Copy, false),
+            (b"copy to ", Move::Copy, true),
+        ] {
+            if let Some(name) = row.strip_prefix(words) {
+                let name = name.trim_ascii_end();
+                let name = if name.starts_with(b"\"") {
+                    unquote(name)?
+                } else {
+                    std::ffi::OsStr::from_bytes(name).into()
+                };
+                let side = usize::from(new);
+                said[side] = Some(Path::new(["a", "b"][side]).join(name));
+                moves[side] = Some(kind);
+            }
+        }
+        if let Some((bits, reverse)) = git_mode(row)? {
+            git.modes[usize::from(reverse)] = Some(bits);
+            if row.starts_with(b"new file mode ") || row.starts_with(b"deleted file mode ") {
+                git.change = Some(reverse);
+            }
+        }
+        const WORDS: [&[u8]; 12] = [
+            b"index ",
+            b"old mode ",
+            b"new mode ",
+            b"new file mode ",
+            b"deleted file mode ",
+            b"similarity index ",
+            b"dissimilarity index ",
+            b"rename from ",
+            b"rename to ",
+            b"copy from ",
+            b"copy to ",
+            b"Binary files ",
+        ];
+        if WORDS.iter().any(|w| row.starts_with(w)) {
+            git.known = pos;
+        }
+    }
+    git.moves = moves[0].filter(|_| moves[0] == moves[1]);
+    if let (None, [Some(old), Some(new)]) = (&git.names, said) {
+        git.names = Some([old, new]);
+    }
+    Ok(Some(git))
+}
+
+/// Why a name in a patch names no file to change.
+#[derive(PartialEq)]
+pub(crate) enum Unusable {
+    /// It has no component left.
+    Short,
+    /// It leads out of the directory. The name is what is left of it.
+    Dangerous(PathBuf),
+    /// It leads through a symbolic link.
+    Link(PathBuf),
+}
+/// The file that a name in the patch stands for. Never let it traverse a link or escape
+/// its root.
+pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<PathBuf, Unusable> {
     let mut path = PathBuf::new();
     let parts = if let Some(n) = strip {
         p.components().skip(n).collect()
     } else {
-        vec![Component::Normal(p.file_name()?)]
+        vec![Component::Normal(p.file_name().ok_or(Unusable::Short)?)]
     };
+    let whole = || parts.iter().collect::<PathBuf>();
     let last = parts.len();
-    for (n, part) in (1..).zip(parts) {
+    let mut link = false;
+    for (n, part) in (1..).zip(&parts) {
         match part {
             Component::Normal(s) => path.push(s),
             Component::CurDir => continue,
-            _ => return None,
+            _ => return Err(Unusable::Dangerous(whole())),
         }
-        if path.is_symlink() && !(follow && n == last) {
-            return None;
-        }
+        link |= path.is_symlink() && !(follow && n == last);
     }
-    (!path.as_os_str().is_empty()).then_some(path)
+    if path.as_os_str().is_empty() {
+        Err(Unusable::Short)
+    } else if link {
+        Err(Unusable::Link(path))
+    } else {
+        Ok(path)
+    }
 }
 pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     let mut offsets = vec![];
@@ -106,7 +245,7 @@ pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     for line in data.split_inclusive(|&c| c == b'\n') {
         if line.starts_with(b"@@ ")
             || line.starts_with(b"***************")
-            || line[0].is_ascii_digit() && line.iter().all(|b| b"0123456789,acd\n\r".contains(b))
+            || line[0].is_ascii_digit() && line.iter().all(|b| b"0123456789,acdi\n\r".contains(b))
         {
             offsets.push(pos)
         }
@@ -114,7 +253,7 @@ pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     }
     offsets
 }
-pub(crate) fn git_mode(row: &[u8]) -> io::Result<Option<(u32, bool)>> {
+fn git_mode(row: &[u8]) -> io::Result<Option<(u32, bool)>> {
     for (tag, reverse) in [
         (b"old mode ".as_slice(), true),
         (b"new mode ", false),
@@ -142,7 +281,14 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
     let mut parts = vec![];
     let mut after_separator = false;
     let mut unified = false;
+    // Whether the line is text that an ed script adds.
+    let mut added = false;
     while let Some(line) = rows.next() {
+        if added {
+            added = line != b".\n";
+            pos += line.len();
+            continue;
+        }
         if git_header {
             // Validate all modes before any section writes a file.
             git_mode(line)?;
@@ -164,12 +310,21 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             });
             old = counts.next().unwrap_or(0);
             new = counts.next().unwrap_or(0);
+        } else if line[0].is_ascii_digit()
+            && line.strip_suffix(b"\n").is_some_and(|l| {
+                let text = l.last().is_some_and(|c| b"aci".contains(c));
+                text && l[..l.len() - 1].iter().all(|c| b"0123456789,".contains(c))
+            })
+        {
+            added = true;
         } else if line.starts_with(b"diff ")
             || line.starts_with(b"Index: ")
             || unified
-                && (line == b"\n"
-                    || line == b"\r\n"
+                && (matches!(line, b"\n" | b"\r\n")
+                    // A blank line that was lost can stand before the next hunk.
+                    && !rows.peek().is_some_and(|next| next.starts_with(b"@@ "))
                     || line == b"-- \n"
+                    || line == b"--\n"
                     || line.starts_with(b"commit ")
                     || line.starts_with(b"From "))
         {
@@ -181,19 +336,6 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             if git_header || line.starts_with(b"Index: ") {
                 start = Some(pos);
             }
-        } else if git_header
-            && [
-                "rename from ",
-                "rename to ",
-                "copy from ",
-                "copy to ",
-                "GIT binary patch",
-                "Binary files ",
-            ]
-            .iter()
-            .any(|s| line.starts_with(s.as_bytes()))
-        {
-            return Err(invalid("unsupported Git metadata or binary patch"));
         } else if rows.peek().is_some_and(|next| {
             line.starts_with(b"--- ") && next.starts_with(b"+++ ")
                 || !after_separator && line.starts_with(b"*** ") && next.starts_with(b"--- ")
@@ -202,8 +344,7 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             if git_header {
                 git_header = false;
             } else if let Some(begin) = start.replace(pos) {
-                if !data[begin..pos].starts_with(b"Index: ") || !hunks(&data[begin..pos]).is_empty()
-                {
+                if !hunks(&data[begin..pos]).is_empty() {
                     parts.push(&data[begin..pos]);
                 }
             }

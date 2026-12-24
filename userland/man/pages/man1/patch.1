@@ -18,9 +18,9 @@ option, patch uses only the last component of each name.
 Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
-Accept only unified, context, normal, or ed input. Git-style text patches can
-carry file modes, and a change of the mode alone needs no hunks. The mode changes when
-some hunks are rejected, but not when all are.
+Accept only unified, context, normal, or ed input. In an ed script, lines that
+are not a, c, d, or i commands, or the s/.// that diff writes, are passed over as
+text around it.
 .TP
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
@@ -59,6 +59,15 @@ here, because the old lines stay. It is reported, and the exit status is 1.
 Set the time of each patched file from its header, which \-Z reads as UTC and
 \-T as local time. A file whose time or contents do not match the old header
 keeps the current time, unless you also give \-f.
+.SS Git patches
+A patch that git made can also rename or copy a file, make or delete an empty one,
+and set the mode. None of these needs a hunk. The mode changes when some hunks are
+rejected, but not when all are. The names in a patch that renames or copies are the
+names before any of it, so two files can change places. Text between two parts, such
+as the next message in a mailbox, starts another commit, which sees the results
+of the first. With \-R a copy stays, and the change goes to the file it came from.
+.PP
+A folder that a rename or a deletion leaves empty is removed.
 .SS Backups
 .TP
 .B \-b
@@ -111,10 +120,30 @@ output.
 The status is 0 when every hunk applied, 1 when some did not, and 2 for a
 larger problem.
 .SH LIMITS
-Binary Git patches and unsupported Git metadata fail. An ed script cannot
-be reversed, and only its a, c, d, w, and q commands work. A name that leads
+A Git binary patch is reported and changes nothing, and the exit status is
+then 1. The rest of the patch applies. Git's symbolic links and submodules are
+refused, before anything changes. An ed script cannot be reversed. A name that leads
 outside the directory or through a link is refused. In a reject, a line that
 ends its file without a newline keeps the marker that says so.
+.PP
+Some cases differ from GNU patch 2.8, which can lose text in them:
+.TP
+Renaming or copying over a file
+The file that was there is kept as a backup, unless the same patch
+renames or deletes it. A folder in its place is an error.
+.TP
+Several commits in one input
+They apply one after another. GNU patch loses the first change to a file that a
+later commit renames.
+.TP
+Lines after a hunk
+A hunk that follows text after a hunk of the same file still applies. A line there that
+starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
+GNU patch passes over both.
+.TP
+\-\-merge
+The line numbers in messages are those of the result, also after hunks that removed
+lines.
 .PP
 With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit

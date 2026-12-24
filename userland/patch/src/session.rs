@@ -1,8 +1,8 @@
 //! One run of patch(1): settle the options, then change one file at a time.
-use crate::headers::{epoch, git_mode, header, hunks, relative, sections};
+use crate::headers::{epoch, git, header, hunks, relative, sections, Git, Move, Unusable};
 use crate::write::{publish, replace, same_file, writable, write_output};
 use crate::{invalid, GARBAGE};
-use bu_diff::{apply_defined, Outcome, PatchOptions, Style};
+use bu_diff::{apply_defined, Outcome, PatchError, PatchOptions, Style};
 use bu_opt::Parsed;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -227,6 +227,95 @@ fn strip_returns(delta: &[u8]) -> Vec<u8> {
     }
     bytes
 }
+/// Remove the directories above `path` that are empty now. Return them.
+fn remove_empty(path: &Path) -> Vec<PathBuf> {
+    let above = path.ancestors().skip(1);
+    above
+        .take_while(|dir| !dir.as_os_str().is_empty() && fs::remove_dir(dir).is_ok())
+        .map(Path::to_owned)
+        .collect()
+}
+/// Whether a file could be made at `path`: what is there above it is a directory.
+fn has_room(path: &Path) -> bool {
+    let mut above = path.ancestors().skip(1);
+    let there = above.find(|dir| dir.as_os_str().is_empty() || dir.symlink_metadata().is_ok());
+    there.is_none_or(|dir| dir.as_os_str().is_empty() || dir.is_dir())
+}
+
+/// What a patch makes of one file.
+struct Change {
+    target: PathBuf,
+    /// The new contents. Without them the file goes.
+    bytes: Option<Vec<u8>>,
+    /// The file that the owner and the mode come from.
+    like: Option<PathBuf>,
+    time: Option<SystemTime>,
+    mode: Option<u32>,
+    /// The old name of a file that was renamed.
+    old: Option<PathBuf>,
+}
+/// The changes that wait. The names in one Git patch are those before all of it, so
+/// `a` can become `b` while `b` becomes `a`.
+#[derive(Default)]
+pub(crate) struct Later {
+    changes: Vec<Change>,
+    /// What to say about the files that are gone, at the end.
+    removed: Vec<Vec<u8>>,
+}
+impl Later {
+    /// Whether a change that waits makes `path`, or removes a file in its way.
+    fn needed(&self, path: &Path) -> bool {
+        self.changes.iter().any(|c| {
+            let gone = if c.bytes.is_none() {
+                Some(&c.target)
+            } else {
+                c.old.as_ref()
+            };
+            c.bytes.is_some() && path == c.target
+                || gone.is_some_and(|gone| path != gone && path.starts_with(gone))
+        })
+    }
+    /// Whether a change that waits makes or removes `path`.
+    fn touches(&self, path: &Path) -> bool {
+        let same = |c: &Change| path == c.target || c.old.as_deref() == Some(path);
+        self.needed(path) || self.changes.iter().any(same)
+    }
+    pub(crate) fn flush(&mut self, quoting: bu_quote::Style) -> io::Result<()> {
+        let changes = std::mem::take(&mut self.changes);
+        for change in &changes {
+            let target = &change.target;
+            if let Some(bytes) = &change.bytes {
+                if fs::symlink_metadata(target).is_err() {
+                    make_parent(target)?;
+                }
+                replace(target, bytes, change.like.as_deref(), change.time)?;
+            }
+            if let Some(bits) = change.mode {
+                fs::set_permissions(target, fs::Permissions::from_mode(bits))?;
+            }
+        }
+        for change in &changes {
+            let gone = match (&change.bytes, &change.old) {
+                (None, _) => &change.target,
+                (_, Some(old)) => old,
+                _ => continue,
+            };
+            // The name can belong to another file by now.
+            if (changes.iter()).any(|c| c.bytes.is_some() && c.target == *gone) {
+                continue;
+            }
+            fs::remove_file(gone)?;
+            let quoted = |path: &Path| quoting.quote_bytes(path.as_os_str().as_bytes());
+            let mut say =
+                |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
+            say(b"Removing file ", gone);
+            for dir in remove_empty(gone) {
+                say(b"Removed empty directory ", &dir);
+            }
+        }
+        Ok(())
+    }
+}
 fn instant(stamp: &[u8], zone: &Zone) -> Option<Timestamp> {
     let text = std::str::from_utf8(stamp).ok()?.trim();
     let epoch = Timestamp::new(0, 0).ok()?;
@@ -237,6 +326,15 @@ fn instant(stamp: &[u8], zone: &Zone) -> Option<Timestamp> {
 }
 
 pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
+    let mut later = Later::default();
+    let result = patch(p, &mut later);
+    if result.is_err() {
+        // The files before the one with the error keep their changes.
+        let _ = later.flush(bu_quote::Style::Literal);
+    }
+    result
+}
+fn patch(p: &Parsed, later: &mut Later) -> io::Result<u8> {
     let raw = |key: &str| value(p, key);
     let has = |key: &str| has(p, key);
     let usage = |reason: &str| -> io::Result<u8> {
@@ -393,13 +491,10 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     let mut combined: Option<Vec<u8>> = None;
     // The files that were left alone. If -o names one of them, it stays.
     let mut refused_files: Vec<PathBuf> = vec![];
+    // The files that have their backup.
+    let mut saved: Vec<PathBuf> = vec![];
     let mut pending_rejects: Vec<(PathBuf, Vec<u8>)> = vec![];
-    let mut removed = vec![];
-    let chunks = if has("ed") {
-        vec![data.as_slice()]
-    } else {
-        sections(&data)?
-    };
+    let chunks = sections(&data)?;
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
     let garbage = |s: &Session| {
@@ -407,47 +502,50 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             .err()
             .unwrap_or_else(|| invalid(GARBAGE))
     };
-    for (number, chunk) in chunks.into_iter().enumerate() {
+    let gits = chunks.iter().map(|chunk| git(chunk));
+    let gits = gits.collect::<io::Result<Vec<Option<Git>>>>()?;
+    // The files that are renamed or deleted somewhere in a Git patch.
+    let leaving: Vec<_> = gits
+        .iter()
+        .flatten()
+        .filter(|g| g.moves == Some(Move::Rename) || g.change == Some(!has("reverse")))
+        .filter_map(|g| Some(&g.names.as_ref()?[usize::from(has("reverse"))]))
+        .filter_map(|name| relative(name, strip, true).ok())
+        .collect();
+    let waits = gits.iter().flatten().any(|g| g.moves.is_some());
+    // A line that ends the input early does not count, except for the one about a missing
+    // newline.
+    let last = data.split_inclusive(|&c| c == b'\n').next_back();
+    let mut cut = last.is_some_and(|l| !l.ends_with(b"\n") && !l.starts_with(b"\\ "));
+    let count = chunks.len();
+    // Whether no part had anything to do.
+    let mut idle = true;
+    for (number, (chunk, git)) in chunks.into_iter().zip(gits).enumerate() {
         // Sections are slices of the input, in order.
         let begin = chunk.as_ptr() as usize - data.as_ptr() as usize;
-        let mut delta = Cow::Borrowed(chunk);
-        // The mode that the patch gives when applied forward, and in reverse.
-        let mut modes = [None; 2];
-        let mut git_target = None;
-        let mut file_change = None;
-        let mut prefix = 0;
-        if chunk.starts_with(b"diff --git ") {
-            for row in chunk.split_inclusive(|&c| c == b'\n') {
-                if row.starts_with(b"--- ") {
-                    break;
-                }
-                if let Some(names) = row.strip_prefix(b"diff --git ") {
-                    let name = names
-                        .trim_ascii_end()
-                        .split(|&c| c == b' ')
-                        .next()
-                        .unwrap_or_default();
-                    git_target = relative(Path::new(OsStr::from_bytes(name)), strip, true);
-                }
-                if let Some((bits, reverse)) = git_mode(row)? {
-                    modes[usize::from(reverse)] = Some(bits);
-                    if row.starts_with(b"new file mode ") || row.starts_with(b"deleted file mode ")
-                    {
-                        file_change = Some(reverse);
-                    }
-                }
-                prefix += row.len();
-            }
-            delta = Cow::Borrowed(&chunk[prefix..]);
-            let mode = modes[usize::from(has("reverse"))];
-            if delta.is_empty() && mode.is_none() && file_change.is_none() {
-                return Err(invalid(GARBAGE));
-            }
+        // Text between two parts starts the patch of another commit.
+        let apart = !data[used.min(begin)..begin].trim_ascii().is_empty();
+        if apart || git.is_none() {
+            later.flush(s.quoting)?;
         }
-        // A Git change of the mode alone, or an empty creation or deletion, has no
-        // file headers or hunks. Use the ordinary target checks, backup and
+        // A Git change of the name or the mode alone, or an empty creation or deletion,
+        // has no file headers or hunks. Use the ordinary target checks, backup and
         // publication path.
-        let bare = chunk.starts_with(b"diff --git ") && delta.is_empty();
+        let bare = git.as_ref().is_some_and(|g| g.header == chunk.len());
+        let git = git.unwrap_or_default();
+        let first_row = 1 + chunk.iter().take_while(|&&c| c != b'\n').count();
+        let (modes, file_change) = (git.modes, git.change);
+        let mut delta = Cow::Borrowed(&chunk[git.header..]);
+        // What a patch without hunks has above it is all that it has.
+        let prefix = if bare { git.known } else { git.header };
+        let mut cut_here = || {
+            let cut = number + 1 == count && std::mem::take(&mut cut);
+            if cut {
+                s.say(&[b"patch unexpectedly ends in middle of line"])
+            } else {
+                Ok(())
+            }
+        };
         // Headers that end in a carriage return came through a transport
         // that added one to every line. Other returns belong to the text.
         let returns = {
@@ -474,7 +572,13 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             fuzz,
         };
         let index = first.strip_prefix(b"Index: ");
-        let mut heads = if context || unified {
+        let mut names = git.names;
+        // Undoing a copy changes the file that was copied.
+        let undone = git.moves == Some(Move::Copy) && opt.reverse;
+        let moves = git.moves.filter(|_| !undone);
+        let mut heads = if let Some(names) = names.as_ref().filter(|_| bare) {
+            names.clone().map(|name| Some((name, b"".as_slice())))
+        } else if context || unified {
             [Some(header(first)?), Some(header(second)?)]
         } else if let Some(path) = index {
             let name = OsStr::from_bytes(path.trim_ascii_end());
@@ -511,7 +615,10 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         if opt.reverse {
             absent.swap(0, 1);
             whole.swap(0, 1);
-            heads.swap(0, 1)
+            heads.swap(0, 1);
+            if let Some(names) = &mut names {
+                names.swap(0, 1);
+            }
         }
         if bare && file_change.is_some() {
             let deleting = file_change == Some(!opt.reverse);
@@ -522,32 +629,52 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         };
         let mut dest_null = absent[1] || whole[1] && null(&heads[1]);
         let mut creating = absent[0] || whole[0] && null(&heads[0]);
-        let ed = has("ed")
-            || file.is_some()
-                && first
-                    .trim_ascii_end()
-                    .last()
-                    .is_some_and(|b| b"acd".contains(b))
-                && first.first().is_some_and(u8::is_ascii_digit);
         let offsets = hunks(delta);
+        // Only an ed script has a command with nothing after its letter.
+        let ed = has("ed")
+            || offsets.first().is_some_and(|&at| {
+                let line = delta[at..].split(|&c| c == b'\n').next();
+                let last = line.and_then(|l| l.trim_ascii_end().last());
+                last.is_some_and(|c| b"acdi".contains(c))
+            });
         if !ed && !bare && offsets.is_empty() {
+            cut_here()?;
             return Err(garbage(&s));
         }
+        // A heading of Git's alone says nothing.
+        if bare && git.known == first_row {
+            continue;
+        }
+        idle = false;
         // The text since the last hunk, up to this one.
         let skip = offsets.first().map_or(0, |&at| {
             let rows = delta[..at].iter().filter(|&&c| c == b'\n').count();
             let mut rest = chunk[prefix..].split_inclusive(|&c| c == b'\n');
-            rest.by_ref().take(rows).map(<[u8]>::len).sum()
+            rest.by_ref().take(rows).map(<[u8]>::len).sum::<usize>()
         });
         let start = begin + prefix + skip;
         let leading = &data[used.min(start)..start];
+        let first_line = 1 + data[..begin + prefix]
+            .iter()
+            .filter(|&&c| c == b'\n')
+            .count();
+        let malformed = |e: PatchError| match e.explain(delta, first_line) {
+            Some(text) => invalid(String::from_utf8_lossy(&text)),
+            None => invalid(GARBAGE),
+        };
+        let extent = bu_diff::extent(delta);
         // A malformed hunk ends the run below, once the file has been named.
-        used = match bu_diff::extent(delta) {
+        if let (true, Err(e)) = (context && !ed, &extent) {
+            cut_here()?;
+            return Err(malformed(*e));
+        }
+        used = match extent {
             Ok(extent) if !ed && !bare => {
                 let rows = delta[..extent].iter().filter(|&&c| c == b'\n').count();
                 let rest = chunk[prefix..].split_inclusive(|&c| c == b'\n');
                 begin + prefix + rest.take(rows).map(<[u8]>::len).sum::<usize>()
             }
+            _ if bare => begin + if git.binary { chunk.len() } else { git.known },
             _ => begin + chunk.len(),
         };
         let kind = if ed {
@@ -571,46 +698,148 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             b" to me...",
         ])?;
         let follow = has("follow-symlinks");
-        let mut found = true;
-        let mut target = if let Some(f) = &file {
-            f.clone()
-        } else if let Some(path) = git_target.as_ref().filter(|_| bare) {
-            let there = if follow {
-                path.exists()
-            } else {
-                path.exists() || path.is_symlink()
-            };
-            found = there || creating || dest_null;
-            path.clone()
-        } else {
-            let candidates = heads
-                .iter()
-                .zip(absent)
-                .filter_map(|(head, missing)| if missing { None } else { head.as_ref() })
-                .filter(|h| h.0 != Path::new("/dev/null"))
-                .filter_map(|h| relative(&h.0, strip, follow))
-                .collect::<Vec<_>>();
-            if candidates.is_empty() && (bare || context || unified || index.is_some()) {
-                let named = heads.iter().flatten();
-                refused_files.extend(named.filter_map(|h| relative(&h.0, strip, true)));
-                s.progress(&[b"Skipping patch with no usable file name."])?;
-                status = 1;
-                continue;
+        // Pass over a patch that has no file, and count its hunks.
+        let ignore = |s: &Session| {
+            if bare || ed {
+                return Ok(());
             }
-            let best = candidates
-                .iter()
-                .filter(|f| f.exists())
-                .min_by_key(|f| {
-                    (
-                        f.components().count(),
-                        f.file_name().unwrap_or_default().len(),
-                        f.as_os_str().len(),
-                    )
-                })
-                .cloned();
-            found = best.is_some() || creating || dest_null;
-            best.or_else(|| candidates.first().cloned())
-                .unwrap_or_default()
+            let total = offsets.len();
+            let empty = bu_diff::apply_partial(b"", delta, opt, false).map_err(malformed)?;
+            for (n, range) in (1..).zip(empty.ranges) {
+                s.detail(&[format!("Hunk #{n} ignored at {}.", range.start + 1).as_bytes()])?;
+            }
+            let text = format!("{total} out of {total} hunk{} ignored", plural(total));
+            s.say(&[text.as_bytes()])
+        };
+        // The name that comes first when several would do.
+        let rank = |f: &Path| {
+            (
+                f.components().count(),
+                f.file_name().unwrap_or_default().len(),
+                f.as_os_str().len(),
+            )
+        };
+        let mut found = true;
+        // The file to read, when the result has another name.
+        let mut from = None;
+        let mut moved = None;
+        let mut target = if let (Some(moves), Some([old, new])) = (moves, &names) {
+            let mut link = false;
+            let mut take = |name: &Path| match relative(name, strip, true) {
+                Ok(path) => Ok(Some(path)),
+                Err(Unusable::Link(path)) => {
+                    link = true;
+                    s.say(&[
+                        b"Invalid file name ",
+                        &s.quoted(path),
+                        b" -- skipping patch",
+                    ])
+                    .map(|()| None)
+                }
+                Err(Unusable::Dangerous(path)) => {
+                    let reason = b"Ignoring potentially dangerous file name ";
+                    s.say(&[reason, &s.quoted(path)]).map(|()| None)
+                }
+                Err(_) => Ok(None),
+            };
+            let new = take(new)?;
+            let old = match &file {
+                Some(f) => Some(f.clone()),
+                None => take(old)?,
+            };
+            if new.as_ref().is_some_and(|new| later.needed(new))
+                || old
+                    .as_ref()
+                    .is_some_and(|old| !old.exists() && later.touches(old))
+            {
+                later.flush(s.quoting)?;
+            }
+            let there = |path: &PathBuf| path.symlink_metadata().is_ok();
+            match (old, new) {
+                (Some(old), Some(new)) if there(&old) || there(&new) => {
+                    if there(&old) && old != new {
+                        from = Some(old.clone());
+                    }
+                    let how: &[u8] = match (&from, moves) {
+                        (Some(_), Move::Rename) => b"renamed",
+                        (Some(_), Move::Copy) => b"copied",
+                        (None, Move::Rename) => b"already renamed",
+                        (None, Move::Copy) => b"",
+                    };
+                    if !how.is_empty() {
+                        moved = Some([b" (", how, b" from ", &s.quoted(&old), b")"].concat());
+                    }
+                    new
+                }
+                _ => {
+                    let verb: &[u8] = match moves {
+                        Move::Rename => b"rename",
+                        Move::Copy => b"copy",
+                    };
+                    if !link {
+                        s.say(&[b"Cannot ", verb, b" file without two valid file names"])?;
+                    }
+                    ignore(&s)?;
+                    status = 1;
+                    continue;
+                }
+            }
+        } else if let Some(f) = &file {
+            f.clone()
+        } else {
+            let mut candidates = vec![];
+            let mut unusable = vec![];
+            for (n, (head, missing)) in heads.iter().zip(absent).enumerate() {
+                let Some((name, _)) = head.as_ref().filter(|_| !(missing || undone && n == 0))
+                else {
+                    continue;
+                };
+                if name == Path::new("/dev/null") {
+                    continue;
+                }
+                match relative(name, strip, true) {
+                    Ok(path) => candidates.push(path),
+                    Err(reason) => unusable.push(reason),
+                }
+            }
+            if candidates.iter().any(|path| later.touches(path)) {
+                later.flush(s.quoting)?;
+            }
+            if candidates.is_empty() {
+                let named = heads.iter().flatten();
+                refused_files.extend(named.filter_map(|h| relative(&h.0, strip, true).ok()));
+                // Through a link, the patch could reach a file outside.
+                let link = unusable.iter().find_map(|u| match u {
+                    Unusable::Link(path) => Some(path),
+                    _ => None,
+                });
+                if let Some(path) = link {
+                    s.say(&[
+                        b"Invalid file name ",
+                        &s.quoted(path),
+                        b" -- skipping patch",
+                    ])?;
+                    ignore(&s)?;
+                    status = 1;
+                    continue;
+                }
+                let dangerous = unusable.iter().filter_map(|u| match u {
+                    Unusable::Dangerous(path) => Some(path),
+                    _ => None,
+                });
+                if let Some(path) = dangerous.min_by_key(|path| rank(path)) {
+                    let reason = b"Ignoring potentially dangerous file name ";
+                    s.say(&[reason, &s.quoted(path)])?;
+                }
+            }
+            let there = |f: &&PathBuf| f.exists() || !follow && f.is_symlink();
+            let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
+            // A patch that adds lines to nothing makes the file.
+            let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
+            found = best.is_some() || creating || dest_null || adds;
+            creating |= adds && best.is_none();
+            let best = best.or_else(|| candidates.iter().min_by_key(|f| rank(f)));
+            best.cloned().unwrap_or_default()
         };
         if !found {
             let rows = |text: &[u8]| text.iter().filter(|&&c| c == b'\n').count();
@@ -619,11 +848,13 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 b"can't find file to patch at input line ",
                 line.to_string().as_bytes(),
             ])?;
-            s.progress(&[if strip.is_some() {
-                b"Perhaps you used the wrong -p or --strip option?".as_slice()
-            } else {
-                b"Perhaps you should have used the -p or --strip option?"
-            }])?;
+            if !ed {
+                s.progress(&[if strip.is_some() {
+                    b"Perhaps you used the wrong -p or --strip option?".as_slice()
+                } else {
+                    b"Perhaps you should have used the -p or --strip option?"
+                }])?;
+            }
             s.leading(leading)?;
             let mut chosen = None;
             if has("batch") || has("force") {
@@ -651,20 +882,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 Some(path) => target = path,
                 None => {
                     status = 1;
-                    if bare {
-                        continue;
-                    }
-                    let total = offsets.len();
-                    let ranges = bu_diff::apply_partial(b"", delta, opt, false)
-                        .map_err(|_| invalid(GARBAGE))?
-                        .ranges;
-                    for (n, range) in (1..).zip(ranges) {
-                        s.detail(&[
-                            format!("Hunk #{n} ignored at {}.", range.start + 1).as_bytes()
-                        ])?;
-                    }
-                    let text = format!("{total} out of {total} hunk{} ignored", plural(total));
-                    s.say(&[text.as_bytes()])?;
+                    ignore(&s)?;
                     continue;
                 }
             }
@@ -673,19 +891,34 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         let name = target.as_os_str().as_bytes();
         let shown = s.quoted(&target);
+        if git.binary {
+            s.say(&[b"File ", &shown, b": git binary diffs are not supported."])?;
+            status = 1;
+            continue;
+        }
+        // Without this, making the file could fail after others have changed.
+        if !has_room(&target) {
+            s.say(&[b"Invalid file name ", &shown, b" -- skipping patch"])?;
+            ignore(&s)?;
+            status = 1;
+            continue;
+        }
+        let input = from.as_ref().unwrap_or(&target);
         let meta = if follow {
-            fs::metadata(&target)
+            fs::metadata(input)
         } else {
-            fs::symlink_metadata(&target)
+            fs::symlink_metadata(input)
         };
         let mut skipped = false;
         let mut source = vec![];
         let mut exists = false;
         let mut lost = false;
         if meta.as_ref().is_ok_and(|m| !m.is_file()) {
+            skipped = s.refuses(input, false, read_only)?;
+        } else if from.is_some() && output.is_none() && target.is_dir() {
             skipped = s.refuses(&target, false, read_only)?;
         } else {
-            match fs::read(&target) {
+            match fs::read(input) {
                 Ok(bytes) => {
                     exists = true;
                     source = bytes;
@@ -696,7 +929,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         // With -o the file is only read.
         if exists && output.is_none() {
-            skipped = s.refuses(&target, true, read_only)?;
+            skipped = s.refuses(input, true, read_only)?;
         }
         // A creation has an empty old range, which matches an existing
         // target too. Do not insert another copy there.
@@ -708,7 +941,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         let mut settled = skipped;
         let mut clash = false;
         let mut unsaved = false;
-        if !skipped && !bare && !ed && (occupied || dest_null && !exists && !creating) {
+        if !skipped && !ed && (occupied || !bare && dest_null && !exists && !creating) {
             let (action, state) = if occupied {
                 ("create", "already exists")
             } else {
@@ -753,12 +986,13 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         if (!ed || bare) && !skipped {
             let verb: &[u8] = if dry { b"checking" } else { b"patching" };
             if let Some(o) = output {
-                let o = s.quoted(o);
-                s.progress(&[verb, b" file ", &o, b" (read from ", &shown, b")"])?;
+                let how = moved.unwrap_or_else(|| [b" (read from ", &shown[..], b")"].concat());
+                s.progress(&[verb, b" file ", &s.quoted(o), &how])?;
             } else {
-                s.progress(&[verb, b" file ", &shown])?;
+                s.progress(&[verb, b" file ", &shown, &moved.unwrap_or_default()])?;
             }
         }
+        cut_here()?;
         // The branch for ordinary hunks counts and saves the ones it refuses.
         if skipped && (ed || bare) {
             status = 1;
@@ -769,12 +1003,6 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         // Whether the file took any of the patch.
         let mut taken = true;
         let bytes = if bare {
-            if creating && exists {
-                s.progress(&[b"Skipping existing file ", &shown, b"."])?;
-                refused_files.push(target);
-                status = 1;
-                continue;
-            }
             source.clone()
         } else if ed {
             if lost {
@@ -787,11 +1015,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             if opt.reverse {
                 return Err(invalid("cannot reverse an ed script"));
             }
-            bu_diff::apply_ed(&source, delta).map_err(|_| invalid(GARBAGE))?
+            bu_diff::apply_ed(&source, delta).map_err(malformed)?
         } else if has("merge") && !skipped && !clash {
             let merged =
                 bu_diff::merge(&source, delta, opt.reverse, has("ignore-whitespace"), diff3)
-                    .map_err(|_| invalid(GARBAGE))?;
+                    .map_err(malformed)?;
             mismatch = merged.moved;
             let conflict = |o: &Outcome| matches!(o, Outcome::Conflict(..));
             taken = merged
@@ -827,7 +1055,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             let define = raw("ifdef").map(OsStrExt::as_bytes);
             let apply = |opts| {
                 apply_defined(&source, delta, opts, has("ignore-whitespace"), define)
-                    .map_err(|_| invalid(GARBAGE))
+                    .map_err(malformed)
             };
             let mut result = apply(opt)?;
             let every: Vec<_> = (1..=result.ranges.len()).collect();
@@ -1015,15 +1243,38 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         if skipped {
             continue;
         }
-        if (exists || creating && !failed) && (has("backup") || (mismatch || failed) && backs_up) {
-            if let Some(path) = backup_name(p, &target, &backup)? {
+        let mut keep = |target: &Path, text: &[u8], exists: bool| {
+            // A second patch for the file finds the results of the first.
+            if saved.iter().any(|old| old == target) {
+                return Ok(());
+            }
+            saved.push(target.to_owned());
+            if let Some(path) = backup_name(p, target, &backup)? {
                 if path == target {
                     return Err(invalid("backup file is the input file"));
                 }
                 make_parent(&path)?;
-                let time = meta.and_then(|m| m.modified()).ok();
-                publish(&path, &source, exists.then_some(&target), time)?;
+                let meta = exists.then(|| fs::metadata(target));
+                let time = meta.and_then(|m| m.and_then(|m| m.modified()).ok());
+                publish(&path, text, exists.then_some(target), time)?;
             }
+            Ok(())
+        };
+        let imperfect = has("backup") || (mismatch || failed) && backs_up;
+        if let Some(old) = &from {
+            // A file that is there already gives way to one that is renamed or copied. The
+            // reference loses it, unless the whole patch has another place for it.
+            let there = fs::symlink_metadata(&target).is_ok_and(|m| m.is_file());
+            let before = if there { fs::read(&target)? } else { vec![] };
+            let taken = there && before != bytes && !leaving.contains(&target);
+            if imperfect && moves == Some(Move::Rename) {
+                keep(old, &source, true)?;
+            }
+            if imperfect || taken && backs_up {
+                keep(&target, &before, there)?;
+            }
+        } else if (exists || creating && !failed) && imperfect {
+            keep(&target, &source, exists)?;
         }
         // The mode comes with the direction that was applied, which may not be the one
         // asked for. One hunk is enough for it, but unlike the reference, a file that
@@ -1031,22 +1282,29 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         let mut mode =
             modes[usize::from(opt.reverse)].filter(|_| taken && !dest_null && (exists || !failed));
         if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
-            mode = None;
             if exists {
-                fs::remove_file(&target)?;
-                removed.push(shown);
+                later.changes.push(Change {
+                    target: target.clone(),
+                    bytes: None,
+                    like: None,
+                    time: None,
+                    mode: None,
+                    old: None,
+                });
             }
-        } else if bytes != source || !exists && !failed || mode.is_some() && target.is_symlink() {
-            if !exists {
-                make_parent(&target)?;
-            }
+            mode = None;
+        } else if from.is_some()
+            || bytes != source
+            || !exists && !failed
+            || mode.is_some() && target.is_symlink()
+        {
             let mut time = None;
             if let Some(zone) = &zone {
                 let stamp = |n: usize| {
                     let head: Option<&(PathBuf, &[u8])> = heads[n].as_ref();
                     head.and_then(|h| Some((h.1, instant(h.1, zone)?)))
                 };
-                let held = meta_time(&target);
+                let held = meta_time(input);
                 let differs = stamp(0).zip(held).is_some_and(|((text, old), held)| {
                     // Only some headers carry fractions of a second.
                     let exact = text.contains(&b'.');
@@ -1076,19 +1334,33 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 };
                 base?.checked_add(Duration::from_nanos(t.nanoseconds().into()))
             });
-            replace(&target, &bytes, exists.then_some(&target), time)?;
+            later.changes.push(Change {
+                like: exists.then(|| input.clone()),
+                old: from.filter(|_| moves == Some(Move::Rename)),
+                bytes: Some(bytes),
+                target: target.clone(),
+                time,
+                mode: mode.take(),
+            });
         }
         if let Some(bits) = mode {
             fs::set_permissions(&target, fs::Permissions::from_mode(bits))?;
         }
+        if !waits {
+            later.flush(s.quoting)?;
+        }
     }
+    if idle {
+        return Err(garbage(&s));
+    }
+    later.flush(s.quoting)?;
     if used < data.len() {
         s.detail(&[b"Hmm...  Ignoring the trailing garbage."])?;
     }
     s.detail(&[b"done"])?;
     if !dry {
-        for name in removed {
-            s.detail(&[b"Removing file ", &name])?;
+        for line in &later.removed {
+            s.detail(&[line])?;
         }
         match output {
             Some(path) if path == "-" => {

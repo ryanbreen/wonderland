@@ -1,0 +1,10 @@
+can't find file to patch at input line 4
+Perhaps you used the wrong -p or --strip option?
+The text leading up to this was:
+--------------------------
+|diff --git a/i.png b/i.png
+|index 1..2 100644
+|Binary files a/i.png and b/i.png differ
+--------------------------
+No file to patch.  Skipping patch.
+patching file a

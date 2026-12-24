@@ -430,13 +430,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,298 cases. bcapture records the 10,331 marked
-`"source":"gnu"`, and the 967 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,751 rows, for 573 commands: 10,636 name a pinned reference
+The suites' manifests hold 11,336 cases. bcapture records the 10,363 marked
+`"source":"gnu"`, and the 973 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 10,783 rows, for 573 commands: 10,668 name a pinned reference
 program (348 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 582 of 11,298
-cases have no ORACLE row (582 of the 967 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 11,336
+cases have no ORACLE row (588 of the 973 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
