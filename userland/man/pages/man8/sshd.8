@@ -5,8 +5,8 @@ sshd \- serve SSH logins, commands, and file transfers
 .B sshd
 .RB [ \-DetV ]
 .RB [ \-f " CONFIG" ]
-.RB [ \-h " HOST_KEY" ]
-.RB [ \-p " PORT" ]
+.RB [ \-h " HOST_KEY" "] ..."
+.RB [ \-p " PORT" "] ..."
 .SH DESCRIPTION
 sshd accepts SSH version 2 connections and runs a shell, a command, or
 the sftp subsystem for each one as the account that logged in.
@@ -28,9 +28,14 @@ and it is recorded in utmp, wtmp, and lastlog while it runs.
 A connection that ends without a key the account authorizes is recorded
 in btmp. Each session start is logged in /var/log/auth.log.
 .PP
-Without \-D, sshd binds its listener, prepares its host key, and then
-detaches into a new session, so the command returns once the listener is
-ready. The detached server works in / with /dev/null for its standard
+A connection has two minutes to log in, or the time that LoginGraceTime
+gives. MaxStartups limits how many connections may be waiting to.
+.PP
+Without \-D, sshd binds its listeners, prepares its host key, and then
+detaches into a new session, so the command returns once they are ready.
+An address that it cannot listen on is reported, and sshd goes on with the
+others, if there are any.
+The detached server works in / with /dev/null for its standard
 input, output, and error, so its log is discarded.
 A service manager that supervises the server runs it with \-D.
 .PP
@@ -56,11 +61,15 @@ OpenSSH private key format. To serve with it, the file must be a regular
 file, not a symbolic link, owned by root or the account sshd runs as, and
 no other user may read or write it; its directory must be owned by one of
 those two and writable by no one else. \-t checks only that the caller's
-own key is not readable by others. Each \-h replaces the HostKey lines of
-the configuration.
+own key is not readable by others. \-h can be repeated, and replaces the
+HostKey lines of the configuration.
+The server shows clients the first key that it can use, as OpenSSH does with
+several keys of one type. It names the others in its log, and does not
+tell clients about them.
 .TP
 .B \-p PORT
-Listen on PORT instead of the configured port. sshd listens on one port.
+Listen on PORT instead of the ports of the Port lines. It can be repeated.
+An address with a port of its own keeps it.
 .TP
 .B \-t
 Check the configuration and the host keys, then exit. The status is 0
@@ -71,21 +80,56 @@ Display the program version.
 .TP
 .B \-\-help
 Display usage information.
+.SS Options for tests
+Breenix's sshd takes two more options, which its own tests use.
+Other systems refuse them.
+.TP
+.B \-\-allow\-peer ADDRESS
+Stay in the foreground, close every connection that is not from this IPv4
+address, and end after 45 seconds. Logins need a key as always.
+.TP
+.B \-\-lease\-done FILE
+With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
 Each line of the file holds a keyword and its arguments. Keywords are
-case-insensitive. Blank lines and lines starting with # are ignored.
+case-insensitive. Blank lines and lines starting with # are ignored, and so
+is the rest of a line after a word that starts with #. Quotes keep the spaces
+of an argument together.
+When a keyword is there more than once, its first line counts, except that
+every Port, ListenAddress, and HostKey line does, and the last MaxStartups line.
 .TP
 .B Port N
-The port to listen on (default 22).
+A port to listen on (default 22).
 .TP
 .B ListenAddress ADDRESS[:PORT]
-The IPv4 address to listen on (default 0.0.0.0, every address), and
-optionally its port.
+An IPv4 address to listen on (default 0.0.0.0, every address). Without a
+port of its own, sshd listens there on every port that \-p or Port gives.
+IPv6 addresses and host names are refused.
 .TP
 .B HostKey FILE
 A host key file, as for \-h. With no HostKey line and no \-h, the server
 uses /etc/ssh/ssh_host_ed25519_key and generates it from the kernel's
 random pool on the first start that finds none.
+.TP
+.B LoginGraceTime TIME
+How long a connection may take to log in (default 2m): seconds, or numbers
+with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
+.TP
+.B MaxStartups START[:RATE:FULL]
+How many connections may be waiting to log in (default 10:30:100).
+Once START are, sshd turns away RATE percent of the new ones, more as their
+number grows, and all of them from FULL on. START alone turns away every
+one from there on.
+.TP
+.B LoginGraceTime TIME
+How long a connection may take to log in (default 2m): seconds, or numbers
+with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
+.TP
+.B MaxStartups START[:RATE:FULL]
+How many connections may be waiting to log in (default 10:30:100).
+Once START are, sshd turns away RATE percent of the new ones, more as their
+number grows, and all of them from FULL on. START alone turns away every
+one from there on.
 .TP
 .B PermitRootLogin VALUE
 Accepts yes, no, prohibit\-password, without\-password, and
@@ -107,8 +151,8 @@ X11Forwarding, is refused with an "Unsupported option" diagnostic rather
 than ignored. An unknown keyword is refused as a bad configuration option.
 .SH EXIT STATUS
 0 when \-t finds the configuration and host keys usable, or when a
-detaching server's listener is ready; 1 for an option, host key, or
-listener error; 255 for a configuration file error.
+detaching server's listeners are ready; 1 for an option or host key error;
+255 for a configuration file error, or when sshd can listen nowhere.
 .SH FILES
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key,
 ~/.ssh/authorized_keys, /var/log/auth.log
