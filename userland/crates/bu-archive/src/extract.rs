@@ -41,7 +41,8 @@ fn entry<'a>(parent: &'a File, name: &'a CStr) -> bu_sys::Entry<'a> {
 }
 
 /// Whether two names of one file can be the same entry. They are two entries when they are
-/// in two directories, or when a directory has both of them as they are spelled here.
+/// in two directories, or when a directory has both of them as they are spelled here. Else
+/// the file system says it, in a folder of ours.
 fn one_name(dir: &File, name: &CStr, other_dir: &File, other: &CStr) -> bool {
     let place = |dir: &File| dir.metadata().map(|m| (m.dev(), m.ino())).ok();
     if place(dir) != place(other_dir) {
@@ -53,7 +54,31 @@ fn one_name(dir: &File, name: &CStr, other_dir: &File, other: &CStr) -> bool {
         let mut names = names.iter().flatten();
         names.any(|n| n.to_bytes() == name.to_bytes())
     };
-    name == other || !there(name) || !there(other)
+    if name == other {
+        return true;
+    }
+    if there(name) && there(other) {
+        return false;
+    }
+    let mut folders = (0..).map(|n| format!(".tar-{}-{n}", std::process::id()));
+    let folder = folders.find_map(|folder| {
+        let folder = CString::new(folder).expect("no zeros");
+        match entry(dir, &folder).create_directory(0o700) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+            made => Some(made.map(|()| folder)),
+        }
+    });
+    let Some(Ok(folder)) = folder else {
+        return true;
+    };
+    let one = directory(dir, &folder, false).and_then(|inner| {
+        create_new(&inner, name)?;
+        let one = entry(&inner, other).status().is_ok();
+        unlink(&inner, name, false)?;
+        Ok(one)
+    });
+    let _ = unlink(dir, &folder, true);
+    one.unwrap_or(true)
 }
 
 fn create_new(parent: &File, leaf: &CStr) -> Result<File> {
