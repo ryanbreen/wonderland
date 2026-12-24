@@ -2,7 +2,9 @@
 .SH NAME
 file \- say what a file holds
 .SH SYNOPSIS
-.B file [\-bEhikLnNprsSzZ0] [\-e TEST] [\-F TEXT] [\-f LIST] [\-P NAME=VALUE] FILE ...
+.B file [\-bdEhikLnNprsSzZ0] [\-e TEST] [\-F TEXT] [\-f LIST] [\-m LIST] [\-P NAME=VALUE] FILE ...
+.br
+.B file \-C|\-c|\-l [\-m LIST]
 .SH DESCRIPTION
 Print the name of each FILE and what it holds. The answer comes from the
 contents, never from the name. A single dash reads standard input.
@@ -62,7 +64,8 @@ is read, so the answers are not aligned.
 .B \-f, \-\-files\-from=LIST
 Read file names from LIST, one per line, before the operands. A dash reads them
 from standard input. Only options that come before \-f apply to its names. After
-the first list, only \-0, \-b, \-F, \-n, \-N, and \-P still change what follows.
+the first list, only \-0, \-b, \-F, \-n, \-N, and \-P still change what follows, and
+a later \-m is ignored.
 Names past 8192 bytes are cut, and a list that needs more than 1 MiB of memory is
 aligned in parts.
 .TP
@@ -88,6 +91,29 @@ Put back the access time of each file.
 .TP
 .B \-E
 Report a file that cannot be found as an error, and exit 1 at the end.
+.SS Patterns
+.TP
+.B \-m, \-\-magic\-file=LIST
+Use the patterns in these files in place of the formats and the kinds of scripts
+below. LIST has a colon between the names. A directory stands for all files in it.
+If there is no file NAME, NAME.mgc is read. The details of ELF files, the test for tar
+archives, and the kinds of text are still built in. magic(5) describes the patterns.
+.TP
+.B \-l, \-\-list
+Print the strength of each pattern, its line, its message, and its MIME type, the
+strongest first. Without \-m, print the built-in formats.
+.TP
+.B \-c, \-\-checking\-printout
+Print the patterns on standard error, as they were understood. Without \-m there
+are none, and only the heading is printed.
+.TP
+.B \-C, \-\-compile
+Check the patterns of each file or directory of \-m, and write them without comments to
+NAME.mgc in the current directory. That file is text of the same form. Databases
+that another program compiled cannot be read.
+.TP
+.B \-d, \-\-debug
+Say on standard error what each line of the patterns finds.
 .SS Tests
 .TP
 .B \-e, \-\-exclude=TEST
@@ -105,7 +131,9 @@ Set a limit. bytes is how much of a file is read (7340032), apart from the table
 of an ELF file and the size at the end of a gzip file. encoding is how
 much of that decides the character set (65536). elf_notes (256), elf_phnum
 (2048), elf_shnum (32768), and elf_shsize (134217728) bound the parts of an ELF
-file. indir, magwarn, name, and regex are accepted and change nothing.
+file. indir (50) and name (100) bound how deep patterns can use others, and regex
+(8192) is how many bytes a regular expression looks at. magwarn is accepted and
+changes nothing.
 .TP
 .B \-S, \-\-no\-sandbox
 Accepted for compatibility. There is no sandbox.
@@ -116,9 +144,6 @@ Print a summary of the options.
 .TP
 .B \-v, \-\-version
 Print the release.
-.SS Not supported
-The formats are built in, so there is no file of patterns to read, print, or
-compile. \-C, \-c, \-d, \-l, and \-m are refused with exit status 1.
 .SH FORMATS
 Each format is recognized from its published specification:
 .TP
@@ -174,11 +199,11 @@ ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 with a byte order mark (RFC 2781),
 ISO 8859, and other 8-bit sets
 .SH ENVIRONMENT
 POSIXLY_CORRECT makes \-L the default and ends the options at the first FILE.
-MAGIC is ignored.
+MAGIC is the LIST of patterns if there is no \-m.
 .SH EXIT STATUS
 Exit 0 on success. A file that is missing or has no read permission is an answer
 and not an error, unless \-E is given. Exit 1 if a file cannot be read for
-another reason, or if the arguments are wrong.
+another reason, if a pattern is wrong, or if the arguments are wrong.
 .SH NOTES
 Source code, HTML, JSON, CSV, and other kinds of text are called text. Documents
 that are ZIP files inside, such as EPUB files, are called ZIP files.
@@ -191,6 +216,7 @@ file *
 file \-b \-\-mime\-type photo
 file \-z backup.gz
 find . \-type f | file \-f \-
+file \-m patterns photo.pix
 .fi
 .SH SEE ALSO
-find(1), hexdump(1), strings(1)
+find(1), hexdump(1), strings(1), magic(5)

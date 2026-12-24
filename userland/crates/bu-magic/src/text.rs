@@ -1,5 +1,7 @@
 //! Character sets, line terminators, and the notes that follow them.
 
+use std::borrow::Cow;
+
 const NEL: u32 = 0x85;
 
 /// ECMA-6 (ASCII) printing characters, and the controls of ECMA-48 that text
@@ -144,6 +146,24 @@ impl Text {
             }
         }
         text
+    }
+
+    /// The text as UTF-8 without its byte order mark. A character of an 8-bit
+    /// set becomes the one with its number.
+    pub fn decode<'a>(&self, bytes: &'a [u8]) -> Cow<'a, [u8]> {
+        match self.encoding {
+            Encoding::Utf8 { mark: true } => bytes[3..].into(),
+            Encoding::Utf16 { .. } => {
+                let units = utf16(bytes).map(|(units, _)| units).unwrap_or_default();
+                let chars = units.into_iter().filter_map(char::from_u32);
+                chars.collect::<String>().into_bytes().into()
+            }
+            Encoding::Latin1 | Encoding::Extended => {
+                let chars = bytes.iter().map(|&b| char::from(b));
+                chars.collect::<String>().into_bytes().into()
+            }
+            _ => bytes.into(),
+        }
     }
 
     /// Names from the IANA character set registry.

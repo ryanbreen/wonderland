@@ -1,0 +1,6 @@
+unknown, 0: Warning: using regular magic file `magic'
+cont	offset	type	opcode	mask	value	desc
+magic, 3: > 0 string,=hello,"greeting %s"]
+magic, 5: >> 0 byte&,>64,"\b, over 64"]
+magic, 6: >>> 1 byte&,=1,"\b, one"]
+magic, 7: > 0 string,=hel,"weaker"]

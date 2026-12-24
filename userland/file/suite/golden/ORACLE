@@ -70,3 +70,31 @@ modes	sha256:febfc1d96593b3feaecce8b97b9b4bef085222520f58cbe43012139bfda58c19 fi
 missing	sha256:febfc1d96593b3feaecce8b97b9b4bef085222520f58cbe43012139bfda58c19 file	file 1:5.46-5
 errors	sha256:febfc1d96593b3feaecce8b97b9b4bef085222520f58cbe43012139bfda58c19 file	file 1:5.46-5
 errors-none	sha256:febfc1d96593b3feaecce8b97b9b4bef085222520f58cbe43012139bfda58c19 file	file 1:5.46-5
+magic-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-mime	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-extension	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-apple	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-keep-going	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-stdin	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-list	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-directory	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-variable	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-variable-unused	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-soft	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-file-raw	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+files-from-magic	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+files-from-then-magic	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-numbers	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-dates	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-strings	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+magic-calls	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+list	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+checking-printout	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
+checking-printout-messages	magic(5) and the page of file(1)
+list-formats	magic(5) and the page of file(1)
+compile	magic(5) and the page of file(1)
+compile-none	magic(5) and the page of file(1)
+compiled-elsewhere	magic(5) and the page of file(1)
+debug	magic(5) and the page of file(1)
+magic-file-wrong	magic(5) and the page of file(1)
+magic-file-missing	magic(5) and the page of file(1)
