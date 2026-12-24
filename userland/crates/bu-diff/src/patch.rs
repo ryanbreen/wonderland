@@ -1,11 +1,13 @@
 //! Single-file text patches. Parsing and placement finish in memory, so
 //! a rejected or malformed hunk never leaves a partially written file.
 use super::{content, render::MISSING};
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, cell::Cell, ops::Range};
 use PatchError::Malformed;
 
 mod merge;
+mod reject;
 pub use merge::{merge, Merged, Outcome};
+pub use reject::{rewrite, Style};
 
 #[derive(Clone, Copy)]
 pub struct PatchOptions {
@@ -59,6 +61,8 @@ impl<'a> Side<'a> {
 struct Hunk<'a> {
     old: Side<'a>,
     new: Side<'a>,
+    /// The rest of the heading, such as the function that holds the change.
+    title: &'a [u8],
 }
 
 fn number(s: &[u8]) -> Result<usize> {
@@ -97,10 +101,10 @@ fn inclusive(s: &[u8], empty: bool) -> Result<Range<usize>> {
 
 type Input<'a> = std::iter::Peekable<std::vec::IntoIter<&'a [u8]>>;
 fn take<'a>(input: &mut Input<'a>) -> Result<&'a [u8]> {
-    input
-        .next()
-        .ok_or(Malformed)?
-        .strip_suffix(b"\n")
+    // Only text lines have a carriage return that means something.
+    let line = input.next().ok_or(Malformed)?;
+    line.strip_suffix(b"\r\n")
+        .or_else(|| line.strip_suffix(b"\n"))
         .ok_or(Malformed)
 }
 fn data<'a>(input: &mut Input<'a>, prefix: &[u8]) -> Result<&'a [u8]> {
@@ -120,7 +124,9 @@ fn data<'a>(input: &mut Input<'a>, prefix: &[u8]) -> Result<&'a [u8]> {
     }
 }
 fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
-    let mut fields = take(input)?.split(|&b| b == b' ');
+    let line = input.peek().copied().unwrap_or_default();
+    let heading = take(input)?;
+    let mut fields = heading.split(|&b| b == b' ');
     if fields.next() != Some(b"@@") {
         return Err(Malformed);
     }
@@ -137,6 +143,12 @@ fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
     if fields.next() != Some(b"@@") {
         return Err(Malformed);
     }
+    let rest: usize = fields.map(|s| s.len() + 1).sum();
+    let title = if rest == 0 {
+        b""
+    } else {
+        &content(line)[heading.len() - rest..]
+    };
     while old.rows.len() < old.range.len() || new.rows.len() < new.range.len() {
         let tag = *input.peek().and_then(|s| s.first()).ok_or(Malformed)?;
         let bare = matches!(tag, b'\n' | b'\t');
@@ -158,7 +170,7 @@ fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
             _ => return Err(Malformed),
         }
     }
-    Ok(Hunk { old, new })
+    Ok(Hunk { old, new, title })
 }
 
 fn normal<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
@@ -179,7 +191,11 @@ fn normal<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
     for _ in new.range.clone() {
         new.rows.push((false, data(input, b"> ")?));
     }
-    Ok(Hunk { old, new })
+    Ok(Hunk {
+        old,
+        new,
+        title: b"",
+    })
 }
 
 fn context_side<'a>(input: &mut Input<'a>, old: bool) -> Result<Side<'a>> {
@@ -209,14 +225,15 @@ fn context_side<'a>(input: &mut Input<'a>, old: bool) -> Result<Side<'a>> {
     Ok(side)
 }
 fn context<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
-    take(input)?;
+    let heading = take(input)?;
     let mut old = context_side(input, true)?;
     let mut new = context_side(input, false)?;
     // Context format omits the unchanged half. A lone number can
     // denote an empty range just after that line (zero context).
     fill(&mut old, &new);
     fill(&mut new, &old);
-    Ok(Hunk { old, new })
+    let title = heading.strip_prefix(b"***************").unwrap_or_default();
+    Ok(Hunk { old, new, title })
 }
 fn fill<'a>(side: &mut Side<'a>, other: &Side<'a>) {
     if side.rows.is_empty() {
@@ -232,7 +249,18 @@ fn split(s: &[u8]) -> Vec<&[u8]> {
 }
 
 fn parse(delta: &[u8]) -> Result<Vec<Hunk<'_>>> {
-    let mut input = split(delta).into_iter().peekable();
+    parse_lines(split(delta)).map(|(hunks, _)| hunks)
+}
+/// The number of bytes up to the end of the last hunk.
+pub fn extent(delta: &[u8]) -> Result<usize> {
+    let lines = split(delta);
+    let (_, used) = parse_lines(lines.clone())?;
+    Ok(lines[..used].iter().map(|s| s.len()).sum())
+}
+fn parse_lines(lines: Vec<&[u8]>) -> Result<(Vec<Hunk<'_>>, usize)> {
+    let count = lines.len();
+    let mut used = 0;
+    let mut input = lines.into_iter().peekable();
     let mut hunks = Vec::new();
     while let Some(&s) = input.peek() {
         let h = if s.starts_with(b"@@ ") {
@@ -268,11 +296,12 @@ fn parse(delta: &[u8]) -> Result<Vec<Hunk<'_>>> {
             return Err(Malformed);
         }
         hunks.push(h);
+        used = count - input.len();
     }
-    if hunks.is_empty() && !delta.is_empty() {
+    if hunks.is_empty() && count > 0 {
         return Err(Malformed);
     }
-    Ok(hunks)
+    Ok((hunks, used))
 }
 
 // Strip one transport CR only when headers and data use CRLF
@@ -318,7 +347,7 @@ fn locate(
     cursor: usize,
     offset: isize,
     max_fuzz: usize,
-    loose: bool,
+    same: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> Option<Placement> {
     let old = &hunk.old;
     let guess = old.range.start as i128 + offset as i128;
@@ -366,7 +395,7 @@ fn locate(
                     .iter()
                     .map(|r| r.1)
                     .zip(&src[pos + skip..pos + end])
-                    .all(|(a, b)| a == *b || loose && loose_match(a, b))
+                    .all(|(a, b)| same(a, b))
                 {
                     return Some(Placement {
                         start: pos,
@@ -383,7 +412,7 @@ fn locate(
 /// Apply normal, unified or context text for one file. Rejection numbers
 /// are one-based. Offsets refer to original input lines, before edits.
 pub fn apply(source: &[u8], delta: &[u8], options: PatchOptions) -> Result<Applied> {
-    let partial = apply_partial(source, delta, options, false)?;
+    let partial = apply_partial(source, &transport(delta), options, false)?;
     if let Some(&n) = partial.rejected.first() {
         return Err(PatchError::Rejected(n));
     }
@@ -394,6 +423,11 @@ pub struct Partial {
     pub applied: Applied,
     pub rejected: Vec<usize>,
     pub ranges: Vec<Range<usize>>,
+    /// For each hunk, the net number of lines earlier hunks added.
+    pub shifts: Vec<isize>,
+    /// Rejected hunks that would fit if carriage returns at line ends did
+    /// not count.
+    pub endings: Vec<usize>,
 }
 /// Preserve the original input at rejected hunks, returning one-based indices.
 pub fn apply_partial(
@@ -402,10 +436,32 @@ pub fn apply_partial(
     options: PatchOptions,
     loose: bool,
 ) -> Result<Partial> {
+    apply_defined(source, delta, options, loose, None)
+}
+/// Like apply_partial, but keep both texts of each change when `define` names
+/// the preprocessor macro that chooses the new one.
+pub fn apply_defined(
+    source: &[u8],
+    delta: &[u8],
+    options: PatchOptions,
+    loose: bool,
+    define: Option<&[u8]>,
+) -> Result<Partial> {
     let mut rejected = Vec::new();
     let mut ranges = Vec::new();
-    let delta = &transport(delta);
+    let (mut shifts, mut endings) = (Vec::new(), Vec::new());
+    let mut shift = 0;
     let src = split(source);
+    let bare = |s: &[u8]| s.strip_suffix(b"\r\n").map(<[u8]>::len);
+    let fold = Cell::new(false);
+    let same = |a: &[u8], b: &[u8]| {
+        a == b
+            || loose && loose_match(a, b)
+            || fold.get() && {
+                let cut = |s: &[u8]| bare(s).unwrap_or(content(s).len());
+                a[..cut(a)] == b[..cut(b)]
+            }
+    };
     let mut result = Applied {
         bytes: Vec::new(),
         hunks: Vec::new(),
@@ -417,10 +473,17 @@ pub fn apply_partial(
             std::mem::swap(&mut h.old, &mut h.new);
         }
         ranges.push(h.old.range.clone());
-        let Some(p) = locate(&src, &h, cursor, offset, options.fuzz, loose) else {
+        shifts.push(shift);
+        let Some(p) = locate(&src, &h, cursor, offset, options.fuzz, &same) else {
             rejected.push(i + 1);
+            fold.set(true);
+            if locate(&src, &h, cursor, offset, options.fuzz, &same).is_some() {
+                endings.push(i + 1);
+            }
+            fold.set(false);
             continue;
         };
+        shift += h.new.rows.len() as isize - h.old.rows.len() as isize;
         for line in &src[cursor..p.start] {
             result.bytes.extend(*line);
         }
@@ -440,18 +503,33 @@ pub fn apply_partial(
             .count();
         h.old.rows.truncate(h.old.rows.len() - trailing);
         h.new.rows.truncate(h.new.rows.len() - trailing);
-        let mut original = h
-            .old
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(j, r)| r.0.then_some(src[p.start + j]));
-        for (keep, line) in h.new.rows {
-            result.bytes.extend(if keep {
-                original.next().ok_or(Malformed)?
+        for group in reject::groups(&h.old.rows, &h.new.rows) {
+            let (was, now) = match group {
+                reject::Group::Kept(a, _) => {
+                    src[p.start + a.start..p.start + a.end]
+                        .iter()
+                        .for_each(|s| result.bytes.extend(*s));
+                    continue;
+                }
+                reject::Group::Changed(a, b) => (a, &h.new.rows[b]),
+            };
+            let was = &src[p.start + was.start..p.start + was.end];
+            let Some(name) = define else {
+                now.iter().for_each(|r| result.bytes.extend(r.1));
+                continue;
+            };
+            let word: &[u8] = if was.is_empty() {
+                b"#ifdef "
             } else {
-                line
-            });
+                b"#ifndef "
+            };
+            directive(&mut result.bytes, &[word, name]);
+            was.iter().for_each(|s| result.bytes.extend(*s));
+            if !was.is_empty() && !now.is_empty() {
+                directive(&mut result.bytes, &[b"#else"]);
+            }
+            now.iter().for_each(|r| result.bytes.extend(r.1));
+            directive(&mut result.bytes, &[b"#endif"]);
         }
         cursor = p.start + h.old.rows.len();
         offset = p.offset;
@@ -464,7 +542,17 @@ pub fn apply_partial(
         applied: result,
         rejected,
         ranges,
+        shifts,
+        endings,
     })
+}
+/// Write a preprocessor line, which needs a line of its own.
+fn directive(out: &mut Vec<u8>, words: &[&[u8]]) {
+    if out.last().is_some_and(|&c| c != b'\n') {
+        out.push(b'\n');
+    }
+    words.iter().for_each(|s| out.extend(*s));
+    out.push(b'\n');
 }
 
 /// Interpret only diff -e's edit vocabulary. No external editor or shell.
@@ -477,6 +565,10 @@ pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
         let cmd = take(&mut input)?;
         if cmd == b"s/.//" && current > 0 && text.get(current - 1) == Some(&b"..\n".as_slice()) {
             text[current - 1] = b".\n";
+            continue;
+        }
+        // diff -e never writes, but a script made by hand ends this way.
+        if matches!(cmd, b"w" | b"q" | b"wq") {
             continue;
         }
         let (&op, addr) = cmd.split_last().ok_or(Malformed)?;

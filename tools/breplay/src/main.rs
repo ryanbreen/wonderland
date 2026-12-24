@@ -172,6 +172,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
         ("tar", "filter") => names.push("gzip"),
+        ("tar", "lzop") => names.push("lzop"),
         ("split", "filter" | "verbose-filter") => names.push("cat"),
         ("zcmp" | "bzcmp" | "xzcmp" | "lzcmp", _) => names.push("cmp"),
         ("zdiff" | "bzdiff" | "xzdiff" | "lzdiff", _) => names.push("diff"),
@@ -242,7 +243,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         || matches!(
             (program, case.id.as_str()),
-            ("vi", "filter-lines") | ("ex", "filter")
+            ("vi", "filter-lines") | ("ex", "filter") | ("nano", "speller")
         )
 }
 
@@ -264,11 +265,12 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "check-link"
                     | "sparse"
             ),
-            "dc" | "ed" | "gawk" => case.id == "shell",
+            "dc" | "ed" | "gawk" | "m4" => case.id == "shell",
             "top" => case.id == "inspect-shell",
             "run-parts" => case.id == "report",
             "cron" | "crond" => case.id == "startup",
             "crontab" => case.id == "edit",
+            "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
             "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell"),
             "split" => case

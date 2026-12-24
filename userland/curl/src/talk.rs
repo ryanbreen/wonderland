@@ -84,7 +84,7 @@ impl Talk {
         this.info.proxied = !path.proxies.is_empty();
         let key = Key {
             name,
-            place: Place::new(opts, url, path)?,
+            place: Place::new(opts, url, path, true)?,
             login: login::find(opts, url)?,
             options: opts.uses(SHAPE).collect(),
         };
@@ -180,7 +180,7 @@ impl Talk {
         self.ahead.clear();
         self.at = 0;
         let wire = self.wire.take().ok_or(WEIRD)?;
-        let client = connect::secure(opts, wire, host, Speech::Other)?;
+        let client = connect::secure(opts, wire, host, Speech::Other, true)?;
         self.wire = Some(Box::new(client));
         self.secure = true;
         Ok(())

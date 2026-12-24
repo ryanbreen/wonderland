@@ -313,6 +313,34 @@
       "source": "manual",
       "fixture": "cve-2005-1260-bomb",
       "timeout_ms": 20000
+    },
+    {
+      "id": "level-2",
+      "argv": [
+        "-zc2"
+      ],
+      "source": "gnu",
+      "cross_decode": true
+    },
+    {
+      "id": "force",
+      "argv": [
+        "-dkf",
+        "x.bz2"
+      ],
+      "source": "gnu",
+      "fixture": "force",
+      "tree": [
+        "x",
+        "x.bz2"
+      ]
+    },
+    {
+      "id": "license",
+      "argv": [
+        "-L"
+      ],
+      "source": "manual"
     }
   ]
 }

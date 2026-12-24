@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "file",
+      "text": "source\n",
+      "mode": "0644",
+      "mtime": 1767312000
+    },
+    {
+      "path": "out",
+      "kind": "directory"
+    },
+    {
+      "path": "out/s",
+      "kind": "file",
+      "text": "kept\n",
+      "mode": "0644",
+      "mtime": 1767312060
+    }
+  ]
+}

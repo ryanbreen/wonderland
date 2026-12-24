@@ -404,6 +404,48 @@
         "-dc"
       ],
       "source": "manual"
+    },
+    {
+      "id": "synchronous",
+      "argv": [
+        "-dk",
+        "--synchronous",
+        "a.gz"
+      ],
+      "source": "gnu",
+      "fixture": "list",
+      "tree": [
+        "a",
+        "a.gz"
+      ]
+    },
+    {
+      "id": "suffix",
+      "argv": [
+        "-dkS",
+        ".packed",
+        "a.packed"
+      ],
+      "source": "gnu",
+      "fixture": "suffix",
+      "tree": [
+        "a",
+        "a.packed"
+      ]
+    },
+    {
+      "id": "force-plain",
+      "argv": [
+        "-dcf"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "license",
+      "argv": [
+        "-L"
+      ],
+      "source": "manual"
     }
   ]
 }

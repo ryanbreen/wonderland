@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "path": "plain",
+      "kind": "file",
+      "text": "x\n"
+    },
+    {
+      "path": "dir",
+      "kind": "directory"
+    },
+    {
+      "path": "link",
+      "kind": "symlink",
+      "target": "plain"
+    },
+    {
+      "path": "suid",
+      "kind": "file",
+      "text": "x\n",
+      "mode": "4755"
+    },
+    {
+      "path": "sticky",
+      "kind": "file",
+      "text": "x\n",
+      "mode": "1644"
+    }
+  ]
+}

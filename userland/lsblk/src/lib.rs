@@ -201,6 +201,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     let root = Path::new(val("sysroot").unwrap_or(OsStr::new("/")));
     let alt = has("sysroot");
+    if cfg!(target_os = "macos") && !alt {
+        return Err(io::Error::other("not supported on macOS"));
+    }
     let devs = devices::list(root)?;
     let mounts = if alt {
         match bu_mount::read(root.join("proc/self/mountinfo").as_os_str(), true) {

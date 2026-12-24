@@ -834,6 +834,15 @@
         "cab"
       ],
       "source": "manual"
+    },
+    {
+      "id": "line-buffered",
+      "argv": [
+        "--line-buffered",
+        "-n",
+        "a"
+      ],
+      "source": "gnu"
     }
   ]
 }

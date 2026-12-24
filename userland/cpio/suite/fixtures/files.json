@@ -1,0 +1,46 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0755",
+      "mtime": 1767312000
+    },
+    {
+      "path": "s/a",
+      "kind": "file",
+      "text": "one\n",
+      "mode": "0644",
+      "mtime": 1767312000
+    },
+    {
+      "path": "s/b",
+      "kind": "file",
+      "text": "abcdefgh",
+      "mode": "0644",
+      "mtime": 1767312000
+    },
+    {
+      "path": "s/sub",
+      "kind": "directory",
+      "mode": "0755",
+      "mtime": 1767312000
+    },
+    {
+      "path": "s/sub/x",
+      "kind": "file",
+      "text": "deep\n",
+      "mode": "0600",
+      "mtime": 1767312000
+    },
+    {
+      "path": "s/l",
+      "kind": "symlink",
+      "target": "a"
+    },
+    {
+      "path": "out",
+      "kind": "directory"
+    }
+  ]
+}

@@ -551,30 +551,65 @@ pub fn remove_home(root: &Path, home: &Path, uid: u32) -> Result<()> {
 }
 
 /// Append a bounded audit record, omitting passwords and hashes. Site-specific
-/// target names are runtime data only. The file is created by layout at 0640.
-pub fn audit(root: &Path, program: &str, target: &str, success: bool) -> Result<()> {
+/// target names are runtime data only. By now the accounts have changed, or the
+/// change has failed and is reported, so a record that cannot be written is
+/// only a warning.
+pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
     let user = bu_sys::user_ids().0.to_string();
-    log(
-        root,
-        &crate::session::Record {
-            program,
-            user: &user,
-            target,
-            tty: "-",
-            refused: (!success).then_some("operation"),
-            cmd: "",
-        },
-    )
+    let record = crate::session::Record {
+        program,
+        user: &user,
+        target,
+        tty: "-",
+        refused: (!success).then_some("operation"),
+        cmd: "",
+    };
+    if let Err(why) = log(root, &record) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "{program}: warning: no record of this in the auth log: {why}"
+        );
+    }
+}
+
+/// Create a missing auth log, as mode 0640 whatever the umask is. The group is
+/// root's even when su runs set-user-ID for a caller in another group. Nothing
+/// that exists is opened, not even through a symbolic link.
+fn create_log(path: &Path) -> std::io::Result<()> {
+    let file = match OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        // Another program made it meanwhile.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        file => file?,
+    };
+    let group = if owner() == 0 { 0 } else { group_owner() };
+    std::os::unix::fs::fchown(&file, Some(owner()), Some(group))?;
+    file.set_permissions(fs::Permissions::from_mode(0o640))
 }
 
 /// Append `record` to `/var/log/auth.log` (fsynced) and send it to the
 /// root-only `/dev/kmsg` audit sink. Each field keeps only printable ASCII
 /// without `=`, so a record stays one line that cannot forge another field.
+/// Debian no longer installs the file, so a missing one is created.
 pub fn log(root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
     let path = root.join("var/log/auth.log");
-    let m = io(fs::symlink_metadata(&path))?;
-    if !m.is_file() || m.uid() != owner() || m.mode() & 0o7777 != 0o640 {
-        return Err("unsafe auth log".into());
+    append(&path, root, record).map_err(|why| format!("{}: {why}", path.display()))
+}
+
+fn append(path: &Path, root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
+    let m = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            io(create_log(path))?;
+            io(fs::symlink_metadata(path))?
+        }
+        found => io(found)?,
+    };
+    if !m.is_file() || m.uid() != owner() || !matches!(m.mode() & 0o7777, 0o600 | 0o640) {
+        return Err("not a regular file of root's with mode 0640 or 0600".into());
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -623,11 +658,19 @@ pub fn log(root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
         result,
         cmd.trim_end()
     );
-    let mut f = io(OpenOptions::new().append(true).open(&path))?;
+    let mut f = io(OpenOptions::new().append(true).open(path))?;
     io(f.write_all(line.as_bytes()))?;
     io(f.sync_all())?;
-    let mut kmsg = io(OpenOptions::new().write(true).open(root.join("dev/kmsg")))?;
-    io(kmsg.write_all(line.as_bytes()))
+    let sent = OpenOptions::new()
+        .write(true)
+        .open(root.join("dev/kmsg"))
+        .and_then(|mut kmsg| kmsg.write_all(line.as_bytes()));
+    // Containers and other systems have no /dev/kmsg, or refuse writes to it.
+    // The file has the record.
+    if cfg!(target_os = "breenix") {
+        io(sent)?;
+    }
+    Ok(())
 }
 
 /// Add required factory system entries through the same lock and publication

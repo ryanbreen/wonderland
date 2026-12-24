@@ -167,8 +167,12 @@ pub fn inspect(mut r: impl Read + Seek, detail: u8) -> Result<Listing> {
     let mut padding = 0;
     let mut budget = 8 * MIB; // Retained indexes and stream metadata.
     let mut end = r.seek(SeekFrom::End(0))?;
-    if end < 12 || &at::<6>(&mut r, 0)? != MAGIC {
-        return Err(error(FORMAT));
+    // Two headers of 12 bytes and an index of 8 are the least there can be.
+    match end {
+        0 => return Err(error("File is empty")),
+        1..32 => return Err(error("Too small to be a valid .xz file")),
+        _ if &at::<6>(&mut r, 0)? != MAGIC => return Err(error(FORMAT)),
+        _ => {}
     }
     let mut info = Listing {
         compressed: end,

@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "newer",
+      "kind": "file",
+      "text": "V2\n"
+    },
+    {
+      "path": "cut",
+      "kind": "file",
+      "text": "V1\nT3,9\nabc\n"
+    },
+    {
+      "path": "kind",
+      "kind": "file",
+      "text": "V1\n\n# a comment\nX\n"
+    },
+    {
+      "path": "comma",
+      "kind": "file",
+      "text": "V1\nT3;4\n"
+    }
+  ]
+}

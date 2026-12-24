@@ -5,6 +5,7 @@ use super::*;
 use std::fs::File;
 
 mod fd;
+pub(super) use fd::{get, set};
 
 // xattr(7) and Breenix K26. Lists include the NUL after each name.
 const NAME_MAX: usize = 255;
@@ -127,6 +128,7 @@ impl Attribute {
 }
 
 pub(crate) fn restore(o: &Options, file: &File, e: &Entry) {
+    e.labels.restore_context(&e.name, file);
     // A refused attribute must not prevent later sets, metadata, or hard links.
     for attr in &e.xattrs {
         if let Err(err) = fd::set(file, &attr.name, &attr.value) {

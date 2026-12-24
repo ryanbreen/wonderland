@@ -78,7 +78,9 @@ fn edit_and_extract_binary_member() {
     assert_eq!(member.name, b"new\xff");
     assert_eq!(member.comment, b"line");
     let mut output = Vec::new();
-    member.decode(&mut source, &mut output, &mut work).unwrap();
+    member
+        .decode(&mut source, &mut output, &mut work, None)
+        .unwrap();
     assert_eq!(output, input);
 }
 
@@ -108,5 +110,96 @@ fn a_set_of_files_is_placed_whole_or_not_at_all() {
     volumes::place(set(["a", "b", "c"]).into()).unwrap();
     assert_eq!(names(), ["a", "b", "c"]);
     assert_eq!(fs::read(dir.join("a")).unwrap(), b"new");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_password_opens_what_it_sealed() {
+    let bytes = |n: u32| {
+        (0..n)
+            .map(|i| (i.wrapping_mul(i) >> 7) as u8)
+            .collect::<Vec<_>>()
+    };
+    let inputs = [bytes(0), bytes(500), bytes(200_000)];
+    let mut archive = Archive {
+        password: Some(b"secret".to_vec()),
+        ..Default::default()
+    };
+    for (i, input) in inputs.iter().enumerate() {
+        let name = vec![b'a' + i as u8];
+        let input = Input::Bytes(input.clone());
+        let item = Item::new(name, input, 0o100644, 946684800, 6);
+        archive.items.push(item.unwrap());
+    }
+    let mut buffer = Vec::new();
+    let out = record::Output::Stream(&mut buffer);
+    archive.write(out, &[0, 1, 2]).unwrap();
+    let mut source = Cursor::new(buffer);
+    let mut work = Work {
+        limit: u64::MAX,
+        steps: 0,
+    };
+    let dir = directory::Directory::read(&mut source, &mut work).unwrap();
+    for (e, input) in dir.entries.iter().zip(&inputs) {
+        let mut read = |password: Option<&[u8]>| {
+            let mut output = Vec::new();
+            e.decode(&mut source, &mut output, &mut work, password)
+                .map(|()| output)
+        };
+        assert_eq!(read(Some(b"secret")).unwrap(), *input);
+        assert!(read(None).is_err());
+        // One password in 256 passes the first check, and then the CRC or
+        // the sizes refuse it.
+        if !input.is_empty() {
+            assert!((0..20u8).all(|n| read(Some(&[n])).is_err()));
+        }
+    }
+}
+
+#[test]
+fn a_part_is_never_larger_than_its_limit() {
+    let dir = std::env::temp_dir().join(format!("zipsplit-limit-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let program = dir.join("program");
+    fs::write(&program, [b'#'; 5000]).unwrap();
+    // The descriptor behind an encrypted entry counts, and a program before the
+    // archive stays out of the parts.
+    for (password, stub, size) in [
+        (None, 0, 1000),
+        (Some("secret"), 0, 1028),
+        (None, 5000, 1000),
+    ] {
+        let input = Input::Bytes(vec![7; 900]);
+        let mut archive = Archive {
+            items: vec![Item::new(b"a".to_vec(), input, 0o100644, 946684800, 0).unwrap()],
+            password: password.map(|p| p.as_bytes().to_vec()),
+            source: Some(Source::new(File::open(&program).unwrap()).unwrap()),
+            stub,
+            ..Default::default()
+        };
+        let whole = dir.join("whole.zip");
+        let mut bytes = Vec::new();
+        archive
+            .write(record::Output::Stream(&mut bytes), &[0])
+            .unwrap();
+        fs::write(&whole, bytes).unwrap();
+        let mut archive = Archive::open(Source::new(File::open(&whole).unwrap()).unwrap()).unwrap();
+        let mut args = Args {
+            flags: b"q".to_vec(),
+            dir: dir.clone(),
+            limit: size - 1,
+            ..Default::default()
+        };
+        assert!(archive.split(&whole, &args).is_err());
+        args.limit = size;
+        archive.split(&whole, &args).unwrap();
+        let part = dir.join("whole1.zip");
+        assert_eq!(
+            fs::metadata(&part).unwrap().len(),
+            size,
+            "{password:?} {stub}"
+        );
+        fs::remove_file(part).unwrap();
+    }
     fs::remove_dir_all(&dir).unwrap();
 }

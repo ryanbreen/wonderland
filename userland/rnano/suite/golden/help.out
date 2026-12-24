@@ -1,0 +1,63 @@
+Usage: nano [options] [[+line[,column]] file]...
+A plus sign can also be followed by a search: +/text, or +?text to search
+backward, with c (case), and r (regular expression) before the slash.
+
+  -A  Home goes to the first character that is not blank
+  -B  back up a file before it is saved over
+  -C DIR  keep numbered backups in a directory
+  -D  use bold in place of reverse video
+  -E  insert spaces for Tab
+  -F  read files into new buffers
+  -G  make and heed vim-style lock files
+  -H  keep a log of searches and commands
+  -I  ignore the nanorc files
+  -J N  draw a stripe at column N
+  -K  read key sequences as they come
+  -L  do not add a newline at the end of a file
+  -M  drop trailing blanks when wrapping
+  -N  do not convert DOS and Mac files
+  -O  let an indented line start a paragraph
+  -P  keep a log of cursor positions
+  -Q REGEX  the text that marks a quoted line
+  -R  restrict file access
+  -S  wrap long lines on the screen
+  -T N  set the tab width
+  -U  clear a message at the next key
+  -V  show the version
+  -W  treat punctuation as part of words
+  -X TEXT  more characters that are part of words
+  -Y NAME  use this syntax for colors
+  -Z  let Backspace and Delete erase a marked region
+  -a  wrap long lines on the screen at blanks
+  -b  break long lines while typing
+  -c  show the cursor position
+  -d  swap the meaning of Backspace and Delete
+  -e  leave the row below the title bar empty
+  -f FILE  read only this nanorc file
+  -g  show the cursor in the help text and file browser
+  -h  show this help
+  -i  inherit indentation
+  -j  scroll by half a screen
+  -k  cut from the cursor to the line end
+  -l  number lines
+  -m  use the mouse
+  -n  do not read files, only write them
+  -o DIR  keep to the files in a directory
+  -p  leave ^S and ^Q to the terminal
+  -q  show the place in the text at the right edge
+  -r N  set the width for wrapping and justifying
+  -s PROGRAM  check spelling with this program
+  -t  save on exit without a question
+  -u  save files in Unix format
+  -v  open for viewing
+  -w  do not break long lines
+  -x  hide the help lines
+  -y  let Ctrl+Right stop at word ends
+  -z  list the names of the syntaxes
+  -@  accept a line number after a colon
+  -%  show state flags in the title bar
+  -_  show one bar at the bottom
+  -0  hide all bars
+  -/  use the key bindings of other editors
+
+Ctrl+O writes, Ctrl+F searches, and Ctrl+X closes the buffer.

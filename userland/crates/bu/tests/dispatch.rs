@@ -1,11 +1,19 @@
 use std::ffi::OsStr;
 use std::os::unix::process::ExitStatusExt;
 use std::os::unix::{ffi::OsStrExt, process::CommandExt};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::{fs, io};
 
 fn bu() -> Command {
     Command::new(env!("CARGO_BIN_EXE_bu"))
+}
+
+/// A child makes the copy. If this process wrote it, a child that another test
+/// starts meanwhile could hold it open, and it would not run (ETXTBSY).
+fn copy_bu(to: &Path) {
+    let from = env!("CARGO_BIN_EXE_bu");
+    assert!(bu().args(["cp", from]).arg(to).status().unwrap().success());
 }
 
 #[test]
@@ -61,9 +69,15 @@ fn shell_names_start_psh() {
 fn version_option_prints_the_release() {
     let out = bu().arg("--version").output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let release = include_str!("../../../CORE-RELEASE").lines().last().unwrap();
+    let release = include_str!("../../../CORE-RELEASE")
+        .lines()
+        .last()
+        .unwrap();
     assert!(release.starts_with(|c: char| c.is_ascii_digit()));
-    assert_eq!(out.stdout, format!("bu (Wonderland) {release}\n").as_bytes());
+    assert_eq!(
+        out.stdout,
+        format!("bu (Wonderland) {release}\n").as_bytes()
+    );
     assert!(out.stderr.is_empty());
 }
 
@@ -115,13 +129,13 @@ fn installed_names_match_list_and_preserve_existing_files() {
         // A hard link needs the executable on the same filesystem.
         let exe = dir.join("bin/bu");
         fs::create_dir(dir.join("bin")).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_bu"), dir.join("bin/real")).unwrap();
+        copy_bu(&dir.join("bin/real"));
         std::os::unix::fs::symlink("real", &exe).unwrap();
         let install = || {
             Command::new(&exe)
                 .arg("--install")
                 .arg(&dir)
-                .args([mode, "--privileged"])
+                .args([mode, "--privileged", "--object-tools"])
                 .output()
                 .unwrap()
         };
@@ -142,11 +156,30 @@ fn installed_names_match_list_and_preserve_existing_files() {
             Command::new(dir.join("false")).status().unwrap().code(),
             Some(1)
         );
+        // A second run keeps the links to this bu, and puts back a missing one.
+        fs::remove_file(dir.join("yes")).unwrap();
+        let again = install();
+        assert!(again.status.success(), "{again:?}");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), names.len() + 1);
+        // It never replaces anything else, not even a link to another program.
         let first = dir.join(names[0]);
+        let refused = format!(
+            "bu: {} exists and is not a link to this bu; remove it, or choose another folder\n",
+            first.display()
+        );
         fs::remove_file(&first).unwrap();
         fs::write(&first, b"keep").unwrap();
-        assert!(!install().status.success());
+        let out = install();
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), refused);
         assert_eq!(fs::read(&first).unwrap(), b"keep");
+        for target in ["/bin/sh", "/nonexistent"] {
+            fs::remove_file(&first).unwrap();
+            std::os::unix::fs::symlink(target, &first).unwrap();
+            let out = install();
+            assert_eq!(String::from_utf8(out.stderr).unwrap(), refused);
+            assert_eq!(fs::read_link(&first).unwrap(), Path::new(target));
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -158,10 +191,22 @@ fn install_leaves_privileged_names_out() {
     let out = bu().arg("--install").arg(&dir).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).unwrap();
-    let named: Vec<_> = said.lines().nth(1).unwrap().split_whitespace().collect();
+    // The names are on the indented lines.
+    let named: Vec<_> = said
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .flat_map(str::split_whitespace)
+        .collect();
     for name in ["sudo", "su", "passwd", "newgrp", "mount", "crontab"] {
         assert!(named.contains(&name), "{said}");
     }
+    // Apple's linker rejects the archives that these write.
+    for name in [
+        "ar", "ranlib", "nm", "strip", "size", "objcopy", "objdump", "readelf",
+    ] {
+        assert_eq!(named.contains(&name), cfg!(target_os = "macos"), "{said}");
+    }
+    assert_eq!(said.contains("--object-tools"), cfg!(target_os = "macos"));
     let list = bu().arg("--list").output().unwrap().stdout;
     let list = String::from_utf8(list).unwrap();
     for name in list.lines() {
@@ -171,8 +216,63 @@ fn install_leaves_privileged_names_out() {
     fs::remove_dir_all(dir).unwrap();
     for bad in [&["--other"][..], &["--symlink", "--hardlink"], &[]] {
         let mut cmd = bu();
-        cmd.arg("--install").args(bad.first().map(|_| "unused")).args(bad);
+        cmd.arg("--install")
+            .args(bad.first().map(|_| "unused"))
+            .args(bad);
         assert_eq!(cmd.output().unwrap().status.code(), Some(2), "{bad:?}");
+    }
+}
+
+#[test]
+fn hard_links_replace_symbolic_links_to_this_bu() {
+    let dir = std::env::temp_dir().join(format!("bu-again-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let exe = dir.join("bu");
+    copy_bu(&exe);
+    let links = dir.join("links");
+    for (mode, symbolic) in [("--symlink", true), ("--hardlink", false)] {
+        let out = Command::new(&exe)
+            .arg("--install")
+            .arg(&links)
+            .arg(mode)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(links.join("ls").is_symlink(), symbolic);
+        // Nothing is left of the temporary name.
+        assert!(!fs::read_dir(&links).unwrap().any(|entry| entry
+            .unwrap()
+            .file_name()
+            .as_bytes()
+            .starts_with(b".")));
+    }
+    // A folder that takes no links is named, not the first command.
+    let file = dir.join("file");
+    fs::write(&file, b"").unwrap();
+    let out = bu().arg("--install").arg(&file).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains(file.to_str().unwrap()), "{said}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn help_goes_to_standard_output() {
+    let out = bu().arg("--help").output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.starts_with(b"Usage: bu COMMAND"));
+    assert!(out.stderr.is_empty());
+}
+
+/// `bu --list | head` stops as quietly as `ls | head`.
+#[test]
+fn own_output_stops_quietly_on_a_closed_pipe() {
+    for option in ["--list", "--help", "--version"] {
+        let (reader, writer) = io::pipe().unwrap();
+        drop(reader);
+        let out = bu().arg(option).stdout(writer).output().unwrap();
+        assert_eq!(out.status.signal(), Some(bu_sys::signal::SIGPIPE));
+        assert!(out.stderr.is_empty(), "{option}: {out:?}");
     }
 }
 
@@ -184,7 +284,7 @@ fn set_id_run_is_refused() {
     let dir = std::env::temp_dir().join(format!("bu-set-id-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let exe = dir.join("bu");
-    fs::copy(env!("CARGO_BIN_EXE_bu"), &exe).unwrap();
+    copy_bu(&exe);
     symlink("bu", dir.join("id")).unwrap();
     // Root can give the file to another user or group. Anyone else can use a
     // second group of their own, and an account without one cannot test this.
@@ -228,7 +328,7 @@ fn install_through_relative_symlink_to_sibling_directory() {
     fs::create_dir(root.join("bin")).unwrap();
     fs::create_dir(root.join("lib")).unwrap();
     let real = root.join("lib/bu");
-    fs::copy(env!("CARGO_BIN_EXE_bu"), &real).unwrap();
+    copy_bu(&real);
     symlink("../lib/bu", root.join("bin/bu")).unwrap();
     for mode in ["--hardlink", "--symlink"] {
         let dir = root.join(mode);
@@ -335,7 +435,7 @@ fn nested_flock_keeps_its_name() {
         let dir = std::env::temp_dir().join(format!("nested-{}-{mode}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let exe = dir.join("bu");
-        fs::copy(env!("CARGO_BIN_EXE_bu"), &exe).unwrap();
+        copy_bu(&exe);
         assert!(Command::new(exe)
             .arg("--install")
             .arg(&dir)

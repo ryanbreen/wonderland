@@ -1015,19 +1015,21 @@ fn authorities(opts: &Options) -> Result<Option<Authorities>> {
 }
 
 /// TLS over a connection, trusting the system's authorities, those that the
-/// user names, or with -k anyone.
+/// user names, or with -k anyone. `own` tells that the server is the one of the
+/// user, which alone sees the certificate of --cert.
 pub(crate) fn secure(
     opts: &Options,
     wire: Wire,
     host: &[u8],
     speech: Speech,
+    own: bool,
 ) -> Result<Client<Wire>> {
     let roots = if opts.has("insecure") {
         None
     } else {
         authorities(opts)?
     };
-    let identity = identity(opts)?;
+    let identity = if own { identity(opts)? } else { None };
     let (oldest, newest) = versions(opts)?;
     let limits = Limits::read(opts)?;
     let settings = bu_tls::Settings {
@@ -1171,6 +1173,9 @@ pub(crate) struct Place {
     /// The server and its host and port, unless a proxy reads the requests
     /// and so takes those for any server.
     server: Option<(Vec<u8>, u16, Vec<u8>, bool)>,
+    /// Whether the server is the one of the user, and not one that a redirect
+    /// names, where --cert makes that a difference.
+    own: bool,
     /// The options that shape a connection, as the ones after --next can
     /// differ.
     shape: Vec<crate::options::Given>,
@@ -1212,7 +1217,7 @@ const SHAPE: &[&str] = &[
     "unix-socket",
 ];
 impl Place {
-    pub(crate) fn new(opts: &Options, url: &Url, path: Path) -> Result<Self> {
+    pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {
             Some(_) => None,
             None => {
@@ -1224,6 +1229,7 @@ impl Place {
         Ok(Self {
             path,
             server,
+            own: own || opts.get("cert").is_none(),
             shape,
         })
     }
@@ -1295,7 +1301,7 @@ impl Line {
         let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
             info.unverified = opts.has("insecure");
-            let tls = self::secure(opts, Box::new(connection), &url.host, speech)?;
+            let tls = self::secure(opts, Box::new(connection), &url.host, speech, place.own)?;
             info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)
@@ -1391,28 +1397,29 @@ impl Line {
                 trace::asked(request);
                 info.asked += request.len() as u64;
                 let mut agreed = true;
+                // The start of the reply, as far as it came with an answer to
+                // the question whether to send the body.
+                let mut early = Vec::new();
                 if let Some(time) = load.and_then(|load| load.patience) {
                     let own = &self.connection.deadline;
                     let end = own.get();
                     let soon = Instant::now().checked_add(time);
                     own.set(soon.into_iter().chain(end).min());
-                    let early = input.fill_buf().map(<[u8]>::to_vec);
+                    let answer = consent(input, &mut early);
                     own.set(end);
-                    match early {
-                        Ok(early) if interim(&early) => {
-                            let mut line = Vec::new();
-                            while line != b"\r\n" {
-                                line.clear();
-                                let read = input.read_until(b'\n', &mut line);
-                                if read.map_err(|e| silent(failure(e)))? == 0 {
-                                    return Err(silent((52, "Empty reply from server")));
-                                }
-                                trace::answered(&line);
-                                headers.extend(&line);
+                    match answer {
+                        Ok(Consent::Given) => {
+                            for line in early.split_inclusive(|b| *b == b'\n') {
+                                trace::answered(line);
                             }
+                            headers.append(&mut early);
                             info.told = headers.len();
                         }
-                        Ok(early) => agreed = early.is_empty(),
+                        Ok(Consent::Refused) => agreed = false,
+                        Ok(Consent::Endless) => {
+                            let text = "A value or data field grew larger than allowed";
+                            return Err((Again::No, (100, text)));
+                        }
                         Err(e) if transport_late(&e) => {}
                         Err(e) => return Err(silent(failure(e))),
                     }
@@ -1445,6 +1452,7 @@ impl Line {
                 let stream = input.get_mut();
                 stream.flush().map_err(sent)?;
                 info.sent += info.hop.elapsed();
+                let input = &mut (&early[..]).chain(input);
                 let begun = input.fill_buf().map_err(|e| silent(failure(e)))?;
                 if begun.is_empty() {
                     return Err(silent((52, "Empty reply from server")));
@@ -1558,9 +1566,57 @@ impl Line {
         }
     }
 }
-/// Whether a reply starts with 100 or another status before the final one.
-fn interim(text: &[u8]) -> bool {
-    text.starts_with(b"HTTP/1.1 1") && !text.starts_with(b"HTTP/1.1 101")
+/// What a server says to a request that waits to send its body.
+enum Consent {
+    Given,
+    /// The final reply is there already.
+    Refused,
+    /// The header is longer than any that makes sense.
+    Endless,
+}
+/// Read a reply before the final one, as its parts arrive. After an error,
+/// `early` has the part that came.
+fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent> {
+    const MOST: usize = 65536;
+    while !early.ends_with(b"\r\n\r\n") {
+        let waiting = input.fill_buf()?;
+        if waiting.is_empty() {
+            return match early.is_empty() {
+                // The next read tells that the connection is over.
+                true => Ok(Consent::Given),
+                false => Err(io::ErrorKind::UnexpectedEof.into()),
+            };
+        }
+        // All that decides is in the first bytes.
+        let start = waiting.iter().take(STATUS.len());
+        let start = [&early[..], &start.copied().collect::<Vec<_>>()].concat();
+        let end = match interim(&start) {
+            Some(false) => return Ok(Consent::Refused),
+            Some(true) => waiting.iter().position(|b| *b == b'\n').map(|at| at + 1),
+            None => None,
+        };
+        let taken = end.unwrap_or(waiting.len());
+        early.extend(&waiting[..taken]);
+        input.consume(taken);
+        if early.len() > MOST {
+            return Ok(Consent::Endless);
+        }
+    }
+    Ok(Consent::Given)
+}
+const STATUS: &[u8] = b"HTTP/1.1 100";
+/// Whether a reply starts with 100 or another status before the final one, once
+/// enough of it is there.
+fn interim(text: &[u8]) -> Option<bool> {
+    let mut row = text[..text.len().min(STATUS.len())].to_vec();
+    if let Some(minor) = row.get_mut(7).filter(|minor| **minor == b'0') {
+        *minor = b'1';
+    }
+    let known = row.len().min(STATUS.len() - 2);
+    if row[..known] != STATUS[..known] {
+        return Some(false);
+    }
+    (row.len() == STATUS.len()).then(|| !row.ends_with(b"101"))
 }
 fn transport_late(error: &io::Error) -> bool {
     matches!(

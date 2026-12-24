@@ -224,7 +224,6 @@ class Core:
             "which": {"aliases": "-i"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},
-            "tar": {c: "--" + c for c in ("acls", "selinux", "rmt-command", "rsh-command")},
             "xz": {c: "--" + c for c in ("x86", "arm", "arm64", "armthumb", "ia64",
                                          "powerpc", "riscv", "sparc")},
         }
