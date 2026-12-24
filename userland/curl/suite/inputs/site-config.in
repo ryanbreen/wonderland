@@ -1,9 +1,9 @@
 # a note
-url = "http://127.0.0.1:49416/echo"
+url = "http://127.0.0.1:29416/echo"
 user-agent = "a\tb"
 -d @up.txt
 header: X-One: 1
 variable a=1
 expand-header = "X-Two: {{a}}"
 next
-url=http://127.0.0.1:49416/files/b
+url=http://127.0.0.1:29416/files/b

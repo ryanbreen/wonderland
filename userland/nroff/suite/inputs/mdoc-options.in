@@ -1,0 +1,54 @@
+.Dd January 1, 2020
+.Dt FOO 3
+.Os
+.Sh NAME
+.Nm foo-bar
+.Nd x
+.Sh SYNOPSIS
+.Nm
+.Op Fl a Ar aaa bbb Ns ccc Ar ddd | Ar eee
+.Pq Fl a Ar aaa bbb ccc
+.Oo Fl a Ar aaa Oc
+.Oo Fl a
+.Ar aaa
+.Oc
+.Fl a Ar aaa Fl b Ar bbb ,
+.Li a b "c d"
+.Ar a b "c d"
+.Aq a b "c d"
+.Dq a b "c d"
+.No a b "c d"
+.Fn foo a b c
+.Sh DESCRIPTION
+.Op Fl a Ar aaa bbb Ns ccc Ar ddd | Ar eee
+.Pq Fl a Ar aaa bbb ccc
+.Oo Fl a Ar aaa Oc
+.Oo Fl a
+.Ar aaa
+.Oc
+.Fl a Ar aaa Fl b Ar bbb ,
+.Li a b "c d"
+.Ar a b "c d"
+.Aq a b "c d"
+.Dq a b "c d"
+.Dq Li a b "c d"
+.Ql Li a b "c d"
+.No a b "c d"
+.Fn foo a b c
+.Xr a 1 b
+.Pa "a b" c
+.Sx a b
+.Ev a b
+.Er a b
+.Dv a b
+.Sy a b
+.Cm a b
+.Fx 1.0
+.An a b
+.Tn a b
+.Va a b
+.Bx 4.3
+.St -isoC
+.Bk
+.Fl a Ar aaa Fl b Ar bbb ,
+.Ek

@@ -225,7 +225,7 @@ impl Engine {
         let moved = |e| self.cannot_create(src, dst, m, e);
         let payload = stage.join("payload");
         let mut copier = Self::new(Options {
-            preserve: self.options.preserve,
+            preserve: Preserve::ALL,
             warn: self.options.warn,
             ..Options::recursive()
         });

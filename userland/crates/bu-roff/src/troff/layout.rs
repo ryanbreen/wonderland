@@ -30,6 +30,8 @@ pub(crate) enum Node {
     Space {
         width: i64,
         breaks: bool,
+        /// The width stays as it is in an adjusted line.
+        fixed: bool,
         /// Set where `.cu` underlines spaces too.
         style: Option<Style>,
     },
@@ -42,6 +44,9 @@ pub(crate) enum Node {
     Break,
     /// `\%`, where a line may break with a hyphen.
     Hyphen,
+    /// Such a place that the patterns found, in a word that is on its second
+    /// line or a later one.
+    Soft,
     /// `\o`: characters centered on one another.
     Over(Vec<Node>, i64),
     /// `\b`: characters above one another.
@@ -188,6 +193,10 @@ pub(crate) struct Env {
     pub underline: i64,
     pub continuous: bool,
     pub margin: Option<(Vec<Node>, i64)>,
+    /// `.mc` ended the margin character before a line had it, so the next
+    /// line still does.
+    pub margin_ends: bool,
+    pub margin_shown: bool,
     /// The next line number, and lines left without one.
     pub numbering: Option<i64>,
     pub unnumbered: i64,
@@ -245,6 +254,8 @@ impl Env {
             underline: 0,
             continuous: false,
             margin: None,
+            margin_ends: false,
+            margin_shown: false,
             numbering: None,
             unnumbered: 0,
             input_trap: None,
@@ -265,7 +276,7 @@ impl Env {
 
     /// The length left for text after this line's indentation.
     pub fn output_length(&self) -> i64 {
-        self.length - self.temporary.unwrap_or(self.indent)
+        self.length - quantum(self.temporary.unwrap_or(self.indent), HORIZONTAL)
     }
 
     fn space_node(&self, width: i64, breaks: bool) -> Node {
@@ -273,6 +284,7 @@ impl Env {
         Node::Space {
             width,
             breaks,
+            fixed: false,
             style,
         }
     }
@@ -306,10 +318,22 @@ impl Troff<'_> {
     pub(crate) fn flush_spaces(&mut self) {
         let count = std::mem::take(&mut self.env.partial.pending);
         if count > 0 && !self.env.partial.fresh {
-            let width = count as i64 * self.env.space;
-            let node = self.env.space_node(width, true);
+            // After a sentence, the spaces after the first are as `.ss` says.
+            let mut width = count as i64 * self.env.space;
+            if self.env.sentence != self.env.space && self.ends_sentence() {
+                width = self.env.space + (count as i64 - 1) * self.env.sentence;
+            }
+            let mut node = self.env.space_node(width, true);
+            self.hold_width(&mut node);
             self.env.partial.width += width;
             self.env.partial.nodes.push(node);
+        }
+    }
+
+    /// The spaces in a link's text do not stretch.
+    fn hold_width(&self, node: &mut Node) {
+        if let Node::Space { fixed, .. } = node {
+            *fixed = self.in_link();
         }
     }
 
@@ -451,22 +475,27 @@ impl Troff<'_> {
             if centered || !self.env.fill {
                 self.fill();
                 self.break_line(false);
-            } else if !self.env.partial.nodes.is_empty() {
+            } else if !self.env.partial.nodes.is_empty()
+                || (self.touched && !self.env.partial.fresh)
+            {
                 self.fill();
                 let ended = self.ends_sentence();
-                let spaced = matches!(
-                    self.env.partial.nodes.last(),
-                    None | Some(Node::Space { .. })
-                );
+                let spaced = match self.env.partial.nodes.last() {
+                    Some(node) => matches!(node, Node::Space { .. }),
+                    None => self.env.partial.fresh,
+                };
                 if !spaced {
                     let extra = if ended { self.env.sentence } else { 0 };
                     let width = self.env.space + extra;
                     self.env.partial.width += width;
-                    self.env.partial.nodes.push(Node::Space {
+                    let mut node = Node::Space {
                         width,
                         breaks: true,
+                        fixed: false,
                         style: None,
-                    });
+                    };
+                    self.hold_width(&mut node);
+                    self.env.partial.nodes.push(node);
                 }
             }
             self.env.center -= i64::from(self.env.center > 0);
@@ -490,7 +519,11 @@ impl Troff<'_> {
         while self.env.fill {
             let limit = self.env.output_length();
             let trailing = match self.env.partial.nodes.last() {
-                Some(Node::Space { width, .. }) => *width,
+                Some(Node::Space {
+                    width,
+                    breaks: true,
+                    ..
+                }) => *width,
                 _ => 0,
             };
             if self.env.partial.width - trailing <= limit {
@@ -573,29 +606,38 @@ impl Troff<'_> {
             widths.push(total);
             total += node.width();
         }
-        // A hyphenation character in a word replaces the patterns, and one
-        // at its start turns them off.
-        let marked = word.iter().any(|n| matches!(n, Node::Hyphen));
+        // A hyphenation character in a word replaces the patterns and turns
+        // the word's own hyphens off. At its start it is no place to break.
+        let start = word.iter().position(|n| *n != Node::Dummy);
+        let whole = start.is_some_and(|i| word[i] == Node::Hyphen);
+        let own = !word.contains(&Node::Hyphen);
+        let marked = word.iter().any(|n| matches!(n, Node::Hyphen | Node::Soft));
         for (i, node) in word.iter().enumerate() {
-            let explicit = match node {
-                Node::Hyphen
-                    if widths[i] > 0 && i + 1 < word.len() && word[i - 1] != Node::Break =>
-                {
-                    Some(true)
-                }
-                Node::Break if widths[i] > 0 => Some(false),
-                Node::Glyph(g) if matches!(g.code, '-' | '‐' | '—') => {
-                    let before = word[..i].iter().rev().find_map(letter);
-                    let previous = word[..i].iter().rev().find(|n| n.width() > 0);
-                    let next = word[i + 1..].iter().find(|n| n.width() > 0);
-                    let between = before.is_some()
-                        && previous.and_then(letter).is_some()
-                        && next.and_then(letter).is_some()
-                        && !matches!(word.get(i + 1), Some(Node::Hyphen));
-                    between.then_some(false)
-                }
-                _ => None,
-            };
+            let explicit =
+                match node {
+                    Node::Hyphen
+                        if start.is_some_and(|start| i > start)
+                            && (widths[i] > 0 || !whole)
+                            && i + 1 < word.len()
+                            && !word[..i].iter().rfind(|n| **n != Node::Dummy).is_some_and(
+                                |n| matches!(n, Node::Break | Node::Space { .. } | Node::Motion(_)),
+                            ) =>
+                    {
+                        Some(true)
+                    }
+                    Node::Break if widths[i] > 0 => Some(false),
+                    Node::Soft => Some(true),
+                    Node::Glyph(g) if own && matches!(g.code, '-' | '‐' | '—') => {
+                        let before = word[..i].iter().rev().find_map(letter);
+                        let previous = word[..i].iter().rev().find(|n| n.width() > 0);
+                        let next = word[i + 1..].iter().find(|n| n.width() > 0);
+                        let between = before.is_some()
+                            && previous.and_then(letter).is_some()
+                            && next.and_then(letter).is_some();
+                        between.then_some(false)
+                    }
+                    _ => None,
+                };
             if let Some(hyphen) = explicit {
                 points.push(Point {
                     at: i + 1,
@@ -609,12 +651,17 @@ impl Troff<'_> {
             for (i, node) in word.iter().map(Some).chain([None]).enumerate() {
                 match node {
                     Some(node) if letter(node).is_some() => run.push((i, letter(node).unwrap())),
-                    Some(Node::Dummy | Node::Transparent) => run.clear(),
-                    Some(node) if node.width() == 0 => (),
+                    Some(node)
+                        if node.width() == 0
+                            && !matches!(node, Node::Dummy | Node::Transparent) => {}
                     _ => {
                         let letters: String = run.iter().map(|(_, c)| c).collect();
                         for position in self.divisions(&letters) {
                             let at = run[position].0;
+                            // `\:` breaks here without a hyphen.
+                            if word[run[position - 1].0..at].contains(&Node::Break) {
+                                continue;
+                            }
                             points.push(Point {
                                 at,
                                 hyphen: true,
@@ -631,15 +678,37 @@ impl Troff<'_> {
     }
 
     fn divisions(&self, word: &str) -> Vec<usize> {
-        let mut found = match self.hyphen_words.get(word) {
-            Some(positions) => positions.clone(),
-            None => hyphen::divide(word),
+        // `.hy`: 32 lets the first letter stand alone and 16 the last, 8
+        // keeps the first two together, and 4 the last two.
+        let mode = self.env.hyphenation;
+        // Values that contradict themselves are like 4.
+        let contrary = !(0..64).contains(&mode)
+            || (mode & 1 != 0 && mode != 1)
+            || (mode & 8 != 0 && mode & 32 != 0)
+            || (mode & 4 != 0 && mode & 16 != 0);
+        let (before, after) = match mode {
+            _ if contrary => (2, 3),
+            m => (
+                if m & 8 != 0 {
+                    3
+                } else if m & 32 != 0 {
+                    1
+                } else {
+                    2
+                },
+                if m & 4 != 0 {
+                    3
+                } else if m & 16 != 0 {
+                    1
+                } else {
+                    2
+                },
+            ),
         };
-        // `.hy`: 8 keeps the first two characters together.
-        if self.env.hyphenation & 8 != 0 {
-            found.retain(|&p| p > 2);
+        match self.hyphen_words.get(word) {
+            Some(positions) => positions.clone(),
+            None => hyphen::divide(word, before, after),
         }
-        found
     }
 
     fn may_hyphenate(&self) -> bool {
@@ -652,9 +721,38 @@ impl Troff<'_> {
                 && self.to_trap() <= env.spacing * env.line_spacing)
     }
 
+    /// A word that is divided keeps its other divisions, although the
+    /// patterns would find others in what is left of it.
+    fn keep_divisions(&self, rest: &mut Vec<Node>) {
+        let mut word: Vec<Node> = self
+            .env
+            .partial
+            .nodes
+            .iter()
+            .rev()
+            .take_while(|n| !matches!(n, Node::Space { breaks: true, .. }))
+            .cloned()
+            .collect();
+        word.reverse();
+        let before = word.len();
+        let more = rest
+            .iter()
+            .take_while(|n| !matches!(n, Node::Space { breaks: true, .. }));
+        word.extend(more.cloned());
+        if before == word.len() || word.iter().any(|n| matches!(n, Node::Hyphen | Node::Soft)) {
+            return;
+        }
+        for point in self.inner_points(&word).iter().rev() {
+            if point.hyphen && point.at > before {
+                rest.insert(point.at - before, Node::Soft);
+            }
+        }
+    }
+
     /// End a line at `point` and keep the rest for the next one.
     fn divide(&mut self, point: Point) {
-        let rest = self.env.partial.nodes.split_off(point.at);
+        let mut rest = self.env.partial.nodes.split_off(point.at);
+        self.keep_divisions(&mut rest);
         let mut line = std::mem::take(&mut self.env.partial.nodes);
         if point.hyphen {
             let style = line.iter().rev().find_map(|n| match n {
@@ -720,11 +818,12 @@ impl Troff<'_> {
         match alignment {
             'c' => offset = quantum(room.max(0) / 2, HORIZONTAL),
             'r' => offset = room.max(0),
-            'b' if full && room > 0 => self.adjust(&mut nodes, room),
+            'b' if full && room >= HORIZONTAL => self.adjust(&mut nodes, room),
             _ => (),
         }
         self.env.last_width = width(&nodes);
         let indent = self.env.temporary.take().unwrap_or(self.env.indent) + offset;
+        let indent = quantum(indent, HORIZONTAL);
         if indent != 0 {
             nodes.insert(0, Node::Motion(indent));
         }
@@ -732,6 +831,10 @@ impl Troff<'_> {
             let gap = self.env.length + distance - width(&nodes);
             nodes.push(Node::Motion(quantum(gap, HORIZONTAL)));
             nodes.extend(margin.iter().cloned());
+            self.env.margin_shown = true;
+            if std::mem::take(&mut self.env.margin_ends) {
+                self.env.margin = None;
+            }
         }
         if let Some(number) = self.env.numbering {
             if self.env.unnumbered > 0 {
@@ -753,7 +856,11 @@ impl Troff<'_> {
         let mut spaces: Vec<&mut i64> = nodes
             .iter_mut()
             .filter_map(|n| match n {
-                Node::Space { width, .. } => Some(width),
+                Node::Space {
+                    width,
+                    fixed: false,
+                    ..
+                } => Some(width),
                 _ => None,
             })
             .collect();
@@ -775,7 +882,7 @@ impl Troff<'_> {
         }
     }
 
-    fn warn_line(&mut self, what: &str) {
+    pub(crate) fn warn_line(&mut self, what: &str) {
         let tenths = (self.position_now() * 10 + INCH / 2) / INCH;
         let page = self.page_number;
         self.say(&format!(

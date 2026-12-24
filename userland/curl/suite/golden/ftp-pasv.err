@@ -1,5 +1,5 @@
-*   Trying 127.0.0.1:49435...
-* Connected to 127.0.0.1 (127.0.0.1) port 49435
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
 < 220 Fixture FTP server ready.
 > USER anonymous
 < 331 Password required.
@@ -11,11 +11,11 @@
 * Request has same path as previous transfer
 > PASV
 * Connect data stream passively
-< 227 Entering Passive Mode (127,0,0,1,193,28).
+< 227 Entering Passive Mode (127,0,0,1,114,252).
 * Skip 127.0.0.1 for data connection, reuse 127.0.0.1 instead
-* Connecting to 127.0.0.1 (127.0.0.1) port 49436
-*   Trying 127.0.0.1:49436...
-* Connected 2nd connection to 127.0.0.1 port 49436
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
 > TYPE I
 < 200 Type set to I.
 > SIZE a

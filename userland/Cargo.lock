@@ -964,9 +964,6 @@ dependencies = [
 [[package]]
 name = "bu-collate"
 version = "0.1.0"
-dependencies = [
- "bu-locale",
-]
 
 [[package]]
 name = "bu-color"
@@ -976,10 +973,13 @@ version = "0.1.0"
 name = "bu-copy"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
+ "bu-choice",
  "bu-diag",
  "bu-quote",
  "bu-sys",
  "bu-walk",
+ "bu-xattr",
 ]
 
 [[package]]
@@ -1258,6 +1258,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-loop"
+version = "0.1.0"
+dependencies = [
+ "bu-mount",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-lzo"
 version = "0.1.0"
 dependencies = [
@@ -1302,6 +1310,7 @@ dependencies = [
  "bu-locale",
  "bu-lzw",
  "bu-opt",
+ "bu-quote",
  "bu-regex",
  "bu-roff",
  "bu-sys",
@@ -1392,6 +1401,7 @@ dependencies = [
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
+ "bu-crc",
  "bu-mount",
  "bu-sys",
  "bu-uuid",
@@ -1525,7 +1535,6 @@ name = "bu-table"
 version = "0.1.0"
 dependencies = [
  "bu-locale",
- "bu-mount",
 ]
 
 [[package]]
@@ -3986,6 +3995,7 @@ dependencies = [
 name = "join"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -4279,6 +4289,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-intarg",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-sys",
@@ -4317,11 +4328,13 @@ name = "lsblk"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-filter",
  "bu-mount",
  "bu-opt",
  "bu-part",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4344,6 +4357,7 @@ dependencies = [
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4553,8 +4567,11 @@ name = "man"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-man",
  "bu-opt",
+ "bu-quote",
+ "bu-regex",
  "bu-roff",
  "bu-sys",
 ]
@@ -4786,6 +4803,8 @@ name = "mount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-probe",
@@ -6626,6 +6645,7 @@ name = "umount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-sys",

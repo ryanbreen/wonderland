@@ -1,0 +1,109 @@
+.Dd May 1, 2006
+.Dt V 3
+.Os
+.Sh STANDARDS
+.St -ansiC
+.Pp
+.St -ansiC-89
+.Pp
+.St -ieee754
+.Pp
+.St -ieee1275-94
+.Pp
+.St -iso8601
+.Pp
+.St -iso8802-3
+.Pp
+.St -iso9945-1-90
+.Pp
+.St -iso9945-1-96
+.Pp
+.St -iso9945-2-93
+.Pp
+.St -isoC
+.Pp
+.St -isoC-amd1
+.Pp
+.St -isoC-tcor1
+.Pp
+.St -isoC-tcor2
+.Pp
+.St -isoC-2011
+.Pp
+.St -isoC-90
+.Pp
+.St -isoC-99
+.Pp
+.St -p1003.1
+.Pp
+.St -p1003.1-2001
+.Pp
+.St -p1003.1-2004
+.Pp
+.St -p1003.1-2008
+.Pp
+.St -p1003.1-88
+.Pp
+.St -p1003.1-90
+.Pp
+.St -p1003.1-96
+.Pp
+.St -p1003.1b
+.Pp
+.St -p1003.1b-93
+.Pp
+.St -p1003.1c-95
+.Pp
+.St -p1003.1g-2000
+.Pp
+.St -p1003.1i-95
+.Pp
+.St -p1003.2
+.Pp
+.St -p1003.2-92
+.Pp
+.St -p1003.2a-92
+.Pp
+.St -susv1
+.Pp
+.St -susv2
+.Pp
+.St -susv3
+.Pp
+.St -susv4
+.Pp
+.St -svid4
+.Pp
+.St -xbd5
+.Pp
+.St -xcu5
+.Pp
+.St -xcurses4.2
+.Pp
+.St -xns5
+.Pp
+.St -xns5.2
+.Pp
+.St -xpg3
+.Pp
+.St -xpg4
+.Pp
+.St -xpg4.2
+.Pp
+.St -xsh5
+.Pp
+.At V
+.Pp
+.At V.1
+.Pp
+.At v7
+.Pp
+.At 32v
+.Pp
+.At III
+.Pp
+.Bx 4.3 Reno
+.Pp
+.Sy X/Open System Interfaces
+.Pp
+.Bx 4.4 Lite2

@@ -1,0 +1,25 @@
+_F_O_O(3)                      Library Functions Manual                    _F_O_O(3)
+
+AA
+           ab  c
+         a     b
+               a       b
+           abcdef      c
+               a       b
+
+           ab  c
+         a     b
+               a       b
+           abcdef      c
+               a       b
+           ab  c
+         a     b         a       b
+           abcdef      c
+               a       b
+           ab  c
+         a     b
+               a       b
+           abcdef      c
+               a       b
+
+Debian                          January 1, 2020                         _F_O_O(3)

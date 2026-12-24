@@ -194,6 +194,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("xzless" | "lzless", _) => names.extend(["less", "xz"]),
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
         ("man", "pager") => names.push("head"),
+        ("man", id) if id.starts_with("less") => names.push("less"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),

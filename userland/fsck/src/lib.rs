@@ -172,7 +172,7 @@ fn run(p: &Parsed<'_>, extra: &[OsString], out: &mut impl Write) -> io::Result<u
                     continue;
                 }
             };
-            let sig = bu_probe::probe(&mut file)?;
+            let sig = bu_probe::identify(&mut file)?;
             let Some(fs) = sig.iter().find(|s| !s.partition) else {
                 status |= 8;
                 continue;

@@ -1,0 +1,19 @@
+NAME            ZONED ZONE-SZ ZONE-NR ZONE-AMAX ZONE-OMAX ZONE-APP ZONE-WGRAN TYPE
+loop0                                         0         0                     loop
+sda                                           0         0                     disk
+├─sda1                                        0         0                     part
+└─sda2                                        0         0                     part
+  └─md0                                       0         0                     raid1
+    └─secret                                  0         0                     crypt
+      ├─vg-root                               0         0                     lvm
+      └─vg-swap                               0         0                     lvm
+sdb                                           0         0                     disk
+├─sdb1                                        0         0                     part
+└─sdb2                                        0         0                     part
+  └─md0                                       0         0                     raid1
+    └─secret                                  0         0                     crypt
+      ├─vg-root                               0         0                     lvm
+      └─vg-swap                               0         0                     lvm
+sr0                                           0         0                     disk
+nvme0n1                                       0         0                     disk
+└─nvme0n1p1                                   0         0                     part

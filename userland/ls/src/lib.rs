@@ -217,9 +217,10 @@ impl Options {
                     let size = |e: &Entry| e.meta.as_ref().map_or(0, Metadata::len);
                     size(b).cmp(&size(a))
                 }
-                Order::Version => {
-                    bu_collate::version_bytes(a.name.as_encoded_bytes(), b.name.as_encoded_bytes())
-                }
+                Order::Version => bu_collate::version(
+                    a.name.as_encoded_bytes().iter().copied(),
+                    b.name.as_encoded_bytes().iter().copied(),
+                ),
                 Order::Extension => a.path.extension().cmp(&b.path.extension()),
                 Order::Width => render::width(a.name.as_encoded_bytes())
                     .cmp(&render::width(b.name.as_encoded_bytes())),

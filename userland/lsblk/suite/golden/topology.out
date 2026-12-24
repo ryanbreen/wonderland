@@ -1,0 +1,19 @@
+NAME            ALIGNMENT MIN-IO OPT-IO PHY-SEC LOG-SEC ROTA SCHED RQ-SIZE RA WSAME
+loop0                                                                             0
+sda                                                 512    1                      0
+├─sda1                                              512    1                      0
+└─sda2                                              512    1                      0
+  └─md0                                                                           0
+    └─secret                                                                      0
+      ├─vg-root                                                                   0
+      └─vg-swap                                                                   0
+sdb                                                 512    1                      0
+├─sdb1                                              512    1                      0
+└─sdb2                                              512    1                      0
+  └─md0                                                                           0
+    └─secret                                                                      0
+      ├─vg-root                                                                   0
+      └─vg-swap                                                                   0
+sr0                                                                               0
+nvme0n1                                                    0                      0
+└─nvme0n1p1                                                0                      0

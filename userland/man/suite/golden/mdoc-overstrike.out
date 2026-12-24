@@ -1,0 +1,37 @@
+_L_A_M_P___L_I_G_H_T(3)               Library Functions Manual              _L_A_M_P___L_I_G_H_T(3)
+
+NNAAMMEE
+       lamp_light, lamp_quench — light a lamp, or put it out
+
+LLIIBBRRAARRYY
+       Standard C Library (libc, -lc)
+
+SSYYNNOOPPSSIISS
+       ##iinncclluuddee <<ssyyss//ttyyppeess..hh>>
+       ##iinncclluuddee <<llaammpp..hh>>
+
+       _e_x_t_e_r_n _i_n_t _l_a_m_p___c_o_u_n_t;
+
+       _i_n_t
+       llaammpp__lliigghhtt(_s_t_r_u_c_t _l_a_m_p _*_l, _i_n_t _p_o_w_e_r);
+
+       _s_s_i_z_e___t
+       llaammpp__qquueenncchh(_s_t_r_u_c_t _l_a_m_p _*_r_e_s_t_r_i_c_t _l,        _c_o_n_s_t _c_h_a_r _*_r_e_s_t_r_i_c_t _r_e_a_s_o_n,
+           _s_i_z_e___t _l_e_n_g_t_h___o_f___t_h_e___r_e_a_s_o_n);
+
+       ##ddeeffiinnee LLAAMMPP__MMAAXX 1166
+
+DDEESSCCRRIIPPTTIIOONN
+       llaammpp__lliigghhtt() lights _l with _p_o_w_e_r, which is at most LAMP_MAX.
+
+RREETTUURRNN VVAALLUUEESS
+       The llaammpp__lliigghhtt() function returns the value 0 if  successful;  otherwise
+       the  value  -1 is returned and the global variable _e_r_r_n_o is set to indi‐
+       cate the error.
+
+EERRRROORRSS
+       [EINVAL]           _p_o_w_e_r is above LAMP_MAX.
+
+       [EIO]              There is no oil.
+
+Debian                          December 2, 2026                  _L_A_M_P___L_I_G_H_T(3)

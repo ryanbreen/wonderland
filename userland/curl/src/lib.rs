@@ -2,6 +2,7 @@
 //! URL selects credentials.
 #![forbid(unsafe_code)]
 mod address;
+mod ahead;
 mod config;
 mod connect;
 mod console;
@@ -21,6 +22,7 @@ mod report;
 mod request;
 mod route;
 mod sasl;
+mod shown;
 mod sign;
 mod smtp;
 mod store;

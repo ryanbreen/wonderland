@@ -16,8 +16,13 @@ pub struct TooDeep;
 
 pub struct Expander<'a> {
     pub command: &'a str,
-    /// Where relative names are looked up; empty for the current directory.
-    pub root: PathBuf,
+    /// Look for each name from the current directory first.
+    pub here: bool,
+    /// The hierarchies to search, in order. A name without a slash is that of
+    /// a page in the directory of its section.
+    pub hierarchies: Vec<PathBuf>,
+    /// The directory in which any name is looked up last.
+    pub root: Option<PathBuf>,
 }
 
 fn control<'a>(line: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
@@ -109,7 +114,7 @@ impl Expander<'_> {
                     return Err(TooDeep);
                 } else {
                     let target = OsStr::from_bytes(target);
-                    match self.open(target) {
+                    match self.included(target) {
                         Ok(text) => {
                             self.level(target, &text, out, depth + 1)?;
                             mark(out, line, &name);
@@ -132,8 +137,29 @@ impl Expander<'_> {
         Ok(())
     }
 
-    pub fn open(&self, name: &OsStr) -> io::Result<Vec<u8>> {
-        page::read(&page::find(&self.root.join(Path::new(name)))?)
+    /// The contents of a file that a request names.
+    fn included(&self, name: &OsStr) -> io::Result<Vec<u8>> {
+        let path = Path::new(name);
+        let page = !name.as_bytes().contains(&b'/');
+        let here = self.here.then(|| page::find(path));
+        let hierarchies = self.hierarchies.iter().map(|root| match page {
+            true => page::in_section(root, name),
+            false => page::find(&root.join(path)),
+        });
+        let last = self.root.iter().map(|root| page::find(&root.join(path)));
+        let mut problem = io::Error::from(io::ErrorKind::NotFound);
+        for found in here.into_iter().chain(hierarchies).chain(last) {
+            match found {
+                Ok(file) => {
+                    page::regular(&file)?;
+                    return page::read(&file);
+                }
+                // One that cannot be read says more than one that is missing.
+                Err(e) if problem.kind() == io::ErrorKind::NotFound => problem = e,
+                Err(_) => (),
+            }
+        }
+        Err(problem)
     }
 
     pub fn cannot_open(&self, name: &OsStr, error: &io::Error) {

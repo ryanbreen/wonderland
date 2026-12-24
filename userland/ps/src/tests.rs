@@ -331,6 +331,10 @@ fn wave_four() {
             &["-m", "-p5", "--delimiter=|", "-opid=,tid=,times="],
             b"5|-|1\n-|8|1\n-|9|1\n",
         ),
+        (
+            &["m", "-p5", "--delimiter=|", "-oblocked=,wops=,size=,fname="],
+            b"-|-|8|job\n0000000000000002|4|-|-\n0000000000000002|4|-|-\n",
+        ),
         (&["e", "-p5", "-oargs="], b"tool arg K=\xff X=Y\n"),
         (
             &[

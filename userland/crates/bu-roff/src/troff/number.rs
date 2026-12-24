@@ -316,6 +316,7 @@ impl Troff<'_> {
         let flow = self.diversions.last();
         let value = match name {
             "%" => self.page_number,
+            "an-margin" => return self.margin().map(|n| n.to_string()),
             "nl" => {
                 if self.top.started {
                     self.top.position
@@ -348,6 +349,7 @@ impl Troff<'_> {
             ".z" => return Some(flow.map_or(String::new(), |d| d.name.clone())),
             ".ev" => return Some(self.env_name.clone()),
             ".sty" => return Some(String::new()),
+            ".fn" => return Some(env.font.name()),
             ".fam" => return Some("T".into()),
             ".tabs" => return Some(env.tabs.to_string()),
             ".trap" => return Some(self.next_trap().map_or(String::new(), |(_, n)| n)),

@@ -37,6 +37,12 @@ impl<'a> Der<'a> {
         self.0 = &body[size..];
         Some(contents)
     }
+    /// The next value with its tag and length, and what is inside it.
+    pub(crate) fn element(&mut self, tag: u8) -> Option<(&'a [u8], &'a [u8])> {
+        let start = self.0;
+        let inside = self.read(tag)?;
+        Some((&start[..start.len() - self.0.len()], inside))
+    }
     pub(crate) fn seq(&mut self) -> Option<Self> {
         self.read(48).map(Self)
     }

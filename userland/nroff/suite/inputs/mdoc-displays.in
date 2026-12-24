@@ -1,0 +1,28 @@
+.Dd May 1, 2006
+.Dt W 3
+.Os
+.Sh A
+.Dl a	b	c
+.Dl abcdef	b	c
+.Dl abcdefghij	b	c
+.D1 a	b	c
+.D1 abcdef	b	c
+.Pp
+a	b	c
+.br
+.Li a	b	c
+.br
+.Li "a	b	c"
+.Bd -literal
+a	b	c
+.Li a	b	c
+.Ed
+.Bd -filled
+a	b	c
+.Li a	b	c
+.Ed
+.Bl -tag -width indent
+.It a	b
+a	b	c
+.D1 a	b
+.El

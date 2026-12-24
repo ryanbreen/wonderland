@@ -6,33 +6,39 @@ mod attributes;
 mod backup;
 mod failure;
 mod tree;
-pub use attributes::Xattr;
 pub use backup::Backup;
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, said};
 use std::{
-    cell::Cell,
     collections::{HashMap, HashSet},
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{
-            self as unix, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
-        },
+    os::unix::fs::{
+        self as unix, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
     },
     path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Preserve {
-    /// With the access lists, which refine the mode.
     pub mode: bool,
     pub ownership: bool,
     pub timestamps: bool,
     pub links: bool,
     pub xattr: Xattr,
+}
+/// Whether extended attributes are copied, and what a refusal does.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Xattr {
+    #[default]
+    No,
+    /// Say nothing.
+    Quiet,
+    /// Say so, unless the file system has no such attributes.
+    Report,
+    /// Fail.
+    Require,
 }
 impl Preserve {
     pub const BASIC: Self = Self {
@@ -44,7 +50,7 @@ impl Preserve {
     };
     pub const ALL: Self = Self {
         links: true,
-        xattr: Xattr::Silent,
+        xattr: Xattr::Report,
         ..Self::BASIC
     };
 }
@@ -98,8 +104,8 @@ pub struct Options {
     pub one_file_system: bool,
     pub copy_contents: bool,
     pub report: Option<Report>,
-    /// Told of what a copy could not keep, while the copy goes on.
-    pub warn: fn(&str),
+    /// Told of a problem that is no failure.
+    pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
     pub debug: bool,
     /// Only clone, which this engine does not do.
@@ -119,6 +125,9 @@ pub struct Options {
     /// For cp, unlink and recreate only if opening the destination fails.
     /// For mv, -f also suppresses the protected destination prompt.
     pub force: bool,
+    /// The one source and the destination have the names that the user typed,
+    /// so -bf of a file to itself asks for its backup.
+    pub named: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -129,7 +138,7 @@ impl Default for Options {
             one_file_system: false,
             copy_contents: false,
             report: None,
-            warn: |_| {},
+            warn: None,
             debug: false,
             clone: false,
             parents: false,
@@ -143,6 +152,7 @@ impl Default for Options {
             overwrite: Overwrite::Replace,
             update: false,
             force: false,
+            named: false,
         }
     }
 }
@@ -178,10 +188,7 @@ impl Options {
     pub fn moving() -> Self {
         Self {
             operation: Operation::Move,
-            preserve: Preserve {
-                xattr: Xattr::Moving,
-                ..Preserve::ALL
-            },
+            preserve: Preserve::ALL,
             ..Self::recursive()
         }
     }
@@ -293,8 +300,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
-    incomplete: Cell<bool>,
-    /// A directory whose parent has a default ACL is created without it.
+    /// Kept from the directories of a tree, even where their parent has a
+    /// default ACL and creates them without it.
     umask: u32,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
@@ -327,14 +334,8 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
-            incomplete: Cell::new(false),
             umask,
         }
-    }
-
-    /// Whether a copy so far lacks something that had to be preserved.
-    pub fn incomplete(&self) -> bool {
-        self.incomplete.get()
     }
 
     /// The name that messages show for a path that can be in the stage.
@@ -430,7 +431,7 @@ impl Engine {
                     if let Some(report) = self.options.report {
                         report(from, to, None, Action::Parent)
                     }
-                    Some(bits & !self.umask)
+                    Some((fs::metadata(to)?.mode() | 0o1000) & bits)
                 };
                 restore.push((from, to, meta, mode));
             }
@@ -487,8 +488,8 @@ impl Engine {
             self.tree(src, dst, Some(confirm))?;
             return Ok(Outcome::Done { backup: None });
         }
-        let named = meta.is_file() || meta.is_symlink();
-        if copying && self.options.force && named && src == dst {
+        let kind = meta.is_file() || meta.is_symlink();
+        if copying && self.options.named && self.options.force && kind && src == dst {
             // cp -bf of a file to itself makes its backup. The backup's name is
             // an ordinary destination, so a link there is written through.
             if let Some(path) = self.options.backup.name(dst)? {
@@ -645,6 +646,10 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|key| self.destinations.contains(key))
             {
+                // A file under its own name is no second source for it.
+                if operand.as_ref() == entry(src).ok().as_ref() {
+                    return Err(same_file(src, dst));
+                }
                 return Err(refuse());
             }
             let through = target.is_symlink()
@@ -759,8 +764,14 @@ impl Engine {
                     open(src)?;
                 }
                 if let Some(b) = lookup(path)? {
+                    if id(&b) == id(m) {
+                        let kept = if moving { "moved" } else { "copied" };
+                        let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+                        let text =
+                            format!("backing up {to} might destroy source;  {from} not {kept}");
+                        return Err(said(io::ErrorKind::InvalidInput, text));
+                    }
                     if self.destinations.contains(&entry(path)?)
-                        || id(&b) == id(m)
                         || id(&b) == id(target)
                         || id(&b) == id(&fs::symlink_metadata(src)?)
                     {
@@ -1018,82 +1029,6 @@ impl Engine {
             transfer(&mut input, &mut output, self.holes(m))?;
         }
         self.attributes(src, dst, m)
-    }
-
-    /// The copy has its mode, but not the list. A move goes on, as the
-    /// reference's does.
-    fn without_acl(&self, src: &Path, dst: &Path, bits: u32, e: io::Error) {
-        let to = bu_quote::locale(self.name(dst));
-        let reason = bu_diag::file_error(&e);
-        (self.options.warn)(&format!("preserving permissions for {to}: {reason}"));
-        self.incomplete.set(true);
-        let safe = bu_sys::acl::mode_without(src, bits);
-        if safe != bits {
-            let _ = fs::set_permissions(dst, fs::Permissions::from_mode(safe));
-        }
-    }
-
-    fn attributes(&self, src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
-        let p = self.options.preserve;
-        let (owner, group, mut mode) = match self.options.operation {
-            Operation::Install { mode, owner, group } => (owner, group, Some(mode)),
-            _ => (
-                p.ownership.then(|| m.uid()),
-                p.ownership.then(|| m.gid()),
-                p.mode.then(|| m.mode() & 0o7777),
-            ),
-        };
-        if owner.is_some() || group.is_some() {
-            let change = if m.is_symlink() {
-                unix::lchown(dst, owner, group)
-            } else {
-                unix::chown(dst, owner, group)
-            };
-            if let Err(e) = change {
-                if matches!(self.options.operation, Operation::Install { .. }) {
-                    return Err(io::Error::new(e.kind(), OwnershipError(e)));
-                }
-                // Only implicit preservation can tolerate unprivileged EPERM.
-                if e.raw_os_error() != Some(bu_sys::errno::EPERM) || bu_sys::user_ids().1 == 0 {
-                    let name = self.shown(dst);
-                    return Err(failed(e, || {
-                        format!("failed to preserve ownership for {name}")
-                    }));
-                }
-                mode = mode.map(|bits| bits & !0o6000);
-            }
-        }
-        // A new owner takes away file capabilities, which are an attribute,
-        // and a mode without write permission refuses attributes.
-        self.copy_xattrs(src, dst, m);
-        let installing = matches!(self.options.operation, Operation::Install { .. });
-        if installing {
-            // Only what the requested mode gives, whatever the directory's
-            // default list or an older file says.
-            let _ = bu_sys::acl::remove(dst, false, true);
-        }
-        // Changing ownership can clear set-ID bits.
-        if let Some(bits) = mode.filter(|_| !m.is_symlink()) {
-            fs::set_permissions(dst, fs::Permissions::from_mode(bits)).map_err(|e| {
-                let name = self.shown(dst);
-                failed(e, || format!("setting permissions for {name}"))
-            })?;
-            if !installing {
-                if let Err(e) = bu_sys::acl::copy(src, dst, m.is_dir()) {
-                    self.without_acl(src, dst, bits, e);
-                }
-            }
-        }
-        if p.timestamps {
-            bu_sys::set_file_times(
-                dst,
-                (m.atime(), m.atime_nsec()),
-                (m.mtime(), m.mtime_nsec()),
-                m.is_symlink(),
-            )
-            .map_err(|e| failed(e, || format!("preserving times for {}", self.shown(dst))))?;
-        }
-        Ok(())
     }
 }
 

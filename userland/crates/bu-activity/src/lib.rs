@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_proc::Proc;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     ffi::{OsStr, OsString},
     fs,

@@ -1,0 +1,139 @@
+.\" A page of our own, for the mdoc(7) macros.
+.Dd December 1, 2026
+.Dt LAMP 8
+.Os
+.Sh NAME
+.Nm lamp ,
+.Nm lampd
+.Nd tend the lamps of a lighthouse
+.Sh SYNOPSIS
+.Nm
+.Op Fl dv
+.Op Fl c Ar file
+.Op Fl i Ar seconds | Cm never
+.Ar lamp ...
+.Nm lampd
+.Fl f
+.Sh DESCRIPTION
+The
+.Nm
+command lights each
+.Ar lamp
+and keeps it lit.
+It reads
+.Pa /etc/lamp.conf ,
+described in
+.Xr lamp.conf 5 ,
+and then the file that
+.Fl c
+names.
+.Pp
+The options are as follows:
+.Bl -tag -width "-i seconds"
+.It Fl c Ar file
+Read
+.Ar file
+after the usual one.
+.It Fl d , -debug
+Stay in the foreground, and write what happens to standard error.
+.It Fl i Ar seconds | Cm never
+Look at the lamps again after so many
+.Ar seconds .
+With
+.Cm never ,
+look once.
+.It Fl v
+Say more.
+.El
+.Ss Colors
+The colors are:
+.Bl -bullet -compact -offset indent
+.It
+white, which every lighthouse has
+.It
+red, for the
+.Em port
+side
+.It
+green, for the
+.Sy starboard
+side
+.El
+.Pp
+A lamp goes through these steps:
+.Bl -enum
+.It
+It is dark.
+.It
+It warms up, for as long as
+.Va lamp_warmup
+says.
+.It
+It shines.
+.El
+.Pp
+The settings and their units:
+.Bl -column "lamp_warmup" "candela" -offset indent
+.It Sy Setting Ta Sy Unit Ta Sy Default
+.It Va lamp_warmup Ta seconds Ta 30
+.It Va lamp_power Ta candela Ta 1200
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ev
+.It Ev LAMP_CONF
+Another file instead of
+.Pa /etc/lamp.conf .
+.El
+.Sh FILES
+.Bl -hang -width "/var/run/lamp.pid"
+.It Pa /etc/lamp.conf
+The settings.
+.It Pa /var/run/lamp.pid
+The process that tends the lamps.
+.El
+.Sh EXIT STATUS
+.Ex -std lamp lampd
+.Sh EXAMPLES
+Light two lamps, and look at them every minute:
+.Bd -literal -offset indent
+$ lamp -i 60 north south
+north: lit
+south: lit
+.Ed
+.Pp
+Do it once:
+.Dl lamp -i never north
+.Sh DIAGNOSTICS
+.Bl -diag
+.It "lamp %s: no oil"
+The lamp has run dry.
+.It "lamp %s: too much wind"
+Close the window.
+.El
+.Sh SEE ALSO
+.Xr kill 1 ,
+.Xr lamp.conf 5
+.Rs
+.%A A. Keeper
+.%A B. Keeper
+.%T Notes on Light
+.%B The Lighthouse Book
+.%V 2
+.%P pp. 10-14
+.%D 1901
+.Re
+.Sh STANDARDS
+The exit status is that of
+.St -p1003.1-2008 .
+.Sh HISTORY
+A
+.Nm
+command appeared in
+.Bx 4.4 .
+.Sh AUTHORS
+.An A. Keeper Aq Mt keeper@example.org
+.Sh BUGS
+It cannot tell the sun from a lamp
+.Pq see Sx Colors .
+.Sh CAVEATS
+.No Never So look into Sc the light Ns .

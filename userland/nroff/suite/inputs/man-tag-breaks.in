@@ -1,0 +1,26 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH a
+.TP 12
+representation:characteristic=understanding:international=hyphenation:consideration=representation
+body
+.SH b
+.TP 12
+representation\:characteristic=understanding\:international=hyphenation\:consideration=representation
+body
+.SH c
+.ad l
+.TP 12
+representation\:characteristic=understanding\:international=hyphenation\:consideration=representation
+body
+.SH d
+.TP 12
+.B representation\: characteristic=understanding\: international=hyphenation\: consideration=representation
+body
+.SH e
+.ad l
+representation]\:[:characteristic=understanding]\:[:international=hyphenation]\:[:consideration=representation
+body
+.SH f
+.ad l
+representation\/\fR]\:[:\fBcharacteristic\fR=\,\fIunderstanding\/\fR]\:[:\fBinternational\fR=\,\fIhyphenation\/\fR]\:[:\fBconsideration\fR=\,\fIrepresentation
+body

@@ -1,0 +1,97 @@
+LAMP(8)                  System Manager's Manual                LAMP(8)
+
+NAME
+       lamp, lampd -- tend the lamps of a lighthouse
+
+SYNOPSIS
+       lamp [-dv] [-c file] [-i seconds | never] lamp ...
+       lampd -f
+
+DESCRIPTION
+       The  lamp  command  lights each lamp and keeps it lit.  It reads
+       /etc/lamp.conf, described in lamp.conf(5),  and  then  the  file
+       that -c names.
+
+       The options are as follows:
+
+       -c file     Read file after the usual one.
+
+       -d, --debug
+                   Stay  in  the  foreground, and write what happens to
+                   standard error.
+
+       -i seconds | never
+                   Look at the lamps again after so many seconds.  With
+                   never, look once.
+
+       -v          Say more.
+
+   Colors
+       The colors are:
+             o   white, which every lighthouse has
+             o   red, for the port side
+             o   green, for the starboard side
+
+       A lamp goes through these steps:
+
+       1.   It is dark.
+
+       2.   It warms up, for as long as lamp_warmup says.
+
+       3.   It shines.
+
+       The settings and their units:
+
+             Setting        Unit       Default
+             lamp_warmup    seconds    30
+             lamp_power     candela    1200
+
+ENVIRONMENT
+       LAMP_CONF        Another file instead of /etc/lamp.conf.
+
+FILES
+       /etc/lamp.conf     The settings.
+
+       /var/run/lamp.pid  The process that tends the lamps.
+
+EXIT STATUS
+       The lamp and lampd utilities exit 0 on success, and >0 if an er-
+       ror occurs.
+
+EXAMPLES
+       Light two lamps, and look at them every minute:
+
+             $ lamp -i 60 north south
+             north: lit
+             south: lit
+
+       Do it once:
+             lamp -i never north
+
+DIAGNOSTICS
+       lamp %s: no oil  The lamp has run dry.
+
+       lamp %s: too much wind  Close the window.
+
+SEE ALSO
+       kill(1), lamp.conf(5)
+
+       A. Keeper and B. Keeper, "Notes on Light", The Lighthouse  Book,
+       2, pp. 10-14, 1901.
+
+STANDARDS
+       The exit status is that of IEEE Std 1003.1-2008 ("POSIX.1").
+
+HISTORY
+       A lamp command appeared in 4.4BSD.
+
+AUTHORS
+       A. Keeper <keeper@example.org>
+
+BUGS
+       It cannot tell the sun from a lamp (see "Colors").
+
+CAVEATS
+       Never 'look into' the light.
+
+Debian                      December 1, 2026                    LAMP(8)

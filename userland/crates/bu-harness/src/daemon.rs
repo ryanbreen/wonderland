@@ -55,7 +55,7 @@ impl Client {
             ("nc", "listen") => {
                 let (reader, writer) = io::pipe()?;
                 cmd.stderr(writer);
-                thread::spawn(move || listen(reader, 49388))
+                thread::spawn(move || listen(reader, 29388))
             }
             ("tftpd", "download") => {
                 let server = UdpSocket::bind((LOCAL, 0))?;

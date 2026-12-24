@@ -1,7 +1,7 @@
 //! Terminal output: rows of characters, with bold, underlining, and color as
 //! ECMA-48 sequences or as overstrikes.
 use super::{layout::Style, Font, Settings};
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Cell {
@@ -103,6 +103,8 @@ impl Line<'_> {
             return;
         }
         let Font { bold, italic } = cell.style.font;
+        // The layout counts a mark on its own as a column.
+        let alone = is_mark(&cell.text);
         for c in cell.text.chars() {
             if c == '\x08' {
                 self.out.push(c);
@@ -122,9 +124,59 @@ impl Line<'_> {
                 }
             }
             self.out.push(c);
-            self.column += columns;
+            self.column += if alone { 1 } else { columns };
         }
     }
+}
+
+fn is_mark(text: &str) -> bool {
+    let mut chars = text.chars();
+    let first = chars.next();
+    chars.next().is_none() && first.is_some_and(|c| c != '\x08' && bu_locale::wcwidth(c) <= 0)
+}
+
+/// A row without fonts. Text printed over other text replaces it, as col(1)
+/// with -b has it.
+fn plain(cells: &[Cell]) -> String {
+    let mut row: BTreeMap<i64, char> = BTreeMap::new();
+    let mut marks: Vec<(i64, char)> = Vec::new();
+    for cell in cells.iter().filter(|cell| !cell.link) {
+        let mut column = cell.column;
+        if &*cell.text == "\u{ad}" {
+            continue;
+        }
+        if is_mark(&cell.text) {
+            row.extend(cell.text.chars().map(|c| (column, c)));
+            continue;
+        }
+        for c in cell.text.chars() {
+            match (c, i64::from(bu_locale::wcwidth(c).max(0))) {
+                ('\x08', _) => column = (column - 1).max(0),
+                (_, 0) => marks.push((column - 1, c)),
+                // These come out as blanks, as many as they are wide.
+                ('\u{a0}' | '\u{3000}', columns) => column += columns,
+                (_, columns) => {
+                    marks.retain(|(at, _)| *at != column);
+                    row.insert(column, c);
+                    column += columns;
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut at = 0;
+    for (column, c) in row {
+        // The second half of a wide character is not a place for another.
+        if column < at {
+            continue;
+        }
+        out.extend(std::iter::repeat_n(' ', (column - at) as usize));
+        out.push(c);
+        at = column + i64::from(bu_locale::wcwidth(c).max(1));
+        out.extend(marks.iter().filter(|m| m.0 == column).map(|m| m.1));
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    out
 }
 
 /// Print a page of `rows` rows. The cells are in order.
@@ -137,6 +189,11 @@ pub(crate) fn render(cells: &[Cell], rows: i64, settings: &Settings, out: &mut V
             style: Style::default(),
             settings,
         };
+        if settings.plain {
+            let row: Vec<Cell> =
+                std::iter::from_fn(|| cells.next_if(|c| c.row == row).cloned()).collect();
+            line.out = plain(&row);
+        }
         while let Some(cell) = cells.next_if(|c| c.row == row) {
             line.put(cell);
         }

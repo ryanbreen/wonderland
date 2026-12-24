@@ -11,6 +11,24 @@ impl<const N: usize> Num<N> {
         Self(limbs)
     };
 
+    /// A constant from its digits in base 16. It has as many as the limbs take.
+    pub(super) const fn hex(text: &str) -> Self {
+        let text = text.as_bytes();
+        assert!(text.len() <= 16 * N);
+        let mut limbs = [0; N];
+        let mut i = 0;
+        while i < text.len() {
+            let digit = match text[text.len() - 1 - i] {
+                b @ b'0'..=b'9' => b - b'0',
+                b @ b'a'..=b'f' => b - b'a' + 10,
+                _ => panic!("not a digit"),
+            };
+            limbs[i / 16] |= (digit as u64) << (4 * (i % 16));
+            i += 1;
+        }
+        Self(limbs)
+    }
+
     pub(super) fn read(bytes: &[u8]) -> Self {
         let mut out = Self::ZERO;
         for (word, chunk) in out.0.iter_mut().zip(bytes.rchunks(8)) {
@@ -80,6 +98,11 @@ impl<const N: usize> Num<N> {
 pub(super) struct Field<const N: usize> {
     pub(super) m: Num<N>,
     factor: u64,
+    /// R, the first number that does not fit, less the modulus. To subtract
+    /// this is to add the modulus.
+    wrap: Num<N>,
+    /// R modulo the modulus, which stands for one.
+    one: Num<N>,
 }
 
 impl<const N: usize> Field<N> {
@@ -91,15 +114,32 @@ impl<const N: usize> Field<N> {
             inv = inv.wrapping_mul(2u64.wrapping_sub(m.0[0].wrapping_mul(inv)));
             i += 1;
         }
+        let wrap = less(&[0; N], &m.0).0;
+        let mut one = wrap;
+        // Any modulus of whole limbs is above R/2. Take a smaller one away as
+        // often as it takes, from its highest bit down. All of this is public.
+        let mut zeros = 0;
+        while m.0[N - 1 - zeros / 64] >> (63 - zeros % 64) & 1 == 0 {
+            zeros += 1;
+        }
+        if zeros > 0 {
+            one = Num::<N>::ONE.0;
+            let mut i = 0;
+            while i < 64 * N {
+                one = doubled(&one, &m.0);
+                i += 1;
+            }
+        }
         Self {
             m,
             factor: inv.wrapping_neg(),
+            wrap: Num(wrap),
+            one: Num(one),
         }
     }
 
     pub(super) fn one(&self) -> Num<N> {
-        // Each modulus has its top bit set, so R mod m = R - m.
-        Num::ZERO.sub(self.m).0
+        self.one
     }
 
     pub(super) fn encode(&self, mut x: Num<N>) -> Num<N> {
@@ -120,7 +160,7 @@ impl<const N: usize> Field<N> {
     pub(super) fn sub(&self, a: Num<N>, b: Num<N>) -> Num<N> {
         let (d, borrow) = a.sub(b);
         // Subtract R-m on underflow, which adds m modulo R.
-        d.select(d.sub(self.one()).0, borrow)
+        d.select(d.sub(self.wrap).0, borrow)
     }
 
     // Montgomery product a*b/R. Each round adds one column of a*b,
@@ -168,16 +208,72 @@ impl<const N: usize> Field<N> {
         self.add(self.twice(a), a)
     }
 
-    pub(super) fn inverse(&self, a: Num<N>) -> Num<N> {
+    pub(super) fn negative(&self, a: Num<N>) -> Num<N> {
+        self.sub(Num::ZERO, a)
+    }
+    /// A power whose exponent is public.
+    pub(super) fn power(&self, a: Num<N>, exponent: Num<N>) -> Num<N> {
         let mut r = self.one();
-        let exponent = self.m.sub(Num::ONE).0.sub(Num::ONE).0;
         for bit in exponent.bits() {
             r = self.square(r);
             if bit != 0 {
-                // Only the fixed, public exponent m-2.
                 r = self.mul(r, a);
             }
         }
         r
+    }
+    /// A power whose exponent of these bits, the highest first, is secret.
+    pub(super) fn secret_power(&self, a: Num<N>, exponent: impl Iterator<Item = u64>) -> Num<N> {
+        let mut r = self.one();
+        for bit in exponent {
+            r = self.square(r);
+            r = r.select(self.mul(r, a), bit);
+        }
+        r
+    }
+    /// The inverse, for a prime modulus.
+    pub(super) fn inverse(&self, a: Num<N>) -> Num<N> {
+        self.power(a, self.m.sub(Num::ONE).0.sub(Num::ONE).0)
+    }
+    /// A number of any size modulo this one, in constant time for its size.
+    pub(super) fn whole(&self, bytes: impl IntoIterator<Item = u8>) -> Num<N> {
+        let mut k = Num::ZERO;
+        for byte in bytes {
+            for i in (0..8).rev() {
+                k = self.add(k, k);
+                k = k.select(self.add(k, Num::ONE), u64::from(byte >> i & 1));
+            }
+        }
+        k
+    }
+}
+
+/// The difference modulo R, and whether it is below zero.
+const fn less<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
+    let mut out = [0; N];
+    let mut borrow = false;
+    let mut i = 0;
+    while i < N {
+        let (d, first) = a[i].overflowing_sub(b[i]);
+        let (d, second) = d.overflowing_sub(borrow as u64);
+        out[i] = d;
+        borrow = first || second;
+        i += 1;
+    }
+    (out, borrow)
+}
+/// Twice a public number below the modulus, modulo that.
+const fn doubled<const N: usize>(a: &[u64; N], m: &[u64; N]) -> [u64; N] {
+    let mut twice = [0; N];
+    let mut carry = 0;
+    let mut i = 0;
+    while i < N {
+        twice[i] = a[i] << 1 | carry;
+        carry = a[i] >> 63;
+        i += 1;
+    }
+    match less(&twice, m) {
+        (_, true) if carry == 0 => twice,
+        (d, _) => d,
     }
 }

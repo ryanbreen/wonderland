@@ -447,6 +447,334 @@
       ],
       "source": "gnu",
       "fixture": "files"
+    },
+    {
+      "id": "mdoc-library",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-options",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-wrapping",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-tags",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-numbers",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-widths",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-diagnostics",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-standards",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-devices",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-declarations",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-prototypes",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-hyphens",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-literal",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-displays",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-columns",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-synopsis",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-page",
+      "argv": [
+        "-mdoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-calls",
+      "argv": [
+        "-mdoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-sgr",
+      "argv": [
+        "-mandoc",
+        "-Tutf8",
+        "-rLL=60n",
+        "-rLT=60n"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-boxes",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-edges",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-bars",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-rules",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-spans",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-page",
+      "argv": [
+        "-t",
+        "-man",
+        "-c",
+        "-Tutf8"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-ascii",
+      "argv": [
+        "-t",
+        "-man",
+        "-c",
+        "-Tascii"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-latin1",
+      "argv": [
+        "-t",
+        "-man",
+        "-Tlatin1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-source",
+      "argv": [
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-long-words",
+      "argv": [
+        "-man",
+        "-c",
+        "-Tutf8"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-tag-breaks",
+      "argv": [
+        "-man",
+        "-c",
+        "-Tutf8"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-ragged-breaks",
+      "argv": [
+        "-man",
+        "-c",
+        "-Tutf8"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-page-breaks",
+      "argv": [
+        "-man",
+        "-c",
+        "-Tutf8"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-untitled",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-late-title",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-late-title",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-unknown",
+      "argv": [
+        "-mdoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pages-of-both-kinds",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-point",
+      "argv": [
+        "-t"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-empty-blocks",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
     }
   ]
 }

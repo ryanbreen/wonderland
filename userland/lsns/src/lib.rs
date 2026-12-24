@@ -504,12 +504,13 @@ fn list(given: &Options<'_>, root: &Path, kernel: &mut dyn Kernel, out: &mut dyn
         column,
         parents: parents(&lines, relation),
         ascii: bu_table::ascii_only(),
+        ..Tree::default()
     });
     let mut rows = Vec::with_capacity(lines.len());
     for line in &lines {
         rows.push(columns.iter().map(|column| listing.cell(line, column.name, kernel)).collect());
     }
-    let table = Table { name: "namespaces", columns, rows, tree };
+    let table = Table { name: "namespaces", columns, rows, tree, ..Table::default() };
     table
         .print(out, given.format, !given.no_headings)
         .map_err(|e| Some(bu_diag::write_error(&e)))
@@ -520,7 +521,10 @@ fn filter(text: &[u8]) -> Result<bu_filter::Filter, Failure> {
     let column = |word: &[u8]| {
         let known = COLUMNS.iter().find(|(column, _)| column.name.as_bytes().eq_ignore_ascii_case(word));
         known
-            .map(|(column, _)| (column.name.to_owned(), column.kind == bu_table::Kind::Number))
+            .map(|(column, _)| {
+                let number = column.kind == bu_table::Kind::Number;
+                (column.name.to_owned(), if number { bu_filter::Kind::Number } else { bu_filter::Kind::Text })
+            })
             .ok_or_else(|| io::Error::other(format!("{unknown}{}", String::from_utf8_lossy(word))))
     };
     bu_filter::parse(text, &column).map_err(|e| {

@@ -6,7 +6,7 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, tftp, smtp, smtps, file, ipfs, and ipns. A URL
+schemes are http, https, ftp, ftps, tftp, smtp, smtps, file, ipfs, and ipns. A URL
 without one uses HTTP, or FTP or SMTP when its host starts with ftp or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
@@ -232,7 +232,7 @@ that a login needs count as redirects here.
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, tftp, smtp, and smtps, at all or after a
+Allow only some of http, https, ftp, ftps, tftp, smtp, and smtps, at all or after a
 redirect.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
@@ -299,13 +299,20 @@ Speak HTTP/2 with an HTTPS proxy that agrees to it. When the proxy then asks for
 HTTP/1.1 after all, the request goes there again that way. When it says so to the
 request for a tunnel, the transfer ends with status 56, as in the original curl.
 .TP
-.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
+.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-crlfile FILE, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
 Do for the TLS to a proxy what the options without proxy\- in their names do for
-the server. No other option about TLS reaches the proxy, and neither do the
-variables that name authorities.
+the server. Of the other options about TLS, only
+.BR \-\-capath " and " \-\-crlfile
+reach a proxy that has none of its own, and the variables that name authorities
+do not.
 .TP
-.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE
-Show this certificate to a proxy that asks for one.
+.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD
+Show this certificate to a proxy that asks for one, as the options without proxy\-
+do for a server.
+.TP
+.B \-\-proxy\-tlsuser NAME, \-\-proxy\-tlspassword PASSWORD, \-\-proxy\-tlsauthtype SRP
+Log in to an HTTPS proxy during the handshake, as the options without proxy\- do
+at a server.
 .TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
@@ -335,8 +342,13 @@ such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. Thi
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively. For a mail,
-the setup lasts until the server knows the user.
+Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
+mail, the setup lasts until the server knows the user. With FTP over TLS, the
+handshake on each data connection then has as much time once more. A handshake
+that waits for data to send ahead with
+.B \-\-tls\-earlydata
+has only the limit of
+.BR \-m .
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
 Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
@@ -344,7 +356,9 @@ for SECONDS (default 30).
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
-stand for powers of 1024. TFTP has no limit.
+stand for powers of 1024. TFTP has no limit. With
+.BR \-\-tls\-earlydata ,
+the bytes of the first second go out at once.
 .TP
 .B \-\-rate N/UNIT
 Start at most N transfers for each s, m, h, or d. A number can stand before the
@@ -463,16 +477,27 @@ that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply.
+apply, except that signatures with SHA\-224 count, that key encipherment or key
+agreement is always enough as the use of a key, and that a certificate whose
+subjectAltName has no DNS name or address can name the host in the last common name
+of its subject. The system on macOS takes no such name, so there it needs
+.B \-\-cacert
+or
+.BR \-\-capath .
 .PP
 Without the options below, the variable CURL_CA_BUNDLE can name a file of
 authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
-file and SSL_CERT_DIR a directory. One that names no usable file ends the
-transfer with status 77.
+file and SSL_CERT_DIR a directory. They count as the two options below. A file
+without a certificate ends the transfer with status 77.
 .TP
 .B \-\-cacert FILE, \-\-capath DIR
-Trust the certificate authorities in FILE or in the files of DIR, and no
-others. The names of the files in DIR do not matter.
+Trust the certificates in FILE, or in the files of DIR whose names are a hash of
+eight digits, a period, and a number, as c_rehash(1ssl) names them. DIR can be
+several directories with colons between them. As with the original curl in Debian,
+FILE stands in for /etc/ssl/certs/ca\-certificates.crt alone and DIR for /etc/ssl/certs
+alone, so the other one of the two still counts. To trust no other authorities,
+give both options. On macOS only what they name counts. The certificate of a server
+can be in FILE too, and then needs no authority.
 .TP
 .B \-\-dump\-ca\-embed
 Print nothing, as this curl has no authorities built in.
@@ -480,14 +505,30 @@ Print nothing, as this curl has no authorities built in.
 .B \-E, \-\-cert FILE, \-\-key FILE
 Show the certificate in the first file to a server that asks for one, with the
 intermediate ones that follow it there, and prove it with the private key in the
-second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
-bits, or EC on P-256 or P-384. A key with a password is unsupported, so what follows a colon in the name
-of the certificate is dropped. Put a backslash before a colon of the name. Only
+second. One file can hold both. Keys can be RSA of 2048 to 8192 bits, for PSS
+alone too, or EC on P-256, P-384, P-521, or a brainpool curve of 256, 384, or
+512 bits, or Ed25519 or Ed448. A password for the key can follow the name of the
+certificate and a colon. Put a backslash before a colon of the name itself. Only
 the scheme, host, and port of the URL see the certificate, and no server that a
 redirect leads to does.
 .TP
+.B \-\-pass PASSWORD
+The password for the private key, unless a later
+.B \-\-cert
+has one. Without either, ask for it on the terminal, or on standard error and
+read it from standard input when there is none. Transfers at the same time ask
+one after another. A key in PEM can be locked in the way of PKCS #8, with
+PBKDF2 or scrypt, or in the older way, with fields that start with DEK-Info. The
+cipher is AES or Triple DES in CBC mode. A key in DER can have no password.
+.TP
 .B \-\-cert\-type TYPE, \-\-key\-type TYPE
-PEM (the default) or DER.
+PEM (the default) or DER. A certificate can also be in a file of type P12, which
+is PKCS #12, with its key and perhaps a password, and then
+.B \-\-key
+does not count. Its other certificates go along, each issuer after the
+certificate that it signed. As with the original curl in Debian, files locked with RC2 or RC4 do not open. The types
+ENG and PROV, and names that start with pkcs11:, end with status 58, as there are
+no engines, providers, or tokens.
 .TP
 .B \-\-pinnedpubkey PIN
 Go on only if the public key of the server is this one, and end with status 90
@@ -498,20 +539,91 @@ SHA-256 digest of the key in DER. Separate several digests with semicolons.
 .TP
 .B \-\-ciphers LIST, \-\-tls13\-ciphers LIST
 Offer only these suites for TLS 1.2, or for TLS 1.3. The names are those of
-OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256. Colons,
-commas, or spaces separate them. An unknown name beside a known one changes
-nothing, and a list with no known name ends with status 59. ALL, DEFAULT, HIGH,
-and the like stand for all the suites, and no other word for a group of suites is
-known.
+OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256, or of the
+RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name beside a
+known one changes nothing, and a list that leaves no suite ends with status 59.
+.IP
+In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS;
+the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is
+SRP without a certificate; the ciphers AES,
+AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
+suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had
+them. A plus joins words that all have to fit. An exclamation mark in front keeps
+the suites out, a minus takes them out for now, and a plus moves them to the end.
+DEFAULT can come first, for what curl offers without the option. @STRENGTH puts
+the longest keys first, and @SECLEVEL=1 allows RSA keys and Diffie-Hellman fields
+from 1024 bits on, which are weak, where 2048 is the least otherwise. @SECLEVEL=0
+does no more than that, and 3 to 5 are not there.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
-Offer only these groups, from X25519, P-256, and P-384, or only these signature
-algorithms, as in ECDSA+SHA256 and rsa_pss_rsae_sha256. Colons separate them. An
-unknown name ends with status 59.
+Offer only these groups for the exchange of keys, or only these signature
+algorithms, the preferred ones first. Colons separate them, and no name depends
+on case. An unknown name ends with status 59, unless it follows a question mark.
+.IP
+The groups are X25519, X448, P-256, P-384, P-521, ffdhe2048, ffdhe3072,
+ffdhe4096, ffdhe6144, ffdhe8192, brainpoolP256r1tls13, brainpoolP384r1tls13,
+brainpoolP512r1tls13, MLKEM512, MLKEM768, MLKEM1024, X25519MLKEM768,
+SecP256r1MLKEM768, and SecP384r1MLKEM1024. TLS 1.2 has the first five, and
+without any of them only the suites that need no curve can work there. DEFAULT
+stands for what curl offers without the option, which is X25519MLKEM768, X25519,
+P-256, X448, P-384, P-521, ffdhe2048, and ffdhe3072. The first message has a key
+for the first group, or for each one that follows an asterisk. A minus takes a
+group away again.
+.IP
+The signature algorithms have the names of RFC 8446, as in ecdsa_secp256r1_sha256,
+ed25519, and rsa_pss_rsae_sha256, or those of a key and a hash, as in
+ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. None with SHA-1 is safe enough to
+offer, and there is no support for DSA and ML-DSA.
+.TP
+.B \-\-tlsuser NAME, \-\-tlspassword PASSWORD, \-\-tlsauthtype SRP
+Log in with this name and this password during the handshake (TLS-SRP, RFC 5054).
+The server sees the name in clear text, as does anyone on the way, but no one sees
+the password, and a server that does not know it cannot go on. SRP is the one type
+there is, and the other two options need no
+.BR \-\-tlsauthtype .
+Only TLS 1.2 has this login. A server that speaks TLS 1.3 never looks at it, so add
+.B \-\-tls\-max 1.2
+to insist on it. All suites for TLS 1.2 are then those with SRP, unless
+.B \-\-ciphers
+names others. The login goes to the first server only, and not to one that it
+redirects to.
+The name and the password go in as the bytes that were typed, as with the original
+curl, and not in the one form that RFC 5054 asks for. So an accented letter has to be
+written as it was when the server learned the password.
+.IP
+A server can have no certificate with this. The password is then the one thing that
+vouches for it, which only
+.B \-k
+accepts, and
+.B \-\-pinnedpubkey
+and
+.B \-\-cert\-status
+have nothing to look at. A server that picks a group of numbers outside of RFC 5054
+ends the transfer. Suites with a DSA certificate have no support.
 .TP
 .B \-\-cert\-status
-Require proof from the authority that the certificate still counts. This curl
-cannot read such a proof, so an HTTPS transfer ends with status 91.
+Ask the server for proof from its authority that the certificate still counts
+(OCSP, as RFC 6066 has a server pass it on), and end with status 91 when there is
+none, when it is too old, or when it says otherwise. The server has to send the
+certificate of its authority too. With
+.B \-k
+no proof is good enough. It does not reach a proxy.
+.TP
+.B \-\-crlfile FILE
+Refuse the certificates that a list in FILE revokes. FILE holds lists in PEM, one
+from each authority between the server and the root, which must be there and be
+current. It takes the whole way there, even when
+.B \-\-cacert
+names a certificate on it. If several authorities signed the one below them, the
+first certificate that fits decides, and those of
+.B \-\-cacert
+come before those that the server sends. There is no second try with another
+when its list is too old, so put the one with current lists first. If two lists from one authority differ, a certificate that either
+revokes does not count. Lists of changes and lists for some reasons only have no
+support. A file without a list ends the transfer with status 82.
+On macOS, name the authorities with
+.B \-\-cacert
+as well.
 .TP
 .B \-\-hsts FILE
 Use HTTPS for the hosts that FILE lists, and add those whose replies ask for that
@@ -532,6 +644,25 @@ Do not offer HTTP versions in TLS, which leaves HTTP/1.1.
 .TP
 .B \-k, \-\-insecure
 Skip peer certificate checks. This permits impersonation.
+.TP
+.B \-\-no\-sessionid
+Start every connection anew. Without this, a connection takes up the TLS session of
+an earlier one to the same server with the same options, which spares the
+certificates. Sessions end with the run of curl.
+.TP
+.B \-\-tls\-earlydata
+Send the start of a request along with the first message of TLS, which saves a
+round trip. This takes a session of TLS 1.3 from an earlier transfer with this
+option, a server that allows it, and an agreement on HTTP by ALPN, and it is not for
+connections through a proxy. The request and its body go ahead, up to 16384 bytes
+over HTTP/2, 65536 over HTTP/1.1, or what the server allows. If the server refuses them, they go out again after the
+handshake.
+.sp
+Someone on the way can send such a request to the server once more. So use this only
+where doing it twice does no harm.
+.sp
+%{tls_earlydata} of \-w is the number of bytes that the server took, or below 0 the
+number that it refused.
 .SH FTP
 .TP
 .B \-l, \-\-list\-only
@@ -569,9 +700,22 @@ Answer a request for an account, or send COMMAND when the server refuses the nam
 of the user.
 .TP
 .B \-\-ssl, \-\-ssl\-reqd, \-\-ftp\-ssl\-control, \-\-ftp\-ssl\-ccc, \-\-ftp\-ssl\-ccc\-mode MODE
-FTP over TLS is unsupported, so the second and the third end an FTP transfer with
-status 64 before any login. The first goes on without TLS. None of them matters
-for HTTPS. The first three count for mail too.
+Ask the server of an ftp:// URL for TLS before the login. With the first, the
+transfer goes on without TLS when the server refuses, so anyone in between can
+read the password. The second ends with status 64 then. Both protect the data as
+well, and the third only the commands and the login. An ftps:// URL has TLS from the start,
+on port 990 unless it names one, for the commands and for the data.
+.sp
+The connections for data take up the TLS session of the commands, as many servers
+demand, so \-\-no\-sessionid can keep a transfer from working.
+.sp
+The last two go back to clear commands after the login, which helps a firewall
+that has to follow them. MODE tells who ends TLS first: the server (passive, the
+default) or this side (active). The original curl 8.14.1 fails after that. This
+one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
+waits, for as long as \-m lets it.
+.sp
+The first three count for mail too.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
@@ -722,8 +866,12 @@ how far it is, once a second. The others show a bar instead of the table.
 .TP
 .B \-v, \-\-verbose
 Tell on standard error what happens. An asterisk starts a note, > a line that
-goes out, < one that arrives, and { or } the size of data. Logins show, so take
-care where you post it.
+goes out, < one that arrives, and { or } the size of data. The notes tell each
+step of TLS, what the two sides agree on, and whose certificate the server has.
+Logins show, so take care where you post it. Control characters in the names of a
+certificate show as \e and two hexadecimal digits, as \e0A for a new line. So they
+do in errors and in %{certs}. The original writes them as they are, which lets a
+server add notes of its own, such as that a certificate is good.
 .TP
 .B \-\-trace FILE, \-\-trace\-ascii FILE
 Write that and every byte to FILE, with hexadecimal digits or without. A dash
@@ -763,8 +911,10 @@ scheme, user, password, options, host, port, path, query, fragment, or zoneid.
 %{conn_id}, %{xfer_id}, %{local_ip}, %{local_port}, %{remote_ip}, %{remote_port},
 %{proxy_used}, %{ssl_verify_result}, %{proxy_ssl_verify_result},
 %{tls_earlydata}, %{certs}, %{ftp_entry_path}, and %{filename_effective} give the
-rest. This curl does not collect certificates, so %{num_certs} is 0 and %{certs}
-is empty.
+rest. %{num_certs} counts the certificates that came with the last new
+connection, and %{certs} describes each, before the certificate in PEM. The two
+about verification are numbers of
+verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
 .IP
 %{json} is an object with all of these, and %{header_json} one with the header
 fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
@@ -779,7 +929,7 @@ sense, 22 for HTTP failure with
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for an unknown compression, 63 for a file that is too large, 64
-for FTP or mail that needs TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
+for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
 Up to five connections stay open for later requests. One that holds bytes past
@@ -807,16 +957,15 @@ in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
 .PP
-HTTP/3, logins with Negotiate, Kerberos, or SRP, alternative services, name
-servers of one's own choice, DNS over HTTPS, FTP over TLS, private keys with a
-password, and certificate revocation lists have no support. The options below
-say so and end with status 2, as the original curl
+HTTP/3, logins with Negotiate or Kerberos, alternative services, name
+servers of one's own choice, and DNS over HTTPS have no support. The options
+below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-vlan\-priority
 Unsupported.
 .TP
-.B \-\-proxy\-crlfile, \-\-proxy\-negotiate, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-proxy\-negotiate
 Unsupported.
 .TP
 .B \-\-engine NAME
@@ -826,7 +975,7 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-no\-sessionid, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
+.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
@@ -835,19 +984,15 @@ Send small pieces at once, which is the default, or let the system gather them.
 .B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
 .TP
-.B \-\-proxy\-ca\-native, \-\-proxy\-pass PASSWORD, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
+.B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
-.PP
-With
-.BR \-v ,
-the steps of TLS and the certificate of the server stay out of what this curl
-tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4422, RFC 4954,
-RFC 5246, RFC 5321, RFC 7541, RFC 7628, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
-RFC 9113, and Microsoft's MS-NLMP.
+RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
+4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
+RFC 7914, RFC 8018, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

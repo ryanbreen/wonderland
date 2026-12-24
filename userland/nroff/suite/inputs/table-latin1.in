@@ -1,0 +1,37 @@
+'\" t
+.TH COLORS 7 2026-12-01 "Lamps 1.2" "Lamp Manual"
+.SH NAME
+colors \- the colors of lamps
+.SH DESCRIPTION
+The numbers are the ones that charts use.
+.PP
+.TS
+allbox center tab(@);
+cb cb cb
+l n c.
+Color@Range@Side
+white@12.5@both
+red@9@port
+green@7.25@starboard
+.TE
+.PP
+Longer notes stand in blocks of their own:
+.PP
+.TS
+tab(:);
+lb lbx
+lfI l.
+Name:Meaning
+_
+fixed:T{
+The light does not change at all, by day or by night, whatever the weather may be.
+T}
+flashing:T{
+The light is out for longer than it is lit. A chart gives the period, such as
+.B Fl 10s ,
+in seconds.
+T}
+occulting:The opposite.
+.TE
+.SH SEE ALSO
+.BR lamp (8)

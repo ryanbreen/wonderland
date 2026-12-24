@@ -1,0 +1,13 @@
+.Dd May 1, 2006
+.Dt A 3
+.Os
+.Sh SYNOPSIS
+.Ft "int"
+.Fn informationinternational "const int informationinternational" "int a"
+.Ft "int"
+.Fo informationinternational
+.Fa "const int informationinternational"
+.Fa "int a"
+.Fc
+.Ft "int informationinternational *"
+.Fn information "int a"

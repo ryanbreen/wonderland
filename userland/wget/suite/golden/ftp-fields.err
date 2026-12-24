@@ -1,6 +1,6 @@
---{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:49435/dir/b.txt
+--{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:29435/dir/b.txt
            => ‘-’
-Connecting to 127.0.0.1:49435... connected.
+Connecting to 127.0.0.1:29435... connected.
 220 Fixture FTP server ready.
 Logging in as ann ... 
 --> USER ann
@@ -26,7 +26,7 @@ Logging in as ann ...
 213 3
 --> PASV
 
-227 Entering Passive Mode (127,0,0,1,193,28).
+227 Entering Passive Mode (127,0,0,1,114,252).
 --> RETR b.txt
 
 150 Opening data connection.

@@ -1,0 +1,37 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH da05
+.TS
+center tab(@);
+|l l.
+xxxxx@b
+.TE
+.SH da06
+.TS
+center tab(@);
+|l l.
+xxxxxx@b
+.TE
+.SH db05
+.TS
+center tab(@);
+l l|.
+xxxxx@b
+.TE
+.SH db06
+.TS
+center tab(@);
+l l|.
+xxxxxx@b
+.TE
+.SH dc05
+.TS
+center tab(@);
+|l l|.
+xxxxx@b
+.TE
+.SH dc06
+.TS
+center tab(@);
+|l l|.
+xxxxxx@b
+.TE

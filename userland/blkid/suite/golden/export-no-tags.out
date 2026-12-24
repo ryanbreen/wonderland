@@ -1,0 +1,5 @@
+DEVNAME=xfs
+LABEL=xlabel
+
+DEVNAME=f2fs
+LABEL=flabel

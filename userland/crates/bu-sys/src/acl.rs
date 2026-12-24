@@ -136,29 +136,10 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
     Err(io::Error::from_raw_os_error(EOPNOTSUPP))
 }
 
-/// Give `to` the access ACL of `from`, and the default ACL of a directory. A
-/// file that has none, or that is where none can be, changes nothing.
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
-pub fn copy(from: &Path, to: &Path, directory: bool) -> io::Result<()> {
-    for default in [false, true] {
-        if default && !directory {
-            break;
-        }
-        let value = match get(from, default, true) {
-            // EOPNOTSUPP and ENOSYS.
-            Err(e) if matches!(e.raw_os_error(), Some(95 | 38)) => None,
-            other => other?,
-        };
-        if let Some(value) = value {
-            set(to, default, true, &value)?;
-        }
-    }
-    Ok(())
-}
-
-/// macOS keeps one list for each file, of its own kind (acl(3)).
+/// macOS keeps one list for each file, of its own kind (acl(3)). `to` gets the
+/// list of `from`, and loses its own when `from` has none.
 #[cfg(target_os = "macos")]
-pub fn copy(from: &Path, to: &Path, _: bool) -> io::Result<()> {
+pub fn copy_extended(from: &Path, to: &Path) -> io::Result<()> {
     use std::{
         ffi::{c_char, c_void, CString},
         os::unix::ffi::OsStrExt,
@@ -166,49 +147,52 @@ pub fn copy(from: &Path, to: &Path, _: bool) -> io::Result<()> {
     extern "C" {
         fn acl_get_file(path: *const c_char, kind: i32) -> *mut c_void;
         fn acl_set_file(path: *const c_char, kind: i32, acl: *mut c_void) -> i32;
+        fn acl_init(count: i32) -> *mut c_void;
         fn acl_free(acl: *mut c_void) -> i32;
     }
     /// ACL_TYPE_EXTENDED in <sys/acl.h>.
     const EXTENDED: i32 = 0x100;
+    /// The list of a file, or null for a file that has none.
+    fn list(path: &CString) -> io::Result<*mut c_void> {
+        // SAFETY: the call reads one terminated name, and returns null or a
+        // list for acl_free. Std has no access lists.
+        let acl = unsafe { acl_get_file(path.as_ptr(), EXTENDED) };
+        if acl.is_null() {
+            let e = io::Error::last_os_error();
+            // A file without a list answers ENOENT.
+            if e.kind() != io::ErrorKind::NotFound && e.raw_os_error() != Some(EOPNOTSUPP) {
+                return Err(e);
+            }
+        }
+        Ok(acl)
+    }
     let from = CString::new(from.as_os_str().as_bytes())?;
     let to = CString::new(to.as_os_str().as_bytes())?;
-    // SAFETY: the call reads one terminated name, and returns null or a list
-    // that acl_free releases below. Std has no access lists.
-    let acl = unsafe { acl_get_file(from.as_ptr(), EXTENDED) };
+    let mut acl = list(&from)?;
     if acl.is_null() {
-        let e = io::Error::last_os_error();
-        // A file without a list answers ENOENT.
-        let none = e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(EOPNOTSUPP);
-        return if none { Ok(()) } else { Err(e) };
+        let old = list(&to)?;
+        if old.is_null() {
+            return Ok(());
+        }
+        // SAFETY: old came from acl_get_file and is not used after this. An
+        // empty list, which takes the old one away, has no other needs.
+        acl = unsafe {
+            acl_free(old);
+            acl_init(0)
+        };
+        if acl.is_null() {
+            return Err(io::Error::last_os_error());
+        }
     }
-    // SAFETY: the name is terminated, and acl came from acl_get_file.
+    // SAFETY: the name is terminated, and acl is a list from the calls above.
     let set = unsafe { acl_set_file(to.as_ptr(), EXTENDED, acl) };
     let result = match set {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     };
-    // SAFETY: acl came from acl_get_file, and nothing uses it after this.
+    // SAFETY: nothing uses the list after this.
     unsafe { acl_free(acl) };
     result
-}
-
-/// FreeBSD's lists are not copied.
-#[cfg(target_os = "freebsd")]
-pub fn copy(_: &Path, _: &Path, _: bool) -> io::Result<()> {
-    Ok(())
-}
-
-/// The mode for a copy of `path` that cannot take its access ACL. The group
-/// bits of a file with an ACL are the most that any named user or group has
-/// (acl(5)), so the owning group gets only what its own entry gives.
-pub fn mode_without(path: &Path, mode: u32) -> u32 {
-    let Ok(Some(value)) = get(path, false, true) else {
-        return mode;
-    };
-    // ACL_GROUP_OBJ is tag 4, after a header of 4 bytes.
-    let group = value.get(4..).unwrap_or_default().chunks_exact(8);
-    let own = group.into_iter().find(|e| e[..2] == [4, 0]).map(|e| u32::from(e[2]) & 7);
-    own.map_or(mode, |bits| mode & !0o070 | mode & bits << 3)
 }
 
 /// One file, looked up once: every call reaches the file found then,

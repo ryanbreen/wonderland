@@ -1,0 +1,2 @@
+{prog}: -p: preprocessor 'e' is not available
+Try '{prog} --help' or 'man --usage' for more information.

@@ -186,17 +186,25 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
         args[0],
         args.get(1).copied().unwrap_or_else(|| OsStr::new("-")),
     ];
-    if names.iter().all(|s| *s == "-") {
-        return Ok(0);
-    }
-    let mut files = Vec::new();
-    for name in names {
-        match open(name) {
-            Ok(f) => files.push(f),
-            Err(_) if quiet && name != "-" => return Ok(2),
-            Err(e) => return Err(failure(name, &bu_diag::file_error(&e))),
+    let twice = names.iter().all(|s| *s == "-");
+    if twice {
+        // Only a file can be read from two places at once.
+        let file = open(names[0]).and_then(|f| f.metadata());
+        if skip[0] == skip[1] || !file.is_ok_and(|m| m.is_file()) {
+            return Ok(0);
         }
     }
+    // An operand that does not open comes before a standard input that is closed.
+    // It also leaves the next one alone, which can wait for a writer to open.
+    let mut files = [None, None];
+    for i in if names[0] == "-" { [1, 0] } else { [0, 1] } {
+        match open(names[i]) {
+            Err(_) if quiet && names[i] != "-" => return Ok(2),
+            Err(e) => return Err(failure(names[i], &bu_diag::file_error(&e))),
+            file => files[i] = file.ok(),
+        }
+    }
+    let mut files = files.into_iter().flatten().collect::<Vec<_>>();
     let mut length = limit;
     let mut sizes = [None; 2];
     let mut places = [None; 2];
@@ -248,14 +256,14 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     bu_io::stdout(|out| {
         let mut i = 0;
         'input: while i < limit {
-            let (left, right) = match (ready(&mut x), ready(&mut y)) {
-                (Ok(left), Ok(right)) => (left, right),
-                (Err(e), _) => {
-                    unread = Some((names[0], e));
-                    break;
-                }
-                (_, Err(e)) => {
-                    unread = Some((names[1], e));
+            // A first operand that fails leaves the second one unread.
+            let both = ready(&mut x)
+                .map_err(|e| (names[0], e))
+                .and_then(|left| Ok((left, ready(&mut y).map_err(|e| (names[1], e))?)));
+            let (left, right) = match both {
+                Ok(both) => both,
+                Err(error) => {
+                    unread = Some(error);
                     break;
                 }
             };
@@ -332,6 +340,8 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     .map_err(|e| failure(OsStr::new("standard output"), &bu_diag::file_error(&e)))?;
     match unread {
         Some((name, e)) => Err(failure(name, &bu_diag::file_error(&e))),
+        // Both operands are the one descriptor, which cannot be closed twice.
+        None if twice && !quiet => Err(b"-: Bad file descriptor".to_vec()),
         None => Ok(status),
     }
 }

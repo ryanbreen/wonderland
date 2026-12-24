@@ -86,14 +86,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 1,
             );
         }
-        let opened = if path == "-" {
-            bu_sys::stdin_file()
+        let from_stdin = path == "-";
+        let file = if from_stdin {
+            stdin()
         } else {
-            fs::File::open(path)
+            File::open(path)
         };
-        let mut list = match opened {
-            Ok(list) => list,
-            Err(e) => {
+        let mut data = Vec::new();
+        let read = match file {
+            Err(e) if !from_stdin => {
                 return diag.error(
                     format!(
                         "cannot open {} for reading: {}",
@@ -103,16 +104,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     1,
                 )
             }
+            file => file.and_then(|mut f| {
+                // The columns are only as wide as they must be when the list is
+                // a pipe, which the original reads as it counts.
+                streamed = !f.metadata()?.is_file();
+                f.read_to_end(&mut data)
+            }),
         };
-        let mut data = Vec::new();
-        let read = list.read_to_end(&mut data);
         if let Err(e) = read {
-            let name = bu_diag::input_name(path);
-            return diag.error(format!("{name}: read error: {}", bu_diag::file_error(&e)), 1);
+            return diag.error(
+                format!(
+                    "{}: read error: {}",
+                    bu_diag::input_name(path),
+                    bu_diag::file_error(&e)
+                ),
+                1,
+            );
         }
-        // The columns are only as wide as they must be when the list is a pipe,
-        // which the original reads as it counts.
-        streamed = !list.metadata().is_ok_and(|m| m.is_file());
         for (index, field) in data.split_inclusive(|&b| b == 0).enumerate() {
             let field = field.strip_suffix(&[0]).unwrap_or(field);
             if field.is_empty() {
@@ -130,7 +138,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let width = if streamed
         || total == "only"
-        || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1 {
+        || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1
+    {
         1
     } else {
         let mut size = 0u128;
@@ -139,12 +148,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             if refused.contains_key(&index) {
                 continue;
             }
-            use std::os::fd::AsFd;
             let metadata = if n == "-" {
-                io::stdin()
-                    .as_fd()
-                    .try_clone_to_owned()
-                    .and_then(|fd| fs::File::from(fd).metadata())
+                stdin().and_then(|f| f.metadata())
             } else {
                 fs::metadata(n)
             };
@@ -158,6 +163,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let mut sums = [0u128; 5];
     let mut failed = false;
+    let bytes_only = show == [false, false, false, true, false];
     let single_byte = ["LC_ALL", "LC_CTYPE", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
@@ -176,7 +182,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 out.write_all(b" ")?;
                 out.write_all(s.as_bytes())?
             }
-            writeln!(out)
+            writeln!(out)?;
+            // Each line goes out before the errors that follow it.
+            out.flush()
         };
         for (index, name) in names.iter().enumerate() {
             if let Some(message) = refused.get(&index) {
@@ -184,39 +192,37 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 failed = true;
                 continue;
             }
-            let result = if name == "-" {
-                count(io::stdin().lock(), single_byte, show)
-            } else {
-                fs::File::open(name).and_then(|f| {
-                    if show == [false, false, false, true, false] {
-                        let m = f.metadata()?;
-                        if m.is_file() && m.len() != 0 {
-                            return Ok([0, 0, 0, m.len() as u128, 0]);
-                        }
-                    }
-                    count(f, single_byte, show)
-                })
+            let dash = name == "-";
+            let file = if dash { stdin() } else { File::open(name) };
+            // What was read before a failure counts, and a standard input
+            // that was closed counts as an empty one.
+            let shown = dash || file.is_ok();
+            let (values, error) = match file {
+                Ok(mut f) => {
+                    let passed = if bytes_only { pass(&mut f) } else { 0 };
+                    let (mut counts, error) = count(f, single_byte, show);
+                    counts[3] += u128::from(passed);
+                    (counts, error)
+                }
+                Err(e) => ([0; 5], Some(e)),
             };
-            match result {
-                Ok(values) => {
-                    for i in 0..4 {
-                        sums[i] += values[i]
-                    }
-                    sums[4] = sums[4].max(values[4]);
-                    if total != "only" {
-                        print(values, (!implicit).then_some(name.as_os_str()))?
-                    }
+            if shown {
+                for i in 0..4 {
+                    sums[i] += values[i]
                 }
-                Err(e) => {
-                    if e.kind() == io::ErrorKind::IsADirectory && total != "only" {
-                        print([0; 5], Some(name))?;
-                    }
-                    diag.error(
-                        format!("{}: {}", bu_diag::input_name(name), bu_diag::file_error(&e)),
-                        1,
-                    );
-                    failed = true
+                sums[4] = sums[4].max(values[4]);
+                if total != "only" {
+                    print(values, (!implicit).then_some(name.as_os_str()))?
                 }
+            }
+            if let Some(e) = error {
+                let label = if implicit {
+                    "'standard input'".to_owned()
+                } else {
+                    bu_diag::input_name(name)
+                };
+                diag.error(format!("{label}: {}", bu_diag::file_error(&e)), 1);
+                failed = true
             }
         }
         if matches!(total, "always" | "only") || total == "auto" && names.len() > 1 {
@@ -224,13 +230,49 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         Ok(())
     });
+    if names.iter().any(|name| name == "-") {
+        if let Err(e) = bu_sys::stdin() {
+            diag.error(format!("-: {}", bu_diag::file_error(&e)), 1);
+            failed = true
+        }
+    }
     diag.finish(result, failed.into())
+}
+
+/// Go to the end that the size of a file gives, and return how many bytes that
+/// passed. The kernel's own files give sizes that are not theirs, so the last
+/// byte must be there.
+fn pass(file: &mut File) -> u64 {
+    let Ok(at) = file.stream_position() else {
+        return 0;
+    };
+    let size = file
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
+    if size <= at {
+        return 0;
+    }
+    if file.seek(SeekFrom::Start(size - 1)).is_ok() && matches!(file.read(&mut [0]), Ok(1)) {
+        return size - at;
+    }
+    let _ = file.seek(SeekFrom::Start(at));
+    0
+}
+
+/// Standard input itself. Std reports one that it cannot read as empty.
+fn stdin() -> io::Result<File> {
+    Ok(bu_sys::stdin()?.as_fd().try_clone_to_owned()?.into())
 }
 use std::{
     ffi::{OsStr, OsString},
-    fs,
-    io::{self, Read, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom, Write},
+    os::{
+        fd::AsFd,
+        unix::ffi::{OsStrExt, OsStringExt},
+    },
 };
 
 /// How many bytes satisfy `test`. Short blocks keep the sums narrow enough
@@ -348,7 +390,12 @@ impl Counter {
     }
 }
 
-fn count(mut input: impl Read, single_byte: bool, show: [bool; 5]) -> io::Result<[u128; 5]> {
+/// Count to the end of the input, or to the failure that is returned.
+fn count(
+    mut input: impl Read,
+    single_byte: bool,
+    show: [bool; 5],
+) -> ([u128; 5], Option<io::Error>) {
     let mut counter = Counter {
         lines: 0,
         words: 0,
@@ -362,6 +409,7 @@ fn count(mut input: impl Read, single_byte: bool, show: [bool; 5]) -> io::Result
     let mut total = 0u64;
     let mut buf = vec![0u8; 128 * 1024];
     let mut carry = 0;
+    let mut error = None;
     // Newlines and bytes are the same in every encoding.
     let single_byte = single_byte || !(show[1] || show[2] || show[4]);
     loop {
@@ -369,7 +417,10 @@ fn count(mut input: impl Read, single_byte: bool, show: [bool; 5]) -> io::Result
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+            Err(e) => {
+                error = Some(e);
+                break;
+            }
         };
         total += n as u64;
         if single_byte {
@@ -384,12 +435,12 @@ fn count(mut input: impl Read, single_byte: bool, show: [bool; 5]) -> io::Result
     if carry > 0 {
         counter.words += u64::from(!counter.word);
     }
-    Ok([
+    let counts = [
         counter.lines,
         counter.words,
         counter.chars,
         total,
         counter.widest,
-    ]
-    .map(u128::from))
+    ];
+    (counts.map(u128::from), error)
 }

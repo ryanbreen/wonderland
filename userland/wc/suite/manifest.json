@@ -44,6 +44,7 @@
     {"id": "only-empty-name", "argv": ["--files0-from=null"], "fixture": "only-empty-name", "source": "gnu"},
     {"id": "empty-list-total", "argv": ["--files0-from=empty", "--total=always"], "fixture": "empty-list-total", "source": "gnu"},
     {"id": "names-and-operand", "argv": ["--files0-from=list", "one"], "fixture": "names-and-operand", "source": "gnu"},
-    {"id": "hyphen-in-input", "argv": ["--files0-from=-"], "fixture": "hyphen-in-input", "source": "gnu"}
+    {"id": "hyphen-in-input", "argv": ["--files0-from=-"], "fixture": "hyphen-in-input", "source": "gnu"},
+    {"id": "list-directory", "argv": ["--files0-from=."], "source": "gnu"}
   ]
 }

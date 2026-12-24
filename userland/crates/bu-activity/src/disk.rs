@@ -29,6 +29,8 @@ pub(super) struct Options {
     all: bool,
     /// -p with devices, or without any for every device and partition.
     partitions: Option<Vec<Vec<u8>>>,
+    /// -p ALL, which shows the devices that have a name on the command line first.
+    every: bool,
     /// The kind of name under /dev/disk/by-KIND.
     persistent: Option<Vec<u8>>,
     directory: Option<PathBuf>,
@@ -81,7 +83,7 @@ impl Options {
                         !v.as_bytes().starts_with(b"-")
                             && !v.as_bytes().iter().all(u8::is_ascii_digit)
                     });
-                    o.all |= list.as_ref().is_some_and(|v| v == "ALL");
+                    o.every |= list.as_ref().is_some_and(|v| v == "ALL");
                     let list = list.filter(|v| v != "ALL");
                     let devices = o.partitions.get_or_insert_with(Vec::new);
                     for name in list.iter().flat_map(|v| v.as_bytes().split(|&b| b == b',')) {
@@ -138,7 +140,7 @@ impl Options {
                 }
             }
         }
-        o.all |= o.named().iter().any(|name| name == b"ALL");
+        o.all |= o.every || o.named().iter().any(|name| name == b"ALL");
         // A bare -g NAME takes every device.
         if o.groups.len() == 2 && o.named().is_empty() {
             o.groups[1].1.push(b"ALL".to_vec());
@@ -260,7 +262,7 @@ pub(super) fn block_devices(block: &Path, o: &Options) -> Result<Table> {
 /// The devices to report, chosen by the options but not yet by group.
 fn read(o: &Options, p: &Proc) -> Result<Table> {
     let block = p.procfs().with_file_name("sys").join("block");
-    let every = o.partitions.as_ref().is_some_and(Vec::is_empty);
+    let every = o.every || o.partitions.as_ref().is_some_and(Vec::is_empty);
     let whole = |table: Table| -> Table {
         let named = o.named();
         table
@@ -294,8 +296,9 @@ fn read(o: &Options, p: &Proc) -> Result<Table> {
     if let Some(extra) = &o.extra {
         table.extend(whole(directory(extra)?));
     }
-    if let Some(list) = o.partitions.as_ref().filter(|list| !list.is_empty()) {
-        let named = o.named();
+    let named = o.named();
+    let all = o.every || named.iter().any(|name| name == b"ALL");
+    if let Some(list) = o.partitions.as_ref().filter(|v| !v.is_empty() && !all) {
         table
             .retain(|(name, _)| named.contains(name) || list.iter().any(|disk| within(name, disk)));
     }
@@ -465,7 +468,12 @@ fn rows(o: &Options, now: &Table, old: &BTreeMap<Vec<u8>, Disk>) -> Vec<(Vec<u8>
     let unnamed = o.groups.len() == 1 && o.groups[0].1.is_empty();
     for (group, names) in &o.groups {
         let every = unnamed || names.iter().any(|n| n == b"ALL");
-        let members: Vec<_> = if every {
+        let members: Vec<_> = if o.every && group.is_none() {
+            let first = o.partitions.iter().flatten().chain(names);
+            let first = first.filter_map(|name| now.iter().find(|(n, _)| n == name));
+            let mut seen = BTreeSet::new();
+            first.chain(now).filter(|row| seen.insert(&row.0)).collect()
+        } else if every {
             now.iter()
                 .filter(|(_, value)| listed || value.iter().any(|&n| n != 0))
                 .collect()

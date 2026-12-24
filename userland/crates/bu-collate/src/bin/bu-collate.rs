@@ -1,6 +1,6 @@
 //! Stable keys only. A last-resort line comparison would hide false ties.
 #![forbid(unsafe_code)]
-use bu_collate::{general_numeric, human_numeric, month, version};
+use bu_collate::{general_rank, human_numeric, month, version};
 fn main() {
     let mode = std::env::args().nth(2).unwrap();
     let mut lines = std::io::stdin()
@@ -8,10 +8,10 @@ fn main() {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     lines.sort_by(|a, b| match mode.as_str() {
-        "-V" => version(a, b),
-        "-h" => human_numeric(a, b),
-        "-g" => general_numeric(a, b),
-        "-M" => month(a).cmp(&month(b)),
+        "-V" => version(a.bytes(), b.bytes()),
+        "-h" => human_numeric(a.as_bytes(), b.as_bytes(), false),
+        "-g" => general_rank(a.as_bytes()).cmp(&general_rank(b.as_bytes())),
+        "-M" => month(a.as_bytes()).cmp(&month(b.as_bytes())),
         _ => unreachable!(),
     });
     for line in lines {

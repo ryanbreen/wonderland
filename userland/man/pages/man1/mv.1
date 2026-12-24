@@ -39,12 +39,17 @@ move across filesystems copies with plain reads and writes, so that line always 
 A directory that moves is one operation, without that line.
 .SH LIMITS
 There is no --exchange.
-A move to another file system copies the source and then removes it. An
-extended attribute or an access control list (ACL) that the destination cannot
-keep is reported, and the move goes on with status 0. Other versions say
-nothing about extended attributes when the destination has none at all. On
-FreeBSD, ACLs are not copied, and only the extended attributes of the user
-namespace are. File flags (chflags) are not copied on any system.
+A move to another file system copies extended attributes and access control lists. On
+FreeBSD it does not copy the lists, and only the extended attributes of the user
+namespace go along. File flags, chflags(1), are not copied on any system.
+Where the other one keeps no extended attributes, mv says that they are lost and goes
+on; the original says nothing. When one cannot be copied for another reason, such as a full file
+system or a directory that refuses attributes, mv fails and the source stays; the original
+gives a message and removes it. Only an attribute that the system keeps for itself, such
+as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the
+file's group only what the list allowed it. The original gives it all that the list's
+mask allows. A backup that would replace a file that the same command just moved is
+refused; the original replaces it.
 Combining --backup with --no-clobber fails. Wonderland sets no
 security labels. -Z has no effect and --context=LABEL gives a warning.
 .SH EXAMPLE

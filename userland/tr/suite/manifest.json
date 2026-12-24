@@ -62,6 +62,9 @@
     {"id": "sets-3", "argv": ["a", "[=b=]"], "source": "gnu"},
     {"id": "sets-4", "argv": ["[=ab=]", "x"], "source": "gnu"},
     {"id": "sets-5", "argv": ["--c", "a", "b"], "source": "gnu"},
-    {"id": "invalid-literal", "argv": [{"hex": "ffe9"}, "12"], "source": "gnu"}
+    {"id": "invalid-literal", "argv": [{"hex": "ffe9"}, "12"], "source": "gnu"},
+    {"id": "one-set", "argv": ["a"], "source": "gnu"},
+    {"id": "one-set-delete-squeeze", "argv": ["-ds", "a"], "source": "gnu"},
+    {"id": "two-sets-delete", "argv": ["-d", "a", "b"], "source": "gnu"}
   ]
 }

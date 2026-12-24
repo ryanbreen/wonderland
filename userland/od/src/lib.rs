@@ -9,8 +9,10 @@ Show input in blocks. -A d|o|x|n selects offsets. -t acdfoux accepts numeric siz
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
+    cell::Cell,
+    ffi::OsStr,
     fs::File,
-    io::{self, BufReader, Read, Write},
+    io::{self, BufReader, IsTerminal, Read, Seek, SeekFrom, Write},
     os::fd::AsFd,
     process::ExitCode,
 };
@@ -264,32 +266,135 @@ fn offset(word: &std::ffi::OsStr) -> Option<u64> {
     value.checked_mul(if digits == body { 1 } else { 512 })
 }
 
-/// Standard input without a shared buffer, so that -N leaves the bytes past it
-/// to whoever reads them next.
-struct Stdin(File);
-impl Stdin {
-    fn open() -> io::Result<Self> {
-        let file = bu_sys::stdin().and_then(|f| f.as_fd().try_clone_to_owned());
-        Ok(Self(file.map_err(Self::failure)?.into()))
-    }
-    fn failure(e: io::Error) -> io::Error {
-        if e.kind() == io::ErrorKind::Interrupted {
-            return e;
+/// The operands, read one after the other. Each one opens when it is reached,
+/// so a limit that ends before it leaves it alone. Standard input has no shared
+/// buffer: the bytes past the limit are for whoever reads it next.
+struct Files<'a> {
+    names: std::vec::IntoIter<&'a OsStr>,
+    name: &'a OsStr,
+    /// The current operand, with the error of a standard input that is closed.
+    file: Option<io::Result<File>>,
+    /// Whether any operand opened.
+    opened: bool,
+    /// Whether a closed standard input was reached.
+    closed: bool,
+    status: &'a Cell<u8>,
+}
+impl<'a> Files<'a> {
+    fn new(mut names: Vec<&'a OsStr>, status: &'a Cell<u8>) -> Self {
+        if names.is_empty() {
+            names.push(OsStr::new("-"))
         }
-        io::Error::other(format!("'standard input': {}", bu_diag::file_error(&e)))
+        let mut files = Self {
+            names: names.into_iter(),
+            name: OsStr::new("-"),
+            file: None,
+            opened: false,
+            closed: false,
+            status,
+        };
+        files.advance();
+        files
+    }
+    /// Open the next operand that can be opened.
+    fn advance(&mut self) {
+        self.file = None;
+        while let Some(name) = self.names.next() {
+            self.name = name;
+            let file = if name == "-" {
+                bu_sys::stdin()
+                    .and_then(|f| f.as_fd().try_clone_to_owned())
+                    .map(File::from)
+            } else {
+                match File::open(name) {
+                    Err(e) => {
+                        self.report(&e);
+                        continue;
+                    }
+                    file => file,
+                }
+            };
+            self.opened = true;
+            self.closed |= file.is_err();
+            self.file = Some(file);
+            return;
+        }
+    }
+    fn report(&self, e: &io::Error) {
+        let name = if self.name == "-" {
+            "'standard input'".to_owned()
+        } else {
+            bu_diag::input_name(self.name)
+        };
+        Diagnostics("od").error(format_args!("{name}: {}", bu_diag::file_error(e)), 1);
+        self.status.set(1);
+    }
+    /// Pass over bytes at the front, and return how many were not there.
+    fn skip(&mut self, mut count: u64) -> u64 {
+        while count > 0 {
+            let Some(file) = self.file.take() else { break };
+            match file.and_then(|mut f| Ok((pass(&mut f, count)?, f))) {
+                Ok((n, f)) if n == count => {
+                    self.file = Some(Ok(f));
+                    return 0;
+                }
+                Ok((n, _)) => count -= n,
+                Err(e) => self.report(&e),
+            }
+            self.advance()
+        }
+        count
     }
 }
-impl Read for Stdin {
+/// Move at most `count` bytes forward in one file, without reading them where
+/// that is sure to work. The kernel's own files give sizes that are not theirs,
+/// so the last byte must be there.
+fn pass(file: &mut File, count: u64) -> io::Result<u64> {
+    let kind = file.metadata()?;
+    if kind.is_file() {
+        let at = file.stream_position()?;
+        if count > 0 && count <= kind.len().saturating_sub(at) {
+            file.seek(SeekFrom::Start(at + count - 1))?;
+            if read(file, &mut [0])? == 1 {
+                return Ok(count);
+            }
+            file.seek(SeekFrom::Start(at))?;
+        }
+    }
+    if let (false, false, Ok(n)) = (kind.is_file(), file.is_terminal(), i64::try_from(count)) {
+        if file.seek(SeekFrom::Current(n)).is_ok() {
+            return Ok(count);
+        }
+    }
+    io::copy(&mut file.take(count), &mut io::sink())
+}
+fn read(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match file.read(buf) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+impl Read for Files<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf).map_err(Self::failure)
+        while let Some(file) = self.file.take() {
+            match file.and_then(|mut f| Ok((read(&mut f, buf)?, f))) {
+                Ok((n, f)) if n > 0 || buf.is_empty() => {
+                    self.file = Some(Ok(f));
+                    return Ok(n);
+                }
+                Ok(_) => {}
+                Err(e) => self.report(&e),
+            }
+            self.advance()
+        }
+        Ok(0)
     }
 }
 
-fn dump(
-    status: &std::cell::Cell<u8>,
-    p: bu_opt::Parsed<'_>,
-    out: &mut impl Write,
-) -> io::Result<()> {
+/// Return whether a closed standard input was reached.
+fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::Result<bool> {
     let mut radix = "o".to_string();
     let mut width = None;
     let (mut skip, mut limit, mut verbose, mut big) = (0, u64::MAX, false, false);
@@ -334,7 +439,7 @@ fn dump(
                         err.write_all(o.value.unwrap().as_encoded_bytes())?;
                         writeln!(err, "'")?;
                         status.set(1);
-                        return Ok(());
+                        return Ok(false);
                     };
                     n as usize
                 })
@@ -368,8 +473,6 @@ fn dump(
         .map(|f| (f.width() + 1) * unit / f.size)
         .max()
         .unwrap();
-    let diag = Diagnostics("od");
-    let mut input: Box<dyn Read + '_> = Box::new(io::empty());
     let mut label = None;
     if traditional {
         if operands.len() > 3 {
@@ -412,21 +515,11 @@ fn dump(
         }
         addr
     };
-    if operands.is_empty() {
-        input = Box::new(Stdin::open()?)
-    }
-    for path in operands {
-        let next: Box<dyn Read + '_> = if path == "-" {
-            Box::new(Stdin::open()?)
-        } else {
-            Box::new(diag.input(path, status))
-        };
-        input = Box::new(input.chain(next))
-    }
-    if io::copy(&mut input.by_ref().take(skip), &mut io::sink())? != skip {
+    let mut files = Files::new(operands, status);
+    if files.skip(skip) > 0 && files.opened {
         return Err(io::Error::other("cannot skip past end of combined input"));
     }
-    let mut input = BufReader::new(input.take(limit));
+    let mut input = BufReader::new(files.by_ref().take(limit));
     let mut pos = skip;
     if let Some(min) = strings {
         let mut run = Vec::new();
@@ -459,7 +552,7 @@ fn dump(
                 break;
             }
         }
-        return Ok(());
+        return Ok(files.closed);
     }
     let mut block = vec![0; width];
     let mut prev = Vec::new();
@@ -518,10 +611,10 @@ fn dump(
         }
         pos += n as u64;
     }
-    if (radix != "n" || label.is_some()) && (status.get() == 0 || pos > skip) {
+    if (radix != "n" || label.is_some()) && files.opened {
         writeln!(out, "{}", display(pos))?
     }
-    Ok(())
+    Ok(files.closed)
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -538,9 +631,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => (),
         }
     }
-    let status = std::cell::Cell::new(0);
-    d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| dump(&status, p, out))),
-        status.get(),
-    )
+    let status = Cell::new(0);
+    let mut closed = false;
+    let result = bu_sys::default_sigpipe().and_then(|()| {
+        bu_diag::stdout(|out| {
+            closed = dump(&status, p, out)?;
+            Ok(())
+        })
+    });
+    if closed {
+        d.error("standard input: Bad file descriptor", 1);
+        status.set(1)
+    }
+    d.finish(result, status.get())
 }

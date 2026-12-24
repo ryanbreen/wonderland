@@ -1,0 +1,8 @@
+# The following is the parsable format, which can be fed to other
+# programs. Each different item in every column has an unique ID
+# starting usually from zero.
+# BOGOMIPS,CPU,Core,Socket,Cluster,Node,Book,DRAWER,,L1d,L1i,L2,L3,Polarization,Address,Configured,Online,Mhz,SCALMHZ%,Maxmhz,Minmhz,Modelname
+5990.40,0,0,0,,0,,,,0,0,0,0,U,,,Y,800.0000,16%,5100.0000,800.0000,Test(R) Processor 9000 @ 3.00GHz
+5990.40,1,0,0,,0,,,,0,0,0,0,U,,,Y,900.0000,18%,5100.0000,800.0000,Test(R) Processor 9000 @ 3.00GHz
+5990.40,2,1,0,,0,,,,1,1,1,0,U,,,Y,1000.0000,26%,3900.0029,800.0000,Test(R) Processor 9000 @ 3.00GHz
+5990.40,3,2,0,,0,,,,2,2,2,0,U,,,Y,1100.0000,28%,3900.0029,800.0000,Test(R) Processor 9000 @ 3.00GHz

@@ -4,6 +4,7 @@ use bu_opt::{Arg, Spec};
 use std::{
     fs::File,
     io::{self, Read, Write},
+    os::fd::AsFd,
     process::ExitCode,
 };
 const Z85: &[u8] =
@@ -82,6 +83,32 @@ fn encode<const FROM: usize, const TO: usize>(
     whole
 }
 
+/// Encode whole groups of three bytes in base 64. The first 62 characters are
+/// the letters and digits. Finding them without a table lets a processor do
+/// many at once. Return the number of bytes read.
+fn encode64(last: [u8; 2], input: &[u8], out: &mut Vec<u8>) -> usize {
+    let groups = input.len() / 3;
+    out.resize(groups * 4, 0);
+    for (from, to) in input.chunks_exact(3).zip(out.chunks_exact_mut(4)) {
+        to[0] = from[0] >> 2;
+        to[1] = from[0] << 4 & 48 | from[1] >> 4;
+        to[2] = from[1] << 2 & 60 | from[2] >> 6;
+        to[3] = from[2] & 63;
+    }
+    for c in out.iter_mut() {
+        let value = *c;
+        // What to add for letters, small letters, digits, and the last two.
+        let more = |from: u8, step: u8| if value >= from { step } else { 0 };
+        *c = value
+            .wrapping_add(b'A')
+            .wrapping_add(more(26, 6))
+            .wrapping_sub(more(52, 75))
+            .wrapping_add(more(62, last[0].wrapping_sub(b'9' + 1)))
+            .wrapping_add(more(63, last[1].wrapping_sub(last[0]).wrapping_sub(1)));
+    }
+    groups * 3
+}
+
 /// Decode whole groups of `FROM` characters as `TO` bytes, up to the first
 /// group that holds anything else. Return the number of characters read.
 fn decode<const FROM: usize, const TO: usize>(
@@ -115,7 +142,7 @@ fn decode<const FROM: usize, const TO: usize>(
 /// that it is compiled here, for speed, and not again in each caller's crate.
 fn groups(alphabet: &[u8], lookup: Option<&[u8; 256]>, input: &[u8], out: &mut Vec<u8>) -> usize {
     match (alphabet.len(), lookup) {
-        (64, None) => encode::<3, 4>(alphabet, input, out),
+        (64, None) => encode64([alphabet[62], alphabet[63]], input, out),
         (32, None) => encode::<5, 8>(alphabet, input, out),
         (16, None) => encode::<1, 2>(alphabet, input, out),
         (64, Some(lookup)) => decode::<4, 3>(lookup, input, out),
@@ -294,7 +321,8 @@ impl Codec<'_> {
                 })
             }
             _ if self.decode => {
-                if padding != 0 || bits >= step || (step < 5 && bits != 0) {
+                // Bits that make no byte must be zero, with or without padding.
+                if padding != 0 || bits >= step || acc != 0 || (step < 5 && bits != 0) {
                     return Err(invalid());
                 }
             }
@@ -339,6 +367,31 @@ pub fn decode_base64(field: &[u8]) -> Option<Vec<u8>> {
     let mut canonical = Vec::new();
     write_base64(&bytes, &mut canonical).ok()?;
     (canonical == field).then_some(bytes)
+}
+
+/// A source whose failures say that they come from reading.
+struct Source(File);
+impl Source {
+    /// Standard input itself. Std reports one that it cannot read as empty.
+    fn stdin() -> io::Result<Self> {
+        bu_sys::stdin()
+            .and_then(|f| f.as_fd().try_clone_to_owned())
+            .map(|f| Self(f.into()))
+            .map_err(Self::failure)
+    }
+    fn failure(e: io::Error) -> io::Error {
+        io::Error::other(format!("read error: {}", bu_diag::file_error(&e)))
+    }
+}
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.0.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                result => return result.map_err(Self::failure),
+            }
+        }
+    }
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -418,17 +471,17 @@ pub fn run_with_args(
         bu_sys::default_sigpipe().and_then(|()| {
             bu_diag::stdout(|out| {
                 let result = match parsed.operands.first() {
-                    Some(f) if *f != "-" => c.convert(
-                        File::open(f).map_err(|e| {
+                    Some(f) if *f != "-" => {
+                        let file = File::open(f).map_err(|e| {
                             io::Error::other(format!(
                                 "{}: {}",
-                                bu_quote::diagnostic(f),
+                                bu_diag::input_name(f),
                                 bu_diag::file_error(&e)
                             ))
-                        })?,
-                        out,
-                    ),
-                    _ => c.convert(io::stdin().lock(), out),
+                        })?;
+                        c.convert(Source(file), out)
+                    }
+                    _ => c.convert(Source::stdin()?, out),
                 };
                 out.flush()?;
                 result
