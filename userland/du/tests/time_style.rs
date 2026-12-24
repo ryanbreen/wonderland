@@ -10,6 +10,7 @@ fn time_style_environment_and_option() {
         Command::new(env!("CARGO_BIN_EXE_du"))
             .current_dir(dir)
             .env("TZ", "UTC")
+            .env("LC_ALL", "C.UTF-8")
             .env("TIME_STYLE", style)
             .args(["-sb", "--time"])
             .args(options)
