@@ -1,0 +1,12 @@
+f() { echo "${FUNCNAME[@]}|${BASH_LINENO[@]}|${BASH_SOURCE[@]}"; g; }
+g() { echo "${FUNCNAME[@]}|${BASH_LINENO[@]}|${BASH_SOURCE[@]}|$LINENO"; caller; caller 0; caller 1; caller 2; caller 9; echo $?; }
+f
+echo "${FUNCNAME[@]}|${BASH_LINENO[@]}|${BASH_SOURCE[@]}|$FUNCNAME|$BASH_SOURCE"
+echo 'g; echo "${FUNCNAME[@]}|${BASH_LINENO[@]}|${BASH_SOURCE[@]}"' > s; . ./s
+declare -p FUNCNAME BASH_SOURCE BASH_LINENO; false; true | false | (exit 3); echo ${PIPESTATUS[@]}; echo ${PIPESTATUS[@]}; declare -p PIPESTATUS
+f() { caller; caller 0; caller 1; caller x; echo $?; caller 9; echo $?; }
+g() { f; }
+g
+caller; echo $?
+bash -c 'f() { declare -p FUNCNAME BASH_SOURCE BASH_LINENO; caller; caller 0; g; }; g() { caller; caller 0; caller 1; }
+f'

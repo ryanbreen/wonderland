@@ -435,6 +435,13 @@ pub fn command(
         // lscpu reads the system before it checks columns, as the reference does.
         allow(&rules, Path::new("/proc/cpuinfo"), READ_FILE)?;
     }
+    if program == "mke2fs" || program.starts_with("mkfs-ext") {
+        // What a filesystem has comes from here, where the system has the file.
+        let settings = Path::new("/etc/mke2fs.conf");
+        if settings.exists() {
+            allow(&rules, settings, READ_FILE)?;
+        }
+    }
     if matches!(program, "nameif" | "ipmaddr" | "iptunnel") {
         // nameif and iptunnel list interfaces from /proc/net/dev, and ipmaddr
         // reads the multicast tables beside it. /proc/net is a link through

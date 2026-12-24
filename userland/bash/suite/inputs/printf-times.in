@@ -1,0 +1,2 @@
+export TZ=UTC
+printf 'a%(%Y)d b\n' 0; echo "|$?"; printf '%(x)s|'; echo "|$?"; printf '%()T|%(%%)T\n' 0 0; printf '%(%H%%%M)T|%s\n' 0 x; printf '%(%s)T\n' 12; printf '%(%F %T %j %U %a %b)T\n' 86400; printf '%.3(%Y)T|\n' 0; printf '%08(%Y)T|\n' 0; printf '%1$s\n' a; echo $?; printf '%z\n' a; echo $?; printf '%s %z\n' a; echo $?; printf '%'; echo $?; printf '%5'; echo $?; printf '%-'; echo $?

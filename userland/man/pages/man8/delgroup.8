@@ -25,3 +25,7 @@ Show this help and exit.
 .TP
 .B \-\-version
 Show version information and exit.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so delgroup refuses there with status 82,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

@@ -32,6 +32,8 @@ pub use native::{
     arguments, boot_time, descriptor, descriptors, directories, environment, executable, memory,
     pids, processor_ticks, regions, task, thread, thread_ids, Memory,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use native::own_ids;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub use table::{Counters, Descriptor, Internet, Region, Strings, Task, Thread};
 

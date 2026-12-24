@@ -4,7 +4,7 @@ vipw \- Edit the password database under the password lock
 .SH SYNOPSIS
 .B vipw [OPTIONS]
 .SH DESCRIPTION
-VISUAL or EDITOR names an executable. The default is vi. A failed editor changes nothing.
+VISUAL, or else EDITOR, names the editor. The shell sh(1) reads it, so it can have arguments, as in EDITOR=\(dqemacs \-nw\(dq. The default is vi. If the editor fails, nothing changes, and vipw ends with its status, or with 1 if a signal ended it.
 .PP
 passwd and shadow are one edit, under the locks of both. After a change to the first file, vipw offers the other one. To add, delete, or rename an entry, answer y and make the same change there. vipw writes the files only when every entry is in both, and names each entry that is in only one. It then offers another attempt, which keeps the edited copies. Any other answer, or the end of the input, means no. Two separate runs, vipw and then vipw \-s, cannot make such a change.
 .PP
@@ -29,3 +29,7 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so vipw refuses there with status 1,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

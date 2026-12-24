@@ -1,0 +1,1 @@
+f() { echo o; echo e >&2; }; f &> x; cat x; f &>> x; cat x; f >& y; cat y; f |& cat; f 2>&1 >/dev/null | cat; f > z 2>&1; cat z; f >&2 2>/dev/null; echo hi >&-; echo $?

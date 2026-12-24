@@ -54,15 +54,39 @@ C, POSIX, or C.UTF\-8, and without any of them, nothing is translated.
 .B LANGUAGE
 A list of languages with colons between them, such as sv:de. It replaces the
 locale's own language, unless nothing is translated. C ends the list.
+.TP
+.B LC_ALL, LC_CTYPE, LANG
+The first of these that is not empty gives the character set of the output. That is
+the one of the installed locale. If the locale is not installed, it is the one in
+its name, or UTF\-8. With C and POSIX, and without any of them, it is ASCII.
+.TP
+.B OUTPUT_CHARSET
+The character set of the output, in place of that of the locale.
+.TP
+.B LOCPATH
+Directories with compiled locales, separated by colons.
 .SH FILES
 .TP
 .I TEXTDOMAINDIR/LOCALE/LC_MESSAGES/TEXTDOMAIN.mo
 A catalog in the MO format of the GNU gettext manual, in either byte order. For
 fr_FR.UTF\-8, LOCALE is fr_FR.UTF\-8, fr_FR.utf8, fr_FR, fr.UTF\-8, fr.utf8,
 and then fr. If a message is not in one catalog, the next one is tried.
+.TP
+.I /usr/lib/locale
+The installed locales, in directories and in locale\-archive. See
+.BR localedef (1).
 .SH NOTES
-The output is UTF\-8. Catalogs in UTF\-8, ASCII, or ISO\-8859\-1 can be read. One
-in another character set, a damaged one, and one of more than 16 MiB are skipped.
+A character that the output's character set does not have is replaced as the locale
+says in LC_CTYPE, such as \(Eu by EUR, or by a question mark. In a locale that is not
+installed, only replacements in ASCII are known. A message without a possible
+replacement is not translated.
+.PP
+A locale does not have to be installed to select a language.
+.SH LIMITS
+The character sets are those of
+.BR iconv (1).
+In any other set, nothing is translated, and a catalog in such a set is skipped. So are
+a damaged catalog, and one of more than 16 MiB.
 .SH EXIT STATUS
 Exit 0 on success, and 1 after an error.
 .SH EXAMPLE

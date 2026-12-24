@@ -81,14 +81,59 @@ fn run(
             return diag.error("missing ‘]’", TROUBLE);
         }
     }
-    match evaluate(&expr, shell) {
+    match evaluate(&expr, shell, &mut |_, _| None) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        Err(e) => diag.error(e, TROUBLE),
+        Err(e) => diag.error(e.to_string(), TROUBLE),
     }
 }
 
-type Condition = Result<bool, String>;
+/// Decide an expression as a shell does, which can answer for unary operators
+/// itself: `own` gets the operator and its operand, and gives nothing for the
+/// others.
+pub fn decide(args: &[&[u8]], own: Own) -> Result<bool, Wrong> {
+    evaluate(args, true, own)
+}
+
+type Own<'a> = &'a mut dyn FnMut(&[u8], &[u8]) -> Option<bool>;
+
+/// Why an expression has no value. A shell has other words for some.
+#[derive(Debug)]
+pub enum Wrong {
+    /// The expression ends too early, after this word.
+    Ends(Vec<u8>),
+    /// These two words are no expression.
+    Two(Vec<u8>, Vec<u8>),
+    Integer(Vec<u8>),
+    Unary(Vec<u8>),
+    Binary(Vec<u8>),
+    Extra(Vec<u8>),
+    /// This word is where a group must end, or nothing.
+    Close(Option<Vec<u8>>),
+    /// The operator compares files, not the length of a text.
+    Length(Vec<u8>),
+    Depth,
+}
+
+impl std::fmt::Display for Wrong {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Ends(last) | Self::Two(_, last) => {
+                write!(f, "missing argument after {}", quote(last))
+            }
+            Self::Integer(word) => write!(f, "invalid integer {}", quote(word)),
+            Self::Unary(op) => write!(f, "{}: unary operator expected", quote(op)),
+            Self::Binary(op) => write!(f, "{}: binary operator expected", quote(op)),
+            Self::Extra(word) => write!(f, "extra argument {}", quote(word)),
+            Self::Close(Some(word)) => write!(f, "‘)’ expected, found {}", quote(word)),
+            Self::Close(None) => f.write_str("‘)’ expected"),
+            Self::Length(op) => write!(f, "{} does not accept -l", op.escape_ascii()),
+            Self::Depth => f.write_str("too many nested groups"),
+        }
+    }
+}
+
+type Condition = Result<bool, Wrong>;
 
 fn quote(s: &[u8]) -> String {
     String::from_utf8(Style::Locale.quote_bytes(s)).expect("locale quoting escapes invalid bytes")
@@ -134,7 +179,7 @@ pub fn unary(op: &[u8], arg: &[u8]) -> Condition {
         }
         b"-b" | b"-c" | b"-d" | b"-e" | b"-f" | b"-g" | b"-G" | b"-k" | b"-N" | b"-O" | b"-p"
         | b"-s" | b"-S" | b"-u" => {}
-        _ => return Err(format!("{}: unary operator expected", quote(op))),
+        _ => return Err(Wrong::Unary(op.to_vec())),
     }
     let Ok(f) = fs::metadata(OsStr::from_bytes(arg)) else {
         return Ok(false);
@@ -159,19 +204,19 @@ pub fn unary(op: &[u8], arg: &[u8]) -> Condition {
 }
 
 // Compare signs and significant digits so integer size is limited only by argv.
-fn decimal(input: &[u8]) -> Result<(bool, &str), String> {
+fn decimal(input: &[u8]) -> Result<(bool, &str), Wrong> {
     let s = std::str::from_utf8(input)
-        .map_err(|_| format!("invalid integer {}", quote(input)))?
+        .map_err(|_| Wrong::Integer(input.to_vec()))?
         .trim_ascii();
     let magnitude = s.strip_prefix(['+', '-']).unwrap_or(s);
     if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("invalid integer {}", quote(input)));
+        return Err(Wrong::Integer(input.to_vec()));
     }
     let digits = magnitude.trim_start_matches('0');
     Ok((s.starts_with('-') && !digits.is_empty(), digits))
 }
 
-fn compare(a: &[u8], b: &[u8]) -> Result<Ordering, String> {
+fn compare(a: &[u8], b: &[u8]) -> Result<Ordering, Wrong> {
     let (neg_a, x) = decimal(a)?;
     let (neg_b, y) = decimal(b)?;
     let magnitude = (x.len(), x).cmp(&(y.len(), y));
@@ -221,7 +266,7 @@ fn known(word: &[u8]) -> bool {
     operator(word) && b"bcdefgGhkLnNOprsStuwxz".contains(&word[1])
 }
 
-fn evaluate(args: &[&[u8]], shell: bool) -> Condition {
+fn evaluate(args: &[&[u8]], shell: bool, own: Own) -> Condition {
     let Some(last) = args.last() else {
         return Ok(false);
     };
@@ -229,23 +274,25 @@ fn evaluate(args: &[&[u8]], shell: bool) -> Condition {
         left: args,
         last,
         shell,
+        own,
     };
     let value = words.counted(args.len(), 0)?;
     if let Some(arg) = words.left.first() {
-        return Err(format!("extra argument {}", quote(arg)));
+        return Err(Wrong::Extra(arg.to_vec()));
     }
     Ok(value)
 }
 
-struct Words<'a> {
+struct Words<'a, 'b> {
     left: &'a [&'a [u8]],
     /// The last word of all, which a message about a missing one names.
     last: &'a [u8],
     shell: bool,
+    own: Own<'b>,
 }
 
-impl<'a> Words<'a> {
-    fn take(&mut self) -> Result<&'a [u8], String> {
+impl<'a> Words<'a, '_> {
+    fn take(&mut self) -> Result<&'a [u8], Wrong> {
         let Some((word, rest)) = self.left.split_first() else {
             return Err(self.missing());
         };
@@ -253,8 +300,18 @@ impl<'a> Words<'a> {
         Ok(word)
     }
 
-    fn missing(&self) -> String {
-        format!("missing argument after {}", quote(self.last))
+    fn missing(&self) -> Wrong {
+        Wrong::Ends(self.last.to_vec())
+    }
+
+    /// Whether there is such a unary operator, to this program or to its shell.
+    fn known(&mut self, word: &[u8]) -> bool {
+        known(word) || operator(word) && (self.own)(word, b"").is_some()
+    }
+
+    /// Apply a unary operator of the shell, or one that every `test` has.
+    fn apply(&mut self, op: &[u8], arg: &[u8]) -> Condition {
+        (self.own)(op, arg).map_or_else(|| unary(op, arg), Ok)
     }
 
     fn eat(&mut self, token: &[u8]) -> bool {
@@ -271,7 +328,7 @@ impl<'a> Words<'a> {
                 Ok(!self.counted(count - 1, depth)?)
             }
             [op, _] if operator(op) => self.unary(),
-            [_, _] => Err(self.missing()),
+            [first, _] => Err(Wrong::Two(first.to_vec(), self.last.to_vec())),
             [_, op, _] if binary(op) => {
                 let left = self.take()?;
                 self.comparison(left)
@@ -296,9 +353,7 @@ impl<'a> Words<'a> {
                 self.take()?;
                 Ok(value)
             }
-            [_, op, _] if !matches!(op, b"-a" | b"-o") => {
-                Err(format!("{}: binary operator expected", quote(op)))
-            }
+            [_, op, _] if !matches!(op, b"-a" | b"-o") => Err(Wrong::Binary(op.to_vec())),
             _ => self.expression(depth),
         }
     }
@@ -338,13 +393,13 @@ impl<'a> Words<'a> {
     fn unary(&mut self) -> Condition {
         let op = self.take()?;
         // An operator that there is not is named even without its argument.
-        let arg = self.take().or_else(|e| unary(op, b"0").and(Err(e)))?;
-        unary(op, arg)
+        let arg = self.take().or_else(|e| self.apply(op, b"0").and(Err(e)))?;
+        self.apply(op, arg)
     }
 
     fn group(&mut self, depth: usize) -> Condition {
         if depth >= 256 {
-            return Err("too many nested groups".into());
+            return Err(Wrong::Depth);
         }
         if self.left.is_empty() {
             return Err(self.missing());
@@ -358,10 +413,7 @@ impl<'a> Words<'a> {
         if self.eat(b")") {
             return Ok(value);
         }
-        Err(match self.left.first() {
-            Some(word) => format!("‘)’ expected, found {}", quote(word)),
-            None => "‘)’ expected".into(),
-        })
+        Err(Wrong::Close(self.left.first().map(|word| word.to_vec())))
     }
 
     fn primary(&mut self, depth: usize) -> Condition {
@@ -369,6 +421,9 @@ impl<'a> Words<'a> {
         while self.eat(b"!") {
             invert = !invert;
         }
+        // To a shell a word that is no operator is text.
+        let first = self.left.first().copied();
+        let unary = first.is_some_and(|op| operator(op) && (!self.shell || self.known(op)));
         let value = match self.left {
             [b"(", ..] => {
                 self.take()?;
@@ -388,8 +443,7 @@ impl<'a> Words<'a> {
                 let left = self.take()?;
                 self.comparison(left)?
             }
-            // To a shell a word that is no operator is text.
-            [op, ..] if operator(op) && !(self.shell && !known(op)) => self.unary()?,
+            _ if unary => self.unary()?,
             _ => !self.take()?.is_empty(),
         };
         Ok(invert ^ value)
@@ -397,9 +451,9 @@ impl<'a> Words<'a> {
 }
 
 /// -l gives a length to compare, not the name of a file.
-fn no_length(op: &[u8]) -> Result<(), String> {
+fn no_length(op: &[u8]) -> Result<(), Wrong> {
     match op {
-        b"-ef" | b"-nt" | b"-ot" => Err(format!("{} does not accept -l", op.escape_ascii())),
+        b"-ef" | b"-nt" | b"-ot" => Err(Wrong::Length(op.to_vec())),
         _ => Ok(()),
     }
 }

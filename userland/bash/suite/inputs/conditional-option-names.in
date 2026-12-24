@@ -1,0 +1,1 @@
+x=1; [[ -v x && ! -v y ]] && echo set; [[ -o braceexpand ]] && echo on; declare -n r=x; [[ -R r && ! -R x ]] && echo reference; shopt -s nocasematch; [[ ABC == a?c && ABC =~ ^(a)(b) ]] && echo "${BASH_REMATCH[@]}"; case X in x) echo folded;; esac

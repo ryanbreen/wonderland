@@ -71,12 +71,11 @@ impl Ends {
     /// The connection as the Match lines see it, once it has a user.
     fn of(self, user: &str) -> Connection {
         let account = account::read_account(Path::new("/"), user);
-        let text = std::fs::read("/etc/group").unwrap_or_default();
         let address = IpAddr::V4(*self.peer.ip());
         Connection {
             user: Some(user.into()),
             invalid: account.is_err(),
-            groups: account.map_or_else(|_| Vec::new(), |a| group_names(&text, &a.groups)),
+            groups: account.map_or_else(|_| Vec::new(), |a| group_names(&a.groups)),
             host: Some(address.to_string().into_bytes()),
             address: Some(address),
             local: Some(IpAddr::V4(*self.local.ip())),

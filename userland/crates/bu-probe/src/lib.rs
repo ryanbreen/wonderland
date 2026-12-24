@@ -7,7 +7,7 @@ pub mod tags;
 mod target;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-pub use target::{
+pub use target::{need_devices, 
     image, image_file, image_in_use, image_shared, in_use, is_divided, refuse_in_use, reread,
     sector, size, Use,
 };

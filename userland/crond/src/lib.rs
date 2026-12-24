@@ -108,8 +108,9 @@ use std::{
 /// The log of the daemon, or of a worker, which signs with the name in capitals.
 fn log(tag: &str, message: &[u8]) {
     let tag = format!("{tag}[{}]", std::process::id());
-    // LOG_CRON | LOG_INFO
-    if bu_syslog::local(78, tag.as_bytes(), message).is_err() {
+    // LOG_CRON | LOG_INFO. macOS forgets messages below LOG_NOTICE soon.
+    let priority = if cfg!(target_os = "macos") { 77 } else { 78 };
+    if bu_syslog::local(priority, tag.as_bytes(), message).is_err() {
         let _ = io::stderr().write_all(message);
         let _ = writeln!(io::stderr());
     }
@@ -124,10 +125,18 @@ struct Setting {
     inherit: bool,
     host: Vec<u8>,
     charset: &'static str,
+    /// The user and the table that an error is about.
+    user: String,
+    table: String,
 }
 impl Setting {
     fn log(&self, message: &[u8]) {
         log(&self.tag, message)
+    }
+    fn error(&self, e: &io::Error, command: &[u8]) {
+        let text = format!("({}) ERROR ({}) ({}", self.user, bu_diag::file_error(e), self.table);
+        let command = if command.is_empty() { Vec::new() } else { [b": ", command].concat() };
+        self.log(&[text.as_bytes(), &command, b")"].concat())
     }
 }
 /// A file without a name for the output, which waits there for the exit status.
@@ -186,7 +195,7 @@ fn send(message: &mail::Message<'_>, mut output: File, set: &Setting) -> io::Res
 fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     let user = bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0);
     if user.is_none() && !set.scratch {
-        return Err(spool::denied());
+        return Err(bad(&format!("user ID {} has no account", bu_sys::user_ids().0)));
     }
     // They are text on Breenix, and not elsewhere.
     let owned = |s: &OsStr| s.to_owned();
@@ -334,17 +343,14 @@ fn perform(jobs: Vec<Job>, set: &Setting, wait: bool) -> u8 {
     let mut failed = false;
     for job in jobs {
         let own = set.clone();
-        match std::thread::Builder::new().spawn(move || match execute(job, &own) {
-            Ok(success) => success,
-            Err(e) => {
-                own.log(format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes());
-                false
-            }
+        match std::thread::Builder::new().spawn(move || {
+            let command = job.command.clone();
+            execute(job, &own).map_err(|e| own.error(&e, &command)).unwrap_or(false)
         }) {
             Ok(handle) => tasks.push(handle),
             Err(e) => {
                 failed = true;
-                set.log(format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes())
+                set.error(&e, b"")
             }
         }
     }
@@ -399,12 +405,12 @@ struct Dispatch<'a> {
     changed: bool,
 }
 fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
-    use bu_sys::process::{setgroups, setresgid, setresuid};
+    use bu_sys::process::{setresgid, setresuid, take_account_groups};
     if bu_sys::user_ids() != (0, 0) {
-        return Err(spool::denied());
+        return Err(bad("only root can run another account's commands"));
     }
     let name = order.name;
-    let (path, uid) = spool::account(Some(name), 0)?;
+    let (path, uid) = spool::account(Some(name), 0).ok_or_else(|| bad("no such account"))?;
     let (path, data) = match order.table {
         Some(path) => (path, spool::read_system(path)),
         None => {
@@ -421,16 +427,15 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
             return Ok(1);
         }
     };
-    let user =
-        bu_sys::identity::session::account_by_uid(Path::new("/"), uid).ok_or_else(spool::denied)?;
-    if OsStr::new(&user.name) != name {
-        return Err(spool::denied());
-    }
-    setgroups(&user.groups)?;
-    setresgid(user.gid, user.gid, user.gid)?;
-    setresuid(uid, uid, uid)?;
+    let user = bu_sys::identity::session::account_by_uid(Path::new("/"), uid)
+        .filter(|user| OsStr::new(&user.name) == name)
+        .ok_or_else(|| bad(&format!("user ID {uid} has no account, or another name's")))?;
+    let changed = |what: &str, e: io::Error| io::Error::new(e.kind(), format!("cannot set the {what}: {}", bu_diag::file_error(&e)));
+    take_account_groups(name.as_bytes(), user.gid, &user.groups).map_err(|e| changed("groups", e))?;
+    setresgid(user.gid, user.gid, user.gid).map_err(|e| changed("group ID", e))?;
+    setresuid(uid, uid, uid).map_err(|e| changed("user ID", e))?;
     if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != user.gid {
-        return Err(spool::denied());
+        return Err(bad("the user and group IDs did not change"));
     }
     let jobs = if order.table.is_some() {
         let mut jobs = bu_cron::parse_system(&data)?;
@@ -570,7 +575,11 @@ impl Tables<'_> {
         };
         match start() {
             Ok(child) => self.children.push(child),
-            Err(e) => log(self.program, format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes()),
+            Err(e) => {
+                let table = table.map_or_else(|| shown(&Path::new(spool::ROOT).join(name)), shown);
+                let text = format!("({}) ERROR ({}) ({table})", name.display(), bu_diag::file_error(&e));
+                log(self.program, text.as_bytes())
+            }
         }
     }
     fn system(&mut self, path: &Path, times: &[i64]) -> io::Result<()> {
@@ -594,17 +603,12 @@ impl Tables<'_> {
                 format!("({owner}) RELOAD ({})", path.display()).as_bytes(),
             );
         }
-        let accounts = fs::read("/etc/passwd")?;
-        let known = |user: &[u8]| {
-            accounts
-                .split(|c| *c == b'\n')
-                .any(|line| line.split(|c| *c == b':').next() == Some(user))
-        };
         let jobs = bu_cron::parse_system(&data).and_then(|jobs| {
-            if jobs.iter().any(|j| j.user.is_empty() || !known(&j.user)) {
-                return Err(bad("bad username"));
+            let users: BTreeSet<_> = jobs.iter().map(|job| &job.user[..]).collect();
+            match users.iter().find(|user| bu_sys::accounts::user(user).is_none()) {
+                Some(user) => Err(bad(&format!("bad username ({})", OsStr::from_bytes(user).display()))),
+                None => Ok(jobs),
             }
-            Ok(jobs)
         });
         let jobs = match jobs {
             Ok(jobs) => jobs,
@@ -649,11 +653,12 @@ impl Tables<'_> {
             return Err(io::Error::new(e.kind(), format!("{}: {}", spool::ROOT, bu_diag::file_error(&e))));
         }
         for name in names(Path::new(spool::ROOT))? {
-            if !bu_sys::identity::parse::valid_name(name.as_bytes()) {
+            // crontab(1) writes a new table under such a name first.
+            if name.as_bytes().starts_with(b".") {
                 continue;
             }
             let (changed, _) = self.changed(&Path::new(spool::ROOT).join(&name));
-            if spool::account_of(Some(&name), 0)?.is_none() {
+            if spool::account(Some(&name), 0).is_none() {
                 if changed {
                     log(
                         self.program,
@@ -767,6 +772,8 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             inherit: has("path"),
             host,
             charset: charset(),
+            user: "CRON".to_owned(),
+            table: String::new(),
         })
     };
     if let Some(name) = value("dispatch") {
@@ -786,7 +793,12 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             all: has("all"),
             changed: has("changed"),
         };
-        return dispatch(&order, &setting(false)?);
+        let table = order.table.map_or_else(|| Path::new(spool::ROOT).join(name), Path::to_owned);
+        let set = Setting { user: name.display().to_string(), table: shown(&table), ..setting(false)? };
+        return Ok(dispatch(&order, &set).unwrap_or_else(|e| {
+            set.error(&e, b"");
+            1
+        }));
     }
     let scratch = value("spool").map(Path::new);
     if !p.operands.is_empty() || has("once") && scratch.is_none() {
@@ -804,7 +816,10 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         children: Vec::new(),
     };
     if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
-        return Err(spool::denied());
+        return Err(bad(&format!(
+            "only root can run the system's tables (a private one: {})",
+            if program == "cron" { "--spool DIR" } else { "-c DIR" }
+        )));
     }
     if tables.all && scratch.is_none() {
         tables.round(&times)?;
@@ -840,7 +855,10 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     loop {
         if let Some(dir) = scratch {
             let jobs = private(dir)?;
-            let set = setting(true)?;
+            let table = dir.join("crontab").display().to_string();
+            let caller = bu_sys::accounts::user_by_id(bu_sys::user_ids().0);
+            let user = caller.map_or("CRON".into(), |user| String::from_utf8_lossy(&user.name).into_owned());
+            let set = Setting { user, table, ..setting(true)? };
             let status = perform(due(jobs, &times, false)?, &set, has("once"));
             if has("once") {
                 return Ok(status);

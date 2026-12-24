@@ -1,0 +1,7 @@
+2
+declare -a a=([0]="z" [1]="b c")
+5 x
+declare -- x="5"
+k=v
+b c
+new

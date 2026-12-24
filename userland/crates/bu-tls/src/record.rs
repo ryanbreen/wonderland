@@ -259,6 +259,8 @@ pub(super) struct Traffic {
     iv: Vec<u8>,
     cipher: Cipher,
     seq: u64,
+    /// The memory of the last record that went out, for the next one.
+    spare: Vec<u8>,
     /// Who hears what goes through.
     pub(super) watch: Option<Arc<dyn Watch>>,
 }
@@ -292,6 +294,7 @@ impl Traffic {
             cipher: Cipher::new(suite.kind, &key),
             secret: Some(secret),
             seq: 0,
+            spare: Vec::new(),
             watch: None,
         }
     }
@@ -326,6 +329,7 @@ impl Traffic {
                 iv: salts[n * salt..][..salt].to_vec(),
                 cipher,
                 seq: 0,
+                spare: Vec::new(),
                 watch: None,
             }
         };
@@ -404,28 +408,29 @@ impl Traffic {
         // cannot do.
         ensure(plain.len() <= 16384 && self.seq <= WORN)?;
         let (nonce, count) = self.nonce()?;
-        let mut data = plain.to_vec();
-        let mut out;
+        let mut out = std::mem::take(&mut self.spare);
+        out.clear();
         if self.secret.is_some() {
-            data.push(kind);
-            out = vec![23, 3, 3];
-            out.extend(((data.len() + 16) as u16).to_be_bytes());
-            let tag = self.cipher.seal(&nonce, &out, &mut data);
-            out.extend(&data);
+            out.extend([23, 3, 3]);
+            out.extend(((plain.len() + 17) as u16).to_be_bytes());
+            out.extend(plain);
+            out.push(kind);
+            let (head, data) = out.split_at_mut(5);
+            let tag = self.cipher.seal(&nonce, head, data);
             out.extend(tag);
         } else if let Cipher::Cbc(cbc) = &self.cipher {
             let data = cbc.seal(count, kind, plain)?;
-            out = vec![kind, 3, 3];
+            out.extend([kind, 3, 3]);
             out.extend(sized(2, &data));
         } else {
-            let tag = self
-                .cipher
-                .seal(&nonce, &associated(count, kind, data.len()), &mut data);
             let front = &count[..self.explicit()];
-            out = vec![kind, 3, 3];
-            out.extend(((front.len() + data.len() + 16) as u16).to_be_bytes());
+            out.extend([kind, 3, 3]);
+            out.extend(((front.len() + plain.len() + 16) as u16).to_be_bytes());
             out.extend(front);
-            out.extend(&data);
+            out.extend(plain);
+            let aad = associated(count, kind, plain.len());
+            let data = &mut out[5 + front.len()..];
+            let tag = self.cipher.seal(&nonce, &aad, data);
             out.extend(tag);
         }
         self.tell(true, Piece::Header, &out[..5]);
@@ -436,7 +441,9 @@ impl Traffic {
             self.tell(true, Piece::Alert, plain);
         }
         // One write for each record, so none waits for an acknowledgment.
-        w.write_all(&out)?;
+        let written = w.write_all(&out);
+        self.spare = out;
+        written?;
         w.flush()
     }
     pub(super) fn recv(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {

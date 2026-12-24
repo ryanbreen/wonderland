@@ -309,6 +309,7 @@ impl Inventory {
             return found;
         }
         let echo = program == "echo";
+        let shell = matches!(program, "bash" | "psh");
         if echo && posix && case.argv.first().is_none_or(|s| s != "-n") {
             return found;
         }
@@ -329,6 +330,7 @@ impl Inventory {
                     | "chroot"
                     | "getopt"
                     | "ip"
+                    | "bash"
                     | "psh"
                     | "choom"
                     | "pipesz"
@@ -470,7 +472,7 @@ impl Inventory {
                 continue;
             }
             // A plus sign turns a setting off, and more options can follow.
-            if program == "psh" && word.len() > 1 && word.starts_with(b"+") {
+            if shell && word.len() > 1 && word.starts_with(b"+") {
                 continue;
             }
             if !word.starts_with(b"-") || word == b"-" {
@@ -491,7 +493,7 @@ impl Inventory {
                 continue;
             }
             for (index, &flag) in word.iter().enumerate().skip(1) {
-                if program == "psh" && flag == b'o' {
+                if shell && flag == b'o' {
                     // POSIX sh(1p): the next argument names the setting.
                     let name = args.next().unwrap_or_default();
                     let form = |f: &&&str| f.as_bytes()[1..] == *name;

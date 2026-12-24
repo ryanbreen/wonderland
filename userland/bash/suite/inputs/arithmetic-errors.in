@@ -1,0 +1,4 @@
+echo $((1+)); echo same $?
+echo next $?
+((1+)); echo $?
+let 1+; echo $?

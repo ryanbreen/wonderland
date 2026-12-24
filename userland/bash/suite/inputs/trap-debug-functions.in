@@ -1,0 +1,11 @@
+set -T
+trap 'echo "D ${FUNCNAME[0]} $BASH_COMMAND"' DEBUG
+f() { echo a; echo b; }
+f
+(echo c)
+x=$(echo d); echo $x
+trap - DEBUG; set +T
+trap 'echo "D $BASH_COMMAND" >&2' DEBUG
+f() { cat; }
+! true | false
+set -T

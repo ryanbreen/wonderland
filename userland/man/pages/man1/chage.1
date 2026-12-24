@@ -38,3 +38,7 @@ Resolve account paths under DIR.
 Edit a caller-owned offline database.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so chage refuses there with status 1,
+unless \-R or \-P names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

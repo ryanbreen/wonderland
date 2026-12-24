@@ -1,0 +1,2 @@
+{prog}: line 1: f: cannot overwrite existing file
+{prog}: line 1: nope: unbound variable

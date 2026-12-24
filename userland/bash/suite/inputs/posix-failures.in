@@ -1,0 +1,30 @@
+bash <<'END'; echo "= $?"
+set -o posix; export 1a=2; echo $?; readonly 1a=3; echo $?; unset 1a; echo $?; export -Z; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; readonly r=1; r=2; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; readonly r=1; unset r; echo $?; export r=3; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; readonly r=1; r=2 true; echo no $?
+END
+bash <<'END'; echo "= $?"
+set -o posix; readonly r=1; r=2 :; echo no $?
+END
+bash <<'END'; echo "= $?"
+set -o posix; shift 9; echo $?; set -o nope; echo $?; trap x NOPE; echo $?; . /nope; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; : > /nope/x; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; for 1a in x; do :; done; echo $?; for r in 1; do :; done; readonly r; for r in 2; do :; done; echo no
+END
+bash <<'END'; echo "= $?"
+set -o posix; eval 'if'; echo no $?
+END
+bash <<'END'; echo "= $?"
+set -o posix; exec nope; echo no $?
+END

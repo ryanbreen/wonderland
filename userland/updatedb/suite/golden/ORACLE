@@ -1,6 +1,14 @@
-prune	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 updatedb.findutils	locate 4.10.0-3
-absolute	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 updatedb.findutils	locate 4.10.0-3
-pruned	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 updatedb.findutils	locate 4.10.0-3
+prune	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+absolute	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+pruned	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
 bad-option	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 /usr/bin/updatedb --bogus	locate 4.10.0-3; manual: bcapture runs the script as updatedb.findutils, whose fixed 'updatedb:' prefix it then cannot normalize to {prog}; run in the image unprivileged as /usr/bin/updatedb, the installed name, it printed these two lines on stderr with both program slots normalized, and exited 1
 operand	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 /usr/bin/updatedb extra	locate 4.10.0-3; manual: bcapture runs the script as updatedb.findutils, whose fixed 'updatedb:' prefix it then cannot normalize to {prog}; run in the image unprivileged as /usr/bin/updatedb, the installed name, it printed these two lines on stderr with both program slots normalized, and exited 1
 operand-help	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 /usr/bin/updatedb extra --help	locate 4.10.0-3; manual: bcapture runs the script as updatedb.findutils, whose fixed 'updatedb:' prefix it then cannot normalize to {prog}; run in the image unprivileged as /usr/bin/updatedb, the installed name, it printed these two lines on stderr with both program slots normalized, and exited 1
+find-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+find-test	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+file-systems	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+slocate	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+trailing-slash	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+variables	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3
+find-syntax	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 updatedb.findutils	locate 4.10.0-3; manual: the reference does not leave out /dev with posix-extended; captured with posix-basic in its place, with which it does

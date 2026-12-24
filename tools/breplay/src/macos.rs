@@ -113,7 +113,8 @@ pub fn command(
         (deny network*)
         (deny file-write*)
         (allow file-write* (subpath (param "CASE")))
-        (allow file-write-data (literal "/dev/null") (literal "/dev/tty"))
+        (allow file-write-data (literal "/dev/null") (literal "/dev/tty")
+            (regex #"^/dev/fd/[0-9]+$"))
         (deny file-read-data)
         (allow file-read-data (subpath (param "CASE")) (subpath (param "BIN"))
             (subpath "/System") (subpath "/usr/lib") (subpath "/dev")
@@ -158,7 +159,7 @@ pub fn command(
         }
         if matches!(
             program,
-            "tftp" | "nc" | "dig" | "nslookup" | "host" | "ntpd"
+            "tftp" | "nc" | "dig" | "nslookup" | "host" | "ntpd" | "rdate"
         ) {
             profile.push_str("(allow network-bind (local udp \"*:*\") )");
         }

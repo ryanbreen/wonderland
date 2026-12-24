@@ -1,0 +1,1 @@
+set -x; trap 'echo err' ERR; false; trap - ERR; trap 'echo ret' RETURN; f() { :; }; set -T; f; set +T; trap - RETURN; trap 'x=$(echo exit)' EXIT; eval 'echo ev'; . /dev/null; x=$(echo $(echo a))

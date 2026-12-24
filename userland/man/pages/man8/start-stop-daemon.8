@@ -279,5 +279,12 @@ outside, where the program cannot reach it.
 and
 .B \-I
 fail on macOS and FreeBSD, which have other interfaces.
+.PP
+On macOS the names of
+.B \-\-chuid
+and
+.B \-\-user
+come from the directory service, and the program gets the groups that it lists for
+the account.
 .SH SEE ALSO
 kill(1), pidof(8), pkill(1), and setsid(1)

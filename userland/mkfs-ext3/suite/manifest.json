@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "mkfs-ext3",
+  "binary": "mkfs-ext3",
+  "cases": [
+    {"id": "format", "argv": ["-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "10M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]},
+    {"id": "large-blocks", "argv": ["-q", "-b", "4096", "-L", "data", "-m", "1", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "8M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "tree": ["disk"]},
+    {"id": "dry-run", "argv": ["-n", "-v", "-U", "12345678-1234-1234-1234-123456789001", "disk", "40M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "other-type", "argv": ["-n", "-t", "ext4", "-U", "12345678-1234-1234-1234-123456789001", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "bad-block", "argv": ["-b", "513", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "bad-reserve", "argv": ["-m", "60", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "no-size", "argv": ["absent"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "missing-conf", "argv": ["disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "MKE2FS_CONFIG": "mke2fs.conf"}, "source": "gnu", "fixture": "conf"}
+  ]
+}

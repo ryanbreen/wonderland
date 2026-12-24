@@ -1,0 +1,1 @@
+readonly r=1; f() { r=5 return 3; }; f; echo $?; r=5 exec 3>&-; echo $?; r=5 break; echo $?; for i in 1 2; do r=5 break; done; echo $i; a[1]=x echo q; b=(1) echo z; declare -p a b

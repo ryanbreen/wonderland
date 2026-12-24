@@ -1,0 +1,4 @@
+log() { printf '%s [%s] %s\n' 5 "${FUNCNAME[1]}:${BASH_LINENO[0]}" "$*"; }
+g() { log hi there; }
+g
+declare -f g log; type g; echo "${BASH_SOURCE[0]##*/}" ${0##*/}; h() { echo "${FUNCNAME[@]}"; caller 0; caller; }; g2() { h; }; g2; (exit 7); echo "${PIPESTATUS[@]}"; true | false | (exit 3); echo "${PIPESTATUS[@]}" $?

@@ -498,7 +498,8 @@ impl Variant<'_> {
             golden.out = id.stdout;
         }
         if let Some(host) = self.golden.or(self.stty.then_some(env::consts::OS)) {
-            let native = Goldens::load(&suite.join("hosts").join(host), &case.id)?;
+            let native = Goldens::for_case(&suite.join("hosts").join(host), case)?;
+            golden.tree = native.tree;
             golden.out = native.out;
             golden.err = native.err;
             golden.status = native.status;

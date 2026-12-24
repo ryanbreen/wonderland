@@ -270,13 +270,13 @@ fn tag_word(tag: u16, short: bool) -> (&'static str, bool) {
     (if short { short_word } else { long }, qualified)
 }
 
-/// A qualifier's ID: the backslash escapes undone, then an account or group
-/// of that name, then a number in C's notation (decimal, 0x hexadecimal, or
-/// 0 octal).
+/// A qualifier's ID: the backslash escapes undone, then a number in C's notation
+/// (decimal, 0x hexadecimal, or 0 octal), as in setfacl of Debian 13, and then an
+/// account or group of that name.
 pub fn lookup(tag: u16, text: &[u8]) -> Option<u32> {
     let name = unescape(text);
-    let found = if tag == USER { bu_sys::acl::user_id(&name) } else { bu_sys::acl::group_id(&name) };
-    found.or_else(|| number(&name)).filter(|&id| id != UNDEFINED)
+    let named = || if tag == USER { bu_sys::acl::user_id(&name) } else { bu_sys::acl::group_id(&name) };
+    number(&name).or_else(named).filter(|&id| id != UNDEFINED)
 }
 
 fn number(text: &[u8]) -> Option<u32> {

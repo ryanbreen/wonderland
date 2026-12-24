@@ -1,0 +1,6 @@
+{prog}: line 1: command: -x: invalid option
+command: usage: command [-pVv] command [arg ...]
+{prog}: line 3: nope: command not found
+{prog}: line 5: builtin: nope: not a shell builtin
+{prog}: line 5: builtin: -x: invalid option
+builtin: usage: builtin [shell-builtin [arg ...]]

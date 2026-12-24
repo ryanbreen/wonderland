@@ -14,9 +14,10 @@ host-lists	run	unprivileged
 edit	unsupported	privileged
 refuses-askpass	run	unprivileged
 refuses-close-from	unsupported	privileged
-refuses-chdir	run	unprivileged
+refuses-chdir	unsupported	privileged
 refuses-chroot	run	unprivileged
-refuses-timeout	run	unprivileged
+refuses-timeout	unsupported	privileged
+invalid-timeout	run	unprivileged
 as-user	unsupported	privileged
 as-group	unsupported	privileged
 login-shell	unsupported	privileged
@@ -31,3 +32,4 @@ set-home	unsupported	privileged
 stdin-password	unsupported	privileged
 background	unsupported	privileged
 no-set-id	run	unprivileged
+no-set-id	stderr	macos

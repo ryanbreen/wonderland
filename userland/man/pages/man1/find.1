@@ -42,7 +42,8 @@ Test kinds such as f or d, emptiness, size, or permissions. Use c for
 bytes, k for KiB and + or - for greater or smaller counts.
 .TP
 .B \-user NAME, \-group NAME, \-inum N, \-samefile FILE
-Select ownership, inode number, or identity. -readable, -writable, and
+Select ownership, inode number, or identity. A NAME can be a numeric ID, if no
+account or group has that name or a plus sign stands before it. -readable, -writable, and
 -executable test access.
 .TP
 .B \-mtime N, \-mmin N, \-newer FILE

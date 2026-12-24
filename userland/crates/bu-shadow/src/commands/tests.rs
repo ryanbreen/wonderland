@@ -199,9 +199,7 @@ fn publish_and_die(root: &Path, group: bool, stop: usize) -> bool {
 }
 
 fn tree(label: &str, gshadow: bool) -> PathBuf {
-    let root = std::env::current_dir()
-        .unwrap()
-        .join(format!("test-{label}-{}", std::process::id()));
+    let root = crate::tests::scratch(label);
     let etc = root.join("etc");
     let mode = |n| std::os::unix::fs::PermissionsExt::from_mode(n);
     fs::create_dir_all(&etc).unwrap();

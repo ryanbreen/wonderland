@@ -1,0 +1,12 @@
+trap 'echo "debug $LINENO"' DEBUG
+f() {
+    local -a l=("$@")
+    echo "${FUNCNAME[0]} ${#l[@]} ${BASH_SOURCE[0]} $0"
+}
+f "$@"
+echo "debug $LINENO"
+trap 'echo "error $?"' ERR
+echo "debug $LINENO"
+(exit 4)
+echo "error $?"
+echo "debug $LINENO"

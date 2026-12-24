@@ -1,0 +1,5 @@
+{prog}: line 1: mapfile: x: invalid line count
+{prog}: line 1: mapfile: `1x': not a valid identifier
+{prog}: line 1: mapfile: -z: invalid option
+mapfile: usage: mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]
+{prog}: line 1: mapfile: as: not an indexed array

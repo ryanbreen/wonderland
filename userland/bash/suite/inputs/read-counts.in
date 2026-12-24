@@ -1,0 +1,16 @@
+read a b <<< '  x  y z  '; echo "[$a][$b]"
+read -a arr <<< 'x y z'; declare -p arr
+read -d : v <<< 'ab:cd'; echo "$? $v"
+read -n 3 v <<< abcdef; echo "$? $v"; read -N 3 v <<< $'a\nbcdef'; echo "$? $v"; read -N 9 v <<< ab; echo "$? [$v]"
+read -N 5 a b <<< 'x y z w'; echo "[$a][$b]"
+read -r v <<< 'a\b'; echo "$v"; read v <<< 'a\b\ c'; echo "$v"
+read <<< '  x y '; echo "[$REPLY]"
+IFS=: read a b c <<< 'x::z:w'; echo "[$a][$b][$c]"
+read 'arr[5]' <<< q; declare -p arr
+read -t 0 <<< x; echo $?
+read v < /dev/null; echo "$? [$v]"
+printf 'a' | { read v; echo "$? $v"; }
+read -d '' v < <(printf 'a\nb\0c'); echo "$v"
+read -a arr v <<< 'x y'; declare -p arr; echo "[$v]"
+declare -A m; read -a m <<< 'x'; echo $?
+read -i text -e v <<< abc; echo "$v"

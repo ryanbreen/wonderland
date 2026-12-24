@@ -1,0 +1,9 @@
+declare -au a=([0]="ONE" [1]="TWO")
+declare -al b=([0]="one" [1]="two")
+declare -ai c=([0]="3" [1]="12" [2]="0")
+declare -ac d=([0]="One two" [1]="Three")
+declare -ai e=([0]="1" [1]="10" [2]="6" [3]="4")
+declare -au f=([0]=$'ONE\n')
+1 0
+1
+1

@@ -1,0 +1,31 @@
+f() { cat <<E; a; b; c
+x
+E
+d
+e; }
+g() { a; cat <<E
+x
+E
+b; c; d; }
+h() { cat <<E | b; c; d
+x
+E
+}
+i() { a; cat <<E && b; c; d
+x
+E
+}
+j() { while a; do cat <<E; b; c; done; d; e
+x
+E
+}
+declare -f f g h i j
+f() { cat <<A; cat <<-'B'; }
+a $x
+A
+	b $x
+	B
+x=1; f; declare -f f; export -f f; bash -c f; g() { h() { cat <<E; }; h; }
+in
+E
+g; declare -f g; declare -f h

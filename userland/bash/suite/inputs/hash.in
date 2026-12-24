@@ -1,0 +1,3 @@
+hash; echo $?; hash nope; echo $?; hash -p /x/cat dog; hash -d nope; echo $?; hash; hash -t dog; hash -l; hash -r; hash
+hash -t; echo $?; hash -d; echo $?; hash -p / dog; echo $?; hash -x; echo $?
+set +h; hash; echo $?; hash cat; echo $?

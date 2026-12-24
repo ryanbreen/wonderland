@@ -64,7 +64,7 @@ pub(crate) fn choice(value: &[u8], key: &str, values: &[&str]) -> Result<usize> 
     Err(io::Error::other(text))
 }
 
-fn account(arg: &[u8], table: &str) -> Result<(Option<Vec<u8>>, Option<u32>)> {
+fn account(arg: &[u8], table: Table) -> Result<(Option<Vec<u8>>, Option<u32>)> {
     use bu_bytes::ByteSlice;
     let (name, id) = if let Some(pos) = arg.iter().position(|&c| c == b':') {
         (&arg[..pos], &arg[pos + 1..])
@@ -92,10 +92,10 @@ impl Options {
     pub(crate) fn metadata_option(&mut self, key: &[u8], arg: Vec<u8>) -> Result<()> {
         let m = &mut self.metadata;
         match key {
-            b"owner-map" => m.owners = idmap::Map::read(&arg, "/etc/passwd")?,
-            b"group-map" => m.groups = idmap::Map::read(&arg, "/etc/group")?,
-            b"owner" => (m.owner, self.uid) = account(&arg, "/etc/passwd")?,
-            b"group" => (m.group, self.gid) = account(&arg, "/etc/group")?,
+            b"owner-map" => m.owners = idmap::Map::read(&arg, Table::Users)?,
+            b"group-map" => m.groups = idmap::Map::read(&arg, Table::Groups)?,
+            b"owner" => (m.owner, self.uid) = account(&arg, Table::Users)?,
+            b"group" => (m.group, self.gid) = account(&arg, Table::Groups)?,
             b"mode" => {
                 m.mode = Some(String::from_utf8(arg).ok()
                     .filter(|s| chown::mode(s, 0, false, 0).is_some())

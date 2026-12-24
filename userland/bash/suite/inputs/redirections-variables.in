@@ -1,0 +1,1 @@
+exec 5>&1; echo a >&9; echo $?; echo b 5>&-; echo c >&5; cat <&9; echo $?; echo d > .; echo $?; echo e > "a b"; cat a\ b; x="a b"; echo f > $x; echo $?; exec {fd}> t1; echo h >&$fd; cat t1; [ $fd -ge 10 ] && echo high; exec {fd}>&-; echo i >&$fd; echo $?; { echo j; } {fd2}> t2; echo k >&$fd2; cat t2

@@ -424,7 +424,7 @@ impl Disk {
             writeln!(out)?;
         }
         if self.has_sums() {
-            writeln!(out, "Inode checksum: 0x{:08x}", inode_sum(&b))?;
+            writeln!(out, "Inode checksum: 0x{:08x}", stored_sum(&b))?;
         }
         let inner = if is_inline(&b) {
             self.inline(&b)?

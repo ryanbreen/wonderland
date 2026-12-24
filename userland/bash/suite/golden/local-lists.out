@@ -1,0 +1,10 @@
+declare -- a="1"
+declare -- b
+declare -a c=([0]="1" [1]="2")
+declare -i d="3"
+declare -r e="5"
+declare -- a="1"
+declare -- b
+declare -a c=([0]="1" [1]="2")
+declare -i d="3"
+declare -r e="5"

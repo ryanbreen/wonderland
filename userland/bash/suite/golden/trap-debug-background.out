@@ -1,0 +1,11 @@
+D echo a 1>&2
+D wait
+D wait
+D echo c
+D cat 1>&2
+D wait
+e
+D x=$(echo d)
+D true
+D echo f
+f

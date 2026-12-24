@@ -1,0 +1,18 @@
+printf '%d|' abc; echo $?
+printf '%d|' 12x; echo $?
+printf '%d|' ''; echo $?
+printf '%d|' 99999999999999999999; echo $?
+printf '%u|' -99999999999999999999; echo $?
+printf '%f|' abc; echo $?
+printf '%z|' abc; echo $?
+printf 'a%'; echo $?
+printf 'a%5'; echo $?
+printf; echo $?
+printf -x a; echo $?
+printf -v; echo $?
+printf -v 1a b; echo $?
+printf -v 'a[1]' b; echo "$? ${a[1]}"
+printf -v x '%s-%s' a b; echo "$x"
+printf -v x 'a\0b'; echo "$x"
+printf -v y '%d' zz; echo "$? $y"
+printf -v; printf -v z; echo $?

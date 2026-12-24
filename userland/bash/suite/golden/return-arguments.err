@@ -1,0 +1,4 @@
+main: line 1: return: abc: numeric argument required
+main: line 2: return: too many arguments
+{prog}: line 5: return: can only `return' from a function or sourced script
+{prog}: line 16: exit: abc: numeric argument required

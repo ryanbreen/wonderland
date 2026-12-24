@@ -1,0 +1,10 @@
+in f
+R 0 f
+in g
+new f
+trap -- 'echo R $? ${FUNCNAME[0]}' RETURN
+in g
+in g
+RR
+sourced
+RR
