@@ -5,13 +5,16 @@ use bu_regex::{Options, Regex};
 use bu_sys::ScratchFile;
 use std::{
     collections::VecDeque,
-    fs::File,
+    fs::{File, Metadata},
     io::{BufRead, BufWriter},
 };
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     process::ExitCode,
 };
 
@@ -234,6 +237,8 @@ struct Outputs<'a> {
     /// Those to remove after an error or a signal.
     pieces: Vec<ScratchFile>,
     keep: bool,
+    /// The input, if it is a file, which no piece may replace.
+    input: Option<Metadata>,
 }
 impl Outputs<'_> {
     fn path(&self, i: usize) -> OsString {
@@ -264,6 +269,7 @@ impl Outputs<'_> {
             written: 0,
             keep: self.keep,
             pieces: &mut self.pieces,
+            input: self.input.as_ref(),
         };
         // With -z a file is made for the first byte, so a number that stays
         // unused touches nothing that is there.
@@ -294,10 +300,21 @@ struct Piece<'a> {
     written: u64,
     keep: bool,
     pieces: &'a mut Vec<ScratchFile>,
+    input: Option<&'a Metadata>,
 }
 impl Piece<'_> {
     fn open(&mut self) -> io::Result<&mut BufWriter<File>> {
         let named = |e| bu_diag::labeled(bu_diag::input_name(&self.path), e);
+        let there = std::fs::metadata(&self.path);
+        let same = |m: &Metadata| {
+            there.is_ok_and(|there| (there.dev(), there.ino()) == (m.dev(), m.ino()))
+        };
+        if self.input.is_some_and(same) {
+            let name = bu_quote::diagnostic(&self.path);
+            return Err(io::Error::other(format!(
+                "{name} would overwrite input; aborting"
+            )));
+        }
         let file = if self.keep {
             File::create(&self.path).map_err(named)?
         } else {
@@ -481,6 +498,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         created: 0,
         pieces: Vec::new(),
         keep: false,
+        input: None,
     };
     for o in parsed.options {
         match o.name {
@@ -523,6 +541,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             );
         }
     };
+    let opened = if *file == "-" {
+        let input = io::stdin().as_fd().try_clone_to_owned();
+        input.and_then(|input| File::from(input).metadata())
+    } else {
+        std::fs::metadata(file)
+    };
+    files.input = opened.ok().filter(Metadata::is_file);
     let mut input = Input {
         reader: bu_diag::Labeled::new("read error", reader),
         pending: VecDeque::new(),

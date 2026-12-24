@@ -97,6 +97,12 @@
     {"id": "two-separators", "argv": ["-t", "a", "-t", "b"], "source": "gnu"},
     {"id": "extra-operand", "argv": ["a", "b", "c"], "source": "gnu"},
     {"id": "suffix-like-count", "argv": ["--additional-suffix", "-1", "-b", "3"], "tree": ["xaa-1", "xab-1"], "source": "gnu"},
-    {"id": "count-after-input", "argv": ["-", "-2", "part"], "tree": ["partaa", "partab"], "source": "gnu"}
+    {"id": "count-after-input", "argv": ["-", "-2", "part"], "tree": ["partaa", "partab"], "source": "gnu"},
+    {"id": "own-input", "argv": ["-l2", "xab"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "own-input", "tree": ["xaa", "xab"]},
+    {"id": "start-kept", "argv": ["-l2", "--numeric-suffixes=9", "-d", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "start-kept", "tree": ["x09", "x10"]},
+    {"id": "count-among-letters", "argv": ["-d2e", "in", "p"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "count-among-letters", "tree": ["p00", "p01"]},
+    {"id": "decimal-size", "argv": ["-b", "010", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "decimal-size", "tree": ["xaa", "xab"]},
+    {"id": "bare-unit", "argv": ["-b", "10B", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bare-unit"},
+    {"id": "blank-before-count", "argv": ["-l", " 2", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-before-count", "tree": ["xaa", "xab"]}
   ]
 }

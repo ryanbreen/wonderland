@@ -45,6 +45,9 @@ put in the place of one.
 .TP
 .B \-\-suppress\-matched
 Skip the boundary line at each cut.
+.SH NOTES
+A piece never replaces the input: csplit stops with an error instead, and the input keeps
+its text. The original empties the file, and removes it if a pattern is not found.
 .SH LIMITS
 A bracket range that runs backward, such as [b-a], is an error. The original takes it for
 a range without characters.
