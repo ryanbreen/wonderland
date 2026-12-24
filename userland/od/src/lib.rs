@@ -634,7 +634,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let status = Cell::new(0);
     let mut closed = false;
     let result = bu_sys::default_sigpipe().and_then(|()| {
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             closed = dump(&status, p, out)?;
             Ok(())
         })

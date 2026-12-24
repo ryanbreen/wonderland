@@ -269,7 +269,7 @@ fn compile(source: &[u8]) -> io::Result<Vec<u8>> {
             Ok(())
         };
         if let Err(e) = compile_line() {
-            errors.push((number + 1, e.to_string()));
+            errors.push((number + 1, bu_diag::file_error(&e)));
         }
     }
     if !errors.is_empty() {

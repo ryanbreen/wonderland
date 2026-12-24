@@ -287,7 +287,7 @@ Formats consist of repeated [count/size] quoted printf fields.
     }
     let status = std::cell::Cell::new(0);
     d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_io::stdout(|out| dump(&status, name, p, out))),
+        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| dump(&status, name, p, out))),
         status.get(),
     )
 }

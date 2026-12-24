@@ -96,7 +96,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 },
                             ) {
                                 Ok(re) => Style::Pattern(re),
-                                Err(e) => return diag.error(e, 1),
+                                Err(e) => return diag.error(e.to_string(), 1),
                             }
                         } else {
                             return diag.usage(
@@ -152,7 +152,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let sections = [delim.clone(), delim.repeat(2), delim.repeat(3)];
     let (mut section, mut number, mut blanks) = (1, Some(first), 0);
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;

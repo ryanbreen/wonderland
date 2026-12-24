@@ -74,10 +74,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         diag.error("using scalar line counting", 0);
     }
     let implicit = files.is_empty() && list.is_none();
+    // A name of the list that names nothing is kept as its message, in its turn.
+    let mut refused = std::collections::BTreeMap::new();
+    let mut streamed = false;
     let mut names: Vec<OsString> = files.into_iter().map(OsStr::to_owned).collect();
     if let Some(path) = list {
         if !names.is_empty() {
-            return diag.usage("file operands cannot be combined with --files0-from", 1);
+            let extra = bu_quote::diagnostic(&names[0]);
+            return diag.usage(
+                format!("extra operand {extra}\nfile operands cannot be combined with --files0-from"),
+                1,
+            );
         }
         let from_stdin = path == "-";
         let file = if from_stdin {
@@ -97,7 +104,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     1,
                 )
             }
-            file => file.and_then(|mut f| f.read_to_end(&mut data)),
+            file => file.and_then(|mut f| {
+                // The columns are only as wide as they must be when the list is
+                // a pipe, which the original reads as it counts.
+                streamed = !f.metadata()?.is_file();
+                f.read_to_end(&mut data)
+            }),
         };
         if let Err(e) = read {
             return diag.error(
@@ -109,28 +121,33 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 1,
             );
         }
-        for field in data.split_inclusive(|&b| b == 0) {
+        for (index, field) in data.split_inclusive(|&b| b == 0).enumerate() {
             let field = field.strip_suffix(&[0]).unwrap_or(field);
             if field.is_empty() {
-                return diag.error("invalid zero-length file name", 1);
-            }
-            if field == b"-" && path == "-" {
-                return diag.error(
-                    "when reading file names from stdin, no file name of ‘-’ allowed",
-                    1,
-                );
+                let name = bu_diag::input_name(path);
+                let at = index + 1;
+                refused.insert(index, format!("{name}:{at}: invalid zero-length file name"));
+            } else if field == b"-" && path == "-" {
+                let text = "when reading file names from stdin, no file name of '-' allowed";
+                refused.insert(index, text.into());
             }
             names.push(OsString::from_vec(field.into()))
         }
     } else if implicit {
         names.push("-".into())
     }
-    let width = if total == "only" || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1 {
+    let width = if streamed
+        || total == "only"
+        || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1
+    {
         1
     } else {
         let mut size = 0u128;
         let mut minimum = 1;
-        for n in &names {
+        for (index, n) in names.iter().enumerate() {
+            if refused.contains_key(&index) {
+                continue;
+            }
             let metadata = if n == "-" {
                 stdin().and_then(|f| f.metadata())
             } else {
@@ -169,7 +186,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // Each line goes out before the errors that follow it.
             out.flush()
         };
-        for name in &names {
+        for (index, name) in names.iter().enumerate() {
+            if let Some(message) = refused.get(&index) {
+                diag.error(message, 1);
+                failed = true;
+                continue;
+            }
             let dash = name == "-";
             let file = if dash { stdin() } else { File::open(name) };
             // What was read before a failure counts, and a standard input

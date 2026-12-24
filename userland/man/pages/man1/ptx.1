@@ -47,3 +47,32 @@ Put references on the right.
 .TP
 .B \-O
 Write roff macro calls. Use \-M NAME to select a macro other than xx.
+.TP
+.B \-T
+Write TeX macro calls, whose five fields hold the text that wraps from the
+right, the text before the keyword, the keyword, the text after it, and the text
+that wraps from the left. A sixth holds the reference. The characters
+$ % & # _ { } and the backslash are written as TeX needs them, and no mark shows
+where context is missing.
+.TP
+.B \-b FILE
+Take the characters in FILE as the ends of keywords, and any run of others as a
+keyword. A newline counts when the file holds one. With \-G, blanks and
+newlines always end a keyword. \-W makes this option useless.
+.TP
+.B \-i FILE
+Leave out the keywords in FILE, which has one on each line. With \-f, case does
+not matter.
+.TP
+.B \-o FILE
+Keep only the keywords in FILE, less those of \-i.
+.SH LIMITS
+GNU ptx stops with a message about its own pattern where a sentence is nothing
+but the mark that ends it, as on a line that holds only a period after another
+such line, and at an empty line under \-r. This program indexes the rest. Under
+\-r it reads every line by itself, while GNU ptx takes the line after one that
+holds only a reference as part of it. GNU ptx may also list equal keywords of
+different files in another order than that of the files. Letters
+outside ASCII are part of a keyword here in every locale, and widths count the
+columns that UTF\-8 text takes on a terminal. GNU ptx counts each byte of such a
+letter as a column, and finds no keyword in a word that has only such letters.

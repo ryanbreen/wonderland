@@ -98,18 +98,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut inputs = Vec::new();
     let second = usize::from(*left != "-" || *right != "-");
     for f in [left, right].into_iter().take(second + 1) {
-        match bu_io::input(f) {
+        match bu_diag::input(f) {
             Ok(reader) => inputs.push(reader.split(term)),
-            Err(e) => {
-                return diag.error(
-                    format!("{}: {}", bu_diag::input_name(f), bu_diag::file_error(&e)),
-                    1,
-                )
-            }
+            Err(e) => return diag.error(e, 1),
         }
     }
     let mut warned = [false; 2];
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         let mut counts = [0usize; 3];
         let mut rows = [
             inputs[0].next().transpose()?,

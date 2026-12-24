@@ -73,6 +73,17 @@ Set name quoting explicitly or cancel masking of control bytes.
 .B \-\-dereference\-command\-line\-symlink\-to\-dir
 Follow a directory link named as an operand without following links found
 below it.
+.SH LIMITS
+Names are ordered by their bytes in every locale, as GNU dir orders them in the
+C locale, so capital letters come before small ones and accented letters after
+both: B, a, c. In a language's locale, such as en_US.UTF\-8, the GNU program follows the rules
+of that language instead, and lists a, B, c.
+LC_COLLATE and LC_ALL do not change the order here.
+.PP
+Names are read as UTF\-8 in every locale. In the C locale the GNU program
+escapes each byte of an accented letter, where this one prints the letter.
+.PP
+LS_COLORS has no effect for the key no, which colors the text around a name.
 .SH EXAMPLE
 .EX
 dir -A /bin

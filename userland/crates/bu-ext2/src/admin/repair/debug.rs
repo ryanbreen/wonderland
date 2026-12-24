@@ -368,7 +368,7 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     };
     let mut execute = |line: &[u8], out: &mut _| match session.request(d, f, line, out) {
         Err(e) if e.kind() == io::ErrorKind::Other && e.raw_os_error().is_none() => {
-            writeln!(io::stderr(), "debugfs: {e}")?;
+            writeln!(io::stderr(), "debugfs: {}", bu_diag::file_error(&e))?;
             Ok(true)
         }
         result => result,

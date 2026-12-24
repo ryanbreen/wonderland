@@ -469,7 +469,7 @@ pub fn run_with_args(
     }
     diag.finish(
         bu_sys::default_sigpipe().and_then(|()| {
-            bu_io::stdout(|out| {
+            bu_diag::stdout(|out| {
                 let result = match parsed.operands.first() {
                     Some(f) if *f != "-" => {
                         let file = File::open(f).map_err(|e| {

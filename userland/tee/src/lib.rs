@@ -65,7 +65,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     let mut outputs: Vec<(String, Box<dyn Write>)> =
-        vec![("standard output".into(), Box::new(bu_sys::Stdout))];
+        vec![("'standard output'".into(), Box::new(bu_sys::Stdout))];
     let mut status = ExitCode::SUCCESS;
     for file in files {
         let label = bu_diag::input_name(file);
@@ -85,13 +85,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
         }
     }
-    let mut input = io::stdin().lock();
+    let mut input = match bu_io::stdin() {
+        Ok(input) => input,
+        Err(e) => return diag.error(bu_diag::labeled("read error", e), 1),
+    };
     let mut buf = [0; 32768];
     while !outputs.is_empty() {
         let n = match input.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
-            Err(e) => return diag.error(e, 1),
+            Err(e) => return diag.error(bu_diag::labeled("read error", e), 1),
         };
         let mut i = 0;
         while i < outputs.len() {

@@ -80,7 +80,7 @@ struct Search {
 }
 
 fn info(text: std::fmt::Arguments<'_>) -> Result<(), OsString> {
-    bu_diag::stdout(|out| writeln!(out, "{text}")).map_err(|e| e.to_string().into())
+    bu_diag::stdout(|out| writeln!(out, "{text}")).map_err(|e| bu_diag::file_error(&e).into())
 }
 
 impl Search {
@@ -198,7 +198,7 @@ impl Search {
             if file && value == "-" {
                 let path = self
                     .patterns_path()
-                    .map_err(|e| OsString::from(e.to_string()))?
+                    .map_err(|e| OsString::from(bu_diag::file_error(&e)))?
                     .to_owned();
                 let mut option = OsStr::from_bytes(&bytes[..at]).to_owned();
                 if detached {
@@ -343,7 +343,7 @@ impl Search {
                         b": ",
                         file.as_bytes(),
                         b": ",
-                        e.to_string().as_bytes(),
+                        bu_diag::file_error(&e).as_bytes(),
                         b"\n",
                     ]
                     .concat();
@@ -396,7 +396,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             Ok(0) if !every && status != 2 => status = 0,
             Ok(_) => {}
             Err(e) => {
-                eprintln!("{name}: grep: {e}");
+                eprintln!("{name}: grep: {}", bu_diag::file_error(&e));
                 return 2.into();
             }
         }

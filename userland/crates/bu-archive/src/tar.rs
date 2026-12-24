@@ -553,7 +553,7 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
     o.volume.check(label.as_deref())?;
     if let Some(name) = &label {
         if o.verbose || o.files.is_empty() {
-            let mut out = io::stdout().lock();
+            let mut out = Stdout::text(true);
             out.write_all(name)?;
             out.write_all(b"\n")?;
         }

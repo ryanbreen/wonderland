@@ -10,8 +10,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, BufRead, BufReader, Write},
+    net::IpAddr,
     os::unix::ffi::OsStrExt,
     process::ExitCode,
+    time::Duration,
 };
 
 const HELP: &str = "Usage: hostname [OPTION]... [NAME]
@@ -27,9 +29,7 @@ Print the current node name, or change it as root.
   -V, --version       Print the release
   -h, --help          Show usage
   -I, --all-ip-addresses  List configured addresses without resolving names
-
-Unavailable:
-  -A, --all-fqdns         List names found by reverse lookup of interface addresses
+  -A, --all-fqdns         List the names that those addresses have
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("short", Some('s'), Arg::Flag),
@@ -75,7 +75,7 @@ fn from_file(path: &OsStr, boot: bool) -> io::Result<Option<Vec<u8>>> {
 use bu_sys::interface_addresses;
 
 #[cfg(target_os = "breenix")]
-fn interface_addresses() -> io::Result<Vec<std::net::IpAddr>> {
+fn interface_addresses() -> io::Result<Vec<IpAddr>> {
     use libbreenix::{
         error::Error,
         netdev::{self, InterfaceRequest},
@@ -105,6 +105,19 @@ fn interface_addresses() -> io::Result<Vec<std::net::IpAddr>> {
         }
     }
     Ok(addresses)
+}
+
+/// The name of each address that has one, each ending with a space as Debian's do.
+fn names(
+    addresses: &[IpAddr],
+    name_of: impl Fn(IpAddr) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    for name in addresses.iter().filter_map(|&address| name_of(address)) {
+        out.extend(name);
+        out.push(b' ');
+    }
+    out
 }
 
 fn execute(
@@ -166,6 +179,9 @@ fn execute(
             .iter()
             .flat_map(|address| format!("{address} ").into_bytes())
             .collect(),
+        "all-fqdns" => names(&interface_addresses()?, |address| {
+            bu_dns::name_of(address, Duration::from_secs(5))
+        }),
         _ => lookup::query(node, field)?,
     };
     // hostname 3.25 prints nothing, not an empty line, for a name with no
@@ -209,10 +225,7 @@ pub fn run_with_args(
         }
     }
     // In bcapture --linux with hostname 3.25, -Is selects short, and
-    // --all-fqdns -V prints the version. Check only the final query.
-    if field == "all-fqdns" {
-        return diag.error("-A needs network interface enumeration (K16)", 1);
-    }
+    // --all-fqdns -V prints the version.
     let operand = parsed.operands.first().copied();
     if parsed.operands.len() > 1
         || (file.is_some() && operand.is_some())
@@ -223,5 +236,18 @@ pub fn run_with_args(
     match execute(field, file, operand, boot, verbose) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => diag.error(bu_diag::file_error(&e), 1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_without_a_name_is_left_out() {
+        let addresses = ["192.0.2.1", "192.0.2.2", "2001:db8::1"].map(|a| a.parse().unwrap());
+        let known = |address: IpAddr| address.is_ipv4().then(|| b"one.example".to_vec());
+        assert_eq!(names(&addresses, known), b"one.example one.example ");
+        assert_eq!(names(&addresses, |_| None), b"");
     }
 }

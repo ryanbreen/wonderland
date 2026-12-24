@@ -208,6 +208,16 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
 };
+/// What a file that is not a regular file, a directory, or a link is called in the question.
+fn special(mode: u32) -> Option<&'static str> {
+    match mode & bu_sys::S_IFMT {
+        bu_sys::S_IFIFO => Some("fifo"),
+        bu_sys::S_IFSOCK => Some("socket"),
+        bu_sys::S_IFBLK => Some("block special file"),
+        bu_sys::S_IFCHR => Some("character special file"),
+        _ => None,
+    }
+}
 fn quote(p: &Path) -> String {
     bu_quote::diagnostic(p)
 }
@@ -428,8 +438,8 @@ impl Remover<'_> {
                     "directory"
                 } else if status.is_symlink() {
                     "symbolic link"
-                } else if status.st_mode & 0o170000 == bu_sys::S_IFIFO {
-                    "fifo"
+                } else if let Some(kind) = special(status.st_mode as u32) {
+                    kind
                 } else if status.st_size == 0 {
                     "regular empty file"
                 } else {

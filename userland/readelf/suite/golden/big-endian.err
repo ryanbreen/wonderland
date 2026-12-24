@@ -1,0 +1,1 @@
+{prog}: Error: big.o: only little-endian 64-bit ELF files are supported

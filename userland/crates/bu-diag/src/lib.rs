@@ -1,6 +1,7 @@
 //! GNU command diagnostics. Commands choose their documented failure status.
 #![forbid(unsafe_code)]
 use std::{
+    borrow::Cow,
     ffi::OsStr,
     fmt::Display,
     io::{self, Write},
@@ -24,95 +25,47 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 See https://spdx.org/licenses/MIT.html and https://spdx.org/licenses/Apache-2.0.html
 ";
 
-/// File command diagnostics use short errno descriptions. Breenix libc's
-/// sentences and std's numeric suffix are intended for a different audience.
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-pub fn file_error(error: &io::Error) -> String {
-    use bu_sys::errno::*;
-    use io::ErrorKind::*;
-    if error.get_ref().is_some() {
-        return error.to_string();
+pub use bu_sys::errno::reason as file_error;
+
+/// What a diagnostic says after the names. An `io::Error` says it in the
+/// reference's words: its own `Display` would add "(os error N)", so this is
+/// a trait of its own and not `Display`.
+pub trait Reason {
+    fn text(&self) -> Cow<'_, str>;
+}
+impl Reason for io::Error {
+    fn text(&self) -> Cow<'_, str> {
+        file_error(self).into()
     }
-    match error.raw_os_error() {
-        Some(EPERM) => "Operation not permitted",
-        Some(ESRCH) => "No such process",
-        // ENOSYS: 38 on Linux, 78 on macOS and FreeBSD (the libc crate).
-        #[cfg(target_os = "linux")]
-        Some(38) => "Function not implemented",
-        #[cfg(not(target_os = "linux"))]
-        Some(78) => "Function not implemented",
-        Some(EIO) => "Input/output error",
-        Some(ENXIO) => "No such device or address",
-        // ERANGE is 34 on every system.
-        Some(34) => "Numerical result out of range",
-        Some(EBADF) => "Bad file descriptor",
-        Some(ENODEV) => "No such device",
-        Some(ENOTTY) => "Inappropriate ioctl for device",
-        Some(ELOOP) => "Too many levels of symbolic links",
-        #[cfg(target_os = "macos")]
-        Some(ENOTSUP) => "Operation not supported",
-        _ => match error.kind() {
-            NotFound => "No such file or directory",
-            PermissionDenied => "Permission denied",
-            OutOfMemory => "Cannot allocate memory",
-            ResourceBusy => "Device or resource busy",
-            AlreadyExists => "File exists",
-            CrossesDevices => "Invalid cross-device link",
-            NotADirectory => "Not a directory",
-            NotSeekable => "Illegal seek",
-            IsADirectory => "Is a directory",
-            InvalidInput => "Invalid argument",
-            FileTooLarge => "File too large",
-            StorageFull => "No space left on device",
-            ReadOnlyFilesystem => "Read-only file system",
-            TooManyLinks => "Too many links",
-            InvalidFilename => "File name too long",
-            DirectoryNotEmpty => "Directory not empty",
-            Unsupported => "Operation not supported",
-            _ => return error.to_string(),
-        },
+}
+impl Reason for str {
+    fn text(&self) -> Cow<'_, str> {
+        self.into()
     }
-    .to_owned()
+}
+impl Reason for String {
+    fn text(&self) -> Cow<'_, str> {
+        self.as_str().into()
+    }
+}
+impl Reason for Cow<'_, str> {
+    fn text(&self) -> Cow<'_, str> {
+        self.as_ref().into()
+    }
+}
+impl Reason for std::fmt::Arguments<'_> {
+    fn text(&self) -> Cow<'_, str> {
+        self.to_string().into()
+    }
+}
+impl<T: Reason + ?Sized> Reason for &T {
+    fn text(&self) -> Cow<'_, str> {
+        (**self).text()
+    }
 }
 
-// Keep the guest's exact messages, including its fallback for non-OS errors.
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-pub fn file_error(error: &io::Error) -> String {
-    match error.raw_os_error() {
-        Some(1) => "Operation not permitted",
-        Some(2) => "No such file or directory",
-        Some(3) => "No such process",
-        Some(5) => "Input/output error",
-        Some(6) => "No such device or address",
-        Some(9) => "Bad file descriptor",
-        Some(12) => "Cannot allocate memory",
-        Some(13) => "Permission denied",
-        Some(16) => "Device or resource busy",
-        Some(17) => "File exists",
-        Some(18) => "Invalid cross-device link",
-        Some(19) => "No such device",
-        Some(20) => "Not a directory",
-        Some(21) => "Is a directory",
-        Some(22) => "Invalid argument",
-        Some(25) => "Inappropriate ioctl for device",
-        Some(27) => "File too large",
-        Some(28) => "No space left on device",
-        Some(29) => "Illegal seek",
-        Some(30) => "Read-only file system",
-        Some(31) => "Too many links",
-        Some(34) => "Numerical result out of range",
-        Some(36) => "File name too long",
-        Some(38) => "Function not implemented",
-        Some(39) => "Directory not empty",
-        Some(40) => "Too many levels of symbolic links",
-        Some(95) => "Operation not supported",
-        _ => return error.to_string(),
-    }
-    .to_owned()
-}
-
-fn operand_message(name: &OsStr, reason: impl Display) -> String {
-    format!("{}: {reason}", bu_quote::diagnostic(name))
+fn operand_message(name: &OsStr, reason: impl Reason) -> String {
+    format!("{}: {}", bu_quote::diagnostic(name), reason.text())
 }
 
 pub fn input_name(file: &OsStr) -> String {
@@ -121,6 +74,58 @@ pub fn input_name(file: &OsStr) -> String {
     }
     String::from_utf8(bu_quote::Style::ShellEscape.quote_bytes(file.as_bytes()))
         .expect("shell-escape encodes every malformed byte")
+}
+
+/// A stream whose errors begin with a label, so that the text that reaches
+/// `Diagnostics::finish` says which one failed: `f1: Is a directory`.
+pub struct Labeled<R>(R, String);
+impl<R> Labeled<R> {
+    pub fn new(label: impl Into<String>, input: R) -> Self {
+        Self(input, label.into())
+    }
+    pub fn get_ref(&self) -> &R {
+        &self.0
+    }
+    fn tag<T>(label: &str, result: io::Result<T>) -> io::Result<T> {
+        result.map_err(|e| labeled(label, e))
+    }
+}
+impl<R: io::Read> io::Read for Labeled<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Self::tag(&self.1, self.0.read(buf))
+    }
+}
+impl<R: io::BufRead> io::BufRead for Labeled<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        Self::tag(&self.1, self.0.fill_buf())
+    }
+    fn consume(&mut self, n: usize) {
+        self.0.consume(n)
+    }
+}
+impl<W: Write> Write for Labeled<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Self::tag(&self.1, self.0.write(buf))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Self::tag(&self.1, self.0.flush())
+    }
+}
+/// `LABEL: reason`, as an error of the same kind.
+pub fn labeled(label: impl Display, error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!("{label}: {}", file_error(&error)),
+    )
+}
+/// Open an operand, or standard input for a dash. The name begins every
+/// error, from the open and from each read.
+pub fn input(name: &OsStr) -> io::Result<Labeled<Box<dyn io::BufRead>>> {
+    let label = input_name(name);
+    match bu_io::input(name) {
+        Ok(input) => Ok(Labeled(input, label)),
+        Err(e) => Err(labeled(label, e)),
+    }
 }
 
 /// Render an option value in an error without losing malformed bytes.
@@ -139,7 +144,23 @@ impl Display for WriteError {
 }
 impl std::error::Error for WriteError {}
 pub fn is_write_error(error: &io::Error) -> bool {
-    error.get_ref().is_some_and(|e| e.is::<WriteError>())
+    write_reason(error).is_some()
+}
+/// Why a write to `stdout` failed, for a command with words of its own.
+/// `None` is an error of something else.
+pub fn write_reason(error: &io::Error) -> Option<String> {
+    let failed = error.get_ref()?.downcast_ref::<WriteError>()?;
+    Some(file_error(&failed.0))
+}
+/// `write error: reason`, for a command that words its own diagnostic. An
+/// error from `stdout` says so already.
+pub fn write_error(error: &io::Error) -> String {
+    let reason = file_error(error);
+    if is_write_error(error) {
+        reason
+    } else {
+        format!("write error: {reason}")
+    }
 }
 pub struct FilterOutput;
 impl Write for FilterOutput {
@@ -163,14 +184,15 @@ pub use bu_bytes::version_line;
 
 /// Write the version line and its newline to standard output.
 pub fn print_version(name: &str, version: &str) -> io::Result<()> {
-    bu_io::stdout(|out| writeln!(out, "{}", version_line(name, version)))
+    stdout(|out| writeln!(out, "{}", version_line(name, version)))
 }
 
 pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
-    pub fn error(&self, reason: impl Display, status: u8) -> ExitCode {
+    pub fn error(&self, reason: impl Reason, status: u8) -> ExitCode {
         if let Ok(mut err) = bu_io::stderr() {
-            let _ = writeln!(err, "{}: {reason}", self.0);
+            let text = reason.text();
+            let _ = writeln!(err, "{}: {}", self.0, bu_quote::marks(&text));
         }
         status.into()
     }
@@ -191,16 +213,16 @@ impl Diagnostics<'_> {
             })
             .ok()
     }
-    pub fn operand(&self, operand: impl AsRef<OsStr>, reason: impl Display) -> ExitCode {
+    pub fn operand(&self, operand: impl AsRef<OsStr>, reason: impl Reason) -> ExitCode {
         self.error(operand_message(operand.as_ref(), reason), FAILURE)
     }
     /// `cmd: NAME: reason` with the name's bytes as given, unquoted, as the
     /// util-linux and e2fsprogs tools print device and file names.
-    pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Display) -> ExitCode {
+    pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Reason) -> ExitCode {
         let mut stderr = io::stderr().lock();
         let _ = write!(stderr, "{}: ", self.0)
             .and_then(|_| stderr.write_all(operand.as_ref().as_bytes()))
-            .and_then(|_| writeln!(stderr, ": {reason}"));
+            .and_then(|_| writeln!(stderr, ": {}", reason.text()));
         FAILURE.into()
     }
     /// Treat a failed operand as EOF so buffered output can still be flushed.
@@ -223,7 +245,8 @@ impl Diagnostics<'_> {
                 };
                 match file.read(buf) {
                     Err(e) if e.kind() != io::ErrorKind::Interrupted => {
-                        self.diag.operand(self.path, file_error(&e));
+                        let name = input_name(self.path);
+                        self.diag.error(labeled(name, e), FAILURE);
                         self.status.set(FAILURE);
                         self.file = None;
                         Ok(0)
@@ -234,7 +257,7 @@ impl Diagnostics<'_> {
         }
         let file = std::fs::File::open(path)
             .map_err(|e| {
-                self.operand(path, file_error(&e));
+                self.error(labeled(input_name(path), e), FAILURE);
                 status.set(FAILURE);
             })
             .ok();
@@ -253,20 +276,23 @@ impl Diagnostics<'_> {
             .and_then(|_| writeln!(stderr, "\nTry '{} --help' for more information.", self.0));
         status.into()
     }
-    pub fn usage(&self, reason: impl Display, status: u8) -> ExitCode {
+    pub fn usage(&self, reason: impl Reason, status: u8) -> ExitCode {
         self.error(
-            format_args!("{reason}\nTry '{} --help' for more information.", self.0),
+            format_args!(
+                "{}\nTry '{} --help' for more information.",
+                reason.text(),
+                self.0
+            ),
             status,
         )
     }
     /// SIGPIPE normally ends the process. If blocked, fail silently on EPIPE.
+    /// `stdout` names a failed write as one. A command names the file that an
+    /// input error came from before it gets here.
     pub fn finish(&self, result: io::Result<()>, status: u8) -> ExitCode {
         match result {
             Ok(()) => status.into(),
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
-            Err(e) if e.raw_os_error() == Some(bu_sys::errno::EBADF) => {
-                self.error(format_args!("write error: {}", file_error(&e)), FAILURE)
-            }
             Err(e) => self.error(e, FAILURE),
         }
     }
@@ -282,7 +308,7 @@ impl Diagnostics<'_> {
         out.finish(self, status.into())
     }
     pub fn help(&self, text: &str, status: u8) -> ExitCode {
-        self.finish(bu_io::stdout(|out| out.write_all(text.as_bytes())), status)
+        self.finish(stdout(|out| out.write_all(text.as_bytes())), status)
     }
     pub fn version(&self, version: &str, status: u8) -> ExitCode {
         self.finish(print_version(self.0, version), status)
@@ -306,19 +332,19 @@ pub struct Reports(Option<io::Error>);
 impl Reports {
     pub fn line(&mut self, message: std::fmt::Arguments<'_>) {
         if self.0.is_none() {
-            self.0 = bu_io::stdout(|out| writeln!(out, "{message}")).err();
+            self.0 = stdout(|out| writeln!(out, "{message}")).err();
         }
     }
     pub fn bytes(&mut self, pieces: &[&[u8]]) {
         if self.0.is_none() {
             self.0 =
-                bu_io::stdout(|out| pieces.iter().try_for_each(|bytes| out.write_all(bytes))).err();
+                stdout(|out| pieces.iter().try_for_each(|bytes| out.write_all(bytes))).err();
         }
     }
     pub fn finish(self, diag: &Diagnostics<'_>, status: ExitCode) -> ExitCode {
         match self.0 {
             None => status,
-            Some(e) => diag.error(format_args!("write error: {}", file_error(&e)), FAILURE),
+            Some(e) => diag.error(write_error(&e), FAILURE),
         }
     }
 }

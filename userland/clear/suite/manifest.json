@@ -12,6 +12,10 @@
     {"id": "unknown-term-bytes", "argv": [], "source": "gnu", "env": {"TERM": {"hex": "61ff62"}}},
     {"id": "no-term", "argv": [], "source": "gnu"},
     {"id": "term-option", "argv": ["-x", "-T", "bogus"], "source": "gnu", "env": {"TERM": "xterm-256color"}},
-    {"id": "bad-option", "argv": ["-z"], "source": "manual", "env": {"TERM": "xterm-256color"}}
+    {"id": "bad-option", "argv": ["-z"], "source": "manual", "env": {"TERM": "xterm-256color"}},
+    {"id": "own-sequence", "argv": [], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "own-keep", "argv": ["-x"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "no-scrollback", "argv": ["-T", "plain"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "cannot-clear", "argv": ["-T", "paper"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"}
   ]
 }

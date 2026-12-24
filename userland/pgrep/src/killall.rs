@@ -150,7 +150,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
         }
         let pid = row.pid as i32;
         if let Err(e) = kill(pid, sig) {
-            eprintln!("killall: {pid}: {e}");
+            eprintln!("killall: {pid}: {}", bu_diag::file_error(&e));
             continue;
         }
         if has("verbose") {

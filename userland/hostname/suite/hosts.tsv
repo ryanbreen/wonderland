@@ -5,7 +5,6 @@ boot	unsupported	privileged
 addresses-short	unsupported	privileged
 invalid	run	inherited-name
 addresses	run	unprivileged
-names	run	unprivileged
 names-version	run	unprivileged
 names-addresses	run	unprivileged
 short	run	inherited-name

@@ -198,7 +198,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             ExitCode::FAILURE
         }
         Err(Failure::Error(e)) => {
-            eprintln!("resize: {e}");
+            eprintln!("resize: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

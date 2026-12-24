@@ -1,0 +1,16 @@
+\xx {\% of $\{$all$\}$}{}{The}{ cost is \$5 \& 6}{}
+\xx {}{6\% of $\{$all$\}$ \#1}{a}{\_b \backslash{} end of the}{}
+\xx {}{is \$5 \& 6\% of $\{$}{all}{$\}$ \#1 a\_b \backslash{} end}{}
+\xx {}{of the long day}{at}{ the river bank}{}
+\xx {}{of $\{$all$\}$ \#1 a\_}{b}{ \backslash{} end of the}{\%}
+\xx {}{at the river}{bank}{}{long day}
+\xx {$\{$all$\}$ \#1}{The}{cost}{ is \$5 \& 6\% of}{}
+\xx {}{end of the long}{day}{ at the river}{}
+\xx {}{$\{$all$\}$ \#1 a\_b \backslash{}}{end}{ of the long}{}
+\xx {$\}$ \#}{The cost}{is}{ \$5 \& 6\% of $\{$all}{}
+\xx {}{\_b \backslash{} end of the}{long}{ day at the}{}
+\xx {}{cost is \$5 \& 6\%}{of}{ $\{$all$\}$ \#1 a\_b \backslash{}}{}
+\xx {}{$\}$ \#1 a\_b \backslash{} end}{of}{ the long day at}{}
+\xx {}{long day at the}{river}{ bank}{the}
+\xx {}{\#1 a\_b \backslash{} end of}{the}{ long day at}{}
+\xx {}{the long day at}{the}{ river bank}{}

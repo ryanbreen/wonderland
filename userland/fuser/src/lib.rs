@@ -15,7 +15,7 @@ fn run(
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("fuser: {e}");
+        eprintln!("fuser: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
@@ -33,7 +33,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     ) {
         Ok(s) => s.into(),
         Err(e) => {
-            let _ = writeln!(err, "fuser: {e}");
+            let _ = writeln!(err, "fuser: {}", bu_diag::file_error(&e));
             1.into()
         }
     }

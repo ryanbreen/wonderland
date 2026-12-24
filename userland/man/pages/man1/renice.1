@@ -16,7 +16,7 @@ unless POSIXLY_CORRECT is set, when it adds N.
 .B \-p, \-g, \-u
 Choose processes, process groups or users.
 .SH LIMITS
-The new value is recorded but does not yet affect CPU weighting.
+Breenix records niceness but does not yet use it to divide CPU time.
 .SH EXAMPLE
 .EX
 renice --relative 1 -p $$

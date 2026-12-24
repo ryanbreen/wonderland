@@ -4,9 +4,18 @@
   "format": 1,
   "provenance": "Without a controlling terminal, opening /dev/tty returns ENXIO. The diagnostic is specific to Breenix. The bare case records the repaired modes and the RIS bytes (ESC c) on the controlling terminal. Its expectation is this command's own contract. ncurses 6.5 reset also starts with ESC c, then adds the terminal's initialization strings and turns on more modes.",
   "cases": [
-    {"id": "no-terminal", "argv": [], "source": "manual"},
+    {"id": "no-terminal", "argv": [], "source": "gnu"},
     {"id": "native-name", "argv": [{"hex": "61ff62e9"}], "source": "gnu", "env": {}},
     {"id": "short-version", "source": "manual", "argv": ["-V"]},
-    {"id": "bare", "argv": [], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"exit": true, "output": true}]}
+    {"id": "bare", "argv": [], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"exit": true, "output": true}]},
+    {"id": "own-strings", "argv": [], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "init-in-place", "argv": ["plain"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "nothing-to-send", "argv": [], "env": {"TERMINFO": ".", "TERM": "paper"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "only-window", "argv": ["-w"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "keys", "argv": ["-e", "a", "-i", "^X", "-r"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "quiet-keys", "argv": ["-Q", "-k", "^Y", "-I"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "shell", "argv": ["-s"], "env": {"TERMINFO": ".", "TERM": "sample", "SHELL": "sh"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "query", "argv": ["-q"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "mapped", "argv": ["-m", "sample:plain", "-r"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"}
   ]
 }

@@ -2,17 +2,26 @@
 .SH NAME
 clear \- erase the terminal display
 .SH SYNOPSIS
-.B clear [\-x]
+.B clear [\-x] [\-T TERM]
 .SH DESCRIPTION
-Write the clear sequence to standard output. The usual sequence clears
-scrollback along with the visible screen.
+Write the sequence that clears the screen of this kind of terminal, and then
+the one that forgets the lines that scrolled off it, where the terminal has one.
+Both come from the terminal's description in the terminfo database. A terminal
+that cannot be cleared, such as dumb, gives status 1 and no output.
 .SH OPTIONS
+.TP
+.B \-T TERM
+Use the description of TERM instead of the one that $TERM names.
 .TP
 .B \-x
 Leave scrollback available so earlier output can still be reviewed.
 .TP
 .B \-V
 Print the version without clearing the display.
+.SH LIMITS
+The delays that some old terminals ask for are not sent. Where the system has no
+description of a terminal, clear knows the sequences of a few common ones, such
+as linux, xterm, screen, tmux, and vt100.
 .SH EXAMPLE
 .EX
 clear -x

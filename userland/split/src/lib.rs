@@ -143,7 +143,7 @@ impl Piece {
         if let Some((mut child, name, cmd, verbose)) = self.child.take() {
             let status = child.wait()?;
             if verbose {
-                bu_io::stdout(|w| {
+                bu_diag::stdout(|w| {
                     w.write_all(b"executing with FILE=")?;
                     w.write_all(name.as_encoded_bytes())?;
                     writeln!(w)
@@ -220,7 +220,7 @@ impl Names {
     fn open(&mut self, round_robin: bool) -> io::Result<Piece> {
         let name = self.next()?;
         if self.verbose && self.filter.is_none() {
-            bu_io::stdout(|w| writeln!(w, "creating file {}", bu_quote::diagnostic(&name)))?;
+            bu_diag::stdout(|w| writeln!(w, "creating file {}", bu_quote::diagnostic(&name)))?;
         }
         if let Some(cmd) = &self.filter {
             // Ignored dispositions survive exec. Restore the child's default
@@ -248,7 +248,8 @@ impl Names {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(&name)?;
+            .open(&name)
+            .map_err(|e| bu_diag::labeled(bu_diag::input_name(&name), e))?;
         let meta = f.metadata()?;
         if self
             .original
@@ -310,7 +311,7 @@ impl Chunks {
             while input.read_until(sep, &mut record)? != 0 {
                 if let Some(k) = self.pick {
                     if k == index {
-                        bu_io::stdout(|w| w.write_all(&record))?
+                        bu_diag::stdout(|w| w.write_all(&record))?
                     }
                 } else {
                     if index == pieces.len() {
@@ -391,7 +392,7 @@ impl Chunks {
                 Ok(())
             };
             if self.pick == Some(i) {
-                return bu_io::stdout(|w| send(w));
+                return bu_diag::stdout(|w| send(w));
             } else if self.pick.is_some() {
                 send(&mut io::sink())?
             } else if !elide || !empty {
@@ -510,7 +511,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         *d = value % base;
         value /= base
     }
-    let mut input: Box<dyn BufRead> = match p.operands.first() {
+    let input: Box<dyn BufRead> = match p.operands.first() {
         Some(&path) if path != "-" => {
             let file = File::open(path).map_err(|e| {
                 io::Error::other(format!(
@@ -519,7 +520,15 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     bu_diag::file_error(&e)
                 ))
             })?;
-            names.original = Some((file.metadata()?, 0));
+            let meta = file.metadata()?;
+            if meta.is_dir() && chunks.as_ref().is_some_and(|c| c.kind != 'r') {
+                let name = bu_diag::input_name(path);
+                return Err(bu_diag::labeled(
+                    format!("{name}: cannot determine file size"),
+                    io::ErrorKind::IsADirectory.into(),
+                ));
+            }
+            names.original = Some((meta, 0));
             Box::new(BufReader::new(file))
         }
         _ => {
@@ -531,9 +540,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     names.original = Some((meta, file.stream_position()?));
                 }
             }
-            Box::new(io::stdin().lock())
+            bu_io::stdin().map_err(|e| bu_diag::labeled("-", e))?
         }
     };
+    let name = p.operands.first().map_or("-".into(), |path| bu_diag::input_name(path));
+    let mut input = bu_diag::Labeled::new(name, input);
     if let Some(c) = chunks {
         if c.pick.is_some() && names.filter.is_some() {
             return Err(io::Error::other(

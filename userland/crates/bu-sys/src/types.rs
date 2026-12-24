@@ -187,6 +187,11 @@ pub struct OpenFlags;
 impl OpenFlags {
     #[cfg(target_os = "linux")]
     pub const NOATIME: u32 = os::abi::O_NOATIME;
+    #[cfg(target_os = "breenix")]
+    pub const NOATIME: u32 = libbreenix::fs::O_NOATIME;
+    /// Transfer between the device and the program without the page cache.
+    #[cfg(target_os = "linux")]
+    pub const DIRECT: u32 = crate::loopdev::OPEN_DIRECT as u32;
     pub const DIRECTORY: u32 = os::fs::O_DIRECTORY;
     pub const NOFOLLOW: u32 = os::fs::O_NOFOLLOW;
     pub const NONBLOCK: u32 = os::fs::O_NONBLOCK;

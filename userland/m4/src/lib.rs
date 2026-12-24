@@ -60,6 +60,9 @@ struct Source {
     wrapped: bool,
 }
 
+/// The reference gives no reason here.
+const UNREADABLE_STDIN: &[u8] = b"m4:stdin:1: read error\n";
+
 impl Source {
     fn current(&self) -> usize {
         if self.expanded > 0 {
@@ -238,6 +241,7 @@ impl<W: Write> Processor<W> {
 
     // Only request bytes the scanner actually needs. Lookahead may span
     // an include boundary, but must not advance the caller's line number.
+    /// A byte of the input that has not been scanned yet.
     fn peek(&mut self, mut index: usize) -> Result<Option<u8>> {
         for depth in (0..self.files.len()).rev() {
             let (parents, inputs) = self.files.split_at_mut(depth);
@@ -251,7 +255,10 @@ impl<W: Write> Processor<W> {
                     Err(e) => {
                         // End only this input. Lookahead may already have
                         // buffered bytes from it or from a nested include.
-                        if !f.silent {
+                        if parents.is_empty() && f.name == b"stdin" {
+                            self.status = 1;
+                            io::stderr().write_all(UNREADABLE_STDIN)?;
+                        } else if !f.silent {
                             self.status = 1;
                             let at = Self::reached(parents);
                             Self::report_file_error(&at, &f.name, e)?;
@@ -1233,6 +1240,11 @@ impl<W: Write> Processor<W> {
     fn diagnostic(&mut self, msg: &[u8]) -> Result<()> {
         self.status = 1;
         self.complain(&[msg])
+    }
+    fn unreadable_stdin(&mut self) -> Result<()> {
+        self.status = 1;
+        self.out.flush()?;
+        io::stderr().write_all(UNREADABLE_STDIN)
     }
     fn file_error(&mut self, path: &[u8], err: io::Error) -> Result<()> {
         self.status = 1;

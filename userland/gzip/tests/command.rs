@@ -55,3 +55,31 @@ fn special_bits_prevent_replacement_but_allow_stdout() {
     assert_eq!(fs::read(&archive).unwrap(), encoded.stdout);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Enough to compress for longer than it takes to notice the output.
+#[test]
+fn a_signal_removes_the_partial_output() {
+    let dir = std::env::temp_dir().join(format!("gzip-signal-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut state = 1u64;
+    let noise = std::iter::repeat_with(|| {
+        state = state.wrapping_mul(0x5851f42d4c957f2d).wrapping_add(1);
+        (state >> 56) as u8
+    });
+    std::fs::write(dir.join("f"), noise.take(32 << 20).collect::<Vec<_>>()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gzip"))
+        .current_dir(&dir)
+        .args(["-9", "f"])
+        .spawn()
+        .unwrap();
+    while !dir.join("f.gz").exists() {
+        assert!(child.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    bu_sys::process::kill(child.id() as i32, bu_sys::signal::SIGTERM).unwrap();
+    let status = child.wait().unwrap();
+    let left = std::fs::read_dir(&dir).unwrap().count();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(status.signal(), Some(bu_sys::signal::SIGTERM));
+    assert_eq!(left, 1);
+}

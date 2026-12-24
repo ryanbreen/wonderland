@@ -92,11 +92,8 @@ impl Exec {
                 Ok(status.success())
             }
             Err(e) => {
-                eprintln!(
-                    "find: ‘{}’: {}",
-                    args[0].as_bytes().diagnostic(),
-                    bu_diag::file_error(&e)
-                );
+                let reason = bu_diag::file_error(&e);
+                DIAG.error(format!("‘{}’: {reason}", args[0].as_bytes().diagnostic()), 1);
                 s.failed |= self.batch;
                 Ok(false)
             }

@@ -89,7 +89,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     .write_all(b"logger: ")
                     .and_then(|_| err.write_all(message))
                     .and_then(|_| err.write_all(b"\n")),
-                None => writeln!(err, "logger: {e}"),
+                None => writeln!(err, "logger: {}", bu_diag::file_error(&e)),
             };
             ExitCode::from(1)
         }
@@ -189,7 +189,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 if e.kind() == io::ErrorKind::NotFound {
                     "No such file or directory".to_owned()
                 } else {
-                    e.to_string()
+                    bu_diag::file_error(&e)
                 }
             )?;
             return Ok(1);

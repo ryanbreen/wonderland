@@ -595,9 +595,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(status) => return status,
     };
     let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         if operands.is_empty() {
-            let mut input = bu_io::stdin()?;
+            let reading = |e| bu_diag::labeled("error reading input", e);
+            let input = bu_io::stdin().map_err(reading)?;
+            let mut input = bu_diag::Labeled::new("error reading input", input);
             let mut line = Vec::new();
             let mut header = opts.header;
             while input.read_until(opts.term, &mut line)? != 0 {

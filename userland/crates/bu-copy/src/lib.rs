@@ -108,7 +108,7 @@ pub struct Options {
     pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
     pub debug: bool,
-    /// Only clone, which no system here offers.
+    /// Only clone, which this engine does not do.
     pub clone: bool,
     pub parents: bool,
     pub operation: Operation,
@@ -300,6 +300,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    /// A new directory in one with a default ACL does not have it applied.
+    umask: u32,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
 type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
@@ -322,6 +324,8 @@ fn identical(src: &Path, dst: &Path, len: u64) -> io::Result<bool> {
 
 impl Engine {
     pub fn new(options: Options) -> Self {
+        let umask = bu_sys::replace_umask(0o077);
+        bu_sys::replace_umask(umask);
         Self {
             options,
             destinations: HashSet::new(),
@@ -329,10 +333,33 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            umask,
         }
     }
 
-    fn shown(&self, path: &Path) -> String {
+    /// Make the directory that a copy of the one with `m` goes into, with all
+    /// of its owner's permissions, and return the mode for when it is complete.
+    /// A default ACL (acl(5)) limits both. Nobody else gets more meanwhile, and
+    /// the write bits that the umask takes away stay away also under an ACL. A
+    /// parent can also give a directory its own set-group-ID bit, which stays.
+    fn create_directory(&self, path: &Path, m: &Metadata) -> io::Result<u32> {
+        let mode = self.options.directory_mode(m) & !(self.umask & 0o022);
+        fs::DirBuilder::new()
+            .mode(if self.options.preserve.mode {
+                0o700
+            } else {
+                mode | 0o700
+            })
+            .create(path)?;
+        let new = fs::metadata(path)?.mode();
+        if new & 0o700 != 0o700 {
+            fs::set_permissions(path, fs::Permissions::from_mode(new & 0o7777 | 0o700))?;
+        }
+        Ok((new | 0o1000) & mode | new & 0o2000)
+    }
+
+    /// The name that messages show for a path that can be in the stage.
+    fn name(&self, path: &Path) -> PathBuf {
         let name = self.stage.as_ref().and_then(|(stage, name)| {
             let rest = path.strip_prefix(stage).ok()?;
             Some(if rest.as_os_str().is_empty() {
@@ -341,7 +368,10 @@ impl Engine {
                 name.join(rest)
             })
         });
-        bu_quote::diagnostic(name.as_deref().unwrap_or(path))
+        name.unwrap_or_else(|| path.to_owned())
+    }
+    fn shown(&self, path: &Path) -> String {
+        bu_quote::diagnostic(self.name(path))
     }
 
     /// The destination did not come to be.
@@ -409,19 +439,12 @@ impl Engine {
                 let mode = if to.is_dir() {
                     None
                 } else {
-                    let bits = self.options.directory_mode(meta);
-                    fs::DirBuilder::new()
-                        .mode(if self.options.preserve.mode {
-                            0o700
-                        } else {
-                            bits | 0o700
-                        })
-                        .create(to)
-                        .map_err(cannot("make directory", to))?;
+                    let made = self.create_directory(to, meta);
+                    let bits = made.map_err(cannot("make directory", to))?;
                     if let Some(report) = self.options.report {
                         report(from, to, None, Action::Parent)
                     }
-                    Some((fs::metadata(to)?.mode() | 0o1000) & bits)
+                    Some(bits)
                 };
                 restore.push((from, to, meta, mode));
             }
@@ -1022,7 +1045,8 @@ impl Engine {
     }
 }
 
-// Until SEEK_HOLE is available, only seek over verified zero blocks. A seek
+// Only seek over blocks that were read and are zero, so that holes are kept
+// on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
 fn transfer(input: &mut File, output: &mut File, holes: bool) -> Result<(), (bool, io::Error)> {

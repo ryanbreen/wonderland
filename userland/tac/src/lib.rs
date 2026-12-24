@@ -58,7 +58,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         match bu_regex::Separator::new(sep) {
             Ok(p) => Some(p),
-            Err(e) => return diag.error(e, 1),
+            Err(e) => return diag.error(e.to_string(), 1),
         }
     } else {
         None

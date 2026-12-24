@@ -43,6 +43,12 @@
     {"id": "missing-stdin", "argv": ["absent", "-"], "source": "gnu", "fixture": "sample"},
     {"id": "missing-both", "argv": ["absent", "absent2"], "source": "gnu", "fixture": "sample"},
     {"id": "stdin-both", "argv": ["-", "-"], "source": "gnu", "fixture": "sample"},
-    {"id": "extra-operand", "argv": ["mine", "base", {"hex": "65ff78"}], "source": "gnu", "fixture": "sample"}
+    {"id": "extra-operand", "argv": ["mine", "base", {"hex": "65ff78"}], "source": "gnu", "fixture": "sample"},
+    {"id": "program-arguments", "argv": ["--diff-program=echo", "-w", "40", "-l", "-s", "-i", "-b", "-W", "-Z", "-t", "--tabsize=4", "-B", "-E", "-I", "x y", "--strip-trailing-cr", "-d", "-H", "-a", "m", "t"], "fixture": "program-arguments", "source": "gnu"},
+    {"id": "program-diff", "argv": ["--diff-program=diff", "-w", "40", "m", "t"], "fixture": "program-diff", "source": "gnu"},
+    {"id": "program-status", "argv": ["--diff-program=false", "m", "t"], "fixture": "program-status", "source": "gnu"},
+    {"id": "program-absent", "argv": ["--diff-program=./list", "m", "t"], "fixture": "program-absent", "source": "gnu"},
+    {"id": "program-output", "argv": ["--diff-program=diff", "-o", "out", "-w", "40", "m", "t"], "tree": ["out"], "fixture": "program-output", "source": "gnu"},
+    {"id": "program-output-absent", "argv": ["--diff-program=./list", "-o", "out", "m", "t"], "fixture": "program-output-absent", "source": "gnu"}
   ]
 }

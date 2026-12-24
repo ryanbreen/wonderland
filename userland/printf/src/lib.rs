@@ -400,7 +400,7 @@ fn run(argv: impl Iterator<Item = OsString>, shell: bool) -> ExitCode {
         };
     };
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         match render(out, format.as_bytes(), values, shell) {
             Ok(status) => failed = status,
             Err(err) if err.kind() == io::ErrorKind::InvalidInput => {

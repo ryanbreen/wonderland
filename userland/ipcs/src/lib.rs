@@ -108,17 +108,17 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
         }
         if let Some(n) = id {
             match ipc_ctl(kind(tag), n, Query::ById) {
-                Ok((_, r)) => detail(out, tag, n, &r, &zone).map_err(|e| e.to_string())?,
+                Ok((_, r)) => detail(out, tag, n, &r, &zone).map_err(|e| bu_diag::file_error(&e))?,
                 Err(e) if bu_sys::sysinfo::ipc_missing(&e) => {
                     eprintln!("ipcs: id {n} not found");
                     return Ok(());
                 }
-                Err(e) => return Err(e.to_string().into()),
+                Err(e) => return Err(bu_diag::file_error(&e).into()),
             }
             continue;
         }
         if matches!(mode, "limits" | "summary") {
-            info(out, tag, mode == "limits", bytes, human).map_err(|e| e.to_string())?;
+            info(out, tag, mode == "limits", bytes, human).map_err(|e| bu_diag::file_error(&e))?;
             continue;
         }
         if mode == "pid" && tag == "sem" {
@@ -178,7 +178,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                 ));
             }
         }
-        for (n, r) in ipc_entries(kind(tag)).map_err(|e| e.to_string())? {
+        for (n, r) in ipc_entries(kind(tag)).map_err(|e| bu_diag::file_error(&e))? {
             let key = ipc_key(&r);
             let owner = (r[0] >> 32) as u32;
             let mode_bits = (r[2] >> 32) & 0o777;

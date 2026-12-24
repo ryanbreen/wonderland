@@ -180,7 +180,7 @@ fn snapshot(key: u8, page: u64, human: bool, out: &mut impl Write) -> io::Result
             if cfg!(any(target_os = "macos", target_os = "freebsd")) {
                 return io::Error::other("this system has no slabinfo(5)");
             }
-            io::Error::other(format!("/proc/slabinfo: {e}"))
+            io::Error::other(format!("/proc/slabinfo: {}", bu_diag::file_error(&e)))
         })?;
     if data.len() > LIMIT as usize {
         return Err(io::Error::other("slabinfo exceeds 1 MiB"));
@@ -267,7 +267,7 @@ const OPTIONS: &[Spec] = &[
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("slabtop: {e}");
+        eprintln!("slabtop: {}", bu_diag::file_error(&e));
         return ExitCode::FAILURE;
     }
     let diag = bu_diag::Diagnostics("slabtop");

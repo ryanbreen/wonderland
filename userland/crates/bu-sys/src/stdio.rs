@@ -116,6 +116,14 @@ pub fn stdin() -> io::Result<io::StdinLock<'static>> {
     Ok(io::stdin().lock())
 }
 
+/// A descriptor of its own for standard input, which reads no further than
+/// its caller asks.
+pub fn stdin_file() -> io::Result<std::fs::File> {
+    ready(0)?;
+    let copy = std::os::fd::AsFd::as_fd(&io::stdin()).try_clone_to_owned()?;
+    Ok(copy.into())
+}
+
 pub fn stdout_ready() -> io::Result<()> {
     ready(1)
 }

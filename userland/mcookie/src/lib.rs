@@ -84,7 +84,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let _ = writeln!(std::io::stderr(), "Got 128 bytes from getrandom() function");
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for b in cookie {
                 write!(out, "{b:02x}")?;
             }

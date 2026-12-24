@@ -153,7 +153,7 @@ impl Work<'_> {
     fn with<T>(&self, whose: As, work: impl FnOnce() -> T) -> T {
         let changed = |done: io::Result<()>| {
             if let Err(e) = done {
-                std::process::exit(fail(&[b"change identity: ", e.to_string().as_bytes()]).into());
+                std::process::exit(fail(&[b"change identity: ", bu_diag::file_error(&e).as_bytes()]).into());
             }
         };
         changed(match whose {
@@ -690,7 +690,7 @@ impl Call<'_> {
         let ran = work.run(&editor, &drafts, &start, &|| self.close());
         let (end, told) = ran.map_err(|e| {
             drafts.iter().for_each(|draft| work.discard(&draft.copy));
-            fail(&[b"run the editor: ", e.to_string().as_bytes()])
+            fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()])
         })?;
         // An editor that a signal ended, maybe one of its own as at the limit
         // for the size of a file, can have written half of a copy. A shell

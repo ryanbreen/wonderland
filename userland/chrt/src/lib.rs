@@ -98,7 +98,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                 Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
                     out.line(format_args!("SCHED_{name} is not supported"))
                 }
-                Err(e) => return Err(e.to_string().into()),
+                Err(e) => return Err(bu_diag::file_error(&e).into()),
             }
         }
         return Ok(());
@@ -160,8 +160,8 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     }
 }
 fn report(out: &mut bu_diag::Reports, id: u32, tid: u32, when: &str) -> Result<(), OsString> {
-    let p = sched_getscheduler(tid).map_err(|e| e.to_string())?;
-    let priority = sched_getparam(tid).map_err(|e| e.to_string())?;
+    let p = sched_getscheduler(tid).map_err(|e| bu_diag::file_error(&e))?;
+    let priority = sched_getparam(tid).map_err(|e| bu_diag::file_error(&e))?;
     let name = POLICIES
         .iter()
         .find(|v| v.1 == p & !RESET)

@@ -1,0 +1,13 @@
+{prog}: invalid argument ‘zz’ for ‘--quoting-style’
+Valid arguments are:
+  - ‘literal’
+  - ‘shell’
+  - ‘shell-always’
+  - ‘shell-escape’
+  - ‘shell-escape-always’
+  - ‘c’
+  - ‘c-maybe’
+  - ‘escape’
+  - ‘locale’
+  - ‘clocale’
+Try '{prog} --help' for more information.

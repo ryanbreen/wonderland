@@ -80,10 +80,6 @@ pub(super) fn files(mut files: Vec<&OsStr>, output: Option<&OsStr>, ignore: bool
     if files.is_empty() {
         files.push(OsStr::new("-"));
     }
-    let limit = std::env::var("BTEST_STEP_LIMIT")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok());
-    let mut steps = 0;
     let mut status = 0;
     for file in files {
         let input: io::Result<Box<dyn BufRead>> = if file == "-" {
@@ -91,14 +87,9 @@ pub(super) fn files(mut files: Vec<&OsStr>, output: Option<&OsStr>, ignore: bool
         } else {
             File::open(file).map(|f| Box::new(BufReader::new(f)) as _)
         };
-        let result = input.map_err(Failure::Read).and_then(|input| {
-            Stream {
-                input,
-                steps: &mut steps,
-                limit: limit.unwrap_or(u64::MAX),
-            }
-            .decode(output, ignore)
-        });
+        let result = input
+            .map_err(Failure::Read)
+            .and_then(|input| Stream(input).decode(output, ignore));
         if let Err(e) = result {
             status |= e.report(if file == "-" {
                 b"standard input"
@@ -106,21 +97,11 @@ pub(super) fn files(mut files: Vec<&OsStr>, output: Option<&OsStr>, ignore: bool
                 file.as_bytes()
             });
         }
-        if limit.is_some_and(|l| steps > l) {
-            break;
-        }
-    }
-    if limit.is_some() {
-        let _ = writeln!(io::stderr(), "BTEST_STEPS={steps}");
     }
     status.into()
 }
 
-struct Stream<'a> {
-    input: Box<dyn BufRead>,
-    steps: &'a mut u64,
-    limit: u64,
-}
+struct Stream(Box<dyn BufRead>);
 
 #[derive(PartialEq)]
 enum Part {
@@ -129,20 +110,14 @@ enum Part {
     End,
 }
 
-impl Stream<'_> {
+impl Stream {
     fn part(&mut self, row: &mut Vec<u8>) -> Result<Part> {
-        // Charge each input byte, including ignored mail text and delimiters.
         const CHUNK: u64 = 8192;
         row.clear();
-        let budget = self.limit.saturating_sub(*self.steps);
-        let n = (&mut self.input)
-            .take(CHUNK.min(budget.saturating_add(1)))
+        let n = (&mut self.0)
+            .take(CHUNK)
             .read_until(b'\n', row)
             .map_err(Failure::Read)? as u64;
-        *self.steps = self.steps.saturating_add(n);
-        if n > budget {
-            return Err(Failure::Data);
-        }
         if n == 0 {
             return Ok(Part::Eof);
         }
@@ -433,18 +408,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unwrapped_mime_carries_partial_quartets_and_counts_whitespace() {
-        let data = format!(" {}YQ==\r\n====\r\n", "YWJj".repeat(3000));
-        let limit = data.len() as u64;
-        let mut steps = 0;
-        let mut stream = Stream {
-            input: Box::new(io::Cursor::new(data)),
-            steps: &mut steps,
-            limit,
-        };
+    fn unwrapped_mime_carries_partial_quartets_and_ends_at_its_mark() {
+        let data = format!(" {}YQ==\r\n====\r\nrest", "YWJj".repeat(3000));
+        let mut stream = Stream(Box::new(io::Cursor::new(data)));
         let mut bytes = Vec::new();
         assert!(stream.body(&mut bytes, true).is_ok());
         assert_eq!(bytes, [b"abc".repeat(3000), vec![b'a']].concat());
-        assert_eq!(steps, limit);
+        assert_eq!(io::read_to_string(stream.0).unwrap(), "rest");
+    }
+
+    #[test]
+    fn damaged_inputs_end_without_reading_on() {
+        let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../uudecode/suite");
+        for (case, bytes) in bu_case::damaged(suite).unwrap() {
+            let steps = case.fuzz.unwrap().steps;
+            assert!(bytes.len() as u64 <= steps, "{}", case.id);
+            let input = bu_case::Rationed(io::Cursor::new(bytes), 4);
+            let result = Stream(Box::new(BufReader::new(input))).decode(Some("-".as_ref()), false);
+            assert!(result.is_err(), "{}", case.id);
+        }
     }
 }

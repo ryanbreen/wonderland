@@ -1076,7 +1076,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         match output {
             Some(path) if path == "-" => {
-                bu_io::stdout(|out| out.write_all(&combined.unwrap_or_default()))?
+                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))?
             }
             Some(name) => {
                 let path = Path::new(name);

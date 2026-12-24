@@ -1,0 +1,15 @@
+Database db is in the GNU LOCATE02 format.
+/d/broken
+/d/one.c
+/d/two.h
+Database was last modified at 2023:11:14 22:13:20.000000000 +0000
+Locate database size: 51 bytes
+Matching Filenames: 3
+File names have a cumulative length of 25 bytes.
+Of those file names,
+
+	0 contain whitespace, 
+	0 contain newline characters, 
+	and 0 contain characters with the high bit set.
+
+3

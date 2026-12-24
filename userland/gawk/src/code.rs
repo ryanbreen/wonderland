@@ -210,6 +210,8 @@ pub(super) enum Op {
     Table(bool),
     Join(u32),
     Pop,
+    /// Lint warns that a condition was an assignment.
+    Tested,
     Store(Target, bool),
     Update(Target, Math, bool),
     /// Whether to add one, or subtract it, and whether the old value stays.
@@ -846,6 +848,10 @@ impl<'a> Compiler<'a> {
             }
             Expr::Call(name, args) => self.call(name, args)?,
             Expr::Paren(_) => return Err(syntax("syntax error")),
+            Expr::Tested(e) => {
+                self.expr(e)?;
+                self.emit(Op::Tested);
+            }
             Expr::Unary(op, a) => match op.as_str() {
                 // The pattern as a string.
                 "@" => match a.as_ref() {

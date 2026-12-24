@@ -2,7 +2,7 @@
   "program": "yes",
   "binary": "yes",
   "format": 1,
-  "provenance": "Hand-written from the GNU yes and common-options manuals. Help and version use Breenix wording, the stderr diagnostic uses the Breenix EBADF wording, and the repeated output cases close a pipe after three lines. The raw byte and option error cases use bcapture.",
+  "provenance": "Hand-written from the GNU yes and common-options manuals. Help and version use Breenix wording, and the repeated output cases close a pipe after three lines. The raw byte, option error, and closed output cases use bcapture.",
   "cases": [
     {
       "id": "default-y",
@@ -37,7 +37,7 @@
     {
       "id": "closed-stdout",
       "argv": [],
-      "source": "manual",
+      "source": "gnu",
       "stdout_closed": true
     },
     {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu", "stdout_prefix_bytes": 10},

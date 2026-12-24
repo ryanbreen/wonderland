@@ -204,7 +204,7 @@ fn omit_values_read_like_atoi() {
 fn process_root(proc: &Proc, pid: u32) -> io::Result<(u64, u64)> {
     proc.metadata(format!("{pid}/root"))
         .map(|m| (m.dev(), m.ino()))
-        .map_err(|e| io::Error::other(format!("-c requires /proc/PID/root for pid {pid}: {e}")))
+        .map_err(|e| io::Error::other(format!("-c requires /proc/PID/root for pid {pid}: {}", bu_diag::file_error(&e))))
 }
 
 #[test]

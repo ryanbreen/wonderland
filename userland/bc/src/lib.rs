@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 mod math;
 mod parser;
+mod stack;
 use bu_diag::Diagnostics;
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
 use parser::{Expr, Function, Step, Stmt};
+use stack::Stack;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
@@ -79,6 +81,7 @@ struct Machine {
     warn: bool,
     halt: bool,
     failed: bool,
+    stack: Stack,
     lexer: parser::Lexer,
 }
 impl Machine {
@@ -203,6 +206,9 @@ impl Machine {
         })
     }
     fn eval(&mut self, e: &Expr) -> Result<N> {
+        if self.stack.full() {
+            return Err("Function calls nest too deeply".into());
+        }
         match e {
             Expr::Literal(s) => {
                 // Diagnostics name the offset in the program's code.
@@ -398,9 +404,8 @@ impl Machine {
             ("read", []) => {
                 let _ = io::stdout().flush();
                 let mut line = Vec::new();
-                io::stdin()
-                    .lock()
-                    .read_until(b'\n', &mut line)
+                bu_sys::stdin()
+                    .and_then(|mut input| input.read_until(b'\n', &mut line))
                     .map_err(|e| bu_diag::file_error(&e))?;
                 let line = line.trim_ascii();
                 let (sign, body) = if let Some(rest) = line.strip_prefix(b"-") {
@@ -470,10 +475,13 @@ impl Machine {
     }
     /// A failed write ends the run.
     fn output(&mut self, bytes: &[u8]) -> Result<()> {
-        io::stdout().write_all(bytes).map_err(|e| {
-            self.write_failed(&e);
-            String::new()
-        })
+        // Std's handle hides that the descriptor is closed.
+        bu_sys::stdout_ready()
+            .and_then(|()| io::stdout().write_all(bytes))
+            .map_err(|e| {
+                self.write_failed(&e);
+                String::new()
+            })
     }
     fn write_failed(&mut self, error: &io::Error) {
         // The reference names dc, which shares its output code.
@@ -587,7 +595,15 @@ Number of vars  = 32767\n"
     /// program, so that statements may begin in one and end in the next. True
     /// means that the run is over.
     fn file(&mut self, path: &OsStr) -> Result<bool> {
+        let unreadable = |machine: &mut Self, row| {
+            Self::report(path, row, "read() in flex scanner failed");
+            machine.unavailable = true;
+            Ok(true)
+        };
         let Ok(mut f) = bu_io::input(path) else {
+            if path == "-" {
+                return unreadable(self, 1);
+            }
             let mut err = io::stderr().lock();
             let _ = err.write_all(b"File ");
             let _ = err.write_all(path.as_bytes());
@@ -599,7 +615,10 @@ Number of vars  = 32767\n"
         let mut number = 0;
         loop {
             line.clear();
-            if f.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
+            let Ok(count) = f.read_until(b'\n', &mut line) else {
+                return unreadable(self, number + 1);
+            };
+            if count == 0 {
                 // A quote that nothing closes is no token. Read what follows
                 // it again.
                 let Some((row, rest)) = self.lexer.string.take() else {
@@ -646,7 +665,7 @@ Number of vars  = 32767\n"
         if lexer.tokens.iter().any(|s| s == "quit") {
             return Ok(true);
         }
-        let (notes, body) = parser::parse(&lexer, end, &mut self.voids);
+        let (notes, body) = parser::parse(&lexer, end, &mut self.voids, self.stack);
         let wrong: Vec<_> = notes
             .iter()
             .map(|note| self.strict || !note.extension)
@@ -664,6 +683,10 @@ Number of vars  = 32767\n"
                 Self::report(path, note.row, &format!("(Warning) {message}"));
             }
         }
+        // Nothing after statements that nest too deeply is read.
+        let Some(body) = body else {
+            return Ok(true);
+        };
         if stop {
             // An error elsewhere on the line leaves a definition as it is. One
             // before its body keeps the body that the function had, and one in
@@ -730,7 +753,7 @@ fn escaped(s: &str) -> String {
     }
     out
 }
-fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
+fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
     let d = Diagnostics("bc");
     let mut args: Vec<std::ffi::OsString> = std::env::var_os("BC_ENV_ARGS")
         .unwrap_or_default()
@@ -739,7 +762,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
         .filter(|s| !s.is_empty())
         .map(|s| OsStr::from_bytes(s).to_owned())
         .collect();
-    args.extend(argv.skip(1));
+    args.extend(argv.iter().skip(1).cloned());
     let table = [
         ("help", 'h'),
         ("version", 'v'),
@@ -772,6 +795,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
                 std::str::from_utf8(&bytes[..n]).ok()?.parse().ok()
             })
             .unwrap_or(70),
+        stack,
         ..Default::default()
     };
     let mut interactive = bu_sys::isatty_fd(0);
@@ -827,5 +851,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return Diagnostics("bc").error(e, 1);
     }
-    run(argv).unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
+    let argv: Vec<_> = argv.collect();
+    stack::with(stack::LARGE, |stack| run(&argv, stack))
+        .unwrap_or_else(|e| Diagnostics("bc").error(e, 1))
 }

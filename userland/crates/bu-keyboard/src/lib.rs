@@ -289,7 +289,7 @@ pub fn command(
             let mut err = io::stderr().lock();
             let _ = match e.get_ref().and_then(|e| e.downcast_ref::<Unreachable>()) {
                 Some(missing) => err.write_all(&[missing.message(), b"\n".to_vec()].concat()),
-                None => writeln!(err, "{name}: {e}"),
+                None => writeln!(err, "{name}: {}", bu_diag::file_error(&e)),
             };
             ExitCode::FAILURE
         }

@@ -106,7 +106,7 @@ and [Sparse Formats](https://www.gnu.org/software/tar/manual/tar.pdf#page=222).
 Use the cross-decoder below for the six archive-member cases. The removal
 case records both the archive and the missing source directory.
 
-For #3956, capture each sparse input with `bcapture --linux`. Create
+Capture each sparse input with `bcapture --linux`. Create
 `pad` with 36 blocks of 512 bytes of A and `member` with the four bytes
 DATA, mode 0644. Use `-cf - -b1 --checkpoint=32`, the single argument
 `--checkpoint-action=exec=truncate -s 65536 member`, and
@@ -138,7 +138,7 @@ of both. The label and path checks reuse `label-gnu` and `fraction`.
 Group (c) adds five options. Count `-M` (`--multi-volume`), `-L` (`--tape-length`),
 `-F` (`--info-script` and `--new-volume-script`), `--volno-file`, and
 `-V` (`--label`). Group (h) shares the last spelling. Count it once.
-`volume-suffix` checks the previously counted `--no-auto-compress` (#3956).
+`volume-suffix` checks the previously counted `--no-auto-compress`.
 
 See [GNU tar 1.35, sections 9.6 and 9.7](https://www.gnu.org/software/tar/manual/tar.pdf#page=188)
 and [tar(1), Device selection and switching](https://man7.org/linux/man-pages/man1/tar.1.html).
@@ -186,7 +186,7 @@ and [xattr(7)](https://man7.org/linux/man-pages/man7/xattr.7.html).
 The read fixtures use the first two blocks of the pax golden with
 length-prefixed `SCHILY.xattr.` records and a second empty member.
 `x-global` puts a global attribute before a local record with the same
-key (#3956). GNU tar lists the local value on the first member and
+key. GNU tar lists the local value on the first member and
 neither value on the second. `x-escaped` uses a single member and
 checks the escapes for equals and percent. `x-create` cross-decodes
 a fixed-metadata file without attributes. `x-restore` checks the output
@@ -221,7 +221,7 @@ and [tar(1), Size suffixes](https://man7.org/linux/man-pages/man1/tar.1.html).
 The two creation cases use the cross-decoder below. For the read and
 delete fixtures, take the first four blocks of the `gnu` golden.
 `partial` keeps just the header. `i-tail` adds the byte x. `joined` appends
-the first three blocks of `gnu` (#3956), and `del-first` appends the first four
+the first three blocks of `gnu`, and `del-first` appends the first four
 blocks of `native.in`. `full-extract` joins those three GNU blocks to the
 native blocks and checks both
 files. `i-damage` separates two copies of the four blocks with a block

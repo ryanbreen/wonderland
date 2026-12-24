@@ -1,0 +1,6 @@
+{prog}: cmd. line:2: warning: assignment used in conditional context
+{prog}: cmd. line:3: warning: assignment used in conditional context
+{prog}: cmd. line:4: warning: assignment used in conditional context
+{prog}: cmd. line:5: warning: assignment used in conditional context
+{prog}: cmd. line:10: warning: assignment used in conditional context
+{prog}: cmd. line:10: warning: assignment used in conditional context

@@ -12,12 +12,14 @@ mod names;
 mod progress;
 mod reporting;
 mod selection;
+mod standard;
 mod tar;
 mod unpack;
 pub mod zip;
 
 use args::Options;
 use io::Result;
+use standard::Stdout;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -182,20 +184,12 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-// The btest meter charges header, extension, padding, and
-// payload chunk, including the read that encounters EOF.
 struct Input<R> {
     inner: R,
     pos: u64,
-    limit: Option<u64>,
-    steps: u64,
 }
 impl<R: Read> Read for Input<R> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
-        self.steps += 1;
-        if self.limit.is_some_and(|l| self.steps > l) {
-            return Err(bad("decoder step limit exceeded"));
-        }
         let n = self.inner.read(b)?;
         self.pos += n as u64;
         Ok(n)
@@ -224,7 +218,6 @@ fn run(
     is_tar: bool,
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
-    steps: &mut Option<u64>,
 ) -> Result<ExitCode> {
     let mut info = bu_diag::Reports::default();
     let Some(mut opts) = Options::parse(is_tar, version, argv, &mut info)? else {
@@ -244,7 +237,7 @@ fn run(
         b'p' => cpio::pass::run(&opts),
         b'r' | b'u' | b'A' | tar::DELETE => tar::edit::run(&mut opts, &mut rejected, &mut status),
         _ => filter::read(&opts, |stream, file| {
-            status = read_archive(&opts, stream, file, steps)?;
+            status = read_archive(&opts, stream, file)?;
             Ok(())
         }),
     };
@@ -259,7 +252,6 @@ fn read_archive(
     opts: &Options,
     stream: &mut dyn Read,
     file: Option<&std::fs::File>,
-    steps: &mut Option<u64>,
 ) -> Result<ExitCode> {
     let is_tar = opts.tar;
     let mut input = Input {
@@ -271,17 +263,12 @@ fn read_archive(
             },
         ),
         pos: 0,
-        limit: std::env::var("BTEST_STEP_LIMIT")
-            .ok()
-            .and_then(|s| s.parse().ok()),
-        steps: 0,
     };
     let res = match opts.op {
         _ if is_tar && (opts.op == b'd' || opts.verify) => tar::compare::run(opts, &mut input),
         tar::TEST_LABEL => tar::test_label(opts, &mut input),
         _ => unpack::run(opts, &mut input, file).map(|()| ExitCode::SUCCESS),
     };
-    *steps = input.limit.map(|_| input.steps);
     if res
         .as_ref()
         .is_err_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
@@ -311,8 +298,8 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
-    let mut meter = None;
-    let result = run(is_tar, version, argv, &mut meter);
+    let result =
+        run(is_tar, version, argv).and_then(|status| Stdout::text(is_tar).flush().map(|()| status));
     let prog = if is_tar { "tar" } else { "cpio" };
     if result
         .as_ref()
@@ -323,9 +310,6 @@ pub fn run_with_args(
         // then fail quietly. SIGPIPE stays ignored while the archive is read,
         // because the decompression worker writes into a pipe whose reader
         // may stop early on a damaged archive.
-        if let Some(n) = meter {
-            let _ = writeln!(io::stderr(), "BTEST_STEPS={n}");
-        }
         bu_sys::restore_sigpipe();
         let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
         return ExitCode::FAILURE;
@@ -347,11 +331,56 @@ pub fn run_with_args(
             );
         }
     }
-    if let Some(n) = meter {
-        let _ = writeln!(io::stderr(), "BTEST_STEPS={n}");
-    }
     result.unwrap_or_else(|err| {
         let usage = err.get_ref().is_some_and(|e| e.is::<args::long::Usage>());
         ExitCode::from(if usage { 64 } else { 2 })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    /// The reads of the buffered input, whatever the archive's sizes claim.
+    #[test]
+    fn damaged_archives_end_without_reading_on() {
+        for (program, argv) in [
+            ("tar", ["tar", "-tf", "-", "none"]),
+            ("cpio", ["cpio", "-i", "-t", "none"]),
+        ] {
+            let suite = format!("{}/../../{program}/suite", env!("CARGO_MANIFEST_DIR"));
+            for (case, bytes) in bu_case::damaged(suite).unwrap() {
+                let argv = argv.iter().map(Into::into);
+                let mut info = bu_diag::Reports::default();
+                let options = Options::parse(program == "tar", "", argv, &mut info).unwrap();
+                let mut input = bu_case::Rationed(io::Cursor::new(bytes), 16);
+                let result = read_archive(&options.unwrap(), &mut input, None);
+                assert!(result.is_err(), "{program} {}", case.id);
+            }
+        }
+    }
+
+    #[test]
+    fn damaged_zip_archives_end_within_their_steps() {
+        let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unzip/suite");
+        let dir = std::env::temp_dir().join(format!("bu-archive-{}", std::process::id()));
+        let file = dir.join("damaged.zip");
+        std::fs::create_dir(&dir).unwrap();
+        for (case, bytes) in bu_case::damaged(suite).unwrap() {
+            std::fs::write(&file, bytes).unwrap();
+            let into = dir.join(&case.id);
+            let argv: [&OsStr; 5] = [
+                "unzip".as_ref(),
+                "-q".as_ref(),
+                "-d".as_ref(),
+                into.as_ref(),
+                file.as_ref(),
+            ];
+            let steps = case.fuzz.unwrap().steps;
+            let used = zip::steps(argv.iter().map(Into::into), steps);
+            assert!(used <= steps, "{}: {used}", case.id);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -143,7 +143,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
     }) {
         Ok(r) => r,
         Err(e) if e.kind() == io::ErrorKind::Other => {
-            writeln!(io::stderr(), "{e}")?;
+            writeln!(io::stderr(), "{}", bu_diag::file_error(&e))?;
             return Ok(4);
         }
         Err(e) => return Err(e),
