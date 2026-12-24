@@ -5,7 +5,7 @@
 //! org.freedesktop.login1(5) describe. Which fields, sessions, and files count was found
 //! by running Debian 13's who, users, pinky, w, uptime, top, and wall over files that
 //! differ in one point each.
-use crate::{Record, BOOT, USER};
+use crate::{Record, USER};
 use std::{fs, io::Read, os::unix::ffi::OsStrExt, path::Path};
 
 pub const SESSIONS: &str = "/run/systemd/sessions";
@@ -141,7 +141,7 @@ pub(crate) fn boot() -> Option<Record> {
     let text = fs::read_to_string("/proc/stat").ok()?;
     let seconds = text.lines().find_map(|l| l.strip_prefix("btime "))?;
     Some(Record {
-        kind: BOOT,
+        kind: crate::BOOT,
         line: b"~".to_vec(),
         user: b"reboot".to_vec(),
         seconds: seconds.trim().parse().ok()?,
