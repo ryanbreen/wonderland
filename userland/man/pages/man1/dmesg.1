@@ -42,6 +42,12 @@ from the syslog interface, as with -S. That interface cannot wait: -w and -W
 then print the messages there are, old ones included, and end. -p, and -r
 together with a choice of messages, need the file. On Linux, reading the log
 may be left to root.
+.PP
+Where the kernel says which thread or processor wrote a message, that comes after the
+time in brackets, T and a number for a thread and C and a number for a processor, and
+-J has it as "caller". In syslog text, other words in brackets there that begin
+with a space, T, or C are taken for the same. Unlike the original, a message that
+has nothing else keeps them, and -J has every message.
 .SH EXAMPLE
 .EX
 dmesg -T -l err+

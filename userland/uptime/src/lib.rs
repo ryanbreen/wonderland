@@ -22,11 +22,6 @@ fn host_load() -> io::Result<[f64; 3]> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-/// Login sessions: utmp(5) USER_PROCESS records that name a user, as w counts them.
-fn users(records: &[bu_utmp::Record]) -> usize {
-    records.iter().filter(|r| r.active()).count()
-}
-
 /// Read the clock and load from `proc`, or, when it is absent, from the host itself.
 fn report(
     proc: Option<&Proc>,
@@ -115,10 +110,10 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     let mode = parsed.options.last().map_or("", |o| o.name);
     // macOS has no proc(5). Its counters come from the host.
     let procfs = (!cfg!(target_os = "macos")).then(|| Proc::new("/"));
-    // The host's login records (bu-utmp reads utmpx on macOS). A missing
-    // file means no logins; any other read error refuses the report.
+    // The host's logins, as w counts them. A missing file means none, and any other
+    // read error refuses the report.
     let users = if mode.is_empty() {
-        users(&bu_utmp::current(None)?)
+        bu_utmp::logins()?.records.len()
     } else {
         0
     };

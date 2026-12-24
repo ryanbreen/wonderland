@@ -240,8 +240,7 @@ fn domain(dns: bool) -> Vec<u8> {
 }
 
 fn users(words: bool) -> Vec<u8> {
-    let records = bu_utmp::current(None).unwrap_or_default();
-    let count = records.iter().filter(|r| r.active()).count();
+    let count = bu_utmp::logins().map_or(0, |l| l.sessions);
     let unit = match (words, count) {
         // The reference leaves this space.
         (false, _) => " ",
