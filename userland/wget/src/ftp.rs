@@ -1212,6 +1212,8 @@ impl<'a> Visit<'_, 'a> {
             told(8)
         };
         let session = self.session(url)?;
+        // A list can have a zero for a size that it does not know.
+        let listed = listed.filter(|size| *size > 0);
         let mut size = listed;
         if listed.is_none() {
             session.step(format_args!("==> SIZE {label} ... "));
@@ -1219,7 +1221,8 @@ impl<'a> Visit<'_, 'a> {
             size = std::str::from_utf8(answer.strip_prefix(b"213 ").unwrap_or_default())
                 .ok()
                 .and_then(|text| text.trim().parse().ok());
-            match size {
+            // The messages say nothing of a size that is zero.
+            match size.filter(|size| *size > 0) {
                 Some(size) => session.step(format_args!("{size}\n")),
                 None => session.step(format_args!("done.\n\n")),
             }
@@ -1267,7 +1270,7 @@ impl<'a> Visit<'_, 'a> {
             if append {
                 session.step(format_args!("done.    \n"));
             } else {
-                session.step(format_args!("\nREST failed, starting from scratch.\n"));
+                session.step(format_args!("\nREST failed, starting from scratch.\n\n"));
             }
         }
         session.step(format_args!("==> RETR {label} ... "));
@@ -1282,7 +1285,9 @@ impl<'a> Visit<'_, 'a> {
         let private = session.private;
         let start = if append { had } else { 0 };
         let length = || {
-            let Some(size) = size else { return };
+            let Some(size) = size.filter(|size| *size > 0) else {
+                return;
+            };
             let sized = |n: u64| match n {
                 0..1024 => n.to_string(),
                 _ => format!("{n} ({})", human(n)),
@@ -1311,7 +1316,7 @@ impl<'a> Visit<'_, 'a> {
         if !private {
             length();
         }
-        let place = target.shown(opt);
+        let mut place = target.planned(opt);
         let mut failed = None;
         if brings && !append || spool.is_none() {
             *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
@@ -1355,6 +1360,11 @@ impl<'a> Visit<'_, 'a> {
             let output = self.job.output.as_ref();
             let done = target.writer_to(output, append).flush();
             done.map_err(|error| target.unwritable(opt, &error))?;
+            place = target.shown(opt);
+            if !append {
+                // What an earlier try got is no part of the file.
+                *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+            }
         }
         self.job.files += 1;
         self.finish(&self.show(shown), &place, whole, count, spent, tries);

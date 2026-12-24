@@ -191,6 +191,8 @@ pub(super) struct Target {
     /// What a file that does not stay has after its name.
     pub suffix: String,
     pub spare: bool,
+    /// The name that -A and -R judge, when it is not that of the file.
+    pub judged: Option<OsString>,
     /// The file is the output of -O.
     single: bool,
     /// The file belongs to this program, so another run replaces it.

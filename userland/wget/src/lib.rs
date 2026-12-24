@@ -411,9 +411,10 @@ impl<'a> Job<'a> {
             return;
         }
         let name = target.shown(opt);
+        let judged = target.judged.as_ref().unwrap_or(&target.name);
         if opt.delete || opt.checks() || rules {
             opt.say(format_args!("Removing {name}.\n"));
-        } else if !opt.walks() || spider::fits(opt, target.name.as_bytes()) {
+        } else if !opt.walks() || spider::fits(opt, judged.as_bytes()) {
             // The list has the plain name only.
             return;
         } else {

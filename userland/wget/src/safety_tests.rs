@@ -265,7 +265,8 @@ fn a_part_is_as_long_as_the_server_said() {
 /// An FTP server, which has every file that a client asks for. What the client
 /// said comes when it is gone. `lost` comes whole, but the server calls it a
 /// failure, `short` lacks bytes that the server counted, `halves` comes in two
-/// parts, of `none` nothing does, and `empty` has no bytes.
+/// parts, of `none` nothing does, and `empty` has no bytes. `shrinks` loses all
+/// of its bytes after the first try, and the server sends no part of it.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -307,13 +308,20 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
                         "150 file\r\n426 lost"
                     }
                     "RETR" if seen.ends_with("empty\r\n") => send(""),
+                    "RETR" if seen.ends_with("REST 4\r\nRETR shrinks\r\n") => send(""),
+                    "RETR" if seen.ends_with("shrinks\r\n") => {
+                        send("file");
+                        "150 file\r\n426 lost"
+                    }
                     "RETR" if seen.ends_with("REST 2\r\nRETR halves\r\n") => send("le"),
                     "RETR" if seen.ends_with("halves\r\n") => {
                         send("fi");
                         "150 file\r\n426 lost"
                     }
                     "RETR" => send("file"),
+                    "REST" if seen.contains("shrinks") => "502 no",
                     "REST" => "350 go on",
+                    "SIZE" if seen.ends_with("shrinks\r\n") => "550 no",
                     "SIZE" if seen.ends_with("lost\r\n") => "213 4",
                     "SIZE" if seen.ends_with("halves\r\n") => "213 4",
                     "SIZE" if seen.ends_with("none\r\n") => "213 4",
@@ -365,6 +373,7 @@ fn a_file_stays_when_ftp_brings_none_in_its_place() {
     };
     // What comes for a name that -A rejects goes again, and not the file here.
     assert_eq!(get("rejected", &["-A*.txt"]), (0, "mine".into()));
+    assert_eq!(get("rejected", &["-Rejected"]), (0, "mine".into()));
     assert_eq!(get("kept", &[]), (4, "mine".into()));
     // Nothing is what the server has here.
     assert_eq!(get("emptied", &[]), (0, String::new()));
@@ -376,17 +385,33 @@ fn an_archive_has_what_all_tries_over_ftp_got() {
     let (origin, _server) = files();
     let place = Place::new("tries");
     let dir = format!("-P{}", place.path(""));
-    for name in ["lost", "halves"] {
+    for (name, all) in [("lost", "file"), ("halves", "file"), ("shrinks", "")] {
         let url = format!("ftp://{origin}/{name}");
         let file = format!("--warc-file={}", place.path(name));
         let plain = ["-qt2", "-T4", "--waitretry=0", "--no-warc-compression"];
         assert_eq!(wget(&[&plain[..], &[&file, &dir, &url]].concat()), 0);
-        assert_eq!(place.read(name), "file");
+        assert_eq!(place.read(name), all);
         let text = place.read(&format!("{name}.warc"));
         let (_, record) = text.split_once(&format!("<{url}>")).unwrap();
         let (_, block) = record.split_once("\r\n\r\n").unwrap();
-        assert!(block.starts_with("file\r\n\r\nWARC/1.0\r\n"), "{block}");
+        let whole = format!("{all}\r\n\r\nWARC/1.0\r\n");
+        assert!(block.starts_with(&whole), "{block}");
     }
+}
+
+#[test]
+fn an_empty_file_over_ftp_has_the_name_that_the_message_gives() {
+    let (origin, _server) = files();
+    let place = Place::new("named");
+    place.put("empty", "mine");
+    // The archive ends with the messages.
+    let file = format!("--warc-file={}", place.path("log"));
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/empty");
+    let args = ["-nv", "-T4", "--no-warc-compression", &file, &dir, &url];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(place.names(), ["empty", "empty.1", "log.warc"]);
+    assert!(place.read("log.warc").contains("empty.1\" [1]"));
 }
 
 #[test]

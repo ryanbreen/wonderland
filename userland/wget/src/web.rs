@@ -522,6 +522,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                     // What -A and -R say about the name counts afterwards. The file
                     // goes then, so it must not take the place of one that is here.
                     self.target.suffix = ftp::suffix(opt).into();
+                } else if !self.target.suffix.is_empty() {
+                    self.target.judged = Some(self.target.name.clone());
                 }
                 // The first URL is that of a list. Links have their own way.
                 let own = self.hops == 0;
