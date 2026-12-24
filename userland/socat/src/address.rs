@@ -137,8 +137,8 @@ struct Type {
 fn named(word: &[u8]) -> Option<Type> {
     let upper = word.to_ascii_uppercase();
     let text = std::str::from_utf8(&upper).ok()?;
-    let plain = |name: &str, kind, takes, groups| {
-        let count = usize::from(takes != "");
+    let plain = |name: &str, kind, takes: &'static str, groups| {
+        let count = usize::from(!takes.is_empty());
         Type {
             name: name.to_owned(),
             kind,
@@ -316,7 +316,7 @@ fn parse(input: &[u8]) -> Result<(Address, &[u8])> {
         rest = tail;
     }
     // A bare EXEC: names no command.
-    if words.len() == 1 && words[0].is_empty() && kind.takes == "" {
+    if words.len() == 1 && words[0].is_empty() && kind.takes.is_empty() {
         words.clear();
     }
     if !(kind.least..=kind.most).contains(&words.len()) {
@@ -325,7 +325,7 @@ fn parse(input: &[u8]) -> Result<(Address, &[u8])> {
         } else {
             format!("{} or {}", kind.least, kind.most)
         };
-        let takes = if kind.takes == "" { "" } else { ":" };
+        let takes = if kind.takes.is_empty() { "" } else { ":" };
         return Err(fail(format!(
             "{}: wrong number of parameters ({} instead of {wanted}): usage: {}{takes}{}",
             kind.name,

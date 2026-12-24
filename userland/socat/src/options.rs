@@ -193,7 +193,7 @@ impl Options {
     pub fn add(&mut self, name: &[u8], value: Option<Vec<u8>>, groups: u32) -> Result<()> {
         let lower = name.to_ascii_lowercase();
         // A baud rate is its own name.
-        if let Some(rate) = lower.strip_prefix(b"b").and_then(|r| integer(r)) {
+        if let Some(rate) = lower.strip_prefix(b"b").and_then(integer) {
             if groups & TERMIOS != 0 && rate > 0 {
                 self.0.push(("speed", Value::Number(rate)));
                 return Ok(());

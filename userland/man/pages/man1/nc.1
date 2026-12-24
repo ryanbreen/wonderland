@@ -1,11 +1,160 @@
-.TH NC 1 "December 2026" "Wonderland"
+.TH NC 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-nc \- transfer bytes over a socket
+nc \- copy bytes over TCP, UDP, and Unix sockets
 .SH SYNOPSIS
 .B nc
-[\-klnuvz] [\-w SECONDS] [\-p PORT] [HOST] [PORT]
+.RI [ options ] " host port" ...
+.br
+.B nc \-l
+.RI [ options ] " " [ address ] " port"
+.br
+.B nc \-U
+.RI [ options ] " path"
 .SH DESCRIPTION
-Copy standard input to a single peer and write received bytes to standard output. Use TCP by default or UDP with \-u. Listen with \-l and handle successive connections with \-k. Select the listening or source port with \-p. Use \-v for connection details and \-w for the connection and idle timeout. With \-z, connect to the TCP port and close without sending data; \-z with \-l or \-u is a usage error. With \-n, a host must be a numeric address; a host name is refused rather than looked up.
+Send standard input to a peer and write what it answers to standard
+output. A client that has sent everything waits for the peer to end. A
+listener is done when its client is.
 .PP
-With \-l, port 0 asks the system to choose a free port.
-Use \-v to print the bound address and port on standard error before waiting for a peer.
+A port is a number, a service name, or a range such as 20-30. Each port of
+a list is used in turn.
+.SH OPTIONS
+.TP
+.BR \-4 ", " \-6
+Use IPv4 only, or IPv6 only.
+.TP
+.B \-b
+Allow broadcast addresses.
+.TP
+.B \-C
+Send CR LF for each line feed that has no CR yet.
+.TP
+.B \-D
+Turn on debugging of the socket, which Linux allows only to root.
+.TP
+.B \-d
+Do not read standard input.
+.TP
+.BI \-I " size\fR, " \-O " size"
+Set the size of the receive or send buffer of the socket.
+.TP
+.BI \-i " seconds"
+Wait after each line sent, and between the ports of a list.
+.TP
+.B \-k
+With
+.BR \-l ,
+serve one client after another. Over UDP, take packets from everyone.
+.TP
+.B \-l
+Listen. Give the address and port as operands, or with
+.B \-s
+and
+.BR \-p .
+Port 0 lets the system choose, and
+.B \-v
+shows its choice.
+.TP
+.BI \-M " ttl\fR, " \-m " ttl"
+Set the time to live or hop limit of packets, or the least one to take.
+.TP
+.B \-N
+End the sending side at the end of standard input. Some servers answer
+only then.
+.TP
+.B \-n
+Take numeric addresses only, and show no names.
+.TP
+.BI \-p " port"
+Send from this port.
+.TP
+.BI \-q " seconds"
+As
+.BR \-N .
+Over UDP, which has no end, leave this long after the end of standard
+input. A negative number changes nothing.
+.TP
+.B \-r
+Use the ports in a random order.
+.TP
+.BI \-s " address"
+Send from this address. With
+.BR \-uU ,
+the path of the socket that receives the answers. Without it, that socket
+is in a private directory in /tmp, which goes away at the end.
+.TP
+.BI \-T " tos"
+Set the type of service: lowcost, lowdelay, reliability, throughput,
+critical, inetcontrol, netcontrol, ef, af11 to af43, cs0 to cs7, or a
+number.
+.TP
+.B \-t
+Refuse the options that a TELNET server offers or asks for.
+.TP
+.B \-U
+Use a Unix socket. On Linux, @name is one without a file.
+.TP
+.B \-u
+Use UDP, or with
+.B \-U
+a socket of packets.
+.TP
+.B \-v
+Describe connections and failures on standard error.
+.TP
+.BI \-W " count"
+End after receiving this often.
+.TP
+.BI \-w " seconds"
+Give up a connection that takes longer, or is silent for longer. A
+listener waits for its first client without a limit.
+.TP
+.BR \-X " 4\fR|\fP5\fR|\fPconnect"
+Choose the protocol of the proxy: SOCKS version 4, SOCKS version 5 (the
+default), or HTTP CONNECT.
+.TP
+.BI \-x " proxy\fR[:\fPport\fR]"
+Connect through this proxy. The port is 1080, or 3128 for HTTP. Put an
+IPv6 address in brackets.
+.TP
+.B \-z
+Only check which ports are open. Over UDP this sends a byte each second,
+for three seconds or as long as
+.BR \-w ,
+and calls a port open unless the peer says that it is closed.
+.SH "EXIT STATUS"
+0 if a connection was made, and 1 if none was or an error happened. With
+.B \-zu
+the last port decides.
+.SH NOTES
+Not supported:
+.B \-F
+(pass the socket on),
+.B \-P
+(a user name for the proxy),
+.B \-S
+(TCP MD5 signatures),
+.B \-V
+(routing tables), and
+.B \-Z
+(DCCP).
+.PP
+Over TCP,
+.B \-q
+does not end a transfer that the peer keeps open, as in the reference,
+whose manual page says otherwise.
+.PP
+A listener with
+.B \-U
+replaces a socket that is already there. The reference also removes any
+other file of that name, which stays here.
+.SH EXAMPLES
+.nf
+nc \-l 8080 > file
+nc \-N host 8080 < file
+nc \-zv host 20-30
+printf 'GET / HTTP/1.0\en\en' | nc \-C host 80
+nc \-x proxy:1080 host 22
+.fi
+.SH SEE ALSO
+.BR socat (1),
+.BR ss (8)

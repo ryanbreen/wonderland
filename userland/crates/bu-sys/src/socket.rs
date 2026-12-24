@@ -46,6 +46,10 @@ pub enum Setting {
     KeepIdle,
     KeepInterval,
     KeepCount,
+    Debug,
+    /// The least time to live of a packet that the socket takes.
+    LeastTimeToLive,
+    LeastHopLimit,
 }
 impl Setting {
     /// The level and the option.
@@ -71,6 +75,10 @@ impl Setting {
             Self::KeepIdle if linux => Some((6, 4)),
             Self::KeepInterval if linux => Some((6, 5)),
             Self::KeepCount if linux => Some((6, 6)),
+            Self::Debug => general(1, 1),
+            Self::LeastTimeToLive if linux => Some((0, 21)),
+            Self::LeastTimeToLive if cfg!(target_os = "freebsd") => Some((0, 66)),
+            Self::LeastHopLimit if linux => Some((41, 73)),
             _ => None,
         }
     }
