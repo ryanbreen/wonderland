@@ -3,36 +3,29 @@
 mod ask;
 mod options;
 mod show;
-mod text;
 mod tsig;
-mod wire;
 
 use ask::{Outcome, Reply};
-use options::{Lookup, Parser, Server, Session, Stop};
+use bu_dns::{
+    ask::Server,
+    now,
+    talk::say,
+    text,
+    wire::{self, Message, Record, NS, SOA},
+};
+use options::{Lookup, Parser, Session, Stop};
 use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr},
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
-    time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use wire::{Message, Record, NS, SOA};
+
 
 thread_local! {
     /// The command line that dig shows before its first output.
     static GREETING: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-/// A closed pipe is no reason to complain.
-fn say(text: &str) {
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-}
-fn now() -> Duration {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
 }
 /// The date as date(1) has it, in the local time zone.
 fn date() -> String {
@@ -138,39 +131,18 @@ impl Session {
         say(&out);
     }
     /// The servers of a lookup: its own, or the resolver's.
-    fn servers(&self, l: &Lookup, resolver: &[SocketAddr]) -> Vec<Server> {
-        let local = [SocketAddr::new(Ipv4Addr::LOCALHOST.into(), self.port)];
-        let own = |address: &SocketAddr| Server {
-            address: *address,
-            name: bu_inet::presentation(address.ip()),
+    fn servers(&self, l: &Lookup, config: &bu_dns::Resolver) -> Vec<Server> {
+        let mut servers = match &l.servers[..] {
+            [] => bu_dns::ask::resolver(config, self.port, self.families()),
+            given => given.to_vec(),
         };
-        let mut servers = match (&l.servers[..], resolver) {
-            ([], []) => local.iter().map(own).collect(),
-            ([], found) => found.iter().map(own).collect(),
-            (given, _) => given.to_vec(),
-        };
-        self.acceptable(&mut servers);
+        self.families().acceptable(&mut servers);
         servers
-    }
-    /// Leave out the servers of a family that is not to be asked, and say so
-    /// when none is left.
-    fn acceptable(&self, servers: &mut Vec<Server>) {
-        servers.retain(|s| {
-            let ip = s.address.ip();
-            let fits = self.family(ip);
-            if ip.is_ipv4() && !fits {
-                say(&format!(";; Skipping mapped address '::ffff:{ip}'\n"));
-            }
-            fits
-        });
-        if servers.is_empty() {
-            say(";; No acceptable nameservers\n");
-        }
     }
     /// Run one lookup, and tell whether a server answered.
     fn run(&self, l: &Lookup) -> Result<bool, Stop> {
         let resolver = bu_dns::Resolver::load(self.port);
-        let servers = self.servers(l, &resolver.servers);
+        let servers = self.servers(l, &resolver);
         if servers.is_empty() {
             return Ok(true);
         }
@@ -195,7 +167,7 @@ impl Session {
             None => Vec::new(),
         };
         let dots = l.name.iter().filter(|b| **b == b'.').count();
-        let list = if dots >= self.ndots.unwrap_or(1) {
+        let list = if dots >= self.ndots.or(resolver.ndots).unwrap_or(1) {
             Vec::new()
         } else {
             list
@@ -223,65 +195,14 @@ impl Session {
         }
         Ok(true)
     }
-    /// The addresses of the servers that NS records name, of the families that
-    /// may be asked. The addresses that come with the records save a question.
+    /// The addresses of the servers that NS records name.
     fn delegated<'a>(
         &self,
         m: &Message,
         records: impl Iterator<Item = &'a Record>,
     ) -> Result<Vec<Server>, Stop> {
-        let mut servers = Vec::new();
-        let mut last = None;
-        for r in records.filter(|r| r.ty == NS).take(16) {
-            let name = wire::name_text(&r.data);
-            let shown = if name.len() > 1 {
-                name.trim_end_matches('.')
-            } else {
-                &name
-            };
-            let glue = m.sections[2]
-                .iter()
-                .filter(|a| a.name.eq_ignore_ascii_case(&r.data));
-            let glue = glue.filter_map(|a| {
-                bu_inet::socket_from_octets(&a.data, [0; 2])
-                    .filter(|s| matches!(a.ty, 1 | 28) && self.family(s.ip()))
-            });
-            let before = servers.len();
-            servers.extend(glue.take(16).map(|address| Server {
-                address,
-                name: shown.into(),
-            }));
-            if servers.len() > before {
-                continue;
-            }
-            // Only an address loses the final dot: a name stays absolute.
-            let literal = bu_inet::parse_ip(shown.as_bytes()).is_some();
-            let ask = if literal { shown } else { &name };
-            let found = self.resolve(ask.as_bytes()).unwrap_or_default();
-            let found = found
-                .into_iter()
-                .filter(|s| literal || self.family(s.address.ip()));
-            servers.extend(found.take(16).map(|s| Server {
-                name: shown.into(),
-                ..s
-            }));
-            if servers.len() == before {
-                say(&format!("couldn't get address for '{shown}': failure\n"));
-                last.get_or_insert(shown.to_owned());
-            }
-        }
-        match last.filter(|_| servers.is_empty()) {
-            Some(name) => Err(Stop::new(
-                1,
-                format!("couldn't get address for '{name}': no more"),
-            )),
-            None => {
-                if !servers.is_empty() {
-                    self.acceptable(&mut servers);
-                }
-                Ok(servers)
-            }
-        }
+        let found = self.families().delegated(m, records, self.port);
+        found.map_err(|why| Stop::new(1, why))
     }
     /// The SOA record that each of a zone's name servers has.
     fn name_servers(&self, l: &Lookup, m: &Message, name: &[u8], text: &str) -> Result<(), Stop> {
@@ -467,6 +388,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::SocketAddr;
 
     /// A delegation to a name that is also an IPv4 address, and the records
     /// that come with it.

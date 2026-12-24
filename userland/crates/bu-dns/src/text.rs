@@ -1,5 +1,8 @@
-//! Records as text, in the columns and with the comments that dig prints.
-use crate::wire::{class_name, name_len, name_text, type_name, Reader, Record, SOA, TSIG, TYPES};
+//! Records as text, in the columns and with the comments that dig prints, and
+//! the words for what a message says.
+use crate::wire::{
+    class_name, name_len, name_text, type_name, Message, Reader, Record, SOA, TSIG, TYPES,
+};
 use std::{
     fmt::Write,
     net::{Ipv4Addr, Ipv6Addr},
@@ -727,4 +730,67 @@ pub fn record(r: &Record, l: &Layout) -> String {
         line.put(&data);
     }
     line.text
+}
+/// A message that could not be read.
+pub fn packet(bytes: &[u8], why: &str) -> String {
+    let mut out = format!(";; Got bad packet: {why}\n{} bytes\n", bytes.len());
+    for line in bytes.chunks(16) {
+        let hex: String = line.iter().map(|b| format!("{b:02x} ")).collect();
+        let text = line.iter().map(|b| {
+            if b.is_ascii_graphic() {
+                char::from(*b)
+            } else {
+                '.'
+            }
+        });
+        let _ = writeln!(out, "{hex:<48}         {}", text.collect::<String>());
+    }
+    out
+}
+const OPCODES: [&str; 7] = [
+    "QUERY",
+    "IQUERY",
+    "STATUS",
+    "RESERVED3",
+    "NOTIFY",
+    "UPDATE",
+    "RESERVED6",
+];
+pub fn opcode_name(code: u16) -> String {
+    let name = OPCODES.get(usize::from(code));
+    name.map_or_else(|| format!("RESERVED{code}"), |n| (*n).into())
+}
+/// The lines about a message as a whole.
+pub fn header(m: &Message) -> String {
+    let mut out = String::new();
+    let _ = write!(
+        out,
+        ";; ->>HEADER<<- opcode: {}, status: {}, id: {}\n;; flags:",
+        opcode_name(m.opcode()),
+        rcode(m.rcode()),
+        m.id
+    );
+    let names = [
+        (0x8000, "qr"),
+        (0x400, "aa"),
+        (0x200, "tc"),
+        (0x100, "rd"),
+        (0x80, "ra"),
+        (0x20, "ad"),
+        (0x10, "cd"),
+    ];
+    for (bit, name) in names {
+        if m.flags & bit != 0 {
+            let _ = write!(out, " {name}");
+        }
+    }
+    if m.flags & 0x40 != 0 {
+        out += "; MBZ: 0x4";
+    }
+    let [asked, answers, authority, additional] = m.counts;
+    let _ = writeln!(
+        out,
+        "; QUERY: {asked}, ANSWER: {answers}, AUTHORITY: {authority}, ADDITIONAL: {additional}"
+    );
+    out
 }

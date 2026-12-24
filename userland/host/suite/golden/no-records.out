@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+www.test has no MX record

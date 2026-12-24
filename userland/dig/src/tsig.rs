@@ -1,5 +1,5 @@
 //! Signed messages (RFC 8945) and the keys that sign them.
-use crate::{
+use bu_dns::{
     text::unbase64,
     wire::{self, Message, Name, TSIG},
 };

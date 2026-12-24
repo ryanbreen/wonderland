@@ -1,4 +1,4 @@
-//! A small DNS server for dig's option cases, on UDP and TCP. It answers for
+//! A small DNS server for dig, host, and nslookup, on UDP and TCP. It answers for
 //! the zone `test.` from RFC 1035's records and the later types it names.
 //! `echo.test.` answers with the query itself, so a golden records the bytes
 //! that the reference sent. The server runs until the driver ends the case
@@ -266,6 +266,18 @@ fn answer(q: &Query, tcp: bool) -> Reply {
             } else {
                 r.flags |= 0x200
             }
+        }
+        // From a server that is no authority for the name, and names those.
+        "cached.test." => {
+            r.flags = 0x80;
+            if q.ty == A {
+                r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]));
+            }
+            let row = |row: &Row| record(row.0, row.1, 1, 86400, &row.2);
+            let zone = rows.iter().filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
+            r.sections[1].extend(zone.map(row));
+            let servers = rows.iter().filter(|r| r.0.starts_with("ns"));
+            r.sections[2].extend(servers.map(row));
         }
         // The data's length passes the end of the message.
         "broken.test." => {

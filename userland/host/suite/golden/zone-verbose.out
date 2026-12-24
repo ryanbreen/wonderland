@@ -1,0 +1,22 @@
+Trying "test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa ra; QUERY: 1, ANSWER: 23, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;
+;; ANSWER SECTION:
+test.			3600	IN	NS	ns1.test.
+test.			3600	IN	NS	ns2.test.
+ns1.test.		3600	IN	A	192.0.2.53
+ns2.test.		3600	IN	AAAA	2001:db8::53
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+www.test.		3600	IN	AAAA	2001:db8::1
+mail.test.		3600	IN	A	192.0.2.25
+
+Received 950 bytes from {loopback}#29461 in {time} ms

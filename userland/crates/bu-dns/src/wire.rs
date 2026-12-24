@@ -107,12 +107,14 @@ pub const TYPES: &[(u16, &str, &str)] = &[
     (32769, "DLV", "*"),
 ];
 pub const NS: u16 = 2;
+pub const CNAME: u16 = 5;
 pub const SOA: u16 = 6;
 pub const PTR: u16 = 12;
 pub const OPT: u16 = 41;
 pub const TSIG: u16 = 250;
 pub const IXFR: u16 = 251;
 pub const AXFR: u16 = 252;
+pub const ANY: u16 = 255;
 
 /// A number after a word, as in TYPE65400 and CLASS3.
 fn numbered(text: &str, word: &str) -> Option<u16> {
@@ -237,6 +239,13 @@ pub fn name_text(name: &[u8]) -> String {
         out.push('.');
     }
     out
+}
+/// A name's text without the final dot, which only the root keeps.
+pub fn undotted(text: &str) -> &str {
+    match text {
+        "." => text,
+        _ => text.strip_suffix('.').unwrap_or(text),
+    }
 }
 /// The length of the name that starts `data`.
 pub fn name_len(data: &[u8]) -> Option<usize> {

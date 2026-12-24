@@ -25,7 +25,7 @@ const FILES: u16 = 29435;
 /// The same with TLS once a client asks for it, and with TLS from the start.
 const COVERED: u16 = 29437;
 const SECURE: u16 = 29445;
-/// The DNS server of dig's option cases.
+/// The DNS server of most of dig's, host's, and nslookup's cases.
 const NAMES: u16 = 29461;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
@@ -43,6 +43,11 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("dig", _) => NAMES,
         ("host", "mail") => 29353,
         ("nslookup", "mail") => 29354,
+        ("host", "bad-type" | "plus-name" | "bad-class" | "two-families" | "no-name")
+        | ("host", "bad-name" | "late-option" | "ipv6-only")
+        | ("nslookup", "server-name" | "bad-name" | "not-commands" | "empty") => return None,
+        ("host" | "nslookup", id) if id.starts_with("closed") => CLOSED,
+        ("host" | "nslookup", _) => NAMES,
         ("nc", "stream") => 29355,
         ("nc", "datagram") => 29356,
         ("rdate", "clock" | "silent") => 29357,

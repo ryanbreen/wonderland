@@ -36,6 +36,924 @@
         "."
       ],
       "source": "gnu"
+    },
+    {
+      "id": "addresses",
+      "argv": [
+        "-p",
+        "29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "alias",
+      "argv": [
+        "-p",
+        "29461",
+        "alias.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "nothing",
+      "argv": [
+        "-p",
+        "29461",
+        "zone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "-p",
+        "29461",
+        "none.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused",
+      "argv": [
+        "-p",
+        "29461",
+        "refused.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "failed",
+      "argv": [
+        "-p",
+        "29461",
+        "failed.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "failed-counts",
+      "argv": [
+        "-s",
+        "-p",
+        "29461",
+        "failed.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-effect",
+      "argv": [
+        "-inU",
+        "-m",
+        "record",
+        "-w",
+        "-N",
+        "3",
+        "-p",
+        "29461",
+        "alias.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "soa",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "SOA",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-records",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "MX",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "alias-type",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "MX",
+        "alias.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "text",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "txt",
+        "text.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tlsa",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "TLSA",
+        "cert.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "caa",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "CAA",
+        "issue.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dnskey",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "DNSKEY",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "naptr",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "NAPTR",
+        "phone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "machine",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "HINFO",
+        "machine.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "service",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "SRV",
+        "_dns._udp.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "numbered-type",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "type65400",
+        "odd.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "any",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "ANY",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "truncated",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "TXT",
+        "long.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "class",
+      "argv": [
+        "-p",
+        "29461",
+        "-c",
+        "CH",
+        "-t",
+        "TXT",
+        "text.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "class-alone",
+      "argv": [
+        "-p",
+        "29461",
+        "-c",
+        "IN",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-class",
+      "argv": [
+        "-c",
+        "BOGUS",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "reverse",
+      "argv": [
+        "-p",
+        "29461",
+        "192.0.2.1",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse-six",
+      "argv": [
+        "-p",
+        "29461",
+        "2001:db8::1",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse-missing",
+      "argv": [
+        "-p",
+        "29461",
+        "192.0.2.9",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "-p",
+        "29461",
+        "-v",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "verbose-missing",
+      "argv": [
+        "-p",
+        "29461",
+        "-d",
+        "none.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "verbose-truncated",
+      "argv": [
+        "-p",
+        "29461",
+        "-v",
+        "-t",
+        "TXT",
+        "long.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "whole",
+      "argv": [
+        "-p",
+        "29461",
+        "-a",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "whole-unsigned",
+      "argv": [
+        "-p",
+        "29461",
+        "-A",
+        "next.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "zone",
+      "argv": [
+        "-p",
+        "29461",
+        "-l",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "zone-type",
+      "argv": [
+        "-p",
+        "29461",
+        "-l",
+        "-t",
+        "MX",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "zone-any",
+      "argv": [
+        "-p",
+        "29461",
+        "-l",
+        "-t",
+        "ANY",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "zone-verbose",
+      "argv": [
+        "-p",
+        "29461",
+        "-l",
+        "-v",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "zone-whole",
+      "argv": [
+        "-p",
+        "29461",
+        "-l",
+        "-a",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "transfer",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "AXFR",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "compare",
+      "argv": [
+        "-p",
+        "29461",
+        "-C",
+        "zone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "compare-missing",
+      "argv": [
+        "-p",
+        "29461",
+        "-C",
+        "none.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "compare-verbose",
+      "argv": [
+        "-p",
+        "29461",
+        "-C",
+        "-v",
+        "zone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "bundled",
+      "argv": [
+        "-p",
+        "29461",
+        "-rTt",
+        "MX",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "last-type",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "A",
+        "-tMX",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "not-recursive",
+      "argv": [
+        "-p",
+        "29461",
+        "-r",
+        "-t",
+        "TXT",
+        "echo.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "recursive",
+      "argv": [
+        "-p",
+        "29461",
+        "-t",
+        "TXT",
+        "echo.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "closed",
+      "argv": [
+        "-p",
+        "29380",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "closed-again",
+      "argv": [
+        "-p",
+        "29380",
+        "-R",
+        "3",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "closed-tcp",
+      "argv": [
+        "-p",
+        "29380",
+        "-T",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "lost",
+      "argv": [
+        "-p",
+        "29461",
+        "-W",
+        "1",
+        "-t",
+        "A",
+        "lost.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "silent",
+      "argv": [
+        "-p",
+        "29461",
+        "-W",
+        "1",
+        "silent.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ipv4",
+      "argv": [
+        "-p",
+        "29461",
+        "-4",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ipv6-only",
+      "argv": [
+        "-p",
+        "29461",
+        "-6",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "two-families",
+      "argv": [
+        "-4",
+        "-6",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-name",
+      "argv": [
+        "",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-name",
+      "argv": [
+        "a..b",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "late-option",
+      "argv": [
+        "x",
+        "-t",
+        "MX"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "extra",
+      "argv": [
+        "-p",
+        "29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "more"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

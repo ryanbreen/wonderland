@@ -53,8 +53,8 @@ psh follows POSIX where bash differs, and those cases are manual. See the
 
 ## Loopback fixtures
 
-Build the btest example `bcapture-peer` like the PTY example below, and set
-`BCAPTURE_PEER` to its absolute path. Cases with `LOOPBACK_PEER=1` run the
+Build the example `bcapture-peer` of `bu-fixture` like the PTY example below, with
+`-p bu-fixture --example bcapture-peer`, and set `BCAPTURE_PEER` to its absolute path. Cases with `LOOPBACK_PEER=1` run the
 driver inside the isolated container. It binds before launching the reference,
 checks the exchange, and joins the worker. The guest and host use the same
 fixture. The recorder writes the loopback and wildcard addresses as tokens.
@@ -327,14 +327,14 @@ For an ARM64 image, from the checkout root, use
 
 ```sh
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld nice -n 15 cargo build -j 8 \
-  --manifest-path userland/Cargo.toml --locked -p btest --example bcapture-pty \
+  --manifest-path userland/Cargo.toml --locked -p bu-harness --example bcapture-pty \
   --target aarch64-unknown-linux-musl
 export BCAPTURE_PTY="$PWD/userland/target/aarch64-unknown-linux-musl/debug/examples/bcapture-pty"
 bcapture --linux userland/stty/suite
 ```
 
 The driver mounts read-only in the container and uses the same step
-parser, PTY loop and libvt as btest. The image records additional package
+parser, PTY loop, and libvt as breplay. The image records additional package
 versions in /usr/share/bcapture-versions. The image used for the stty
 captures contains the following binary packages.
 

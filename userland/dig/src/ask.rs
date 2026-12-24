@@ -1,15 +1,20 @@
 //! Queries and the replies to them, over UDP and TCP.
 use crate::{
-    options::{prefix_bytes, Lookup, Server, Session, Stop},
-    say,
+    options::{prefix_bytes, Lookup, Session, Stop},
     show::{self, Transfer},
     tsig::Check,
-    wire::{Message, IXFR, SOA},
+};
+use bu_dns::{
+    ask::Server,
+    now,
+    talk::{self, say, End, Stream},
+    text,
+    wire::{self, Message, IXFR, SOA},
 };
 use std::{
     hash::{BuildHasher, RandomState},
-    io::{self, Read, Write},
-    net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket},
+    io,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     time::{Duration, Instant},
 };
 
@@ -19,7 +24,7 @@ pub struct Query {
     mac: Vec<u8>,
 }
 fn random() -> u64 {
-    RandomState::new().hash_one(crate::now().as_nanos())
+    RandomState::new().hash_one(now().as_nanos())
 }
 fn put(out: &mut Vec<u8>, code: u16, data: &[u8]) {
     out.extend(code.to_be_bytes());
@@ -101,7 +106,7 @@ impl Query {
         }
         let mut mac = Vec::new();
         if let Some(Some(key)) = &s.key {
-            mac = key.sign(&mut bytes, l.fuzz.unwrap_or_else(|| crate::now().as_secs()));
+            mac = key.sign(&mut bytes, l.fuzz.unwrap_or_else(|| now().as_secs()));
         }
         Self {
             bytes,
@@ -133,35 +138,11 @@ pub enum Outcome {
     /// No server answered.
     Silent,
 }
-/// What an error on a socket is called here.
-fn reason(e: &io::Error) -> String {
-    use io::ErrorKind::*;
-    match e.kind() {
-        WouldBlock | TimedOut => "timed out".into(),
-        UnexpectedEof => "end of file".into(),
-        ConnectionReset => "connection reset".into(),
-        AddrNotAvailable => "address not available".into(),
-        HostUnreachable => "host unreachable".into(),
-        NetworkUnreachable => "network unreachable".into(),
-        _ => bu_inet::reason(e).to_lowercase(),
-    }
-}
 /// Where an attempt stopped: before anything was sent, or after.
 enum Failure {
     Setup(io::Error),
     Talk(io::Error),
 }
-struct Stream(TcpStream);
-impl Stream {
-    fn message(&mut self) -> io::Result<Vec<u8>> {
-        let mut len = [0; 2];
-        self.0.read_exact(&mut len)?;
-        let mut bytes = vec![0; u16::from_be_bytes(len).into()];
-        self.0.read_exact(&mut bytes)?;
-        Ok(bytes)
-    }
-}
-
 impl Session {
     fn datagrams(&self, to: SocketAddr) -> io::Result<UdpSocket> {
         let any = match to {
@@ -175,32 +156,6 @@ impl Session {
     fn stream(&self, to: SocketAddr) -> io::Result<Stream> {
         Ok(Stream(bu_inet::connect(to, Some(self.timeout))?))
     }
-    /// The reply to a query over UDP. Replies to anything else do not count.
-    fn receive(&self, socket: &UdpSocket, id: u16) -> io::Result<Vec<u8>> {
-        let end = Instant::now() + self.timeout;
-        let mut packet = vec![0; 65535];
-        loop {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            socket.set_read_timeout(Some(left))?;
-            let n = socket.recv(&mut packet)?;
-            let got = Message::read(&packet[..n]);
-            if n < 12 || got.flags & 0x8000 == 0 {
-                continue;
-            }
-            if got.id != id {
-                say(&format!(
-                    ";; Warning: ID mismatch: expected ID {id}, got {}\n",
-                    got.id
-                ));
-                continue;
-            }
-            packet.truncate(n);
-            return Ok(packet);
-        }
-    }
     fn exchange(
         &self,
         l: &Lookup,
@@ -212,12 +167,12 @@ impl Session {
             let socket = self.datagrams(to).map_err(Failure::Setup)?;
             self.sending(l, q);
             socket.send(&q.bytes).map_err(Failure::Talk)?;
-            return Ok((self.receive(&socket, q.id()).map_err(Failure::Talk)?, None));
+            let bytes = talk::receive(&socket, q.id(), Some(self.timeout));
+            return Ok((bytes.map_err(Failure::Talk)?, None));
         }
         let mut s = self.stream(to).map_err(Failure::Setup)?;
         self.sending(l, q);
-        let whole = [&(q.bytes.len() as u16).to_be_bytes()[..], &q.bytes].concat();
-        s.0.write_all(&whole).map_err(Failure::Talk)?;
+        s.send(&q.bytes).map_err(Failure::Talk)?;
         let bytes = s.message().map_err(Failure::Talk)?;
         Ok((bytes, Some(s)))
     }
@@ -247,8 +202,7 @@ impl Session {
         let mut tries = l.tries;
         for (at, server) in servers.iter().enumerate() {
             let to = SocketAddr::new(server.address.ip(), self.port);
-            let place = format!("{}#{}", bu_inet::presentation(to.ip()), to.port());
-            let mut tcp = l.tcp || l.ty == crate::wire::AXFR;
+            let mut tcp = l.tcp || l.ty == wire::AXFR;
             if tcp && self.source.is_some() {
                 return Err(Stop::new(1, "-b is not supported over TCP"));
             }
@@ -262,16 +216,7 @@ impl Session {
                 let (bytes, mut stream) = match self.exchange(&l, &q, to, tcp) {
                     Ok(got) => got,
                     Err(Failure::Setup(e)) => {
-                        let what = if tcp {
-                            "Connection to"
-                        } else {
-                            "UDP setup with"
-                        };
-                        let ip = bu_inet::presentation(to.ip());
-                        say(&format!(
-                            ";; {what} {place}({ip}) for {text} failed: {}.\n",
-                            reason(&e)
-                        ));
+                        say(&talk::unreachable(to, tcp, text, &e));
                         if again || at == last {
                             say(";; no servers could be reached\n");
                             if !again {
@@ -281,10 +226,7 @@ impl Session {
                         continue;
                     }
                     Err(Failure::Talk(e)) => {
-                        say(&format!(
-                            ";; communications error to {place}: {}\n",
-                            reason(&e)
-                        ));
+                        say(&talk::trouble(to, &e));
                         continue;
                     }
                 };
@@ -311,7 +253,7 @@ impl Session {
                 }
                 if let Some(why) = reply.message.broken {
                     if !l.best_effort || !why.ends_with("end of input") {
-                        say(&show::packet(&bytes, why));
+                        say(&text::packet(&bytes, why));
                         return Ok(Outcome::Told);
                     }
                     say(";; Warning: Message parser reports malformed message packet.\n");
@@ -399,6 +341,7 @@ impl Session {
     ) -> Outcome {
         let start = Instant::now() - reply.elapsed;
         let mut state = End::default();
+        let since = (l.ty == IXFR).then_some(l.serial);
         let mut shown = Transfer { first: true };
         let mut totals = [0, 0];
         let mut count = 0;
@@ -407,7 +350,7 @@ impl Session {
             count += 1;
             totals[0] += m.sections[0].len();
             totals[1] += reply.size;
-            let whole = m.sections[0].iter().any(|r| state.record(l, r));
+            let whole = m.sections[0].iter().any(|r| state.record(since, r));
             let fine = m.rcode() == 0 && state.serial.is_some();
             match self.short {
                 true => say(&show::short(m, l, self, "", true)),
@@ -441,19 +384,14 @@ impl Session {
                 Ok(bytes) => bytes,
                 Err(e) => {
                     let to = SocketAddr::new(reply.server.address.ip(), self.port);
-                    let ip = bu_inet::presentation(to.ip());
-                    say(&format!(
-                        ";; communications error to {ip}#{}: {}\n",
-                        to.port(),
-                        reason(&e)
-                    ));
+                    say(&talk::trouble(to, &e));
                     return Outcome::Told;
                 }
             };
             reply.message = Message::read(&bytes);
             reply.size = bytes.len();
             if let Some(why) = reply.message.broken {
-                say(&show::packet(&bytes, why));
+                say(&text::packet(&bytes, why));
                 return Outcome::Told;
             }
             if let Err(why) = check
@@ -477,44 +415,4 @@ fn server_cookie(m: &Message, sent: &[u8]) -> Option<Vec<u8>> {
         rest = next;
     }
     None
-}
-/// Where a transfer is: a zone stands between two copies of its SOA record,
-/// and changes to it (RFC 1995) are pairs of parts that each start with one.
-#[derive(Default)]
-struct End {
-    serial: Option<u32>,
-    seen: usize,
-    changes: bool,
-    adding: bool,
-}
-impl End {
-    /// Whether this record is the last.
-    fn record(&mut self, l: &Lookup, r: &crate::wire::Record) -> bool {
-        let serial = (r.ty == SOA).then(|| {
-            let end = r.data.len().saturating_sub(20);
-            r.data[end..]
-                .iter()
-                .take(4)
-                .fold(0, |n, b| n << 8 | u32::from(*b))
-        });
-        self.seen += 1;
-        let Some(first) = self.serial else {
-            self.serial = serial.filter(|_| self.seen == 1);
-            // One record says that the client has the newest zone.
-            return l.ty == IXFR && serial == Some(l.serial);
-        };
-        let Some(serial) = serial else {
-            return false;
-        };
-        if self.seen == 2 && l.ty == IXFR {
-            self.changes = true;
-            return false;
-        }
-        if !self.changes {
-            return true;
-        }
-        let over = self.adding && serial == first;
-        self.adding = !self.adding;
-        over
-    }
 }
