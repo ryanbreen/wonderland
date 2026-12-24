@@ -47,6 +47,134 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "dry-run",
+      "argv": [
+        "-n",
+        "-F",
+        "disk",
+        "-U",
+        "12345678-1234-1234-1234-123456789001"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
+    },
+    {
+      "id": "dry-run-small",
+      "argv": [
+        "-n",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "dry-run-ratio",
+      "argv": [
+        "-n",
+        "-i",
+        "8192",
+        "-m",
+        "0",
+        "disk",
+        "-U",
+        "12345678-1234-1234-1234-123456789001"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
+    },
+    {
+      "id": "dry-run-usage",
+      "argv": [
+        "-n",
+        "-T",
+        "news",
+        "disk",
+        "-U",
+        "12345678-1234-1234-1234-123456789001"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
+    },
+    {
+      "id": "dry-run-size",
+      "argv": [
+        "-n",
+        "-q",
+        "disk",
+        "1m"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
+    },
+    {
+      "id": "bad-ratio",
+      "argv": [
+        "-i",
+        "512",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "bad-inode-count",
+      "argv": [
+        "-N",
+        "x",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "bad-size",
+      "argv": [
+        "disk",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "no-size",
+      "argv": [
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-label",
+      "argv": [
+        "-n",
+        "-q",
+        "-L",
+        "12345678901234567",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "dry-absent",
+      "argv": [
+        "-n",
+        "absent",
+        "4M"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "dry-absent-no-size",
+      "argv": [
+        "-n",
+        "absent"
+      ],
+      "source": "gnu"
     }
   ]
 }

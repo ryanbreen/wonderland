@@ -8,7 +8,8 @@ SIZE counts filesystem blocks. Use s for 512-byte sectors or K, M,
 G, or T for binary multiples of a byte. Omit SIZE to use the current
 length of the image. Growth may extend the file. Shrinking truncates it.
 .PP
-Only clean, unmounted, regular classic ext2 images are writable.
+Only clean classic ext2 file systems that are not mounted can be resized, in an
+image file or on a block device. On a device they cannot grow past its end.
 Back up the image and check the filesystem before resizing.
 The operation keeps the group count and all allocated block locations
 fixed. Requests requiring relocation or online changes are refused.

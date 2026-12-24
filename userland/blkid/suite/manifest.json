@@ -71,6 +71,92 @@
       ],
       "source": "gnu",
       "fixture": "ext"
+    },
+    {
+      "id": "low-udev",
+      "argv": [
+        "-p",
+        "-o",
+        "udev",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "low-json",
+      "argv": [
+        "-p",
+        "-o",
+        "json",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "device",
+      "argv": [
+        "-o",
+        "device",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "usages",
+      "argv": [
+        "-p",
+        "-u",
+        "nofilesystem",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "types",
+      "argv": [
+        "-p",
+        "-n",
+        "xfs",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "offset",
+      "argv": [
+        "-p",
+        "-O",
+        "512",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "bad-usage",
+      "argv": [
+        "-p",
+        "-u",
+        "foo",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "low-and-list",
+      "argv": [
+        "-p",
+        "-l",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
     }
   ]
 }

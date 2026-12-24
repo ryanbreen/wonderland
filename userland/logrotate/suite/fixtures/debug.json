@@ -4,7 +4,7 @@
       "path": "config",
       "kind": "file",
       "mode": "0600",
-      "text": "\"events\" {\n size 1\n rotate 1\n}\n"
+      "text": "compress\ncompresscmd /bin/xz\n\"none\" {\n weekly\n rotate 4\n notifempty\n missingok\n minsize 10\n mail someone\n}\n\"empty*\" {\n monthly\n rotate -1\n maxage 30\n olddir .\n missingok\n}\n"
     },
     {
       "path": "events",
