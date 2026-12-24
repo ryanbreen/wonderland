@@ -1,5 +1,5 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
-use crate::edit::{word, Result, Visual, ESCAPE, MAX_COUNT};
+use crate::edit::{word, Look, Result, Visual, ESCAPE, MAX_COUNT};
 use crate::motion::{first, Pos};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist};
@@ -18,20 +18,40 @@ impl Visual {
             self.feed(key, out);
             return;
         }
-        self.said = false;
-        let before = (self.mode(), self.editor.buffer.len(), self.asking);
+        (self.said, self.typed) = (false, false);
+        if let Some(view) = self.previewed.take() {
+            (self.top, self.skip) = view;
+        }
+        let before = self.look();
         self.feed(key, out);
         self.settle_message(before);
     }
 
+    fn look(&self) -> Look {
+        let bottom = self.bottom();
+        Look {
+            mode: self.mode(),
+            asking: self.asking,
+            top: self.top,
+            after: self.end().saturating_sub(bottom),
+            rows: self.between(self.top, bottom + 1),
+        }
+    }
+
     /// Clear the message line where the screen would lose it: when the mode that it shows
-    /// is another, when lines come or go, and when the text moves up or down.
-    fn settle_message(&mut self, before: (String, usize, Option<u8>)) {
-        let now = (self.mode(), self.editor.buffer.len(), self.asking);
-        let top = self.top;
+    /// is another, when the text below gets higher or lower, and when all of it moves up or
+    /// down.
+    fn settle_message(&mut self, before: Look) {
         self.follow(self.pos);
-        let scrolled = (1..self.height).contains(&top.abs_diff(self.top));
-        if !self.said && (before != now || scrolled) {
+        let last = self.end().checked_sub(before.after);
+        let rows = last.map(|last| self.between(before.top, last + 1));
+        let same =
+            before.mode == self.mode() && before.asking == self.asking && rows == Some(before.rows);
+        // Measured: how far it can move, which is less for the way up.
+        let height = self.height as isize;
+        let moved = self.rows_since(before.top);
+        let scrolled = moved != 0 && (3 - height..height).contains(&moved);
+        if !self.said && (!same || scrolled) || self.typed && scrolled {
             self.message.clear();
         }
     }
@@ -85,8 +105,8 @@ impl Visual {
             self.settle(true, out);
             return;
         }
-        self.said = false;
-        let before = (self.mode(), self.editor.buffer.len(), self.asking);
+        (self.said, self.typed) = (false, false);
+        let before = self.look();
         self.settle(true, out);
         self.settle_message(before);
     }

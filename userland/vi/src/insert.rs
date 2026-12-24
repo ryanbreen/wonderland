@@ -401,21 +401,24 @@ impl Visual {
                 self.goal = None;
             }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
-                let columns = self.columns();
+                let rows = self.rows();
                 let goal = match self.goal {
                     Some(goal) => goal,
-                    None => columns.width(&line[..p.col]),
+                    None => rows.place(line, p.col).start,
                 };
                 self.pause();
-                let page = self.height.saturating_sub(2).max(1);
                 let row = match key {
-                    Key::Up => p.row.saturating_sub(1),
-                    Key::Down => p.row + 1,
-                    Key::PageUp => p.row.saturating_sub(page),
-                    _ => p.row + page,
-                }
-                .clamp(1, self.end());
-                self.pos = Pos::new(row, columns.reach(self.line(row), goal).0);
+                    Key::Up => p.row.saturating_sub(1).max(1),
+                    Key::Down => (p.row + 1).min(self.end()),
+                    Key::PageUp => self.scroll_screen(2, 1)?.row,
+                    _ => self.scroll_screen(6, 1)?.row,
+                };
+                let line = self.line(row);
+                let col = match rows.place(line, line.len()).start > goal {
+                    true => rows.at_column(line, goal),
+                    false => line.len(),
+                };
+                self.pos = Pos::new(row, col);
                 self.insertion.start = self.pos;
                 self.goal = Some(goal);
                 return Ok(());

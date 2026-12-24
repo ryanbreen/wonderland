@@ -29,6 +29,36 @@ fn ex_filter_merges_streams_and_reports_completion() {
 }
 
 #[test]
+fn a_sourced_file_goes_on_after_a_line_that_fails_and_marks_what_each_line_changed() {
+    with_file(
+        "source",
+        b"foo\n1,2s/$/x/\n'[,']s/x/y/\n3s/$/z/\n'[s/z/!/\nbar\n",
+        |e, dir| {
+            e.ask = true;
+            e.load(b"text", b"a\nb\nc\n");
+            let name = dir.join("doc");
+            let mut out = Vec::new();
+            e.command(
+                &[b"source ", name.as_os_str().as_bytes()].concat(),
+                &mut io::empty(),
+                &mut out,
+            )
+            .unwrap();
+            assert_eq!(e.buffer.bytes(), b"ay\nby\nc!\n");
+            let place = format!("Error detected while processing {}:", name.display());
+            let foo = "line    1:\nE492: Not an editor command: foo";
+            let bar = "line    6:\nE492: Not an editor command: bar";
+            assert_eq!(
+                String::from_utf8_lossy(&out),
+                format!("{place}\n{foo}\n{bar}\n")
+            );
+            e.buffer.undo().unwrap();
+            assert_eq!(e.buffer.bytes(), b"a\nb\nc\n");
+        },
+    );
+}
+
+#[test]
 fn ex_cd_protects_modified_relative_path() {
     let mut e = Editor::new(Options {
         ex: true,

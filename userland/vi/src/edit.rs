@@ -71,12 +71,42 @@ struct Change {
     size: Option<Size>,
 }
 
+/// What the message line depends on, as it was before a key.
+pub(crate) struct Look {
+    pub(crate) mode: String,
+    pub(crate) asking: Option<u8>,
+    pub(crate) top: usize,
+    /// How many lines are after the last one on the screen, and the rows down to it.
+    pub(crate) after: usize,
+    pub(crate) rows: usize,
+}
+
+/// What a message that is too long for its line loses.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Cut {
+    /// The start of what vi says of a file, and the middle of a number of lines.
+    #[default]
+    Usual,
+    Middle,
+    /// Nothing: it has several lines.
+    Never,
+}
+
 #[derive(Default)]
 pub struct Visual {
     pub editor: Editor,
     pub pos: Pos,
     pub top: usize,
+    /// How many rows of the first line are above the screen, for a line that is longer than
+    /// the screen.
+    pub(crate) skip: usize,
+    /// The top line and the cursor's after a command that scrolled, which scrolloff leaves.
+    pub(crate) scrolled: Option<(usize, usize)>,
+    /// The first column that shows where lines are not folded.
+    pub(crate) left: usize,
     pub height: usize,
+    /// The rows of the text after a z command that makes them fewer.
+    pub(crate) lowered: Option<usize>,
     /// The display column that vertical motions keep, or the maximum for a line's end.
     pub goal: Option<usize>,
     pub backward: bool,
@@ -85,6 +115,19 @@ pub struct Visual {
     pub message: Vec<u8>,
     /// Whether the last key had something to say.
     pub said: bool,
+    /// The message is only what was typed, which the screen loses when it scrolls.
+    pub(crate) typed: bool,
+    /// The top of the screen and the rows above it before it showed where the search that is
+    /// being typed goes.
+    pub(crate) previewed: Option<(usize, usize)>,
+    /// What a message that is too long loses.
+    pub(crate) cut: Cut,
+    /// The commands of the command line run, which the message line does not show.
+    pub(crate) starting: bool,
+    /// The rows of the text that the screen showed last.
+    pub(crate) drawn: Vec<Vec<u8>>,
+    /// What they said, for the screen when there is one.
+    pub(crate) unseen: Vec<u8>,
     /// Output that covers the text.
     pub pager: Option<Pager>,
     pub prompt: Prompt,
@@ -102,8 +145,6 @@ pub struct Visual {
     pub show_match: Option<Pos>,
     /// :noh keeps hlsearch quiet until the next search.
     pub(crate) unlit: bool,
-    /// The first line of the screen before a search was typed.
-    searched_from: usize,
     /// The register that q records in, and the keys so far.
     pub recording: Option<(u8, Vec<u8>)>,
     /// The command line is that of the operator !, which dot repeats.
@@ -140,7 +181,7 @@ pub struct Visual {
     /// Whether the motion ends where it says, also at the start of a line.
     pub(crate) exact: bool,
     last: Change,
-    repeating: bool,
+    pub(crate) repeating: bool,
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
@@ -166,6 +207,7 @@ impl Visual {
         Self {
             top: 1,
             height: 23,
+            lowered: None,
             ..Default::default()
         }
     }
@@ -241,7 +283,7 @@ impl Visual {
     /// Put something on the message line.
     pub(crate) fn say(&mut self, text: impl Into<Vec<u8>>) {
         self.message = text.into();
-        self.said = true;
+        (self.said, self.typed, self.cut) = (true, false, Cut::Usual);
     }
 
     /// Take back what this key has said.
@@ -511,7 +553,6 @@ impl Visual {
                 self.prompt.edit(Key::Paste(range.into_bytes()));
             }
             self.asking = Some(k);
-            self.searched_from = self.top;
             return Ok(());
         }
         self.command((0, k), out)
@@ -561,7 +602,7 @@ impl Visual {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
                     let size = std::mem::take(&mut self.zsize);
-                    self.ex(format!("set window={size}").as_bytes(), out)?;
+                    self.lowered = Some(size);
                     self.height = size.min(self.height.max(1));
                 }
                 self.reposition(k, count)
@@ -581,7 +622,11 @@ impl Visual {
                 self.recording = Some((r, Vec::new()));
                 Ok(())
             }
-            (b'r', _) => self.replace_characters(character, entered),
+            (b'r', _) => {
+                self.replace_characters(character, entered)?;
+                self.goal = None;
+                Ok(())
+            }
             (b'Z', b'Z') => self.ex(b"x", out),
             (b'Z', b'Q') => self.ex(b"q!", out),
             (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
@@ -633,7 +678,6 @@ impl Visual {
         let empty = self.prompt.line().is_empty();
         if matches!(key, Key::Escape | Key::Byte(3)) || key == Key::Backspace && empty {
             self.prompt.clear();
-            self.top = self.searched_from;
             self.reset();
             return Ok(());
         }
@@ -726,7 +770,7 @@ impl Visual {
         let k = keys.1;
         self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
         let selects = self.anchor.is_some() && matches!(k, b'v' | b'V' | 22);
-        if !selects && !matches!(k, b'j' | b'k' | 10 | 14 | 16) {
+        if !selects && !matches!(k, b'j' | b'k' | 10 | 14 | 16 | 5 | 25) {
             self.goal = None
         }
         if self.op.is_some() && keys.0 == 0 {
@@ -917,6 +961,7 @@ impl Visual {
             (0, 7) => {
                 self.editor.buffer.focus(self.pos.row);
                 self.say(self.editor.describe());
+                self.cut = Cut::Never;
             }
             (b'g', b'a') => self.say(self.character()),
             (b'g', b'8') => {
@@ -1033,6 +1078,58 @@ impl Visual {
         Ok(())
     }
 
+    /// Run the commands of the command line, with what was said of the file before them.
+    pub(crate) fn start(&mut self, note: String, commands: Vec<Vec<u8>>, first: bool) {
+        if first {
+            // Measured: only a later file starts at its first text.
+            self.pos.col = 0;
+        }
+        let mut said = vec![note.into_bytes()];
+        said.retain(|line| !line.is_empty());
+        let mut headed = false;
+        (self.starting, self.editor.caller) = (true, true);
+        let mut commands = commands.into_iter();
+        let mut alone = self.pos.row == 1;
+        while let Some(line) = commands.next() {
+            let from = self.pos;
+            if std::mem::take(&mut alone) && line.starts_with(b"/") {
+                // The first line counts too for a pattern.
+                self.pos = Pos::new(self.end(), 0);
+            }
+            self.message.clear();
+            let mut text = Vec::new();
+            if let Err(error) = self.ex(&line, &mut text) {
+                self.pos = from;
+                if !std::mem::replace(&mut headed, true) {
+                    text.extend(b"Error detected while processing command line:\n");
+                }
+                text.extend(self.editor.explain(error));
+            }
+            for part in [std::mem::take(&mut self.message), text] {
+                let part = part.strip_suffix(b"\n").unwrap_or(&part);
+                if !part.is_empty() {
+                    said.push(part.to_vec());
+                }
+            }
+            if self.editor.question().is_some() {
+                // The screen asks it, and the other commands come after the answers.
+                for line in commands.by_ref() {
+                    self.editor.defer(&line);
+                }
+            }
+            if self.editor.done() {
+                break;
+            }
+        }
+        (self.starting, self.editor.caller) = (false, false);
+        let said = said.join(&b'\n');
+        if said.contains(&b'\n') {
+            self.unseen = said;
+        } else {
+            self.say(said);
+        }
+    }
+
     pub(crate) fn ex(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         self.locate();
         // In screen mode these commands traverse the same history as
@@ -1053,7 +1150,7 @@ impl Visual {
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let start = self.pos;
         let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
-        if self.expansion == 0 {
+        if self.expansion == 0 && !self.starting {
             // The command stays on the message line, unless something else is said.
             self.say(echo.clone());
         }
@@ -1075,6 +1172,9 @@ impl Visual {
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.say(note);
+            if name.starts_with(b"r") {
+                self.cut = Cut::Middle;
+            }
         }
         self.arrive(old);
         if result.is_ok() && name.trim_ascii().is_empty() {
@@ -1092,7 +1192,7 @@ impl Visual {
         if self.editor.loaded {
             self.original = None;
             self.watched = None;
-            self.top = 1;
+            (self.top, self.left) = (1, 0);
             self.sync();
         } else if let Some(place) = self.editor.went.take() {
             self.go(place);

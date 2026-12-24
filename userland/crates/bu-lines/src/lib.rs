@@ -113,6 +113,8 @@ pub struct Options {
 pub struct Editor {
     pub buffer: Buffer,
     terminal: Option<Rc<Terminal>>,
+    /// The rows of the terminal while vi has it.
+    rows: Option<usize>,
     options: Options,
     name: Vec<u8>,
     alternate: Vec<u8>,
@@ -129,8 +131,14 @@ pub struct Editor {
     pub moved: bool,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
-    /// How many startup files are being read inside each other, while there are any.
-    starting: Option<usize>,
+    /// Whether the startup files are read now.
+    starting: bool,
+    /// The files whose commands run, each named by the one before it, and the line of each.
+    sources: Vec<(Vec<u8>, usize)>,
+    /// The files and the line of the last error that was reported.
+    reported: Option<(Vec<u8>, usize)>,
+    /// Whether the commands of the command line run.
+    pub caller: bool,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,

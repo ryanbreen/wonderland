@@ -4,7 +4,7 @@ use bu_screen::Key;
 #[test]
 fn insert_margin_and_line_erase_keep_preexisting_text() {
     let mut vi = edit(b"old ", b":set wm=2\rA");
-    vi.frame(5, 10, None);
+    vi.frame(5, 10);
     for b in b"ab cde" {
         vi.key(Key::Byte(*b), &mut io::sink());
     }
@@ -16,8 +16,8 @@ fn insert_margin_and_line_erase_keep_preexisting_text() {
 #[test]
 fn insert_shows_matching_delimiter_then_returns() {
     let mut vi = edit(b"(", b":set sm\rA)");
-    assert_eq!(vi.frame(5, 10, None).2, 1);
-    assert_eq!(vi.frame(5, 10, None).2, 3);
+    assert_eq!(vi.frame(5, 10).2, 1);
+    assert_eq!(vi.frame(5, 10).2, 3);
 }
 
 #[test]
@@ -141,10 +141,10 @@ fn a_search_is_shown_as_it_is_typed_though_its_match_starts_lines_below() {
     let mut vi = edit(b"int f()\n{\n\n  word\n}", b":set is hls\r");
     for b in br"/{\n\s*\zsword" {
         vi.key(Key::Byte(*b), &mut io::sink());
-        vi.frame(24, 80, None);
+        vi.frame(24, 80);
     }
     vi.key(Key::Enter, &mut io::sink());
-    vi.frame(24, 80, None);
+    vi.frame(24, 80);
     assert_eq!((vi.pos.row, vi.pos.col), (1, 0));
     let vi = edit(b"int f()\n{\n  word\n}", b"/{\\n\\s*\\zsword\r");
     assert_eq!((vi.pos.row, vi.pos.col), (3, 2));
@@ -156,7 +156,7 @@ fn a_look_behind_in_a_long_line_takes_no_time_for_each_byte_before_it() {
     let mut vi = edit(&text, br"/\(foo\)\@<!return" as &[u8]);
     let start = std::time::Instant::now();
     vi.key(Key::Enter, &mut io::sink());
-    vi.frame(24, 80, None);
+    vi.frame(24, 80);
     assert_eq!(vi.pos.col, 8);
     assert!(start.elapsed().as_secs() < 20);
 }
@@ -238,13 +238,13 @@ fn no_control_sequence_of_a_text_reaches_the_terminal() {
     for (text, shown) in [(text, "a<9b>2Jb<85>"), (b"a\x9b2J\xff", "a<9b>2J<ff>")] {
         for keys in [&b""[..], b":set list\r"] {
             let mut vi = edit(text, keys);
-            let (lines, ..) = vi.frame(5, 40, None);
+            let (lines, ..) = vi.frame(5, 40);
             assert_eq!(
                 lines[0].strip_suffix(b"$").unwrap_or(&lines[0]),
                 shown.as_bytes()
             );
             vi.message = text.to_vec();
-            assert!(vi.frame(5, 40, None).0[4].starts_with(shown.as_bytes()));
+            assert!(vi.frame(5, 40).0[4].starts_with(shown.as_bytes()));
         }
     }
 }
@@ -401,7 +401,7 @@ fn keys_match_vim() {
                 )
                 .unwrap();
         }
-        vi.frame(24, 80, None);
+        vi.frame(24, 80);
         vi.pos = crate::motion::Pos::new(line.parse().unwrap(), col.parse::<usize>().unwrap() - 1);
         for b in unquote(keys) {
             let key = match b {
@@ -411,7 +411,7 @@ fn keys_match_vim() {
                 _ => Key::Byte(b),
             };
             vi.key(key, &mut Vec::new());
-            vi.frame(24, 80, None);
+            vi.frame(24, 80);
         }
         let mut stored = Vec::new();
         if let Some((lines, shape)) = vi.editor.buffer.register(b'"') {

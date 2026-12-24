@@ -76,6 +76,8 @@ pub struct Buffer {
     /// While this is set every change is a part of one, whose edits up to a number are
     /// known.
     held: Option<usize>,
+    /// The version of the text whose last change has set the marks [ and ].
+    marked: u64,
     undo: Vec<Change>,
     redo: Vec<Change>,
 }
@@ -354,9 +356,12 @@ impl Buffer {
             self.mark_span(span);
             return false;
         };
-        // Without more to go by, the lines that an edit put in are what changed.
+        // Without more to go by, the lines that an edit put in are what changed. Nothing is
+        // new when the commands of a file have finished one by one.
         let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
-        self.mark_span(span.or(Some(ends.map(|row| (row, 0)))));
+        let ends = (self.marked != self.version).then(|| ends.map(|row| (row, 0)));
+        self.marked = self.version;
+        self.mark_span(span.or(ends));
         let Some(edit) = self.pending.edits.last() else {
             return false;
         };
@@ -461,11 +466,9 @@ impl Buffer {
             let first = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
             let last = change.edits.iter().map(|e| e.at + e.remove).max();
             ends = Some([(first, 0), (last.unwrap_or(1).max(first), 0)]);
-            lines += change
-                .edits
-                .iter()
-                .map(|edit| edit.remove.max(1))
-                .sum::<usize>();
+            // The lines that moved count once, and not again where they were.
+            let removed: usize = change.edits.iter().map(|edit| edit.remove).sum();
+            lines += removed.max(1);
             done = Ok(Travel {
                 place,
                 lines,

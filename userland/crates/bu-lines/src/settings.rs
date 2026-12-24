@@ -21,7 +21,9 @@ const OPTIONS: &[Entry] = &[
     ("autowrite", "aw", Flag(false)),
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
+    ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
     ("directory", "dir", Text(b"")),
+    ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
@@ -31,6 +33,7 @@ const OPTIONS: &[Entry] = &[
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
+    ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
     ("magic", "", Flag(true)),
@@ -57,9 +60,12 @@ const OPTIONS: &[Entry] = &[
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
+    ("showbreak", "sbr", Text(b"")),
     ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
+    ("sidescroll", "ss", Number(0)),
+    ("sidescrolloff", "siso", Number(0)),
     ("slowopen", "slow", Flag(false)),
     ("smartcase", "scs", Flag(false)),
     ("smartindent", "si", Flag(false)),
@@ -76,6 +82,7 @@ const OPTIONS: &[Entry] = &[
     ("timeoutlen", "tm", Number(1000)),
     ("warn", "", Flag(true)),
     ("window", "", Number(0)),
+    ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
     ("wrapscan", "ws", Flag(true)),
     ("writeany", "wa", Flag(false)),
@@ -107,7 +114,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("ttyfast", "tf", &[""]),
     ("undofile", "udf", &["no"]),
     ("visualbell", "vb", &["no"]),
-    ("wrap", "", &["no"]),
 ];
 
 /// What paste turns off while it is on, so that typed text stays as it is.
@@ -203,10 +209,13 @@ impl Editor {
 
     fn window_limit(&self) -> usize {
         // bu-screen Terminal::window uses btest's 24-row PTY as fallback.
-        self.terminal
-            .as_ref()
-            .map_or(24, |tty| tty.window().0)
-            .saturating_sub(1)
+        let rows = self.terminal.as_ref().map(|tty| tty.window().0);
+        rows.or(self.rows).unwrap_or(24).saturating_sub(1)
+    }
+
+    /// Say how many rows the terminal has, for the options that depend on them.
+    pub fn set_screen(&mut self, rows: usize) {
+        self.rows = Some(rows);
     }
 
     fn default_number(&self, key: &str, default: usize) -> usize {
@@ -522,6 +531,12 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
         "listchars" => ListChars::parse(value).is_some(),
+        "display" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b""[..], b"lastline", b"truncate"].contains(&part)),
+        "showbreak" => value
+            .units()
+            .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
         _ => true,
     }
 }

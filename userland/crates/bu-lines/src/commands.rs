@@ -7,8 +7,7 @@ use super::{
 };
 use std::{
     ffi::OsStr,
-    fs::File,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, Write},
     os::unix::ffi::OsStrExt,
 };
 
@@ -412,35 +411,15 @@ impl Editor {
         result
     }
     fn source(&mut self, path: &[u8], out: &mut dyn Write) -> Result<()> {
-        // One command file at a time. Prevent recursive source loops.
-        if self.depth != 0 || self.in_global {
-            return Err("Nested source is unavailable");
+        if self.in_global {
+            return Err("Invalid global command");
         }
-        let file = File::open(OsStr::from_bytes(path))
-            .map_err(|_| self.blame(path, "Cannot open command file"))?;
-        let mut reader = BufReader::new(file);
-        self.depth += 1;
-        let result = (|| {
-            while let Some(line) = command_line(&mut reader)? {
-                // Measured: on the screen all of the file is one change for undo.
-                if self.ask {
-                    self.execute(&line, &mut reader, out)?;
-                } else {
-                    self.command(&line, &mut reader, out)?;
-                }
-                if self.quit {
-                    break;
-                }
-                if self.asking.is_some() {
-                    let mut rest = Vec::new();
-                    reader.read_to_end(&mut rest).map_err(|_| "Read error")?;
-                    self.defer(&rest);
-                    break;
-                }
-            }
-            Ok(())
-        })();
-        self.depth -= 1;
+        // Measured: all of the file is one change for undo.
+        let held = self.buffer.hold(true);
+        let result = self.source_file(path, &mut Vec::new(), out);
+        self.buffer.hold(held);
+        // Each command has said what it did.
+        self.quiet = true;
         result
     }
     pub(crate) fn execute(

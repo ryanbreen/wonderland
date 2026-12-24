@@ -982,7 +982,7 @@ impl Visual {
         }
         let lines = lines || shape == Shape::Lines;
         let mut from = from;
-        if lines && anchor.row <= self.pos.row {
+        if lines && anchor.row <= self.pos.row && !self.repeating {
             from.col = 0;
         }
         match op {

@@ -129,9 +129,10 @@ impl Editor {
             return Ok(());
         }
         let mut wrong = Vec::new();
-        self.starting = Some(0);
+        self.starting = true;
         let result = self.startup_files(&mut wrong, out);
-        self.starting = None;
+        self.starting = false;
+        self.sources.clear();
         self.buffer.forget_changes();
         for line in &wrong {
             if visual {
@@ -201,7 +202,7 @@ impl Editor {
         }
         if !found {
             // Vim starts a user who has no file of his own with these.
-            let defaults = b"set incsearch nrformats=bin,hex scrolloff=5 showcmd\nnoremap Q gq";
+            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd\nnoremap Q gq";
             self.run_file(b"", defaults, wrong, out)?;
         }
         if !self.done() && self.flag("exrc") {
@@ -267,6 +268,7 @@ impl Editor {
     ) -> Result<()> {
         let lines = logical_lines(text);
         let mut at = 0;
+        self.sources.push((name.to_vec(), 0));
         while at < lines.len() && !self.done() {
             let (number, line) = &lines[at];
             let mut count = block(&lines[at..]);
@@ -277,18 +279,87 @@ impl Editor {
             let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
             let rest: Vec<u8> = rest.collect::<Vec<_>>().join(&b'\n');
             let mut input = &rest[..];
+            if let Some(source) = self.sources.last_mut() {
+                source.1 = *number;
+            }
             let result = match self.sourced(line) {
-                Some(path) => self.source_startup(&path, wrong, out),
+                Some(path) => self.source_file(&path, wrong, out),
                 None => self.command(line, &mut input, out),
             };
             let taken = &rest[..rest.len() - input.len()];
             count = count.max(1 + taken.iter().filter(|&&b| b == b'\n').count());
-            if let Err(error) = result {
-                self.checkpoint()?;
-                let place = format!(" line {number}: ");
-                wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+            match result {
+                Err(error) => {
+                    self.checkpoint()?;
+                    if self.starting {
+                        let place = format!(" line {number}: ");
+                        wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+                    } else {
+                        self.report(error, out)?;
+                    }
+                }
+                Ok(()) if !self.starting && !self.options.script => {
+                    let note = self.take_note();
+                    if !note.is_empty() {
+                        writeln!(out, "{note}").map_err(|_| WRITE)?;
+                    }
+                }
+                Ok(()) => (),
             }
             at += count;
+            if self.asking.is_some() {
+                let rest = lines[at.min(lines.len())..].iter();
+                let rest: Vec<_> = rest.map(|(_, line)| line.as_slice()).collect();
+                self.defer(&rest.join(&b'\n'));
+                break;
+            }
+        }
+        self.sources.pop();
+        Ok(())
+    }
+
+    /// Say what is wrong with a line of a file whose commands run, and where it is.
+    fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if !self.ask {
+            return self.diagnose(error, out);
+        }
+        let error = self.explain(error);
+        let line = self.sources.last().map_or(0, |source| source.1);
+        let mut place = Vec::new();
+        for (i, (name, line)) in self.sources.iter().enumerate() {
+            place.extend_from_slice(name);
+            if i + 1 < self.sources.len() {
+                place.extend(format!("[{line}]..").bytes());
+            }
+        }
+        let mut lines = Vec::new();
+        let known = self.reported.as_ref().filter(|(old, _)| *old == place);
+        if known.is_none() {
+            let start = if self.caller {
+                "command line..script "
+            } else {
+                ""
+            };
+            lines.push(
+                [
+                    b"Error detected while processing ",
+                    start.as_bytes(),
+                    &place,
+                    b":",
+                ]
+                .concat(),
+            );
+        }
+        if known.is_none_or(|(_, old)| *old != line) {
+            lines.push(format!("line {line:4}:").into_bytes());
+        }
+        lines.push(error);
+        self.reported = Some((place, line));
+        for line in lines {
+            let mut text = seen(&line).into_owned();
+            self.messages.push(line);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
         }
         Ok(())
     }
@@ -305,21 +376,25 @@ impl Editor {
             .ok()
     }
 
-    fn source_startup(
+    pub(crate) fn source_file(
         &mut self,
         path: &[u8],
         wrong: &mut Vec<Vec<u8>>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let depth = self.starting.unwrap_or(0);
-        if depth >= DEPTH {
+        if self.sources.len() >= DEPTH {
             return Err("Files read each other too deeply");
         }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
-        self.starting = Some(depth + 1);
-        let result = self.run_file(path, &text, wrong, out);
-        self.starting = Some(depth);
-        result
+        if self.sources.is_empty() {
+            self.reported = None;
+        }
+        let whole = std::path::absolute(OsStr::from_bytes(path));
+        let name = match &whole {
+            Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
+            _ => path,
+        };
+        self.run_file(name, &text, wrong, out)
     }
 }
 
@@ -336,6 +411,7 @@ mod tests {
             ..Default::default()
         });
         let mut wrong = Vec::new();
+        editor.starting = true;
         editor
             .run_file(b"rc", text, &mut wrong, &mut io::sink())
             .unwrap();

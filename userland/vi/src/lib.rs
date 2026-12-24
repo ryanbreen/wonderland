@@ -9,6 +9,7 @@ mod motion;
 mod object;
 mod operate;
 mod pager;
+mod rows;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -32,6 +33,7 @@ In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
+  -S FILE      run the commands in FILE once the first file is open
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
   -R           require an explicit override to write the current file
@@ -54,6 +56,7 @@ macro_rules! options {
             Spec::short_value("scriptout", 'W'),
             Spec::short_value("startup", 'u'),
             Spec::new("", Some('c'), Arg::Required),
+            Spec::short_value("source", 'S'),
             // Vim has no long spelling for -w.
             Spec::short_value("window", 'w'),
             Spec::short_only("visual", 'v'),
@@ -68,6 +71,18 @@ const EX_OPTIONS: &[Spec] = options!(Spec::short_only("silent", 's'));
 const VI_OPTIONS: &[Spec] = options!(Spec::short_value("scriptin", 's'));
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
+}
+
+/// A file name as a command line takes it.
+fn escaped(name: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    for &b in name {
+        if b" \\%#$~|".contains(&b) {
+            text.push(b'\\');
+        }
+        text.push(b);
+    }
+    text
 }
 
 type Words<'a> = (Vec<OptionValue<'a>>, Vec<&'a OsStr>);
@@ -211,6 +226,10 @@ pub fn run_with_args(
                 }
             }
             "" => initial.push(opt.value.unwrap().as_bytes().to_vec()),
+            "source" => {
+                let name = escaped(opt.value.unwrap().as_bytes());
+                initial.push([b"source ", &name[..]].concat());
+            }
             "visual" if name == "ex" => visual = true,
             "visual" => return diag.error("-v is an ex option", 1),
             "recover" => recover = true,
@@ -226,7 +245,6 @@ pub fn run_with_args(
     }
 
     let script = opts.script;
-    let window = opts.window;
     let mut editor = Editor::new(opts);
     if let Some(file) = &record {
         match file.try_clone() {
@@ -286,31 +304,19 @@ pub fn run_with_args(
     }
     let mut vi = Visual::new(editor);
     let note = vi.editor.take_note();
-    if visual {
-        // What is wrong with a startup file counts more than the size of the file.
-        vi.say(if warning.is_empty() { note } else { warning });
-    } else if !note.is_empty() {
+    // What is wrong with a startup file counts more than the size of the file.
+    let note = if warning.is_empty() || !visual {
+        note
+    } else {
+        warning
+    };
+    if !visual && !note.is_empty() {
         if let Err(e) = writeln!(io::stdout(), "{note}") {
             return diag.error(bu_diag::write_error(&e), 1);
         }
     }
     if visual {
-        let mut lines = initial.drain(..);
-        while let Some(line) = lines.next() {
-            if let Err(e) = vi.ex(&line, &mut io::sink()) {
-                return diag.error(e, 1);
-            }
-            if vi.editor.question().is_some() {
-                // The screen asks it, and the other commands come after the answers.
-                for line in lines {
-                    vi.editor.defer(&line);
-                }
-                break;
-            }
-            if vi.editor.done() {
-                return ExitCode::SUCCESS;
-            }
-        }
+        vi.start(note, std::mem::take(&mut initial), tag.is_none());
     }
     while !vi.editor.done() {
         if !visual {
@@ -325,7 +331,7 @@ pub fn run_with_args(
             vi.editor.ask = true;
             vi.sync();
         }
-        let result = screen(&mut vi, window, &mut keys, record.as_ref());
+        let result = screen(&mut vi, &mut keys, record.as_ref());
         if !matches!(result, Ok(None)) && vi.editor.buffer.modified() {
             if let Err(e) = vi.editor.preserve() {
                 let _ = writeln!(io::stderr(), "{e}");
@@ -396,7 +402,6 @@ fn resume() -> io::Result<Display> {
 
 fn screen(
     vi: &mut Visual,
-    window: Option<usize>,
     keys: &mut Vec<u8>,
     record: Option<&std::fs::File>,
 ) -> io::Result<Option<i32>> {
@@ -409,11 +414,15 @@ fn screen(
     }
     let mut previous = Vec::<Vec<u8>>::new();
     vi.line_mode = false;
+    let unseen = std::mem::take(&mut vi.unseen);
+    if !unseen.is_empty() {
+        vi.print(&unseen, tty.size().0);
+    }
     while !vi.editor.done() && !vi.line_mode {
         if let Some(active) = &mut screen {
             let (rows, cols) = tty.size();
             bu_lines::begin_work();
-            let (mut lines, row, col) = vi.frame(rows, cols, window);
+            let (mut lines, row, col) = vi.frame(rows, cols);
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
                 for (i, line) in lines.iter_mut().enumerate() {
                     if i + 1 != row && i + 1 != rows {
