@@ -1,0 +1,138 @@
+//! The message that carries a job's output: its header, and RFC 2045's
+//! quoted-printable for its body.
+use super::Env;
+use std::io::{self, BufRead, Write};
+
+/// Whether MAILTO can go on the mailer's command line. A name that starts with a
+/// hyphen would be read as an option, and one with a blank or a shell character is
+/// no address, so no mail is sent for it.
+pub fn safe(recipient: &[u8]) -> bool {
+    recipient.first().is_some_and(|c| *c != b'-')
+        && recipient
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"@!:%+-._,".contains(c))
+}
+
+pub struct Message<'a> {
+    pub env: &'a Env,
+    pub to: &'a [u8],
+    pub user: &'a [u8],
+    pub host: &'a [u8],
+    pub command: &'a [u8],
+    pub failed: bool,
+    pub charset: &'a str,
+}
+impl Message<'_> {
+    /// Write the header, a blank line, and the output, encoded unless
+    /// CONTENT_TRANSFER_ENCODING names another encoding.
+    pub fn write(&self, body: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+        let get = |name: &[u8]| self.env.get(name).filter(|v| !v.is_empty());
+        let mut field = |parts: &[&[u8]]| -> io::Result<()> {
+            for part in parts {
+                out.write_all(part)?;
+            }
+            out.write_all(b"\n")
+        };
+        match get(b"MAILFROM") {
+            Some(from) => field(&[b"From: ", from])?,
+            None => field(&[b"From: root (Cron Daemon)"])?,
+        }
+        field(&[b"To: ", self.to])?;
+        let failed: &[u8] = if self.failed { b" (failed)" } else { b"" };
+        let subject: [&[u8]; 7] = [
+            b"Subject: Cron <",
+            self.user,
+            b"@",
+            self.host,
+            b"> ",
+            self.command,
+            failed,
+        ];
+        field(&subject)?;
+        field(&[b"MIME-Version: 1.0"])?;
+        match get(b"CONTENT_TYPE") {
+            Some(kind) => field(&[b"Content-Type: ", kind])?,
+            None => field(&[
+                b"Content-Type: text/plain; charset=",
+                self.charset.as_bytes(),
+            ])?,
+        }
+        let encoding = get(b"CONTENT_TRANSFER_ENCODING");
+        let name = encoding.map_or(b"quoted-printable".as_slice(), |v| v);
+        field(&[b"Content-Transfer-Encoding: ", name])?;
+        for (key, value) in self.env.iter() {
+            field(&[b"X-Cron-Env: <", key, b"=", value, b">"])?;
+        }
+        field(&[])?;
+        if name.eq_ignore_ascii_case(b"quoted-printable") {
+            quoted(body, out)
+        } else {
+            let mut body = body;
+            io::copy(&mut body, out).map(|_| ())
+        }
+    }
+}
+
+/// RFC 2045, 6.7: a line holds at most 76 characters with its soft break, and the
+/// reference stops at 74. A blank before a line's end is followed by a soft break.
+fn quoted(mut body: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+    let mut column = 0;
+    let mut blank = false;
+    loop {
+        let chunk = body.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        let length = chunk.len();
+        for &c in chunk {
+            if c == b'\n' {
+                out.write_all(if blank { b"=\n\n" } else { b"\n" })?;
+                column = 0;
+                blank = false;
+                continue;
+            }
+            let plain = matches!(c, b' '..=b'~' | b'\t') && c != b'=';
+            let width = if plain { 1 } else { 3 };
+            if column + width > 73 {
+                out.write_all(b"=\n")?;
+                column = 0;
+            }
+            if plain {
+                out.write_all(&[c])?;
+            } else {
+                write!(out, "={c:02X}")?;
+            }
+            column += width;
+            blank = matches!(c, b' ' | b'\t');
+        }
+        body.consume(length);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn long_lines_blanks_and_bytes() {
+        // Debian's cron 3.0pl1-197 wrote these bodies for the same output.
+        let mut out = Vec::new();
+        let long = format!("{:0100}", 5);
+        let text = format!("trail  \nlong {long}\n\u{e9} tab\t\n.\n\r\u{1}\u{7f}\nnonl");
+        quoted(text.as_bytes(), &mut out).unwrap();
+        let first = format!("long {}", "0".repeat(68));
+        let rest = format!("{:032}", 5);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("trail  =\n\n{first}=\n{rest}\n=C3=A9 tab\t=\n\n.\n=0D=01=7F\nnonl")
+        );
+    }
+    #[test]
+    fn recipients() {
+        for ok in [&b"root"[..], b"a,b", b"x@example.test"] {
+            assert!(safe(ok));
+        }
+        for bad in [&b"-x"[..], b"a b", b"a;b", b""] {
+            assert!(!safe(bad));
+        }
+    }
+}

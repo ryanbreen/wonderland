@@ -4,7 +4,7 @@ fsck.minix \- check and repair a MINIX image
 .SH SYNOPSIS
 .B fsck.minix [-arf] IMAGE
 .SH DESCRIPTION
-Check MINIX v1 and v2 image files.
+Check a MINIX v1 or v2 file system in an image file or on a block device.
 .TP
 .B \-a, \-\-auto
 Apply repairs without prompting
@@ -21,4 +21,4 @@ Show this guide
 .B \-V, \-\-version
 Show the version
 .SH LIMITS
-MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Only regular files are accepted. Structural damage can require manual recovery.
+MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.

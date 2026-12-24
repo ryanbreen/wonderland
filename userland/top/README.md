@@ -54,11 +54,12 @@ without a proportional breakdown contributes no guessed split.
 CLS uses stat field 41. The field menu includes CLS, nFD and Docker
 from the newer manual. The captured -O listing retains its original order.
 
-Breenix lacks WCHAN, CGROUPS, CGNAME, OOMa, OOMs, LXC, Docker, AGID,
-AGNI, NU, LOGID and namespace inodes (nsCGROUP, nsIPC, nsMNT, nsNET,
-nsPID, nsTIME, nsUSER, nsUTS). Those columns show a dash, or -1 for
-AGID, NU and LOGID per section 3a. They retain the unsupported sort
-diagnostic and count as no measurements. The retired nDRT column is
+Breenix lacks WCHAN, CGROUPS, CGNAME, OOMa, OOMs, LXC, AGID,
+AGNI, NU, LOGID, and namespace inodes (nsCGROUP, nsIPC, nsMNT, nsNET,
+nsPID, nsTIME, nsUSER, nsUTS). Those columns show a dash there, or -1 for
+AGID, NU, and LOGID per section 3a, and count as no measurements. On Linux
+they come from the files of proc(5). Docker shows a dash everywhere and
+keeps the unsupported sort diagnostic. The retired nDRT column is
 zero by definition. Breenix also writes zero for Flags and Swap.
 There is no NUMA node breakdown for 2/3, capability list for Ctrl-A
 or autogroup to renice with Ctrl-R.

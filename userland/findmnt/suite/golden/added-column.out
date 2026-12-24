@@ -1,0 +1,8 @@
+TARGET            SOURCE          FSTYPE OPTIONS                       ID
+/                 /dev/sda2       ext4   rw,relatime,errors=remount-ro 20
+├─/proc           proc            proc   rw,nosuid,nodev,noexec        21
+├─/tmp            tmpfs           tmpfs  rw,nosuid,size=1024k          22
+├─/mnt/nfs        server:/x       nfs4   rw,vers=4.2                   23
+└─/srv            /dev/sda3       ext4   rw,data=ordered               24
+  ├─/srv          over            tmpfs  rw                            25
+  └─/srv/deep dir /dev/sda3[/sub] ext4   ro                            26

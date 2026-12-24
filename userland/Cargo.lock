@@ -88,6 +88,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+ "bu-syslog",
 ]
 
 [[package]]
@@ -990,6 +991,7 @@ dependencies = [
 name = "bu-cron"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
  "bu-flate",
  "bu-sys",
  "bu-syslog",
@@ -1361,6 +1363,7 @@ name = "bu-part"
 version = "0.1.0"
 dependencies = [
  "bu-crc",
+ "bu-probe",
  "bu-sys",
  "bu-uuid",
 ]
@@ -1385,6 +1388,8 @@ dependencies = [
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
+ "bu-mount",
+ "bu-sys",
  "bu-uuid",
 ]
 
@@ -3198,6 +3203,7 @@ dependencies = [
  "bu-part",
  "bu-probe",
  "bu-sys",
+ "bu-uuid",
  "sfdisk",
 ]
 
@@ -3282,7 +3288,9 @@ dependencies = [
  "bu-diag",
  "bu-mount",
  "bu-opt",
+ "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4314,6 +4322,7 @@ dependencies = [
  "bu-diag",
  "bu-mount",
  "bu-opt",
+ "bu-part",
  "bu-probe",
  "bu-sys",
 ]
@@ -4418,7 +4427,9 @@ dependencies = [
  "bu-diag",
  "bu-holds",
  "bu-proc",
+ "bu-regex",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -5374,9 +5385,9 @@ name = "pv"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-opt",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -6505,10 +6516,10 @@ name = "tree"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-io",
  "bu-opt",
  "bu-sys",
+ "bu-time",
  "bu-walk",
 ]
 

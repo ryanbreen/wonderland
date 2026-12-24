@@ -210,16 +210,15 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             writeln!(out, "\n    system: {}\n    entries:", u8::from(system))?;
         }
         // The listings give a table's last line first.
-        for job in bu_cron::valid(&bu_cron::spool::bounded(file)?)?
+        for job in bu_cron::valid(&bu_cron::spool::bounded(file)?, system)?
             .iter()
             .rev()
         {
-            let (user, command) = if system {
-                let end = job.text.iter().position(u8::is_ascii_whitespace);
-                let (user, command) = job.text.split_at(end.unwrap_or(job.text.len()));
-                (user.to_vec(), command.trim_ascii_start())
+            let command = job.text.as_slice();
+            let user = if system {
+                job.user.clone()
             } else {
-                (owner.as_encoded_bytes().to_vec(), job.text.as_slice())
+                owner.as_encoded_bytes().to_vec()
             };
             if let Some(pattern) = value("j").filter(|s| !s.is_empty()) {
                 if !command

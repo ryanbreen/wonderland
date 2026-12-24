@@ -1,0 +1,15 @@
+[drwxr-xr-x]  p
+├── [-rw-r--r--]  B10
+├── [-rw-r--r--]  B9
+├── [-rw-r--r--]  a&b<c>
+├── [-rw-r--r--]  big
+├── [-rw-r--r--]  café
+├── [drwxr-xr-x]  empty
+├── [lrwxrwxrwx]  gone -> nowhere
+├── [lrwxrwxrwx]  link -> run.sh
+├── [-rwxr-xr-x]  run.sh
+├── [drwxr-xr-x]  sub
+├── [lrwxrwxrwx]  there -> sub
+└── [-rw-r--r--]  two words
+
+4 directories, 9 files

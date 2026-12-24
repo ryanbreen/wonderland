@@ -58,10 +58,17 @@ pub(super) fn run(
         .first()
         .ok_or_else(|| Error::other("expected an image"))?;
     let modify = flag(&p, "w") && !flag(&p, "c") || name == "resize2fs" && !flag(&p, "P");
-    let mut f = if modify {
-        bu_probe::image(Path::new(path), true)?
+    let opened = if modify {
+        bu_probe::image(Path::new(path), true)
     } else {
-        File::open(path)?
+        File::open(path)
+    };
+    let mut f = match opened {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::ResourceBusy => {
+            return Err(open_failure(name, path, e, out))
+        }
+        Err(e) => return Err(e),
     };
     let mut disk = Disk::load(&mut f)?;
     if value(&p, "b")
@@ -90,7 +97,7 @@ fn destination(src: &File, path: &OsStr) -> Result<File> {
         .open(path)
     {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            bu_probe::image(Path::new(path), true)?
+            bu_probe::image_file(Path::new(path), true)?
         }
         other => other?,
     };
