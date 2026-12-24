@@ -80,6 +80,12 @@
     {"id": "argument-latin", "argv": [{"hex": "2d2d626164e9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "input-latin", "argv": ["-i", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "input"},
     {"id": "empty-directory", "argv": ["-dv", "d/sub"], "source": "gnu", "fixture": "sample", "tree": ["d"]},
-    {"id": "unguarded", "argv": ["-rv", "--no-preserve-root", "d"], "source": "gnu", "fixture": "sample", "tree": ["d", "file"]}
+    {"id": "unguarded", "argv": ["-rv", "--no-preserve-root", "d"], "source": "gnu", "fixture": "sample", "tree": ["d", "file"]},
+    {"id": "directory", "argv": ["d"], "source": "gnu", "fixture": "sample", "tree": ["d"]},
+    {"id": "dot-alone", "argv": ["."], "source": "gnu", "fixture": "sample"},
+    {"id": "bad-interactive", "argv": ["--interactive=x", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "bad-root", "argv": ["--preserve-root=x", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "under-file", "argv": ["-f", "file/x"], "source": "gnu", "fixture": "sample"},
+    {"id": "missing-operand", "argv": [], "source": "gnu"}
   ]
 }

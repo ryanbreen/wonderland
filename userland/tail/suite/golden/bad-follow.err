@@ -1,0 +1,5 @@
+{prog}: invalid argument ‘x’ for ‘--follow’
+Valid arguments are:
+  - ‘descriptor’
+  - ‘name’
+Try '{prog} --help' for more information.

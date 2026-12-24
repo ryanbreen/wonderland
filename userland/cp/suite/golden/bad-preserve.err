@@ -1,0 +1,10 @@
+{prog}: invalid argument 'bogus' for '--preserve'
+Valid arguments are:
+  - 'mode'
+  - 'timestamps'
+  - 'ownership'
+  - 'links'
+  - 'context'
+  - 'xattr'
+  - 'all'
+Try '{prog} --help' for more information.

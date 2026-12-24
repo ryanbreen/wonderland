@@ -29,6 +29,10 @@ suffix with -S.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
+.TP
+.B \-\-debug
+Report each operation as -v does, and add how the contents were copied. This
+install copies with plain reads and writes, so that line always says no.
 .SH LIMITS
 The -C and -p options conflict. Wonderland sets no security labels.
 -Z has no effect and --context=LABEL gives a warning. --preserve-context also warns
