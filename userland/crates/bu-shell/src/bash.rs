@@ -172,7 +172,11 @@ impl Shell {
                 readonly: list,
                 integer: matches!(
                     own,
-                    Own::HistoryNumber | Own::Process | Own::Random | Own::Seconds | Own::StrongRandom
+                    Own::HistoryNumber
+                        | Own::Process
+                        | Own::Random
+                        | Own::Seconds
+                        | Own::StrongRandom
                 ),
                 own: Some(own),
                 ..Variable::default()

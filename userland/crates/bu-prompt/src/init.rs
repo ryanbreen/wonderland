@@ -169,7 +169,10 @@ fn condition(editor: &Editor, text: &[u8], around: &Surroundings) -> bool {
         return lower == around.application.to_ascii_lowercase().as_bytes();
     };
     let name = trimmed(&text[..at]);
-    let length = text[at..].iter().take_while(|b| b"=!<>".contains(b)).count();
+    let length = text[at..]
+        .iter()
+        .take_while(|b| b"=!<>".contains(b))
+        .count();
     let (sign, value) = text[at..].split_at(length);
     let (value, _) = cut(trimmed(value));
     if name.eq_ignore_ascii_case(b"version") {
@@ -227,7 +230,10 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
         // colon a part of the name.
         let rest = &text[end + 1..];
         let ends = |b: &u8| *b == b':' || b.is_ascii_whitespace();
-        let rest = rest.iter().position(ends).map_or(&[][..], |at| &rest[at + 1..]);
+        let rest = rest
+            .iter()
+            .position(ends)
+            .map_or(&[][..], |at| &rest[at + 1..]);
         (keys::parse(&text[..end], convert), rest)
     } else {
         let Some(colon) = line.iter().skip(1).position(|&b| b == b':') else {
@@ -323,14 +329,17 @@ pub fn set(
 impl Editor {
     /// Every variable with its value.
     pub fn variables(&self, history: i64) -> Vec<(&'static str, Vec<u8>)> {
-        self.settings.list(self.is_vi(), self.target.name(), history)
+        self.settings
+            .list(self.is_vi(), self.target.name(), history)
     }
 
     /// The sequences of a keymap that run a command, as `parse` reads them.
     pub fn sequences(&self, target: Target, function: Function) -> Vec<String> {
         let map = self.map(target.mode);
         let own = map.list(target.start);
-        let own = own.into_iter().filter(|(_, binding)| **binding == Binding::Run(function));
+        let own = own
+            .into_iter()
+            .filter(|(_, binding)| **binding == Binding::Run(function));
         own.map(|(keys, _)| self.shown_keys(target, keys)).collect()
     }
 
@@ -363,7 +372,11 @@ pub fn functions(editor: &Editor, target: Target, reusable: bool) -> Vec<u8> {
         } else if keys.is_empty() {
             out += &format!("{name} is not bound to any keys\n");
         } else {
-            let shown: Vec<_> = keys.iter().take(5).map(|keys| format!("\"{keys}\"")).collect();
+            let shown: Vec<_> = keys
+                .iter()
+                .take(5)
+                .map(|keys| format!("\"{keys}\""))
+                .collect();
             let more = if keys.len() > 5 { ", ...\n" } else { ".\n" };
             out += &format!("{name} can be found on {}{more}", shown.join(", "));
         }

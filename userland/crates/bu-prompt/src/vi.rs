@@ -58,6 +58,8 @@ pub struct Vi {
     typed: Repeat,
     /// Where a change that inserts began, while it goes on.
     inserts: Option<usize>,
+    /// The end and the text of what was typed in one place without a command.
+    typed_here: (usize, Vec<u8>),
     /// How many characters replace mode wrote over.
     pub replaced: usize,
     /// Whether `.` runs a change now.
@@ -66,10 +68,35 @@ pub struct Vi {
 
 impl Vi {
     pub fn start(&mut self) {
+        self.keep_typed();
         self.operator = None;
         self.inserts = None;
         self.replaced = 0;
         self.marks = [None; 26];
+    }
+
+    /// Note text that the user types at a place.
+    pub fn note_typed(&mut self, place: usize, text: &[u8]) {
+        if self.inserts.is_none() {
+            if self.typed_here.0 != place {
+                self.typed_here.1.clear();
+            }
+            self.typed_here.0 = place + text.len();
+            self.typed_here.1.extend(text);
+        }
+    }
+
+    /// Let `.` repeat what was typed before the first command.
+    fn keep_typed(&mut self) {
+        let (_, text) = std::mem::take(&mut self.typed_here);
+        if !text.is_empty() {
+            self.repeat = Repeat {
+                function: Some(ViInsertionMode),
+                key: b'i',
+                inserted: Some(text),
+                ..Repeat::default()
+            };
+        }
     }
 }
 
@@ -176,6 +203,7 @@ impl Editor {
         } else if self.mode == Mode::Insert {
             // `u` takes back only what came after this.
             self.changes.clear();
+            self.vi.keep_typed();
         }
         self.overwrites = false;
         if self.mode == Mode::Insert && self.point > 0 {
@@ -391,8 +419,16 @@ impl Editor {
     fn match_bracket(&mut self) -> Done {
         const PAIRS: [(u8, u8); 3] = [(b'(', b')'), (b'[', b']'), (b'{', b'}')];
         let bracket = |b: u8| {
-            let open = PAIRS.iter().find(|pair| pair.0 == b).map(|pair| (*pair, true));
-            open.or_else(|| PAIRS.iter().find(|pair| pair.1 == b).map(|pair| (*pair, false)))
+            let open = PAIRS
+                .iter()
+                .find(|pair| pair.0 == b)
+                .map(|pair| (*pair, true));
+            open.or_else(|| {
+                PAIRS
+                    .iter()
+                    .find(|pair| pair.1 == b)
+                    .map(|pair| (*pair, false))
+            })
         };
         let rest = &self.line[self.point..];
         let Some(at) = rest.iter().position(|&b| bracket(b).is_some()) else {

@@ -297,7 +297,7 @@ impl Shell {
             shell.status = FAILURE.into();
             Ok(None)
         };
-        let path = match write_temporary(self.value(b"TMPDIR"), text) {
+        let path = match write_temporary(self.program.name, self.value(b"TMPDIR"), text) {
             Ok(path) => path,
             Err(error) => return fail(self, &error),
         };
@@ -323,11 +323,11 @@ impl Shell {
 }
 
 /// Write commands to a file that only this user can read.
-fn write_temporary(directory: Option<Bytes>, text: &[u8]) -> io::Result<PathBuf> {
+fn write_temporary(program: &str, directory: Option<Bytes>, text: &[u8]) -> io::Result<PathBuf> {
     let directory = directory.filter(|name| !name.is_empty());
     let directory = directory.unwrap_or_else(|| b"/tmp".to_vec());
     for n in 0.. {
-        let name = format!("psh-{}-{n}", std::process::id());
+        let name = format!("{program}-{}-{n}", std::process::id());
         let path = PathBuf::from(OsStr::from_bytes(&directory)).join(name);
         let new = OpenOptions::new()
             .write(true)

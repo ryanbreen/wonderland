@@ -509,7 +509,10 @@ impl Shell {
                 let groups = bu_sys::privilege::groups().unwrap_or_default();
                 list(groups.iter().map(|g| g.to_string().into()).collect())
             }
-            Own::HistoryNumber => text(self.history_number(self.interactive && !self.runs_typed).to_string()),
+            Own::HistoryNumber => text(
+                self.history_number(self.interactive && !self.runs_typed)
+                    .to_string(),
+            ),
             Own::Line => text(self.line.to_string()),
             Own::LastWord => Value::Text(self.last_word.clone()),
             Own::Options => Value::Text(option_names(self)),

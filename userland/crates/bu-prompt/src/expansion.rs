@@ -16,7 +16,11 @@ pub fn after_quoted(line: &[u8], at: usize) -> usize {
         quote @ (b'\'' | b'"' | b'`') => {
             let mut i = at + 1;
             while i < end && line[i] != quote {
-                i += if line[i] == b'\\' && quote != b'\'' { 2 } else { 1 };
+                i += if line[i] == b'\\' && quote != b'\'' {
+                    2
+                } else {
+                    1
+                };
             }
             (i + 1).min(end)
         }
@@ -313,7 +317,9 @@ impl Reader<'_> {
     }
 
     fn number(&mut self) -> Option<usize> {
-        let digits = self.line[self.at..].iter().take_while(|b| b.is_ascii_digit());
+        let digits = self.line[self.at..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit());
         let digits: Vec<_> = digits.collect();
         if digits.is_empty() {
             return None;

@@ -21,7 +21,6 @@ use bu_prompt::{
     screen::{Screen, Shape},
     settings::{Bell, Switch},
 };
-use bu_terminfo::Entry;
 use bu_sys::{
     screen::{poll_input, DISABLED},
     set_terminal_attributes, shell as sys,
@@ -29,6 +28,7 @@ use bu_sys::{
     terminal::{cc, iflag, lflag, window_size, TCSADRAIN},
     terminal_attributes, Termios,
 };
+use bu_terminfo::Entry;
 use std::{
     collections::VecDeque,
     ffi::OsStr,
@@ -163,7 +163,8 @@ impl Drawing<'_> {
             } else {
                 0..0
             };
-            self.screen.draw(&prompt, &line, point, region, &mut self.out);
+            self.screen
+                .draw(&prompt, &line, point, region, &mut self.out);
         }
     }
 
@@ -171,7 +172,8 @@ impl Drawing<'_> {
     fn finish(&mut self) {
         if !self.below {
             self.draw();
-            self.screen.finish(self.editor.line.ends_with(b"\n"), &mut self.out);
+            self.screen
+                .finish(self.editor.line.ends_with(b"\n"), &mut self.out);
         }
     }
 
@@ -187,8 +189,11 @@ impl Drawing<'_> {
     /// Let the terminal tell a paste from typing, or no longer.
     fn mark_pastes(&mut self, on: bool) {
         if self.paste {
-            self.out
-                .extend(if on { &b"\x1b[?2004h"[..] } else { b"\x1b[?2004l\r" });
+            self.out.extend(if on {
+                &b"\x1b[?2004h"[..]
+            } else {
+                b"\x1b[?2004l\r"
+            });
         }
     }
 
@@ -368,7 +373,9 @@ impl Shell {
             }
             return Ok(line);
         }
-        let limit = self.value(b"TMOUT").and_then(|limit| crate::builtins::seconds(&limit));
+        let limit = self
+            .value(b"TMOUT")
+            .and_then(|limit| crate::builtins::seconds(&limit));
         let limit = limit.filter(|limit| first && !limit.is_zero());
         let asked = Asked {
             prompt: self.prompt(first),
@@ -679,7 +686,9 @@ impl Shell {
             drawing.erase();
             return Ok(Waited::Again);
         }
-        let left = asked.deadline.map(|end| end.saturating_duration_since(Instant::now()));
+        let left = asked
+            .deadline
+            .map(|end| end.saturating_duration_since(Instant::now()));
         let rest = drawing.editor.waits();
         let rest = rest.map(|time| Duration::from_millis(u64::try_from(time).unwrap_or(0)));
         let sequence = match (left, rest) {
@@ -776,7 +785,9 @@ impl Shell {
 
     /// Edit the line with an editor of files. Without a result, that failed.
     fn edit_command(&mut self, vi: bool, text: &[u8]) -> io::Result<Option<Bytes>> {
-        let editor = [&b"VISUAL"[..], b"EDITOR"].iter().find_map(|name| self.value(name));
+        let editor = [&b"VISUAL"[..], b"EDITOR"]
+            .iter()
+            .find_map(|name| self.value(name));
         let editor = editor.unwrap_or_else(|| if vi { &b"vi"[..] } else { b"emacs" }.to_vec());
         if !text.is_empty() {
             self.record_line(true, text);
@@ -869,12 +880,7 @@ pub fn bind(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     result
 }
 
-fn bind_with(
-    shell: &mut Shell,
-    shown: &[u8],
-    named: &[(u8, Bytes)],
-    rest: &[Bytes],
-) -> Flow<i32> {
+fn bind_with(shell: &mut Shell, shown: &[u8], named: &[(u8, Bytes)], rest: &[Bytes]) -> Flow<i32> {
     let value = |wanted| named.iter().rev().find(|(letter, _)| *letter == wanted);
     let value = |wanted| value(wanted).map(|(_, value)| value);
     let refuse = |shell: &Shell, start: &[u8], what: &[u8], reason: &str| {
@@ -925,7 +931,11 @@ fn bind_with(
             format!("{name} is not bound to any keys.\n")
         } else {
             let more = if keys.len() > 5 { ", ..." } else { "." };
-            let keys: Vec<_> = keys.iter().take(5).map(|keys| format!("\"{keys}\"")).collect();
+            let keys: Vec<_> = keys
+                .iter()
+                .take(5)
+                .map(|keys| format!("\"{keys}\""))
+                .collect();
             format!("{name} can be invoked via {}{more}\n", keys.join(", "))
         };
         status = status.max(crate::builtins::write_out(shell, b"bind", text.as_bytes())?);
@@ -944,7 +954,12 @@ fn bind_with(
     for (_, text) in named.iter().filter(|(letter, _)| *letter == b'x') {
         let text = text.trim_ascii_start();
         let Some(quoted) = text.strip_prefix(b"\"") else {
-            return refuse(shell, b"", text, ": first non-whitespace character is not `\"'");
+            return refuse(
+                shell,
+                b"",
+                text,
+                ": first non-whitespace character is not `\"'",
+            );
         };
         let mut end = 0;
         while end < quoted.len() && quoted[end] != b'"' {

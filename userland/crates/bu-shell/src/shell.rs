@@ -140,6 +140,8 @@ pub const OPTIONS: [(u8, &str); 27] = [
 ];
 /// How many of them psh has.
 const POSIX_OPTIONS: usize = 15;
+/// The variable that says how many ends of the file in a row to ignore.
+pub const IGNORED_ENDS: &[u8] = b"IGNOREEOF";
 
 /// Places in `OPTIONS` of the settings that change what the shell does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,10 +416,36 @@ impl Shell {
         self.options[option as usize]
     }
     pub fn is_set(&self, index: usize) -> bool {
+        if self.bash && index == Opt::IgnoreEof as usize {
+            return self.variables.contains_key(IGNORED_ENDS);
+        }
         self.options[index]
     }
     pub fn set_option(&mut self, index: usize, on: bool) {
         self.options[index] = on;
+    }
+
+    /// How many ends of the file in a row do not end the session. The option
+    /// `ignoreeof` is a variable of bash, `IGNOREEOF`.
+    pub fn ignored_ends(&self) -> usize {
+        if !self.bash {
+            return if self.option(Opt::IgnoreEof) {
+                usize::MAX
+            } else {
+                0
+            };
+        }
+        let value = self
+            .variables
+            .contains_key(IGNORED_ENDS)
+            .then(|| self.value(IGNORED_ENDS));
+        let number = value.map(|n| {
+            std::str::from_utf8(&n.unwrap_or_default())
+                .ok()?
+                .parse()
+                .ok()
+        });
+        number.map_or(0, |n| n.unwrap_or(10))
     }
 
     /// The options that this shell has.

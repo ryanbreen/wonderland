@@ -74,7 +74,10 @@ impl History {
     }
 
     fn cut(&mut self) -> usize {
-        let extra = self.entries.len().saturating_sub(self.limit.unwrap_or(usize::MAX));
+        let extra = self
+            .entries
+            .len()
+            .saturating_sub(self.limit.unwrap_or(usize::MAX));
         self.entries.drain(..extra);
         extra
     }

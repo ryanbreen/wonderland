@@ -123,7 +123,8 @@ fn number(value: &[u8]) -> i64 {
     let digits = value.strip_prefix(b"-").unwrap_or(value);
     let digits = digits.iter().take_while(|b| b.is_ascii_digit());
     let size = digits.fold(0_i64, |size, &digit| {
-        size.saturating_mul(10).saturating_add((digit - b'0').into())
+        size.saturating_mul(10)
+            .saturating_add((digit - b'0').into())
     });
     if value.starts_with(b"-") {
         -size
@@ -219,7 +220,10 @@ impl Settings {
         all.push(("bell-style", bell.into()));
         all.push(("comment-begin", self.comment.clone()));
         all.push(("completion-display-width", count(self.display_width)));
-        all.push(("completion-prefix-display-length", count(self.prefix_length)));
+        all.push((
+            "completion-prefix-display-length",
+            count(self.prefix_length),
+        ));
         all.push(("completion-query-items", count(self.query_items)));
         all.push(("editing-mode", if vi { "vi" } else { "emacs" }.into()));
         all.push(("emacs-mode-string", self.emacs_text.clone()));

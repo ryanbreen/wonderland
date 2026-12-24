@@ -4,11 +4,12 @@
 use crate::{
     ast::{Bytes, Name, Op, Part},
     builtins,
+    directory::{absolute, canonical},
     exec::{candidates, is_executable},
     expand::Text,
     input::Input,
     parser::{keywords, Parser},
-    shell::Shell,
+    shell::{Opt, Shell},
     toggles::Toggle,
 };
 use bu_prompt::{
@@ -199,7 +200,9 @@ impl Shell {
             Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
             Part::Double(parts) => self.is_quiet(parts),
             Part::Param(param) => match (&param.name, &param.op) {
-                (Name::Var(name), Op::Value) => self.value(name).is_some(),
+                (Name::Var(name), Op::Value) => {
+                    !self.option(Opt::NoUnset) || self.value(name).is_some()
+                }
                 _ => false,
             },
             Part::Command(_) | Part::Arith(_) | Part::Brace(_) => false,
@@ -259,11 +262,18 @@ impl Shell {
     /// Take the names out that `FIGNORE` does not want.
     fn drop_ignored(&self, names: &mut Vec<Bytes>) {
         let ignored = self.value(b"FIGNORE").unwrap_or_default();
-        let ends: Vec<_> = ignored.split(|&b| b == b':').filter(|end| !end.is_empty()).collect();
+        let ends: Vec<_> = ignored
+            .split(|&b| b == b':')
+            .filter(|end| !end.is_empty())
+            .collect();
         if ends.is_empty() {
             return;
         }
-        let kept = |name: &Bytes| !ends.iter().any(|end| name.len() > end.len() && name.ends_with(end));
+        let kept = |name: &Bytes| {
+            !ends
+                .iter()
+                .any(|end| name.len() > end.len() && name.ends_with(end))
+        };
         if self.toggles.is(Toggle::ForceIgnore) || names.iter().any(kept) {
             names.retain(kept);
         }
@@ -316,7 +326,9 @@ impl Word<'_> {
     /// Matches that replace the last part of the word, or all of a word that
     /// has no slash.
     fn matches(&self, names: Vec<Bytes>, suffix: &[u8]) -> Matches {
-        let Place { start, quote, tail, .. } = self.place;
+        let Place {
+            start, quote, tail, ..
+        } = self.place;
         Matches {
             start,
             head: self.line[start..tail].to_vec(),
@@ -359,7 +371,11 @@ impl Word<'_> {
         let single = names.len() == 1;
         let whole = |(name, home): (Bytes, Bytes)| {
             // A list shows which of them have a directory.
-            let slash: &[u8] = if !single && is_directory(&home) { b"/" } else { b"" };
+            let slash: &[u8] = if !single && is_directory(&home) {
+                b"/"
+            } else {
+                b""
+            };
             [b"~", &name[..], slash].concat()
         };
         let suffix: &[u8] = match names.first() {
@@ -412,7 +428,9 @@ impl Word<'_> {
     /// The part of the word before the names of files, and the directory
     /// that it names.
     fn directory(&self, shell: &mut Shell) -> (Bytes, Bytes) {
-        let Place { start, quote, tail, .. } = self.place;
+        let Place {
+            start, quote, tail, ..
+        } = self.place;
         let mut head = self.line[start..tail].to_vec();
         let mut word = head.clone();
         let inside = quote.filter(|(_, at)| *at < tail).map(|(quote, _)| quote);
@@ -429,10 +447,20 @@ impl Word<'_> {
             }
         }
         // bash(1): direxpand replaces the name with the result of its
-        // expansions. A tilde stays.
-        let kept = head.starts_with(b"~") && !self.settings.is(Switch::ExpandTilde);
+        // expansions. A tilde without another expansion stays.
+        let varies = head.iter().any(|b| b"$`".contains(b));
+        let kept = !varies && !self.settings.is(Switch::ExpandTilde) && head.starts_with(b"~");
         if shows && !kept && path != unquoted(&word) {
-            head = quoted(&path, inside, true, BREAKS);
+            let mut shown = path.clone();
+            if varies && !self.place.command {
+                let from = shell.value(b"PWD").unwrap_or_default();
+                let full = absolute(&path, &from);
+                shown = canonical(&full).unwrap_or(full);
+                if !shown.ends_with(b"/") {
+                    shown.push(b'/');
+                }
+            }
+            head = quoted(&shown, inside, true, BREAKS);
             if let Some(quote) = inside {
                 head.insert(0, quote);
             }
@@ -474,11 +502,14 @@ impl Word<'_> {
             let file = fs::symlink_metadata(OsStr::from_bytes(&path));
             let link = file.is_ok_and(|file| file.is_symlink());
             // The name of a link gets it once the whole name is there.
-            let marked = !link
-                || self.settings.is(Switch::MarkSymlinkedDirectories)
-                || *name == self.typed;
+            let marked =
+                !link || self.settings.is(Switch::MarkSymlinkedDirectories) || *name == self.typed;
             let slash = marked && self.settings.is(Switch::MarkDirectories);
-            if slash { b"/".to_vec() } else { Vec::new() }
+            if slash {
+                b"/".to_vec()
+            } else {
+                Vec::new()
+            }
         };
     }
 
@@ -598,7 +629,9 @@ impl Host for Words<'_> {
         };
         match some(found) {
             // More than one name for a pattern could only lose the pattern.
-            None if magic => word.pattern(shell, b"").filter(|found| found.names.len() == 1),
+            None if magic => word
+                .pattern(shell, b"")
+                .filter(|found| found.names.len() == 1),
             found => found,
         }
     }
@@ -610,7 +643,9 @@ impl Host for Words<'_> {
 
     fn kind_of(&mut self, path: &[u8]) -> Option<u8> {
         use std::os::unix::fs::FileTypeExt;
-        let own = fs::symlink_metadata(OsStr::from_bytes(path)).ok()?.file_type();
+        let own = fs::symlink_metadata(OsStr::from_bytes(path))
+            .ok()?
+            .file_type();
         if is_directory(path) {
             return Some(b'/');
         }

@@ -105,7 +105,11 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("localvar_unset", false, Works(Toggle::LocalUnset)),
     ("login_shell", false, Told(Toggle::LoginShell)),
     ("mailwarn", false, Works(Toggle::MailWarn)),
-    ("no_empty_cmd_completion", false, Works(Toggle::NoEmptyCommands)),
+    (
+        "no_empty_cmd_completion",
+        false,
+        Works(Toggle::NoEmptyCommands),
+    ),
     ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
     ("nocasematch", false, Works(Toggle::NoCaseMatch)),
     ("noexpand_translation", false, Fixed),

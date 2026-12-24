@@ -22,11 +22,26 @@ fn physical() -> io::Result<Bytes> {
     Ok(env::current_dir()?.into_os_string().into_vec())
 }
 
+/// A path from another directory.
+pub fn absolute(path: &[u8], from: &[u8]) -> Bytes {
+    if path.starts_with(b"/") {
+        return path.to_vec();
+    }
+    let slash: &[u8] = if from.ends_with(b"/") { b"" } else { b"/" };
+    [from, slash, path].concat()
+}
+
 /// Remove dot components from an absolute path, as `cd -L` does. A component
 /// before `..` must be a directory.
-fn canonical(full: &[u8]) -> io::Result<Bytes> {
+pub fn canonical(full: &[u8]) -> io::Result<Bytes> {
     let mut parts: Vec<&[u8]> = Vec::new();
-    let spell = |parts: &[&[u8]]| [b"/", &parts.join(&b'/')[..]].concat();
+    // Two slashes, and no more, can mean something of their own.
+    let root = if full.starts_with(b"//") && !full.starts_with(b"///") {
+        "//"
+    } else {
+        "/"
+    };
+    let spell = |parts: &[&[u8]]| [root.as_bytes(), &parts.join(&b'/')[..]].concat();
     for part in full.split(|&b| b == b'/') {
         match part {
             b"" | b"." => {}
@@ -138,12 +153,11 @@ fn change(directory: &[u8], old: Option<&[u8]>, follow: bool) -> io::Result<Byte
         env::set_current_dir(path(directory))?;
         return physical();
     }
-    let full = match old {
+    let new = canonical(&match old {
+        Some(old) if old.starts_with(b"/") => absolute(directory, old),
         _ if directory.starts_with(b"/") => directory.to_vec(),
-        Some(old) if old.starts_with(b"/") => [old, b"/", directory].concat(),
-        _ => [&physical()?[..], b"/", directory].concat(),
-    };
-    let new = canonical(&full)?;
+        _ => absolute(directory, &physical()?),
+    })?;
     // The short form can fit where the full path is too long.
     env::set_current_dir(path(&new)).or_else(|error| {
         if error.kind() == io::ErrorKind::InvalidFilename {

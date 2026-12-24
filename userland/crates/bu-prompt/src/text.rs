@@ -142,10 +142,10 @@ impl Editor {
             NonIncrementalForwardSearchHistory => self.begin_plain(false, b':'),
             NonIncrementalReverseSearchHistoryAgain => self.search_again(true, history),
             NonIncrementalForwardSearchHistoryAgain => self.search_again(false, history),
-            HistorySearchBackward => self.search_prefix(-count, false, function, history),
-            HistorySearchForward => self.search_prefix(count, false, function, history),
-            HistorySubstringSearchBackward => self.search_prefix(-count, true, function, history),
-            HistorySubstringSearchForward => self.search_prefix(count, true, function, history),
+            HistorySearchBackward => self.search_prefix(-count, false, history),
+            HistorySearchForward => self.search_prefix(count, false, history),
+            HistorySubstringSearchBackward => self.search_prefix(-count, true, history),
+            HistorySubstringSearchForward => self.search_prefix(count, true, history),
             YankNthArg => self.yank_argument(history),
             YankLastArg | InsertLastArgument => self.yank_last(function, history),
 
@@ -409,9 +409,7 @@ impl Editor {
             CompleteHostname => self.complete(Complete, Kind::Hosts, host),
             CompleteUsername => self.complete(Complete, Kind::Users, host),
             CompleteVariable => self.complete(Complete, Kind::Variables, host),
-            PossibleCommandCompletions => {
-                self.complete(PossibleCompletions, Kind::Commands, host)
-            }
+            PossibleCommandCompletions => self.complete(PossibleCompletions, Kind::Commands, host),
             PossibleFilenameCompletions => self.complete(PossibleCompletions, Kind::Files, host),
             PossibleHostnameCompletions => self.complete(PossibleCompletions, Kind::Hosts, host),
             PossibleUsernameCompletions => self.complete(PossibleCompletions, Kind::Users, host),
@@ -711,7 +709,10 @@ impl Editor {
 
     /// Put an argument of the last command.
     fn yank_argument(&mut self, history: &History) -> Done {
-        let text = self.place.checked_sub(1).and_then(|place| history.text(place));
+        let text = self
+            .place
+            .checked_sub(1)
+            .and_then(|place| history.text(place));
         let words = text.map(expansion::words).unwrap_or_default();
         let last = words.len() as i64 - 1;
         // Those that count from the end start with the word before the last.
@@ -773,14 +774,20 @@ impl Editor {
             return Alert;
         };
         argument.place = place;
-        let words = history.text(place).map(expansion::words).unwrap_or_default();
+        let words = history
+            .text(place)
+            .map(expansion::words)
+            .unwrap_or_default();
         let last = words.len() as i64 - 1;
         let index = match argument.word {
             None => last,
             Some(count) if count < 0 => last + count,
             Some(count) => count,
         };
-        let word = usize::try_from(index).ok().and_then(|i| words.get(i)).cloned();
+        let word = usize::try_from(index)
+            .ok()
+            .and_then(|i| words.get(i))
+            .cloned();
         let start = self.point;
         let found = word.is_some();
         self.insert_text(&word.unwrap_or_default());
@@ -798,7 +805,10 @@ impl Editor {
     fn expand_tilde(&mut self, host: &mut dyn Host) -> Done {
         let end = self.point;
         let blank = |&b: &u8| matches!(b, b' ' | b'\t' | b'\n');
-        let start = self.line[..end].iter().rposition(blank).map_or(0, |i| i + 1);
+        let start = self.line[..end]
+            .iter()
+            .rposition(blank)
+            .map_or(0, |i| i + 1);
         let after = self.line[end..].iter().position(blank);
         let end = after.map_or(self.line.len(), |i| end + i);
         let word = &self.line[start..end];
@@ -845,7 +855,10 @@ impl Editor {
     fn expand_glob(&mut self, function: Function, host: &mut dyn Host) -> Done {
         let blank = |&b: &u8| matches!(b, b' ' | b'\t' | b'\n');
         let end = self.point;
-        let start = self.line[..end].iter().rposition(blank).map_or(0, |i| i + 1);
+        let start = self.line[..end]
+            .iter()
+            .rposition(blank)
+            .map_or(0, |i| i + 1);
         let mut pattern = self.line[start..end].to_vec();
         let magic = pattern.iter().any(|b| b"*?[".contains(b));
         if self.count.is_some() || !magic && function == GlobListExpansions {

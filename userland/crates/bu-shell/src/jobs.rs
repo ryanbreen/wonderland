@@ -13,7 +13,7 @@ use bu_sys::{
     shell::{self as sys, Fork},
     signal::{
         self, kill as send, signame, Signal, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGTERM, SIGTSTP,
-        SIGTTIN,
+        SIGTTIN, SIGTTOU,
     },
     terminal::TCSADRAIN,
     terminal_attributes, Termios,
@@ -482,7 +482,13 @@ impl Shell {
             waits.insert(Signal::INT);
             waits.insert(Signal::QUIT);
         }
-        let blocked = (muted || self.traps.handles_any()).then_some(waits);
+        if self.interactive {
+            // The shell ignores these, and a child does not.
+            waits.insert(Signal::TERM);
+            waits.insert(Signal::TSTP);
+        }
+        let blocks = muted || self.interactive || self.traps.handles_any();
+        let blocked = blocks.then_some(waits);
         let old = blocked.and_then(|set| set.block().ok());
         if self.interactive && self.traps.interrupting() == Some(SIGINT) {
             if let Some(old) = old {
@@ -638,10 +644,20 @@ impl Shell {
         let text = if long {
             table(job, &commands)
         } else {
-            let state = described(job.state());
+            let state = match job.state() {
+                State::Stopped(_) => described(State::Stopped(SIGTSTP)),
+                state => described(state),
+            };
             [b" ", state.as_bytes(), &commands.join(&b" | "[..])].concat()
         };
-        [start.as_bytes(), &text, ends, &self.job_place(job, b"  "), b"\n"].concat()
+        [
+            start.as_bytes(),
+            &text,
+            ends,
+            &self.job_place(job, b"  "),
+            b"\n",
+        ]
+        .concat()
     }
 
     /// The directory of a job of bash that is not the one of the shell now.
@@ -771,6 +787,7 @@ impl Shell {
             }
         }
         self.announce_deaths();
+        self.tell_changes();
         Ok(job.statuses())
     }
 
@@ -871,6 +888,15 @@ impl Shell {
         !text.is_empty()
     }
 
+    /// A session of bash hears of its jobs after each command that it waited
+    /// for.
+    fn tell_changes(&mut self) {
+        let hears = self.bash && self.interactive && !self.jobs.inherited && !self.captured;
+        if hears && !self.jobs.list.is_empty() {
+            self.notify();
+        }
+    }
+
     /// The lines for jobs that stopped or ended since the last call, before
     /// a prompt.
     pub fn news(&mut self) -> Bytes {
@@ -888,7 +914,15 @@ impl Shell {
             .iter()
             .filter(|job| job.changed && !job.hidden)
         {
-            if job.state() != State::Running {
+            let died = match job.state() {
+                State::Ended(Some(status)) => status.signal(),
+                _ => None,
+            };
+            let quiet = self.bash && died == Some(Signal::PIPE.number());
+            if job.state() != State::Running && !quiet {
+                if self.bash && matches!(job.state(), State::Stopped(_)) {
+                    text.push(b'\n');
+                }
                 text.extend(self.job_line(job, false));
                 if !self.job_place(job, b"").is_empty() {
                     text.extend([b"(wd now: ", &self.shown_directory()[..], b")\n"].concat());
@@ -965,6 +999,9 @@ fn described(state: State) -> String {
             (signal_text(status), core)
         }
         State::Ended(_) if state.status() != 0 => (format!("Exit {}", state.status()), ""),
+        State::Stopped(SIGTTIN) => ("Stopped (tty input)".into(), ""),
+        State::Stopped(SIGTTOU) => ("Stopped (tty output)".into(), ""),
+        State::Stopped(signal) if signal != SIGTSTP => ("Stopped (signal)".into(), ""),
         _ => (state.text(), ""),
     };
     format!("{text:<23} {after}")
@@ -1151,9 +1188,18 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 impl Shell {
+    /// The process and the status of a job that is stopped, which bash does
+    /// not wait for.
+    fn held_job(&self, number: usize) -> Option<(i32, i32)> {
+        let job = &self.jobs.list[self.jobs.index(number)?];
+        let held = self.bash && self.control && matches!(job.state(), State::Stopped(_));
+        held.then(|| (job.id(), job.state().status()))
+    }
+
     /// Wait for a job in the list. The result is the number of a signal that
     /// interrupted the wait.
     fn wait_job(&mut self, number: usize, pid: Option<i32>) -> Result<i32, i32> {
+        let held = self.bash && self.control;
         loop {
             let Some(index) = self.jobs.index(number) else {
                 return Ok(NOT_FOUND.into());
@@ -1180,7 +1226,10 @@ impl Shell {
             }
             let job = &mut self.jobs.list[index];
             job.processes[process].state = state;
-            job.changed |= matches!(state, State::Stopped(_));
+            job.changed |= self.interactive || matches!(state, State::Stopped(_));
+            if held && matches!(job.state(), State::Stopped(_)) {
+                return Ok(job.state().status());
+            }
             if self.bash && !self.interactive && !routine && self.jobs.list[index].ended() {
                 self.report_job(&self.jobs.list[index]);
             }
@@ -1214,10 +1263,14 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             .map(|job| job.number)
             .collect();
         for number in numbers {
-            if let Err(signal) = shell.wait_job(number, None) {
+            if let Some((id, _)) = shell.held_job(number) {
+                let text = format!("wait: warning: job {number}[{id}] stopped");
+                shell.error(text.as_bytes());
+            } else if let Err(signal) = shell.wait_job(number, None) {
                 return Ok(128 + signal);
             }
         }
+        shell.tell_changes();
         shell.drop_ended(|_| true);
         return Ok(0);
     }
@@ -1249,10 +1302,19 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             continue;
         };
         let number = shell.jobs.list[index].number;
+        if let Some((_, held)) = shell.held_job(number) {
+            if word.starts_with(b"%") {
+                let text = format!("warning: wait_for_job: job {number} is stopped");
+                shell.error(text.as_bytes());
+            }
+            status = held;
+            continue;
+        }
         status = match shell.wait_job(number, pid) {
             Ok(status) => status,
             Err(signal) => return Ok(128 + signal),
         };
+        shell.tell_changes();
         if let Some(index) = shell.jobs.index(number).filter(|_| pid.is_none()) {
             if shell.jobs.list[index].ended() {
                 shell.jobs.remove(index);

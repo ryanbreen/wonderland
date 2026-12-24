@@ -15,7 +15,7 @@ pub struct Incremental {
     pub text: Vec<u8>,
     failed: bool,
     /// The keys of a sequence that is not complete.
-    keys: Vec<u8>,
+    pub keys: Vec<u8>,
     /// The next character goes into the text as it is.
     quoted: bool,
     paste: Option<Vec<u8>>,
@@ -238,6 +238,12 @@ impl Editor {
         self.replace(0..end, &text);
         self.point = 0;
         self.mark = self.line.len();
+        let at = contains(&self.line, &wanted).filter(|&at| at > 0 && !self.is_vi());
+        if let Some(at) = at {
+            self.point = at;
+            self.mark = self.point + wanted.len();
+            self.region = Region(self.point..self.mark);
+        }
         Fine
     }
 
@@ -246,14 +252,12 @@ impl Editor {
         &mut self,
         count: i64,
         anywhere: bool,
-        function: Function,
         history: &mut History,
     ) -> Done {
         use Function::{
             HistorySearchBackward, HistorySearchForward, HistorySubstringSearchBackward,
             HistorySubstringSearchForward,
         };
-        let _ = function;
         let again = matches!(
             self.last,
             Some(
@@ -293,7 +297,7 @@ impl Editor {
         }
         self.switch(place, history);
         self.point = if anywhere {
-            contains(&self.line, &prefix).map_or(self.line.len(), |at| at + prefix.len())
+            contains(&self.line, &prefix).unwrap_or(self.line.len())
         } else {
             prefix.len()
         };
@@ -336,7 +340,11 @@ impl Editor {
             let same = place != self.place && text == shown;
             let at = match from {
                 Some(point) if search.back => {
-                    let end = if next { point.checked_sub(1) } else { Some(point) };
+                    let end = if next {
+                        point.checked_sub(1)
+                    } else {
+                        Some(point)
+                    };
                     end.and_then(|end| {
                         let end = (end + wanted.len()).min(text.len());
                         let mut parts = text[..end].windows(wanted.len());
@@ -472,7 +480,10 @@ impl Editor {
                 let start = self.point + search.text.len();
                 let saved = std::mem::replace(&mut self.point, start.min(self.line.len()));
                 let from = self.point;
-                if self.char_at(from).is_some_and(|c| crate::text::Words::Plain.has(c)) {
+                if self
+                    .char_at(from)
+                    .is_some_and(|c| crate::text::Words::Plain.has(c))
+                {
                     self.move_words(1, crate::text::Words::Plain);
                 }
                 let more = self.line[from..self.point].to_vec();
@@ -536,7 +547,10 @@ impl Editor {
         self.mark = search.point.min(self.line.len());
         self.region = Region::default();
         self.finish(Function::ReverseSearchHistory);
-        self.push_back(&search.keys);
+        // Escape ends the search, and nothing more.
+        if search.keys != [ESCAPE] {
+            self.push_back(&search.keys);
+        }
         Fine
     }
 }

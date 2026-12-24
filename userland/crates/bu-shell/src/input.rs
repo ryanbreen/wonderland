@@ -150,8 +150,9 @@ impl Input {
     pub fn fragment(data: Bytes, line: usize) -> Self {
         Self::new(Source::Fragment(Some(data)), line)
     }
-    pub fn stdin() -> Self {
-        Self::new(Source::Stdin, 1)
+    /// Standard input, whose next line has this number.
+    pub fn stdin(line: usize) -> Self {
+        Self::new(Source::Stdin, line)
     }
     pub fn script() -> Self {
         Self::new(Source::Script, 1)

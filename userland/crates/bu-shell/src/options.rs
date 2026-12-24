@@ -2,7 +2,7 @@
 use crate::{
     ast::Bytes,
     builtins::{failed, write_out},
-    shell::{Flow, Opt, Options, Shell, Variable, OPTIONS},
+    shell::{Flow, Opt, Options, Shell, Variable, IGNORED_ENDS, OPTIONS},
     toggles::{self, Toggle},
 };
 use bu_diag::TROUBLE;
@@ -147,6 +147,14 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     }
     if index == Opt::Posix as usize {
         set_posix(shell, on);
+    }
+    if shell.bash && index == Opt::IgnoreEof as usize {
+        if on {
+            let value = Variable::new(b"10".to_vec());
+            shell.variables.insert(IGNORED_ENDS.to_vec(), value);
+        } else {
+            shell.variables.remove(IGNORED_ENDS);
+        }
     }
     let turned = on && !shell.is_set(index);
     if index == Opt::Vi as usize || index == Opt::Emacs as usize {

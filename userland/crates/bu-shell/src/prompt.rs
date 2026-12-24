@@ -94,13 +94,14 @@ impl Shell {
         let Some(most) = most.filter(|most| *most > 0) else {
             return shown;
         };
-        let start = usize::from(shown.starts_with(b"~"));
-        let parts: Vec<_> = shown[start..].split(|&b| b == b'/').skip(1).collect();
-        if parts.len() <= most {
-            return shown;
+        // A tilde and its slash stay.
+        let start = if shown.starts_with(b"~") { 2 } else { 0 };
+        let mut slashes = (0..shown.len()).rev().filter(|&i| shown[i] == b'/');
+        match slashes.nth(most - 1) {
+            // The dots stand for more than they take.
+            Some(end) if end > start + 3 => [&shown[..start], b"...", &shown[end..]].concat(),
+            _ => shown,
         }
-        let kept = parts[parts.len() - most..].join(&b'/');
-        [&shown[..start], b"/.../", &kept].concat()
     }
 
     /// Replace the escapes of a prompt, and then expand the rest.
@@ -170,7 +171,9 @@ impl Shell {
                     }
                 }
                 b'!' => self.history_number(!self.runs_typed).to_string().into(),
-                b'#' => (self.entries + usize::from(!self.runs_typed)).to_string().into(),
+                b'#' => (self.entries + usize::from(!self.runs_typed))
+                    .to_string()
+                    .into(),
                 b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),
                 b'$' => b"$".to_vec(),
                 b'0'..=b'7' => {

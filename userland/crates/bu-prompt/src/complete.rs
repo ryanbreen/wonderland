@@ -148,7 +148,11 @@ impl Editor {
     fn after_match(&self, matches: &Matches) -> Vec<u8> {
         let rest = &self.line[self.point..];
         if matches.suffix == b"/" {
-            return if rest.starts_with(b"/") { Vec::new() } else { b"/".to_vec() };
+            return if rest.starts_with(b"/") {
+                Vec::new()
+            } else {
+                b"/".to_vec()
+            };
         }
         let quote = matches.quote.filter(|q| !rest.starts_with(&[*q]));
         let mut text: Vec<u8> = quote.into_iter().collect();
@@ -158,12 +162,7 @@ impl Editor {
         text
     }
 
-    pub(crate) fn complete(
-        &mut self,
-        how: Function,
-        kind: Kind,
-        host: &mut dyn Host,
-    ) -> Done {
+    pub(crate) fn complete(&mut self, how: Function, kind: Kind, host: &mut dyn Host) -> Done {
         if self.settings.is(Switch::DisableCompletion) {
             return self.insert_times(b"\t");
         }
@@ -439,7 +438,10 @@ impl Editor {
         if names.len() < 2 {
             return text;
         }
-        let ends: Vec<_> = names.iter().map(|name| name[same.len()..].to_vec()).collect();
+        let ends: Vec<_> = names
+            .iter()
+            .map(|name| name[same.len()..].to_vec())
+            .collect();
         let groups = ends.chunk_by(|a, b| !common(&[a.clone(), b.clone()], false).is_empty());
         let groups = groups.map(|group| self.braces(group, matches, host));
         let groups = groups.collect::<Vec<_>>().join(&b',');
@@ -453,7 +455,10 @@ impl Editor {
         let before = &self.line[..self.point];
         let start = before.iter().rposition(blank).map_or(0, |i| i + 1);
         let word = before[start..].to_vec();
-        let words = history.iter().rev().flat_map(|entry| crate::expansion::words(&entry.text));
+        let words = history
+            .iter()
+            .rev()
+            .flat_map(|entry| crate::expansion::words(&entry.text));
         let mut names: Vec<Vec<u8>> = Vec::new();
         for name in words.filter(|name| name.starts_with(&word) && *name != word) {
             if !names.contains(&name) {

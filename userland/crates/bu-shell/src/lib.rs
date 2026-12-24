@@ -234,7 +234,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         (Input::text(text, 1), "-c")
     } else if from_stdin {
-        (Input::stdin(), "")
+        (Input::stdin(1), "")
     } else {
         let own = std::mem::replace(&mut shell.name, words.remove(0));
         shell.source.clone_from(&shell.name);
@@ -314,6 +314,7 @@ pub fn hold_pages() {
 
 /// Run the commands of the input until it ends or one of them leaves the shell.
 fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
+    let (mut ends, mut entries) = (0, shell.entries);
     loop {
         let result = shell.run(&mut input, label);
         if matches!(result, Err(Unwind::Restart)) && label != "-c" {
@@ -324,20 +325,31 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             input.discard_line();
             continue;
         }
-        // `set -o ignoreeof` asks for `exit` instead of the end of the file.
         if result.is_err() || !shell.interactive || !input.is_stdin() {
             break;
         }
-        if shell.option(Opt::IgnoreEof) && bu_sys::isatty_fd(0) {
+        // Only ends without a command between them count.
+        ends = if entries == shell.entries {
+            ends + 1
+        } else {
+            1
+        };
+        entries = shell.entries;
+        if shell.ignored_ends() >= ends && bu_sys::isatty_fd(0) {
             shell.error_text(b"Use \"exit\" to leave the shell.\n");
-            input = Input::stdin();
+            input = Input::stdin(input.line + 1);
             continue;
+        }
+        if shell.bash {
+            shell.say_exit();
         }
         if !shell.may_leave() {
-            input = Input::stdin();
+            input = Input::stdin(input.line + 1);
             continue;
         }
-        shell.say_exit();
+        if !shell.bash {
+            shell.say_exit();
+        }
         shell.log_out();
         break;
     }

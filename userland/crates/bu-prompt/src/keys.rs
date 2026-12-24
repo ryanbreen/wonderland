@@ -17,7 +17,11 @@ fn push(out: &mut Vec<u8>, key: u8, with_meta: bool, convert: bool) {
     if with_meta && convert {
         out.push(ESCAPE);
     }
-    out.push(if with_meta && !convert { key | 0x80 } else { key });
+    out.push(if with_meta && !convert {
+        key | 0x80
+    } else {
+        key
+    });
 }
 
 /// The bytes of a sequence such as `\C-x\M-a\e`, without its quotes.
@@ -137,7 +141,10 @@ pub fn named(text: &[u8], convert: bool) -> Vec<u8> {
         ("spc", b' '),
     ];
     let own = |name: &str| name.as_bytes().eq_ignore_ascii_case(rest);
-    let key = NAMES.iter().find(|(name, _)| own(name)).map(|(_, key)| *key);
+    let key = NAMES
+        .iter()
+        .find(|(name, _)| own(name))
+        .map(|(_, key)| *key);
     let key = key.or(own("tab").then_some(b'\t'));
     let Some(key) = key.or(rest.first().copied()) else {
         return Vec::new();

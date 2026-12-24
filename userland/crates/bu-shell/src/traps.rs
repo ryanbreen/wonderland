@@ -469,7 +469,8 @@ impl Traps {
 
     /// A signal that interrupts `read` and the reading of commands.
     pub fn interrupting(&self) -> Option<i32> {
-        self.pending().find(|number| ![SIGCHLD, SIGWINCH].contains(number))
+        self.pending()
+            .find(|number| ![SIGCHLD, SIGWINCH].contains(number))
     }
 
     /// A signal that ends a line of commands. One with an action does not,

@@ -56,7 +56,11 @@ fn path(name: &[u8]) -> PathBuf {
 fn stamp(line: &[u8]) -> Option<i64> {
     let digits = line.strip_prefix(b"#")?;
     let known = !digits.is_empty() && digits.iter().all(u8::is_ascii_digit);
-    std::str::from_utf8(digits).ok()?.parse().ok().filter(|_| known)
+    std::str::from_utf8(digits)
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|_| known)
 }
 
 /// The commands in the lines of a file. With `times`, those after a time are
@@ -101,9 +105,15 @@ fn count_lines(text: &[u8]) -> usize {
 fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
     let name = fs::canonicalize(name).unwrap_or_else(|_| name.into());
     let old = fs::metadata(&name).ok();
-    let own = old.as_ref().is_none_or(|old| old.uid() == bu_sys::user_ids().1);
+    let own = old
+        .as_ref()
+        .is_none_or(|old| old.uid() == bu_sys::user_ids().1);
     let mode = mode.or(old.as_ref().map(|old| old.mode() & 0o7777));
-    if own && old.as_ref().is_none_or(|old| old.is_file() && old.nlink() == 1) {
+    if own
+        && old
+            .as_ref()
+            .is_none_or(|old| old.is_file() && old.nlink() == 1)
+    {
         let mut new = name.clone().into_os_string();
         new.push(format!("-{:05}.tmp", std::process::id()));
         let made = OpenOptions::new()
@@ -489,7 +499,8 @@ impl Shell {
 
 // The built-ins.
 
-const SYNOPSIS: &str = "[-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]";
+const SYNOPSIS: &str =
+    "[-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]";
 const FC_SYNOPSIS: &str = "[-e ename] [-lnr] [first] [last] or fc -s [pat=rep] [command]";
 
 /// The offsets in the argument of `-d`, one or two with a hyphen between.
@@ -601,7 +612,11 @@ fn remove(shell: &mut Shell, offset: &[u8]) -> Flow<i32> {
         Ok(FAILURE.into())
     };
     let place = |number: i64| {
-        let place = if number < 0 { count + number } else { number - base };
+        let place = if number < 0 {
+            count + number
+        } else {
+            number - base
+        };
         (0..count).contains(&place).then_some(place as usize)
     };
     let Some((first, last)) = offsets(offset) else {
@@ -640,7 +655,11 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
         if path.exists() {
             replace(&path, &text, None)
         } else {
-            let new = OpenOptions::new().write(true).create(true).mode(0o600).open(path);
+            let new = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .mode(0o600)
+                .open(path);
             new.and_then(|mut file: File| file.write_all(&text))
         }
     } else {
@@ -670,7 +689,9 @@ fn list(shell: &mut Shell, rest: &[Bytes]) -> Flow<i32> {
         }
         count = number.unsigned_abs() as usize;
     }
-    let format = shell.value(b"HISTTIMEFORMAT").filter(|format| !format.is_empty());
+    let format = shell
+        .value(b"HISTTIMEFORMAT")
+        .filter(|format| !format.is_empty());
     let format = format.map(|format| (format, shell.time_writer()));
     let list = &shell.past.list;
     let skipped = list.len().saturating_sub(count);
@@ -808,7 +829,9 @@ fn again(shell: &mut Shell, operands: &[Bytes], count: usize) -> Flow<i32> {
         Some(word) => find(shell, word, count, End::First, false),
         None => count.checked_sub(1),
     };
-    let text = found.filter(|_| count > 0).and_then(|place| shell.past.list.text(place));
+    let text = found
+        .filter(|_| count > 0)
+        .and_then(|place| shell.past.list.text(place));
     let Some(mut text) = text.map(<[u8]>::to_vec) else {
         shell.error(b"fc: no command found");
         return Ok(FAILURE.into());

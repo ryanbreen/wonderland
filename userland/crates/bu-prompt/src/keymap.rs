@@ -307,11 +307,18 @@ impl Keymap {
     /// Every binding of the sequences that start with some keys, without
     /// those.
     pub fn list<'a>(&'a self, start: &'a [u8]) -> Vec<(&'a [u8], &'a Binding)> {
-        let own = self.0.range::<[u8], _>((Bound::Included(start), Bound::Unbounded));
+        let own = self
+            .0
+            .range::<[u8], _>((Bound::Included(start), Bound::Unbounded));
         let own = own.map_while(move |(keys, binding)| Some((keys.strip_prefix(start)?, binding)));
         let mut own: Vec<_> = own.filter(|(keys, _)| !keys.is_empty()).collect();
         // A sequence comes after the longer ones that start with it.
-        let order = |keys: &[u8]| keys.iter().map(|&b| u16::from(b)).chain([256]).collect::<Vec<_>>();
+        let order = |keys: &[u8]| {
+            keys.iter()
+                .map(|&b| u16::from(b))
+                .chain([256])
+                .collect::<Vec<_>>()
+        };
         own.sort_by_cached_key(|(keys, _)| order(keys));
         own
     }

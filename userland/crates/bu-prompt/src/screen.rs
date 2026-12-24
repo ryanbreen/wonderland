@@ -179,10 +179,7 @@ impl Layout {
             let near = &line[offset..line.len().min(offset + 4)];
             let (c, text) = if shape.bytewise {
                 let b = near[0];
-                (
-                    if b < 128 { b.into() } else { '\u{fffd}' },
-                    &near[..1],
-                )
+                (if b < 128 { b.into() } else { '\u{fffd}' }, &near[..1])
             } else {
                 match units(near).next() {
                     Some(found) => found,
@@ -327,7 +324,10 @@ impl Screen {
                     width: 1,
                     marked: false,
                 };
-                first.cells.iter_mut().for_each(|cell| *cell = blank.clone());
+                first
+                    .cells
+                    .iter_mut()
+                    .for_each(|cell| *cell = blank.clone());
             }
         }
         self.show(rows, out);
@@ -402,11 +402,16 @@ impl Screen {
         let mut layout = self.layout(usize::MAX / 2);
         layout.prompt(prompt, self.shape.bytewise);
         // A newline has no row of its own here.
-        let line: Vec<u8> = line.iter().map(|&b| if b == b'\n' { b' ' } else { b }).collect();
+        let line: Vec<u8> = line
+            .iter()
+            .map(|&b| if b == b'\n' { b' ' } else { b })
+            .collect();
         let mark = if self.shape.plain { 0..0 } else { mark };
         let (_, column) = layout.line(&line, cursor, self.shape, &mark);
         let third = (columns / 3).max(1);
-        if column >= self.left + columns {
+        if column + 3 <= columns {
+            self.left = 0;
+        } else if column + 1 >= self.left + columns {
             self.left = column.saturating_sub(2 * third);
         } else if column <= self.left && self.left > 0 {
             self.left = column.saturating_sub(1) / third * third;
@@ -511,7 +516,11 @@ impl Screen {
             self.move_to((last, self.cursor.1), out);
         }
         // The row after a newline at the end of the line is free.
-        out.extend(if ended && last > 0 { &b"\r"[..] } else { b"\r\n" });
+        out.extend(if ended && last > 0 {
+            &b"\r"[..]
+        } else {
+            b"\r\n"
+        });
         self.begin(self.shape);
     }
 

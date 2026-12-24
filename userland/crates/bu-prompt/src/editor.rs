@@ -5,7 +5,7 @@ use crate::{
     functions::Function,
     history::History,
     keymap::{Binding, Keymap, Mode},
-    keys::{self, DELETE},
+    keys::{self, DELETE, ESCAPE},
     search::{Incremental, Plain},
     settings::{Bell, Settings, Switch},
     vi::Vi,
@@ -15,6 +15,10 @@ use std::{
     collections::{BTreeMap, VecDeque},
     ops::Range,
 };
+
+/// How long an incremental search waits for the rest of a sequence, in
+/// thousandths of a second.
+const SEARCH_WAIT: i64 = 100;
 
 /// What the editor asks of its caller while a command runs.
 pub trait Host {
@@ -116,7 +120,9 @@ pub enum Pending {
     /// The next character goes into the line as it is.
     Quoted,
     /// The next character is one to find.
-    Find { back: bool },
+    Find {
+        back: bool,
+    },
     /// The digits of a count.
     Count,
     Incremental(Box<Incremental>),
@@ -392,11 +398,14 @@ impl Editor {
     /// How long the editor waits for more of a sequence, if the keys so far
     /// are one already.
     pub fn waits(&self) -> Option<i64> {
-        if !self.queue.is_empty() || self.keys.is_empty() {
+        if !self.queue.is_empty() {
             return None;
         }
-        if let Pending::Incremental(_) = self.pending {
-            return Some(self.settings.timeout);
+        if let Pending::Incremental(search) = &self.pending {
+            return (!search.keys.is_empty()).then_some(SEARCH_WAIT);
+        }
+        if self.keys.is_empty() {
+            return None;
         }
         let map = self.map(self.mode);
         map.get(&self.keys).map(|_| self.settings.timeout)
@@ -473,7 +482,10 @@ impl Editor {
 
     /// Play the last recorded macro. It cannot play itself.
     pub(crate) fn replay(&mut self, count: usize) -> bool {
-        let text = self.recorded().filter(|_| !self.replays).map(<[u8]>::to_vec);
+        let text = self
+            .recorded()
+            .filter(|_| !self.replays)
+            .map(<[u8]>::to_vec);
         let Some(text) = text else {
             self.macros.clear();
             return false;
@@ -648,6 +660,11 @@ impl Editor {
         self.region = Region::default();
         self.after_kill = false;
         self.last = None;
+        if let (Mode::Command, [ESCAPE, key]) = (self.mode, &keys[..]) {
+            // An Escape there does nothing, and the next key is a command.
+            self.push_back(&[*key]);
+            return Fine;
+        }
         Alert
     }
 
@@ -736,7 +753,11 @@ impl Editor {
             (self.count, self.negative) = (Some(-1), true);
             return Fine;
         }
-        let size = self.count.filter(|_| self.typed || known).unwrap_or(0).abs();
+        let size = self
+            .count
+            .filter(|_| self.typed || known)
+            .unwrap_or(0)
+            .abs();
         let size = size.saturating_mul(10) + i64::from(key - b'0');
         if size > i64::from(i32::MAX) {
             self.clear_count();
@@ -925,7 +946,11 @@ impl Editor {
         if self.overwrites && self.mode != Mode::Command {
             return self.overwrite(text);
         }
+        let place = self.point;
         let done = self.insert_times(text);
+        if self.mode == Mode::Insert {
+            self.vi.note_typed(place, &self.line[place..self.point]);
+        }
         if together && text.len() <= 4 {
             if let [.., Change::Insert { len, .. }, Change::Insert { len: new, .. }] =
                 self.changes.as_mut_slice()

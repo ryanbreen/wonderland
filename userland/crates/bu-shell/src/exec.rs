@@ -79,6 +79,10 @@ impl Shell {
             let command = Parser::new(input, self).complete_command();
             if let Some(unwind) = self.unwind.take() {
                 input.resume();
+                if typed && self.bash {
+                    // The line that the interrupt ended counts as well.
+                    input.line += 1;
+                }
                 return Err(unwind);
             }
             if let Some(error) = &input.failed {
