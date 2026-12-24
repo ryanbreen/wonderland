@@ -40,6 +40,7 @@ pub mod handlers;
 pub mod icmp;
 pub mod icmp6;
 pub mod klog;
+pub mod libcrypt;
 pub mod loopdev;
 pub mod namespace;
 pub mod netcfg;
