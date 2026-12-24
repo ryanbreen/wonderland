@@ -1,0 +1,4 @@
+kern  :err   : [    1.234567] [ pid  ]   uid: tgid
+kern  :info  : [    1.234568] [     T12] sub: x
+                                         y
+kern  :warn  : [    1.234569] [      C3] cpu

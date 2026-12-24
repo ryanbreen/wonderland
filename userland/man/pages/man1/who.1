@@ -37,9 +37,24 @@ Select terminated sessions, login prompts, init processes, run levels, or clock 
 .TP
 .B \-s
 Select the short session listing.
+.SH SOURCES
+Whoever keeps utmp(5) records the boot in it: init, or a systemd that was built with
+utmp. On Linux, when
+.I /run/utmp
+has no boot record or is missing, as on Debian 13, the sessions are those of
+systemd-logind(8), whose files are in
+.IR /run/systemd/sessions ,
+and the boot time is the kernel's. A session has a row for its seat and one for its
+terminal, and none when it has neither. Service managers are left out, and so are
+sessions whose first process has ended. The process ID is that of the process that
+registered the session. FILE is always read as a utmp(5) file, except that
+.I /var/run/utmp
+stands for the system's own list.
+.PP
+There are no login prompts, terminated sessions, run levels, or clock changes then.
 .SH EXAMPLE
 .EX
 who -Hu
 .EE
 .SH SEE ALSO
-users(1), pinky(1), w(1)
+users(1), pinky(1), w(1), utmp(5)

@@ -56,12 +56,15 @@ impl Style {
     }
 
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
-        self.quote_in(text, Charset::of_locale())
+        self.write(text, Charset::of_locale(), plain_marks())
     }
 
     /// Quote text whose characters are those of CHARSET.
     pub fn quote_in(self, text: &[u8], charset: Charset) -> Vec<u8> {
-        let plain = charset == Charset::Bytes;
+        self.write(text, charset, charset == Charset::Bytes)
+    }
+
+    fn write(self, text: &[u8], charset: Charset, plain: bool) -> Vec<u8> {
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
             Self::Shell | Self::ShellAlways | Self::ShellEscape => {
@@ -72,7 +75,7 @@ impl Style {
                 // Quotation marks only where a character needs its escape.
                 let escaped = text.contains(&b'"') || charset.units(text).any(nonprinting);
                 return if escaped {
-                    Self::C.quote_in(text, charset)
+                    Self::C.write(text, charset, plain)
                 } else {
                     text.to_vec()
                 };
@@ -130,8 +133,12 @@ pub fn shown(name: &[u8], terminal: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
+/// Where marks are plain, a curly one in a name is an escape too: marks()
+/// would take it for one of the message's own.
 fn nonprinting(unit: Unit) -> bool {
-    !unit.scalar().is_some_and(|c| Class::Print.matches(c))
+    !unit.scalar().is_some_and(|c| {
+        Class::Print.matches(c) && !(matches!(c, '\u{2018}' | '\u{2019}') && plain_marks())
+    })
 }
 
 fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -288,9 +295,24 @@ fn the_c_locale_quotes_each_byte_of_an_accent() {
     }
 }
 
+/// Whether messages have the plain quotation mark `'`. The curly ones need a locale
+/// whose characters are UTF-8, and without one of these variables the locale is C.
+fn plain_marks() -> bool {
+    !["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|v| !v.is_empty())
+        .is_some_and(|v| {
+            let name = v.as_bytes().to_ascii_lowercase();
+            [&b"utf-8"[..], b"utf8"]
+                .iter()
+                .any(|set| name.windows(set.len()).any(|part| part == *set))
+        })
+}
+
 /// A message that was written with ‘ and ’, with the marks of the locale.
 pub fn marks(message: &str) -> Cow<'_, str> {
-    if message.contains(['‘', '’']) && Charset::of_locale() == Charset::Bytes {
+    if message.contains(['‘', '’']) && plain_marks() {
         message.replace(['‘', '’'], "'").into()
     } else {
         message.into()

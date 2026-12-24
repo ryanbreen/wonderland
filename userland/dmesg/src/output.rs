@@ -252,11 +252,13 @@ impl<'a, W: Write> Output<'a, W> {
             } else {
                 writeln!(line, "         \"pri\": {},", r.pri)?;
             }
-            write!(
-                line,
-                "         \"time\": {},\n         \"msg\": \"",
-                seconds(r.us)
-            )?;
+            writeln!(line, "         \"time\": {},", seconds(r.us))?;
+            if let Some((caller, _)) = r.caller {
+                line.extend_from_slice(b"         \"caller\": \"");
+                escaped(&mut line, caller, true)?;
+                line.extend_from_slice(b"\",\n");
+            }
+            line.extend_from_slice(b"         \"msg\": \"");
             escaped(&mut line, &r.text, true)?;
             line.extend_from_slice(b"\"\n      }");
         } else {
@@ -267,8 +269,16 @@ impl<'a, W: Write> Output<'a, W> {
                 write!(line, "<{}>", r.pri)?;
             }
             let ts = self.clock.time(&o.formats, r.us, prev)?;
-            let width = line.len() + ts.len();
+            let mut width = line.len() + ts.len();
             paint(&mut line, if o.color { "32" } else { "" }, ts.as_bytes());
+            if let Some((caller, column)) = r.caller {
+                let start = line.len();
+                line.push(b'[');
+                line.resize(line.len() + column.saturating_sub(caller.len()), b' ');
+                escaped(&mut line, caller, false)?;
+                line.extend_from_slice(b"] ");
+                width += line.len() - start;
+            }
             let mut body = Vec::new();
             for (i, part) in r.text.split(|&b| b == b'\n').enumerate() {
                 if i != 0 {

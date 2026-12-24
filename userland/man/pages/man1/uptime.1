@@ -5,7 +5,8 @@ uptime \- show running time and system load
 .B uptime [\-p | \-s]
 .SH DESCRIPTION
 With no option print the clock, elapsed time since boot and load
-information.
+information. The number of users is that of the sessions of w(1), which
+says where they come from.
 .SH OPTIONS
 .TP
 .B \-p, \-\-pretty
@@ -18,4 +19,4 @@ Print the date and time of the boot instead.
 uptime -s
 .EE
 .SH SEE ALSO
-date(1), top(1)
+date(1), top(1), w(1)

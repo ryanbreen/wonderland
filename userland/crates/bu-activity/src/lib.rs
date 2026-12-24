@@ -7,8 +7,8 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs,
-    io::{self, Result, Write},
-    os::unix::ffi::OsStrExt,
+    io::{self, IsTerminal, Result, Write},
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     process::ExitCode,
     time::{SystemTime, UNIX_EPOCH},
@@ -103,6 +103,20 @@ fn uptime(p: &Proc) -> Result<f64> {
 }
 fn wait(interval: u32) -> Result<()> {
     bu_sys::wait_interval(u64::from(interval) * 1_000_000_000)
+}
+/// How many readings follow a heading on a terminal, where it comes again
+/// before it scrolls away. A file has it once.
+fn readings_per_heading() -> u32 {
+    let stdout = io::stdout();
+    if !stdout.is_terminal() {
+        return u32::MAX;
+    }
+    let rows = bu_sys::terminal::window_size(stdout.as_fd()).map_or(0, |size| size.ws_row);
+    if rows > 2 {
+        u32::from(rows) - 2
+    } else {
+        u32::MAX
+    }
 }
 fn ratio(n: f64, d: f64) -> f64 {
     if d > 0. {

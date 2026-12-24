@@ -79,7 +79,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 diag.error(format_args!("a number is longer than {LIMIT} bytes"), 1);
                 return Ok(());
             }
-            let digits = token.strip_prefix(b"+").unwrap_or(token);
+            // An operand can start with spaces.
+            let digits = &token[token.iter().take_while(|&&b| b == b' ').count()..];
+            let digits = digits.strip_prefix(b"+").unwrap_or(digits);
             let number = std::str::from_utf8(digits)
                 .ok()
                 .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))

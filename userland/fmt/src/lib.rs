@@ -189,9 +189,11 @@ fn next_line(input: &mut impl BufRead) -> io::Result<()> {
     Ok(())
 }
 
-/// A paragraph or a word longer than this many bytes is handled in parts. The
-/// longest line has 2500 columns.
-const LIMIT: usize = 64 * 1024;
+/// The most words, and the most bytes in them, whose lines are chosen together. A longer
+/// paragraph is printed in parts. Measured: with one word or byte more, the reference prints
+/// some of the lines that it has, and goes on from there.
+const WORDS: usize = 998;
+const BYTES: usize = 5000;
 
 /// The most indentation to keep while looking for a prefix. A line without
 /// the prefix is copied byte for byte, so its blanks have to wait for the
@@ -212,8 +214,12 @@ struct Word {
 #[derive(Default)]
 struct Paragraph {
     words: Vec<Word>,
-    /// Bytes of text in words, counting one more for each word.
+    /// Bytes of text in words.
     size: usize,
+    /// The length of the last line already printed.
+    previous: Option<usize>,
+    /// Whether the start of a line is written already, with the start of a long word.
+    started: bool,
     /// Whether the last word already printed ended a sentence.
     printed: Option<bool>,
     first: usize,
@@ -257,36 +263,38 @@ impl Paragraph {
         let mut col = margin;
         let mut last = false;
         while !last {
+            if self.words.len() == WORDS {
+                self.print(opts, out, true)?;
+            }
             let mut text = Vec::new();
-            let mut punctuation = None;
-            let mut long = false;
             loop {
                 let bytes = input.fill_buf()?;
                 let n = bytes.iter().position(|b| blank(b) || *b == b'\n');
                 let ended = n.is_some() || bytes.is_empty();
                 let n = n.unwrap_or(bytes.len());
                 text.extend_from_slice(&bytes[..n]);
-                punctuation = bytes[..n]
-                    .iter()
-                    .rev()
-                    .find(|b| !matches!(b, b')' | b']' | b'\'' | b'"'))
-                    .copied()
-                    .or(punctuation);
                 input.consume(n);
                 col += n;
+                while self.size + text.len() > BYTES && !self.words.is_empty() {
+                    self.print(opts, out, true)?;
+                }
+                // Only the rest of a longer word takes part in the choice of lines.
+                while text.len() > BYTES {
+                    if !self.started {
+                        self.start(opts, out, self.margin(0))?;
+                        self.started = true;
+                    }
+                    out.write_all(&text[..BYTES])?;
+                    text.drain(..BYTES);
+                }
                 if ended {
                     break;
                 }
-                if text.len() > LIMIT {
-                    if !long {
-                        self.print(opts, out, true, usize::MAX)?;
-                        self.start(opts, out, self.margin(0))?;
-                        long = true;
-                    }
-                    out.write_all(&text)?;
-                    text.clear();
-                }
             }
+            let punctuation = text
+                .iter()
+                .rev()
+                .find(|b| !matches!(b, b')' | b']' | b'\'' | b'"'));
             let mut next = col;
             let mut tabs = false;
             take_while(input, blank, |blanks| {
@@ -303,13 +311,7 @@ impl Paragraph {
                 next - col
             };
             col = next;
-            if long {
-                out.write_all(&text)?;
-                out.write_all(b"\n")?;
-                self.printed = Some(final_word);
-                continue;
-            }
-            self.size += text.len() + 1;
+            self.size += text.len();
             let abbreviation = !final_word && matches!(punctuation, Some(b'.' | b'?' | b'!'));
             let punctuation =
                 !final_word && !abbreviation && text.last().is_some_and(u8::is_ascii_punctuation);
@@ -320,9 +322,6 @@ impl Paragraph {
                 abbreviation,
                 punctuation,
             });
-            if self.size > LIMIT {
-                self.print(opts, out, false, LIMIT / 2)?;
-            }
         }
         next_line(input)
     }
@@ -341,81 +340,104 @@ impl Paragraph {
         }
     }
 
-    /// Whether word i ends a sentence. The end of the paragraph ends one.
-    fn ends_sentence(&self, i: usize, more: bool) -> bool {
-        self.words[i].final_word || (!more && i + 1 == self.words.len())
+    /// Whether word i ends a sentence. The end of the paragraph ends one, and the end of
+    /// a part does not.
+    fn ends_sentence(&self, i: usize, part: bool) -> bool {
+        self.words[i].final_word || (!part && i + 1 == self.words.len())
     }
 
-    // Choose the breaks working backwards, so each candidate line can use
-    // the best cost of everything after it. The weights below were measured
-    // against the reference as a black box (bcapture probes and random
-    // corpora); costs are in squared columns:
-    // - each line but the last costs its squared distance from the goal,
-    //   plus LINE, plus half the squared difference from the length of the
-    //   line that the best continuation starts with, unless that one is last;
-    // - the last line is free;
-    // - a break after a sentence end earns SENTENCE, after other ASCII
-    //   punctuation PUNCTUATION; after a period that does not end a
-    //   sentence it costs ABBREVIATION; after the first word of a sentence,
-    //   FIRST / (length + 2);
-    // - a break before a word that opens with a bracket or quote earns
-    //   OPENING; otherwise, before the last word of a sentence it costs
-    //   LAST / (length + 2);
-    // - on equal cost the shorter line wins.
-    // A single oversize word gets its own line. With more set, a line break
-    // and another line follow the last word.
-    fn breaks(&self, opts: &Options, more: bool) -> Vec<usize> {
-        const LINE: f64 = 49.0;
-        const SENTENCE: f64 = 25.0;
-        const PUNCTUATION: f64 = 16.0;
-        const OPENING: f64 = 16.0;
-        const ABBREVIATION: f64 = 1000.0;
-        const FIRST: f64 = 400.0;
-        const LAST: f64 = 225.0;
+    /// What a break after word j costs, in hundredths of a squared column.
+    fn after(&self, j: usize, part: bool) -> i64 {
+        const LINE: i64 = 4900;
+        const SENTENCE: i64 = 2500;
+        const PUNCTUATION: i64 = 1600;
+        const OPENING: i64 = 1600;
+        const ABBREVIATION: i64 = 360_000;
+        const FIRST: i64 = 40_000;
+        const LAST: i64 = 22_500;
+        let (word, next) = (&self.words[j], &self.words[j + 1]);
+        let mut cost = LINE;
+        let starts = match j.checked_sub(1) {
+            Some(k) => self.ends_sentence(k, part),
+            None => self.printed == Some(true),
+        };
+        if self.ends_sentence(j, part) {
+            cost -= SENTENCE;
+        } else if word.abbreviation {
+            cost += ABBREVIATION;
+        } else if word.punctuation {
+            cost -= PUNCTUATION;
+        } else if starts {
+            cost += FIRST / (word.text.len() as i64 + 2);
+        }
+        if matches!(next.text.first(), Some(b'(' | b'[' | b'\'' | b'"' | b'`')) {
+            cost -= OPENING;
+        } else if self.ends_sentence(j + 1, part) {
+            cost += LAST / (next.text.len() as i64 + 2);
+        }
+        cost
+    }
+
+    /// The word that starts the line after one that starts at each word.
+    ///
+    /// Choose the breaks working backwards, so each candidate line can use
+    /// the best cost of everything after it. The weights were measured
+    /// against the reference as a black box (bcapture probes and random
+    /// corpora):
+    /// - each line but the last costs its squared distance from the goal,
+    ///   plus half the squared difference from the length of the line that
+    ///   the best continuation starts with, unless that one is last;
+    /// - the last line is free;
+    /// - a break has a cost of its own, LINE. After a sentence end it earns
+    ///   SENTENCE, and after other ASCII punctuation PUNCTUATION; after a
+    ///   period that does not end a sentence it costs ABBREVIATION; after
+    ///   the first word of a sentence, FIRST / (length + 2);
+    /// - a break before a word that opens with a bracket or quote earns
+    ///   OPENING; otherwise, before the last word of a sentence it costs
+    ///   LAST / (length + 2);
+    /// - the first line of a part also costs half the squared difference
+    ///   from the length of the line printed before it;
+    /// - on equal cost the shorter line wins.
+    ///
+    /// A single oversize word gets its own line.
+    ///
+    /// Of a part, the lines from one of them on wait for the text that
+    /// follows. That one is the line, of all but the first, whose own cost
+    /// and that of the break before it are the lowest together, where each
+    /// line is worth LATER more than the one before. This was measured by
+    /// watching what the reference prints when a part is full.
+    fn breaks(&self, opts: &Options, part: bool) -> (Vec<usize>, usize) {
+        const LATER: i64 = 9;
         let n = self.words.len();
-        let mut costs = vec![0f64; n + 1];
+        let square = |a: usize, b: usize| (a.abs_diff(b) as i64).pow(2);
+        let after: Vec<_> = (1..n).map(|j| self.after(j - 1, part)).collect();
+        let mut costs = vec![0; n + 1];
+        // The cost of the line itself, without the break after it.
+        let mut own = vec![0; n + 1];
         let mut next = vec![n; n + 1];
-        let mut lengths = vec![0usize; n + 1];
+        let mut lengths = vec![0; n + 1];
         for i in (0..n).rev() {
             let mut col = self.margin(i);
-            let mut best = f64::INFINITY;
+            let mut best = i64::MAX;
             for (j, w) in self.words.iter().enumerate().skip(i) {
                 col += w.text.len();
                 if j > i && col >= opts.width {
                     break;
                 }
-                let last = !more && j + 1 == n;
-                let mut cost = costs[j + 1];
-                if !last {
-                    let deviation = col.abs_diff(opts.goal) as f64;
-                    cost += deviation * deviation + LINE;
-                    let starts = match j.checked_sub(1) {
-                        Some(k) => self.ends_sentence(k, more),
-                        None => self.printed == Some(true),
-                    };
-                    if self.ends_sentence(j, more) {
-                        cost -= SENTENCE;
-                    } else if w.abbreviation {
-                        cost += ABBREVIATION;
-                    } else if w.punctuation {
-                        cost -= PUNCTUATION;
-                    } else if starts {
-                        cost += FIRST / (w.text.len() + 2) as f64;
-                    }
-                    if self.words.get(j + 1).is_some_and(|w| {
-                        matches!(w.text.first(), Some(b'(' | b'[' | b'\'' | b'"' | b'`'))
-                    }) {
-                        cost -= OPENING;
-                    } else if j + 1 < n && self.ends_sentence(j + 1, more) {
-                        cost += LAST / (self.words[j + 1].text.len() + 2) as f64;
-                    }
+                let mut line = 0;
+                if j + 1 < n {
+                    line = 100 * square(col, opts.goal);
                     if next[j + 1] < n {
-                        let step = col.abs_diff(lengths[j + 1]) as f64;
-                        cost += 0.5 * step * step;
+                        line += 50 * square(col, lengths[j + 1]);
                     }
                 }
+                if let (0, Some(previous)) = (i, self.previous) {
+                    line += 50 * square(col, previous);
+                }
+                let cost = costs[j + 1] + line + after.get(j).unwrap_or(&0);
                 if cost < best {
                     best = cost;
+                    own[i] = line;
                     next[i] = j + 1;
                     lengths[i] = col;
                 }
@@ -423,7 +445,19 @@ impl Paragraph {
             }
             costs[i] = best;
         }
-        next
+        let mut end = n;
+        if part {
+            let (mut start, mut best) = (next[0], i64::MAX);
+            while start < n {
+                let cost = own[start] + after[start - 1];
+                if cost <= best {
+                    (best, end) = (cost, start);
+                }
+                best += LATER;
+                start = next[start];
+            }
+        }
+        (next, end)
     }
 
     fn spaces(&self, out: &mut impl Write, mut col: usize, end: usize) -> io::Result<()> {
@@ -445,25 +479,21 @@ impl Paragraph {
         out.write_all(opts.prefix)?;
         self.spaces(out, column(self.leading, opts.prefix), margin)
     }
-    /// Write lines until they hold this many bytes, and keep the other words.
-    fn print(
-        &mut self,
-        opts: &Options,
-        out: &mut impl Write,
-        more: bool,
-        size: usize,
-    ) -> io::Result<()> {
-        let next = self.breaks(opts, more);
+    /// Write the lines and forget their words. Of a part, keep the words of the lines that
+    /// wait for more text.
+    fn print(&mut self, opts: &Options, out: &mut impl Write, part: bool) -> io::Result<()> {
+        let (next, stop) = self.breaks(opts, part);
         let mut i = 0;
-        let mut printed = 0;
-        while i < self.words.len() && printed < size {
+        while i < stop {
             let mut col = self.margin(i);
-            self.start(opts, out, col)?;
+            if !std::mem::take(&mut self.started) {
+                self.start(opts, out, col)?;
+            }
             let end = next[i];
             for w in &self.words[i..end] {
                 out.write_all(&w.text)?;
                 col += w.text.len();
-                printed += w.text.len() + 1;
+                self.size -= w.text.len();
                 i += 1;
                 if i < end {
                     self.spaces(out, col, col + w.gap)?;
@@ -471,14 +501,14 @@ impl Paragraph {
                 }
             }
             out.write_all(b"\n")?;
+            self.previous = Some(col);
         }
         self.printed = self.before(i);
         self.words.drain(..i);
-        self.size -= printed;
         Ok(())
     }
     fn flush(&mut self, opts: &Options, out: &mut impl Write) -> io::Result<()> {
-        self.print(opts, out, false, usize::MAX)?;
+        self.print(opts, out, false)?;
         // Once a file has shown a tab, later output in it uses tabs too.
         *self = Self {
             tabs: self.tabs,
@@ -585,9 +615,11 @@ impl Options<'_> {
 mod tests {
     use super::*;
 
+    // Only the ten bytes past the last whole part count toward the line, as in the
+    // reference, which writes the prefix again in the middle of the word.
     #[test]
-    fn a_word_longer_than_the_buffer_has_its_own_line() {
-        let long = "x".repeat(3 * LIMIT);
+    fn a_long_word_stays_whole_after_a_prefix() {
+        let long = "x".repeat(3 * BYTES + 10);
         let opts = Options {
             width: 75,
             goal: 69,
@@ -595,9 +627,9 @@ mod tests {
             ..Options::default()
         };
         let mut out = Vec::new();
-        let input = format!("> one two\n> three {long}. four\n> five\n{long}\n");
+        let input = format!("> one two\n> three {long}. four\n> five\n{long} six\n");
         opts.fill(input.as_bytes(), &mut out).unwrap();
-        let expected = format!("> one two three\n> {long}.\n> four five\n{long}\n");
+        let expected = format!("> one two three\n> {long}. four five\n{long} six\n");
         assert!(out == expected.as_bytes());
     }
     // GNU fmt 9.7 writes these 131084 bytes.
@@ -610,7 +642,7 @@ mod tests {
             uniform: true,
             ..Options::default()
         };
-        let indent = " ".repeat(LIMIT + 1);
+        let indent = " ".repeat(64 * 1024 + 1);
         let mut out = Vec::new();
         opts.fill(format!("{indent}>  a   b\n").as_bytes(), &mut out)
             .unwrap();

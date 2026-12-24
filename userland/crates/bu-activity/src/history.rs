@@ -12,6 +12,8 @@ const IPV6: u8 = 8;
 const SYSTEM: &[u8] = b"system";
 /// A restart's CPU count, in decimal.
 const CPUS: &[u8] = b"cpus";
+/// The names of the disks that are hardware, a line each.
+pub(super) const PHYSICAL: &[u8] = b"physical";
 
 #[derive(Debug)]
 pub(super) struct FileError(PathBuf, bool);
@@ -135,6 +137,23 @@ impl Record {
                 Err(e) if matches!(file, "stat" | "uptime") => return Err(e),
                 Err(_) => (),
             }
+        }
+        // sysfs(5): a disk that is hardware has a link named device to it. Those that the
+        // kernel makes of other disks or files, such as md0, dm-0, and loop0, have none.
+        let block = p.procfs().with_file_name("sys").join("block");
+        if let (true, Ok(dir)) = (flags & DISK != 0, fs::read_dir(block)) {
+            let mut names = vec![];
+            for item in dir.flatten().filter(|d| d.path().join("device").exists()) {
+                let name = item.file_name();
+                // A slash in a name is a ! there.
+                names.extend(
+                    name.as_bytes()
+                        .iter()
+                        .map(|&b| if b == b'!' { b'/' } else { b }),
+                );
+                names.push(b'\n');
+            }
+            rec.fields.insert(PHYSICAL.to_vec(), names);
         }
         Ok(rec)
     }
