@@ -11,7 +11,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Seek, SeekFrom},
     os::{
-        fd::AsFd,
+        fd::{AsFd, OwnedFd},
         unix::{
             ffi::OsStrExt,
             fs::{fchown, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -470,7 +470,7 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
             ctx.log
                 .say(Notice, "writing to and reading from unnamed socketpair");
             let (one, two) = UnixStream::pair()?;
-            Ok(End::halves(one.into(), two.into(), Shut::Down, way))
+            itself(one.into(), two.into(), Shut::Down, way)
         }
         Kind::Pty => terminal::open(ctx, o, way),
         Kind::Exec | Kind::System | Kind::Shell => program::open(ctx, a, way),
@@ -686,16 +686,25 @@ fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     Ok(end)
 }
 
+/// An endpoint whose output comes back as its input. A half that is not used
+/// stays open, for without it a write would fail and a read would end.
+fn itself(input: OwnedFd, output: OwnedFd, shut: Shut, way: Use) -> Result<End> {
+    let spare = match (way.reading, way.writing) {
+        (true, false) => Some(output.try_clone()?),
+        (false, true) => Some(input.try_clone()?),
+        _ => None,
+    };
+    let mut end = End::halves(input, output, shut, way);
+    end.keep.extend(spare.map(File::from));
+    Ok(end)
+}
+
 fn pipe(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let Some(name) = a.words.first() else {
         ctx.log
             .say(Notice, "writing to and reading from unnamed pipe");
         let (reader, writer) = io::pipe()?;
-        let (reader, writer) = (
-            std::os::fd::OwnedFd::from(reader),
-            std::os::fd::OwnedFd::from(writer),
-        );
-        return Ok(End::halves(reader, writer, Shut::Close(None), way));
+        return itself(reader.into(), writer.into(), Shut::Close(None), way);
     };
     let o = &a.options;
     let file = path(name);

@@ -29,6 +29,9 @@ struct Lane {
     held: Vec<u8>,
     sent: usize,
     ended: bool,
+    /// A program that only takes data and has all of it, and the end of the
+    /// time for its work.
+    work: Option<(i32, Instant)>,
     /// Do not read a file again before this.
     rest: Option<Instant>,
     packets: u64,
@@ -112,12 +115,12 @@ pub(super) fn transfer(
             held: Vec::new(),
             sent: 0,
             ended: false,
+            work: None,
             rest: None,
             packets: 0,
             bytes: 0,
         })
     };
-    let programs: Vec<_> = left.programs.into_iter().chain(right.programs).collect();
     let keep = (left.keep, right.keep);
     let mut lanes = [
         lane(left.reader, right.writer),
@@ -131,33 +134,41 @@ pub(super) fn transfer(
     }
     ctx.guard()?;
     ctx.log.settle();
-    let result = run(ctx, settings, &mut lanes);
+    let mut result = run(ctx, settings, &mut lanes);
     if settings.statistics {
         statistics(ctx, &lanes);
     }
-    result?;
-    // A program whose output has ended is about to end. One that only takes
-    // the data gets the time that an answer would have, and one that has not
-    // finished its answer has had that time.
-    let all = lanes.iter().flatten().all(|l| l.ended);
-    let grace = if !all {
-        Duration::ZERO
-    } else if lanes.iter().flatten().count() == 1 {
-        settings.grace
-    } else {
-        settings.grace.min(Duration::from_millis(200))
-    };
-    let mut result = Ok(());
-    for program in programs {
-        result = program.finish(ctx, grace, !all).and(result);
+    // A program whose output has ended is about to end.
+    let end = Instant::now() + settings.grace;
+    while result.is_ok()
+        && lanes.iter().flatten().all(|l| l.ended)
+        && !ctx.programs.settled(&mut ctx.log)
+        && Instant::now() < end
+    {
+        std::thread::sleep(POLL);
+        result = ctx.check();
     }
+    ctx.programs.stop_all(&mut ctx.log);
+    result?;
     for lane in lanes.iter().flatten() {
         lane.writer.hang_up();
     }
     // Only now, for a program at a closed terminal would report an error.
     drop((lanes, keep));
-    result
+    if ctx.programs.failed {
+        return Err(Failure {
+            text: Vec::new(),
+            status: 1,
+        });
+    }
+    Ok(())
 }
+
+/// How often to look whether a program has ended.
+const POLL: Duration = Duration::from_millis(5);
+/// How long a program that only takes the data has after its end, whatever -t
+/// says. The original stops it then too.
+const WORK: Duration = Duration::from_secs(1);
 
 fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]) -> Result<()> {
     let mut buf = vec![0; settings.block];
@@ -169,23 +180,40 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
             asked = ctx.asked();
             statistics(ctx, lanes);
         }
+        let now = Instant::now();
+        let mut works = false;
+        for lane in lanes.iter_mut().flatten() {
+            if let Some((id, end)) = lane.work {
+                if ctx.programs.ended(&mut ctx.log, id) {
+                    lane.work = None;
+                } else if now >= end {
+                    ctx.programs.stop(id);
+                    lane.work = None;
+                }
+                works |= lane.work.is_some();
+            }
+        }
         let open = |lane: &Lane| !lane.ended || lane.pending();
-        if !lanes.iter().flatten().any(open) {
+        if !works && !lanes.iter().flatten().any(open) {
             return Ok(());
         }
-        let now = Instant::now();
         let held = lanes.iter().flatten().any(Lane::pending);
         let ended = lanes.iter().flatten().any(|l| l.ended);
         let quiet = now - last;
         let mut wait = Duration::from_secs(1);
+        if works {
+            // The time of the other direction starts after this.
+            last = now;
+            wait = POLL;
+        }
         // Data that is still on its way out is not cut off by -t.
-        if ended && !held {
+        if ended && !held && !works {
             if quiet >= settings.grace {
                 return Ok(());
             }
             wait = wait.min(settings.grace - quiet);
         }
-        if let Some(limit) = settings.idle {
+        if let Some(limit) = settings.idle.filter(|_| !works) {
             if quiet >= limit {
                 ctx.log.say(Notice, "inactivity timeout triggered");
                 return Ok(());
@@ -262,6 +290,7 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
             }
             if lane.ended && !lane.pending() {
                 lane.writer.finish();
+                lane.work = lane.writer.program.map(|id| (id, Instant::now() + WORK));
             }
         }
     }

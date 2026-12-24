@@ -1,6 +1,6 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{log::*, options::Options, program::Program, socket::Guard};
+use super::{log::*, options::Options, socket::Guard};
 use bu_inet::Cidr;
 use std::{
     fs::File,
@@ -253,6 +253,8 @@ pub(super) struct Writer {
     /// The most that one write takes without holding up the other way, once
     /// poll(2) has said that there is room. None never has to wait.
     pub chunk: Option<usize>,
+    /// The program that only takes this data.
+    pub program: Option<i32>,
 }
 impl Writer {
     pub fn new(way: Way, shut: Shut) -> Self {
@@ -274,6 +276,7 @@ impl Writer {
             line: Line::Nl,
             shut,
             chunk,
+            program: None,
         }
     }
     pub fn apply(&mut self, o: &Options) {
@@ -349,7 +352,6 @@ impl Writer {
 pub(super) struct End {
     pub reader: Option<Reader>,
     pub writer: Option<Writer>,
-    pub programs: Vec<Program>,
     /// Descriptors that only have to stay open, such as the terminal side of
     /// a PTY, whose master would otherwise report an end.
     pub keep: Vec<File>,
@@ -373,7 +375,6 @@ impl End {
     /// Take the writing half of another endpoint.
     pub fn join(&mut self, other: Self) {
         self.writer = other.writer;
-        self.programs.extend(other.programs);
         self.keep.extend(other.keep);
     }
 }

@@ -21,56 +21,69 @@ use std::{
         },
     },
     process::ExitStatus,
-    time::{Duration, Instant},
 };
 
-/// A program that socat started and has to wait for.
-pub(super) struct Program {
-    pub id: i32,
+/// The programs that socat started and that have not ended. All of them get a
+/// TERM signal when socat ends, as with the original.
+#[derive(Default)]
+pub(super) struct Programs {
+    /// Each with whether it had a signal already.
+    running: Vec<(i32, bool)>,
+    /// Whether one of those that ended had a status other than 0.
+    pub failed: bool,
 }
-impl Program {
-    /// Let the program end, for at most GRACE. After that, one that still
-    /// OWES an answer is stopped. One that has all its input and only works
-    /// on it goes on by itself. Fails if the program did.
-    pub fn finish(&self, ctx: &mut Context, grace: Duration, owes: bool) -> Result<()> {
-        let end = Instant::now() + grace;
-        loop {
-            match shell::wait(self.id, false, false) {
-                Ok(Some((_, status))) => return ended(ctx, self.id, status),
-                // Someone else has waited for it.
-                Err(_) => return Ok(()),
-                Ok(None) if Instant::now() >= end => {
-                    if owes {
-                        let _ = bu_sys::signal::kill(self.id, bu_sys::signal::SIGTERM);
-                    } else {
-                        ctx.log
-                            .say(Warning, format!("child {} is still running", self.id));
-                    }
-                    return Ok(());
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            }
+impl Programs {
+    pub fn forget(&mut self) {
+        self.running.clear();
+    }
+    /// Whether the program has ended.
+    pub fn ended(&mut self, log: &mut Log, id: i32) -> bool {
+        match shell::wait(id, false, false) {
+            Ok(None) => return false,
+            Ok(Some((_, status))) => self.failed |= !report(log, id, status),
+            // It belongs to another process.
+            Err(_) => {}
+        }
+        self.running.retain(|&(other, _)| other != id);
+        true
+    }
+    pub fn stop(&mut self, id: i32) {
+        for (_, stopped) in self.running.iter_mut().filter(|(other, _)| *other == id) {
+            let _ = bu_sys::signal::kill(id, bu_sys::signal::SIGTERM);
+            *stopped = true;
         }
     }
+    /// Whether every program has ended, or was told to.
+    pub fn settled(&mut self, log: &mut Log) -> bool {
+        for (id, _) in self.running.clone() {
+            self.ended(log, id);
+        }
+        self.running.iter().all(|&(_, stopped)| stopped)
+    }
+    pub fn stop_all(&mut self, log: &mut Log) {
+        self.settled(log);
+        for (id, _) in self.running.clone() {
+            self.stop(id);
+        }
+        self.forget();
+    }
 }
-fn ended(ctx: &mut Context, id: i32, status: ExitStatus) -> Result<()> {
+/// Log how a program ended. False when it failed.
+fn report(log: &mut Log, id: i32, status: ExitStatus) -> bool {
     if let Some(code) = status.code().filter(|&code| code != 0) {
-        ctx.log.say(
+        log.say(
             Warning,
             format!("waitpid(): child {id} exited with status {code}"),
         );
-        return Err(Failure {
-            text: Vec::new(),
-            status: 1,
-        });
+        return false;
     }
     if let Some(signal) = status.signal() {
-        ctx.log.say(
+        log.say(
             Info,
             format!("waitpid(): child {id} exited on signal {signal}"),
         );
     }
-    Ok(())
+    true
 }
 
 /// The record of a user by name or number.
@@ -335,6 +348,8 @@ fn become_program(
     stdio: [Option<OwnedFd>; 2],
     terminal: bool,
 ) -> Failure {
+    // With nofork, those of the other address go on without socat.
+    ctx.programs.forget();
     let o = &a.options;
     let prepared = (|| -> Result<Vec<(OsString, OsString)>> {
         let target = |name: &str, usual: i32| {
@@ -496,7 +511,10 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         Fork::Parent(id) => {
             ctx.log
                 .say(Notice, format!("forked off child process {id}"));
-            end.programs.push(Program { id });
+            ctx.programs.running.push((id, false));
+            if let Some(writer) = end.writer.as_mut().filter(|_| !way.reading) {
+                writer.program = Some(id);
+            }
             Ok(end)
         }
     }

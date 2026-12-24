@@ -165,6 +165,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("inetd", "dispatch") | ("socat", "exec" | "exec-pipes" | "exec-numbers" | "system-nofork") => {
             names.push("cat");
         }
+        ("socat", "system-stop" | "system-second") => names.push("sleep"),
         // The commands of the archives that shar made for the fixtures.
         ("unshar", _) => names.extend([
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",

@@ -378,6 +378,48 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "idle-full",
+      "argv": [
+        "-u",
+        "-T0.3",
+        "OPEN:/dev/zero",
+        "PIPE"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "pipe-write",
+      "argv": [
+        "-u",
+        "-",
+        "SOCKETPAIR"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system-stop",
+      "argv": [
+        "-u",
+        "-",
+        "EXEC:'/bin/sh -c \"read a; echo got $a; sleep 3; echo late\"'"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system-second",
+      "argv": [
+        "-d0",
+        "-t0.1",
+        "-",
+        "EXEC:sleep 9!!EXEC:'/bin/sh -c \"read a; sleep 0.5; echo got $a\"'"
+      ],
+      "source": "gnu",
+      "fixture": "image"
     }
   ]
 }

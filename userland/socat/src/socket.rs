@@ -390,11 +390,9 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
         },
     };
     let stream = reach(ctx, a, &w[0], server, &a.name)?;
-    let limit = o.time("connect-timeout").map(|t| Instant::now() + t);
     let mut talk = Talk {
         ctx,
         stream,
-        limit,
         stopped: None,
     };
     let address = |only: Versions| resolve(&only, host, target).map(|list| list[0]);
@@ -450,20 +448,18 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     Ok(stream.into())
 }
 
-/// The connection to a proxy that has yet to answer. A signal or the limit
-/// ends the wait for it.
+/// The connection to a proxy that has yet to answer. A signal ends the wait
+/// for it. connect-timeout does not, as with the original.
 struct Talk<'a> {
     ctx: &'a mut Context,
     stream: TcpStream,
-    limit: Option<Instant>,
     /// Why there is no answer any more.
     stopped: Option<Failure>,
 }
 impl Read for Talk<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.ctx.readable(self.stream.as_fd(), self.limit) {
-            Ok(true) => self.stream.read(buf),
-            Ok(false) => Err(io::Error::other("Connection timed out")),
+        match self.ctx.readable(self.stream.as_fd(), None) {
+            Ok(_) => self.stream.read(buf),
             Err(e) => {
                 self.stopped = Some(e);
                 Err(io::ErrorKind::Other.into())

@@ -12,7 +12,8 @@ import time
 import unittest
 
 
-SOCAT = Path(__file__).resolve().parents[2] / "target/debug/socat"
+# SOCAT can name another one, such as the original.
+SOCAT = os.environ.get("SOCAT") or Path(__file__).resolve().parents[2] / "target/debug/socat"
 HOST = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
 
 
@@ -202,18 +203,90 @@ class Relay(unittest.TestCase):
                     )
                     self.assertEqual((got.stdout, got.stderr), (bytes(1000000), b"1000000\n"))
 
-    def test_a_consumer_finishes_its_work(self):
+    def test_a_slow_proxy_is_not_given_up(self):
+        # connect-timeout limits the connection, but not the proxy's own work.
+        with listener(socket.AF_INET, (HOST, 0)) as proxy:
+            port = proxy.getsockname()[1]
+            for address, answers in (
+                (f"PROXY:{HOST}:{HOST}:99,proxyport={port}", [b"HTTP/1.0 200 Yes\r\n\r\n"]),
+                (f"SOCKS4:{HOST}:{HOST}:99,socksport={port}", [b"\x00\x5a" + bytes(6)]),
+            ):
+                with self.subTest(address=address):
+                    proc = subprocess.Popen(
+                        [SOCAT, "-t5", "-", address + ",connect-timeout=0.3"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    )
+                    with proxy.accept()[0] as peer:
+                        peer.settimeout(5)
+                        for answer in answers:
+                            self.assertTrue(peer.recv(999))
+                            time.sleep(0.6)
+                            peer.sendall(answer)
+                        peer.sendall(b"reply")
+                        peer.shutdown(socket.SHUT_WR)
+                        self.assertEqual(proc.communicate(timeout=5)[0], b"reply")
+                    self.assertEqual(proc.returncode, 0)
+
+    def test_programs_do_not_outlive_socat(self):
+        # A program that only takes data has a second for its work, whatever -t
+        # says, and any other the time of -t. Then a TERM signal ends it.
         with tempfile.TemporaryDirectory(dir=".") as work:
-            script, done = Path(work) / "slow", Path(work) / "done"
-            script.write_text(f"#!/bin/sh\ncat >/dev/null\nsleep 0.5\necho yes >{done}\n")
+            script, log = Path(work) / "worker", Path(work) / "log"
+            script.write_text(
+                "#!/bin/sh\ntrap 'echo stopped >>\"$2\"; exit' TERM\n"
+                "cat >/dev/null\nn=0\n"
+                'while [ $n -lt "$1" ]; do sleep 0.1; n=$((n+1)); done\n'
+                'echo done >>"$2"\n'
+            )
             script.chmod(0o700)
-            code, _, lines = run("-t0.1", "-u", "-", f"EXEC:{script}", data=b"x")
-            self.assertEqual((code, len(lines)), (0, 1), lines)
-            self.assertIn("is still running", lines[0])
-            limit = time.monotonic() + 5
-            while not (done.exists() and done.read_text()):
-                self.assertLess(time.monotonic(), limit)
-                time.sleep(0.02)
+            quick, slow = f"EXEC:{script} 4 {log}", f"EXEC:{script} 60 {log}"
+            for args, wanted in (
+                (["-t0.1", "-u", "-", quick], "done"),
+                (["-t0.1", "-u", "-", slow], "stopped"),
+                (["-t0.1", "-", f"EXEC:sleep 60!!{quick}"], "done"),
+                (["-t0.1", "-", f"EXEC:sleep 60!!{slow}"], "stopped"),
+                (["-t0.1", "-", slow], "stopped"),
+                (["-t3", "-", quick], "done"),
+            ):
+                with self.subTest(args=args):
+                    log.unlink(missing_ok=True)
+                    self.assertEqual(run("-d0", *args, data=b"x")[:2], (0, b""))
+                    limit = time.monotonic() + 5
+                    while not (log.exists() and log.read_text()):
+                        self.assertLess(time.monotonic(), limit)
+                        time.sleep(0.02)
+                    self.assertEqual(log.read_text().split(), [wanted])
+
+    def test_a_signal_or_a_failure_stops_the_programs(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script, log = Path(work) / "worker", Path(work) / "log"
+            script.write_text(
+                f"#!/bin/sh\ntrap 'echo stopped >{log}; exit' TERM\necho x\n"
+                "while :; do sleep 0.1; done\n"
+            )
+            script.chmod(0o700)
+            for broken in (False, True):
+                with self.subTest(broken=broken):
+                    log.unlink(missing_ok=True)
+                    reader, writer = os.pipe()
+                    if broken:
+                        os.close(reader)
+                    proc = subprocess.Popen(
+                        [SOCAT, "-d0", "-u", f"EXEC:{script}", "-"],
+                        stdout=writer, stderr=subprocess.DEVNULL,
+                    )
+                    os.close(writer)
+                    if not broken:
+                        self.assertEqual(os.read(reader, 9), b"x\n")
+                        proc.terminate()
+                    wanted = 1 if broken else 128 + signal.SIGTERM
+                    self.assertEqual(proc.wait(timeout=5), wanted)
+                    if not broken:
+                        os.close(reader)
+                    limit = time.monotonic() + 5
+                    while not (log.exists() and log.read_text()):
+                        self.assertLess(time.monotonic(), limit)
+                        time.sleep(0.02)
 
     def test_programs_get_their_directory_and_descriptors(self):
         with tempfile.TemporaryDirectory(dir=".") as work:

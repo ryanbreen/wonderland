@@ -72,6 +72,7 @@ struct Context {
     main_id: u32,
     own_id: u32,
     children: Vec<i32>,
+    programs: program::Programs,
     variables: Vec<(String, OsString)>,
     guarded: bool,
     last_attempt: bool,
@@ -87,6 +88,7 @@ impl Context {
             main_id: id,
             own_id: id,
             children: Vec::new(),
+            programs: Default::default(),
             variables: Vec::new(),
             guarded: false,
             last_attempt: true,
@@ -216,6 +218,7 @@ impl Context {
     fn in_child(&mut self) {
         self.cleanups.clear();
         self.children.clear();
+        self.programs = Default::default();
     }
     /// Set a variable for the programs, whose name gets the prefix.
     fn set(&mut self, name: &str, value: OsString) {
@@ -268,6 +271,7 @@ impl Context {
         }
     }
     fn clean(&mut self) {
+        self.programs.stop_all(&mut self.log);
         for entry in self.cleanups.drain(..) {
             entry.remove();
         }

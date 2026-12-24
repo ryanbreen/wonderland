@@ -19,12 +19,12 @@ Read at most this much at once. The default is 8192.
 .TP
 .BI \-t " seconds"
 After one side has ended, wait this long for the other one. The default
-is half a second, and each transfer starts it again. A program that still
-owes an answer then gets a TERM signal. One that only takes data goes on by
-itself, with a warning, and its exit status is not known.
+is half a second, and each transfer starts it again.
 .TP
 .BI \-T " seconds"
 End after this long without a transfer. Both times may have a fraction.
+Data that still waits for a reader that has stopped is then lost, although
+the exit status is 0.
 .TP
 .BR \-4 ", " \-6 ", " \-0
 Prefer IPv4 (the default), IPv6, or neither.
@@ -88,6 +88,12 @@ or a command of the shell that SHELL names. Options:
 .BR setpgid ,
 and
 .BR ctty .
+A program that still runs when socat ends gets a TERM signal. One that only
+takes data, as with
+.B \-u
+or after !!, has one second for its work after the end of the data, whatever
+.B \-t
+says. The command of SYSTEM or SHELL does not get the signal, and goes on.
 .TP
 .B PTY
 Make a pseudo-terminal. Options:
@@ -135,8 +141,8 @@ Set the local address or port, or turn other clients away.
 .TP
 .BR reuseaddr ", " backlog=\fIn\fR ", " accept-timeout=\fIseconds\fR ", " connect-timeout=\fIseconds\fR
 Control a listener or a connection. A TCP listener has reuseaddr on
-unless it is given as reuseaddr=0. The time to connect includes the answer
-of a proxy.
+unless it is given as reuseaddr=0. The time to connect does not include the
+answer of a proxy, which has no limit.
 .TP
 .BR crnl ", " cr
 Turn line feeds into CR LF or CR when writing, and back when reading.
@@ -183,8 +189,8 @@ Where the reference can lose data, this socat does not follow it. An address
 that has to be read fails before it opens if it can only be written, as with
 CREATE; the reference empties the file first. PIPE does not write to a file
 that is not a named pipe, and trunc does not empty a file that is only read.
-The reference stops a program with a TERM signal although it still works on
-its input.
+When a program that only takes data fails, so does this socat; the reference
+exits with 0.
 .PP
 IPv6 listeners also take IPv4 clients where the system is set up so. The
 option ipv6only turns them away.
