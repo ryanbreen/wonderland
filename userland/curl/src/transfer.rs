@@ -1033,6 +1033,7 @@ impl Try<'_, '_> {
                 }
             };
             if (again || next.is_some()) && self.info.hops == limit {
+                self.info.size = line.skip(reply, false).map_or(0, |(_, size)| size);
                 return Err(message(47, format!("Maximum ({limit}) redirects followed")));
             }
             if again {
@@ -1281,7 +1282,7 @@ impl Try<'_, '_> {
     /// End a request whose reply leads to another one. `needed` tells that it
     /// has to use this connection.
     fn over(&mut self, mut line: Line, reply: Response, needed: bool) -> Result<()> {
-        let lasts = line.skip(reply, needed)?;
+        let (lasts, _) = line.skip(reply, needed)?;
         meter::turn();
         line.leave(lasts, self.pool);
         let shown = String::from_utf8_lossy(&self.info.effective);

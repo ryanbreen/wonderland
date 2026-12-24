@@ -1597,16 +1597,16 @@ impl Line {
     /// Read a body that no one wants, unless it is long. Then the connection
     /// may be good for the next request, which the result tells. `needed` says
     /// that the next request has to use this connection.
-    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<bool> {
+    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<(bool, u64)> {
         self.told = None;
         let most = if needed { u64::MAX } else { SPARE };
         let lasts = (reply.lasts() || !self.old()) && !self.stopped;
         if !lasts || reply.length().is_some_and(|n| n > most) {
-            return Ok(false);
+            return Ok((false, 0));
         }
         let mut rest = reply.body(&mut *self).take(most.saturating_add(1));
-        let read = io::copy(&mut rest, &mut io::sink()).map_err(failure)?;
-        Ok(read <= most && self.finish(lasts)?)
+        let read = io::copy(&mut rest, &mut meter::Unseen).map_err(failure)?;
+        Ok((read <= most && self.finish(lasts)?, read))
     }
     /// End a reply after its body, and tell whether the connection is ready
     /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes

@@ -3,6 +3,7 @@
 use super::console;
 use std::{
     cell::RefCell,
+    io,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -448,6 +449,18 @@ pub(crate) fn upload(total: Option<u64>) {
 }
 pub(crate) fn got(bytes: usize) {
     tell(|meter| meter.got(bytes), |crowd| crowd.down += bytes as u64);
+}
+/// Takes a body that has no other use. The meter of one transfer counts it all
+/// the same, and the line of -Z does not.
+pub(crate) struct Unseen;
+impl io::Write for Unseen {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        tell(|meter| meter.got(data.len()), |_| ());
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 pub(crate) fn sent(bytes: usize) {
     tell(|meter| meter.sent(bytes), |crowd| crowd.up += bytes as u64);

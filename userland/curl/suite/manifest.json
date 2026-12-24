@@ -1880,6 +1880,46 @@
       }
     },
     {
+      "id": "web-hop-bar",
+      "argv": [
+        "-A",
+        "t",
+        "-#",
+        "-L",
+        "-o",
+        "f",
+        "-w",
+        "%{size_download}\\n",
+        "http://127.0.0.1:29433/hop"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-hop-limit",
+      "argv": [
+        "-A",
+        "t",
+        "-#",
+        "-L",
+        "-o",
+        "f",
+        "-w",
+        "%{size_download}\\n",
+        "--max-redirs",
+        "0",
+        "http://127.0.0.1:29433/hop"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-quiet",
       "argv": [
         "--no-progress-meter",
