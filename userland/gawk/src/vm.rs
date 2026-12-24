@@ -1,0 +1,1697 @@
+//! The stack machine. Values of expressions, and the parameters of every
+//! active function, share one stack. Calls are frames on a list of their
+//! own, so awk recursion takes no native stack.
+use super::{
+    cli,
+    code::{self, *},
+    folded,
+    format::Format,
+    input::InputFiles,
+    modules, parser,
+    pattern::{Pattern, Subject},
+    record::{Record, Span, Splitter},
+    streams::{Separator, Streams},
+    syntax,
+    table::{Key, Look, Table},
+    units,
+    value::{integer, non_decimal, number, read_non_decimal, whole, Array, Text, Value},
+    ByteSlice, Flow, OsStringExt, Res,
+};
+use std::{cell::RefCell, cmp::Ordering, collections::HashMap, rc::Rc};
+use Value::*;
+
+/// Where the caller resumes.
+struct Frame {
+    pc: usize,
+    base: usize,
+    function: usize,
+    iters: usize,
+    // Bytes of the strings that wait below, so that a growing one counts too.
+    held: usize,
+}
+/// The return address of a call made by the machine and not by the program.
+const STOP: usize = usize::MAX;
+
+/// Limit the memory that nested calls take.
+const BUDGET: usize = 512 << 20;
+
+/// A resolved left side of an assignment.
+pub(super) enum Place {
+    Global(usize),
+    Special(u32),
+    Local(usize),
+    Field(usize),
+    Item(Array, Value),
+}
+
+pub(super) struct Vm {
+    pub(super) cfg: cli::Config,
+    pub(super) code: Rc<Code>,
+    /// The names of the global variables. The command line can add some.
+    pub(super) names: Vec<String>,
+    pub(super) globals: Vec<Value>,
+    pub(super) counts: Vec<u64>,
+    /// The place in a library of ours, when no operation has one.
+    pub(super) library: &'static str,
+    pub(super) edit: Option<modules::Edit>,
+    pub(super) edited: Option<Vec<u8>>,
+    pub(super) stack: Vec<Value>,
+    frames: Vec<Frame>,
+    base: usize,
+    held: usize,
+    iters: Vec<std::vec::IntoIter<Key>>,
+    active: Vec<bool>,
+    depth: usize,
+    at: usize,
+    pub(super) record: Record,
+    // Settings kept in the form in which they are used.
+    mode: u32,
+    pub(super) splitter: Splitter,
+    pub(super) separator: Separator,
+    pub(super) convfmt: Rc<Format>,
+    pub(super) ofmt: Rc<Format>,
+    pub(super) icase: bool,
+    lint: bool,
+    /// Arithmetic must look at more than a double.
+    exact: bool,
+    /// The value that ++ or -- replaced.
+    before: f64,
+    fixed: Vec<Option<Rc<Pattern>>>,
+    dynamic: HashMap<Vec<u8>, Rc<Pattern>>,
+    last: Option<(Vec<u8>, Rc<Pattern>)>,
+    pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
+    pub(super) last_format: Option<(Vec<u8>, Rc<Format>)>,
+    pub(super) seed: u64,
+    pub(super) rng: u64,
+    pub(super) status: u8,
+    pub(super) streams: Streams,
+    pub(super) input: InputFiles,
+    /// Buffers for text on its way elsewhere, and for fields.
+    pub(super) scratch: Vec<u8>,
+    pub(super) spans: Vec<Span>,
+    spare: Vec<u8>,
+    /// Buffers that nothing refers to.
+    pool: Vec<Rc<Vec<u8>>>,
+}
+
+/// The array in V. A variable without a type becomes one.
+#[inline]
+pub(super) fn subscripted(v: &mut Value) -> Option<&Array> {
+    match v {
+        Arr(_) => {}
+        Unset => *v = Arr(Array::default()),
+        Pending(cell) => {
+            let a = cell.borrow_mut().get_or_insert_default().clone();
+            *v = Arr(a);
+        }
+        _ => return None,
+    }
+    match v {
+        Arr(a) => Some(a),
+        _ => None,
+    }
+}
+
+/// Make V something that a function can turn into an array.
+fn argument(v: &mut Value) -> Value {
+    if matches!(v, Unset) {
+        *v = Pending(Rc::default());
+    }
+    v.clone()
+}
+
+#[inline]
+fn update(m: Math, x: f64, y: f64) -> Option<f64> {
+    Some(match m {
+        Math::Add => x + y,
+        Math::Sub => x - y,
+        Math::Mul => x * y,
+        Math::Pow => x.powf(y),
+        _ if y == 0. => return None,
+        Math::Div => x / y,
+        Math::Rem => remainder(x, y),
+    })
+}
+
+/// The remainder has the sign of X. Whole numbers need no long division.
+#[inline]
+fn remainder(x: f64, y: f64) -> f64 {
+    match (whole(x), whole(y)) {
+        (Some(a), Some(b)) if a > 0 && b != 0 => (a % b) as f64,
+        _ => x % y,
+    }
+}
+
+#[inline]
+fn holds(cmp: Cmp, order: Ordering) -> bool {
+    match cmp {
+        Cmp::Eq => order.is_eq(),
+        Cmp::Ne => order.is_ne(),
+        Cmp::Lt => order.is_lt(),
+        Cmp::Gt => order.is_gt(),
+        Cmp::Le => order.is_le(),
+        Cmp::Ge => order.is_ge(),
+    }
+}
+#[inline]
+fn compares(cmp: Cmp, x: f64, y: f64) -> bool {
+    match cmp {
+        Cmp::Eq => x == y,
+        Cmp::Ne => x != y,
+        Cmp::Lt => x < y,
+        Cmp::Gt => x > y,
+        Cmp::Le => x <= y,
+        Cmp::Ge => x >= y,
+    }
+}
+
+/// Bind LOOK to the subscript that VALUE spells. HOLD keeps its text alive.
+macro_rules! look {
+    ($vm:expr, $value:expr, $hold:ident) => {
+        match &$value {
+            Num(n) if Look::number(*n).is_some() => Look::number(*n).unwrap_or(Look::Int(0)),
+            v => {
+                $hold = $vm.text(v)?;
+                Look::text(&$hold)
+            }
+        }
+    };
+}
+pub(super) use look;
+
+impl Place {
+    /// The global variable in SLOT.
+    fn of(slot: usize) -> Self {
+        if slot < SPECIAL.len() {
+            Self::Special(slot as u32)
+        } else {
+            Self::Global(slot)
+        }
+    }
+}
+
+impl Vm {
+    pub(super) fn new(cfg: cli::Config, program: &parser::Program) -> Result<Self, (u8, String)> {
+        let mut code = code::compile(program, &cfg)?;
+        read_non_decimal(cfg.non_decimal);
+        let mut vm = Self {
+            globals: vec![Unset; code.names.len()],
+            names: std::mem::take(&mut code.names),
+            counts: vec![0; code.counts.len()],
+            library: "",
+            edit: None,
+            edited: None,
+            active: vec![false; code.ranges],
+            fixed: vec![None; code.regexes.len()],
+            code: Rc::new(code),
+            stack: Vec::new(),
+            frames: Vec::new(),
+            base: 0,
+            held: 0,
+            iters: Vec::new(),
+            depth: 0,
+            at: usize::MAX,
+            record: Record::new(cfg.bytes),
+            mode: FS,
+            splitter: if cfg.csv {
+                Splitter::Csv
+            } else {
+                Splitter::Space
+            },
+            separator: if cfg.csv {
+                Separator::Csv
+            } else {
+                Separator::Byte(b'\n')
+            },
+            convfmt: Rc::default(),
+            ofmt: Rc::default(),
+            icase: false,
+            lint: false,
+            exact: cfg.big || cfg.posix,
+            before: 0.,
+            dynamic: HashMap::new(),
+            last: None,
+            formats: HashMap::new(),
+            last_format: None,
+            seed: 1,
+            rng: 1,
+            status: 0,
+            streams: Streams::default(),
+            input: InputFiles::default(),
+            scratch: Vec::new(),
+            spans: Vec::new(),
+            spare: Vec::new(),
+            pool: Vec::new(),
+            cfg,
+        };
+        for (slot, text) in [
+            (FS, " "),
+            (OFS, " "),
+            (RS, "\n"),
+            (ORS, "\n"),
+            (SUBSEP, "\x1c"),
+            (CONVFMT, "%.6g"),
+            (OFMT, "%.6g"),
+            (FPAT, "[^[:space:]]+"),
+            (FILENAME, ""),
+            (RT, ""),
+            (ERRNO, ""),
+            (FIELDWIDTHS, ""),
+            (ROUNDMODE, "N"),
+            (TEXTDOMAIN, "messages"),
+        ] {
+            vm.globals[slot as usize] = Value::text(text.as_bytes());
+        }
+        for slot in [
+            NR, FNR, NF, ARGIND, IGNORECASE, RSTART, RLENGTH, BINMODE, LINT,
+        ] {
+            vm.globals[slot as usize] = Num(0.);
+        }
+        vm.convfmt = vm.format_of(b"%.6g").map_err(|_| (2, String::new()))?;
+        vm.ofmt = vm.convfmt.clone();
+        vm.globals[PREC as usize] = Num(53.);
+        vm.globals[ARGC as usize] = Num(vm.cfg.args.len() as f64);
+        let mut argv = Table::default();
+        for (i, s) in vm.cfg.args.iter().enumerate() {
+            argv.insert(Look::Int(i as i64), Value::input(s));
+        }
+        let mut environ = Table::default();
+        for (k, v) in [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")] {
+            environ.set(k.as_bytes(), Value::input(v.as_bytes()));
+        }
+        for (k, v) in std::env::vars_os() {
+            environ.set(&k.into_vec(), Value::input(&v.into_vec()));
+        }
+        for (slot, table) in [(ARGV, argv), (ENVIRON, environ)] {
+            vm.globals[slot as usize] = Arr(Rc::new(RefCell::new(table)));
+        }
+        if !vm.cfg.traditional {
+            let info = Rc::new(RefCell::new(vm.process()));
+            vm.globals[PROCINFO as usize] = Arr(info);
+        }
+        Ok(vm)
+    }
+
+    /// How often each part of the program ran.
+    pub(super) fn profile(&self) -> super::pretty::Counts {
+        let counts = self.code.counts.iter().zip(&self.counts);
+        counts
+            .filter(|(_, n)| **n > 0)
+            .map(|(k, n)| (*k, *n))
+            .collect()
+    }
+    fn slot(&self, name: &str) -> Option<usize> {
+        self.names.iter().position(|n| n == name)
+    }
+    /// The value of a global variable, if there is one of this name.
+    pub(super) fn get(&self, name: &str) -> Value {
+        self.slot(name)
+            .map_or(Unset, |slot| self.globals[slot].clone())
+    }
+    /// Assign a variable named on the command line.
+    pub(super) fn set(&mut self, name: &str, v: Value) -> Res<()> {
+        match self.slot(name) {
+            Some(slot) => self.write(Place::of(slot), v),
+            None => {
+                self.names.push(name.to_owned());
+                self.globals.push(v);
+                Ok(())
+            }
+        }
+    }
+    /// The source line of the last operation.
+    fn line(&self) -> usize {
+        self.code.line(self.at)
+    }
+    /// Name a place in a library of ours in messages.
+    pub(super) fn within(&mut self, library: &'static str) {
+        self.at = usize::MAX;
+        self.library = library;
+    }
+    /// The program's name, and the line it has come to.
+    fn spot(&self) -> String {
+        let name = self.cfg.name();
+        match self.line() {
+            0 => format!("{name}: {}", self.library),
+            line => format!("{name}: {}: ", self.cfg.place(line)),
+        }
+    }
+    pub(super) fn warn(&self, text: &str) {
+        eprintln!("{}warning: {text}", self.spot());
+    }
+    /// The start of a fatal message, with the record that was read.
+    pub(super) fn fatal(&self) -> String {
+        let fnr = self.globals[FNR as usize].num();
+        let record = if fnr > 0. {
+            let file = self.globals[FILENAME as usize].plain();
+            format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
+        } else {
+            String::new()
+        };
+        format!("{}{record}fatal: ", self.spot())
+    }
+
+    // Text and numbers.
+
+    /// The text of V, with CONVFMT for a number with a fraction.
+    #[inline]
+    pub(super) fn text<'v>(&self, v: &'v Value) -> Res<Text<'v>> {
+        self.text_as(v, false)
+    }
+    #[inline]
+    pub(super) fn text_as<'v>(&self, v: &'v Value, output: bool) -> Res<Text<'v>> {
+        if let Some(s) = v.bytes() {
+            return Ok(Text::Ref(s));
+        }
+        match v {
+            Num(n) => {
+                if let Some(i) = whole(*n) {
+                    return Ok(integer(i));
+                }
+                if n.is_finite() && n.fract() != 0. {
+                    return self.number_text(v, output);
+                }
+                Ok(number(*n))
+            }
+            Big(s) if s.contains('.') => self.number_text(v, output),
+            Big(s) => Ok(Text::Ref(s.as_bytes())),
+            Arr(_) => Err("attempt to use array in a scalar context".into()),
+            Pending(cell) if cell.borrow().is_some() => {
+                Err("attempt to use array in a scalar context".into())
+            }
+            _ => Ok(Text::Ref(b"")),
+        }
+    }
+    /// The number that V is in arithmetic. --posix reads hexadecimal.
+    pub(super) fn number(&self, v: &Value) -> f64 {
+        if self.cfg.posix {
+            if let Some(s) = v.bytes() {
+                let s = s.trim_ascii();
+                if let Some(digits) = s.strip_prefix(b"0x").or_else(|| s.strip_prefix(b"0X")) {
+                    return digits
+                        .iter()
+                        .map_while(|&c| char::from(c).to_digit(16))
+                        .fold(0., |n, d| n * 16. + f64::from(d));
+                }
+            }
+        }
+        v.num()
+    }
+    fn math(&self, m: Math, a: &Value, b: &Value, assigned: bool) -> Res<Value> {
+        let (x, y) = if self.exact {
+            (self.number(a), self.number(b))
+        } else {
+            (a.num(), b.num())
+        };
+        if self.cfg.big {
+            if let Some(v) = self.big(m, a, b, y) {
+                return Ok(v);
+            }
+        }
+        match update(m, x, y) {
+            Some(n) => Ok(Num(n)),
+            None => Err(match (m, assigned) {
+                (Math::Div, false) => "division by zero attempted",
+                (Math::Div, true) => "division by zero attempted in `/='",
+                (_, false) => "division by zero attempted in `%'",
+                (_, true) => "division by zero attempted in `%='",
+            }
+            .into()),
+        }
+    }
+    fn big(&self, m: Math, a: &Value, b: &Value, y: f64) -> Option<Value> {
+        let decimal = |v: &Value| {
+            if non_decimal(v.plain().trim_ascii_start()).is_some() {
+                return v.num().to_string().parse();
+            }
+            syntax(&v.plain())
+                .trim_ascii()
+                .parse::<bu_num::Number>()
+                .or_else(|_| v.num().to_string().parse())
+        };
+        let (Ok(l), Ok(r)) = (decimal(a), decimal(b)) else {
+            return None;
+        };
+        let precision = self.globals[PREC as usize].num().clamp(1., 100_000.);
+        let scale = (precision * std::f64::consts::LOG10_2).ceil() as usize + 2;
+        let n = match m {
+            Math::Add => l.add(&r),
+            Math::Sub => l.sub(&r),
+            Math::Mul => l.mul(&r, scale),
+            Math::Div if !r.is_zero() => l.div(&r, scale).ok()?,
+            Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
+            Math::Pow if y.fract() == 0. && y.abs() <= 100_000. => l.pow(y as i64, scale).ok()?,
+            _ => return None,
+        };
+        let mut s = n.to_string();
+        if s.contains('.') {
+            s = s.trim_end_matches('0').trim_end_matches('.').to_owned();
+        }
+        if s.starts_with('.') {
+            s.insert(0, '0');
+        }
+        if s.starts_with("-.") {
+            s.insert(1, '0');
+        }
+        Some(Big(s.into()))
+    }
+    fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
+        let text = |v: &Value| v.bytes().is_some() && !v.is_input();
+        if !text(a) && !text(b) {
+            if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
+                if self.cfg.big {
+                    return Ok(holds(cmp, a.cmp_value(b)));
+                }
+                return Ok(compares(cmp, x, y));
+            }
+        }
+        let (a, b) = (self.text(a)?, self.text(b)?);
+        let order = if self.icase {
+            folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
+        } else {
+            a.cmp(&b)
+        };
+        Ok(holds(cmp, order))
+    }
+    #[inline]
+    fn satisfies(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
+        if let (Num(x), Num(y)) = (a, b) {
+            return Ok(compares(cmp, *x, *y));
+        }
+        // Most strings differ in length, which settles equality.
+        if let (Cmp::Eq | Cmp::Ne, false, Some(x), Some(y)) =
+            (cmp, self.icase, a.bytes(), b.bytes())
+        {
+            if !a.is_input() || !b.is_input() {
+                return Ok((x == y) == (cmp == Cmp::Eq));
+            }
+        }
+        self.compare(cmp, a, b)
+    }
+
+    // Regular expressions.
+
+    fn build(&self, s: &[u8]) -> Res<Rc<Pattern>> {
+        let options = bu_regex::Options {
+            word_edges: if self.cfg.bytes {
+                bu_regex::WordEdges::GawkBytes
+            } else {
+                bu_regex::WordEdges::Gawk
+            },
+            latin1_icase: true,
+            icase: self.icase,
+            ..Default::default()
+        };
+        let mut pattern = parser::regex_pattern(s, self.cfg.bytes);
+        if self.cfg.bytes {
+            pattern = syntax(&pattern).into_bytes();
+        }
+        Pattern::new(&pattern, options)
+            .map(Rc::new)
+            .map_err(|e| format!("invalid regexp: {e}").into())
+    }
+    pub(super) fn dynamic(&mut self, s: &[u8]) -> Res<Rc<Pattern>> {
+        if let Some((text, re)) = &self.last {
+            if text == s {
+                return Ok(re.clone());
+            }
+        }
+        let re = match self.dynamic.get(s) {
+            Some(re) => re.clone(),
+            None => {
+                let re = self.build(s)?;
+                if self.dynamic.len() >= 500 {
+                    self.dynamic.clear();
+                }
+                self.dynamic.insert(s.to_vec(), re.clone());
+                re
+            }
+        };
+        self.last = Some((s.to_vec(), re.clone()));
+        Ok(re)
+    }
+    /// A pattern between slashes, or the text on the stack.
+    pub(super) fn regex(&mut self, regex: Regex) -> Res<Rc<Pattern>> {
+        match regex {
+            Regex::Fixed(i) => {
+                if let Some(Some(re)) = self.fixed.get(i as usize) {
+                    return Ok(re.clone());
+                }
+                let re = self.build(&self.code.regexes[i as usize])?;
+                self.fixed[i as usize] = Some(re.clone());
+                Ok(re)
+            }
+            Regex::Dynamic => {
+                let v = self.pop();
+                self.dynamic_of(&v)
+            }
+        }
+    }
+    pub(super) fn dynamic_of(&mut self, v: &Value) -> Res<Rc<Pattern>> {
+        let text = self.text(v)?;
+        self.dynamic(&text)
+    }
+    #[inline]
+    fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
+        if self.cfg.bytes {
+            return re.is_match(&Subject::new(s, true).text);
+        }
+        re.is_match(s)
+    }
+
+    // Settings.
+
+    fn set_special(&mut self, slot: u32, v: Value) -> Res<()> {
+        self.check_scalar(slot as usize)?;
+        match slot {
+            NF => return self.set_nf(v.num()),
+            // The current record keeps the separators it was read with.
+            FS | FPAT | FIELDWIDTHS | RS | IGNORECASE => self.record.find_all(&self.splitter)?,
+            OFS => self.build_record()?,
+            _ => {}
+        }
+        self.globals[slot as usize] = v.kept();
+        match slot {
+            FS | FPAT | FIELDWIDTHS if slot == FS || !self.cfg.traditional => {
+                self.mode = slot;
+                if let Arr(a) = &self.globals[PROCINFO as usize] {
+                    let name = Value::text(SPECIAL[slot as usize].as_bytes());
+                    a.borrow_mut().set(b"FS", name);
+                }
+                self.set_splitter()?;
+            }
+            RS => {
+                self.set_separator()?;
+                self.set_splitter()?;
+            }
+            IGNORECASE => {
+                let on = self.globals[slot as usize].truth() && !self.cfg.traditional;
+                if on != self.icase {
+                    self.icase = on;
+                    self.fixed.fill(None);
+                    self.dynamic.clear();
+                    self.last = None;
+                    self.set_separator()?;
+                    self.set_splitter()?;
+                }
+            }
+            CONVFMT | OFMT => {
+                let value = self.globals[slot as usize].clone();
+                let format = self.format_of(&value.plain())?;
+                if slot == OFMT {
+                    self.ofmt = format;
+                } else {
+                    self.convfmt = format;
+                }
+            }
+            LINT => self.lint = self.globals[slot as usize].truth(),
+            _ => {}
+        }
+        Ok(())
+    }
+    pub(super) fn plain_global(&self, slot: u32) -> Vec<u8> {
+        self.globals[slot as usize].plain().to_vec()
+    }
+    fn set_splitter(&mut self) -> Res<()> {
+        if self.cfg.csv {
+            return Ok(());
+        }
+        let spec = self.plain_global(self.mode);
+        self.splitter = match self.mode {
+            FIELDWIDTHS => Splitter::widths(&syntax(&spec))?,
+            FPAT => Splitter::Content(self.dynamic(&spec)?),
+            _ => {
+                let paragraph = matches!(self.separator, Separator::Paragraph);
+                self.splitter_for(&spec, paragraph)?
+            }
+        };
+        Ok(())
+    }
+    /// How a string in place of FS divides a text.
+    pub(super) fn splitter_for(&mut self, spec: &[u8], paragraph: bool) -> Res<Splitter> {
+        Ok(match spec {
+            b" " => Splitter::Space,
+            [] => Splitter::Every,
+            // In UTF-8 any other byte can be part of a character.
+            [b] if b.is_ascii() || self.cfg.bytes => Splitter::Byte(*b, paragraph),
+            _ if units(spec, self.cfg.bytes).nth(1).is_none() => {
+                Splitter::Char(spec.to_vec(), paragraph)
+            }
+            _ => Splitter::Regex(self.dynamic(spec)?),
+        })
+    }
+    fn set_separator(&mut self) -> Res<()> {
+        if self.cfg.csv {
+            return Ok(());
+        }
+        let rs = self.plain_global(RS);
+        let first = units(&rs, self.cfg.bytes).next().map_or(0, |c| c.width());
+        self.separator = match rs.as_slice() {
+            [] => Separator::Paragraph,
+            _ if first < rs.len() && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
+            [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
+            _ => Separator::Char(rs[..first].to_vec()),
+        };
+        Ok(())
+    }
+
+    // The record.
+
+    /// Join the fields when one of them has changed.
+    pub(super) fn build_record(&mut self) -> Res<()> {
+        if !self.record.is_stale() {
+            return Ok(());
+        }
+        let (fields, ofs) = self.record.parts();
+        let ofs = ofs.plain();
+        let mut text = std::mem::take(&mut self.spare);
+        text.clear();
+        for (i, v) in fields.iter().enumerate() {
+            if i > 0 {
+                text.extend_from_slice(&ofs);
+            }
+            text.extend_from_slice(&self.text(v)?);
+        }
+        self.record.rebuilt(&mut text);
+        self.spare = text;
+        Ok(())
+    }
+    /// Replace $0 by the text in TEXT, which gets another buffer.
+    pub(super) fn set_record(&mut self, text: &mut Vec<u8>) {
+        self.record.load(text);
+    }
+    fn set_nf(&mut self, n: f64) -> Res<()> {
+        if n < 0. {
+            return Err("NF set to negative value".into());
+        }
+        if !(0. ..=10_000_000.).contains(&n) {
+            return Err("invalid value assigned to NF".into());
+        }
+        let ofs = self.globals[OFS as usize].clone();
+        let fields = self.record.fields(&self.splitter, ofs)?;
+        fields.resize(n as usize, Unset);
+        Ok(())
+    }
+    #[inline]
+    fn field(&mut self, i: usize) -> Res<Value> {
+        if i > 0 {
+            return self.record.field(i, &self.splitter);
+        }
+        self.build_record()?;
+        Ok(self.record.value())
+    }
+    fn field_index(&self, v: &Value) -> Res<usize> {
+        let n = v.num();
+        if (0. ..=10_000_000.).contains(&n) {
+            return Ok(n as usize);
+        }
+        Err(if n < 0. {
+            format!("attempt to access field {}", n.trunc())
+        } else {
+            "invalid field index".into()
+        }
+        .into())
+    }
+
+    // Variables.
+
+    #[inline]
+    pub(super) fn pop(&mut self) -> Value {
+        self.stack.pop().unwrap_or_default()
+    }
+    fn local_name(&self, i: usize) -> &str {
+        self.frames
+            .last()
+            .and_then(|f| self.code.functions[f.function].params.get(i))
+            .map_or("", String::as_str)
+    }
+    #[cold]
+    fn array_misused(&self, place: &Place) -> Flow {
+        format!(
+            "attempt to use array `{}' in a scalar context",
+            self.describe(place)
+        )
+        .into()
+    }
+    fn describe(&self, place: &Place) -> String {
+        match place {
+            Place::Global(slot) => self.names[*slot].clone(),
+            Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
+            Place::Local(at) => self.local_name(at - self.base).to_owned(),
+            Place::Field(i) => format!("${i}"),
+            Place::Item(array, key) => {
+                let name = self.globals.iter().position(|v| match v {
+                    Arr(a) => Rc::ptr_eq(a, array),
+                    _ => false,
+                });
+                let name = name.map_or("", |slot| self.names[slot].as_str());
+                format!("{name}[\"{}\"]", syntax(&key.plain()))
+            }
+        }
+    }
+    #[inline]
+    fn check_scalar(&self, slot: usize) -> Res<()> {
+        match &self.globals[slot] {
+            v @ (Arr(_) | Pending(_)) if v.array().is_some() => {
+                Err(self.array_misused(&Place::Global(slot)))
+            }
+            _ => Ok(()),
+        }
+    }
+    /// The value of a variable that is neither a number nor a string.
+    #[cold]
+    #[inline(never)]
+    fn unusual(&self, v: &Value, place: &Place) -> Res<Value> {
+        if v.array().is_some() {
+            return Err(self.array_misused(place));
+        }
+        if self.lint && !matches!(place, Place::Item(..)) {
+            let msg = format!(
+                "reference to uninitialized variable `{}'",
+                self.describe(place)
+            );
+            if &*self.globals[LINT as usize].plain() == b"fatal" {
+                return Err(msg.into());
+            }
+            self.warn(&msg);
+        }
+        Ok(Unset)
+    }
+    #[inline]
+    fn scalar(&self, v: &Value, place: impl FnOnce() -> Place) -> Res<Value> {
+        match v {
+            Num(n) => Ok(Num(*n)),
+            Unset | Arr(_) | Pending(_) => self.unusual(v, &place()),
+            _ => Ok(v.clone()),
+        }
+    }
+    fn global_array(&mut self, slot: usize) -> Res<Array> {
+        if let Some(a) = subscripted(&mut self.globals[slot]) {
+            return Ok(a.clone());
+        }
+        Err(format!("attempt to use scalar `{}' as an array", self.names[slot]).into())
+    }
+    fn local_array(&mut self, i: u32) -> Res<Array> {
+        if let Some(a) = subscripted(&mut self.stack[self.base + i as usize]) {
+            return Ok(a.clone());
+        }
+        Err(format!(
+            "attempt to use scalar parameter `{}' as an array",
+            self.local_name(i as usize)
+        )
+        .into())
+    }
+    pub(super) fn pop_array(&mut self) -> Array {
+        self.pop().array().unwrap_or_default()
+    }
+
+    /// The slot of the variable that the text on the stack names.
+    fn symbol(&mut self, assigned: bool) -> Res<usize> {
+        let id = self.pop();
+        let id = syntax(&self.text(&id)?);
+        self.slot(&id).ok_or_else(|| {
+            if assigned {
+                return "cannot assign to arbitrary elements of SYMTAB".into();
+            }
+            format!("reference to uninitialized element `SYMTAB[\"{id}\"] is not allowed'").into()
+        })
+    }
+    /// Take the operands of TARGET from the stack.
+    pub(super) fn place(&mut self, target: Target) -> Res<Place> {
+        Ok(match target {
+            Target::Global(i) => Place::Global(i as usize),
+            Target::Special(i) => Place::Special(i),
+            Target::Local(i) => Place::Local(self.base + i as usize),
+            Target::Field => {
+                let i = self.pop();
+                Place::Field(self.field_index(&i)?)
+            }
+            Target::GlobalItem(i) => {
+                let key = self.pop();
+                Place::Item(self.global_array(i as usize)?, key)
+            }
+            Target::LocalItem(i) => {
+                let key = self.pop();
+                Place::Item(self.local_array(i)?, key)
+            }
+            Target::Item => {
+                let key = self.pop();
+                Place::Item(self.pop_array(), key)
+            }
+            Target::Symbol => Place::of(self.symbol(true)?),
+        })
+    }
+    pub(super) fn read(&mut self, place: &Place) -> Res<Value> {
+        match place {
+            Place::Global(slot) => self.scalar(&self.globals[*slot], || Place::Global(*slot)),
+            Place::Special(slot) => self.special(*slot),
+            Place::Local(at) => self.scalar(&self.stack[*at], || Place::Local(*at)),
+            Place::Field(i) => self.field(*i),
+            Place::Item(array, key) => {
+                let hold;
+                let look = look!(self, key, hold);
+                let mut table = array.borrow_mut();
+                let v = &*table.entry(look);
+                self.scalar(v, || Place::Item(array.clone(), key.clone()))
+            }
+        }
+    }
+    pub(super) fn write(&mut self, place: Place, v: Value) -> Res<()> {
+        match place {
+            Place::Global(slot) => {
+                if matches!(self.globals[slot], Arr(_) | Pending(_)) {
+                    self.check_scalar(slot)?;
+                }
+                self.globals[slot] = v.kept();
+            }
+            Place::Special(slot) => self.set_special(slot, v)?,
+            Place::Local(at) => {
+                if self.stack[at].array().is_some() {
+                    return Err(self.array_misused(&Place::Local(at)));
+                }
+                self.stack[at] = v.kept();
+            }
+            Place::Field(0) => {
+                let mut text = self.text(&v)?.to_vec();
+                self.set_record(&mut text);
+            }
+            Place::Field(i) => {
+                let ofs = self.globals[OFS as usize].clone();
+                let fields = self.record.fields(&self.splitter, ofs)?;
+                if fields.len() < i {
+                    fields.resize(i, Unset);
+                }
+                fields[i - 1] = v.kept();
+            }
+            Place::Item(array, key) => {
+                let hold;
+                let look = look!(self, key, hold);
+                let mut table = array.borrow_mut();
+                let slot = table.entry(look);
+                if matches!(slot, Arr(_) | Pending(_)) && slot.array().is_some() {
+                    drop(table);
+                    return Err(self.array_misused(&Place::Item(array, key)));
+                }
+                *slot = v.kept();
+            }
+        }
+        Ok(())
+    }
+    #[inline]
+    fn special(&mut self, slot: u32) -> Res<Value> {
+        if slot == NF {
+            return Ok(Num(self.record.count(&self.splitter)? as f64));
+        }
+        self.scalar(&self.globals[slot as usize], || Place::Special(slot))
+    }
+    /// The last N values joined, with a separator between them.
+    fn join(&mut self, n: usize, separator: Option<u32>) -> Res<()> {
+        let mut out = std::mem::take(&mut self.scratch);
+        out.clear();
+        let base = self.stack.len() - n;
+        for (i, v) in self.stack[base..].iter().enumerate() {
+            if let (Some(slot), true) = (separator, i > 0) {
+                out.extend_from_slice(&self.globals[slot as usize].plain());
+            }
+            match v.bytes() {
+                Some(s) => out.extend_from_slice(s),
+                None => out.extend_from_slice(&self.text(v)?),
+            }
+        }
+        self.stack.truncate(base);
+        self.stack.push(Value::text(&out));
+        self.scratch = out;
+        Ok(())
+    }
+    /// Append the last N values to the variable at TARGET, in place if
+    /// nothing else holds its bytes.
+    fn extend(&mut self, target: Target, n: usize) -> Res<()> {
+        let base = self.stack.len() - n;
+        let place = match target {
+            Target::Global(i) => Place::Global(i as usize),
+            Target::Local(i) => Place::Local(self.base + i as usize),
+            _ => return Err("invalid assignment target".into()),
+        };
+        // Check that this is no array before its value is taken out.
+        self.read(&place)?;
+        let mut v = std::mem::take(self.variable(&place)?);
+        let own = match &mut v {
+            Long {
+                input: false,
+                start: 0,
+                len,
+                buf,
+            } if *len as usize == buf.len() => Rc::get_mut(buf).map(|text| (text, len)),
+            _ => None,
+        };
+        if let Some((text, len)) = own {
+            for v in &self.stack[base..] {
+                text.extend_from_slice(&self.text(v)?);
+            }
+            if let Ok(size) = u32::try_from(text.len()) {
+                *len = size;
+            } else {
+                v = Value::text(text);
+            }
+        } else {
+            let mut buf = self.pool.pop().unwrap_or_default();
+            if let Some(text) = Rc::get_mut(&mut buf) {
+                text.clear();
+                for v in std::iter::once(&v).chain(&self.stack[base..]) {
+                    text.extend_from_slice(&self.text(v)?);
+                }
+            }
+            v = Value::shared(&buf, false);
+            if !matches!(v, Long { .. }) {
+                self.pool.push(buf);
+            }
+        }
+        self.stack.truncate(base);
+        *self.variable(&place)? = v;
+        Ok(())
+    }
+    fn variable(&mut self, place: &Place) -> Res<&mut Value> {
+        match place {
+            Place::Global(slot) => Ok(&mut self.globals[*slot]),
+            Place::Local(at) => Ok(&mut self.stack[*at]),
+            _ => Err("invalid assignment target".into()),
+        }
+    }
+
+    // Running.
+
+    /// Make the assignments of the command line. What each name is can be
+    /// told then.
+    pub(super) fn assign(&mut self) -> Res<()> {
+        for (name, v) in self.cfg.vars.clone() {
+            self.set(&name, Value::input(&v))?;
+        }
+        if let Arr(info) = &self.globals[PROCINFO as usize] {
+            info.borrow_mut().set(b"identifiers", self.identifiers());
+        }
+        Ok(())
+    }
+
+    pub(super) fn execute(&mut self) -> Res<()> {
+        self.assign()?;
+        match self.rules() {
+            Err(Flow::Exit) => {}
+            r => r?,
+        }
+        match self.hook(self.code.end, "END") {
+            Err(Flow::Exit) => Ok(()),
+            r => r,
+        }
+    }
+    fn rules(&mut self) -> Res<()> {
+        self.hook(self.code.begin, "BEGIN")?;
+        if !self.code.reads {
+            return Ok(());
+        }
+        while self.next_record()? {
+            let mut text = std::mem::take(&mut self.scratch);
+            self.set_record(&mut text);
+            self.scratch = text;
+            match self.run(self.code.records) {
+                Ok(()) | Err(Flow::Next) => {}
+                Err(Flow::NextFile) => self.end_file()?,
+                Err(f) => return Err(f),
+            }
+        }
+        Ok(())
+    }
+    /// Run from ENTRY to the end of its rules.
+    pub(super) fn run(&mut self, entry: usize) -> Res<()> {
+        if matches!(self.code.ops[entry], Op::End) {
+            return Ok(());
+        }
+        let levels = (self.stack.len(), self.frames.len(), self.iters.len());
+        let (base, held) = (self.base, self.held);
+        if self.depth >= 1000 {
+            return Err("function call stack memory exhausted".into());
+        }
+        self.depth += 1;
+        let code = self.code.clone();
+        let result = self.steps(&code, entry);
+        self.depth -= 1;
+        if result.is_err() {
+            self.stack.truncate(levels.0);
+            self.frames.truncate(levels.1);
+            self.iters.truncate(levels.2);
+            (self.base, self.held) = (base, held);
+        }
+        result
+    }
+    /// Call a function of the program from outside of its operations.
+    pub(super) fn invoke(&mut self, f: usize, args: [Value; 4]) -> Res<Value> {
+        let n = args.len();
+        self.stack.extend(args);
+        self.enter(f, n, STOP)?;
+        self.run(self.code.functions[f].entry)?;
+        Ok(self.pop())
+    }
+    #[inline]
+    fn enter(&mut self, f: usize, n: usize, pc: usize) -> Res<()> {
+        let params = self.code.functions[f].params.len();
+        for _ in n..params {
+            self.stack.push(Unset);
+        }
+        if n > params {
+            let len = self.stack.len();
+            self.stack.truncate(len - (n - params));
+        }
+        let base = self.stack.len() - params;
+        for v in &mut self.stack[base..] {
+            if matches!(v, Long { .. }) {
+                *v = std::mem::take(v).kept();
+            }
+        }
+        // What the caller has on the stack stays there until this returns.
+        let held = self.stack[self.base..base].iter().map(Value::held).sum();
+        self.held += held;
+        self.frames.push(Frame {
+            pc,
+            base: self.base,
+            function: f,
+            iters: self.iters.len(),
+            held,
+        });
+        self.base = base;
+        let used = self.stack.len() * std::mem::size_of::<Value>()
+            + self.frames.len() * std::mem::size_of::<Frame>()
+            + self.held;
+        if used > BUDGET {
+            return Err("function call stack memory exhausted".into());
+        }
+        Ok(())
+    }
+
+    fn steps(&mut self, code: &Code, entry: usize) -> Res<()> {
+        let ops = code.ops.as_slice();
+        let mut pc = entry;
+        loop {
+            let op = ops[pc];
+            self.at = pc;
+            pc += 1;
+            match op {
+                Op::Num(n) => self.stack.push(Num(n)),
+                Op::Const(i) => self.stack.push(code.values[i as usize].clone()),
+                Op::Global(i) => {
+                    let v = &self.globals[i as usize];
+                    if let Num(n) = v {
+                        self.stack.push(Num(*n));
+                        continue;
+                    }
+                    let v = self.scalar(v, || Place::Global(i as usize))?;
+                    self.stack.push(v);
+                }
+                Op::Special(i) => {
+                    let v = self.special(i)?;
+                    self.stack.push(v);
+                }
+                Op::Local(i) => {
+                    let at = self.base + i as usize;
+                    if let Num(n) = self.stack[at] {
+                        self.stack.push(Num(n));
+                        continue;
+                    }
+                    let v = self.scalar(&self.stack[at], || Place::Local(at))?;
+                    self.stack.push(v);
+                }
+                Op::GlobalAny(NF) => {
+                    let v = self.special(NF)?;
+                    self.stack.push(v);
+                }
+                Op::GlobalAny(i) => self.stack.push(self.globals[i as usize].clone()),
+                Op::LocalAny(i) => self.stack.push(self.stack[self.base + i as usize].clone()),
+                Op::GlobalArg(i) => {
+                    let v = argument(&mut self.globals[i as usize]);
+                    self.stack.push(v);
+                }
+                Op::LocalArg(i) => {
+                    let v = argument(&mut self.stack[self.base + i as usize]);
+                    self.stack.push(v);
+                }
+                Op::ItemArg(target) => {
+                    let v = match self.place(target)? {
+                        Place::Item(array, key) => {
+                            let hold;
+                            let look = look!(self, key, hold);
+                            let mut table = array.borrow_mut();
+                            argument(table.entry(look))
+                        }
+                        Place::Global(slot) => argument(&mut self.globals[slot]),
+                        Place::Special(slot) if slot != NF => self.globals[slot as usize].clone(),
+                        place => self.read(&place)?,
+                    };
+                    self.stack.push(v);
+                }
+                Op::Field(i) => {
+                    let v = self.field(i as usize)?;
+                    self.stack.push(v);
+                }
+                Op::FieldTop => {
+                    let i = self.pop();
+                    let v = self.field(self.field_index(&i)?)?;
+                    self.stack.push(v);
+                }
+                Op::Load(Target::Symbol) => {
+                    let place = Place::of(self.symbol(false)?);
+                    let v = self.read(&place)?;
+                    self.stack.push(v);
+                }
+                Op::Load(target) => {
+                    let place = self.place(target)?;
+                    let v = self.read(&place)?;
+                    self.stack.push(v);
+                }
+                Op::GlobalArray(i) => {
+                    let a = self.global_array(i as usize)?;
+                    self.stack.push(Arr(a));
+                }
+                Op::LocalArray(i) => {
+                    let a = self.local_array(i)?;
+                    self.stack.push(Arr(a));
+                }
+                Op::SubArray => {
+                    let key = self.pop();
+                    let array = self.pop_array();
+                    let hold;
+                    let look = look!(self, key, hold);
+                    let inner = subscripted(array.borrow_mut().entry(look)).cloned();
+                    let Some(inner) = inner else {
+                        let name = self.describe(&Place::Item(array, key));
+                        return Err(format!("attempt to use scalar `{name}' as an array").into());
+                    };
+                    self.stack.push(Arr(inner));
+                }
+                Op::SymbolArray => {
+                    let slot = self.symbol(false)?;
+                    let a = self.global_array(slot)?;
+                    self.stack.push(Arr(a));
+                }
+                Op::Table(symbols) => {
+                    let table = self.table(symbols)?;
+                    self.stack.push(table);
+                }
+                Op::Join(n) => self.join(n as usize, Some(SUBSEP))?,
+                Op::Concat(n) => self.join(n as usize, None)?,
+                Op::Pop => {
+                    self.pop();
+                }
+                Op::Store(Target::Global(i), keep) => {
+                    let slot = &mut self.globals[i as usize];
+                    if matches!(slot, Arr(_) | Pending(_)) {
+                        self.check_scalar(i as usize)?;
+                    }
+                    let v = self.stack.pop().unwrap_or_default().kept();
+                    if keep {
+                        self.stack.push(v.clone());
+                    }
+                    let old = std::mem::replace(&mut self.globals[i as usize], v);
+                    if let Long { mut buf, .. } = old {
+                        // The next string that grows can have the buffer.
+                        if self.pool.len() < 4 && Rc::get_mut(&mut buf).is_some() {
+                            self.pool.push(buf);
+                        }
+                    }
+                }
+                Op::Store(target, keep) => {
+                    let place = self.place(target)?;
+                    let v = self.pop();
+                    if keep {
+                        self.stack.push(v.clone());
+                    }
+                    self.write(place, v)?;
+                }
+                Op::Update(Target::Global(i), m, false) if self.top_updates(i, m) => {}
+                Op::Step(Target::Global(i), up, _, false) if self.steps_global(i, up) => {}
+                Op::Update(target, m, keep) => {
+                    let place = self.place(target)?;
+                    let by = self.pop();
+                    if let Some(v) = self.update_number(&place, m, &by)? {
+                        if keep {
+                            self.stack.push(v);
+                        }
+                        continue;
+                    }
+                    let old = self.read(&place)?;
+                    let new = self.math(m, &old, &by, true)?;
+                    if keep {
+                        self.stack.push(new.clone());
+                    }
+                    self.write(place, new)?;
+                }
+                Op::Step(target, up, post, keep) => {
+                    let place = self.place(target)?;
+                    let m = if up { Math::Add } else { Math::Sub };
+                    if let Some(Num(n)) = self.update_number(&place, m, &Num(1.))? {
+                        if keep {
+                            // Adding one and taking it away again need not
+                            // give the old value.
+                            self.stack.push(Num(if post { self.before } else { n }));
+                        }
+                        continue;
+                    }
+                    let old = self.read(&place)?;
+                    let new = self.math(m, &old, &Num(1.), false)?;
+                    self.write(place, new.clone())?;
+                    if keep {
+                        self.stack.push(match old {
+                            _ if !post => new,
+                            Big(_) => old,
+                            _ => Num(old.num()),
+                        });
+                    }
+                }
+                Op::Extend(target, n) => self.extend(target, n as usize)?,
+                Op::Math(m) => {
+                    if let ([.., Num(x), Num(y)], false) = (self.stack.as_mut_slice(), self.exact) {
+                        if let Some(n) = update(m, *x, *y) {
+                            *x = n;
+                            self.stack.pop();
+                            continue;
+                        }
+                    }
+                    let b = self.pop();
+                    let a = self.pop();
+                    let v = self.math(m, &a, &b, false)?;
+                    self.stack.push(v);
+                }
+                Op::MathNum(m, y) => {
+                    if let (Some(Num(x)), false) = (self.stack.last_mut(), self.exact) {
+                        if let Some(n) = update(m, *x, y) {
+                            *x = n;
+                            continue;
+                        }
+                    }
+                    let a = self.pop();
+                    let v = self.math(m, &a, &Num(y), false)?;
+                    self.stack.push(v);
+                }
+                Op::Compare(cmp) => {
+                    let b = self.pop();
+                    let a = self.pop();
+                    let v = self.satisfies(cmp, &a, &b)?;
+                    self.stack.push(v.into());
+                }
+                Op::Negate | Op::Plus => {
+                    let v = self.pop();
+                    let m = if matches!(op, Op::Plus) {
+                        Math::Add
+                    } else {
+                        Math::Sub
+                    };
+                    let v = match v {
+                        Num(n) if n.is_nan() && matches!(op, Op::Negate) => Num(-n),
+                        v => self.math(m, &Num(0.), &v, false)?,
+                    };
+                    self.stack.push(v);
+                }
+                Op::Not => {
+                    let v = self.pop().truth();
+                    self.stack.push((!v).into());
+                }
+                Op::Truth => {
+                    let v = self.pop().truth();
+                    self.stack.push(v.into());
+                }
+                Op::Match(regex, sense) => {
+                    let re = self.regex(regex)?;
+                    let v = self.pop();
+                    let hit = self.matches(&re, &self.text(&v)?)?;
+                    self.stack.push((hit == sense).into());
+                }
+                Op::MatchRecord(i) => {
+                    let re = self.regex(Regex::Fixed(i))?;
+                    self.build_record()?;
+                    let hit = self.matches(&re, self.record.text())?;
+                    self.stack.push(hit.into());
+                }
+                Op::In | Op::InGlobal(_) | Op::InLocal(_) => {
+                    let array = match op {
+                        Op::InGlobal(i) => self.global_array(i as usize)?,
+                        Op::InLocal(i) => self.local_array(i)?,
+                        _ => self.pop_array(),
+                    };
+                    let key = self.pop();
+                    let hold;
+                    let look = look!(self, key, hold);
+                    let hit = array.borrow().get(look).is_some();
+                    self.stack.push(hit.into());
+                }
+                Op::Jump(to) => pc = to as usize,
+                Op::JumpIf(when, to) => {
+                    if self.pop().truth() == when {
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpCompareNum(cmp, when, to, y) => {
+                    let a = self.pop();
+                    let hit = match a {
+                        Num(x) => compares(cmp, x, y),
+                        _ => self.satisfies(cmp, &a, &Num(y))?,
+                    };
+                    if hit == when {
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpGlobalInt(cmp, when, to, i, y) => {
+                    let v = &self.globals[i as usize];
+                    let y = f64::from(y);
+                    let hit = match v {
+                        Num(x) => compares(cmp, *x, y),
+                        _ => {
+                            let v = self.scalar(v, || Place::Global(i as usize))?;
+                            self.satisfies(cmp, &v, &Num(y))?
+                        }
+                    };
+                    if hit == when {
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpCompare(cmp, when, to) => {
+                    let b = self.pop();
+                    let a = self.pop();
+                    if self.satisfies(cmp, &a, &b)? == when {
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpCase(to) => {
+                    let w = self.pop();
+                    let v = self.stack.last().unwrap_or(&Unset);
+                    let hit = match (v.numeric(), w.numeric()) {
+                        (Some(_), Some(_)) => v.cmp_value(&w).is_eq(),
+                        _ => *self.text(v)? == *self.text(&w)?,
+                    };
+                    if hit {
+                        self.pop();
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpCaseMatch(i, to) => {
+                    let re = self.regex(Regex::Fixed(i))?;
+                    let v = self.stack.last().unwrap_or(&Unset);
+                    if self.matches(&re, &self.text(v)?)? {
+                        self.pop();
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpActive(i, to) => {
+                    if self.active[i as usize] {
+                        pc = to as usize;
+                    }
+                }
+                Op::SetActive(i, on) => self.active[i as usize] = on,
+                Op::IterStart => {
+                    let array = self.pop_array();
+                    let order = match &self.globals[PROCINFO as usize] {
+                        Arr(info) => info
+                            .borrow()
+                            .get(Look::Bytes(b"sorted_in"))
+                            .map_or_else(String::new, |v| syntax(&v.plain())),
+                        _ => String::new(),
+                    };
+                    let keys = self.keys(&array, &order)?;
+                    self.iters.push(keys.into_iter());
+                }
+                Op::IterNext(target, to) => match self.iters.last_mut().and_then(Iterator::next) {
+                    None => pc = to as usize,
+                    Some(key) => {
+                        let place = self.place(target)?;
+                        let v = match &key {
+                            Key::Long(s) => Value::text(s),
+                            _ => key.text().into_value(),
+                        };
+                        self.write(place, v)?;
+                    }
+                },
+                Op::IterEnd => {
+                    self.iters.pop();
+                }
+                Op::Print(n, dest) => self.print(n as usize, dest)?,
+                Op::Printf(n, dest) => self.printf(n as usize, dest)?,
+                Op::Getline(source, target) => {
+                    let n = self.getline(source, target)?;
+                    self.stack.push(Num(n));
+                }
+                Op::Call(f, n) => {
+                    self.enter(f as usize, n as usize, pc)?;
+                    pc = code.functions[f as usize].entry;
+                }
+                Op::Named => {
+                    let v = self.pop();
+                    let id = syntax(&self.text(&v)?);
+                    let id = id.strip_prefix("awk::").unwrap_or(&id);
+                    let called = match code.function(id) {
+                        Some(f) => f as f64,
+                        None => match modules::callable(&self.cfg.modules, id) {
+                            Some(i) => -1. - i as f64,
+                            None => {
+                                return Err(format!(
+                                    "`{id}' is not a function, so it cannot be called indirectly"
+                                )
+                                .into())
+                            }
+                        },
+                    };
+                    self.stack.push(Num(called));
+                }
+                Op::CallNamed(n) => {
+                    let n = n as usize;
+                    let called = self.stack.remove(self.stack.len() - n - 1).num();
+                    if called >= 0. {
+                        self.enter(called as usize, n, pc)?;
+                        pc = code.functions[called as usize].entry;
+                        continue;
+                    }
+                    let name = modules::name((-1. - called) as usize);
+                    let v = if modules::BUILTINS.contains(&name) {
+                        self.named(name, n)?
+                    } else {
+                        self.module_call(name, n)?
+                    };
+                    self.stack.push(v);
+                }
+                Op::Module(i, n) => {
+                    let v = self.module_call(&code.texts[i as usize], n as usize)?;
+                    self.stack.push(v);
+                }
+                Op::Inplace(start) => {
+                    self.library = "";
+                    if start {
+                        self.begin_file()?;
+                    } else {
+                        self.end_edit("inplace:66: ")?;
+                    }
+                }
+                Op::Count(i) => self.counts[i as usize] += 1,
+                Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
+                Op::Return => {
+                    let v = self.pop();
+                    self.stack.truncate(self.base);
+                    self.stack.push(v);
+                    let Some(frame) = self.frames.pop() else {
+                        return Ok(());
+                    };
+                    self.iters.truncate(frame.iters);
+                    self.base = frame.base;
+                    self.held -= frame.held;
+                    if frame.pc == STOP {
+                        return Ok(());
+                    }
+                    pc = frame.pc;
+                }
+                Op::Builtin(b, n) => {
+                    let v = self.builtin(b, n as usize)?;
+                    self.stack.push(v);
+                }
+                Op::Split(separator, content, keep) => {
+                    let n = self.split(separator, content, keep)?;
+                    self.stack.push(Num(n as f64));
+                }
+                Op::MatchCall(regex, groups) => {
+                    let n = self.match_call(regex, groups)?;
+                    self.stack.push(Num(n));
+                }
+                Op::Substitute(i) => {
+                    let (regex, all, edit) = code.edits[i as usize];
+                    let n = self.substitute(regex, all, edit)?;
+                    self.stack.push(Num(n as f64));
+                }
+                Op::Gensub(regex, given) => {
+                    let v = self.gensub(regex, given)?;
+                    self.stack.push(v);
+                }
+                Op::Sort(n, indices) => {
+                    let n = self.sort_array(n as usize, indices)?;
+                    self.stack.push(Num(n as f64));
+                }
+                Op::Delete(target) => {
+                    let Place::Item(array, key) = self.place(target)? else {
+                        unreachable!()
+                    };
+                    let hold;
+                    let look = look!(self, key, hold);
+                    array.borrow_mut().remove(look);
+                }
+                Op::DeleteAll => self.pop_array().borrow_mut().clear(),
+                Op::Next => return Err(Flow::Next),
+                Op::NextFile => return Err(Flow::NextFile),
+                Op::Exit(given) => {
+                    if given {
+                        self.status = self.pop().num() as i64 as u8;
+                    }
+                    return Err(Flow::Exit);
+                }
+                Op::End => {
+                    // What the library did last is the place to name.
+                    if matches!(ops[pc - 2], Op::Inplace(_)) && !self.library.is_empty() {
+                        self.at = usize::MAX;
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Update a global variable by the number on the stack, if both are plain
+    /// numbers.
+    #[inline(always)]
+    fn top_updates(&mut self, i: u32, m: Math) -> bool {
+        if let (Some(Num(y)), Num(x), false) =
+            (self.stack.last(), &mut self.globals[i as usize], self.exact)
+        {
+            if let Some(n) = update(m, *x, *y) {
+                *x = n;
+                self.stack.pop();
+                return true;
+            }
+        }
+        false
+    }
+    #[inline(always)]
+    fn steps_global(&mut self, i: u32, up: bool) -> bool {
+        match &mut self.globals[i as usize] {
+            Num(x) if !self.exact => {
+                *x += if up { 1. } else { -1. };
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Update a number where it stands. None if it takes more than that.
+    #[inline]
+    fn update_number(&mut self, place: &Place, m: Math, by: &Value) -> Res<Option<Value>> {
+        let Num(by) = by else {
+            return Ok(None);
+        };
+        if self.exact {
+            return Ok(None);
+        }
+        let mut table;
+        let slot = match place {
+            Place::Global(slot) => &mut self.globals[*slot],
+            Place::Local(at) => &mut self.stack[*at],
+            Place::Item(array, key) => {
+                let hold;
+                let look = look!(self, key, hold);
+                table = array.borrow_mut();
+                table.entry(look)
+            }
+            _ => return Ok(None),
+        };
+        let old = match slot {
+            Num(n) => *n,
+            Unset if !self.lint => 0.,
+            _ => return Ok(None),
+        };
+        let Some(n) = update(m, old, *by) else {
+            return Ok(None);
+        };
+        self.before = old;
+        *slot = Num(n);
+        Ok(Some(Num(n)))
+    }
+
+    /// Write the last N values and what separates them.
+    fn print(&mut self, n: usize, dest: Dest) -> Res<()> {
+        let path = (dest != Dest::Stdout).then(|| self.pop());
+        let mut line = std::mem::take(&mut self.scratch);
+        line.clear();
+        if n == 0 {
+            self.build_record()?;
+            line.extend_from_slice(self.record.text());
+        }
+        let base = self.stack.len() - n;
+        for (i, v) in self.stack[base..].iter().enumerate() {
+            if i > 0 {
+                line.extend_from_slice(&self.globals[OFS as usize].plain());
+            }
+            match v.bytes() {
+                Some(s) => line.extend_from_slice(s),
+                None => line.extend_from_slice(&self.text_as(v, true)?),
+            }
+        }
+        self.stack.truncate(base);
+        line.extend_from_slice(&self.globals[ORS as usize].plain());
+        self.output(dest, path, &line)?;
+        self.scratch = line;
+        Ok(())
+    }
+    fn printf(&mut self, n: usize, dest: Dest) -> Res<()> {
+        let path = (dest != Dest::Stdout).then(|| self.pop());
+        if n == 0 {
+            return Err("printf: no arguments".into());
+        }
+        let mut out = std::mem::take(&mut self.scratch);
+        out.clear();
+        self.formatted(n, &mut out)?;
+        self.output(dest, path, &out)?;
+        self.scratch = out;
+        Ok(())
+    }
+    /// Append the last N values, of which the first is the format.
+    pub(super) fn formatted(&mut self, n: usize, out: &mut Vec<u8>) -> Res<()> {
+        let base = self.stack.len() - n;
+        let first = std::mem::take(&mut self.stack[base]);
+        let format = match first.bytes() {
+            Some(s) => self.format_of(s)?,
+            None => {
+                let text = self.text(&first)?;
+                self.format_of(&text)?
+            }
+        };
+        self.format(out, &format, &self.stack[base + 1..], false)?;
+        self.stack.truncate(base);
+        Ok(())
+    }
+    #[inline]
+    fn output(&mut self, dest: Dest, path: Option<Value>, data: &[u8]) -> Res<()> {
+        let Some(path) = path else {
+            return self.streams.print(data);
+        };
+        if self.cfg.sandbox {
+            return Err("redirection not allowed in sandbox mode".into());
+        }
+        let path = self.text(&path)?;
+        self.streams.output(dest, &path, data)
+    }
+
+    /// The subscripts of ARRAY in ORDER.
+    pub(super) fn keys(&mut self, array: &Array, order: &str) -> Res<Vec<Key>> {
+        if order.is_empty() || order == "@unsorted" {
+            let mut keys: Vec<Key> = array.borrow().iter().map(|(k, _)| k.clone()).collect();
+            keys.sort_unstable_by(|a, b| match (a.look(), b.look()) {
+                (Look::Int(a), Look::Int(b)) => a.cmp(&b),
+                (Look::Int(_), _) => Ordering::Greater,
+                (_, Look::Int(_)) => Ordering::Less,
+                (Look::Bytes(a), Look::Bytes(b)) => a.cmp(b),
+            });
+            return Ok(keys);
+        }
+        let entries = self.sorted(array, order)?;
+        Ok(entries.into_iter().map(|(key, _)| key).collect())
+    }
+}
