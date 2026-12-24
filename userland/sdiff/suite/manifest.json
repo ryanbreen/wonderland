@@ -49,6 +49,9 @@
     {"id": "program-status", "argv": ["--diff-program=false", "m", "t"], "fixture": "program-status", "source": "gnu"},
     {"id": "program-absent", "argv": ["--diff-program=./list", "m", "t"], "fixture": "program-absent", "source": "gnu"},
     {"id": "program-output", "argv": ["--diff-program=diff", "-o", "out", "-w", "40", "m", "t"], "tree": ["out"], "fixture": "program-output", "source": "gnu"},
-    {"id": "program-output-absent", "argv": ["--diff-program=./list", "-o", "out", "m", "t"], "fixture": "program-output-absent", "source": "gnu"}
+    {"id": "program-output-absent", "argv": ["--diff-program=./list", "-o", "out", "m", "t"], "fixture": "program-output-absent", "source": "gnu"},
+    {"id": "program-folders", "argv": ["-w", "40", "-s", "l", "r"], "source": "gnu", "fixture": "program-folders"},
+    {"id": "program-folder-and-file", "argv": ["l", "r/f"], "source": "gnu", "fixture": "program-folders"},
+    {"id": "program-folders-merged", "argv": ["-o", "out", "l", "r"], "source": "gnu", "fixture": "program-folders"}
   ]
 }
