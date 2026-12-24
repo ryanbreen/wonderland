@@ -3,3 +3,15 @@ small	freebsd-unsupported	privileged
 gateway	run	unprivileged
 gateway	freebsd-unsupported	privileged
 missing	run	unprivileged
+tos-large	run	unprivileged
+tos-text	run	unprivileged
+ttl-zero	run	unprivileged
+ttl-large	run	unprivileged
+timeout-zero	run	unprivileged
+timeout-text	run	unprivileged
+linger-zero	run	unprivileged
+preload-text	run	unprivileged
+pattern-text	run	unprivileged
+flood-interval	run	unprivileged
+size-large	run	unprivileged
+count-text	run	unprivileged
