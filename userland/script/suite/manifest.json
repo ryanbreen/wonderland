@@ -12,6 +12,10 @@
     {"id":"link","argv":["-q","-c","true"],"source":"gnu","fixture":"link"},
     {"id":"limit","env":{"SHELL":"/bin/sh"},"argv":["-q","-o","2","-c","echo over"],"source":"gnu"},
     {"id":"banner","env":{"SHELL":"/bin/sh"},"argv":["-c","echo test","out"],"source":"gnu"},
-    {"id": "default-shell", "argv": ["-qe", "-c", "x='a  b'; echo \"$x\"; exit 5"], "source": "gnu"}
+    {"id": "default-shell", "argv": ["-qe", "-c", "x='a  b'; echo \"$x\"; exit 5"], "source": "gnu"},
+    {"id":"shell-missing","env":{"SHELL":"/nonexistent/nosuchsh"},"argv":["-q","-c","true"],"source":"gnu"},
+    {"id":"shell-missing-banner","env":{"SHELL":"nosuchsh"},"argv":["-c","true","out"],"source":"gnu"},
+    {"id":"shell-missing-return","env":{"SHELL":"/nonexistent/nosuchsh"},"argv":["-qe","-c","true"],"source":"gnu"},
+    {"id":"shell-by-name","env":{"SHELL":"/nonexistent/sh"},"argv":["-qe","-c","echo \"$SHELL\"; exit 4"],"source":"gnu"}
   ]
 }

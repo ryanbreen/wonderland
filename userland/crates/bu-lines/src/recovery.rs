@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, Initialization in ex and vi, Preserve, Recover and -r.
-use super::{command_line, Editor, Result, MODIFIED, WRITE};
+use super::{command_line, seen, without_controls, Editor, Result, MODIFIED, WRITE};
 use std::{
     env,
     ffi::OsStr,
@@ -18,7 +18,9 @@ const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
 // Private format v1: signature, Unix nanoseconds (u128 LE), buffer length
 // (u64 LE), absolute pathname terminated by NUL, then exact buffer bytes.
-const MAGIC: &[u8] = b"Breenix ex recovery 1\n";
+const MAGIC: &[u8] = b"Wonderland ex recovery 1\n";
+// Earlier builds wrote the same format under this signature.
+const EARLIER: &[u8] = b"Breenix ex recovery 1\n";
 const PREFIX: &str = ".bu-ex-";
 
 fn same(a: &Metadata, b: &Metadata) -> bool {
@@ -92,9 +94,12 @@ struct Record {
 fn read_record(path: &Path) -> io::Result<Record> {
     let meta = fs::symlink_metadata(path)?;
     let mut reader = BufReader::new(checked_file(path, &meta, true)?);
-    let mut signature = [0; MAGIC.len()];
-    reader.read_exact(&mut signature)?;
-    if signature != MAGIC {
+    let mut signature = Vec::new();
+    let longest = MAGIC.len() as u64;
+    (&mut reader)
+        .take(longest)
+        .read_until(b'\n', &mut signature)?;
+    if signature != MAGIC && signature != EARLIER {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut time = [0; size_of::<u128>()];
@@ -130,13 +135,35 @@ fn key(name: &[u8]) -> Result<Vec<u8>> {
 }
 
 impl Editor {
-    fn startup_commands(&mut self, mut input: impl BufRead, out: &mut dyn Write) -> Result<()> {
+    /// Run the commands of `source`. One that fails is named with its place, and the rest
+    /// still run, as Vim's reference manual has it for its startup files.
+    fn startup_commands(
+        &mut self,
+        source: &[u8],
+        mut input: impl BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let mut next = 1;
         while !self.done() {
             let Some(line) = command_line(&mut input)? else {
                 break;
             };
-            if !line.trim_ascii().is_empty() {
-                self.command(&line, &mut input, out)?;
+            let at = next;
+            next += 1 + line.iter().filter(|&&b| b == b'\n').count();
+            if line.trim_ascii().is_empty() {
+                continue;
+            }
+            if let Err(error) = self.command(&line, &mut input, out) {
+                self.checkpoint()?;
+                let mut text = source.to_vec();
+                text.extend(format!(": line {at}: ").into_bytes());
+                text.extend(self.explain(error));
+                text.push(b'\n');
+                if io::stderr().is_terminal() {
+                    text = without_controls(&text);
+                }
+                io::stderr().write_all(&text).map_err(|_| WRITE)?;
+                self.failed = true;
             }
         }
         Ok(())
@@ -156,7 +183,7 @@ impl Editor {
             Err(_) if io::stdin().is_terminal() => return self.diagnose(STARTUP, out),
             Err(_) => return Err(STARTUP),
         };
-        self.startup_commands(BufReader::new(file), out)
+        self.startup_commands(path.as_os_str().as_bytes(), BufReader::new(file), out)
     }
 
     pub fn initialize(&mut self, out: &mut dyn Write) -> Result<()> {
@@ -167,7 +194,7 @@ impl Editor {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
         if let Some(commands) = env::var_os("EXINIT") {
-            self.startup_commands(commands.as_bytes(), out)?;
+            self.startup_commands(b"EXINIT", commands.as_bytes(), out)?;
         } else if let Some(dir) = &home {
             self.exrc(dir, out)?;
         }
@@ -305,7 +332,7 @@ impl Editor {
 
     pub fn list_recovery(&self, out: &mut dyn Write) -> Result<()> {
         for record in self.records()? {
-            out.write_all(&record.name)
+            out.write_all(&seen(&record.name))
                 .and_then(|()| out.write_all(b"\n"))
                 .map_err(|_| WRITE)?;
         }

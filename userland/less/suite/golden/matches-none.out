@@ -1,0 +1,35 @@
+before 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 5 visible true
+1|red one
+2|RED two
+3|other
+4|red three
+5|rest 1
+6|case
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 47 visible true
+1|red one
+2|RED two
+3|other
+4|red three
+5|rest 1
+6|No previous regular expression  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 34 visible true
+1|red one
+2|RED two
+3|other
+4|red three
+5|rest 1
+6|Pattern not found  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 2 visible true
+1|red one
+2|RED two
+3|other
+4|red three
+5|rest 1
+6|:
+after 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x64 cursor 1 1 visible true

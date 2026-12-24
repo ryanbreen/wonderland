@@ -75,10 +75,12 @@ Other differences have no row:
 - `--extension` lists `gz/tgz` for gzip, where the reference adds names of other
   formats. It lists `zip` for ZIP files, which the reference does not. Directories
   and pipes give `???`.
-- With `-z`, the messages for damaged data are our own. There is no Zstandard
-  decoder, so the answer is an error, in the form that the reference uses when it
-  cannot run `zstd`. The reference calls the outside of a ZIP file `data`, where
-  ours names it (`uncompress-refused`).
+- With `-z`, the messages for damaged data are our own. For Zstandard the
+  reference shows a few bytes of what `zstd` prints, and which ones changes from run
+  to run (`uncompress-zstd-damaged`). The reference calls the outside of a ZIP file
+  `data`, where ours names it (`uncompress-refused`).
+- lzip, LZMA, and `compress` files are data, also with `-z`. The reference names
+  them, and looks inside.
 - If the first 64 KiB end inside the first multibyte character, the text is still
   UTF-8.
 - `bytes` is 7 MiB by default, as `file --help` says. file(1) says 1 MiB. A

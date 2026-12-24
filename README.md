@@ -192,7 +192,7 @@ And some facts about the whole:
   why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
   only while the program has one thread, the function's documentation states the rule.
 - **Sometimes matching the reference is the wrong answer.** In
-  [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
+  [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
   `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
   existing symbolic link.
@@ -285,7 +285,8 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
-shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
+shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
+and `man -f` search. `--hardlink` makes hard links instead of symbolic ones. The list
 has a few more names than the tables above, because some commands
 have a second spelling, such as `bracket` for `[`. The 18 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
@@ -429,13 +430,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,673 cases. bcapture records the 10,651 marked
+The suites' manifests hold 11,858 cases. bcapture records the 10,836 marked
 `"source":"gnu"`, and the 1,022 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 11,126 rows, for 573 commands: 11,011 name a pinned reference
+ORACLE files hold 11,309 rows, for 573 commands: 11,196 name a pinned reference
 program (403 of them with a `manual:` note, for a case bcapture did not record), 101
-record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 582 of 11,673
-cases have no ORACLE row (582 of the 1,022 marked `manual`).
+record our own build's output checked by decoding it with the reference, and 12 name
+no reference (`none`): Breenix-only cases with no reference golden. 584 of 11,858
+cases have no ORACLE row (584 of the 1,022 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

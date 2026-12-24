@@ -76,9 +76,11 @@ Follow symbolic links. This is the default if POSIXLY_CORRECT is set.
 Describe symbolic links themselves. This is the default otherwise.
 .TP
 .B \-z, \-\-uncompress
-Look inside gzip, bzip2, and xz files, and ZIP files that hold one file. Put the
-compression in parentheses. Only the first member of a stream counts. The answer
-for a Zstandard file, and for a ZIP file with more files, is an ERROR.
+Look inside gzip, bzip2, xz, and Zstandard files, and ZIP files that hold one
+file. Put the compression in parentheses. Only the first member of a gzip, bzip2,
+or xz stream counts. The answer for a ZIP file with more files, for a Zstandard
+file that is damaged, and for one that needs a dictionary or a window of more
+than 128 MiB, is an ERROR. Files from lzip, lzma, and compress are not looked into.
 .TP
 .B \-Z, \-\-uncompress\-noreport
 Look inside, and leave the compression out.
@@ -209,7 +211,10 @@ and not an error, unless \-E is given. Exit 1 if a file cannot be read for
 another reason, if a pattern is wrong, or if the arguments are wrong.
 .SH NOTES
 Source code, HTML, JSON, CSV, and other kinds of text are called text. Documents
-that are ZIP files inside, such as EPUB files, are called ZIP files.
+that are ZIP files inside, such as EPUB files, are called ZIP files. Every format
+that is not listed above is called data, or text if it is made of characters: among
+them are fonts, sound, video, disk images, keys, databases, older office files, and
+archives of other kinds.
 .PP
 A gzip file does not store its size reliably. The answer gives the size modulo
 2^32, as the format does, and only for the last member.

@@ -1,0 +1,8 @@
+Archive:  text.zip
+[text.zip]
+  End-of-central-directory signature not found.  Either this file is not
+  a zipfile, or it constitutes one disk of a multi-part archive.  In the
+  latter case the central directory and zipfile comment will be found on
+  the last disk(s) of this archive.
+zipinfo:  cannot find zipfile directory in one of text.zip or
+          text.zip.zip, and cannot find text.zip.ZIP, period.

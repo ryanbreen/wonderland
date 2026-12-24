@@ -643,7 +643,6 @@ impl Item {
             size: 0,
             crc: 0,
             kind,
-            mode: mode & 0o777,
             modified: Some(time),
             dos: dos(time)?,
         };
