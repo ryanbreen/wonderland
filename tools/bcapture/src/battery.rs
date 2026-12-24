@@ -8,7 +8,8 @@
 //! refuses to write records unless both runs agree. bcapture then writes
 //! `golden/records`, `golden/final.out`, and `golden/ORACLE`, which names the
 //! image ID and each header command's resolved path and package version.
-use crate::{container, linux_image, Result};
+use crate::container::docker_run;
+use crate::{linux_image, Result};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -37,7 +38,7 @@ pub(crate) fn header_commands(script: &str) -> Result<Vec<String>> {
 
 /// One `PATH\tPACKAGE VERSION` line per name, resolved inside the image.
 fn resolve(image: &str, names: &[String]) -> Result<Vec<(String, String)>> {
-    let output = container(false)
+    let output = docker_run(16)
         .args([
             image,
             "/bin/sh",
