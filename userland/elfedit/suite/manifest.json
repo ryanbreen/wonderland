@@ -33,6 +33,83 @@
       "tree": [
         "in.o"
       ]
+    },
+    {
+      "id": "class-of-output",
+      "argv": [
+        "--output-mach=i386",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-of-input",
+      "argv": [
+        "--input-mach=iamcu",
+        "--output-type=dyn",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-fits",
+      "argv": [
+        "--output-mach",
+        "K1OM",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "machine-none",
+      "argv": [
+        "--output-mach=none",
+        "--output-type=none",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "other-type",
+      "argv": [
+        "--input-type=dyn",
+        "--output-osabi=Linux",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "other-abi",
+      "argv": [
+        "--input-osabi=Linux",
+        "--output-type=dyn",
+        "in.o"
+      ],
+      "fixture": "obj",
+      "tree": [
+        "in.o"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -11,6 +11,8 @@ The passwords are read from the terminal without echo. When standard input is no
 The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
 .PP
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+.PP
+Without LOGIN, passwd sets the password of the caller, or shows the caller's entry with \-S. The options that change another field need LOGIN, and passwd ends with status 2 without it.
 .SH OPTIONS
 .TP
 .B \-l, \-\-lock

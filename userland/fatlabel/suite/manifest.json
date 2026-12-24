@@ -101,6 +101,81 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "empty",
+      "argv": [
+        "disk",
+        ""
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "blank",
+      "argv": [
+        "disk",
+        "  "
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "leading-blank",
+      "argv": [
+        "disk",
+        " EDIT"
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-character",
+      "argv": [
+        "disk",
+        "a*b"
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "control-character",
+      "argv": [
+        "disk",
+        "A\tB"
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lowercase",
+      "argv": [
+        "disk",
+        "edit"
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1797803972"
+      },
+      "source": "gnu"
     }
   ]
 }

@@ -125,6 +125,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             "{name}: Warning: lowercase labels might not work properly on some systems"
         )?
     }
+    // Blanks alone mean no label.
+    if label.starts_with(b" ") && label.iter().any(|&c| c != b' ') {
+        return Err(Error::other("Label can't start with a space character"));
+    }
     let [path, rest @ ..] = p.operands.as_slice() else {
         return Err(Error::other("missing image"));
     };

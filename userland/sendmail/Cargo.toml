@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
 bu-inet = { path = "../crates/bu-inet" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]

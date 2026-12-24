@@ -284,7 +284,10 @@ fn shell(program: &str, case: &Case) -> bool {
             ),
             "dc" | "ed" | "gawk" | "m4" => case.id == "shell",
             "top" => case.id == "inspect-shell",
-            "run-parts" => case.id == "report",
+            "run-parts" => matches!(
+                case.id.as_str(),
+                "report" | "last-status" | "report-failures" | "signal-last"
+            ),
             "cron" | "crond" => case.id == "startup",
             "crontab" => case.id == "edit",
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
@@ -301,7 +304,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
-            "env" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
+            "env" | "logsave" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
@@ -423,7 +426,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
         ) {
             return false;
         }
-        !(matches!(program, "env" | "xargs" | "which" | "start-stop-daemon") && *arg == "/bin/sh"
+        !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon") && *arg == "/bin/sh"
             || program == "flock" && *arg == "/proc/self/exe")
     });
     // An account tool given a root directory reads its path arguments (homes,

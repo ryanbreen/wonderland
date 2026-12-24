@@ -1,0 +1,6 @@
+{prog}: jobs/a exited with return code 1
+{prog}: jobs/b exited because of uncaught signal 9
+jobs/c:
+{prog}: failed to exec jobs/c: No such file or directory
+{prog}: jobs/c exited with return code 1
+{prog}: jobs/d exited with return code 3

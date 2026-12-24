@@ -143,9 +143,22 @@ pub fn local(pri: u8, tag: &[u8], body: &[u8]) -> io::Result<()> {
 }
 pub struct Rule {
     levels: [u8; 25],
+    /// The program whose messages this rule is for, from a !program line above it.
+    program: Option<Vec<u8>>,
     pub action: Vec<u8>,
 }
 impl Rule {
+    /// Whether the rule is for a message with this text. The original takes a
+    /// name that the text starts with and that ends where a word ends.
+    pub fn takes(&self, text: &[u8]) -> bool {
+        self.program.as_ref().is_none_or(|name| {
+            text.strip_prefix(&name[..]).is_some_and(|rest| {
+                !rest
+                    .first()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || b"-_".contains(c))
+            })
+        })
+    }
     pub fn matches(&self, p: u8) -> bool {
         self.levels
             .get(usize::from(p / 8))
@@ -193,10 +206,13 @@ impl Rule {
         Some(())
     }
 }
-pub fn rules(text: &[u8]) -> io::Result<Vec<Rule>> {
+/// Read the rules, and give the number of each line that is not one. A wrong line
+/// must not cost the messages that the others select.
+pub fn rules(text: &[u8], mut wrong: impl FnMut(usize)) -> Vec<Rule> {
     let mut result = Vec::new();
     let mut logical = Vec::new();
-    for physical in text.split(|&b| b == b'\n') {
+    let mut program = None;
+    for (number, physical) in text.split(|&b| b == b'\n').enumerate() {
         let part = physical.trim_ascii_start();
         if let Some(prefix) = part.strip_suffix(b"\\") {
             logical.extend_from_slice(prefix);
@@ -205,21 +221,36 @@ pub fn rules(text: &[u8]) -> io::Result<Vec<Rule>> {
         logical.extend_from_slice(part);
         let bytes = std::mem::take(&mut logical);
         let line = bytes.trim_ascii();
+        // BSD writes the line as a comment too, for programs that do not know it.
+        if let Some(name) = line.strip_prefix(b"#").unwrap_or(line).strip_prefix(b"!") {
+            let more = |b: &u8| *b == b'!' || b.is_ascii_whitespace();
+            let name = &name[name.iter().take_while(|b| more(b)).count()..];
+            let end = |b: &u8| b.is_ascii_whitespace() || *b == b',';
+            match name.split(end).next().unwrap_or_default() {
+                b"" => {}
+                b"*" => program = None,
+                name => program = Some(name.to_vec()),
+            }
+            continue;
+        }
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
-        let i = line
-            .iter()
-            .position(u8::is_ascii_whitespace)
-            .ok_or(io::ErrorKind::InvalidData)?;
-        let mut rule = Rule {
-            levels: [0; 25],
-            action: line[i..].trim_ascii().to_vec(),
-        };
-        for selector in line[..i].split(|&b| b == b';') {
-            rule.selector(selector).ok_or(io::ErrorKind::InvalidData)?;
+        let rule = line.iter().position(u8::is_ascii_whitespace).and_then(|i| {
+            let mut rule = Rule {
+                levels: [0; 25],
+                program: program.clone(),
+                action: line[i..].trim_ascii().to_vec(),
+            };
+            for selector in line[..i].split(|&b| b == b';') {
+                rule.selector(selector)?;
+            }
+            Some(rule)
+        });
+        match rule {
+            Some(rule) => result.push(rule),
+            None => wrong(number + 1),
         }
-        result.push(rule)
     }
-    Ok(result)
+    result
 }

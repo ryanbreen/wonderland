@@ -235,6 +235,21 @@
         "logs/old",
         "open/old/a.1"
       ]
+    },
+    {
+      "id": "damaged-state",
+      "argv": [
+        "-f",
+        "-s",
+        "state",
+        "config"
+      ],
+      "fixture": "damaged-state",
+      "tree": [
+        "a.log",
+        "a.log.1"
+      ],
+      "source": "gnu"
     }
   ]
 }

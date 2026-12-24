@@ -11,7 +11,7 @@ fn run() -> std::io::Result<()> {
         let port = peer::port("sendmail", id.to_str().unwrap()).unwrap();
         let local = std::net::Ipv4Addr::LOCALHOST;
         std::fs::create_dir("queue")?;
-        std::fs::write("relay.cf", format!("V10\nDj[{local}]\nO QueueDirectory=/tmp/index/queue\nO DeliveryMode=i\nO LogLevel=0\nO DontProbeInterfaces=True\nO SuperSafe=False\nMlocal, P=/bin/false, A=false\nMprog, P=/bin/false, A=false\nMrelay, P=[IPC], F=mDFMuXa, E=\\r\\n, A=TCP $h {port}\nS3\nR$* < $+ > $*\t$: $2\nS0\nR$+\t$#relay $@ [{local}] $: $1\n"))?;
+        std::fs::write("relay.cf", format!("V10\nDj[{local}]\nO QueueDirectory=/tmp/index/queue\nO DeliveryMode=i\nO LogLevel=0\nO DontProbeInterfaces=True\nO SuperSafe=False\nH?D?Date: $a\nH?F?From: $?x$x <$g>$|$g$.\nMlocal, P=/bin/false, A=false\nMprog, P=/bin/false, A=false\nMrelay, P=[IPC], F=mDFMuXa, E=\\r\\n, A=TCP $h {port}\nS3\nR$* < $+ > $*\t$: $2\nS0\nR$+\t$#relay $@ [{local}] $: $1\n"))?;
         let index = args.iter().position(|a| a == "/usr/sbin/sendmail").unwrap();
         args.insert(index + 1, "-C/tmp/index/relay.cf".into());
     }
