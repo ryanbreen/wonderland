@@ -48,7 +48,7 @@ the one that these cases were run from.
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 1 | `grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 114 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 72 | `awk gawk` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 31 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 40 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 51 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | 4.10.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
@@ -96,7 +96,7 @@ the one that these cases were run from.
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 31 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 7 | `lsof` |
 | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | same | sysstat 12.7.5-2+b2 | 17 | `iostat mpstat pidstat sa2 sadc sadf sar` |
-| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 102 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
+| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 103 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u5 | 13 | `sudo` |
@@ -180,7 +180,7 @@ cases are to be captured again from Debian stable's.
 | `egrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `fgrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (16) | 4.10.0 |  |
-| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) | 5.2.1 |  |
+| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (38) | 5.2.1 |  |
 | `getconf` | GNU C Library 2.36 (6) | 2.41 |  |
 | `getopt` | util-linux 2.38.1 (9) | 2.41.5 |  |
 | `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (1) | 3.11 |  |

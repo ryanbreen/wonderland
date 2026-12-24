@@ -108,3 +108,18 @@ fn in_place_editing_leaves_an_unreadable_file_that_a_rule_skips() {
         assert_eq!(left, b"keep\n");
     }
 }
+
+/// Debian's gawk has no --csv yet, so no case of the suite can hold this.
+#[test]
+fn csv_fields_can_be_octal_and_hexadecimal() {
+    let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .args([
+            "--csv",
+            "--non-decimal-data",
+            r#"BEGIN{$0="010,\"0x10\""; print $1+0,$2+0,$2==16; print $1,$2; print split($0,a),a[2]+0}"#,
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"8 16 1\n010 0x10\n2 16\n");
+}
