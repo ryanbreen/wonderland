@@ -489,6 +489,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     }
     let every;
     let paths: Vec<&OsStr> = if p.operands.is_empty() {
+        bu_probe::need_devices()?;
         every = devices::list(root)?
             .into_iter()
             .filter(|d| d.major != 1)
@@ -501,6 +502,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let (mut found, mut printed) = (false, false);
     for path in paths {
         let Ok(file) = bu_probe::image(Path::new(path), false) else {
+            if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_block_device()) {
+                bu_probe::need_devices()?;
+            }
             continue;
         };
         if mode == b"list" && !printed {
