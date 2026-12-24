@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "man1"
+    },
+    {
+      "kind": "directory",
+      "path": "man8"
+    },
+    {
+      "kind": "file",
+      "path": "man8/ls.8",
+      "text": ".TH LS 8 \"Dec 2026\" Breenix \"File guide\"\n.SH NAME\nls \\- list files\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/tab.1",
+      "text": ".so\tman8/ls.8\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/quote.1",
+      "text": "' so man8/ls.8\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/missing.1",
+      "text": ".so man1/gone.1\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/ls.1",
+      "text": ".so man1/gone.1\n"
+    }
+  ]
+}

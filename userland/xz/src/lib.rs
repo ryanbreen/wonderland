@@ -33,7 +33,9 @@ struct Command {
     stdout: bool,
     keep: bool,
     files: Vec<OsString>,
-    names: Option<(Option<OsString>, u8)>,
+    /// The list of --files, or none for standard input, and what ends a name.
+    /// It is opened once, since a pipe cannot be read again.
+    names: Option<(Option<(OsString, File)>, u8)>,
     suffix: Option<OsString>,
     force: bool,
     sparse: bool,
@@ -496,9 +498,9 @@ impl Run<'_> {
             );
         }
     }
-    fn names(&mut self, path: Option<&OsStr>, sep: u8) -> io::Result<()> {
-        let input: Box<dyn Read> = match path {
-            Some(p) => Box::new(File::open(p)?),
+    fn names(&mut self, list: Option<&File>, sep: u8) -> io::Result<()> {
+        let input: Box<dyn Read> = match list {
+            Some(file) => Box::new(file),
             None => Box::new(io::stdin().lock()),
         };
         let mut r = BufReader::new(input);
@@ -567,9 +569,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             state.file(path)
         }
     }
-    if let Some((p, sep)) = &cmd.names {
-        if let Err(e) = state.names(p.as_deref(), *sep) {
-            state.diagnose(p.as_deref().unwrap_or(OsStr::new("-")), e)
+    if let Some((list, sep)) = &cmd.names {
+        if let Err(e) = state.names(list.as_ref().map(|(_, file)| file), *sep) {
+            let name = list.as_ref().map_or(OsStr::new("-"), |(name, _)| name);
+            state.diagnose(name, e)
         }
     }
     if let Err(e) = state.totals.finish(&cmd) {

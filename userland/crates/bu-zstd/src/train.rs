@@ -22,7 +22,7 @@ pub struct Training {
     pub d: Option<usize>,
     pub steps: usize,
     /// The share of the samples to train on, in percent. The rest judge the
-    /// result. With 100, all of them do both.
+    /// result. With 100, or with both k and d, all of them do both.
     pub split: usize,
     /// Accept a smaller dictionary that is at most this many percent worse.
     pub shrink: Option<usize>,
@@ -170,10 +170,13 @@ impl<'a> Strings<'a> {
     }
 }
 
-/// A matcher that knows `content`, for samples of about `size` bytes.
-fn primed(content: &[u8], size: usize, level: i32) -> Matcher {
-    let params = Params::new(level, Some((content.len() + size) as u64));
-    Matcher::new(params, None, BLOCK, content, true)
+/// A matcher that knows `content`, for these samples. Its window holds the
+/// longest one, because a sample that outgrows it would take the content away.
+fn primed(content: &[u8], samples: &[&[u8]], level: i32) -> Matcher {
+    let size = content.len() + average(samples);
+    let longest = samples.iter().map(|s| s.len()).max().unwrap_or(0);
+    let params = Params::new(level, Some(size as u64));
+    Matcher::new(params, None, longest.max(BLOCK), content, true)
 }
 
 fn average(samples: &[&[u8]]) -> usize {
@@ -189,7 +192,7 @@ fn some<'a>(samples: &[&'a [u8]]) -> Vec<&'a [u8]> {
 /// The size of the samples when each is compressed with the dictionary.
 fn cost(data: &[u8], samples: &[&[u8]], level: i32) -> Result<usize> {
     let dictionary = Dictionary::new(data.to_vec())?;
-    let mut m = primed(&dictionary.content, average(samples), level);
+    let mut m = primed(&dictionary.content, samples, level);
     let mut total = 0;
     for sample in samples {
         for (block, found) in sample.chunks(BLOCK).zip(m.sample(sample)) {
@@ -201,9 +204,12 @@ fn cost(data: &[u8], samples: &[&[u8]], level: i32) -> Result<usize> {
 
 /// Put the tables for the samples and an ID before the content.
 fn finish(content: &[u8], samples: &[&[u8]], t: &Training) -> Vec<u8> {
-    let mut m = primed(content, average(samples), t.level);
+    // The offsets of a dictionary, up to 8, must lie in its content.
+    let content = &[&[0; 8][content.len().min(8)..], content].concat();
+    let samples = &some(samples);
+    let mut m = primed(content, samples, t.level);
     let (mut literals, mut codes) = (vec![0; 256], [vec![0; 31], vec![0; 53], vec![0; 36]]);
-    for found in some(samples).iter().flat_map(|sample| m.sample(sample)) {
+    for found in samples.iter().flat_map(|sample| m.sample(sample)) {
         for &b in &found.literals {
             literals[usize::from(b)] += 1;
         }
@@ -233,23 +239,35 @@ fn finish(content: &[u8], samples: &[&[u8]], t: &Training) -> Vec<u8> {
     for offset in [1u32, 4, 8] {
         out.extend(offset.to_le_bytes());
     }
-    // The offsets must lie in the content.
-    out.resize(out.len() + 8usize.saturating_sub(content.len()), 0);
     out.extend(&content[content.len().saturating_sub(room)..]);
     out
 }
 
-/// Train a dictionary. None means that the settings leave nothing to try.
-pub fn train(samples: &[&[u8]], t: &Training) -> Result<Option<Trained>> {
-    let every = (100 / (100 - t.split.min(99))).max(2);
+/// The samples to train on, `split` percent of them from all over, and the rest.
+fn parted<'a>(samples: &[&'a [u8]], split: usize) -> [Vec<&'a [u8]>; 2] {
     let (mut learn, mut judge) = (Vec::new(), Vec::new());
     for (i, sample) in samples.iter().enumerate() {
-        if t.split < 100 && i % every == every - 1 {
-            judge.push(*sample);
-        } else {
+        if (i + 1) * split / 100 > i * split / 100 {
             learn.push(*sample);
+        } else {
+            judge.push(*sample);
         }
     }
+    // A small share of a few samples can come to none.
+    if learn.is_empty() {
+        learn.extend(judge.pop());
+    }
+    [learn, judge]
+}
+
+/// Train a dictionary. None means that the settings leave nothing to try.
+pub fn train(samples: &[&[u8]], t: &Training) -> Result<Option<Trained>> {
+    // As with the reference, one choice of k and d needs no judges.
+    let split = match (t.k, t.d) {
+        (Some(_), Some(_)) => 100,
+        _ => t.split.min(100),
+    };
+    let [learn, judge] = parted(samples, split);
     let judge = some(if judge.is_empty() { samples } else { &judge });
     let lengths = match t.k {
         Some(k) => vec![k],
@@ -291,4 +309,22 @@ pub fn train(samples: &[&[u8]], t: &Training) -> Result<Option<Trained>> {
         }
     }
     Ok(best.map(|b| b.1))
+}
+
+#[test]
+fn the_split_is_the_share_that_was_asked_for() {
+    let samples = [&b"sample"[..]; 300];
+    for (split, learn) in [
+        (1, 3),
+        (33, 99),
+        (50, 150),
+        (60, 180),
+        (75, 225),
+        (99, 297),
+        (100, 300),
+    ] {
+        let sizes = parted(&samples, split).map(|part| part.len());
+        assert_eq!(sizes, [learn, 300 - learn], "{split}");
+    }
+    assert_eq!(parted(&samples[..5], 10).map(|part| part.len()), [1, 4]);
 }

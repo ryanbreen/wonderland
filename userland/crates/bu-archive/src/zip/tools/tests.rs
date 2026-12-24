@@ -155,3 +155,51 @@ fn a_password_opens_what_it_sealed() {
         }
     }
 }
+
+#[test]
+fn a_part_is_never_larger_than_its_limit() {
+    let dir = std::env::temp_dir().join(format!("zipsplit-limit-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let program = dir.join("program");
+    fs::write(&program, [b'#'; 5000]).unwrap();
+    // The descriptor behind an encrypted entry counts, and a program before the
+    // archive stays out of the parts.
+    for (password, stub, size) in [
+        (None, 0, 1000),
+        (Some("secret"), 0, 1028),
+        (None, 5000, 1000),
+    ] {
+        let input = Input::Bytes(vec![7; 900]);
+        let mut archive = Archive {
+            items: vec![Item::new(b"a".to_vec(), input, 0o100644, 946684800, 0).unwrap()],
+            password: password.map(|p| p.as_bytes().to_vec()),
+            source: Some(Source::new(File::open(&program).unwrap()).unwrap()),
+            stub,
+            ..Default::default()
+        };
+        let whole = dir.join("whole.zip");
+        let mut bytes = Vec::new();
+        archive
+            .write(record::Output::Stream(&mut bytes), &[0])
+            .unwrap();
+        fs::write(&whole, bytes).unwrap();
+        let mut archive = Archive::open(Source::new(File::open(&whole).unwrap()).unwrap()).unwrap();
+        let mut args = Args {
+            flags: b"q".to_vec(),
+            dir: dir.clone(),
+            limit: size - 1,
+            ..Default::default()
+        };
+        assert!(archive.split(&whole, &args).is_err());
+        args.limit = size;
+        archive.split(&whole, &args).unwrap();
+        let part = dir.join("whole1.zip");
+        assert_eq!(
+            fs::metadata(&part).unwrap().len(),
+            size,
+            "{password:?} {stub}"
+        );
+        fs::remove_file(part).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

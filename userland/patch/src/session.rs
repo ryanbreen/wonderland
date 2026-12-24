@@ -89,6 +89,29 @@ impl Session<'_> {
         }
         Ok(())
     }
+    /// Whether `target` has to stay as it is, being read-only or no regular file.
+    fn refuses(&self, target: &Path, regular: bool, read_only: ReadOnly) -> io::Result<bool> {
+        let shown = self.quoted(target);
+        if !regular {
+            let reason = b" is not a regular file -- refusing to patch";
+            self.say(&[b"File ", &shown, reason])?;
+            return Ok(true);
+        }
+        let open = fs::OpenOptions::new().write(true).open(target);
+        if read_only == ReadOnly::Ignore
+            || !open.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
+        {
+            return Ok(false);
+        }
+        let refused = read_only == ReadOnly::Fail;
+        let action: &[u8] = if refused {
+            b"refusing to patch"
+        } else {
+            b"trying to patch anyway"
+        };
+        self.say(&[b"File ", &shown, b" is read-only; ", action])?;
+        Ok(refused)
+    }
     fn quoted(&self, name: impl AsRef<OsStr>) -> Vec<u8> {
         self.quoting.quote_bytes(name.as_ref().as_bytes())
     }
@@ -332,6 +355,9 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         quoting,
     };
     let dry = s.dry;
+    // POSIX patch deletes no file, and with -o the input stays.
+    let posix = has("posix") || std::env::var_os("POSIXLY_CORRECT").is_some();
+    let removes = output.is_none() && (!posix || has("remove-empty-files"));
     let mut status = 0;
     let mut combined = vec![];
     let mut pending_rejects = vec![];
@@ -387,8 +413,10 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                     .or(git_target.as_ref())
                     .ok_or_else(|| invalid(GARBAGE))?;
                 let bits = mode.ok_or_else(|| invalid(GARBAGE))?;
-                if !fs::symlink_metadata(target)?.is_file() {
-                    return Err(invalid("not a regular file"));
+                let regular = fs::symlink_metadata(target)?.is_file();
+                if s.refuses(target, regular, read_only)? {
+                    status = 1;
+                    continue;
                 }
                 s.progress(&[
                     if dry {
@@ -630,12 +658,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         let mut exists = false;
         let mut lost = false;
         if meta.as_ref().is_ok_and(|m| !m.is_file()) {
-            s.say(&[
-                b"File ",
-                &shown,
-                b" is not a regular file -- refusing to patch",
-            ])?;
-            skipped = true;
+            skipped = s.refuses(&target, false, read_only)?;
         } else {
             match fs::read(&target) {
                 Ok(bytes) => {
@@ -646,24 +669,12 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 Err(e) => return Err(e),
             }
         }
-        if exists && read_only != ReadOnly::Ignore && output.is_none() {
-            let open = fs::OpenOptions::new().write(true).open(&target);
-            if open.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
-                skipped = read_only == ReadOnly::Fail;
-                s.say(&[
-                    b"File ",
-                    &shown,
-                    b" is read-only; ",
-                    if skipped {
-                        b"refusing to patch".as_slice()
-                    } else {
-                        b"trying to patch anyway"
-                    },
-                ])?;
-            }
+        if exists {
+            skipped = s.refuses(&target, true, read_only)?;
         }
         // A creation has an empty old range, which matches an existing
         // target too. Do not insert another copy there.
+        let refused = skipped;
         let occupied = creating && exists && !source.is_empty();
         let mut settled = skipped;
         let mut clash = false;
@@ -720,13 +731,14 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             }
             s.detail(&[b"Using Plan A..."])?;
         }
+        // The branch for ordinary hunks counts and saves the ones it refuses.
+        if skipped && (ed || empty_change) {
+            status = 1;
+            continue;
+        }
         let mut mismatch = false;
         let mut failed = false;
         let bytes = if empty_change {
-            if skipped {
-                status = 1;
-                continue;
-            }
             if creating && exists {
                 s.progress(&[b"Skipping existing file ", &shown, b"."])?;
                 status = 1;
@@ -869,7 +881,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                         &io::ErrorKind::NotFound.into(),
                     ));
                 }
-                if dest_null && !source.is_empty() && !skipped {
+                if dest_null && removes && !source.is_empty() && !skipped {
                     s.say(&[
                         b"Not deleting file ",
                         &shown,
@@ -943,7 +955,9 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             }
             result.applied.bytes
         };
-        if dest_null && !bytes.is_empty() && !failed {
+        // With -D the old lines stay, so the file stays too, and the deletion has failed.
+        // The ifdef-delete capture shows the reference doing the same.
+        if dest_null && removes && !bytes.is_empty() && !failed {
             s.say(&[
                 b"Not deleting file ",
                 &shown,
@@ -955,7 +969,9 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             continue;
         }
         if output.is_some() {
-            combined.extend(bytes);
+            if !refused {
+                combined.extend(bytes);
+            }
             continue;
         }
         if skipped {
@@ -977,7 +993,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 publish(&path, &source, exists.then_some(&target), time)?;
             }
         }
-        if bytes.is_empty() && (has("remove-empty-files") || dest_null) && !failed {
+        if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
             if exists {
                 fs::remove_file(&target)?;
                 removed.push(shown);

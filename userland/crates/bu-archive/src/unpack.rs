@@ -23,13 +23,30 @@ struct Group {
     source: Option<Vec<u8>>,
     empty: Option<Entry>,
 }
+/// Notes whether any of a member's data has been taken.
+struct Untouched<'a> {
+    inner: &'a mut dyn Read,
+    whole: bool,
+}
+impl Read for Untouched<'_> {
+    fn read(&mut self, b: &mut [u8]) -> Result<usize> {
+        self.whole = false;
+        self.inner.read(b)
+    }
+}
+/// Extract one name of a file with several. Names wait until the data comes, which
+/// the first name that can be created takes. The others become links to it.
 fn link_group(
     root: &mut Root,
     o: &Options,
     e: &mut Entry,
     group: &mut Group,
-    mut r: &mut dyn Read,
+    r: &mut dyn Read,
 ) -> Result<()> {
+    let mut r = Untouched {
+        inner: r,
+        whole: true,
+    };
     if let Some(source) = &group.source {
         e.hard = true;
         e.link = source.clone();
@@ -50,23 +67,39 @@ fn link_group(
         });
         return Ok(());
     }
-    if let Some(first) = group
-        .aliases
-        .first()
-        .filter(|_| o.verbose && !e.name.is_empty())
-    {
-        cpio::pass::linked(&e.name, first);
-    }
-    root.add(o, e, &mut r)?;
     group.empty = None;
-    group.source = Some(e.name.clone());
-    e.hard = true;
-    e.link = e.name.clone();
-    for alias in group.aliases.drain(..) {
-        e.name = alias;
-        root.add(o, e, &mut r)?
+    let first = group.aliases.first().cloned();
+    let mut failure = None;
+    let mut skipped = false;
+    let mut linked = false;
+    let mut names = vec![std::mem::take(&mut e.name)];
+    names.append(&mut group.aliases);
+    for (n, name) in names.into_iter().enumerate() {
+        e.name = name;
+        let result = root.add(o, e, &mut r);
+        if n == 0 {
+            skipped = root.skipped || result.is_err();
+        }
+        match result {
+            // Part of the data is gone, so no other name can have all of it.
+            Err(err) if group.source.is_none() && !r.whole => return Err(err),
+            Err(err) => drop(failure.get_or_insert(err)),
+            Ok(()) if root.skipped => {}
+            Ok(()) if group.source.is_some() => linked |= n == 1 && !skipped,
+            Ok(()) => {
+                group.source = Some(e.name.clone());
+                e.hard = true;
+                e.link = e.name.clone();
+            }
+        }
     }
-    Ok(())
+    root.skipped = skipped;
+    if let (Some(first), Some(source)) = (first, &group.source) {
+        if o.verbose && linked {
+            cpio::pass::linked(source, &first);
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 pub(super) const METADATA_LIMIT: usize = 16 * 1024 * 1024;
 fn charge(e: &Entry) -> usize {
@@ -223,7 +256,8 @@ fn members<R: Read>(
         };
         // In newc the data may be carried by an unselected final alias.
         // Only publish a previously selected name in that case.
-        let pending = if !selected && !o.tar && e.stored != 0 && e.nlink > 1 {
+        let shared = !o.tar && e.stored != 0 && e.nlink > 1;
+        let pending = if !selected && shared {
             links.get_mut(&e.id).and_then(|group| group.aliases.pop())
         } else {
             None
@@ -233,29 +267,50 @@ fn members<R: Read>(
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
                 let root_dir = e.kind() == DIR
-                    && (o.incremental && e.dumpdir.is_some() || !e.xattrs.is_empty())
+                    && (o.incremental && e.dumpdir.is_some()
+                        || !e.xattrs.is_empty()
+                        || o.labels.acls
+                        || e.labels.context.is_some())
                     && o.strip == 0
                     && e.name
                         .split(|&c| c == b'/')
                         .all(|part| part.is_empty() || part == b".")
                     && e.name.contains(&b'.');
+                let place_of = |name| -> Result<Option<Vec<u8>>> {
+                    let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
+                        return Ok(None);
+                    };
+                    let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
+                    if o.tar || name.starts_with(b"/") && !climbs {
+                        o.unrooted(&name, false)?;
+                    }
+                    if o.tar && climbs && !o.absolute {
+                        let reason = "Member name contains '..'";
+                        return Err(extract::refused(&name, reason));
+                    }
+                    destination(o, &name).map(Some)
+                };
+                // A name that waited for the data was shown when it came.
+                let mut told = pending.is_some();
                 e.name = match pending {
                     Some(alias) => alias,
-                    None => {
-                        let name = o.rewrite(std::mem::take(&mut e.name), 0)?;
-                        let Some(name) = o.renamed(name)? else {
-                            return Ok(());
-                        };
-                        let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
-                        if o.tar || name.starts_with(b"/") && !climbs {
-                            o.unrooted(&name, false)?;
+                    None => match place_of(std::mem::take(&mut e.name)) {
+                        Ok(Some(name)) => name,
+                        // The names accepted before this one still need its data.
+                        other => {
+                            let group = links.get_mut(&e.id).filter(|_| shared);
+                            let alias = group.and_then(|group| group.aliases.pop());
+                            told = alias.is_some();
+                            match (other, alias) {
+                                (Err(err), Some(alias)) => {
+                                    failure.get_or_insert(err);
+                                    alias
+                                }
+                                (_, Some(alias)) => alias,
+                                (other, None) => return other.map(drop),
+                            }
                         }
-                        if o.tar && climbs && !o.absolute {
-                            let reason = "Member name contains '..'";
-                            return Err(extract::refused(&name, reason));
-                        }
-                        destination(o, &name)?
-                    }
+                    },
                 };
                 if e.hard {
                     let link = o.rewrite(std::mem::take(&mut e.link), 2)?;
@@ -349,7 +404,7 @@ fn members<R: Read>(
                         }
                         dest.add(o, &e, &mut body)?
                     }
-                    if !o.tar && !dest.skipped {
+                    if !o.tar && !dest.skipped && !told {
                         cpio::pass::done(o, &e, &shown)?;
                     }
                 }

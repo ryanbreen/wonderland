@@ -193,6 +193,10 @@ And some facts about the whole:
 
 Wonderland is pre-release, and being on the list does not mean that every option works.
 
+- **Versions.** Compatibility is claimed against named versions of the originals, not
+  whatever is newest. [docs/compatibility.md](docs/compatibility.md) names the version each
+  command is compared with, the cases that differ by system, and the commands that no
+  original has checked.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
   and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
   the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
@@ -221,7 +225,7 @@ does the same, and compare. The real program is a black box throughout:
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
 - `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge.
+  Run it locally before a merge. It needs Python 3.11 or later.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -233,27 +237,38 @@ reference's output.
 > not rely on it to protect secrets.
 
 Install [rustup](https://rustup.rs). It reads the compiler version from
-`rust-toolchain.toml`. Then build `bu`, one program that holds the commands, and install a
+`rust-toolchain.toml`. On Linux, also install a C compiler, whose linker Rust uses:
+`apt install gcc` on Debian and Ubuntu. The [static build](#a-static-linux-binary) below
+needs none. Then build `bu`, one program that holds the commands, and install a
 link for each command:
 
 ```sh
 cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
 userland/target/release/bu --list
 userland/target/release/bu --install DIR --symlink
+export MANPATH="$PWD/userland/man/pages:"
 ```
 
-Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
-instead. The list has a few more names than the tables above, because some commands
+Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
+shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
+has a few more names than the tables above, because some commands
 have a second spelling, such as `bracket` for `[`. The 17 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
+
+On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
+link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
+the archives they write, and they cannot read macOS object files, so with DIR first in PATH
+they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
 one, and `--workspace` builds the 669 workspace members.
 
-For a static Linux binary, add the musl target and link with the linker that comes
-with Rust:
+### A static Linux binary
+
+This build needs no C compiler, and works on macOS too. Add the musl target, and link with
+the linker that comes with Rust. For x86-64:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
@@ -261,6 +276,17 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
   cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
   --target x86_64-unknown-linux-musl
 ```
+
+For AArch64:
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+  cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
+  --target aarch64-unknown-linux-musl
+```
+
+`bu` is then in `userland/target/TARGET/release/`.
 
 ## What is where
 
@@ -315,13 +341,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,365 cases. bcapture records the 7,476 marked
-`"source":"gnu"`, and the 889 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 7,832 rows, for 561 commands: 7,716 name a pinned reference program
+The suites' manifests hold 8,378 cases. bcapture records the 7,488 marked
+`"source":"gnu"`, and the 890 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 7,844 rows, for 561 commands: 7,728 name a pinned reference program
 (299 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 15 name no
-reference (`none`): Breenix-only cases with no reference golden. 568 of 8,365 cases
-have no ORACLE row (568 of the 889 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 569 of 8,378 cases
+have no ORACLE row (569 of the 890 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
