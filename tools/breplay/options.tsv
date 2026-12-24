@@ -560,6 +560,8 @@ logoutd	-R	-R:,--root: -h,--help
 #witness	curl	--unix-socket	unix-absent	-s	--unix-socket	none.sock	http://localhost/
 #witness	curl	--abstract-unix-socket	abstract-absent	-s	--abstract-unix-socket	none	http://localhost/
 #witness	curl	-6	only-ipv6	-s	-6	http://127.0.0.1:49380/
+#witness	curl	--proxy-capath	web-proxy-unknown	-sk	--proxy-cacert	other.pem	--proxy-capath	certs	-w	%{http_connect}\n	-x	https://h.test:49433	--resolve	h.test:49433:127.0.0.1	http://h.test/a
+#witness	curl	--proxy-pinnedpubkey	web-proxy-pin	-sS	--proxy-insecure	--proxy-pinnedpubkey	sha256//x	-x	https://127.0.0.1:49433	http://h.test/a
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version

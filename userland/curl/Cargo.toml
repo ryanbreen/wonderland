@@ -13,6 +13,8 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-ftp = { path = "../crates/bu-ftp" }
 bu-tftp = { path = "../crates/bu-tftp" }
 bu-time = { path = "../crates/bu-time" }
+bu-mac = { path = "../crates/bu-mac" }
+bu-ntlm = { path = "../crates/bu-ntlm" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-roff = { path = "../crates/bu-roff" }
 bu-http = { path = "../crates/bu-http" }
