@@ -4,7 +4,7 @@
 //! every question answers instead.
 use super::{Assert, Captures, Context, Inst, Prog};
 use bu_bytes::{ByteSlice, Unit};
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// Entries of a transition table: the number of the next state, with this
 /// bit if arriving there decides something.
@@ -16,6 +16,9 @@ const UNKNOWN: u16 = 0;
 /// The state that no text leads out of.
 const DEAD: u16 = 1;
 const LIMIT: usize = 2000;
+/// The most instructions that the states of an automaton list in all. A long
+/// interval has states that list every one of its characters.
+const LISTED: usize = 1 << 20;
 /// The kinds of character that assertions tell apart: those in words, and
 /// among both kinds the malformed bytes.
 const CLASSES: usize = 4;
@@ -23,7 +26,8 @@ const CLASSES: usize = 4;
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct State {
     /// The instructions that consume the next character, in program order, by
-    /// the kind of that character.
+    /// the kind of that character. Only the first list is in use when no
+    /// assertion asks for the kind.
     takers: [Vec<u32>; CLASSES],
     /// A match ends here if a character of this kind is next.
     accepts: [bool; CLASSES],
@@ -62,8 +66,10 @@ struct Automaton {
     words: bool,
     /// By ASCII byte. The entries of the other bytes stay unknown.
     rows: Vec<[u16; 256]>,
-    states: Vec<State>,
-    ids: HashMap<State, u16>,
+    states: Vec<Arc<State>>,
+    ids: HashMap<Arc<State>, u16>,
+    /// How many instructions the states list.
+    listed: usize,
     /// The latest transitions on other characters.
     others: Vec<(u16, u16, u32)>,
     seen: Vec<bool>,
@@ -78,7 +84,8 @@ struct Automaton {
 const OTHERS: usize = 256;
 
 impl Automaton {
-    fn new(p: &Prog, starts: Starts) -> Self {
+    /// None if even the states where a search starts are too large.
+    fn new(p: &Prog, starts: Starts) -> Option<Self> {
         let words = |inst: &Inst| {
             use Assert::{LineEnd, LineStart, TextEnd, TextStart};
             matches!(inst, Inst::Assert(a) if !matches!(a, LineStart | LineEnd | TextStart | TextEnd))
@@ -89,6 +96,7 @@ impl Automaton {
             rows: Vec::new(),
             states: Vec::new(),
             ids: HashMap::new(),
+            listed: 0,
             others: vec![(0, 0, 0); OTHERS],
             seen: vec![false; p.insts.len()],
             first: 0,
@@ -97,15 +105,15 @@ impl Automaton {
         };
         // Number 0 is no state, and 1 is the dead one.
         a.rows.push([UNKNOWN; 256]);
-        a.states.push(State::default());
+        a.states.push(Arc::default());
         a.intern(State::default());
         let first = a.closure(p, &[0], None);
-        a.first = a.intern(first).unwrap_or(0);
+        a.first = a.intern(first)?;
         for class in 0..CLASSES {
             let later = a.closure(p, &[0], Some(class));
-            a.later[class] = a.intern(later).unwrap_or(0);
+            a.later[class] = a.intern(later)?;
         }
-        a
+        Some(a)
     }
 
     #[inline]
@@ -160,7 +168,7 @@ impl Automaton {
                 match p.insts[pc as usize] {
                     Inst::Split(a, b) => stack.extend([a, b]),
                     Inst::Jmp(a) => stack.push(a),
-                    Inst::Clear(..) | Inst::Save(_) | Inst::Mark(_) => stack.push(pc + 1),
+                    Inst::Clear(..) | Inst::Save(_) => stack.push(pc + 1),
                     Inst::Assert(a) => {
                         if cx.holds(a, false, (true, true)) {
                             stack.push(pc + 1);
@@ -179,7 +187,6 @@ impl Automaton {
             }
         }
         for kind in kinds..CLASSES {
-            state.takers[kind] = state.takers[0].clone();
             state.accepts[kind] = state.accepts[0];
         }
         state
@@ -190,13 +197,16 @@ impl Automaton {
         if let Some(&entry) = self.ids.get(&state) {
             return Some(entry);
         }
-        if self.states.len() >= LIMIT {
+        let listed = self.listed + state.takers.iter().map(Vec::len).sum::<usize>();
+        if self.states.len() >= LIMIT || listed > LISTED {
             return None;
         }
+        self.listed = listed;
         let id = self.states.len() as u16;
         let noted = id == DEAD || state.accept() || state.stuck();
         let entry = if noted { id | NOTED } else { id };
-        self.states.push(state.clone());
+        let state = Arc::new(state);
+        self.states.push(Arc::clone(&state));
         self.rows.push([UNKNOWN; 256]);
         self.ids.insert(state, entry);
         Some(entry)
@@ -365,6 +375,19 @@ struct Walk {
     choices: Vec<(u32, u32, u32)>,
 }
 
+/// The automaton in SLOT, which the first search makes.
+#[inline]
+fn ready<'a>(
+    slot: &'a mut Option<Automaton>,
+    p: &Prog,
+    starts: Starts,
+) -> Option<&'a mut Automaton> {
+    if slot.is_none() {
+        *slot = Automaton::new(p, starts);
+    }
+    slot.as_mut()
+}
+
 pub(super) struct Scanner {
     /// There are more states than it can hold.
     pub(super) full: bool,
@@ -377,7 +400,7 @@ pub(super) struct Scanner {
 impl Scanner {
     /// None if the program asks for more than a set of states can tell.
     pub(super) fn new(p: &Prog) -> Option<Self> {
-        if p.backrefs || p.minimal != 0 || p.fragments || p.newline {
+        if p.backrefs || p.fragments || p.newline {
             return None;
         }
         Some(Self {
@@ -392,10 +415,8 @@ impl Scanner {
     /// Whether P, which this scanner was made for, matches in TEXT at FROM or
     /// later.
     pub(super) fn is_match(&mut self, p: &Prog, text: &[u8], from: usize) -> Option<bool> {
-        let a = self
-            .any
-            .get_or_insert_with(|| Automaton::new(p, Starts::Every));
-        let end = a.end(p, text, from);
+        let a = ready(&mut self.any, p, Starts::Every);
+        let end = a.and_then(|a| a.end(p, text, from));
         self.full |= end.is_none();
         Some(end?.is_some())
     }
@@ -403,10 +424,8 @@ impl Scanner {
     /// A place in the first line of TEXT with a match, where FROM is the
     /// start of a line. It can be the end of that line.
     pub(super) fn line(&mut self, p: &Prog, text: &[u8], from: usize) -> Option<Option<usize>> {
-        let a = self
-            .lines
-            .get_or_insert_with(|| Automaton::new(p, Starts::Lines));
-        let end = a.end(p, text, from);
+        let a = ready(&mut self.lines, p, Starts::Lines);
+        let end = a.and_then(|a| a.end(p, text, from));
         self.full |= end.is_none();
         end
     }
@@ -457,13 +476,8 @@ impl Scanner {
         text: &[u8],
         from: usize,
     ) -> Option<Option<Range<usize>>> {
-        let mut a = self
-            .longest
-            .take()
-            .unwrap_or_else(|| Automaton::new(p, Starts::One));
-        let found = Self::leftmost(&mut a, p, text, from);
-        self.longest = Some(a);
-        match found {
+        let a = ready(&mut self.longest, p, Starts::One);
+        match a.and_then(|a| Self::leftmost(a, p, text, from)) {
             Some(found) => Some(found),
             // Another search costs less than the attempts did.
             None => match self.is_match(p, text, from)? {
@@ -597,7 +611,7 @@ impl Scanner {
                         pc = a;
                     }
                     Inst::Jmp(a) => pc = a,
-                    Inst::Clear(..) | Inst::Save(_) | Inst::Mark(_) => pc += 1,
+                    Inst::Clear(..) | Inst::Save(_) => pc += 1,
                     Inst::Assert(a) => {
                         let cx = Context::at(text, pos, p.word_edges);
                         if !cx.holds(a, p.newline, (true, true)) {
@@ -745,6 +759,28 @@ fn a_scanner_agrees_with_the_regular_expression() {
     }
     assert!(settled.iter().all(|&n| n > 5000), "{settled:?}");
     assert!(Scanner::new(&Regex::new(r"(a)\1", Default::default()).unwrap().0).is_none());
+}
+
+#[test]
+fn long_intervals_do_not_fill_the_memory() {
+    let text = vec![b'a'; 1900];
+    for pattern in ["^.{1,32767}$", r"\b.{1,32767}\b"] {
+        let re = Regex::new(pattern, Default::default()).unwrap();
+        let mut scanner = Scanner::new(&re.0).unwrap();
+        assert_eq!(scanner.is_match(&re.0, &text, 0), None);
+        assert!(scanner.full);
+        let a = scanner.any.unwrap();
+        let lists = a.states.iter().flat_map(|state| &state.takers);
+        assert!(lists.map(Vec::len).sum::<usize>() <= LISTED);
+        assert_eq!(re.is_match_bytes(&text), Ok(true));
+        assert_eq!(re.find_bytes(&text), Ok(Some(0..text.len())));
+    }
+    // Even the states where a search starts are too large together.
+    let re = Regex::new(r"(.?.?.?.?.?.?){1,15000}(\b|^b)", Default::default()).unwrap();
+    let mut scanner = Scanner::new(&re.0).unwrap();
+    assert_eq!(scanner.find_at(&re.0, b"ab", 0), None);
+    assert!(scanner.full);
+    assert_eq!(re.find("ab"), Ok(Some(0..2)));
 }
 
 #[test]

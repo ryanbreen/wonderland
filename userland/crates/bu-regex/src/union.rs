@@ -36,13 +36,17 @@ impl Union {
         Ok(None)
     }
 
+    /// A search with back-references can fail, when it takes too many steps.
+    pub fn has_backrefs(&self) -> bool {
+        self.regex.0.backrefs
+    }
+
     /// Whether searching a block of LF-terminated lines gives the same
     /// nonempty matches as searching each line separately.
     fn can_scan_lines(&self) -> bool {
         let p = &self.regex.0;
         !p.fragments
             && !p.backrefs
-            && p.minimal == 0
             && p.insts.iter().all(|&inst| match inst {
                 // LF is a non-word neighbor on either side. Both tests
                 // also hold on empty input, so the nullable check suffices.
@@ -66,6 +70,15 @@ impl Union {
             return Ok(dfa::fragments(p, text, from));
         }
         self.regex.find_at_bytes(text, from)
+    }
+
+    /// Whether TEXT has a match, which can take far less than finding it.
+    pub fn is_match_bytes(&self, text: &[u8]) -> Result<bool, Error> {
+        let p = &self.regex.0;
+        if p.fragments && !p.backrefs {
+            return Ok(dfa::fragments(p, text, 0).is_some());
+        }
+        self.regex.is_match_bytes(text)
     }
 
     pub fn find_in_chunk(
@@ -163,7 +176,6 @@ impl Regex {
             p.brackets.append(&mut arm.brackets);
             p.backrefs |= arm.backrefs;
             p.nsub = p.nsub.max(arm.nsub);
-            p.minimal = p.minimal.max(arm.minimal);
             p.insts.append(&mut arm.insts);
             exits.push(p.insts.len() - 1);
         }

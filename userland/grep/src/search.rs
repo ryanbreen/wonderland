@@ -39,6 +39,15 @@ impl Pattern {
     }
 }
 
+impl Pattern {
+    fn is_match(&self, bytes: &[u8]) -> Result<bool, String> {
+        match self {
+            Self::Posix(re) | Self::Fragments(re) => re.is_match_bytes(bytes).map_err(diagnostic),
+            Self::Perl(_) => Ok(self.find(bytes, 0)?.is_some()),
+        }
+    }
+}
+
 pub struct Search {
     literals: crate::literals::Trie,
     regex: Vec<Pattern>,
@@ -221,10 +230,12 @@ impl Search {
         })
     }
 
-    /// The one expression that decides about a line, if there is one.
+    /// The one expression that decides about a line, if there is one. With
+    /// back-references a line can fail, and must not before those ahead of it
+    /// are selected and printed.
     pub fn lines(&self) -> Option<&bu_regex::Union> {
         match &self.regex[..] {
-            [Pattern::Posix(re)] if self.literals.is_empty() => Some(re),
+            [Pattern::Posix(re)] if self.literals.is_empty() && !re.has_backrefs() => Some(re),
             _ => None,
         }
     }
@@ -246,6 +257,14 @@ impl Search {
         } else {
             &self.regex[..]
         };
+        if !all {
+            let literal = self.literals.find(bytes, 0, self.word, self.exact, ascii);
+            let mut hit = literal.is_some();
+            for re in regex {
+                hit = hit || re.is_match(bytes)?;
+            }
+            return Ok(hit.then(Vec::new));
+        }
         let mut pending: Vec<Option<Range<usize>>> = vec![None; 1 + regex.len()];
         let mut first = true;
         loop {
@@ -268,9 +287,6 @@ impl Search {
                 break;
             };
             let hits = spans.get_or_insert_with(Vec::new);
-            if !all {
-                break;
-            }
             if !r.is_empty() {
                 pos = r.end;
                 hits.push(r);

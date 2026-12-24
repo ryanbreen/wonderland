@@ -184,7 +184,7 @@ impl Regex {
         if let Some(scan) = &self.1.ascii {
             return Ok(scan.find(text).is_some());
         }
-        if !self.0.backrefs && self.0.minimal == 0 {
+        if !self.0.backrefs {
             if let Some(prefix) = &self.1.prefix {
                 let Some(hit) = prefix.find(text, self.0.icase) else {
                     return Ok(false);
@@ -193,7 +193,7 @@ impl Regex {
             }
             return Ok(self.matches_from(text, 0));
         }
-        Ok(self.find_bytes(text)?.is_some())
+        capture::is_match(&self.0, text)
     }
 
     #[inline]
@@ -229,7 +229,7 @@ impl Regex {
         if !text.is_boundary(from) {
             return Err(Error::Offset);
         }
-        if self.0.backrefs || self.0.minimal != 0 {
+        if self.0.backrefs {
             return capture::separator(&self.0, text, from);
         }
         Ok(self.scan_record(text, from, true))
@@ -261,7 +261,7 @@ impl Regex {
         if from != 0 && !text.is_boundary(from) {
             return Err(Error::Offset);
         }
-        if !self.0.backrefs && self.0.minimal == 0 {
+        if !self.0.backrefs {
             if let Some(scan) = &self.1.ascii {
                 return Ok(scan
                     .find(&text[from..])
@@ -303,7 +303,7 @@ impl Regex {
         self.groups(text, from, false)
     }
     fn groups(&self, text: &[u8], mut from: usize, gnu: bool) -> Result<Option<Captures>, Error> {
-        if !self.0.backrefs && self.0.minimal == 0 && !self.0.fragments {
+        if !self.0.backrefs && !self.0.fragments {
             // Find the match first, and then the groups in it.
             let Some(span) = self.find_at_bytes(text, from)? else {
                 return Ok(None);

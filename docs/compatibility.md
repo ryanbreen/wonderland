@@ -45,10 +45,10 @@ the one that these cases were run from.
 | [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,464 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.8 | 3.11 | grep 3.8-5 | 4 | `egrep fgrep` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.12 | 3.11 | unknown (Homebrew) | 90 | `grep` |
-| [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 1 | `grep` |
-| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 114 | `sed` |
+| [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 8 | `grep` |
+| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 118 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 72 | `awk gawk` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 40 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 41 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 51 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | 4.10.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
@@ -180,10 +180,10 @@ cases are to be captured again from Debian stable's.
 | `egrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `fgrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (16) | 4.10.0 |  |
-| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (38) | 5.2.1 |  |
+| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (39) | 5.2.1 |  |
 | `getconf` | GNU C Library 2.36 (6) | 2.41 |  |
 | `getopt` | util-linux 2.38.1 (9) | 2.41.5 |  |
-| `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (1) | 3.11 |  |
+| `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (8) | 3.11 |  |
 | `halt` | sysvinit 3.06 (2) | 3.14 |  |
 | `hd` | util-linux 2.38.1 (5) | 2.41.5 |  |
 | `hexdump` | util-linux 2.38.1 (7) | 2.41.5 |  |
