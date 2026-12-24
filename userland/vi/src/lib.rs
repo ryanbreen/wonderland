@@ -380,7 +380,9 @@ fn screen(
                     tty: &tty,
                 };
                 vi.key(key, &mut out);
-                if let Err(e) = vi.editor.checkpoint_recovery() {
+                // What the command said counts more, such as why it did not write the file.
+                let copied = vi.editor.checkpoint_recovery();
+                if let Some(e) = copied.err().filter(|_| vi.message.is_empty()) {
                     vi.message = e.as_bytes().to_vec();
                 }
                 if vi.redraw || vi.editor.flag("redraw") {

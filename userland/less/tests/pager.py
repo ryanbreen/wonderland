@@ -93,19 +93,20 @@ class Pager(unittest.TestCase):
 
     def test_missing_before_file(self):
         result = subprocess.run([BINARY, "nosuch", PAGES], capture_output=True, env={})
-        self.assertEqual(result.stdout, PAGES.read_bytes())
-        self.assertEqual((result.returncode, result.stderr),
-                         (0, b"nosuch: No such file or directory\n"))
+        self.assertEqual(result.stdout, b"nosuch: No such file or directory\n" + PAGES.read_bytes())
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
         self.launch("nosuch", PAGES)
-        output = self.until(b"pipe.in")
+        output = self.until(b"Press RETURN to continue ")
         self.assertIn(b"nosuch: No such file or directory\r\n", output)
+        os.write(self.master, b"\r")
+        self.until(b"pipe.in")
         os.write(self.master, b"q")
-        self.assertEqual(self.child.wait(timeout=5), 1)
+        self.assertEqual(self.child.wait(timeout=5), 0)
 
     def test_directory_before_file(self):
         result = subprocess.run([BINARY, ".", PAGES], capture_output=True, env={})
-        self.assertEqual(result.stdout, PAGES.read_bytes())
-        self.assertEqual((result.returncode, result.stderr), (0, b". is a directory\n"))
+        self.assertEqual(result.stdout, b". is a directory\n" + PAGES.read_bytes())
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
 
     def test_pipe_file_boundaries(self):
         self.launch(pipe=True)
@@ -192,8 +193,8 @@ class Pager(unittest.TestCase):
             with open(path, "wb") as stream:
                 stream.write(b"before\nhit\xfe\nthree\nfour\nfive\nsix\nseven\n")
             self.launch(b"-p\xfe", b"-Ps%f \xfd", path)
-            frame = self.until(b"log\xff \xfd")
-            self.assertIn(b"hit\x1b[7m\xfe\x1b[27m", frame)
+            frame = self.until(b"log<FF> <FD>")
+            self.assertIn(b"hit\x1b[7m<FE>\x1b[27m", frame)
             self.assertNotIn(b"before", frame)
             os.write(self.master, b"q")
             self.assertEqual(self.child.wait(timeout=5), 0)
@@ -323,13 +324,13 @@ class Pager(unittest.TestCase):
         write = self.child.stdin.write
         write(b"one\n\xfftwo\nthree\nfour\nfive\nsix\n")
         self.child.stdin.flush()
-        self.until(b"\xfftwo")
+        self.until(b"<FF>\x1b[27mtwo")
         write(b"seven\neight\nnine\nten\neleven\n")
         self.child.stdin.flush()
         os.write(self.master, b" ")
         self.until(b"ten")
         os.write(self.master, b"g")
-        self.until(b"\xfftwo")
+        self.until(b"<FF>\x1b[27mtwo")
         os.write(self.master, b"q")
         self.assertEqual(self.child.wait(timeout=5), 0)
 

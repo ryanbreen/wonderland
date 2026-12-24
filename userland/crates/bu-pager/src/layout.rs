@@ -75,6 +75,7 @@ pub fn printable(s: &[u8]) -> Vec<u8> {
         match unit {
             Unit::Scalar(c) if c.is_ascii_control() => out.extend(caret(s[i])),
             Unit::Scalar(c) if upper_control(c) => out.extend(code_point(c)),
+            Unit::Invalid(b) => out.extend(byte(b)),
             _ => out.extend_from_slice(&s[i..i + unit.width()]),
         }
     }
@@ -92,6 +93,10 @@ fn caret(c: u8) -> Vec<u8> {
 
 fn code_point(c: char) -> Vec<u8> {
     format!("<U+{:04X}>", u32::from(c)).into_bytes()
+}
+
+fn byte(b: u8) -> Vec<u8> {
+    format!("<{b:02X}>").into_bytes()
 }
 
 /// What is in effect on a terminal: for each thing a sequence of ECMA-48's SGR
@@ -354,7 +359,7 @@ impl Layout<'_, '_> {
                 }
                 Unit::Invalid(b) if !opt.more => {
                     effect = Some(b'C');
-                    code = format!("<{b:02X}>").into_bytes();
+                    code = byte(b);
                     (&code[..], code.len())
                 }
                 _ if !opt.more
