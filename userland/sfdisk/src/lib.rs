@@ -142,16 +142,16 @@ const TYPES: &[(&str, &str, &str, &str)] = &[
         "A19D880F-05FC-4D3B-A006-743F0F84911E",
         "Linux RAID",
     ),
-    (
-        "7",
-        "E",
-        "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
-        "Microsoft basic data",
-    ),
 ];
 pub fn kind(gpt: bool, s: &str) -> Result<String> {
-    if !gpt && (s == "E" || s.eq_ignore_ascii_case("extended")) {
-        return Ok("5".into());
+    // These stand for a type in one kind of table only, and `linuxex` too.
+    match (gpt, s) {
+        (false, "E") => return Ok("5".into()),
+        (false, _) if s.eq_ignore_ascii_case("extended") => return Ok("5".into()),
+        (false, "X" | "linuxex") => return Ok("85".into()),
+        (true, "X") => return Ok("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
+        (true, "H" | "home") => return Ok("933AC7E1-2EB4-4F13-B844-0E14E2AEF915".into()),
+        _ => {}
     }
     let s = match s {
         v if v.eq_ignore_ascii_case("linux") => "L",
@@ -194,6 +194,20 @@ pub fn sectors(s: &str) -> Result<usize> {
     };
     n.checked_mul(mult).ok_or_else(invalid)
 }
+/// A start or a size of a script line. With a sign it is a distance from the
+/// value of the partition that the line changes.
+fn moved(s: &str, old: Option<usize>) -> Result<usize> {
+    let n = sectors(s.strip_prefix('-').unwrap_or(s))?;
+    // For a new partition there is nothing to count from, and the sign says
+    // nothing, as in the reference.
+    let Some(old) = old else { return Ok(n) };
+    // A distance out of the table is a value that `validate` refuses.
+    Ok(match s.as_bytes().first() {
+        Some(b'+') => old.saturating_add(n),
+        Some(b'-') => old.saturating_sub(n),
+        _ => n,
+    })
+}
 /// The sectors that a new partition takes from `start` through `last`. At the
 /// end of a GPT disk it stops at a multiple of the alignment, as in the
 /// reference.
@@ -231,18 +245,21 @@ fn attributes(s: &str) -> Result<usize> {
         return usize::from_str_radix(hex, 16).map_err(|_| invalid());
     }
     let mut value = 0;
-    for token in s.split_whitespace() {
-        if let Some(bits) = token.strip_prefix("GUID:") {
-            for bit in bits.split(',') {
-                let n = bit.parse::<usize>().map_err(|_| invalid())?;
+    // Blanks and commas both part the names and the numbers, and GUID: before a
+    // number says nothing new.
+    for token in s.split_whitespace().flat_map(|part| part.split(',')) {
+        let bit = match FLAGS.iter().position(|&v| v == token) {
+            Some(bit) => bit,
+            None => {
+                let digits = token.strip_prefix("GUID:").unwrap_or(token);
+                let n = digits.parse().map_err(|_| invalid())?;
                 if !(48..64).contains(&n) {
                     return Err(invalid());
                 }
-                value |= 1 << n;
+                n
             }
-        } else {
-            value |= 1 << FLAGS.iter().position(|&v| v == token).ok_or_else(invalid)?;
-        }
+        };
+        value |= 1 << bit;
     }
     Ok(value)
 }
@@ -283,8 +300,14 @@ fn fields(line: &str) -> Result<Vec<&str>> {
     }
 }
 /// Add the partition a script line describes, and give its number. `was` is the
-/// partition the line changes, whose fields it keeps where it is silent.
-fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<usize> {
+/// partition the line changes, whose fields it keeps where it is silent. `None`
+/// means that the partition cannot have the place that the line gives it.
+fn add(
+    t: &mut Table,
+    slot: Option<usize>,
+    was: Option<Partition>,
+    line: &str,
+) -> Result<Option<usize>> {
     let i = slot
         .or_else(|| t.slots.iter().position(Option::is_none))
         .unwrap_or(t.slots.len());
@@ -336,9 +359,10 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             return Err(invalid());
         };
         match key {
-            "start" => start = Some(sectors(v)?),
+            "start" | "size" if v == "-" => {}
+            "start" => start = Some(moved(v, was.as_ref().map(|p| p.start))?),
             "size" if v == "+" => fill = true,
-            "size" => size = Some(sectors(v)?),
+            "size" => size = Some(moved(v, was.as_ref().map(|p| p.size))?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
             "bootable" if !t.gpt => p.boot = true,
             "name" if t.gpt => {
@@ -370,8 +394,20 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
         None if fill => whole(t, p.start, end - 1),
         None => p.size,
     };
+    // The first MiB of a DOS disk often holds a boot loader, so a partition does
+    // not move down into it.
+    if was
+        .as_ref()
+        .is_some_and(|was| !t.gpt && p.start < was.start.min(t.grain()))
+    {
+        return Ok(None);
+    }
+    let place = (p.start, p.size);
     t.slots[i] = Some(p);
-    t.validate().map(|_| i + 1)
+    match t.validate() {
+        Err(_) if was.is_some_and(|was| place != (was.start, was.size)) => Ok(None),
+        done => done.map(|()| Some(i + 1)),
+    }
 }
 pub fn node(path: &[u8], i: usize) -> Vec<u8> {
     let mut b = path.to_vec();
