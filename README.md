@@ -133,7 +133,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **GNU Binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| **e2fsprogs**<br>Making and tuning ext2, ext3, and ext4, and repairing ext2 | 20 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs` |
+| **e2fsprogs**<br>Making, tuning, checking, and repairing ext2, ext3, and ext4 | 22 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs` |
 | **dosfstools**<br>FAT file systems | 10 | `dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat` |
 | **GNU Parted** | 1 | `partprobe` |
 | **acl** | 3 | `chacl getfacl setfacl` |
@@ -188,7 +188,8 @@ Some of these names are large programs in their own right:
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and **`tune2fs`**
   changes their settings. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents
-  included, and `debugfs` copies files and whole directories out of them.
+  included, and `debugfs` copies files and whole directories out of them. After a crash,
+  **`e2fsck`** replays the journal and repairs what is left.
 - **`file`** names office documents, pictures, sound, video, archives, disk images, databases,
   fonts, keys, compiled programs, and programming languages. A format that it does not know,
   such as a Mobipocket book, is only `data`. [docs/file-formats.md](docs/file-formats.md) lists
@@ -238,22 +239,23 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 602 names, second spellings included, 575 were compared with Debian stable's
+  with. Of the 606 names, second spellings included, 579 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,635 options
   and modes for these commands. 5,050 of them, or 58.5%, are used by at least one test case.
   Of the 2,222 marked as being in daily use, 2,026 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, `dig`, and `wget` have a case for every option listed, and
-  `curl` has one for 258 of 269. But `e2fsck` has one for only 4 of 22, and `fdisk` for 8 of
+  `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
   and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` reads links in UTF-8 or a
   single-byte encoding only. `sudo`, `su`, and `login` check the yescrypt password hashes that
   Debian makes only on Linux, with the system's libcrypt, and not in a [static
-  build](#a-static-linux-binary). `e2fsck` checks only ext2 file systems, of up to 4 GiB, and
-  refuses damage with more than one possible repair, such as a block claimed twice. `resize2fs`
-  and `debugfs` change only ext2, too. `fdisk` and `sfdisk` show logical partitions, but do not
+  build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
+  ext3, and ext4, but leaves some damage with a word and status 4, such as a block claimed
+  twice, and does not read a damaged superblock from its copy. `resize2fs` and `debugfs` change
+  only ext2. `fdisk` and `sfdisk` show logical partitions, but do not
   change them. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or
   pictures. `sshd` and `ftpd` accept connections only on Breenix, where `sshd` takes only
   public-key logins and forwards no ports. Elsewhere `sshd` checks its keys and its
@@ -455,12 +457,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,748 cases. bcapture records the 11,697 marked
+The suites' manifests hold 12,774 cases. bcapture records the 11,723 marked
 `"source":"gnu"`, and the 1,051 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,182 rows, for 577 commands: 12,069 name a pinned reference
+ORACLE files hold 12,208 rows, for 579 commands: 12,095 name a pinned reference
 program (416 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 601 of 12,748
+no reference (`none`): Breenix-only cases with no reference golden. 601 of 12,774
 cases have no ORACLE row (601 of the 1,051 marked `manual`).
 <!-- goldens: end -->
 
