@@ -400,6 +400,7 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
     // The rest of the jobs, and the status of the last transfer that ended.
     let state = Mutex::new((ready, jobs, code, failed));
     let work = || {
+        let _keeper = bu_sys::heap::keep();
         let mut pool = Default::default();
         loop {
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
