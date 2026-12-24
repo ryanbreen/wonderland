@@ -1,0 +1,17 @@
+CONNECT ntlm1.test:80 HTTP/1.1
+Host: ntlm1.test:80
+Proxy-Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Proxy-Connection: Keep-Alive
+
+GET /ntlm HTTP/1.1
+Host: ntlm1.test
+Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Accept: */*
+
+connection 1, tunnel by CONNECT ntlm1.test:80 HTTP/1.1, Host: ntlm1.test:80, Proxy-Authorization: NTLM TlRMTVNTUAADAAAAGAAYAEAAAAAYABgAWAAAAAAAAABwAAAAAgACAHAAAAAWABYAcgAAAAAAAAAAAAAAAQIAAMX7/qzRN90ueNnMZmRZuOVfMjE4TYeTiJ5XgscMSII1g7uQ+wxEPbuwaO/hem96CXUAVwBPAFIASwBTAFQAQQBUAEkATwBOAA==, Proxy-Connection: Keep-Alive, request 2
+GET /ntlm HTTP/1.1
+Host: ntlm1.test
+Authorization: NTLM answer of D\v, proved
+Accept: */*
+
+200 1

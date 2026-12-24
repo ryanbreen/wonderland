@@ -39,6 +39,8 @@ version = "0.1.0"
 dependencies = [
  "bu-hash",
  "bu-http",
+ "bu-mac",
+ "bu-ntlm",
  "bu-sys",
  "bu-tls",
 ]
@@ -81,6 +83,21 @@ dependencies = [
 [[package]]
 name = "bu-locale"
 version = "0.1.0"
+
+[[package]]
+name = "bu-mac"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+]
+
+[[package]]
+name = "bu-ntlm"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+ "bu-mac",
+]
 
 [[package]]
 name = "bu-proc"
