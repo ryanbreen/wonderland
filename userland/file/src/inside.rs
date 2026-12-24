@@ -28,6 +28,7 @@ impl Write for Start<'_> {
 /// Gives the contents if these bytes are compressed. A damaged file still gives
 /// the part before the damage, and it fails only without one. Later members can
 /// hold something else, so only the first one counts, as in the reference.
+/// Zstandard is the exception to both.
 pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
     let ended = Cell::new(false);
     let mut out = Start {
@@ -79,7 +80,17 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
                 result => ("zip", result.map(drop).map_err(reason)),
             }
         }
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => return Some(Err("zstd: not supported".to_owned())),
+        [0x28, 0xb5, 0x2f, 0xfd, ..] => {
+            // Unlike the others, the reference gives no part of a damaged file,
+            // and it reads the later frames too.
+            let result = bu_zstd::decode(head, &mut out);
+            // A file longer than the limit arrives here without its end.
+            let cut = head.len() >= limit && !out.bytes.is_empty();
+            return Some(match result {
+                Err(e) if out.bytes.len() < limit && !cut => Err(format!("zstd: {e}")),
+                _ => Ok(out.bytes),
+            });
+        }
         _ => return None,
     };
     Some(match result {
@@ -99,4 +110,30 @@ fn a_damaged_file_gives_the_part_before_the_damage() {
         Some(Err("xzlib: Unexpected end of input".into()))
     );
     assert_eq!(unpack(b"words\n", 64), None);
+}
+
+#[test]
+fn a_zstandard_file_is_whole_or_an_error() {
+    let mut packed = Vec::new();
+    bu_zstd::encode(&b"words\n"[..], &mut packed, 3, true).unwrap();
+    assert_eq!(unpack(&packed, 64), Some(Ok(b"words\n".to_vec())));
+    assert_eq!(unpack(&packed, 3), Some(Ok(b"wor".to_vec())));
+    let short = &packed[..packed.len() - 1];
+    assert_eq!(
+        unpack(short, 64),
+        Some(Err("zstd: invalid Zstandard frame".into()))
+    );
+    // The end is missing because of the limit, not because of damage. These bytes
+    // do not get smaller, so the contents stay under the limit too.
+    let step = |n: &mut u32| {
+        *n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Some((*n >> 24) as u8)
+    };
+    let noise: Vec<u8> = (0..400_000).scan(1, |n, _: u32| step(n)).collect();
+    packed.clear();
+    bu_zstd::encode(&noise[..], &mut packed, 3, true).unwrap();
+    let start = &packed[..300_000];
+    let contents = unpack(start, start.len()).unwrap().unwrap();
+    assert!(!contents.is_empty() && noise.starts_with(&contents));
+    assert!(unpack(start, 1 << 20).unwrap().is_err());
 }

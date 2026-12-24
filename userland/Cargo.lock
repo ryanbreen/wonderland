@@ -3249,6 +3249,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-xz",
+ "bu-zstd",
 ]
 
 [[package]]
