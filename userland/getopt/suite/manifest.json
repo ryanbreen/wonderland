@@ -55,6 +55,11 @@
     {"id": "raw-name", "argv": ["-o", "", "--", {"hex": "78ff2de9"}], "source": "gnu"},
     {"id": "raw-input", "argv": ["-o", "", "--"], "source": "gnu"},
     {"id": "raw-short", "argv": ["-o", {"hex": "ff3a"}, "--", {"hex": "2dff"}, {"hex": "e9"}], "source": "gnu"},
-    {"id": "raw-long", "argv": ["-l", {"hex": "61ff3a"}, "-o", "", "--", {"hex": "2d2d61ff3de9"}], "source": "gnu"}
+    {"id": "raw-long", "argv": ["-l", {"hex": "61ff3a"}, "-o", "", "--", {"hex": "2d2d61ff3de9"}], "source": "gnu"},
+    {"id": "alternative", "argv": ["-a", "-l", "alpha,beta:", "-o", "x", "--", "-x", "-alpha", "-be", "v", "end"], "source": "gnu"},
+    {"id": "stop-at-operand", "argv": ["-o", "+ab:", "--", "-a", "file", "-b", "x"], "source": "gnu"},
+    {"id": "operands-in-place", "argv": ["-o", "-ab:", "--", "-a", "file", "-b", "x", "last"], "source": "gnu"},
+    {"id": "unquoted", "argv": ["-u", "-o", "a:", "--", "-a", "x y", "end"], "source": "gnu"},
+    {"id": "old-form", "argv": ["ab:", "-a", "-bx y", "end"], "source": "gnu"}
   ]
 }

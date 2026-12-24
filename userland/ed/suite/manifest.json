@@ -235,6 +235,9 @@
     {"id": "help-suffix", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
     {"id": "quit-suffix", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
     {"id": "scroll-address", "argv": ["-s", "doc"], "source": "gnu", "fixture": "lines"},
-    {"id": "loose-script", "argv": ["-s", "-l", "doc"], "source": "gnu", "fixture": "lines"}
+    {"id": "loose-script", "argv": ["-s", "-l", "doc"], "source": "gnu", "fixture": "lines"},
+    {"id": "cut-buffer", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "interactive-global", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "scroll", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
   ]
 }
