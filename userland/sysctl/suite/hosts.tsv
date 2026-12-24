@@ -1,3 +1,26 @@
+unknown	run	unprivileged
+unknown-write	run	unprivileged
+ignore	run	unprivileged
+names	run	unprivileged
+compat	run	unprivileged
+alias	run	unprivileged
+bare-write	run	unprivileged
+bytes	run	unprivileged
+values	run	unprivileged
+binary	run	unprivileged
+load	run	unprivileged
+file	run	unprivileged
+help	run	unprivileged
+lines	run	unprivileged
+lines-values	run	unprivileged
+lines-binary	run	unprivileged
+write-only	run	unprivileged
+write-only-names	run	unprivileged
+old-names	run	unprivileged
+old-names-shown	run	unprivileged
+old-name-asked	run	unprivileged
+dry-run	run	unprivileged
+dry-run-unknown	run	unprivileged
 unknown	macos-unsupported	host lacks the facility
 unknown	freebsd-unsupported	host lacks the facility
 unknown-write	macos-unsupported	host lacks the facility
