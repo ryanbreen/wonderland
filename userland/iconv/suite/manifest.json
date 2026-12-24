@@ -105,6 +105,7 @@
       "env": {
         "LC_ALL": "C"
       }
-    }
+    },
+    {"id": "byte-order", "argv": ["-f", "UTF-16", "-t", "UTF-8"], "source": "gnu"}
   ]
 }

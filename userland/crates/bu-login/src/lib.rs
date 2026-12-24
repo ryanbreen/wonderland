@@ -33,6 +33,7 @@ mod tflag {
 
 use bu_opt::{Parsed, Spec};
 use bu_accounts as accounts;
+use bu_crypt::By;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
@@ -148,11 +149,21 @@ fn log(
     )
 }
 
-/// Spend the time of a password check for an account that has no password to
-/// check, so the answer's timing does not tell which names exist.
-fn decoy(password: &[u8]) {
-    let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
-    let _ = bu_crypt::crypt(password, &setting);
+/// Spend the time of the password checks that a refused attempt did not make.
+/// An account's hash is checked here or by the system's library, and a missing
+/// account's by nobody. With both checks behind each refusal, its timing does
+/// not tell the three apart, at the costs that passwd here and Debian's use.
+fn decoy(password: &[u8], done: Option<By>) {
+    // A hash of a random password that was not kept, by Debian's mkpasswd.
+    const YESCRYPT: &[u8] =
+        b"$y$j9T$imK9qJcijVEjL24UZNBE81$uxo7urtYxDPbXrIzaNjK4oNhUY76Oh6w2Yiwyz6w9z5";
+    if done != Some(By::Own) {
+        let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
+        let _ = bu_crypt::crypt(password, &setting);
+    }
+    if done != Some(By::System) {
+        let _ = bu_crypt::check(YESCRYPT, password);
+    }
 }
 
 /// Ask for a new password twice and store it. `old` has authenticated the

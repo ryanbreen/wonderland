@@ -4,7 +4,7 @@ newgrp \- Start a shell with the selected group. A dash requests a login environ
 .SH SYNOPSIS
 .B newgrp [-] [GROUP]
 .SH DESCRIPTION
-With no group, return to the primary group. Nonmembers must supply a valid group password. Login mode resets the environment and enters the home directory.
+With no group, return to the primary group. Nonmembers must supply a valid group password. passwd(5) says which hashes the builds check. Login mode resets the environment and enters the home directory.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

@@ -588,6 +588,7 @@
     {"id": "rejects-together", "argv": ["-r", "all"], "tree": ["all", "f"], "fixture": "rejects-together", "source": "gnu"},
     {"id": "file-missing", "argv": ["f"], "tree": ["f.rej"], "source": "gnu"},
     {"id": "posix-no-backup", "argv": ["--posix"], "tree": ["f", "f.rej"], "fixture": "posix-no-backup", "source": "gnu"},
-    {"id": "suffix-empty", "argv": ["-b", "-z", "", "f"], "tree": ["f"], "fixture": "suffix-empty", "source": "gnu"}
+    {"id": "suffix-empty", "argv": ["-b", "-z", "", "f"], "tree": ["f"], "fixture": "suffix-empty", "source": "gnu"},
+    {"id": "stripped-context", "argv": ["f"], "source": "gnu", "fixture": "stripped-context", "tree": ["f"]}
   ]
 }
