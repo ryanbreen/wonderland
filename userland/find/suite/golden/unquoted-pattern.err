@@ -1,0 +1,2 @@
+{prog}: paths must precede expression: `b'
+{prog}: possible unquoted pattern after predicate `-name'?

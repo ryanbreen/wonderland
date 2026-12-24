@@ -249,6 +249,18 @@ impl Zone {
             Err(Error::Date)
         })
     }
+    /// The time of a wall clock, counted in seconds as if the zone were UTC,
+    /// where the caller may say whether it is in daylight saving time. If it is
+    /// not, it is told in the nearest offset of that kind.
+    pub fn told(&self, wall: i64, dst: Option<bool>) -> Result<i64> {
+        self.local(wall, dst).or_else(|_| {
+            let t = self.shifted(wall)?;
+            // A year has both kinds, unless the zone stopped changing.
+            let near = (0..520).flat_map(|week| [t - week * 7 * DAY, t + week * 7 * DAY]);
+            let offset = dst.and_then(|dst| near.map(|t| self.at(t)).find(|o| o.dst == dst));
+            Ok(offset.map_or(t, |o| wall - o.east))
+        })
+    }
     /// The midnight that starts the local day `days` after the one `t` is in.
     /// A day whose midnight a transition skips starts where the clock resumes.
     pub fn midnight(&self, t: Timestamp, days: i64) -> Result<Timestamp> {

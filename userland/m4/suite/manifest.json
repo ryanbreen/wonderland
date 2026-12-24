@@ -62,6 +62,12 @@
     {"id": "help", "argv": ["--help"], "source": "manual"},
     {"id": "format-long", "argv": [], "source": "gnu"},
     {"id": "format-nul", "argv": [], "source": "gnu"},
-    {"id": "regex-sets", "argv": [], "source": "gnu"}
+    {"id": "regex-sets", "argv": [], "source": "gnu"},
+    {"id": "c-locale-expressions", "argv": [], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "blanks-from-expansion", "argv": [], "source": "gnu"},
+    {"id": "line-anchors", "argv": [], "source": "gnu"},
+    {"id": "dot-newline", "argv": [], "source": "gnu"},
+    {"id": "blanks-in-argument", "argv": [], "source": "gnu"},
+    {"id": "lines-in-text", "argv": [], "source": "gnu"}
   ]
 }

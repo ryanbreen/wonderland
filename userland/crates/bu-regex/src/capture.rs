@@ -1,7 +1,6 @@
 //! Capture slots and back-reference execution derived from Breenix libc
 //! regex/exec.rs. Only a back-reference needs to explore losing histories.
 use super::{dfa, Captures, Context, Error, Inst, Prog};
-use bu_bytes::ByteSlice;
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, HashMap, VecDeque},
@@ -155,7 +154,7 @@ fn update(inst: Inst, slots: &mut [usize], pos: usize) {
 fn better(p: &Prog, text: &[u8], pos: usize, new: &[usize], old: &[usize], gnu: bool) -> bool {
     let length = |s: &[usize], i: usize| {
         let start = s[i];
-        (start != NONE).then(|| text[start..s[i + 1].min(pos)].units().count())
+        (start != NONE).then(|| p.charset.units(&text[start..s[i + 1].min(pos)]).count())
     };
     if new[1] != old[1] {
         return new[1] > old[1];
@@ -182,7 +181,7 @@ pub(super) fn search(
     gnu: bool,
     edges: (bool, bool),
 ) -> Result<Option<Captures>, Error> {
-    if from > text.len() || !p.fragments && !text.is_boundary(from) {
+    if from > text.len() || !p.fragments && !p.charset.is_boundary(text, from) {
         return Err(Error::Offset);
     }
     if p.backrefs {
@@ -199,7 +198,7 @@ pub(super) fn search(
     let mut best: Option<Slots> = None;
     let mut pos = span.start;
     loop {
-        let cx = Context::at(text, pos, p.word_edges);
+        let cx = Context::at(text, pos, p);
         let mut next = VecDeque::new();
         let mut seen = HashMap::<u32, Slots>::new();
         // Breadth-first relaxation coalesces histories at each depth.
@@ -312,7 +311,7 @@ fn reference(
         return Ok(None);
     }
     let mut right = pos;
-    for x in text[a..b].units() {
+    for x in p.charset.units(&text[a..b]) {
         if let (true, bu_bytes::Unit::Invalid(b)) = (p.fragments, x) {
             charge(steps)?;
             if text.get(right) != Some(&b) {
@@ -321,7 +320,7 @@ fn reference(
             right += 1;
             continue;
         }
-        let Some(y) = text[right..].units().next() else {
+        let Some(y) = p.charset.units(&text[right..]).next() else {
             if let Some(first) = partial {
                 *first = (*first).min(slots[0]);
             }
@@ -440,9 +439,11 @@ fn paths(
     let mut starts = candidates.starts.into_iter().rev();
     // Partial separators must retain incomplete starts.
     let repeats = if live.is_none() { repeated_unit(p) } else { 0 };
-    let mut byte_starts = (from..=text.len()).filter(|&i| !p.icase || text.is_boundary(i));
-    let mut boundaries = text[from..]
-        .unit_indices()
+    let mut byte_starts =
+        (from..=text.len()).filter(|&i| !p.icase || p.charset.is_boundary(text, i));
+    let mut boundaries = p
+        .charset
+        .unit_indices(&text[from..])
         .map(|(i, _)| from + i)
         .chain(std::iter::once(text.len()));
     while let Some(start) = if filter {
@@ -561,7 +562,7 @@ fn paths(
                         update(inst, &mut work, pos);
                     }
                     Inst::Assert(a) => {
-                        if !Context::at(text, pos, p.word_edges).holds(a, p.newline, edges) {
+                        if !Context::at(text, pos, p).holds(a, p.newline, edges) {
                             break;
                         }
                     }
@@ -587,8 +588,8 @@ fn paths(
                         pos += 1;
                     }
                     _ => {
-                        let Some(c) = text[pos..].units().next().filter(|&c| p.takes(inst, c))
-                        else {
+                        let next = p.charset.units(&text[pos..]).next();
+                        let Some(c) = next.filter(|&c| p.takes(inst, c)) else {
                             break;
                         };
                         pos += c.width();

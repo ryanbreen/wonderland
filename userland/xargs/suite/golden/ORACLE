@@ -38,3 +38,8 @@ lines-then-insert	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 insert-then-args	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
 end-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
 killed-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs manual: xargs -n1 /bin/sh -c 'echo $0; kill -9 $$'; bcapture reserves statuses above 123 (status 125)	findutils 4.10.0-3
+quote-at-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+trace-control	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+quote-at-end-of-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+empty-word-alone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3
+empty-word-at-the-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xargs	findutils 4.10.0-3

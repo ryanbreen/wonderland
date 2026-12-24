@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bu_bytes::Charset;
 use bu_diag::Diagnostics;
 use bu_fmt::escape;
 use bu_opt::{Arg, Spec};
@@ -403,7 +404,8 @@ impl Format<'_> {
                     input = tail;
                     continue;
                 }
-                if !escape::one(out, &mut input, escape::Mode::Format)? {
+                let format = escape::Mode::Format(Charset::of_locale());
+                if !escape::one(out, &mut input, format)? {
                     break;
                 }
                 continue;

@@ -1,7 +1,8 @@
-//! Regular expressions, and matches in text that may be taken as bytes.
-use super::{cli::Config, parser, syntax, units, ByteSlice, Res};
+//! Regular expressions, and their matches in a text.
+use super::{cli::Config, parser, units, ByteSlice, Res};
+use bu_bytes::Charset;
 use bu_regex::{Captures, Options, Regex};
-use std::{borrow::Cow, ops::Range};
+use std::ops::Range;
 
 /// A regular expression, whose failures are messages.
 pub(super) struct Pattern(Regex);
@@ -14,19 +15,17 @@ impl Pattern {
         warn: impl Fn(&str),
     ) -> Result<Self, String> {
         let options = Options {
-            word_edges: if cfg.bytes {
-                bu_regex::WordEdges::GawkBytes
+            charset: if cfg.bytes {
+                Charset::Bytes
             } else {
-                bu_regex::WordEdges::Sed
+                Charset::Utf8
             },
-            latin1_icase: true,
+            word_edges: bu_regex::WordEdges::Sed,
+            latin1_icase: !cfg.ascii,
             icase,
             ..Default::default()
         };
-        let mut pattern = parser::regex_pattern(s, cfg, warn);
-        if cfg.bytes {
-            pattern = syntax(&pattern).into_bytes();
-        }
+        let pattern = parser::regex_pattern(s, cfg, warn);
         Self::new(&pattern, options).map_err(|e| {
             let shown = parser::shown(s, cfg.posix);
             format!("{}: /{}/", e.regcomp(&pattern), shown.diagnostic())
@@ -59,73 +58,41 @@ impl Pattern {
     }
 }
 
-// In -b mode a regex must be able to match *part* of a valid scalar.
-// Only that mode needs the one-character-per-byte view. Translate match
-// positions back before slicing the original record or advancing the scan.
-pub(super) struct Subject<'a> {
-    pub(super) text: Cow<'a, [u8]>,
-    offsets: Option<Vec<usize>>,
-}
-impl<'a> Subject<'a> {
-    pub(super) fn new(s: &'a [u8], bytes: bool) -> Self {
-        if !bytes || s.is_ascii() {
-            return Self {
-                text: s.into(),
-                offsets: None,
-            };
-        }
-        let text = syntax(s);
-        let offsets = text
-            .char_indices()
-            .map(|(i, _)| i)
-            .chain([text.len()])
-            .collect();
-        Self {
-            text: text.into_bytes().into(),
-            offsets: Some(offsets),
-        }
-    }
-    pub(super) fn start(&self, i: usize) -> usize {
-        self.offsets.as_ref().map_or(i, |v| v[i])
-    }
-    pub(super) fn original(&self, i: usize) -> usize {
-        self.offsets
-            .as_ref()
-            .map_or(i, |v| v.partition_point(|&x| x < i))
-    }
-    pub(super) fn span(&self, range: Range<usize>) -> Range<usize> {
-        self.original(range.start)..self.original(range.end)
-    }
-}
-
 /// Matches from left to right. An empty match right after the previous match
 /// is no match.
 pub(super) struct Matches<'a> {
     re: &'a Pattern,
-    pub(super) subject: Subject<'a>,
     s: &'a [u8],
     bytes: bool,
     from: Option<usize>,
     end: usize,
+    /// Return an empty match right after the previous one too.
+    pub(super) each: bool,
+    /// The text after a match is one of its own, with a start for ^ to match.
+    pub(super) fresh: bool,
 }
 impl<'a> Matches<'a> {
     pub(super) fn new(re: &'a Pattern, s: &'a [u8], bytes: bool, from: usize) -> Self {
         Self {
             re,
-            subject: Subject::new(s, bytes),
             s,
             bytes,
             from: Some(from),
             end: from,
+            each: false,
+            fresh: false,
         }
     }
     #[inline]
     pub(super) fn next(&mut self) -> Res<Option<Range<usize>>> {
         while let Some(from) = self.from {
-            let found = self
-                .re
-                .find_at(&self.subject.text, self.subject.start(from))?;
-            let Some(m) = found.map(|m| self.subject.span(m)) else {
+            let found = if self.fresh {
+                let found = self.re.find_at(&self.s[from..], 0)?;
+                found.map(|m| m.start + from..m.end + from)
+            } else {
+                self.re.find_at(self.s, from)?
+            };
+            let Some(m) = found else {
                 break;
             };
             if !m.is_empty() {
@@ -136,7 +103,7 @@ impl<'a> Matches<'a> {
             self.from = units(&self.s[m.end..], self.bytes)
                 .next()
                 .map(|c| m.end + c.width());
-            if self.end == 0 || m.start != self.end {
+            if self.end == 0 || self.each || m.start != self.end {
                 self.end = m.end;
                 return Ok(Some(m));
             }
@@ -146,11 +113,6 @@ impl<'a> Matches<'a> {
     }
     /// The groups of the match at SPAN.
     pub(super) fn captures(&self, span: Range<usize>) -> Res<Captures> {
-        let place = self.subject.start(span.start)..self.subject.start(span.end);
-        let mut caps = self.re.captures(&self.subject.text, place)?;
-        for range in caps.iter_mut().flatten() {
-            *range = self.subject.span(range.clone());
-        }
-        Ok(caps)
+        self.re.captures(self.s, span)
     }
 }

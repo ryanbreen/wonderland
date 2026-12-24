@@ -113,6 +113,16 @@ Read a version 1 frozen state before applying command line definitions.
 .TP
 .BR \-\-help ", " \-\-version
 Show usage or version information and exit.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH EXAMPLE
 The following input writes blue:sky and a newline.
 .nf
@@ -126,7 +136,8 @@ Unfinished tokens, macro arguments, and diversions can grow in memory.
 .SH LIMITS
 Custom word expressions, with \-W or the changeword builtin, are unavailable,
 as in most builds of other versions.
-Regular expressions work on characters, and those with an unknown class name or
+Regular expressions work on characters. A period does not match a line break,
+and ^ and $ also match at the start and the end of each line. Those with an unknown class name or
 a range in the wrong order are errors.
 The mkstemp and maketemp builtins fill in six hexadecimal digits.
 .SH EXIT STATUS
