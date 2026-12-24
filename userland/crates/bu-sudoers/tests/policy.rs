@@ -305,10 +305,25 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         ("Defaults a1", (1, 11), "syntax error", Broken),
-        ("Defaults badpass_message=\"a\\\\\"", (1, 31), "unclosed quote", Broken),
-        ("ua ALL=/bin/a\\*", (1, 8), "path or ALL was expected", Broken),
+        (
+            "Defaults badpass_message=\"a\\\\\"",
+            (1, 31),
+            "unclosed quote",
+            Broken,
+        ),
+        (
+            "ua ALL=/bin/a\\*",
+            (1, 8),
+            "path or ALL was expected",
+            Broken,
+        ),
         ("ua ALL=/bin/a x\\-", (1, 16), "syntax error", Broken),
-        ("ua ALL=/bin/a ^x(#)$", (1, 18), "unterminated regular expression", Broken),
+        (
+            "ua ALL=/bin/a ^x(#)$",
+            (1, 18),
+            "unterminated regular expression",
+            Broken,
+        ),
         ("@incldue /x", (1, 1), "unknown directive", Stop),
     ] {
         let errors = match read(text.as_bytes()) {
@@ -409,9 +424,120 @@ fn options_digests_and_expressions() {
     // An exclusion with another digest is about another file.
     let excluded = ask(&format!("ALL, sha256:{hex} !{file}"), file, &[]);
     let kept = ask(&format!("ALL, sha256:{other} !{file}"), file, &[]);
+    // What the match went by stays, whatever becomes of the file.
+    let root = root();
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &root,
+        group: None,
+    };
+    for rule in ["ONE", "ALL, TWO", &format!("sha256:{hex} {file}")] {
+        let text = format!(
+            "Cmnd_Alias ONE = /n/a, sha256:{hex} {file}\nCmnd_Alias TWO = ONE\nua ALL={rule}\n"
+        );
+        fs::write(&path, "abc").unwrap();
+        let rules = policy(&text);
+        let grant = rules.decide(&wish, Task::Run(&path, &[])).unwrap();
+        fs::write(&path, "abcd").unwrap();
+        assert_eq!(grant.digests.unwrap()[0].text, hex, "{rule}");
+    }
     fs::remove_file(&path).unwrap();
     assert_eq!(found, [true, true, false]);
     assert_eq!((both, excluded, kept), (true, false, true));
+}
+
+/// Only the short name of the host is known. A rule that may not be for it
+/// gives nobody more than the author meant.
+#[test]
+fn a_host_without_its_full_name() {
+    let ua = person("ua", 2001, &[]);
+    let ask = |rules: &str, unnamed| {
+        let mut rules = policy(rules);
+        rules.host = b"db1".to_vec();
+        rules.unnamed = unnamed;
+        let doubts = rules.doubts(&ua).len();
+        (decide(&rules, &ua, &root(), "/n/a", &[]), doubts)
+    };
+    let free = "ua ALL=NOPASSWD: ALL\n";
+    for (rules, wanted) in [
+        ("ua ALL, !db1.example.com = ALL", (None, 1)),
+        ("ua ALL, !DB?.example.com = ALL", (None, 1)),
+        ("ua ALL, !*.example.com = ALL", (None, 1)),
+        ("Host_Alias X = db1.a, db1.b\nua ALL, !X = ALL", (None, 2)),
+        ("ua ALL, !db1.a, db1.b = ALL", (None, 2)),
+        // It cannot be one of these.
+        ("ua ALL, !db2.example.com = ALL", (Some(true), 0)),
+        ("ua ALL, !db1x.example.com = ALL", (Some(true), 0)),
+        ("ua ALL, !db.*.com = ALL", (Some(true), 0)),
+        (
+            "ub ALL, !db1.example.com = ALL\nua ALL = ALL",
+            (Some(true), 0),
+        ),
+        // The last member decides without it.
+        ("ua !db1.example.com, ALL = ALL", (Some(true), 0)),
+        // Such a rule allows nothing, and still forbids.
+        ("ua db1.example.com = ALL", (None, 1)),
+        (&format!("{free}ua db1.example.com = !/n/a"), (None, 1)),
+        (
+            &format!("{free}ua db1.example.com = NOEXEC: ALL"),
+            (None, 1),
+        ),
+        (
+            &format!("{free}ua db1.example.com = TIMEOUT=9 ALL"),
+            (None, 1),
+        ),
+        (&format!("{free}ua db1.example.com = ALL"), (Some(true), 1)),
+        (
+            &format!("{free}ua db1.example.com = !/n/b"),
+            (Some(false), 1),
+        ),
+        (
+            &format!("ua db1.example.com = !/n/a\n{free}"),
+            (Some(false), 1),
+        ),
+        (
+            &format!("Defaults@db1.example.com insults\n{free}"),
+            (Some(false), 1),
+        ),
+    ] {
+        assert_eq!(ask(rules, true), wanted, "{rules}");
+        assert_eq!(ask(rules, false).1, 0, "{rules}");
+    }
+    let full = "ua ALL, !db1.example.com = ALL";
+    assert_eq!(ask(full, false), (Some(true), 0));
+}
+
+/// The original reads the line behind such a comment too.
+#[test]
+fn a_comment_ends_with_its_line() {
+    let ua = person("ua", 2001, &[]);
+    let rules = policy("ua ALL=ALL\nua ALL = bad # old \\\nua ALL=!/n/a\n");
+    assert_eq!(rules.mistakes.len(), 1);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/a", &[]), None);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/b", &[]), Some(true));
+    // What is in front of a comment counts, and a number sign in a word is none.
+    for (line, refuses) in [
+        ("ua ALL = bad # !/n/a", false),
+        ("ua ALL = bad \\#a, !/n/a", true),
+        ("ua ALL = bad \"#a\", !/n/a", true),
+    ] {
+        assert_eq!(read(line.as_bytes()).is_err(), refuses, "{line}");
+    }
+}
+
+#[test]
+fn a_wrong_definition_leaves_no_part_of_an_alias() {
+    for line in [
+        "OUT = ub, uc ud",
+        "IN = ux : OUT = ub, uc ud",
+        "OUT = ub, uc : IN = (",
+    ] {
+        let text = format!("User_Alias {line}\nALL, !OUT ALL=ALL\n");
+        let errors = read(text.as_bytes()).unwrap_err();
+        let why = "User_Alias \"OUT\" referenced but not defined";
+        assert!(errors.iter().any(|e| e.why == why), "{line}: {errors:?}");
+    }
 }
 
 #[test]
@@ -569,7 +695,9 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
         ask("/n/a -x *", "/n/a", &["-x", "/y z"]) && !ask("/n/a -x *", "/n/a", &["-y", "-x", "z"])
     );
     // Quotes behind anything else are an argument.
-    assert!(ask("/n/a \"\" \"\"", "/n/a", &["\"\"", "\"\""]) && !ask("/n/a \"\" \"\"", "/n/a", &[]));
+    assert!(
+        ask("/n/a \"\" \"\"", "/n/a", &["\"\"", "\"\""]) && !ask("/n/a \"\" \"\"", "/n/a", &[])
+    );
     // Bytes that are not text match themselves and one `?`.
     let rules = read(b"ua ALL=/n/\xff, /n/b \xfe?").unwrap();
     let (ua, zero) = (person("ua", 1, &[]), root());
@@ -810,7 +938,12 @@ fn a_character_is_one_in_utf8_and_in_bytes() {
         let rules = read(&[b"ua ALL=ALL, !", rule].concat()).unwrap();
         let args = [bytes(arg)];
         let found = rules.decide(&wish, Task::Run(Path::new("/n/a"), &args));
-        assert_eq!(found.is_none(), forbidden, "{} {arg:?}", rule.escape_ascii());
+        assert_eq!(
+            found.is_none(),
+            forbidden,
+            "{} {arg:?}",
+            rule.escape_ascii()
+        );
     }
 }
 

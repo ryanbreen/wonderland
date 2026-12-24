@@ -72,18 +72,14 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
                 specs: draft.specs,
                 host: host.to_vec(),
                 fold: Fold::default(),
+                unnamed: false,
                 networks: Vec::new(),
                 addressed: draft.addressed,
                 unused,
                 mistakes,
                 files,
             };
-            // How names are compared has to be known before any is.
-            let all = policy.defaults(None);
-            policy.fold = Fold {
-                users: all.case_insensitive_user,
-                groups: all.case_insensitive_group,
-            };
+            policy.fold_names();
             Ok(policy)
         }
         Err(errors) => {

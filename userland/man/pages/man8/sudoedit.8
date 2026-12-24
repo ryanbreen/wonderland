@@ -45,7 +45,7 @@ Open them with the primary group GROUP, a name or # and a group ID.
 Close the editor's descriptors from NUM up, and not those from the policy's closefrom setting up. NUM is at least 3. The policy has to have the closefrom_override setting.
 .TP
 .B \-T, \-\-command\-timeout=TIME
-End the editor after TIME, as sudo(8) describes, and write nothing back. The policy has to have the user_command_timeouts setting.
+End the editor after TIME, as sudo(8) describes, and write nothing back, also when the editor catches the signals and ends with status 0. The original then writes back what is there. The same goes for a time in the policy. For this option the policy has to have the user_command_timeouts setting.
 .TP
 .B \-k, \-\-reset\-timestamp
 Ask for the password whatever is remembered, and do not remember the answer.

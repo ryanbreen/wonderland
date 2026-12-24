@@ -18,8 +18,8 @@ mod rules;
 
 pub use date::shown as date;
 pub use defaults::{
-    descriptor, escaped, listed, seconds, written, Defaults, Descriptor, Entry, Lecture, Listing, Remember, Scope,
-    Setting,
+    descriptor, escaped, listed, seconds, written, Defaults, Descriptor, Entry, Lecture, Listing,
+    Remember, Scope, Setting,
 };
 pub use editor::Editor;
 pub use load::{bounded, installed, load, trusted, File, POLICY};
@@ -70,7 +70,12 @@ impl Error {
     /// Whether the message comes with the line and a mark. That is so for all but
     /// the values of settings.
     fn marked(&self) -> bool {
-        let others = ["invalid timeout", "invalid not", "values for \"CWD\"", "unterminated"];
+        let others = [
+            "invalid timeout",
+            "invalid not",
+            "values for \"CWD\"",
+            "unterminated",
+        ];
         self.why.starts_with("syntax error") || others.iter().any(|own| self.why.starts_with(own))
     }
 
@@ -115,7 +120,11 @@ impl Error {
             &self.why
         };
         // A backslash is a word of its own.
-        let word = if line.get(column - 1) == Some(&b'\\') && why == "syntax error" { 1 } else { word };
+        let word = if line.get(column - 1) == Some(&b'\\') && why == "syntax error" {
+            1
+        } else {
+            word
+        };
         let mut shown = self.file.as_os_str().as_encoded_bytes().to_vec();
         shown.extend(format!(":{row}:{column}: {why}\n").bytes());
         shown.extend(line);

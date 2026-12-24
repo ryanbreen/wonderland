@@ -18,7 +18,9 @@ When several rules match, the last one decides. So general rules come first, and
 A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. The case of ASCII letters does not count in names, unless a setting says so. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
 .TP
 .B HOSTS
-The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it, which the setting fqdn describes. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
+The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it, which the setting fqdn describes. The case of letters does not count, and *, ?, and [...] are patterns. A colon after the commands starts another host list for the same users.
+.IP
+sudo does not ask a name server for the full name of the machine, as the original does. When /etc/hosts does not have it, a name with a period whose first part fits this machine is in doubt. A rule that is for this machine or not, depending on such a name, then allows nothing. This holds for ALL, !db1.example.com on a machine that is called db1. Where such a rule would forbid a command, or allow it under conditions that an earlier rule does not have, sudo refuses the command. Defaults entries for such a name do not count. sudo names each name in doubt at every call. To settle it, put the full name into /etc/hosts.
 .IP
 An IPv4 or IPv6 address is this machine when one of its network interfaces has that address, or is in the network of that address, as in 192.0.2.0 with the interface's own mask. ADDRESS/BITS and ADDRESS/MASK, such as 192.0.2.0/24, 192.0.2.0/255.255.255.0, and 2001:db8::/32, are networks, and match when an interface that is up has an address there. The loopback interface does not count. An address that is not correct, and a mask without any bits, are errors. The original takes them and then never matches, or always. With sudo \-l \-h, the addresses are still those of this machine, as in the original.
 .TP
@@ -30,7 +32,7 @@ An option applies to the commands behind it too, until the same one comes again.
 .IP
 CWD is the directory in which the command runs: an absolute path, one that starts with ~ or ~USER for a home directory, or * for the one that the caller names with sudo \-D, or else is in. It takes the place of the runcwd setting.
 .IP
-TIMEOUT ends the command after a time: a number of seconds, or numbers with the units d, h, m, and s in this order, as in 1h30m. It takes the place of the command_timeout setting, and 0 leaves the time to that. The command gets SIGHUP and SIGTERM, and two seconds later SIGKILL.
+TIMEOUT ends the command after a time: a number of seconds, or numbers with the units d, h, m, and s in this order, as in 1h30m. It takes the place of the command_timeout setting, and 0 leaves the time to that. The command gets SIGHUP and SIGTERM, and two seconds later SIGKILL. The option \-T in sudo(8) says which programs that reaches.
 .IP
 NOTBEFORE and NOTAFTER are the times from which and until which the rule counts, in the form YYYYMMDDHHMMSS, where the seconds, or the minutes too, may be absent. A Z behind it means UTC, +HHMM or \-HHMM names a time zone, and without either the time is that of the machine.
 .TP
@@ -63,7 +65,7 @@ This command without arguments.
 Any command directly in this directory.
 .TP
 .B ^EXPRESSION$ ARGUMENTS
-Any command whose path matches this extended regular expression, as in ^/usr/bin/(id|who)$. It ends at the first $ with a blank, a comma, or the end of the line behind it. The arguments may be such an expression too, for a path of either form, and so may the files behind sudoedit. (?i) after the ^ leaves the case of letters out of it.
+Any command whose path matches this extended regular expression, as in ^/usr/bin/(id|who)$. It ends at the first $ with a blank, a comma, or the end of the line behind it. The arguments may be such an expression too, for a path of either form, and so may the files behind sudoedit. (?i) after the ^ leaves the case of letters out of it. The path that counts is the one without symbolic links in its directory. So where /bin is a link to /usr/bin, ^/bin/sh$ matches nothing, also behind an exclamation mark. The original compares the path as the caller typed it too. /bin/sh as a path works for both names.
 .TP
 .B sha256:DIGEST /path/command
 This command as long as its file has the digest, in hexadecimal or in base64. sha224, sha384, and sha512 work too, and several digests with commas between them mean any one of these. ALL, a directory, a pattern, and an expression can follow as well. sudo checks the file again just before it runs it, and then runs the file that it checked, as the setting fdexec says.
@@ -155,13 +157,13 @@ Ask for a password where a rule has neither the PASSWD nor the NOPASSWD tag. On 
 Refuse a caller without a terminal, such as a job of cron(8). Off by default.
 .TP
 .B shell_noargs
-Start a shell, as \-s does, when sudo has no command. Off by default.
+Start a shell, as \-s does, when sudo has no command. It can be for a target, a host, or the shell itself, as other settings can. Off by default.
 .TP
 .B runas_check_shell
 Refuse a target whose login shell is not in /etc/shells. Off by default.
 .TP
 .B fqdn
-Use the full name of this machine, which is the first name on its line in /etc/hosts. On by default. Off, or without such a line, the name is the one that hostname(1) shows. The original asks the name servers too.
+Use the full name of this machine, which is the first name on its line in /etc/hosts. On by default. Off, or without such a line, the name is the one that hostname(1) shows. The original asks the name servers too. HOSTS says what becomes of a rule that needs a full name that is not known. With this setting off, the short name is all there is, and names with a period then match nothing, as in the original.
 .TP
 .B case_insensitive_user, case_insensitive_group
 Take no account of the case of ASCII letters in the names of users, and of groups. On by default.
@@ -293,7 +295,7 @@ Whom the mail is to, root by default, and whom it is from, the caller by default
 The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is *** SECURITY information for %h ***.
 .TP
 .B logfile
-A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so, and ignore_logfile_errors says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, so nothing that a caller types looks like another field or record. None by default.
+A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so, and ignore_logfile_errors says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.
 .TP
 .B ignore_logfile_errors
 Run commands although the log file cannot be written. On by default.
@@ -345,7 +347,7 @@ In a Defaults entry that names a setting that keeps somebody from something, or 
 .IP \(bu 2
 In an include directive, or an included file or directory that sudo cannot read or does not trust. What it would have said is not known.
 .IP \(bu 2
-An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake.
+An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake, where the original keeps the members in front of the mistake.
 .PP
 A rule that is left out can have asked its users for a password where an earlier one does not. So for the users that it names, the earlier rules lose NOPASSWD, SETENV, EXEC, NOMAIL, and FOLLOW. If sudo cannot tell whom it was for, that goes for everyone.
 .PP

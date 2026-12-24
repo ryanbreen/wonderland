@@ -421,6 +421,12 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         report(&errors, &files);
         call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
     })?;
+    // Without the addresses, a rule that leaves out a network would hold in it.
+    // Settings can be for a network too, so this comes before any is read.
+    if let Err(e) = call.policy.find_networks() {
+        let why = bu_diag::file_error(&e);
+        return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
+    }
     let general = call.policy.defaults(None);
     let quiet = general.ignore_unknown_defaults;
     let mistakes = &mut call.policy.mistakes;
@@ -432,25 +438,23 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
             call.policy.host.clone_from(&name);
             call.host = name;
         }
-    }
-    if asked.bare {
-        let zero = db
-            .account("root")
-            .map(|account| Known::new(&db, account).person);
-        let people = (&call.caller.person, &zero.unwrap_or_default());
-        if !call.policy.defaults(Some(people)).shell_noargs {
-            return Err(bare());
-        }
-    }
-    // Without the addresses, a rule that leaves out a network would hold in it.
-    if let Err(e) = call.policy.find_networks() {
-        let why = bu_diag::file_error(&e);
-        return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
+        call.policy.unnamed = !call.host.contains(&b'.');
     }
     if let Some(host) = &request.host {
         // -l shows what the rules say on that host.
         call.policy.host = host.as_bytes().to_vec();
+        call.policy.unnamed = false;
         call.host = call.policy.host.clone();
+    }
+    call.policy.fold_names();
+    let doubts = call.policy.doubts(&call.caller.person);
+    if !doubts.is_empty() {
+        say(&[
+            b"/etc/hosts has no full name for ",
+            &call.host,
+            b", so it is not known whether this host is ",
+            &doubts.join(&b", "[..]),
+        ]);
     }
     if uid != 0 {
         // An expired account, or one without a login shell, has no rights
@@ -869,8 +873,12 @@ impl Call<'_> {
                 program = self.program(&target);
             }
         }
+        let task = program.as_ref().ok().map(Program::task);
+        if request.bare && !self.settings(&target.person, task).shell_noargs {
+            return Err(bare());
+        }
         self.record(&target, group.as_ref(), request.command.clone());
-        self.settle(db, &target, program.as_ref().ok().map(Program::task))?;
+        self.settle(db, &target, task)?;
         let program = match program {
             Ok(program) => program,
             Err(absent) => {
@@ -960,9 +968,9 @@ impl Call<'_> {
                     start.run(Session::Same);
                     1
                 };
-                let (end, _) = wait::stand_by(run, start.timeout).map_err(|e| {
-                    fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()])
-                })?;
+                let end = wait::stand_by(run, start.timeout)
+                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?
+                    .end;
                 if let Some(tell) = start.ended {
                     tell(end);
                 }
@@ -1169,7 +1177,7 @@ impl Call<'_> {
                 follow: grant.follow(&self.defaults),
                 directory: grant.directory(&self.defaults).map(<[u8]>::to_vec),
                 timeout: grant.timeout(&self.defaults),
-                digests: grant.digests(task),
+                digests: grant.digests.cloned(),
             });
         }
         let (matter, record) = self.verdict.unwrap_or((Matter::NoRule, NOT_ALLOWED));

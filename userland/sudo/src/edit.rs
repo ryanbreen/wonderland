@@ -705,14 +705,15 @@ impl Call<'_> {
             ended: None,
         };
         let ran = work.run(&editor, &drafts, &start, &|| self.close());
-        let (end, told) = ran.map_err(|e| {
+        let wait::Outcome { end, told, late } = ran.map_err(|e| {
             drafts.iter().for_each(|draft| work.discard(&draft.copy));
             fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()])
         })?;
         // An editor that a signal ended, maybe one of its own as at the limit
         // for the size of a file, can have written half of a copy. A shell
-        // tells it by a status above 128.
-        let whole = told.is_none() && end.is_ok_and(|code| code <= 128);
+        // tells it by a status above 128. One that was told to end can do the
+        // same, and then end with any status.
+        let whole = told.is_none() && !late && end.is_ok_and(|code| code <= 128);
         let mut good = true;
         for draft in &drafts {
             good &= work.install(draft, whole);

@@ -243,7 +243,11 @@ impl Options {
             let line = if error.at.is_some() { bare } else { say };
             // Only the policy itself has more words for this.
             let include = error.at.is_none() && error.file != self.path;
-            line(&[&if include { error.bytes() } else { error.explain(files) }]);
+            line(&[&if include {
+                error.bytes()
+            } else {
+                error.explain(files)
+            }]);
         }
     }
 
@@ -372,7 +376,15 @@ impl Options {
         for draft in &mut drafts {
             draft.edit(&editor, broken(&draft.path), signals)?;
         }
-        while let Err((files, errors)) = judge(self.load(&drafts, true)) {
+        loop {
+            let (files, errors) = match judge(self.load(&drafts, true)) {
+                Ok(policy) => {
+                    // What sudo leaves undone.
+                    self.report(&policy.files, &policy.mistakes);
+                    break;
+                }
+                Err(wrong) => wrong,
+            };
             self.report(&files, &errors);
             match question(signals)? {
                 b'x' => return Ok(()),

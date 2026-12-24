@@ -301,7 +301,12 @@ const DELETE: &[&str] = &[
     "PERL*",
     "PYTHON*",
     "RUBY*",
+    "JAVA_TOOL_OPTIONS",
     "ZDOTDIR",
+    "FPATH",
+    "NULLCMD",
+    "READNULLCMD",
+    "TMPPREFIX",
     "*=()*",
 ];
 /// Variables that programs use in formats and file names.

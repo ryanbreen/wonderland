@@ -67,6 +67,8 @@ struct Parser<'a> {
     users: Option<Vec<Item<Who>>>,
     /// The alias names of this entry, and where they stand.
     uses: Vec<(Kind, String, usize)>,
+    /// The aliases that this entry defines.
+    defined: Vec<(Kind, String)>,
     /// The settings of this entry that are left out, and why.
     left: Vec<(usize, Fault)>,
     /// Whether a host list has an address.
@@ -137,6 +139,28 @@ fn foreign(entry: &[u8]) -> bool {
     })
 }
 
+/// Where the text of an entry ends, and where the next one starts. A comment is
+/// not part of the text, and it ends with its line, continued or not.
+fn extent(bytes: &[u8]) -> (usize, usize) {
+    let mut quoted = false;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
+            b'\n' => return (at, at + 1),
+            b'\\' => at += 1,
+            b'"' => quoted = !quoted,
+            // In front of a digit it can be a user ID.
+            b'#' if !quoted && !bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {
+                let end = bytes[at..].iter().position(|&b| b == b'\n');
+                return (at, end.map_or(bytes.len(), |end| at + end + 1));
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    (bytes.len(), bytes.len())
+}
+
 /// Whether a policy without this broken entry could let someone do more.
 fn lifts(entry: &[u8]) -> bool {
     let entry = entry.trim_ascii_start();
@@ -144,10 +168,7 @@ fn lifts(entry: &[u8]) -> bool {
     if entry.starts_with(b"@") || entry.starts_with(b"#include") {
         return true;
     }
-    let comment = entry
-        .windows(2)
-        .position(|pair| pair[0] == b'#' && !pair[1].is_ascii_digit());
-    let entry = &entry[..comment.unwrap_or(entry.len())];
+    let entry = &entry[..extent(entry).0];
     // A rule that uses an alias without a definition refuses the policy.
     if defines(entry) {
         return false;
@@ -194,6 +215,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
         at: 0,
         users: None,
         uses: Vec::new(),
+        defined: Vec::new(),
         left: Vec::new(),
         addressed: false,
     };
@@ -224,6 +246,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
             }
         });
         let uses = std::mem::take(&mut parser.uses);
+        let defined = std::mem::take(&mut parser.defined);
         if parsed.is_err() {
             parser.left.retain(|(_, fault)| fault.kind == Does::Stop);
         }
@@ -242,8 +265,12 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
             }
             continue;
         };
+        // An alias without some of its members would mean something else.
+        for (kind, name) in defined {
+            draft.aliases.forget(kind, &name);
+        }
         let at = Some(parser.position(parser.at));
-        parser.skip_entry();
+        parser.at += extent(&bytes[parser.at..]).1;
         let entry = &bytes[start..parser.at];
         let settings = entry.trim_ascii_start().starts_with(b"Defaults");
         let alias = defines(entry);
@@ -377,16 +404,6 @@ impl<'a> Parser<'a> {
             Some(_) => Err("syntax error: unexpected text".into()),
         }
     }
-    fn skip_entry(&mut self) {
-        while let Some(byte) = self.peek() {
-            self.at += 1;
-            match byte {
-                b'\n' => return,
-                b'\\' => self.at = (self.at + 1).min(self.bytes.len()),
-                _ => {}
-            }
-        }
-    }
 
     fn entry(&mut self, draft: &mut Draft) -> Parsed<Entry> {
         self.blank();
@@ -486,6 +503,7 @@ impl<'a> Parser<'a> {
                 return Err("syntax error: '=' was expected".into());
             }
             let place = self.place(start);
+            let own = name.clone();
             match kind {
                 Kind::User => {
                     let members = self.list(|p| p.who(kind))?;
@@ -511,6 +529,7 @@ impl<'a> Parser<'a> {
                     why,
                 }
             })?;
+            self.defined.push((kind, own));
             if !self.next_is(b':') {
                 return Ok(());
             }
@@ -736,6 +755,7 @@ impl<'a> Parser<'a> {
                     bytes: &text,
                     at: 0,
                     uses: Vec::new(),
+                    defined: Vec::new(),
                     left: Vec::new(),
                     addressed: false,
                 };
@@ -799,7 +819,11 @@ impl<'a> Parser<'a> {
             return Ok(address);
         }
         let quoted = self.next_is(b'"');
-        let name = if quoted { self.quoted(false)? } else { self.name()? };
+        let name = if quoted {
+            self.quoted(false)?
+        } else {
+            self.name()?
+        };
         Ok(match &name[..] {
             b"ALL" if !quoted => Host::All,
             _ if !quoted && alias(&name) => Host::Alias(self.alias(Kind::Host, &name, start)),

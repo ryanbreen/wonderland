@@ -10,9 +10,16 @@ use bu_sys::{
 };
 use std::os::unix::process::ExitStatusExt;
 
-/// How the child ended, with its status or the signal that killed it, and the
-/// signal that told sudo itself to end meanwhile.
-pub type Outcome = (Result<u8, i32>, Option<i32>);
+/// How the child ended.
+pub struct Outcome {
+    /// Its status, or the signal that killed it.
+    pub end: Result<u8, i32>,
+    /// The signal that told sudo itself to end meanwhile.
+    pub told: Option<i32>,
+    /// Whether it was told to end because its time was up. It may have caught
+    /// that and ended as if nothing had happened.
+    pub late: bool,
+}
 
 /// The signals that go on to the child, unless the caller ignores them.
 const RELAYED: [i32; 7] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM];
@@ -20,6 +27,9 @@ const RELAYED: [i32; 7] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, S
 /// Run `work` in a child, with the signal handling of this process as it was,
 /// and wait for its end, or end it when it has had its time.
 pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Result<Outcome> {
+    // The caller may signal a process with the caller's real user ID, and so
+    // could lift the time limit, or keep the end from the records.
+    bu_sys::process::setuid(0)?;
     let mut watched = SignalSet::default();
     for &sig in RELAYED.iter().chain(&[SIGCHLD]) {
         if let Some(signal) = Signal::from_number(sig) {
@@ -84,6 +94,7 @@ fn supervise(
     let typed = job::terminal().is_some();
     let mut told = None;
     let timed = late.is_some();
+    let mut over = false;
     let mut late = late.map(|at| (at, job::LATE));
     loop {
         let mut changed = shell::wait(child, false, true)?;
@@ -104,12 +115,17 @@ fn supervise(
             _ => None,
         });
         if let Some(end) = end {
-            return Ok((end, told));
+            return Ok(Outcome {
+                end,
+                told,
+                late: over,
+            });
         }
         if changed.is_some() {
             continue;
         }
         if let Some((at, signals)) = late.filter(|(at, _)| Instant::now() >= *at) {
+            over = true;
             for &sig in signals {
                 bu_sys::signal::kill(child, sig)?;
             }

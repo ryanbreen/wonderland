@@ -255,6 +255,17 @@ def test_time_limits():
     assert plain("-n", "-T", "1", *stubborn[:2], "exec sleep 20")[0] == -signal.SIGHUP
     assert plain("-n", "-T", "1", "echo", "done")[:2] == (0, b"done\n")
     assert plain("-n", "-T", "x", "true")[2] == b"sudo: x: invalid timeout value\n"
+    # The caller cannot stop the sudo that keeps the time.
+    child = subprocess.Popen([SUDO, "-n", "-T", "2", "sleep", "20"], user=2001, group=2001, extra_groups=(),
+                             start_new_session=True, stdin=subprocess.DEVNULL, env={"PATH": "/bin"})
+    below = Path(f"/proc/{child.pid}/task/{child.pid}/children")
+    end = time.monotonic() + 20
+    while not below.read_text():
+        assert child.poll() is None and time.monotonic() < end
+        time.sleep(0.02)
+    kill = subprocess.run(["/bin/sh", "-c", f"kill -STOP {child.pid} || kill -KILL {child.pid}"], user=2001, group=2001,
+                          extra_groups=(), capture_output=True)
+    assert kill.returncode != 0 and child.wait(20) == -signal.SIGHUP, kill
 
 
 def test_working_directories():
@@ -293,6 +304,14 @@ def test_digests():
     put("/srv/tool", script, 0o755)
     policy(f"Defaults fdexec=never\nua ALL=(root) NOPASSWD: sha256:{digest.hexdigest()} /srv/tool\n")
     assert plain("-n", "/srv/tool", "a")[1] == b"/srv/tool a\n"
+    # Nor does another file run that takes its place at the question for the password.
+    for rule in ("TOOL", f"sha256:{digest.hexdigest()} /srv/tool"):
+        put("/srv/tool", script, 0o755)
+        policy(f"Cmnd_Alias TOOL = sha256:{digest.hexdigest()} /srv/tool\nua ALL=(root) {rule}\n")
+        t = Terminal(SUDO, "/srv/tool", uid=2001).expect(b"password for ua: ")
+        put("/srv/tool", script + b"echo more\n", 0o755)
+        seen = t.send(GOOD + b"\n").end(1)
+        assert b"/srv/tool: the file has changed" in seen and b"more" not in seen, seen
 
 
 def test_environment_files():
@@ -345,6 +364,13 @@ def test_more_settings():
     assert plain()[0] == 1
     policy(ROOT_RULE)
     assert plain(uid=0, groups=(), input=b"echo in\n")[:2] == (1, b"")
+    # The setting can be for a target, a shell, or a network. The one of the loopback has no part in it.
+    for scope, argv, status in ((">ub", ("-u", "ub"), 0), (">ub", (), 1), (">root", ("-u", "ub"), 1), ("!/bin/sh", (), 0),
+                                ("!/bin/id", (), 1), ("@127.0.0.0/8", (), 1)):
+        policy(f"Defaults{scope} shell_noargs\nua ALL=(ALL) NOPASSWD: ALL\n")
+        done = plain("-n", *argv, input=b"id -un\n", env={"SHELL": "/bin/sh"})
+        assert done[:2] == (status, b"" if status else b"ub\n" if argv else b"root\n"), (scope, argv, done)
+    assert plain("-u", "nobody-here")[2] == b"sudo: unknown user nobody-here\n"
     # The full name of the host comes from /etc/hosts.
     hosts = Path("/etc/hosts").read_text()
     try:
@@ -353,6 +379,14 @@ def test_more_settings():
         assert plain("-n", "id")[0] == 0
         policy("Defaults !fqdn\nua box.example=(root) NOPASSWD: ALL\n")
         assert plain("-n", "id")[0] == 1
+        # Without it, a rule that leaves out this host by that name allows nothing.
+        name = socket.gethostname() + ".example"
+        Path("/etc/hosts").write_text(f"192.0.2.7 {socket.gethostname()}\n")
+        policy(f"ua ALL, !{name}=(root) NOPASSWD: ALL\n")
+        status, out, err = plain("-n", "id")
+        assert (status, out) == (1, b"") and err.startswith(b"sudo: /etc/hosts has no full name for ") and name.encode() in err, err
+        policy(f"ua ALL, !x{name}=(root) NOPASSWD: ALL\n")
+        assert plain("-n", "id")[::2] == (0, b"")
     finally:
         Path("/etc/hosts").write_text(hosts)
 
@@ -602,6 +636,13 @@ def test_log_file():
     assert first.endswith("/echo 'a b#012COMMAND=c'") and "ua : a password is required ; PWD=/" in second, second
     stat = path.stat()
     assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (0, 0, 0o600)
+    # Nor does the reason of a refusal start another record.
+    policy(f"Defaults logfile={path}, loglinelen=0\nua ALL=NOPASSWD: /bin/id\n")
+    path.unlink()
+    forged = "\nDec 24 12:00:00 : ub : COMMAND=x"
+    assert plain("-D", "/x" + forged, "id")[0] == 1 and plain("A" + forged, "id")[0] == 1
+    lines = path.read_text().splitlines()
+    assert len(lines) == 2 and all(" : ua : " in line and "#012Dec 24" in line for line in lines), lines
     # The auth log has the record that counts, so a command runs without this one.
     policy("Defaults logfile=/var/log/absent/log\nua ALL=NOPASSWD: ALL\n")
     status, _, err = plain("true")
@@ -743,6 +784,13 @@ def test_sudoedit():
         assert kept.read_text() == "half" and str(kept).encode() in err
         kept.unlink()
     assert b"a unchanged\n" in sudoedit("edit/a", env=editor("kill -INT $$\n"))[2] and not copies()
+    # So can one that its time limit ends, whatever it makes of the signals. The original writes the half back.
+    policy("Defaults user_command_timeouts\nua ALL=(root) NOPASSWD: ALL\n")
+    for code in (0, 1):
+        catch = editor(f"trap 'printf half > $1; exit {code}' HUP TERM\nwhile :; do sleep 0.1; done\n")
+        status, out, err = sudoedit("-T", "1", "edit/a", env=catch)
+        assert status == 1 and b"/srv/edit/a left unmodified\n" in err and A.read_text() == "last\n", err
+        copies()[0].unlink()
     # The editor has the umask of a command, and so has a new file.
     for own, mask, mode in (("umask=0022", b"0077", 0o600), ("umask=0022, umask_override", b"0022", 0o644),
                             ("umask=0, umask_override", b"0000", 0o644), ("umask=0777", b"0077", 0o600)):
@@ -1041,6 +1089,10 @@ def test_host_addresses():
                            ("192.0.2.0/24", False), (f"ALL, !{own}", False)):
         policy(f"ua {hosts} = (root) NOPASSWD: ALL\n")
         assert plain("-n", "true")[0] == (0 if allowed else 1), hosts
+    # The settings for a network hold for a call without a command too.
+    for network, status in ((own + "/24", 0), ("192.0.2.0/24", 1)):
+        policy(f"Defaults@{network} shell_noargs\nua ALL=(root) NOPASSWD: ALL\n")
+        assert plain("-n", input=b"id -un\n", env={"SHELL": "/bin/sh"})[0] == status, network
 
 
 def test_listing_sudoedit():

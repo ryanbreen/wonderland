@@ -190,6 +190,18 @@ impl Default for Aliases {
     }
 }
 
+impl Aliases {
+    /// Take back a definition whose line turned out to be wrong.
+    pub fn forget(&mut self, kind: Kind, name: &str) {
+        match kind {
+            Kind::User => drop(self.users.defined.remove(name)),
+            Kind::Runas => drop(self.runas.defined.remove(name)),
+            Kind::Host => drop(self.hosts.defined.remove(name)),
+            Kind::Command => drop(self.commands.defined.remove(name)),
+        }
+    }
+}
+
 struct Report {
     uses: Vec<(Kind, String, Place)>,
     errors: Vec<Error>,
