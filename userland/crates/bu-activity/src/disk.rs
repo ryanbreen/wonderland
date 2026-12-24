@@ -4,6 +4,11 @@ use std::time::Instant;
 fn read(o: &Args, p: &Proc) -> Result<Disks> {
     let mut result = match o.value(b'f') {
         Some(v) => directory(Path::new(OsStr::from_bytes(v)))?,
+        None if p.native() && cfg!(target_os = "macos") => {
+            return Err(io::Error::other(
+                "disk statistics are not supported on macOS; iostat -c reports the CPU",
+            ))
+        }
         None if p.native() => disks(&p.read("diskstats")?)?,
         None => directory(&p.procfs())?,
     };
