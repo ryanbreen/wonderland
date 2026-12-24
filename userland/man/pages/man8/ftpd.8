@@ -63,6 +63,11 @@ Login has a one-minute deadline. After login, control reads time out
 after 15 minutes of inactivity. Data connections
 time out after 60 seconds of inactivity. File data and directory listings
 are streamed. The access denial list is limited to one MiB.
+.PP
+These options of the original are missing, and are refused:
+\-4, \-6, \-a, \-d, \-p, \-q, \-t, \-T, \-u, and \-\-non\-rfc2577.
+The server uses IPv4 with \-D, never names its version, and does not tell a
+client whether an account exists.
 .SH SEE ALSO
 .BR ftp (1),
 .BR login (1),

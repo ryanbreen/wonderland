@@ -4,10 +4,11 @@
 //! `fixture` serves a fixture directory (HTTP, FTP, TFTP, telnet, DNS,
 //! whois, and raw TCP for nc) for the integration batteries and for
 //! fixtured(1). `peer` holds the scripted per-case peers that the network
-//! client suites use in btest, breplay, and bcapture.
+//! client suites use in breplay, in bcapture, and in btest, the runner in the
+//! Breenix repository.
 #![forbid(unsafe_code)]
-pub mod fixture;
 mod dns;
+pub mod fixture;
 mod ftp;
 mod http;
 pub mod peer;
