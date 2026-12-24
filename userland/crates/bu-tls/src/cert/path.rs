@@ -63,7 +63,7 @@ impl Certificate<'_> {
     pub(super) fn signed_by(&self, issuer: &Self) -> bool {
         let algorithm = signature_algorithm(Der(self.algorithm)).filter(|own| {
             let half = matches!(own, Algorithm::Ec(224) | Algorithm::Pkcs1(224));
-            !issuer.weak() && !(half && self.strict)
+            !(issuer.weak() || half && self.strict)
         });
         algorithm.is_some_and(|own| issuer.key.made(own, self.signed, self.signature))
     }
