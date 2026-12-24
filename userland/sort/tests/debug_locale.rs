@@ -1,7 +1,6 @@
-// Expected streams from bcapture, report-generator/golden/records.
+// The expected output is the original's, from ../batteries/report-generator/golden/records.
 use std::process::Command;
 
-// Step 22
 #[test]
 fn decimal_point_in_c_locale() {
     let got = Command::new(env!("CARGO_BIN_EXE_sort"))

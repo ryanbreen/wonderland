@@ -1,4 +1,4 @@
-"""Run with python3 tests/review.py PATH_TO_GREP from the grep package."""
+"""Run with python3 tests/streams.py PATH_TO_GREP from the grep package."""
 import os
 from pathlib import Path
 import pty

@@ -1,7 +1,6 @@
-// Expected streams from bcapture, compare-merge/golden/records.
+// The expected output is the original's, from ../batteries/compare-merge/golden/records.
 use std::process::Command;
 
-// Step 131
 #[test]
 fn suffix_overrides_digits() {
     let dir = std::env::temp_dir().join(format!("suffix-{}", std::process::id()));

@@ -1,7 +1,6 @@
-// Expected streams from bcapture, compare-merge/golden/records.
+// The expected output is the original's, from ../batteries/compare-merge/golden/records.
 use std::process::Command;
 
-// Step 79
 #[test]
 fn overlapping_edits() {
     let got = Command::new(env!("CARGO_BIN_EXE_diff3"))
@@ -17,7 +16,6 @@ fn overlapping_edits() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(), "3c\nTHREE\n.\n");
 }
 
-// Step 82
 #[test]
 fn write_and_quit() {
     let got = Command::new(env!("CARGO_BIN_EXE_diff3"))

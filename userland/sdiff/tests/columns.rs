@@ -1,7 +1,6 @@
-// Expected streams from bcapture, compare-merge/golden/records.
+// The expected output is the original's, from ../batteries/compare-merge/golden/records.
 use std::process::Command;
 
-// Step 90
 #[test]
 fn expand_tabs() {
     let got = Command::new(env!("CARGO_BIN_EXE_sdiff"))
@@ -20,7 +19,6 @@ fn expand_tabs() {
     );
 }
 
-// Step 92
 #[test]
 fn ignore_blank_changes() {
     let got = Command::new(env!("CARGO_BIN_EXE_sdiff"))
@@ -36,7 +34,6 @@ fn ignore_blank_changes() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(),"Water  the beds\t      |\twater the beds\nturn the compost\tturn  the compost\n\nCheck the gate\t      |\n\t\t      >\tcheck the gate\n");
 }
 
-// Step 93
 #[test]
 fn ignore_expansion() {
     let got = Command::new(env!("CARGO_BIN_EXE_sdiff"))
@@ -52,7 +49,6 @@ fn ignore_expansion() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(),"Water  the beds\t      |\twater the beds\nturn the compost      |\tturn  the compost\n\nCheck the gate\t      |\n\t\t      >\tcheck the gate\n");
 }
 
-// Step 94
 #[test]
 fn ignore_matching_changes() {
     let got = Command::new(env!("CARGO_BIN_EXE_sdiff"))
@@ -76,7 +72,6 @@ fn ignore_matching_changes() {
     assert_eq!(String::from_utf8(got.stdout).unwrap(),"static int plots = 12;\t\t   |\tstatic int plots = 14;\nint main(void)\t\t\t   |\tint main(int argc, char **argv)\n    printf(\"plots: %d\\n\", count(   |\t    int open = argc > 1 ? atoi(a\n\t\t\t\t   >\t    printf(\"plots: %d\\n\", count(\n");
 }
 
-// Step 98
 #[test]
 fn custom_tab_width() {
     let got = Command::new(env!("CARGO_BIN_EXE_sdiff"))
