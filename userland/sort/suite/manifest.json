@@ -223,6 +223,8 @@
     {"id": "empty-name", "argv": ["--files0-from=-"], "source": "gnu"},
     {"id": "empty-list", "argv": ["--files0-from=-"], "source": "gnu"},
     {"id": "empty-tab", "argv": ["-t", ""], "source": "gnu"},
-    {"id": "empty-method", "argv": ["--sort="], "source": "gnu"}
+    {"id": "empty-method", "argv": ["--sort="], "source": "gnu"},
+    {"id": "number-ties", "argv": ["-n"], "source": "gnu"},
+    {"id": "front-ties", "argv": ["-k2,2r", "-k1,1"], "source": "gnu"}
   ]
 }

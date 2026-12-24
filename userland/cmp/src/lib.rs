@@ -2,7 +2,8 @@
 mod options;
 use bu_diag::Diagnostics;
 use std::{
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
+    os::unix::fs::MetadataExt,
     process::ExitCode,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -86,6 +87,45 @@ fn position_unit(print_bytes: bool) -> &'static str {
         "byte"
     }
 }
+/// The bytes that are ready, or none at the end of the input.
+fn ready(input: &mut impl BufRead) -> io::Result<&[u8]> {
+    loop {
+        match input.fill_buf() {
+            Ok([]) => return Ok(&[]),
+            Ok(_) => return input.fill_buf(),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+/// Short blocks keep each sum in one byte, so many bytes are added at a time.
+fn newlines(bytes: &[u8]) -> u64 {
+    bytes
+        .chunks(255)
+        .map(|block| {
+            u64::from(
+                block
+                    .iter()
+                    .fold(0u8, |n, &b| n.wrapping_add(u8::from(b == b'\n'))),
+            )
+        })
+        .sum()
+}
+/// The length of the equal bytes at the front of two slices.
+fn common(left: &[u8], right: &[u8]) -> usize {
+    let (words, _) = left.as_chunks::<8>();
+    let (others, _) = right.as_chunks::<8>();
+    let mut from = 0;
+    for (l, r) in words.iter().zip(others) {
+        let bits = u64::from_le_bytes(*l) ^ u64::from_le_bytes(*r);
+        if bits != 0 {
+            return from + bits.trailing_zeros() as usize / 8;
+        }
+        from += 8;
+    }
+    let pairs = left[from..].iter().zip(&right[from..]);
+    from + pairs.take_while(|(l, r)| l == r).count()
+}
 fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let (mut list, mut quiet, mut bytes, mut limit, mut skip) =
         (false, false, false, u64::MAX, [0, 0]);
@@ -130,6 +170,7 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let mut files = Vec::new();
     let mut length = limit;
     let mut sizes = [None; 2];
+    let mut identities = [None; 2];
     for (i, name) in names.iter().enumerate() {
         let mut f = match bu_io::input(name) {
             Ok(f) => f,
@@ -154,6 +195,7 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
                 if m.is_file() {
                     let size = m.len().saturating_sub(skip[i]).min(limit);
                     sizes[i] = Some(size);
+                    identities[i] = Some((m.dev(), m.ino(), skip[i]));
                     length = length.min(size);
                 }
             }
@@ -161,6 +203,10 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         io::copy(&mut f.by_ref().take(skip[i]), &mut io::sink())
             .map_err(|e| e.to_string().into_bytes())?;
         files.push(f);
+    }
+    // The same bytes of the same file need no reading.
+    if identities[0].is_some() && identities[0] == identities[1] {
+        return Ok(0);
     }
     if quiet && matches!(sizes,[Some(x),Some(y)] if x != y) {
         return Ok(1);
@@ -170,21 +216,26 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let (a, b) = (names[0].as_encoded_bytes(), names[1].as_encoded_bytes());
     let (mut line, mut status) = (1u64, 0);
     let mut last_lf = false;
-    let mut y = files.pop().unwrap().bytes();
-    let mut x = files.pop().unwrap().bytes();
+    let mut files = files
+        .into_iter()
+        .map(|f| BufReader::with_capacity(64 * 1024, f));
+    let (Some(mut x), Some(mut y)) = (files.next(), files.next()) else {
+        return Ok(2);
+    };
     // GNU cmp keeps the comparison status when stdout was closed at exec.
     // Still scan all of -l so later input errors and EOF reach stderr.
     let stdout_open = bu_sys::stdout_ready().is_ok();
     bu_io::stdout(|out| {
-        for i in 0..limit {
-            let pair = (x.next().transpose()?, y.next().transpose()?);
-            let (l, r) = match pair {
-                (None, None) => break,
-                (Some(l), Some(r)) => (l, r),
-                _ => {
+        let mut i = 0;
+        'input: while i < limit {
+            let (left, right) = (ready(&mut x)?, ready(&mut y)?);
+            let most = usize::try_from(limit - i).unwrap_or(usize::MAX);
+            let length = left.len().min(right.len()).min(most);
+            if length == 0 {
+                if left.len() != right.len() {
                     status = 1;
                     if !quiet {
-                        let file = if pair.0.is_none() { &a } else { &b };
+                        let file = if left.is_empty() { &a } else { &b };
                         let mut err = io::stderr().lock();
                         err.write_all(b"cmp: EOF on ")?;
                         err.write_all(file)?;
@@ -201,15 +252,23 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
                             )?
                         }
                     }
+                }
+                break;
+            }
+            let (left, right) = (&left[..length], &right[..length]);
+            let mut from = 0;
+            loop {
+                let at = from + common(&left[from..], &right[from..]);
+                if at == length {
                     break;
                 }
-            };
-            if l != r {
+                line += newlines(&left[from..at]);
+                let (l, r) = (left[at], right[at]);
                 status = 1;
-                let n = i + 1;
+                let n = i + at as u64 + 1;
                 if quiet || !stdout_open {
                     if !list {
-                        break;
+                        break 'input;
                     }
                 } else if list {
                     if bytes {
@@ -226,11 +285,18 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
                         write!(out, " is {l:3o} {} {r:3o} {}", show(l), show(r))?
                     }
                     writeln!(out)?;
-                    break;
+                    break 'input;
                 }
+                line += u64::from(l == b'\n');
+                from = at + 1;
             }
-            last_lf = l == b'\n';
-            line += u64::from(last_lf);
+            if !quiet {
+                line += newlines(&left[from..]);
+            }
+            last_lf = left.last() == Some(&b'\n');
+            i += length as u64;
+            x.consume(length);
+            y.consume(length);
         }
         Ok(())
     })

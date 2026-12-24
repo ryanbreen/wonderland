@@ -43,8 +43,22 @@ fn index(s: &str) -> Option<usize> {
 }
 struct Row {
     raw: Vec<u8>,
-    fields: Vec<Vec<u8>>,
-    key: Vec<u8>,
+    /// The start and end of each field in `raw`.
+    fields: Vec<(usize, usize)>,
+    index: usize,
+    /// The key in upper case, for --ignore-case.
+    folded: Option<Vec<u8>>,
+}
+impl Row {
+    fn field(&self, k: usize) -> Option<&[u8]> {
+        self.fields.get(k).map(|&(from, to)| &self.raw[from..to])
+    }
+    fn key(&self) -> &[u8] {
+        match &self.folded {
+            Some(key) => key,
+            None => self.field(self.index).unwrap_or_default(),
+        }
+    }
 }
 struct Source<'a> {
     lines: Split<Box<dyn BufRead>>,
@@ -58,7 +72,7 @@ struct Source<'a> {
 }
 impl Source<'_> {
     fn matches(&self, key: &[u8]) -> bool {
-        self.current.as_ref().is_some_and(|r| r.key == key)
+        self.current.as_ref().is_some_and(|r| r.key() == key)
     }
     fn advance(&mut self) -> io::Result<()> {
         let Some(bytes) = self.lines.next().transpose()? else {
@@ -66,45 +80,49 @@ impl Source<'_> {
             return Ok(());
         };
         self.line += 1;
-        let fields: Vec<Vec<u8>> = match self.sep {
-            Some([]) => vec![bytes.clone()],
+        let mut fields = Vec::with_capacity(8);
+        let mut start = 0;
+        match self.sep {
+            Some([]) => fields.push((0, bytes.len())),
             Some(s) => {
-                let mut rest = bytes.as_slice();
-                let mut fields = Vec::new();
-                while let Some(i) = rest.windows(s.len()).position(|w| w == s) {
-                    fields.push(rest[..i].to_vec());
-                    rest = &rest[i + s.len()..];
+                while let Some(i) = bytes[start..].windows(s.len()).position(|w| w == s) {
+                    fields.push((start, start + i));
+                    start += i + s.len();
                 }
-                fields.push(rest.to_vec());
-                fields
+                fields.push((start, bytes.len()));
             }
-            None => bytes
-                .split(|b| matches!(b, b' ' | b'\t' | b'\n'))
-                .filter(|s| !s.is_empty())
-                .map(<[u8]>::to_vec)
-                .collect(),
+            None => {
+                for field in bytes.split(|b| matches!(b, b' ' | b'\t' | b'\n')) {
+                    if !field.is_empty() {
+                        fields.push((start, start + field.len()));
+                    }
+                    start += field.len() + 1;
+                }
+            }
+        }
+        let mut row = Row {
+            raw: bytes,
+            fields,
+            index: self.key,
+            folded: None,
         };
-        let mut key = fields.get(self.key).cloned().unwrap_or_default();
         if self.insensitive {
+            let key = row.key();
             let mut folded = Vec::with_capacity(key.len());
             for chunk in key.utf8_chunks() {
                 folded.extend_from_slice(chunk.valid().to_uppercase().as_bytes());
                 folded.extend_from_slice(chunk.invalid());
             }
-            key = folded;
+            row.folded = Some(folded);
         }
-        self.current = Some(Row {
-            fields,
-            key,
-            raw: bytes,
-        });
+        self.current = Some(row);
         Ok(())
     }
     fn take(&mut self, check: Option<bool>, unpaired: bool) -> io::Result<Row> {
         let row = self.current.take().unwrap();
         self.advance()?;
         if let Some(next) = &self.current {
-            if !self.warned && check.unwrap_or(unpaired) && row.key.cmp(&next.key).is_gt() {
+            if !self.warned && check.unwrap_or(unpaired) && row.key().cmp(next.key()).is_gt() {
                 // GNU prints the record verbatim, including malformed bytes.
                 let mut err = io::stderr().lock();
                 err.write_all(b"join: ")?;
@@ -135,8 +153,7 @@ impl Output<'_> {
     fn emit(&self, out: &mut impl Write, rows: [Option<&Row>; 2]) -> io::Result<()> {
         let field = |i: usize, k: usize| {
             rows[i]
-                .and_then(|r| r.fields.get(k))
-                .map(Vec::as_slice)
+                .and_then(|r| r.field(k))
                 .filter(|s| !s.is_empty())
                 .unwrap_or(self.empty)
         };
@@ -354,12 +371,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 (None, None) => break,
                 (Some(_), None) => 0,
                 (None, Some(_)) => 1,
-                (Some(a), Some(b)) => match a.key.cmp(&b.key) {
+                (Some(a), Some(b)) => match a.key().cmp(b.key()) {
                     Ordering::Less => 0,
                     Ordering::Greater => 1,
                     Ordering::Equal => {
                         // Retain only the right-hand run for the Cartesian product.
-                        let key = a.key.clone();
+                        let key = a.key().to_vec();
                         let mut group = Vec::new();
                         while sources[1].matches(&key) {
                             group.push(sources[1].take(check, unpaired)?)

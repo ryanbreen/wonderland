@@ -51,7 +51,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let Ok(mut input) = bu_io::input(file).inspect_err(|e| report("cannot open", e)) else {
                 continue;
             };
-            let mut line = Vec::new();
+            let (mut line, mut reversed) = (Vec::new(), Vec::new());
             let mut number = 0;
             while let Ok(1..) = input
                 .read_until(b'\n', &mut line)
@@ -74,9 +74,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 number += 1;
                 let text = record.strip_suffix('\n').unwrap_or(record);
-                for ch in text.chars().rev() {
-                    write!(out, "{ch}")?
+                reversed.clear();
+                if text.is_ascii() {
+                    reversed.extend(text.bytes().rev())
+                } else {
+                    for ch in text.chars().rev() {
+                        reversed.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes())
+                    }
                 }
+                out.write_all(&reversed)?;
                 if text.len() != line.len() {
                     writeln!(out)?
                 }

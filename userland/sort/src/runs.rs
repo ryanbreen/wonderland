@@ -225,7 +225,9 @@ pub fn write_rows(
     final_pass: bool,
 ) -> io::Result<()> {
     if !presorted {
-        rows.sort_by(|a, b| order.cmp(a, b))
+        let mut ranked: Vec<_> = rows.drain(..).map(|row| (order.rank(&row), row)).collect();
+        ranked.sort_by(|(x, a), (y, b)| order.ranked((x, a), (y, b)));
+        rows.extend(ranked.into_iter().map(|(_, row)| row));
     }
     if order.unique {
         rows.dedup_by(|a, b| order.cmp(a, b).is_eq())

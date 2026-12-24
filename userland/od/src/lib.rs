@@ -173,6 +173,16 @@ fn float(
     }
 }
 
+/// Add `width` digits of `bits` bits each.
+fn digits(n: u64, bits: usize, width: usize, out: &mut Vec<u8>) {
+    let mask = (1 << bits) - 1;
+    out.extend(
+        (0..width)
+            .rev()
+            .map(|i| b"0123456789abcdef"[(n >> (i * bits) & mask) as usize]),
+    )
+}
+
 impl Field {
     fn width(&self) -> usize {
         let bits = self.size * 8;
@@ -186,7 +196,8 @@ impl Field {
             _ => 24,
         }
     }
-    fn render(&self, bytes: &[u8], big: bool) -> Vec<u8> {
+    /// Add one value to `out`, without its padding.
+    fn render(&self, bytes: &[u8], big: bool, out: &mut Vec<u8>) {
         let mut a = [0; 8];
         a[..bytes.len()].copy_from_slice(bytes);
         if big {
@@ -197,35 +208,32 @@ impl Field {
         let w = self.width();
         match self.kind {
             'a' => match b & 127 {
-                0..=32 => NAMES
-                    .split_whitespace()
-                    .nth((b & 127) as usize)
-                    .unwrap()
-                    .into(),
-                127 => b"del".to_vec(),
-                c => vec![c],
+                0..=32 => out.extend_from_slice(
+                    NAMES
+                        .split_whitespace()
+                        .nth((b & 127) as usize)
+                        .unwrap()
+                        .as_bytes(),
+                ),
+                127 => out.extend_from_slice(b"del"),
+                c => out.push(c),
             },
             'c' => match b {
-                0 => b"\\0".to_vec(),
-                7 => b"\\a".to_vec(),
-                8 => b"\\b".to_vec(),
-                9 => b"\\t".to_vec(),
-                10 => b"\\n".to_vec(),
-                11 => b"\\v".to_vec(),
-                12 => b"\\f".to_vec(),
-                13 => b"\\r".to_vec(),
-                _ if printable(b) => vec![b],
-                _ => format!("{b:03o}").into_bytes(),
+                0 => out.extend_from_slice(b"\\0"),
+                7..=13 => out.extend_from_slice(&[b'\\', b"abtnvfr"[usize::from(b - 7)]]),
+                _ if printable(b) => out.push(b),
+                _ => digits(n, 3, 3, out),
             },
-            'x' => format!("{n:0w$x}").into_bytes(),
-            'o' => format!("{n:0w$o}").into_bytes(),
+            'x' => digits(n, 4, w, out),
+            'o' => digits(n, 3, w, out),
             'd' => {
                 let shift = 64 - 8 * self.size;
-                (((n << shift) as i64) >> shift).to_string().into_bytes()
+                let n = ((n << shift) as i64) >> shift;
+                out.extend_from_slice(n.to_string().as_bytes())
             }
-            'f' if self.size == 4 => float(f32::from_bits(n as u32), 6),
-            'f' => float(f64::from_bits(n), 15),
-            _ => n.to_string().into_bytes(),
+            'f' if self.size == 4 => out.extend(float(f32::from_bits(n as u32), 6)),
+            'f' => out.extend(float(f64::from_bits(n), 15)),
+            _ => out.extend_from_slice(n.to_string().as_bytes()),
         }
     }
 }
@@ -432,6 +440,7 @@ fn dump(
     }
     let mut block = vec![0; width];
     let mut prev = Vec::new();
+    let (mut row, mut value) = (Vec::new(), Vec::new());
     let mut repeat = false;
     loop {
         let mut n = 0;
@@ -462,10 +471,14 @@ fn dump(
                 let fields = unit / f.size;
                 for (j, chunk) in data.chunks(f.size).enumerate() {
                     let col = (j % fields + 1) * line / fields - (j % fields) * line / fields;
-                    let value = f.render(chunk, big);
-                    write!(out, "{:pad$}", "", pad = col.saturating_sub(value.len()))?;
-                    out.write_all(&value)?
+                    value.clear();
+                    f.render(chunk, big, &mut value);
+                    let pad = col.saturating_sub(value.len());
+                    row.resize(row.len() + pad, b' ');
+                    row.extend_from_slice(&value);
                 }
+                out.write_all(&row)?;
+                row.clear();
                 if f.z {
                     let pad = (width - n.div_ceil(f.size) * f.size) * line / unit + 2;
                     write!(out, "{:pad$}>", "")?;
