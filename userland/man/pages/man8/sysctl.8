@@ -62,8 +62,8 @@ Make the settings in the files that end in .conf in /etc/sysctl.d,
 /run/sysctl.d, /usr/local/lib/sysctl.d, /usr/lib/sysctl.d, and
 /lib/sysctl.d, and then in /etc/sysctl.conf. Of files with the same name,
 only the one in the first of these directories counts. They are read in the
-order of their names. Unknown keys are skipped, but a missing /proc/sys, where
-no key is known, is an error.
+order of their names. Unknown keys are skipped, but a missing or empty
+/proc/sys, where no key is known, is an error.
 .TP
 .B \-o, \-x
 No effect, as in the original.
@@ -107,7 +107,7 @@ The original counts some failures of lines that start with \- in the exit
 status, and shows others as if the value had been set. It applies \-r to the
 files of \-p but not to those of \-\-system, and exits with 1 when \-r takes
 no assignment. Here \-r applies to both, and taking none is no error. With
-\-\-system it says nothing about a missing /proc/sys, or about a directory in the
+\-\-system it says nothing about a missing or empty /proc/sys, or about a directory in the
 place of a file.
 .SH EXAMPLE
 .EX

@@ -2,7 +2,7 @@
 //!
 //! A wrong line in a block drops that block. A wrong line outside of one drops what its
 //! file has named so far. Both are reported, and the other files still count.
-use super::{account, Reporter};
+use super::{account, enter, leave, why, Reporter};
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
@@ -721,13 +721,11 @@ impl<'a> Reader<'a> {
                 if self.debug {
                     return Ok(());
                 }
-                make(&dir, mode, o).map_err(|e| {
-                    format!(
-                        "error creating {}: {}",
-                        dir.display(),
-                        bu_diag::file_error(&e)
-                    )
-                })?;
+                // The account that works on the logs makes the folder, too.
+                let before = enter(&mut self.report, rule.user)?;
+                let made = make(&dir, mode, o);
+                leave(before).map_err(|e| format!("error switching back: {}", why(&e)))?;
+                made?;
                 fs::metadata(&dir).map_err(wrong)?
             }
             (m, _) => m.map_err(wrong)?,
@@ -998,14 +996,23 @@ fn home(path: Vec<u8>) -> Vec<u8> {
         _ => path,
     }
 }
-fn make(dir: &Path, mode: u32, o: Owner) -> io::Result<()> {
-    fs::DirBuilder::new().mode(0o700).create(dir)?;
-    let f = File::options()
-        .read(true)
-        .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::DIRECTORY) as i32)
-        .open(dir)?;
+fn make(dir: &Path, mode: u32, o: Owner) -> Outcome<()> {
+    let open = || {
+        fs::DirBuilder::new().mode(0o700).create(dir)?;
+        File::options()
+            .read(true)
+            .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::DIRECTORY) as i32)
+            .open(dir)
+    };
+    let name = dir.display();
+    let wrong = |what: String| move |e: io::Error| format!("error {what}: {}", why(&e));
+    let f = open().map_err(wrong(format!("creating {name}")))?;
     if o.uid.is_some() || o.gid.is_some() {
-        std::os::unix::fs::fchown(&f, o.uid, o.gid)?;
+        let id = |n: Option<u32>| n.map_or("-1".to_owned(), |n| n.to_string());
+        let owner = format!("uid {} and gid {}", id(o.uid), id(o.gid));
+        std::os::unix::fs::fchown(&f, o.uid, o.gid)
+            .map_err(wrong(format!("setting owner of {name} to {owner}")))?;
     }
     f.set_permissions(fs::Permissions::from_mode(mode))
+        .map_err(wrong(format!("setting mode of {name}")))
 }
