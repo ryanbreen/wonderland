@@ -27,6 +27,8 @@ pub fn word(b: u8) -> bool {
 // Local resource limit for expansion of a counted command. Reject an
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
+/// The most that a command which goes to a line or a column in one step takes.
+const FARTHEST: usize = 999_999_999;
 /// A key that has no meaning here.
 pub(crate) const NOT_HERE: &str = "Not a command here";
 const TOO_LARGE: &str = "Count too large";
@@ -452,10 +454,7 @@ impl Visual {
         // Home is a motion even after a count.
         let digit = k.is_ascii_digit() && matches!(self.keys.last(), Some(Key::Byte(_)));
         if self.prefix.is_none() && digit && (k != b'0' || self.count != 0) {
-            self.count = self.count * 10 + usize::from(k - b'0');
-            if self.count > MAX_COUNT {
-                return Err(TOO_LARGE);
-            }
+            self.count = (self.count * 10 + usize::from(k - b'0')).min(FARTHEST);
             return Ok(());
         }
         if let Some(prefix) = self.prefix.take() {
@@ -546,7 +545,7 @@ impl Visual {
                 Ok(())
             }
             (b'z', _) => {
-                let (_, count) = self.take_count()?;
+                let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
                     let size = std::mem::take(&mut self.zsize);
                     self.ex(format!("set window={size}").as_bytes(), out)?;
@@ -713,7 +712,26 @@ impl Visual {
                 return Ok(());
             }
         }
-        let (op, count) = self.take_count()?;
+        let one_step = matches!(keys, (0, b'j' | b'k' | 10 | 13 | 14 | 16))
+            || matches!(
+                keys,
+                (0, b'+' | b'-' | b'_' | b'$' | b'G' | b'H' | b'L' | b'|')
+            )
+            || matches!(keys, (b'g', b'g' | b'j' | b'k' | b'_' | b'o'))
+            || self.op.is_some_and(|(op, _)| op == k)
+            || self.anchor.is_none()
+                && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>'))
+                    || matches!(keys, (0, b'D' | b'Y' | b'C' | b'S'))
+                    || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w')));
+        let inserts = matches!(keys, (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R'))
+            || matches!(keys, (b'g', b'i' | b'I'));
+        let most = if one_step { FARTHEST } else { MAX_COUNT };
+        if inserts && self.op.is_none() && self.anchor.is_none() && self.count > most {
+            // What is typed next is text, and never commands.
+            self.count = 1;
+            self.say(TOO_LARGE);
+        }
+        let (op, count) = self.take_count_to(most)?;
         let n = count.max(1);
         if keys.0 == 0 && matches!(k, b';' | b',') {
             let (mut kind, target) = self.find.clone().ok_or("No previous find")?;
@@ -905,6 +923,10 @@ impl Visual {
     }
 
     pub(crate) fn take_count(&mut self) -> Result<(Option<u8>, usize)> {
+        self.take_count_to(MAX_COUNT)
+    }
+
+    fn take_count_to(&mut self, most: usize) -> Result<(Option<u8>, usize)> {
         let mut count = std::mem::take(&mut self.count);
         let op = self.op.take();
         if let Some((_, before)) = op {
@@ -912,7 +934,7 @@ impl Visual {
                 count = count.max(1).checked_mul(before).ok_or(TOO_LARGE)?
             }
         }
-        if count > MAX_COUNT {
+        if count > most {
             return Err(TOO_LARGE);
         }
         Ok((op.map(|p| p.0), count))
