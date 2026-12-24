@@ -1,0 +1,34 @@
+# Wrong checksums: inode 20, a block of the directory many, a node of the
+# extents of parts, and the attributes of numbers.
+debugfs: ls
+ 2  (12) .    2  (12) ..    11  (20) lost+found    12  (16) ahead   
+ 13  (12) chr    14  (12) dir    17  (12) long    18  (12) many   
+ 19  (16) small    20  (16) middle    21  (16) numbers    22  (16) parts   
+ 23  (12) pipe    24  (828) short   
+debugfs: stat middle
+debugfs: cat middle
+debugfs: cd middle
+debugfs: blocks many
+47 48 64 
+debugfs: ls many
+ 18  (12) .    2  (1012) ..   
+debugfs: stat many/a-file-with-a-name-100
+debugfs: cat parts
+debugfs: bmap parts 3
+debugfs: blocks numbers
+49 50 
+debugfs: stat numbers
+Inode: 21   Type: regular    Mode:  04750   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1492
+File ACL: 51
+Links: 1   Blockcount: 6
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x6bc8a2f9
+EXTENTS:
+(0-1):49-50

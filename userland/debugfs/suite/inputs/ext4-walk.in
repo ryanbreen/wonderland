@@ -1,0 +1,25 @@
+stats
+ls
+ls -l
+ls -lc dir
+ls -p dir/deep
+ls -c many
+ls -l many
+stat <2>
+stat ahead
+stat chr
+stat dir
+stat long
+stat many
+stat middle
+stat numbers
+stat parts
+stat pipe
+stat short
+stat small
+stat <8>
+cd dir/deep
+pwd
+stat file
+ls ../../many/none
+stat ../none

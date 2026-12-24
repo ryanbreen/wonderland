@@ -1,0 +1,19 @@
+debugfs: sif small uid 5
+debugfs: ssv volume_name NEW
+debugfs: stat small
+Inode: 19   Type: regular    Mode:  0644   Flags: 0x10000000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 6
+File ACL: 0
+Links: 52   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2d3d95:00000000 -- Thu Dec 24 15:43:17 2026
+ atime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+ mtime: 0x5e0d5da5:00000000 -- Thu Jan  2 03:04:05 2020
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Extended attributes:
+  system.data (0)
+  user.one (5) = "value"
+Inode checksum: 0x3aab5570
+Size of inline data: 60

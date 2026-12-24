@@ -27,57 +27,73 @@ keycodes (-k), scan bytes (-s), or disabled (-d). Use -f for raw or disabled inp
     )
 }
 
-/// The -C device, or else standard input alone. Raw or disabled input
-/// leaves a console unusable, so without -C kbd_mode does not fall back to
-/// the controlling terminal or the foreground console as the other
-/// keyboard commands do.
+/// The console to act on. Reading the mode and choosing a text mode search
+/// for one, as the other keyboard commands do. Raw or disabled input leaves
+/// a console unusable, so that takes standard input or the -C device alone.
 fn keyboard<T>(
     console: Option<&OsStr>,
+    text: bool,
     stdin: impl FnOnce() -> io::Result<T>,
-    open: impl Fn(&OsStr) -> io::Result<T>,
+    search: impl FnOnce(Option<&OsStr>) -> io::Result<T>,
 ) -> io::Result<T> {
-    match console {
-        Some(path) => open(path),
-        None => stdin(),
+    if text || console.is_some() {
+        search(console)
+    } else {
+        stdin()
     }
 }
 
 fn run(args: Args) -> io::Result<()> {
-    let device = keyboard(args.console.as_deref(), keyboard_stdin, keyboard_at)?;
-    let current = device.mode()?;
+    // The words are the original's, except for the last: it calls a disabled
+    // keyboard's mode unknown.
     let modes = [
-        (b's', K_RAW, "RAW"),
-        (b'a', K_XLATE, "XLATE"),
-        (b'k', K_MEDIUMRAW, "MEDIUMRAW"),
-        (b'u', K_UNICODE, "UNICODE"),
-        (b'd', K_OFF, "OFF"),
+        (b's', K_RAW, "in raw (scancode) mode"),
+        (b'a', K_XLATE, "in xlate (8-bit) mode"),
+        (b'k', K_MEDIUMRAW, "in mediumraw (keycode) mode"),
+        (b'u', K_UNICODE, "in Unicode (UTF-8) mode"),
+        (b'd', K_OFF, "disabled"),
     ];
-    let Some(flag) = args.single(b"sakud")? else {
-        return writeln!(io::stdout(), "{}", modes[current as usize].2);
+    let target = args
+        .single(b"sakud")?
+        .and_then(|flag| modes.iter().find(|m| m.0 == flag))
+        .map(|m| m.1);
+    let text = target.is_none_or(|t| matches!(t, K_XLATE | K_UNICODE));
+    let device = keyboard(
+        args.console.as_deref(),
+        text,
+        keyboard_stdin,
+        bu_keyboard::keyboard,
+    )?;
+    let current = device.mode()?;
+    let Some(target) = target else {
+        let state = modes
+            .iter()
+            .find(|m| m.1 == current)
+            .map_or("in an unknown mode", |m| m.2);
+        return writeln!(io::stdout(), "The keyboard is {state}");
     };
-    let target = modes.iter().find(|m| m.0 == flag).unwrap().1;
     if target == current {
         return Ok(());
     }
-    if !args.has(b'f') && !matches!(target, K_XLATE | K_UNICODE) {
+    if !args.has(b'f') && !text {
         return Err(error("use -f to leave text input"));
     }
     device.set_mode(target)
 }
 
 #[test]
-fn redirected_stdin_reaches_no_other_terminal() {
+fn redirected_stdin_makes_no_other_terminal_raw() {
     // `kbd_mode -f -s </dev/null` must fail, not change the keyboard of
     // the controlling terminal or of the foreground console.
-    let tried = std::cell::RefCell::new(Vec::new());
-    let open = |path: &OsStr| {
-        tried.borrow_mut().push(path.to_owned());
-        Ok(path.to_owned())
-    };
-    let none = keyboard(None, || Err(error("not a keyboard")), open);
+    let search = |path: Option<&OsStr>| Ok(path.map(OsStr::to_owned));
+    let none = keyboard(None, false, || Err(error("not a keyboard")), search);
     assert_eq!(none.unwrap_err().to_string(), "not a keyboard");
-    assert!(tried.borrow().is_empty());
-    let named = keyboard(Some(OsStr::new("/dev/tty3")), || Err(error("unused")), open);
-    assert_eq!(named.unwrap(), "/dev/tty3");
-    assert_eq!(*tried.borrow(), ["/dev/tty3"]);
+    let named = OsStr::new("/dev/tty3");
+    for text in [true, false] {
+        let found = keyboard(Some(named), text, || Err(error("unused")), search);
+        assert_eq!(found.unwrap().unwrap(), named);
+    }
+    // A query, -a, and -u look for the console.
+    let found = keyboard(None, true, || Err(error("unused")), search);
+    assert_eq!(found.unwrap(), None);
 }

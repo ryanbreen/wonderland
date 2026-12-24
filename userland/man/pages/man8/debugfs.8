@@ -1,8 +1,8 @@
 .TH DEBUGFS 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-debugfs \- inspect and edit classic ext2 images
+debugfs \- inspect ext2, ext3, and ext4 images, and edit ext2
 .SH SYNOPSIS
-.B debugfs [\-w] [\-b BYTES] [\-z LOG] [\-R REQUEST | \-f FILE] IMAGE
+.B debugfs [\-cnw] [\-b BYTES] [\-z LOG] [\-R REQUEST | \-f FILE] IMAGE
 .SH DESCRIPTION
 Read requests from the terminal, from FILE with \-f (a dash means
 standard input), or from one argument with \-R. Double quotes group
@@ -17,27 +17,30 @@ decimal, hexadecimal after 0x, or octal after 0.
 List a directory. An entry shows its inode number, and its length in
 parentheses. \-l shows modes, owners, sizes, and times. \-p separates the
 fields with slashes. \-d also shows names that were removed and not yet
-overwritten, between angle brackets. \-c and \-r are accepted, and change
-nothing here: classic images hold neither the checksums that \-c verifies
-nor the encrypted names that \-r shows.
+overwritten, between angle brackets. \-c also shows the checksum of each
+block of the directory. A name in an encrypted directory shows only its
+length, and \-r shows its bytes instead.
 .TP
 .B cd DIRECTORY, pwd
 Enter a directory, and show where the session is.
 .TP
 .B stat FILE
-Show an inode with its times, device number, or blocks.
+Show an inode with its times, extended attributes, checksum, and device
+number, link target, blocks, or extents. An extent that was never written is
+marked with a u.
 .TP
 .B blocks FILE
 List the blocks a file uses, blocks of pointers included.
 .TP
 .B bmap FILE NUMBER
-Show where a block of a file is stored, counted from 0. A hole is 0.
+Show where a block of a file is stored, counted from 0. A hole is 0, and
+a block that was never written is marked.
 .TP
 .B imap FILE
 Show where an inode is stored.
 .TP
 .B icheck BLOCK...
-Find the inodes that use blocks.
+Find the inodes that use blocks, for data, pointers, extents, or attributes.
 .TP
 .B ncheck [\-c] INODE...
 Find the names of inodes. With \-c, mark a name whose directory entry
@@ -50,6 +53,13 @@ Tell whether blocks or an inode are marked in use.
 Write a file to standard output, or copy it to a regular file. With \-p
 the copy keeps its mode, owner, and times. When the owner cannot be
 changed, the copy does not keep its set-user-ID and set-group-ID bits.
+.TP
+.B rdump SOURCE... DIRECTORY
+Copy files, links, and directories with all they hold into a directory that
+exists. The copies keep their modes, owners, and times, without the
+set-user-ID, set-group-ID, and sticky bits. A copy replaces an older file of
+its name, and other names of that file keep what it held. Devices, pipes, and sockets are left
+out. A SOURCE that ends in a slash copies what it holds.
 .TP
 .B stats [\-h]
 Show the superblock, and without \-h the groups.
@@ -75,10 +85,18 @@ Set uid, gid, links_count, or generation.
 With \-l in place of the operands, both list their fields.
 A value that does not fit its field is refused.
 These edits bypass consistency checks. Keep an independent backup.
+An inode cannot be changed when its group's descriptor is damaged, so that the
+table of inodes would lie outside the group, or over its other metadata.
 .PP
-Use \-b to check the block size. Catastrophic mode (\-c) prohibits
+Only classic ext2 can be edited. On an image with a journal, extents,
+checksums, or any other feature of ext3 or ext4, every edit is refused, and the
+image stays as it was.
+.SH OTHER OPTIONS
+Use \-b to check the block size. \-c opens the image without its bitmaps,
+which may be damaged, and prohibits
 writes, also together with \-w, where the original goes on to write.
-Classic images have no metadata checksums to disable with \-n.
+\-n reads on where a metadata checksum is wrong. An image whose superblock has a
+wrong checksum is opened that way by itself, with a warning.
 Use \-V to display version information.
 .SH EXIT STATUS
 1 when the image cannot be opened, where the original reports the failure
@@ -86,7 +104,8 @@ and returns 0. Otherwise the number of requests given with \-R or \-f that
 do not exist, and 0 when there are none. A request that fails does not
 change the status.
 .SH LIMITS
-Images are classic ext2 only: no extents, journal, or metadata checksums.
+A journal is not replayed, so files show without what it still holds, as with
+the original. Encrypted files show the bytes that are stored.
 The requests of the original that are missing are refused by name:
 .PP
 Changing files and directories: write, rm, unlink, kill_file, undel, ln,
@@ -103,17 +122,43 @@ supported_features, and show_debugfs_params.
 .PP
 Extended attributes (ea_list, ea_get, ea_set, and ea_rm), journals
 (journal_open, journal_write, journal_run, and journal_close), extents
-(extent_open), and the session itself: open, close, chroot, lcd, and rdump.
+(extent_open), and the session itself: open, close, chroot, and lcd.
 .PP
 dump reads the whole file before it writes, and leaves an older DEST as it was
 when the map of the blocks of FILE is damaged. The original empties DEST, and
-writes what it can. On a terminal, ls, ncheck, and pwd spell out control
-characters in names.
+writes what it can.
+.PP
+rdump runs with the rights of its user over names that the image chose.
+It refuses a name that holds a slash, a link that is already where a file should
+go, a directory that the same SOURCE led to before, a second file of the same
+name, and a link target longer than a block. The original follows such a
+link, and writes into an older file, which changes it under all its names. Its
+copies of links do not keep their owners and times. DIRECTORY itself
+keeps its mode and times.
+.PP
+A small file that is stored inside its inode has its own length in cat, dump, and
+rdump. The original fills it with zeros up to 60 bytes. The copy of a
+file from before 1970 keeps its time.
+.PP
+When the attribute with the rest of a file inside its inode is missing, that is
+an error, where the original leaves the rest out. stat shows no attributes when
+they are damaged, as the original does. Extents that overlap, a block of
+pointers that is used twice, and a file with more data than the image has room
+for are errors.
+.PP
+icheck also finds inodes that hold a time of removal while they are in
+use. icheck and ncheck name the inodes and groups that are damaged, and go on
+behind them, where the original can stop without an answer. A bitmap or a table
+of inodes that lies outside its group is an error, unless the file
+system has flex_bg. The original takes a group with such a bitmap for empty, and
+reads inodes from such a table. \-c does not open an
+image whose superblock is corrupt. The original does.
+.PP
+On a terminal, control characters in names, link targets, and labels are spelled
+out, also in error messages.
 .PP
 The other fields that the original can set are refused, and so are the
-options \-s, \-i, \-d, and \-D. bmap does not change a mapping, and has no \-a.
-stat shows the block that holds extended attributes, and not the
-attributes. An undo file holds at most one block of keys: 63 changed
+options \-s, \-i, \-d, and \-D. bmap does not change a mapping, and has no \-a. An undo file holds at most one block of keys: 63 changed
 blocks when the block size is 1024 bytes.
 .SH SEE ALSO
 e2undo(8), dumpe2fs(8)
