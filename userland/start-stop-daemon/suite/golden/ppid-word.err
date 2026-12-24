@@ -1,0 +1,2 @@
+{prog}: ppid value must be a number greater than 0
+Try '{prog} --help' for more information.

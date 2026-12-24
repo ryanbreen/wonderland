@@ -1,0 +1,2 @@
+{prog}: invalid schedule: 'forever' appears last, nothing to repeat
+Try '{prog} --help' for more information.

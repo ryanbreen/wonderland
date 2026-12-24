@@ -1,0 +1,35 @@
+debugfs: ls note
+
+debugfs: ls nosuch
+debugfs: cd note
+debugfs: stat <33>
+debugfs: testi <33>
+debugfs: testb 0
+debugfs: testb x
+debugfs: testb 1 x
+debugfs: icheck x
+debugfs: ncheck x
+debugfs: ncheck 0
+debugfs: bmap note x
+debugfs: dump nosuch out
+debugfs: sif note uid 1
+debugfs: ssv volume_name x
+debugfs: ls "open
+debugfs: 
+# a comment
+debugfs: stat "docs/two words"
+Inode: 19   Type: regular    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 3
+File ACL: 0
+Links: 1   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):45
+TOTAL: 1
+

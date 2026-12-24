@@ -1,0 +1,2 @@
+{prog}: umask value must be a positive number
+Try '{prog} --help' for more information.

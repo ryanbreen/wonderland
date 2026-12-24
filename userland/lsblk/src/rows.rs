@@ -20,6 +20,15 @@ pub struct Row {
     pub key: Cell,
 }
 
+/// A device, and the one above it there.
+pub type Place = (usize, Option<usize>);
+
+impl Row {
+    pub fn place(&self) -> Place {
+        (self.device, self.above)
+    }
+}
+
 /// How the devices are walked.
 pub struct Walk<'a> {
     pub report: &'a Report<'a>,

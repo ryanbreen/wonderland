@@ -289,7 +289,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
         .or_else(|| t.slots.iter().position(Option::is_none))
         .unwrap_or(t.slots.len());
     if !t.gpt && i >= t.slots.len() {
-        return Err(Error::other("logical partitions are not supported"));
+        return Err(Error::other("logical partitions can't be made here"));
     }
     if t.slots.get(i).is_none_or(Option::is_some) {
         return Err(invalid());
@@ -304,6 +304,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             uuid: random()?,
             name: String::new(),
             attributes: 0,
+            entry: None,
         },
     };
     // `+` takes all the room there is, even for a partition that has a size.
@@ -407,12 +408,15 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
         if small {
             writeln!(out, "      \"grain\": \"512\",")?
         }
-        write!(out, "      \"sectorsize\": 512,\n      \"partitions\": [")?;
+        write!(out, "      \"sectorsize\": 512")?;
+        if t.parts().next().is_none() {
+            return writeln!(out, "\n   }}\n}}");
+        }
+        write!(out, ",\n      \"partitions\": [")?;
         for (k, (i, p)) in t.parts().enumerate() {
-            if k > 0 {
-                write!(out, ",")?
-            }
-            write!(out, "\n         {{\n            \"node\": ")?;
+            // The objects join as the reference writes them.
+            write!(out, "{}", if k > 0 { "," } else { "\n         " })?;
+            write!(out, "{{\n            \"node\": ")?;
             quoted(out, &node(path, i))?;
             write!(out,",\n            \"start\": {},\n            \"size\": {},\n            \"type\": \"{}\"",p.start,p.size,p.kind)?;
             if t.gpt {
@@ -661,18 +665,6 @@ fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
     }
     Ok(found)
 }
-/// A sector as cylinder, head, and sector, as far as a DOS table can say it.
-fn position(sector: usize) -> String {
-    if sector / CYLINDER > 1023 {
-        return "1023/254/63".into();
-    }
-    format!(
-        "{}/{}/{}",
-        sector / CYLINDER,
-        sector / 63 % 255,
-        sector % 63 + 1
-    )
-}
 /// The columns of one partition, as text.
 pub fn cell(
     t: &Table,
@@ -682,7 +674,7 @@ pub fn cell(
     column: &str,
     view: View<'_>,
 ) -> Vec<u8> {
-    let last = p.start + p.size - 1;
+    let last = p.last();
     let unit = |sector| match view.cylinders {
         true => sector / CYLINDER + 1,
         false => sector,
@@ -699,8 +691,8 @@ pub fn cell(
         "Id" => p.kind.clone(),
         "Type" => description(t.gpt, &p.kind).to_string(),
         "Type-UUID" => p.kind.clone(),
-        "Start-C/H/S" => position(p.start),
-        "End-C/H/S" => position(last),
+        "Start-C/H/S" => return p.positions()[0].clone().into(),
+        "End-C/H/S" => return p.positions()[1].clone().into(),
         "Attrs" if t.gpt => {
             attribute_names(p.attributes).unwrap_or_else(|_| format!("0x{:x}", p.attributes))
         }
@@ -731,7 +723,9 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
         .map(|(k, &title)| {
             let data = rows.iter().map(|r| length(&r[k])).max().unwrap_or(0);
             match title {
-                "Device" => data.max(path.len() + 2).max(6),
+                // At least ten, unless the names are shorter than the title.
+                "Device" if data < title.len() => title.len(),
+                "Device" => data.max(10),
                 "Start" | "End" | "Sectors" | "Cylinders" | "Size" => width(data, title),
                 _ => data.max(title.len()),
             }
@@ -764,8 +758,16 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
     }
     Ok(())
 }
-/// What the table check has to say about a sound table.
+/// What the table check has to say.
 pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
+    let problems = t.problems();
+    if !t.gpt && !problems.is_empty() {
+        for problem in &problems {
+            writeln!(out, "{problem}")?
+        }
+        let many = if problems.len() == 1 { "" } else { "s" };
+        return writeln!(out, "{} error{many} detected.", problems.len());
+    }
     writeln!(out, "No errors detected.")?;
     if t.gpt {
         let gaps = gaps(t);
@@ -778,11 +780,18 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
             if gaps.len() == 1 { "" } else { "s" }
         )
     } else {
-        // The reference counts from the usual first partition on.
-        let used: usize = t.parts().map(|(_, p)| p.size).sum();
-        match t.sectors.saturating_sub(2048 + used) {
-            0 => Ok(()),
-            left => writeln!(out, "Remaining {left} unallocated 512-byte sectors."),
+        let (all, taken) = (t.sectors, t.taken());
+        match all.cmp(&taken) {
+            std::cmp::Ordering::Equal => Ok(()),
+            std::cmp::Ordering::Less => writeln!(
+                out,
+                "Total allocated sectors {taken} greater than the maximum {all}."
+            ),
+            std::cmp::Ordering::Greater => writeln!(
+                out,
+                "Remaining {} unallocated 512-byte sectors.",
+                all - taken
+            ),
         }
     }
 }
@@ -888,6 +897,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         {
             return Err(Error::other("cannot edit a displaced GPT backup"));
         }
+        notes(table.as_ref())?;
+        if let Some(t) = table
+            .as_ref()
+            .filter(|_| !matches!(plan, change::Plan::Replace(_)))
+        {
+            t.changeable()?;
+        }
         return change::from_script(&mut f, table, path.as_bytes(), plan, mode, out);
     }
     let mut status = 0;
@@ -935,6 +951,13 @@ pub fn list_disks(name: &str, view: View<'_>, out: &mut impl Write) -> Result<()
             writeln!(out, "\n")?
         }
         out.write_all(&text)?
+    }
+    Ok(())
+}
+/// Tell what is odd about a table that was read.
+pub fn notes(t: Option<&Table>) -> Result<()> {
+    for note in t.into_iter().flat_map(|t| &t.notes) {
+        writeln!(io::stderr(), "{note}")?
     }
     Ok(())
 }
@@ -997,6 +1020,7 @@ fn process(
     if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
         writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
     }
+    notes(table.as_ref())?;
     let Some(t) = &table else {
         if action == "list" {
             return list(out, path, len, None, view).map(|_| 0);
@@ -1023,18 +1047,57 @@ fn process(
 }
 /// The free areas, as (start, sectors), from their first aligned sector. One at
 /// the end of the disk that is no larger than the alignment is left out.
+/// An extended partition takes all of its sectors here, so a primary one can
+/// go into each area.
 pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
-    let mut start = t.first.max(grain);
-    let mut taken: Vec<_> = t.parts().map(|(_, p)| (p.start, p.size)).collect();
+    let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
+    let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
+    between(taken, t.first.max(grain), t.last + 1, grain, |end| end)
+}
+/// The same, and the areas in an extended partition. Those leave room for the
+/// boot record of a new logical one, and end before the next boot record.
+fn all_gaps(t: &Table) -> Vec<(usize, usize)> {
+    let grain = t.grain();
+    let mut found = gaps(t);
+    let used = || t.parts().filter(|(_, p)| p.size > 0);
+    let outer = used().find(|(_, p)| !t.gpt && p.extended());
+    if let Some((_, outer)) = outer {
+        let end = (outer.start + outer.size).min(t.last + 1);
+        let next = |end| end + grain;
+        let logical = used().filter(|(i, _)| *i > 4).map(|(_, p)| p);
+        let mut taken: Vec<_> = logical.map(|p| (p.start, p.start + p.size)).collect();
+        // The first record is there without a logical partition too.
+        let records = t.records.iter().filter(|&&at| at != outer.start);
+        taken.extend(records.map(|&at| (at, at)));
+        let first = next(outer.start).next_multiple_of(grain);
+        found.extend(between(taken, first, end, grain, next));
+        found.sort_unstable()
+    }
+    found
+}
+/// The areas from START to END that TAKEN, of first sectors and ends, leaves.
+/// NEXT gives the first sector that can be used after an end.
+fn between(
+    mut taken: Vec<(usize, usize)>,
+    mut start: usize,
+    end: usize,
+    grain: usize,
+    next: impl Fn(usize) -> usize,
+) -> Vec<(usize, usize)> {
     taken.sort_unstable();
-    taken.push((t.last + 1, 0));
+    taken.push((end, end));
     let mut found = Vec::new();
-    for (at, n) in taken {
-        if start < at && (n > 0 || at - start > grain) {
+    for (at, stop) in taken {
+        let last = at >= end;
+        let at = at.min(end);
+        if start < at && (!last || at - start > grain) {
             found.push((start, at - start))
         }
-        start = start.max((at + n).next_multiple_of(grain))
+        start = start.max(next(stop).next_multiple_of(grain));
+        if last {
+            break;
+        }
     }
     found
 }
@@ -1049,7 +1112,7 @@ fn width(data: usize, title: &str) -> usize {
 }
 /// The table of free areas, as `sfdisk --list-free` and fdisk's F show it.
 pub fn free(out: &mut impl Write, t: &Table, path: &[u8], bytes: bool) -> Result<()> {
-    let gaps = gaps(t);
+    let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
     write!(out, "Unpartitioned space ")?;
     out.write_all(path)?;

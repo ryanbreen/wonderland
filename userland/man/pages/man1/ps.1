@@ -59,10 +59,15 @@ The kernel function that the task sleeps in, and its flags: 1 for one that has
 not run another program since it was forked, plus 4 for one that has used the
 rights of root.
 .TP
-.B cgroup, cgname, unit, uunit, slice, lsession, ouid, lxc, machine
+.B cgroup, cgname, unit, uunit, slice, lsession, ouid, lxc
 The control groups, the group of the service manager, and what its path tells:
 the system or user unit, the slice, the login session with its owner, and the
-container or virtual machine.
+container.
+.TP
+.B %cpu, c, cp, cuc, cuu
+The share of a processor since the start. A process with several threads can use
+more than one, and %cpu then goes past 100, without its decimal. The others
+stop at 99, 999, and 99.999.
 .TP
 .B cgroupns, ipcns, mntns, netns, pidns, timens, userns, utsns
 The inode number of each namespace. Those of another account's process show as
@@ -80,7 +85,8 @@ A value wider than its column pushes the next ones to the right only as far as
 their padding does not take it up.
 .SH LIMITS
 Unit and session names come from the control group's path alone, without
-asking the service manager. \-\-help prints one text, whichever section is
+asking the service manager. machine and seat, which only it could tell, always show
+a hyphen. So do alarm and tmout, as they do in the original. \-\-help prints one text, whichever section is
 named, and \-\-info is not known.
 On macOS another account's process is listed without its CPU time,
 memory, or arguments, which only its owner and root may read: those fields

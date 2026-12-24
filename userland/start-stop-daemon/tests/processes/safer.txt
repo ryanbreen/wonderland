@@ -1,0 +1,53 @@
+== a process that has ended, whose parent has not noticed
+$ -T -p pid
+= 1
+$ -T -n brief
+= 3
+$ -S -t -n brief -a /bin/true
+Would start /bin/true .
+= 0
+$ -K -p pid
+No process in pidfile 'pid' found running; none killed.
+= 1
+$ -K -R 5 -n brief
+No brief found running; none killed.
+= 1
+== a process that cannot be signaled
+$ -K -s 99 -p pid
+1 pids were not killed
+start-stop-daemon: warning: failed to kill PID: Invalid argument
+= 2
+$ -K -s 99 -o -p pid --remove-pidfile
+1 pids were not killed
+start-stop-daemon: warning: failed to kill PID: Invalid argument
+= 2
+$ -K -s 99 -o -R 5 -p pid --remove-pidfile
+1 pids were not killed
+start-stop-daemon: warning: failed to kill PID: Invalid argument
+= 2
+$ -K -R forever/-99/1 -n nap -p pid
+1 pids were not killed
+start-stop-daemon: warning: failed to kill PID: Invalid argument
+= 2
+the PID file is left
+== a link to a PID file
+$ -K -p link
+start-stop-daemon: matching only on symbolic link pidfile link is insecure
+= 2
+$ -T -p link
+start-stop-daemon: matching only on symbolic link pidfile link is insecure
+= 4
+$ -S -t -p link -a /bin/true
+start-stop-daemon: matching only on symbolic link pidfile link is insecure
+= 2
+$ -T -p link -n nap
+= 0
+== a PID file that cannot be written
+= 2
+$ -T -x nap
+= 3
+0
+== a root directory without accounts
+$ -S -r root -n none -c games:daemon -a /usr/bin/id -- -G
+1
+= 0

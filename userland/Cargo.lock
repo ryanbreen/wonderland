@@ -6132,6 +6132,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-privilege",
  "bu-proc",
  "bu-sys",
 ]
@@ -6482,6 +6483,7 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]

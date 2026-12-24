@@ -1,0 +1,2 @@
+{prog}: --retry takes timeout, or schedule list of at least two items
+Try '{prog} --help' for more information.

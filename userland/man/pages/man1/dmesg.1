@@ -17,7 +17,7 @@ Bound the report with absolute or relative dates.
 .TP
 .B \-T, \-e, \-d, \-t, \-\-time\-format FMT
 Show local time, relative time, gaps or no time. Repeat --time-format to
-combine raw, ctime, reltime, iso and delta.
+combine raw, ctime, reltime, iso, and delta; notime is the same as -t.
 .TP
 .B \-H, \-P, \-L
 Use human-readable times with terminal colors and paging, bypass the pager
@@ -34,6 +34,14 @@ interface. Its read limit has a 4096 byte minimum and is ignored for -c.
 .B \-c, \-C, \-D, \-E, \-n LEVEL
 Read then clear, clear without reading, silence console logging, restore
 it or set its threshold by level name or number from 1 through 8.
+.SH NOTES
+Messages are read from
+.IR /dev/kmsg .
+Where that file is missing or may not be read, as in most containers, they come
+from the syslog interface, as with -S. That interface cannot wait: -w and -W
+then print the messages there are, old ones included, and end. -p, and -r
+together with a choice of messages, need the file. On Linux, reading the log
+may be left to root.
 .SH EXAMPLE
 .EX
 dmesg -T -l err+

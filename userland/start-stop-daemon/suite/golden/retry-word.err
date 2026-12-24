@@ -1,0 +1,2 @@
+{prog}: invalid schedule item (must be [-]<signal-name>, -<signal-number>, <timeout> or 'forever'
+Try '{prog} --help' for more information.

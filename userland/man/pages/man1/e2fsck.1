@@ -5,6 +5,13 @@ e2fsck \- check or repair an ext2 image
 .B e2fsck [\-f] [\-n|\-p|\-y] IMAGE
 .SH DESCRIPTION
 Check a classic ext2 image. Without a repair mode, ask before changes.
+.PP
+An image that is marked clean is only reported, unless
+.B \-f
+is given, or it was mounted too often or too long ago since its last check.
+A question is answered with
+.B y
+and Enter; every other line declines the repair.
 .TP
 .B \-f
 Inspect even a clean filesystem
@@ -18,7 +25,84 @@ Apply safe repairs without questions
 .B \-y
 Accept proposed repairs
 .TP
+.B \-a
+The same as
+.B \-p
+.TP
 .B \-\-help
 Show this guide
+.TP
+.B \-\-version
+Show the package version
+.SH REPAIRS
+These are found and repaired: a wrong size or count of blocks in an inode, a
+time of deletion on a file in use, a device, pipe, or socket with a size, a
+wrong file type in a directory entry, a wrong count of links, a missing
+.I lost+found
+directory, wrong maps of blocks and inodes, and wrong totals of a group or of
+the volume. On a terminal, control characters in the names of files and in the label
+of the volume are spelled out. With
+.BR \-p ,
+a wrong file type is not repaired: the check stops there, with status 4.
+.SH "EXIT STATUS"
+.TP
+.B 0
+The image is clean
+.TP
+.B 1
+Errors were repaired
+.TP
+.B 4
+Errors are left
+.TP
+.B 8
+The image could not be opened or read, or is in use
+.TP
+.B 16
+The command line is wrong
 .SH LIMITS
-Only block devices and image files with classic ext2 metadata, at most 4 GiB, 512 groups, and 262144 inodes are accepted. Repairs cover allocation maps, group and volume totals, link counts, and a missing lost+found directory with space in the first group. Ambiguous block ownership and unsupported metadata require manual recovery. Exit status 1 indicates repairs, 4 indicates unresolved damage, and 8 indicates an operational error.
+Block devices and image files are accepted, with classic ext2 metadata, at most
+4 GiB, 512 groups, and 262144 inodes. A volume with a journal, extents, or any
+other feature of ext3 or ext4 is refused.
+.PP
+Damage with more than one possible repair is refused as a whole: the message is
+.BR "invalid or unsupported ext2 metadata" ,
+the status is 4, and nothing is written. That is a block claimed twice or
+outside the volume, a file that no directory names, an entry of an unused inode,
+an inode of no known type, a damaged directory, symbolic link, reserved inode,
+or group table, and a file that was deleted while it was open. The original
+repairs these, some of them by moving files to
+.I lost+found
+or by copying blocks.
+.PP
+One wrong bit makes a socket of a file. The original then clears the size and frees
+the data. Here the size and the blocks of a device, pipe, or socket are repaired only
+if every directory entry of the inode has the same type. They are not repaired either
+when an entry and its inode disagree on whether it is a symbolic link. A message
+names the inode, the status is 4, and nothing is written.
+The order of a directory's index is not checked, only its structure. A missing
+.I lost+found
+is created only while the root directory is not indexed, and the first group has
+room. What is left in an unused inode is not reported.
+.PP
+The options
+.BR \-b ,
+.BR \-B ,
+.BR \-c ,
+.BR \-C ,
+.BR \-d ,
+.BR \-D ,
+.BR \-E ,
+.BR \-F ,
+.BR \-j ,
+.BR \-k ,
+.BR \-l ,
+.BR \-L ,
+.BR \-r ,
+.BR \-t ,
+.BR \-v ,
+.BR \-V ,
+and
+.B \-z
+of the original are missing, and are refused: a damaged superblock is not read
+from its copy, and bad blocks are not looked for.

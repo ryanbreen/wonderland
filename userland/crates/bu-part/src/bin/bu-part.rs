@@ -18,6 +18,7 @@ fn main() -> Result<()> {
         attributes: 0,
         kind: "0FC63DAF-8483-4772-8E79-3D69D8477DE4".into(),
         uuid: bu_part::random()?,
+        entry: None,
     });
     table.save(&mut f)?;
     let loaded = Table::load(&mut f)?.unwrap();
