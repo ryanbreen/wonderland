@@ -238,6 +238,7 @@
     {"id": "loose-script", "argv": ["-s", "-l", "doc"], "source": "gnu", "fixture": "lines"},
     {"id": "cut-buffer", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "interactive-global", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "scroll", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
+    {"id": "scroll", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "c-locale-dot", "argv": ["-s", "f"], "source": "gnu", "fixture": "c-locale-dot", "env": {"LC_ALL": "C"}}
   ]
 }

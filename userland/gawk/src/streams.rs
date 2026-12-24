@@ -2,7 +2,7 @@
 //! also affects data already read from a file or coprocess.
 use super::{
     code::{Dest, Source},
-    pattern::{Pattern, Subject},
+    pattern::Pattern,
     value::Value,
     ByteSlice, Flow, OsStr, OsStrExt, Res,
 };
@@ -153,17 +153,10 @@ impl Reader {
                 }
                 Separator::Regex(rx) => {
                     open = true;
-                    // In -b mode project only the unscanned suffix, retaining
-                    // one preceding byte for anchor and word assertions.
-                    let from = self.start + scanned;
-                    let base = if bytes { from.saturating_sub(1) } else { 0 };
-                    let subject = Subject::new(&self.buf[base..], bytes);
-                    let (span, live) =
-                        rx.separator_at(&subject.text, subject.start(from - base))?;
-                    scanned = base + subject.original(live) - self.start;
+                    let (span, live) = rx.separator_at(&self.buf, self.start + scanned)?;
+                    scanned = live - self.start;
                     span.filter(|m| self.eof || m.start < live)
-                        .map(|m| subject.span(m))
-                        .map(|m| base + m.start - self.start..base + m.end - self.start)
+                        .map(|m| m.start - self.start..m.end - self.start)
                 }
                 Separator::Char(rs) => {
                     let width = rs.len();

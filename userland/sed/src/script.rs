@@ -1,5 +1,5 @@
 use crate::Config;
-use bu_bytes::{ByteSlice, ByteString, Unit};
+use bu_bytes::{ByteSlice, ByteString, Charset, Unit};
 use bu_regex::{Options, Regex};
 use std::collections::HashMap;
 
@@ -72,7 +72,7 @@ pub enum Action {
     Number(char, Option<usize>),
     Replace(Substitute),
     Map(HashMap<Unit, Unit>),
-    /// The same, when every character is ASCII, by byte.
+    /// The same by byte, when every character is one.
     MapBytes(Box<[u8; 256]>),
 }
 pub struct Instruction {
@@ -248,14 +248,8 @@ impl Parser<'_> {
     fn field(&mut self, delimiter: u8, regex: bool, replacement: bool) -> Result<ByteString> {
         // A UTF-8 lead byte starts a multibyte delimiter even if the
         // following script bytes do not complete it. FF cannot start one.
-        if matches!(delimiter, 0xc2..=0xf4) {
-            let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-                .into_iter()
-                .filter_map(std::env::var_os)
-                .find(|v| !v.is_empty());
-            if locale.is_some_and(|v| v != "C" && v != "POSIX") {
-                return Err("delimiter character is not a single-byte character".into());
-            }
+        if self.config.charset == Charset::Utf8 && matches!(delimiter, 0xc2..=0xf4) {
+            return Err("delimiter character is not a single-byte character".into());
         }
         let mut value = ByteString::default();
         while let Some(c) = self.peek() {
@@ -382,6 +376,7 @@ impl Parser<'_> {
                 sed: true,
                 word_edges: bu_regex::WordEdges::Sed,
                 latin1_icase: false,
+                charset: self.config.charset,
             },
         )
         .map_err(|e| regex_error(e, &source))?;
@@ -622,17 +617,18 @@ impl Parser<'_> {
                     .map_err(unfinished)?;
                 let from = self.field(delim, false, false).map_err(unfinished)?;
                 let to = self.field(delim, false, false).map_err(unfinished)?;
-                if from.units().count() != to.units().count() {
+                let charset = self.config.charset;
+                if charset.units(&from).count() != charset.units(&to).count() {
                     return Err("strings for `y' command are different lengths".into());
                 }
-                if from.is_ascii() && to.is_ascii() {
+                if charset == Charset::Bytes || (from.is_ascii() && to.is_ascii()) {
                     let mut map = std::array::from_fn(|b| b as u8);
                     for (&b, &c) in from.iter().zip(to.iter()) {
                         map[usize::from(b)] = c;
                     }
                     Action::MapBytes(Box::new(map))
                 } else {
-                    Action::Map(from.units().zip(to.units()).collect())
+                    Action::Map(charset.units(&from).zip(charset.units(&to)).collect())
                 }
             }
             'a' | 'i' | 'c' | 'e' => {

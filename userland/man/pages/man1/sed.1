@@ -40,10 +40,26 @@ prints nothing.
 .B \-\-sandbox
 Reject the commands e, r, and w, their variants R and W, and the flags e and
 w, before any input is read.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class and
+have no case.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH LIMITS
 A search with a back-reference ends with an error when one pattern space takes more
 than 50 million steps, as pattern spaces of many thousand characters can. The original
 has no such limit.
+.PP
+Where each byte is a character, \eU, \eL, \eu, and \el leave a byte outside
+ASCII as it is. The original can replace it with the byte 255. An expression
+that matches nothing matches between characters, and not inside one as in the
+original.
 .SH EXAMPLE
 .EX
 sed -n '2,5p' notes

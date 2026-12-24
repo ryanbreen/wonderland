@@ -5,8 +5,9 @@ mod action;
 mod output;
 mod parse;
 use action::Exec;
-use bu_bytes::ByteSlice;
+use bu_bytes::{ByteSlice, Charset};
 use bu_diag::Diagnostics;
+use bu_quote::locale;
 use bu_regex::Regex;
 use bu_time::{Timestamp, Zone};
 use bu_walk::Follow;
@@ -91,14 +92,7 @@ impl State<'_> {
     fn error(&mut self, path: &Path, error: io::Error) {
         self.failed = true;
         DIAG.error(
-            format!(
-                "{}: {}",
-                path.to_str().map_or_else(
-                    || format!("‘{}’", path.as_os_str().as_bytes().diagnostic()),
-                    |s| bu_quote::Style::Locale.quote(s)
-                ),
-                bu_diag::file_error(&error)
-            ),
+            format!("{}: {}", locale(path), bu_diag::file_error(&error)),
             1,
         );
     }
@@ -199,68 +193,6 @@ impl Entry<'_> {
             .unwrap_or_default()
     }
 }
-fn glob(pattern: &OsStr, name: &OsStr, fold: bool) -> bool {
-    let (pat, text) = (pattern.as_bytes(), name.as_bytes());
-    if std::str::from_utf8(text).is_err() || std::str::from_utf8(pat).is_err() {
-        return byte_glob(pat, text, fold);
-    }
-    bu_walk::matches_bytes(pat, text, fold)
-}
-
-// GNU find counts bytes throughout a malformed name. A one-byte
-// candidate cannot decode a partial scalar or satisfy a printable class.
-fn byte_glob(mut pat: &[u8], mut text: &[u8], fold: bool) -> bool {
-    let mut star = None;
-    while let Some((&b, tail)) = text.split_first() {
-        if let Some(rest) = pat.strip_prefix(b"*") {
-            pat = rest;
-            star = Some((pat, tail));
-            continue;
-        }
-        let width = match pat.first() {
-            Some(b'[') => {
-                let mut i = 1 + usize::from(matches!(pat.get(1), Some(b'!' | b'^')));
-                if pat.get(i) == Some(&b']') {
-                    i += 1;
-                }
-                while i < pat.len() && pat[i] != b']' {
-                    if pat[i] == b'[' && matches!(pat.get(i + 1), Some(b':' | b'.' | b'=')) {
-                        if let Some(end) = pat[i + 2..]
-                            .windows(2)
-                            .position(|w| w == [pat[i + 1], b']'])
-                        {
-                            i += end + 4;
-                            continue;
-                        }
-                    }
-                    i += if pat[i] == b'\\' { 2 } else { 1 };
-                }
-                if i < pat.len() {
-                    i + 1
-                } else {
-                    1
-                }
-            }
-            Some(b'\\') => 2,
-            _ => 1,
-        };
-        if pat
-            .get(..width)
-            .is_some_and(|token| bu_walk::matches_bytes(token, &[b], fold))
-        {
-            pat = &pat[width..];
-            text = tail;
-        } else if let Some((rest, next)) = star {
-            pat = rest;
-            text = next;
-            star = next.get(1..).map(|tail| (rest, tail));
-        } else {
-            return false;
-        }
-    }
-    pat.iter().all(|&b| b == b'*')
-}
-
 fn kind(m: &Metadata) -> char {
     match m.mode() & 0o170000 {
         0o010000 => 'p',
@@ -382,7 +314,7 @@ impl Expr {
                     }
                     _ => e.path.as_os_str(),
                 };
-                glob(pat, text, *fold)
+                bu_walk::matches_with_case(pat, text, *fold)
             }
             Self::Regex(r) => {
                 let path = e.path.as_os_str().as_bytes();
@@ -482,8 +414,8 @@ impl Expr {
                         } else {
                             bu_diag::file_error(&err)
                         };
-                        let name = e.path.as_os_str().as_bytes().diagnostic();
-                        DIAG.error(format!("cannot delete ‘{name}’: {message}"), 1);
+                        let name = locale(&e.path);
+                        DIAG.error(format!("cannot delete {name}: {message}"), 1);
                         s.failed = true;
                         false
                     }
@@ -654,9 +586,9 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 return Ok(false);
             }
             Err(e) => {
-                let name = file.as_bytes().diagnostic();
+                let name = locale(file);
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("cannot open ‘{name}’ for reading: {reason}"), 1);
+                DIAG.error(format!("cannot open {name} for reading: {reason}"), 1);
                 return Ok(false);
             }
         },
@@ -669,14 +601,14 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 file if file == "-" => OsStr::new("(standard input)"),
                 file => file,
             };
-            let label = label.as_bytes().diagnostic();
+            let label = locale(label);
             let mut bytes = Vec::new();
             match input.read_until(0, &mut bytes) {
                 Ok(0) => break,
                 Ok(_) => {}
                 Err(e) => {
                     let reason = bu_diag::file_error(&e);
-                    DIAG.error(format!("‘{label}’: read error: {reason}"), 1);
+                    DIAG.error(format!("{label}: read error: {reason}"), 1);
                     s.failed = true;
                     break;
                 }
@@ -686,7 +618,10 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.pop();
             }
             if bytes.is_empty() {
-                DIAG.error(format!("‘{label}’:{record}: invalid zero-length file name"), 1);
+                DIAG.error(
+                    format!("{label}:{record}: invalid zero-length file name"),
+                    1,
+                );
                 s.failed = true;
                 continue;
             }

@@ -5,7 +5,7 @@ use super::{
     buffer::Text,
     read_line, Editor, Result, WRITE,
 };
-use bu_bytes::{ByteSlice, ByteString, Unit::Scalar};
+use bu_bytes::{ByteString, Charset, Unit::Scalar};
 use bu_regex::{Captures, Regex};
 use std::io::{BufRead, Write};
 
@@ -14,6 +14,7 @@ pub(crate) struct Substitution {
     pattern: Vec<u8>,
     pub(crate) replacement: Vec<u8>,
     ex: bool,
+    charset: Charset,
     global: bool,
     confirm: bool,
     which: usize,
@@ -24,7 +25,7 @@ impl Substitution {
     fn expand(&self, data: &[u8], groups: &Captures, out: &mut ByteString) {
         let mut case = None;
         let mut once = None;
-        let mut units = self.replacement.units();
+        let mut units = self.charset.units(&self.replacement);
         while let Some(mut literal) = units.next() {
             let mut group = None;
             if literal == Scalar('&') {
@@ -52,7 +53,7 @@ impl Substitution {
             };
             if let Some(index) = group {
                 if let Some(Some(span)) = groups.get(index) {
-                    data[span.clone()].units().for_each(emit)
+                    self.charset.units(&data[span.clone()]).for_each(emit)
                 }
             } else {
                 emit(literal)
@@ -92,10 +93,10 @@ impl Substitution {
             previous = Some(span.end);
             pos = span.end;
             if span.is_empty() {
-                let Some(unit) = data[pos..].units().next() else {
+                if pos == data.len() {
                     break;
-                };
-                pos += unit.width()
+                }
+                pos += self.charset.first(&data[pos..]);
             }
         }
         if !changed {
@@ -239,6 +240,7 @@ impl Editor {
                 }
                 Substitution {
                     ex: self.options.ex,
+                    charset: self.options.charset,
                     pattern,
                     replacement,
                     which: 1,

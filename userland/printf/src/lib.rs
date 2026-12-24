@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bu_bytes::{Charset, Unit};
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
 use bu_fmt::escape::{self, Mode};
 use bu_opt::Info;
@@ -57,6 +58,7 @@ struct Arguments<'a> {
     used: usize,
     failed: bool,
     shell: bool,
+    charset: Charset,
 }
 
 impl<'a> Arguments<'a> {
@@ -79,9 +81,12 @@ impl<'a> Arguments<'a> {
         let chunk = bytes.utf8_chunks().next();
         let arg = chunk.as_ref().map_or("", |v| v.valid());
         if bytes.len() > 1 && matches!(bytes[0], b'\'' | b'"') {
-            let first = arg[1..].chars().next();
-            let code = first.map_or(u32::from(bytes[1]), u32::from);
-            let tail = &bytes[1 + first.map_or(1, char::len_utf8)..];
+            let first = self.charset.units(&bytes[1..]).next();
+            let code = match first {
+                Some(Unit::Scalar(c)) => u32::from(c),
+                _ => u32::from(bytes[1]),
+            };
+            let tail = &bytes[1 + first.map_or(1, Unit::width)..];
             if !tail.is_empty() && !self.shell && env::var_os("POSIXLY_CORRECT").is_none() {
                 let _ = io::stderr().lock().write_all(
                     &[
@@ -117,7 +122,7 @@ impl<'a> Arguments<'a> {
         DIAG.error(
             format_args!(
                 "{}: {reason}",
-                String::from_utf8(Style::Locale.quote_bytes(bytes))
+                String::from_utf8(Style::Locale.quote_in(bytes, self.charset))
                     .expect("locale quoting escapes invalid bytes")
             ),
             1,
@@ -207,9 +212,11 @@ impl<'a> Arguments<'a> {
                 let mut data = Vec::new();
                 let result = match self.get(index) {
                     None => Ok(true),
-                    Some(value) if kind == 'b' => escape::expand(&mut data, value, Mode::Argument),
+                    Some(value) if kind == 'b' => {
+                        escape::expand(&mut data, value, Mode::Argument(self.charset))
+                    }
                     Some(value) => {
-                        data = Style::ShellEscape.quote_bytes(value);
+                        data = Style::ShellEscape.quote_in(value, self.charset);
                         Ok(true)
                     }
                 };
@@ -319,6 +326,7 @@ fn render(
     format: &[u8],
     mut values: &[OsString],
     shell: bool,
+    charset: Charset,
 ) -> io::Result<bool> {
     let mut failed = false;
     loop {
@@ -328,6 +336,7 @@ fn render(
             used: 0,
             failed,
             shell,
+            charset,
         };
         let mut input = format;
         while let Some(i) = input.iter().position(|b| matches!(b, b'%' | b'\\')) {
@@ -335,7 +344,7 @@ fn render(
             let marker = input[i];
             input = &input[i + 1..];
             if marker == b'\\' {
-                if !escape::one(out, &mut input, Mode::Format)? {
+                if !escape::one(out, &mut input, Mode::Format(charset))? {
                     return Ok(args.failed);
                 }
             } else if let Some(rest) = input.strip_prefix(b"%") {
@@ -354,7 +363,7 @@ fn render(
             return Ok(failed);
         }
         if args.used == 0 {
-            let first = String::from_utf8(Style::Locale.quote_bytes(values[0].as_bytes()))
+            let first = String::from_utf8(Style::Locale.quote_in(values[0].as_bytes(), charset))
                 .expect("locale quoting escapes invalid bytes");
             DIAG.error(
                 format_args!("warning: ignoring excess arguments, starting with {first}"),
@@ -367,17 +376,18 @@ fn render(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    run(argv, false)
+    run(argv, false, Charset::of_locale())
 }
 
 /// The built-in of a shell. The GNU command refuses flags that a conversion
 /// of text does not use, a width or a precision for `%b`, and a quote alone as
-/// a number, and it warns about text that it leaves out.
-pub fn builtin(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    run(argv, true)
+/// a number, and it warns about text that it leaves out. CHARSET is that of the
+/// variables of the shell.
+pub fn builtin(argv: impl Iterator<Item = OsString>, charset: Charset) -> ExitCode {
+    run(argv, true, charset)
 }
 
-fn run(argv: impl Iterator<Item = OsString>, shell: bool) -> ExitCode {
+fn run(argv: impl Iterator<Item = OsString>, shell: bool, charset: Charset) -> ExitCode {
     if let Err(err) = bu_sys::default_sigpipe() {
         return DIAG.error(err, 1);
     }
@@ -401,7 +411,7 @@ fn run(argv: impl Iterator<Item = OsString>, shell: bool) -> ExitCode {
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        match render(out, format.as_bytes(), values, shell) {
+        match render(out, format.as_bytes(), values, shell, charset) {
             Ok(status) => failed = status,
             Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
                 // A malformed later field does not discard earlier output.

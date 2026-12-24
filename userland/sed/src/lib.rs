@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use bu_bytes::ByteString;
+use bu_bytes::{ByteString, Charset};
 mod execute;
 mod replace;
 mod script;
@@ -66,6 +66,7 @@ struct Config {
     posix: bool,
     sandbox: bool,
     debug: bool,
+    charset: Charset,
 }
 fn process(config: &Config, program: &script::Program, files: &[ByteString]) -> io::Result<u8> {
     let mut side = SideFiles::prepare(program, config)?;
@@ -140,6 +141,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut config = Config {
         sep: b'\n',
         width: 70,
+        charset: Charset::of_locale(),
         ..Default::default()
     };
     let mut scripts = Vec::new();

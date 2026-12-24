@@ -2,7 +2,7 @@
 //! occupies a contiguous Thompson program fragment. Inserting a branch
 //! relocates local jumps, so bounded repeats can copy the whole fragment.
 use super::{Error, Options};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use bu_locale::Class;
 type Result<T> = std::result::Result<T, Error>;
 
@@ -40,6 +40,7 @@ pub(crate) enum Inst {
 }
 
 pub(crate) struct Prog {
+    pub(crate) charset: Charset,
     pub(crate) insts: Vec<Inst>,
     pub(crate) brackets: Vec<Bracket>,
     pub(crate) backrefs: bool,
@@ -65,7 +66,8 @@ pub(crate) enum Item {
 }
 
 impl Item {
-    // A malformed member has no matching scalar, but its byte value
+    // Where bytes are characters, those outside ASCII are endpoints as their
+    // numbers. A malformed member has no matching scalar, but its byte value
     // still supplies a numeric endpoint in a GNU sed range.
     fn endpoint(self) -> Result<char> {
         match self {
@@ -194,18 +196,14 @@ impl Parser<'_> {
         self.prog.insts[at as usize] = inst;
     }
 
-    fn scalar(&self, at: usize) -> Result<char> {
-        self.p[at..]
-            .units()
-            .next()
-            .and_then(Unit::scalar)
-            .ok_or(Error::Bracket)
+    fn unit(&self, at: usize) -> Option<Unit> {
+        self.prog.charset.units(&self.p[at..]).next()
     }
     fn literal(&mut self, c: u8) -> Result<()> {
         let u = if c.is_ascii() {
             Unit::Scalar(c as char)
         } else {
-            self.p[self.i - 1..].units().next().ok_or(Error::Pattern)?
+            self.unit(self.i - 1).ok_or(Error::Pattern)?
         };
         self.i += u.width() - 1;
         self.emit(Inst::Rune(u))
@@ -576,19 +574,22 @@ impl Parser<'_> {
                 if kind == b':' {
                     return class(&self.p[body..close]).map(Item::Class);
                 }
-                let c = self.scalar(body)?;
-                if close != body + c.len_utf8() {
+                let unit = self.unit(body).ok_or(Error::Bracket)?;
+                if unit.scalar().is_none() && self.prog.charset == Charset::Utf8 {
+                    return Err(Error::Bracket);
+                }
+                if close != body + unit.width() {
                     return Err(Error::Collation);
                 }
-                // This locale has one scalar per collating element.
-                return Ok(if kind == b'=' {
-                    Item::Equivalent(c)
-                } else {
-                    Item::Scalar(c)
+                // This locale has one character per collating element.
+                return Ok(match unit {
+                    Unit::Scalar(c) if kind == b'=' => Item::Equivalent(c),
+                    Unit::Scalar(c) => Item::Scalar(c),
+                    Unit::Invalid(b) => Item::Invalid(b),
                 });
             }
         }
-        let unit = self.p[self.i..].units().next().ok_or(Error::Bracket)?;
+        let unit = self.unit(self.i).ok_or(Error::Bracket)?;
         self.i += unit.width();
         Ok(match unit {
             Unit::Scalar(c) => Item::Scalar(c),
@@ -640,13 +641,17 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         sed: options.sed,
         separator,
         prog: Prog {
+            charset: options.charset,
             insts: Vec::new(),
             brackets: Vec::new(),
             backrefs: false,
             fragments: false,
             nsub: 0,
             icase: options.icase,
-            word_edges: options.word_edges,
+            word_edges: match options.charset {
+                Charset::Utf8 => options.word_edges,
+                Charset::Bytes => super::WordEdges::Ascii,
+            },
             latin1_icase: options.latin1_icase,
             newline: options.newline,
         },

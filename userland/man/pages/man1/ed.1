@@ -22,6 +22,16 @@ period. Use p to print, d to delete and u to undo a change.
 .PP
 Run a shell command with ! followed by its text. Write the buffer with w
 and leave with q. An unwritten change causes a warning on the first q.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

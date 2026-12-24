@@ -1,7 +1,7 @@
 //! GNU-style file name quoting. Callers supply QUOTING_STYLE and tty state.
 //! Display policies such as ls -q apply separately to the result.
 #![forbid(unsafe_code)]
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_locale::Class;
 use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -56,27 +56,35 @@ impl Style {
     }
 
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
+        self.quote_in(text, Charset::of_locale())
+    }
+
+    /// Quote text whose characters are those of CHARSET.
+    pub fn quote_in(self, text: &[u8], charset: Charset) -> Vec<u8> {
+        let plain = charset == Charset::Bytes;
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
-            Self::Shell | Self::ShellAlways | Self::ShellEscape => return shell(text, self, false),
-            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true),
+            Self::Shell | Self::ShellAlways | Self::ShellEscape => {
+                return shell(text, self, false, charset)
+            }
+            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true, charset),
             Self::CMaybe => {
                 // Quotation marks only where a character needs its escape.
-                let escaped = text.contains(&b'"') || text.units().any(nonprinting);
+                let escaped = text.contains(&b'"') || charset.units(text).any(nonprinting);
                 return if escaped {
-                    Self::C.quote_bytes(text)
+                    Self::C.quote_in(text, charset)
                 } else {
                     text.to_vec()
                 };
             }
             Self::C => ("\"", "\""),
-            Self::Locale | Self::CLocale if !plain_marks() => ("‘", "’"),
+            Self::Locale | Self::CLocale if !plain => ("‘", "’"),
             Self::Locale => ("'", "'"),
             Self::CLocale => ("\"", "\""),
             Self::Escape => ("", ""),
         };
         let mut out = open.as_bytes().to_vec();
-        for (i, unit) in text.unit_indices() {
+        for (i, unit) in charset.unit_indices(text) {
             let bytes = &text[i..i + unit.width()];
             if nonprinting(unit) {
                 escape(&mut out, bytes);
@@ -97,7 +105,7 @@ impl Style {
 
 /// File diagnostics quote even simple names, escaping nonprinting spans.
 pub fn diagnostic(name: impl AsRef<OsStr>) -> String {
-    String::from_utf8(shell(name.as_ref().as_bytes(), Style::ShellEscape, true))
+    String::from_utf8(Style::ShellEscapeAlways.quote_bytes(name.as_ref().as_bytes()))
         .expect("shell-escape encodes every malformed byte")
 }
 
@@ -145,8 +153,9 @@ fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&[b'\\', code]);
 }
 
-fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
-    let ansi = style == Style::ShellEscape && text.units().any(nonprinting);
+fn shell(text: &[u8], style: Style, force: bool, charset: Charset) -> Vec<u8> {
+    let unprintable = charset.units(text).any(nonprinting);
+    let ansi = style == Style::ShellEscape && unprintable;
     let needs_quotes = force
         || ansi
         || style == Style::ShellAlways
@@ -162,7 +171,7 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     let apostrophe = text.contains(&b'\'');
     if apostrophe
         && !ansi
-        && !text.units().any(nonprinting)
+        && !unprintable
         && !text
             .iter()
             .any(|b| b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b))
@@ -177,13 +186,13 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     if ansi
         && apostrophe
         && !text.starts_with(b"'")
-        && !text.units().next().is_some_and(nonprinting)
-        && text.units().next_back().is_some_and(nonprinting)
+        && !charset.units(text).next().is_some_and(nonprinting)
+        && charset.units(text).next_back().is_some_and(nonprinting)
     {
         out.extend_from_slice(b"''");
     }
     let mut escaping = false;
-    for (i, unit) in text.unit_indices() {
+    for (i, unit) in charset.unit_indices(text) {
         let bytes = &text[i..i + unit.width()];
         let encoded = ansi && nonprinting(unit);
         if escaping != encoded {
@@ -249,7 +258,8 @@ fn adjacent_invalid_bytes() {
         (CMaybe, br#""a\377\376b""#),
         (ShellEscapeAlways, br"'a'$'\377\376''b'"),
     ] {
-        assert_eq!(style.quote_bytes(b"a\xff\xfeb"), expected, "{style:?}");
+        let quoted = style.quote_in(b"a\xff\xfeb", Charset::Utf8);
+        assert_eq!(quoted, expected, "{style:?}");
     }
 }
 
@@ -265,22 +275,30 @@ fn shell_nonprinting_boundaries() {
         (ShellEscape, b"it's\xff", br"'''it'\''s'$'\377'"),
         (ShellEscape, b"a\xff'b", br"'a'$'\377'\''b'"),
     ] {
-        assert_eq!(style.quote_bytes(name), expected, "{style:?} {name:?}");
+        let quoted = style.quote_in(name, Charset::Utf8);
+        assert_eq!(quoted, expected, "{style:?} {name:?}");
     }
 }
 
-/// Whether messages are in the C locale, whose quotation mark is `'`.
-fn plain_marks() -> bool {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .find(|v| !v.is_empty())
-        .is_some_and(|v| v == "C" || v == "POSIX")
+// The same in the C locale, where no byte outside ASCII is printable.
+#[test]
+fn the_c_locale_quotes_each_byte_of_an_accent() {
+    use Style::*;
+    for (style, expected) in [
+        (Shell, "né".as_bytes()),
+        (ShellEscape, br"'n'$'\303\251'"),
+        (Escape, br"n\303\251"),
+        (Locale, br"'n\303\251'"),
+        (CLocale, br#""n\303\251""#),
+    ] {
+        let quoted = style.quote_in("né".as_bytes(), Charset::Bytes);
+        assert_eq!(quoted, expected, "{style:?}");
+    }
 }
 
 /// A message that was written with ‘ and ’, with the marks of the locale.
 pub fn marks(message: &str) -> Cow<'_, str> {
-    if message.contains(['‘', '’']) && plain_marks() {
+    if message.contains(['‘', '’']) && Charset::of_locale() == Charset::Bytes {
         message.replace(['‘', '’'], "'").into()
     } else {
         message.into()

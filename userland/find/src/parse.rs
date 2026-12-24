@@ -57,7 +57,7 @@ impl<'a> Parser<'a> {
     }
     fn number(&mut self, op: &str) -> Result<Number> {
         let v = self.take(op)?;
-        number(v).map_err(|_| format!("non-numeric argument to {op}: ‘{v}’"))
+        number(v).map_err(|_| format!("non-numeric argument to {op}: {}", locale(v)))
     }
     fn warning(&self, text: &str) {
         if self.warn {
@@ -169,7 +169,8 @@ impl<'a> Parser<'a> {
                 let text = self.take(op)?;
                 if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(format!(
-                        "Expected a positive decimal integer argument to {op}, but got ‘{text}’"
+                        "Expected a positive decimal integer argument to {op}, but got {}",
+                        locale(text)
                     ));
                 }
                 let v = text
@@ -197,8 +198,8 @@ impl<'a> Parser<'a> {
             "-files0-from" => {
                 if let Some(root) = self.plan.roots.first() {
                     return Err(format!(
-                        "extra operand ‘{}’\nfind: file operands cannot be combined with -files0-from",
-                        root.as_os_str().as_bytes().diagnostic()
+                        "extra operand {}\nfind: file operands cannot be combined with -files0-from",
+                        locale(root)
                     ));
                 }
                 let file = self.operand(op)?;
@@ -304,12 +305,12 @@ impl<'a> Parser<'a> {
             "-perm" => {
                 let v = self.take(op)?;
                 if v.starts_with('+') && v[1..].bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(format!("invalid mode ‘{v}’"));
+                    return Err(format!("invalid mode {}", locale(v)));
                 }
                 let mode = v.strip_prefix(['-', '/']).unwrap_or(v);
                 let bits = chown::mode(mode, 0, false, 0)
                     .filter(|_| !mode.is_empty())
-                    .ok_or_else(|| format!("invalid mode ‘{v}’"))?;
+                    .ok_or_else(|| format!("invalid mode {}", locale(v)))?;
                 return Ok(Perm(v.chars().next().unwrap(), bits));
             }
             "-user" | "-group" => {
@@ -329,9 +330,9 @@ impl<'a> Parser<'a> {
                     .ok_or_else(|| {
                         let id = if user { "UID" } else { "GID" };
                         format!(
-                            "invalid {} name or {id} argument to {op}: ‘{}’",
+                            "invalid {} name or {id} argument to {op}: {}",
                             &op[1..],
-                            name.diagnostic()
+                            locale(OsStr::from_bytes(name))
                         )
                     })?;
                 return Ok(Count(
@@ -405,7 +406,10 @@ impl<'a> Parser<'a> {
                     }
                     let input = self.take(op)?;
                     self.plan.zone.parse(input, self.plan.now).map_err(|_| {
-                        format!("I cannot figure out how to interpret ‘{input}’ as a date or time")
+                        format!(
+                            "I cannot figure out how to interpret {} as a date or time",
+                            locale(input)
+                        )
                     })?
                 } else {
                     stamp(&self.reference(op)?, y)
@@ -439,7 +443,7 @@ impl<'a> Parser<'a> {
                             .last()
                             .filter(|x| x.as_bytes().ends_with(b"{}") && x.len() > 2)
                         {
-                            return Err(format!("In ‘{op} ... {{}} +’ the ‘{{}}’ must appear by itself, but you specified ‘{}’",prev.as_bytes().diagnostic()));
+                            return Err(format!("In ‘{op} ... {{}} +’ the ‘{{}}’ must appear by itself, but you specified {}", locale(prev)));
                         }
                     }
                     if w == ";" || !ask && w == "+" && words.last().is_some_and(|s| s == "{}") {
@@ -480,13 +484,8 @@ impl<'a> Parser<'a> {
     }
     fn reference(&mut self, op: &str) -> Result<Metadata> {
         let path = Path::new(self.operand(op)?);
-        metadata(path, self.plan.follow(0), true).map_err(|e| {
-            format!(
-                "‘{}’: {}",
-                path.as_os_str().as_bytes().diagnostic(),
-                bu_diag::file_error(&e)
-            )
-        })
+        metadata(path, self.plan.follow(0), true)
+            .map_err(|e| format!("{}: {}", locale(path), bu_diag::file_error(&e)))
     }
 }
 /// An option applies to the whole traversal wherever it is written, and find warns of one that

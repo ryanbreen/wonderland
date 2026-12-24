@@ -8,7 +8,7 @@ use super::{
     format::Format,
     input::InputFiles,
     modules, parser,
-    pattern::{Pattern, Subject},
+    pattern::Pattern,
     record::{Record, Span, Splitter},
     streams::{nameless, Separator, Streams},
     syntax,
@@ -491,7 +491,7 @@ impl Vm {
         }
         let (a, b) = (self.text(a)?, self.text(b)?);
         let order = if self.icase {
-            folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
+            folded(&a, &self.cfg).cmp(folded(&b, &self.cfg))
         } else {
             a.cmp(&b)
         };
@@ -569,9 +569,6 @@ impl Vm {
     }
     #[inline]
     fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
-        if self.cfg.bytes {
-            return re.is_match(&Subject::new(s, true).text);
-        }
         re.is_match(s)
     }
 

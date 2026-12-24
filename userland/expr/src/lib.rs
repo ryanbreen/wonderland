@@ -1,12 +1,16 @@
 //! Parse even skipped operands so short circuiting suppresses only evaluation errors.
 #![forbid(unsafe_code)]
-use bu_bytes::{ByteSlice, ByteString};
+use bu_bytes::{ByteString, Charset};
 use bu_diag::Diagnostics;
 use bu_num::Number;
 use bu_quote::Style::Locale;
 use bu_regex::{Options, Regex};
 use std::{io::Write, os::unix::ffi::OsStrExt, process::ExitCode};
 
+/// The characters of TEXT, which are those of the locale.
+fn units(text: &[u8]) -> bu_bytes::Units<'_> {
+    Charset::of_locale().units(text)
+}
 fn quote(s: &[u8]) -> String {
     String::from_utf8(Locale.quote_bytes(s)).expect("locale quoting escapes malformed bytes")
 }
@@ -27,6 +31,7 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
         pattern,
         Options {
             extended: false,
+            charset: Charset::of_locale(),
             ..Default::default()
         },
     )
@@ -46,7 +51,7 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
     } else {
         Ok(spans
             .and_then(|s| s[0].clone())
-            .map_or(0, |r| text[r].units().count())
+            .map_or(0, |r| units(&text[r]).count())
             .to_string()
             .into_bytes())
     }
@@ -130,16 +135,15 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 v
             }
-            "length" => self.atom(run)?.units().count().to_string().into_bytes(),
+            "length" => units(&self.atom(run)?).count().to_string().into_bytes(),
             "match" | "index" | "substr" => {
                 let a = self.atom(run)?;
                 let b = self.atom(run)?;
                 match op {
                     "match" if run => matches(&a, &b)?,
                     "match" => Vec::new(),
-                    "index" => a
-                        .units()
-                        .position(|c| b.units().any(|u| u == c))
+                    "index" => units(&a)
+                        .position(|c| units(&b).any(|u| u == c))
                         .map_or(0, |i| i + 1)
                         .to_string()
                         .into_bytes(),
@@ -157,7 +161,7 @@ impl<'a> Parser<'a> {
                         };
                         match positive(&b).checked_sub(1) {
                             Some(i) => {
-                                a.units()
+                                units(&a)
                                     .skip(i)
                                     .take(positive(&count))
                                     .collect::<ByteString>()

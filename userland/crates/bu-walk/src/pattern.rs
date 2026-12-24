@@ -1,4 +1,4 @@
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 /// Match one shell pattern. The caller selects the basename or whole path
@@ -23,18 +23,35 @@ pub fn matches_with_case(pattern: impl AsRef<OsStr>, name: impl AsRef<OsStr>, fo
     matches_bytes(pattern.as_ref().as_bytes(), name.as_ref().as_bytes(), fold)
 }
 
+/// The characters are those of the locale. In UTF-8, a name or a pattern that
+/// is malformed or that does not match is compared once more by bytes, as the
+/// GNU commands do: `??` also finds a name of one accented letter.
 pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
+    matches_named(pattern, name, fold, Charset::of_locale())
+}
+
+fn matches_named(pattern: &[u8], name: &[u8], fold: bool, charset: Charset) -> bool {
+    let valid = |text| str::from_utf8(text).is_ok();
+    charset == Charset::Utf8
+        && valid(name)
+        && valid(pattern)
+        && matches_in(pattern, name, fold, Charset::Utf8)
+        || (charset == Charset::Bytes || !name.is_ascii())
+            && matches_in(pattern, name, fold, Charset::Bytes)
+}
+
+fn matches_in(pattern: &[u8], name: &[u8], fold: bool, charset: Charset) -> bool {
     let (mut p, mut s) = (pattern, name);
     let mut star = None;
-    while let Some(c) = s.units().next() {
+    while let Some(c) = charset.units(s).next() {
         if let Some(rest) = p.strip_prefix(b"*") {
             star = Some((rest, s));
             p = rest;
-        } else if let Some(rest) = consume(p, c, fold) {
+        } else if let Some(rest) = consume(p, c, fold, charset) {
             p = rest;
             s = &s[c.width()..];
         } else if let Some((rest, candidate)) = star {
-            let Some(skip) = candidate.units().next() else {
+            let Some(skip) = charset.units(candidate).next() else {
                 return false;
             };
             s = &candidate[skip.width()..];
@@ -47,24 +64,24 @@ pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
     p.iter().all(|&b| b == b'*')
 }
 
-fn take(input: &mut &[u8]) -> Option<Unit> {
-    let unit = input.units().next()?;
+fn take(input: &mut &[u8], charset: Charset) -> Option<Unit> {
+    let unit = charset.units(input).next()?;
     *input = &input[unit.width()..];
     Some(unit)
 }
 
 // Commit to a collating symbol or equivalence class only after its closing
 // delimiter. Otherwise the opening bracket is a literal member of the set.
-fn symbol(input: &mut &[u8]) -> Option<Unit> {
+fn symbol(input: &mut &[u8], charset: Charset) -> Option<Unit> {
     let (&mark @ (b'.' | b'='), mut rest) = input.split_first()? else {
         return None;
     };
-    let unit = take(&mut rest)?;
+    let unit = take(&mut rest, charset)?;
     *input = rest.strip_prefix(&[mark, b']'])?;
     Some(unit)
 }
 
-fn consume(pattern: &[u8], c: Unit, fold: bool) -> Option<&[u8]> {
+fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset) -> Option<&[u8]> {
     let key = |unit: Unit| match unit {
         Unit::Scalar(ch) if fold => ch.to_lowercase().next().unwrap() as u32,
         Unit::Scalar(ch) => ch as u32,
@@ -78,13 +95,13 @@ fn consume(pattern: &[u8], c: Unit, fold: bool) -> Option<&[u8]> {
         let mut rest = &body[usize::from(negate)..];
         let mut first = true;
         let mut hit = false;
-        while let Some(mut lo) = take(&mut rest) {
+        while let Some(mut lo) = take(&mut rest, charset) {
             if lo == Unit::Scalar(']') && !first {
                 return (hit != negate).then_some(rest);
             }
             first = false;
             if lo == Unit::Scalar('[') {
-                if let Some(unit) = symbol(&mut rest) {
+                if let Some(unit) = symbol(&mut rest, charset) {
                     lo = unit;
                 } else if rest.starts_with(b".") {
                     return None;
@@ -118,13 +135,13 @@ fn consume(pattern: &[u8], c: Unit, fold: bool) -> Option<&[u8]> {
                     }
                 }
             } else if lo == Unit::Scalar('\\') {
-                lo = take(&mut rest)?;
+                lo = take(&mut rest, charset)?;
             }
             if rest.starts_with(b"-") && !rest.starts_with(b"-]") {
                 rest = &rest[1..];
-                let mut hi = take(&mut rest)?;
+                let mut hi = take(&mut rest, charset)?;
                 if hi == Unit::Scalar('[') {
-                    hi = symbol(&mut rest).unwrap_or(hi);
+                    hi = symbol(&mut rest, charset).unwrap_or(hi);
                 }
                 hit |= (key(lo)..=key(hi)).contains(&key(c));
             } else {
@@ -133,5 +150,27 @@ fn consume(pattern: &[u8], c: Unit, fold: bool) -> Option<&[u8]> {
         }
     }
     let mut literal = pattern.strip_prefix(b"\\").unwrap_or(pattern);
-    (key(take(&mut literal)?) == key(c)).then_some(literal)
+    (key(take(&mut literal, charset)?) == key(c)).then_some(literal)
+}
+
+// GNU find -name and grep --include.
+#[test]
+fn the_locale_decides_what_one_character_is() {
+    use Charset::{Bytes, Utf8};
+    for (charset, pattern, name, expected) in [
+        (Utf8, "?", "é", true),
+        (Utf8, "??", "é", true),
+        (Utf8, "???", "é", false),
+        (Utf8, "[!a]?", "é", true),
+        (Utf8, "[[:alpha:]]", "é", true),
+        (Bytes, "?", "é", false),
+        (Bytes, "??", "é", true),
+        (Bytes, "[é]", "é", false),
+        (Bytes, "[é][é]", "é", true),
+        (Bytes, "[[:alpha:]]*", "é", false),
+        (Bytes, "*é", "né", true),
+    ] {
+        let found = matches_named(pattern.as_bytes(), name.as_bytes(), false, charset);
+        assert_eq!(found, expected, "{charset:?} {pattern} {name}");
+    }
 }

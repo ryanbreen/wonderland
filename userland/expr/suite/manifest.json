@@ -144,6 +144,9 @@
       ],
       "source": "gnu"
     },
-    {"id": "difference", "argv": ["7", "-", "10"], "source": "gnu"}
+    {"id": "difference", "argv": ["7", "-", "10"], "source": "gnu"},
+    {"id": "c-locale-length", "argv": ["length", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-match", "argv": [{"hex": "c3a9"}, ":", ".*"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "no-locale", "argv": ["substr", "aéb", "2", "2"], "env": {"LC_ALL": ""}, "source": "gnu"}
   ]
 }

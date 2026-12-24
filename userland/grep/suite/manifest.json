@@ -872,6 +872,14 @@
     {"id": "perl-recursion", "argv": ["-P", "\\((?R)?\\)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "perl-condition", "argv": ["-P", "(a)?(?(1)b|c)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "perl-branch-reset", "argv": ["-P", "(?|(a)|(b))"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "perl-verb", "argv": ["-P", "a(*SKIP)(*FAIL)|b"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "perl-verb", "argv": ["-P", "a(*SKIP)(*FAIL)|b"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "c-locale-dot", "argv": ["caf..$"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-invalid-byte", "argv": ["-c", "a.b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-case", "argv": ["-ic", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "late-nul", "argv": ["1999", "log"], "source": "gnu", "fixture": "late-nul"},
+    {"id": "late-nul-count-lines", "argv": ["-n", "1999$", "log"], "source": "gnu", "fixture": "late-nul-count-lines"},
+    {"id": "late-nul-skipped", "argv": ["-Ic", "1", "log", "log"], "fixture": "late-nul", "source": "gnu"},
+    {"id": "c-locale-include", "argv": ["-r", "--include=??", "x", "d"], "fixture": "include-accent", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "locale-order", "argv": ["-o", ".$"], "env": {"LC_ALL": "", "LC_CTYPE": "C", "LANG": "C.UTF-8"}, "source": "gnu"}
   ]
 }

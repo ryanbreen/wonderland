@@ -1,4 +1,5 @@
 use crate::options::{Binary, Options};
+use bu_bytes::Charset;
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -178,7 +179,8 @@ impl<W: Write> Output<'_, W> {
             return Ok(());
         }
         // For -o only the emitted spans need to be valid text.
-        if !o.only && o.binary != Binary::Text && std::str::from_utf8(&row.bytes).is_err() {
+        let check = o.binary != Binary::Text && o.charset == Charset::Utf8;
+        if !o.only && check && std::str::from_utf8(&row.bytes).is_err() {
             self.suppressed = true;
             self.previous = row.line;
             return Ok(());
@@ -194,7 +196,7 @@ impl<W: Write> Output<'_, W> {
         let kind = if selected { "ms" } else { "mc" };
         if o.only {
             for r in &row.hits {
-                if o.binary != Binary::Text && std::str::from_utf8(&row.bytes[r.clone()]).is_err() {
+                if check && std::str::from_utf8(&row.bytes[r.clone()]).is_err() {
                     self.suppressed = true;
                     break;
                 }

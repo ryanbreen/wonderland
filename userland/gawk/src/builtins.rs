@@ -351,12 +351,10 @@ impl Vm {
             return self.merge(entries, order);
         }
         let icase = self.icase;
-        let bytes = self.cfg.bytes;
+        let cfg = &self.cfg;
         let compare = |x: &[u8], y: &[u8]| {
             if icase {
-                folded(x, bytes)
-                    .cmp(folded(y, bytes))
-                    .then_with(|| x.cmp(y))
+                folded(x, cfg).cmp(folded(y, cfg)).then_with(|| x.cmp(y))
             } else {
                 x.cmp(y)
             }
@@ -724,8 +722,8 @@ impl Vm {
             return 1;
         };
         if self.icase {
-            let needle: Vec<_> = folded(needle, bytes).collect();
-            let text: Vec<_> = folded(s, bytes).collect();
+            let needle: Vec<_> = folded(needle, &self.cfg).collect();
+            let text: Vec<_> = folded(s, &self.cfg).collect();
             return text
                 .windows(needle.len())
                 .position(|w| w == needle)

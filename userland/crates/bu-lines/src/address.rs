@@ -173,6 +173,7 @@ impl Editor {
             Options {
                 extended: self.options.extended,
                 icase: icase || self.ignore_case,
+                charset: self.options.charset,
                 ..Options::default()
             },
         )

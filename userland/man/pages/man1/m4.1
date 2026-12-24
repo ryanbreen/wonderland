@@ -113,6 +113,16 @@ Read a version 1 frozen state before applying command line definitions.
 .TP
 .BR \-\-help ", " \-\-version
 Show usage or version information and exit.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH EXAMPLE
 The following input writes blue:sky and a newline.
 .nf

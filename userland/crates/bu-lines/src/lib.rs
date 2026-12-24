@@ -16,6 +16,7 @@ mod substitute;
 #[cfg(test)]
 mod tests;
 
+use bu_bytes::Charset;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::Buffer;
@@ -52,6 +53,8 @@ pub struct Options {
     pub prompt: Option<Vec<u8>>,
     pub window: Option<usize>,
     pub initial_address: Option<Vec<u8>>,
+    /// The characters of patterns and replacements.
+    pub charset: Charset,
 }
 
 #[derive(Default)]

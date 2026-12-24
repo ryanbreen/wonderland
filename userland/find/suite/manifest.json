@@ -928,6 +928,10 @@
     {"id": "regex-emacs-colon", "argv": [".", "-regex", "./a[[:]b"], "fixture": "regex-emacs-colon", "source": "gnu"},
     {"id": "regex-emacs-plus", "argv": [".", "-regex", "./a[a+]+b"], "fixture": "regex-emacs-plus", "source": "gnu"},
     {"id": "size-part-block", "argv": [".", "-type", "f", "-size", "-1M"], "fixture": "sizes", "source": "gnu"},
-    {"id": "type-several", "argv": ["root", "alias", "-type", "d,l"], "fixture": "tree", "source": "gnu"}
+    {"id": "type-several", "argv": ["root", "alias", "-type", "d,l"], "fixture": "tree", "source": "gnu"},
+    {"id": "c-locale-name", "argv": [".", "-name", "??"], "source": "gnu", "fixture": "c-locale-name", "env": {"LC_ALL": "C"}},
+    {"id": "ls-accent", "argv": ["é", "-ls"], "source": "gnu", "fixture": "ls-accent", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " \\303\\251", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
+    {"id": "accent-as-two", "argv": [".", "-name", "??", "-printf", "%f\n"], "fixture": "one-accent", "source": "gnu"},
+    {"id": "c-locale-message", "argv": ["à"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

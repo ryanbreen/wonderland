@@ -1138,6 +1138,9 @@ dependencies = [
 [[package]]
 name = "bu-fmt"
 version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+]
 
 [[package]]
 name = "bu-frames"
@@ -3047,6 +3050,7 @@ dependencies = [
 name = "ed"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-lines",
  "bu-opt",
@@ -4564,6 +4568,7 @@ dependencies = [
 name = "m4"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
@@ -5294,6 +5299,7 @@ dependencies = [
 name = "printf"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",

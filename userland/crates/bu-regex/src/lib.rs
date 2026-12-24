@@ -1,6 +1,7 @@
-//! Regular expressions over UTF-8 text and other bytes. Pass one record at a
-//! time. NUL is an ordinary scalar, including in the pattern. All spans
-//! are byte offsets in the original string, even after case folding.
+//! Regular expressions over UTF-8 text and other bytes, or over bytes alone as
+//! in the C locale. Pass one record at a time. NUL is an ordinary scalar,
+//! including in the pattern. All spans are byte offsets in the original
+//! string, even after case folding.
 #![forbid(unsafe_code)]
 mod ascii;
 mod candidates;
@@ -16,7 +17,7 @@ pub use prefix::find_byte;
 pub use separator::Separator;
 pub use union::Union;
 
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use bu_locale::Class;
 use compile::{Assert, Inst, Item, Prog};
 use std::{ops::Range, sync::Mutex};
@@ -26,16 +27,19 @@ pub enum WordEdges {
     /// Malformed bytes count as their Latin-1 letters for assertions only. This is
     /// gawk's rule too.
     Sed,
-    /// Each byte is projected to a scalar, but only ASCII forms words.
-    GawkBytes,
-    /// Like sed for explicit assertions, like gawk for -w.
+    /// Like sed for explicit assertions, but not for -w.
     Grep,
+    /// Only ASCII forms words. Charset::Bytes always has this rule.
+    Ascii,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
+    /// The characters of the pattern and of the text. Where they are bytes,
+    /// case folding, classes, and words know those of ASCII alone.
+    pub charset: Charset,
     pub word_edges: WordEdges,
-    /// Fold malformed Latin-1 byte literals against other malformed bytes.
+    /// Fold bytes that are characters of their own as the letters of Latin-1.
     pub latin1_icase: bool,
     /// ERE when true, BRE otherwise. Both recognize GNU escapes.
     pub extended: bool,
@@ -50,6 +54,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            charset: Charset::Utf8,
             extended: true,
             word_edges: WordEdges::Grep,
             latin1_icase: false,
@@ -209,7 +214,7 @@ impl Regex {
         }
         if !self.0.backrefs {
             if let Some(prefix) = &self.1.prefix {
-                let Some(hit) = prefix.find(text, self.0.icase) else {
+                let Some(hit) = prefix.find(text) else {
                     return Ok(false);
                 };
                 return Ok(prefix.complete || self.matches_from(text, hit.start));
@@ -249,7 +254,7 @@ impl Regex {
         text: &[u8],
         from: usize,
     ) -> Result<(Option<Range<usize>>, usize), Error> {
-        if !text.is_boundary(from) {
+        if !self.0.charset.is_boundary(text, from) {
             return Err(Error::Offset);
         }
         if self.0.backrefs {
@@ -281,7 +286,7 @@ impl Regex {
         from: usize,
         edges: (bool, bool),
     ) -> Result<Option<Range<usize>>, Error> {
-        if from != 0 && !text.is_boundary(from) {
+        if from != 0 && !self.0.charset.is_boundary(text, from) {
             return Err(Error::Offset);
         }
         if !self.0.backrefs {
@@ -293,7 +298,7 @@ impl Regex {
             // Keep the original text for assertions.
             let mut from = from;
             if let Some(prefix) = &self.1.prefix {
-                let Some(hit) = prefix.find(&text[from..], self.0.icase) else {
+                let Some(hit) = prefix.find(&text[from..]) else {
                     return Ok(None);
                 };
                 if prefix.complete {
@@ -373,22 +378,23 @@ struct Context {
 impl WordEdges {
     fn boundary_word(self, unit: Unit) -> bool {
         match unit {
-            Unit::Scalar(c) => (self != Self::GawkBytes || c.is_ascii()) && word(c),
-            Unit::Invalid(b) => matches!(self, Self::Sed | Self::Grep) && word(char::from(b)),
+            Unit::Scalar(c) => word(c),
+            Unit::Invalid(b) => self != Self::Ascii && word(char::from(b)),
         }
     }
 }
 
 impl Context {
-    fn at(text: &[u8], pos: usize, policy: WordEdges) -> Self {
-        let prev = text[..pos].units().next_back();
+    fn at(text: &[u8], pos: usize, p: &Prog) -> Self {
+        let policy = p.word_edges;
+        let prev = p.charset.units(&text[..pos]).next_back();
         Self {
             start: pos == 0,
             after_lf: prev == Some(Unit::Scalar('\n')),
             policy,
             after_invalid: matches!(prev, Some(Unit::Invalid(_))),
             after_word: prev.is_some_and(|u| policy.boundary_word(u)),
-            next: text[pos..].units().next(),
+            next: p.charset.units(&text[pos..]).next(),
         }
     }
 
@@ -442,22 +448,52 @@ impl Prog {
         a == b || self.icase && fold(a) == fold(b)
     }
 
+    fn same_byte(&self, a: u8, b: u8) -> bool {
+        a == b || self.latin1_icase && self.same(a.into(), b.into())
+    }
+
+    /// Whether the text has this byte of the pattern wherever it matches, and
+    /// nowhere as a part of a character.
+    fn exact(&self, b: u8) -> bool {
+        self.charset == Charset::Bytes && (b.is_ascii() || !(self.icase && self.latin1_icase))
+    }
+
     fn takes(&self, inst: Inst, unit: Unit) -> bool {
         let c = match unit {
             Unit::Scalar(c) => c,
+            Unit::Invalid(b) if self.charset == Charset::Bytes => {
+                return match inst {
+                    Inst::Rune(Unit::Invalid(own)) => self.same_byte(own, b),
+                    // It is a character, but in no class.
+                    Inst::Any | Inst::AnyButNewline => true,
+                    Inst::Word(negate) | Inst::Space(negate) => negate,
+                    Inst::Bracket(i) => {
+                        let set = &self.brackets[i as usize];
+                        let c = char::from(b);
+                        let latin1 = self.icase && self.latin1_icase;
+                        let hit = set.items.iter().any(|item| match *item {
+                            Item::Invalid(own) => self.same_byte(own, b),
+                            Item::Range(lo, hi) => {
+                                let test = |c| (lo..=hi).contains(&c);
+                                test(c)
+                                    || latin1
+                                        && (test(fold(c)) || test(single(c.to_uppercase(), c)))
+                            }
+                            _ => false,
+                        });
+                        hit != set.negate
+                    }
+                    _ => false,
+                };
+            }
             Unit::Invalid(b) => {
-                return matches!(inst, Inst::Rune(Unit::Invalid(a))
-                if a == b || self.latin1_icase && self.same(a.into(), b.into()))
+                return matches!(inst, Inst::Rune(Unit::Invalid(a)) if self.same_byte(a, b));
             }
         };
         match inst {
             Inst::Rune(r) => r.scalar().is_some_and(|a| self.same(a, c)),
             Inst::Word(negate) => self.word_edges.boundary_word(unit) != negate,
-            Inst::Space(negate) => {
-                let space = (self.word_edges != WordEdges::GawkBytes || c.is_ascii())
-                    && Class::Space.matches(c);
-                space != negate
-            }
+            Inst::Space(negate) => Class::Space.matches(c) != negate,
             Inst::Any => true,
             Inst::AnyButNewline => c != '\n',
             Inst::Bracket(i) => {
@@ -468,10 +504,7 @@ impl Prog {
                 let hit = b.items.iter().any(|item| {
                     let test = |ch: char| match *item {
                         Item::Invalid(_) => false,
-                        Item::Class(class) => {
-                            (self.word_edges != WordEdges::GawkBytes || ch.is_ascii())
-                                && class.matches(ch)
-                        }
+                        Item::Class(class) => class.matches(ch),
                         Item::Scalar(s) | Item::Equivalent(s) => self.same(s, ch),
                         // bu-locale collation is scalar order.
                         Item::Range(lo, hi) => (lo..=hi).contains(&ch),
@@ -604,6 +637,7 @@ pub fn in_syntax(name: &str, pattern: &[u8], icase: bool) -> Result<Regex, Error
         extended,
         icase,
         sed: name == "sed",
+        charset: Charset::of_locale(),
         ..Default::default()
     };
     Regex::new_bytes(&pattern, options)
