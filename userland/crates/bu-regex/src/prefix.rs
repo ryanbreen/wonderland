@@ -1,4 +1,5 @@
-//! A required ASCII prefix can only start on a unit boundary. Keep the
+//! The encoding of a character can only start on a unit boundary, so bytes
+//! find a required prefix. Folding is for ASCII alone. Keep the
 //! comparison bounded even for long literals with many near matches.
 use super::{Inst, Prog, Unit};
 use bu_bytes::ByteSlice;
@@ -52,8 +53,8 @@ impl Prefix {
                 Inst::Save(_) | Inst::Clear(..) => {}
                 Inst::Jmp(to) if to as usize == pc + 1 => {}
                 Inst::Assert(_) => complete = false,
-                Inst::Rune(Unit::Scalar(c)) if c.is_ascii() && bytes.len() < 32 => {
-                    bytes.push(c as u8);
+                Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {
+                    bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
                 Inst::Match => break,
                 _ => {
