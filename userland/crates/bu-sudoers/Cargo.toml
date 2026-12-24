@@ -6,7 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-hash = { path = "../bu-hash" }
+bu-regex = { path = "../bu-regex" }
 bu-sys = { path = "../bu-sys" }
+bu-time = { path = "../bu-time" }
 bu-walk = { path = "../bu-walk" }
 
 [lints]

@@ -153,7 +153,9 @@ impl Work<'_> {
     fn with<T>(&self, whose: As, work: impl FnOnce() -> T) -> T {
         let changed = |done: io::Result<()>| {
             if let Err(e) = done {
-                std::process::exit(fail(&[b"change identity: ", bu_diag::file_error(&e).as_bytes()]).into());
+                std::process::exit(
+                    fail(&[b"change identity: ", bu_diag::file_error(&e).as_bytes()]).into(),
+                );
             }
         };
         changed(match whose {
@@ -318,10 +320,11 @@ impl Work<'_> {
             env: std::env::vars_os().collect(),
             ..*start
         };
-        wait::stand_by(|| match close() {
+        let run = || match close() {
             Ok(()) => start.run(Session::Same),
             Err(status) => status,
-        })
+        };
+        wait::stand_by(run, start.timeout)
     }
 
     /// Write a copy back if the editor changed it, and if it is `whole`. The
@@ -647,6 +650,7 @@ impl Call<'_> {
         self.record(&target, group.as_ref(), command);
         self.settle(db, &target, Some(task))?;
         let permit = self.permit(db, &target, group.as_ref(), task)?;
+        self.check_shell(&target.account)?;
 
         let mut caller = self.caller.account.clone();
         caller.gid = bu_sys::real_gid();
@@ -687,8 +691,10 @@ impl Call<'_> {
             name: name(),
             account: &work.caller,
             umask,
-            limits: self.limits,
+            limits: &self.limits(),
             enter_home: false,
+            directory: None,
+            timeout: self.timeout(&permit),
             env: Default::default(),
             file: OsString::new(),
             arg0: OsString::new(),

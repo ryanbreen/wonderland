@@ -1,34 +1,53 @@
 //! The sudoers(5) policy that sudo decides by and visudo checks: user, group,
-//! and host lists, runas lists, command lists, aliases, some Defaults, and
-//! include directives. Written from the manual. Names, paths, and arguments
-//! are bytes throughout.
+//! and host lists, runas lists, command lists, aliases, Defaults, and include
+//! directives. Written from the manual, and from runs of Debian's sudo. Names,
+//! paths, and arguments are bytes throughout.
 //!
-//! Whatever this does not implement is an error that names it, and one error
-//! refuses the whole policy. So a rule does not mean less, or more, than its
-//! author reads in it.
+//! A mistake costs the policy the line, or the setting, that has it, and the
+//! rest goes on. The exception is a mistake that could lift a restriction: it
+//! refuses the whole policy, and so does a setting that restricts someone and
+//! that nothing here carries out. So nobody gets more than the author wrote.
 #![forbid(unsafe_code)]
 mod alias;
+mod date;
 mod defaults;
 pub mod editor;
 mod load;
 mod parse;
 mod rules;
 
+pub use date::shown as date;
 pub use defaults::{
-    descriptor, listed, Defaults, Entry, Lecture, Listing, Remember, Scope, Setting,
+    descriptor, listed, seconds, Defaults, Descriptor, Entry, Lecture, Listing, Remember, Scope,
+    Setting,
 };
 pub use editor::Editor;
 pub use load::{bounded, installed, load, trusted, File, POLICY};
 pub use rules::{
-    Alias, Args, Command, Grant, Host, Item, Person, Policy, Runas, Spec, Tag, Tags, Task, What,
-    Who, Wish,
+    Alias, Args, Command, Digest, Expression, Grant, Host, Item, Options, Person, Policy, Runas,
+    Spec, Tag, Tags, Task, What, Who, Wish,
 };
 
 use std::{fmt, path::PathBuf};
 
+/// What a mistake does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// It refuses the policy, because going on could lift a restriction.
+    Stop,
+    /// sudo says so and goes on without the line or the setting.
+    Broken,
+    /// The same for a setting that sudoers(5) does not have, which
+    /// `ignore_unknown_defaults` keeps quiet.
+    Unknown,
+    /// Nothing is wrong, but this does not carry it out.
+    Lacking,
+}
+
 /// What is wrong with a policy, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
+    pub kind: Kind,
     pub file: PathBuf,
     /// The line and the column, both from 1, unless the whole file is at fault.
     pub at: Option<(usize, usize)>,
@@ -46,6 +65,58 @@ impl Error {
         }
         text.extend(self.why.bytes());
         text
+    }
+
+    /// The same as sudo and visudo print it. A syntax error shows its line,
+    /// with a mark below the wrong word. Without a place in a file, the
+    /// program's own name has to come first.
+    pub fn explain(&self, files: &[File]) -> Vec<u8> {
+        if self.why == "too many levels of includes" {
+            return [
+                self.file.as_os_str().as_encoded_bytes(),
+                b": ",
+                self.why.as_bytes(),
+            ]
+            .concat();
+        }
+        let (Some((row, mut column)), true) = (self.at, self.why.starts_with("syntax error"))
+        else {
+            let unread = self.at.is_none() && self.why.starts_with(": ");
+            let open: &[u8] = if unread { b"unable to open " } else { b"" };
+            return [open, &self.bytes()].concat();
+        };
+        let text = files.iter().find(|f| f.path == self.file);
+        let line = text
+            .and_then(|f| f.text.split(|&b| b == b'\n').nth(row - 1))
+            .unwrap_or_default();
+        let quote = self.why.ends_with("unclosed quote");
+        if quote || self.why.ends_with("unknown directive") {
+            column = line.len() + 1;
+        }
+        let ends: &[u8] = if self.why.ends_with(parse::GLUED) {
+            b""
+        } else {
+            b",=:()!\"#"
+        };
+        let word = line
+            .get(column - 1..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|b| !b.is_ascii_whitespace() && !ends.contains(b))
+            .count();
+        let why = if word > 0 && self.why.ends_with("path or ALL was expected") {
+            "expected a fully-qualified path name"
+        } else if quote {
+            "unexpected line break in string"
+        } else {
+            "syntax error"
+        };
+        let mut shown = self.file.as_os_str().as_encoded_bytes().to_vec();
+        shown.extend(format!(":{row}:{column}: {why}\n").bytes());
+        shown.extend(line);
+        let mark = "~".repeat(word.max(1) - 1);
+        shown.extend(format!("\n{}^{mark}", " ".repeat(column - 1)).bytes());
+        shown
     }
 }
 impl fmt::Display for Error {

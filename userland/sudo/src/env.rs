@@ -1,11 +1,13 @@
 //! The command's environment, sudoers(5), "Command environment".
 use super::request::{Request, Shell};
+use bu_accounts::Account;
 use bu_login::launch::Env;
 use bu_sudoers::{listed, Defaults};
-use bu_accounts::Account;
 use std::{
     ffi::{OsStr, OsString},
+    io,
     os::unix::ffi::{OsStrExt, OsStringExt},
+    path::Path,
 };
 
 const PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -49,6 +51,48 @@ pub fn search_path(defaults: &Defaults) -> OsString {
     }
 }
 
+/// The variables of a file that `env_file` or `restricted_env_file` names, one
+/// on each line. A file that somebody else could have written is not read.
+fn file(path: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let place = Path::new(OsStr::from_bytes(path));
+    if matches!(place.metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+        return Vec::new();
+    }
+    match bu_sudoers::trusted(place, false) {
+        Ok(text) => variables(&text),
+        Err(why) => {
+            super::say(&[path, why.as_bytes()]);
+            Vec::new()
+        }
+    }
+}
+/// `NAME=VALUE`, with `export` in front or without. One pair of quotes around a
+/// value goes, and nothing else in it means anything. The first line for a name
+/// counts.
+fn variables(text: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut found: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for line in text.split(|&b| b == b'\n') {
+        let line = line.split(|&b| b == b'#').next().unwrap_or_default();
+        let line = line.trim_ascii();
+        let bare = line
+            .strip_prefix(b"export")
+            .filter(|rest| rest.first().is_some_and(u8::is_ascii_whitespace));
+        let line = bare.map_or(line, <[u8]>::trim_ascii_start);
+        let Some(at) = line.iter().position(|&b| b == b'=').filter(|&at| at > 0) else {
+            continue;
+        };
+        let (name, value) = (&line[..at], &line[at + 1..]);
+        let value = match value {
+            [first @ (b'"' | b'\''), inner @ .., last] if first == last => inner,
+            _ => value,
+        };
+        if !value.contains(&0) && !found.iter().any(|(own, _)| own == name) {
+            found.push((name.to_vec(), value.to_vec()));
+        }
+    }
+    found
+}
+
 /// The environment, or what the caller may not do.
 pub fn build(
     scene: &Scene,
@@ -69,20 +113,24 @@ pub fn build(
     let reset = login || (defaults.env_reset && !request.preserve);
     let inherited: Env = inherited.collect();
     let keeps = |name: &[u8], value: &[u8]| {
-        defaults.keeps(name, value) && safe(defaults, name, value) && !listed([&b"LD_*"[..]], name, b"")
+        defaults.keeps(name, value)
+            && safe(defaults, name, value)
+            && !listed([&b"LD_*"[..]], name, b"")
+    };
+
+    // Whether a variable gets through without being asked for.
+    let passes = |name: &[u8], value: &[u8]| {
+        if reset {
+            return keeps(name, value);
+        }
+        !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b"")
+            && !value.starts_with(b"()")
+            && safe(defaults, name, value)
     };
 
     let mut env: Env = inherited
         .iter()
-        .filter(|(name, value)| {
-            let (name, value) = (name.as_bytes(), value.as_bytes());
-            if reset {
-                return keeps(name, value);
-            }
-            !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b"")
-                && !value.starts_with(b"()")
-                && safe(defaults, name, value)
-        })
+        .filter(|(name, value)| passes(name.as_bytes(), value.as_bytes()))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
 
@@ -102,8 +150,13 @@ pub fn build(
         put("HOME", &target.home);
     }
     if !kept(&["LOGNAME", "USER"]) {
-        put("LOGNAME", &target.name);
-        put("USER", &target.name);
+        let own = if login || defaults.set_logname {
+            target
+        } else {
+            caller
+        };
+        put("LOGNAME", &own.name);
+        put("USER", &own.name);
     }
     if reset {
         if !kept(&["MAIL"]) {
@@ -152,14 +205,18 @@ pub fn build(
             env.insert("PS1".into(), prompt.clone());
         }
     }
-    match &defaults.secure_path {
-        Some(path) if !own_path => {
-            env.insert("PATH".into(), OsStr::from_bytes(path).to_owned());
-        }
-        _ => {
-            env.entry("PATH".into()).or_insert_with(|| PATH.into());
-        }
+    if let Some(path) = defaults.secure_path.as_ref().filter(|_| !own_path) {
+        env.insert("PATH".into(), OsStr::from_bytes(path).to_owned());
     }
+    // The files add what is not there yet.
+    let named = |path: &Option<Vec<u8>>| path.as_deref().map(file).unwrap_or_default();
+    let restricted = named(&defaults.restricted_env_file).into_iter();
+    let restricted = restricted.filter(|(name, value)| passes(name, value));
+    for (name, value) in restricted.chain(named(&defaults.env_file)) {
+        let name = OsString::from_vec(name);
+        env.entry(name).or_insert_with(|| OsString::from_vec(value));
+    }
+    env.entry("PATH".into()).or_insert_with(|| PATH.into());
     env.entry("TERM".into()).or_insert_with(|| "unknown".into());
 
     let mut command = scene.path.as_bytes().to_vec();
@@ -276,6 +333,35 @@ mod tests {
         assert!(run(&["-EH", "x"], true, |_| {})
             .unwrap()
             .contains("HOME=/home/ub"));
+        let own = run(&["x"], false, |d| d.set_logname = false).unwrap();
+        assert!(
+            own.contains("LOGNAME=ua") && own.contains("USER=ua"),
+            "{own}"
+        );
+    }
+
+    /// The original reads this text the same way.
+    #[test]
+    fn a_file_of_variables() {
+        let text = b"# x\n A=1  \nexport B=\"two words\"\nexport\tC='c\"\nD = d\n=e\nF\n\
+            G=a#b\nH=\"\"\nA=2\nI=$A \\n\n export J=x=y";
+        let shown: Vec<_> = variables(text)
+            .iter()
+            .map(|(name, value)| format!("{}={}", name.escape_ascii(), value.escape_ascii()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "A=1",
+                "B=two words",
+                "C=\\\'c\\\"",
+                "D = d",
+                "G=a",
+                "H=",
+                "I=$A \\\\n",
+                "J=x=y"
+            ]
+        );
     }
 
     #[test]

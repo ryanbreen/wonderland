@@ -41,6 +41,7 @@ pub struct Place {
 impl Place {
     fn error(&self, why: String) -> Error {
         Error {
+            kind: super::Kind::Stop,
             file: self.file.clone(),
             at: Some(self.at),
             why,

@@ -198,13 +198,14 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     {
         let paths = launch::LOGIN_ROOT_PATH;
         let term = crate::default_term(tty.as_bytes());
-        let mut env =
-            launch::login_env(&account, &Config::default(), paths, Some(term), |_| true);
+        let mut env = launch::login_env(&account, &Config::default(), paths, Some(term), |_| true);
         env.insert("SHELL".into(), shell.clone());
         status = Start {
             noexec: false,
             shell_scripts: false,
             ended: None,
+            directory: None,
+            timeout: None,
             name: NAME,
             account: &account,
             umask: LoginDefs::read(root()).umask,

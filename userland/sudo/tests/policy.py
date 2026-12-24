@@ -179,6 +179,35 @@ def test_who_may_not():
     assert plain("-n", "id", uid=4242, groups=())[::2] == (1, b"sudo: you do not exist in the passwd database\n")
 
 
+def test_a_mistake_costs_its_line():
+    rule = ROOT_RULE + "ub ALL=(ALL:ALL) NOPASSWD: ALL\nua ALL=(root) NOPASSWD: /usr/bin/id\n"
+    policy(rule + "Defaults nosuch, insults=1\nua ALL=(root) /bin/id :\n@includedir /etc/sudoers.d\n@include /etc/absent\n")
+    put("/etc/sudoers.d/10-more", "Nonsense\nua ALL=(root) NOPASSWD: /usr/bin/id\n", 0o440)
+    ids = {"uid": 2002, "groups": (2002,)}
+    status, out, err = plain("-n", "id", "-u", **ids)
+    for text in (b'/etc/sudoers:4:16: unknown defaults entry "nosuch"\n', b'/etc/sudoers:4:26: option "insults" does not take a value\n',
+                 b"/etc/sudoers:5:24: syntax error\n",
+                 b"/etc/sudoers.d/10-more:1:9: syntax error\nNonsense\n        ^\n",
+                 b"sudo: unable to open /etc/absent: No such file or directory\n"):
+        assert text in err, err
+    # The lost line could have asked ub for a password.
+    assert (status, out) == (1, b"") and err.endswith(b"sudo: a password is required\n"), err
+    # The lines behind it count.
+    assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
+    # A lost line that could restrict someone refuses the policy, and so does a
+    # setting that ours cannot carry out. A comfort does not.
+    for line, place in (("ub ALL=(root) !/bin/id :", 25), ("ub ALL=NOEXEC: bin/id", 16), ("Defaults log_output", 10),
+                        ("Defaults:ub env_reset=no", 23), ("ub ALL=(root) LOG_INPUT: ALL", 15)):
+        policy(rule + line + "\n")
+        for who in (ids, {"uid": 0, "groups": ()}):
+            status, out, err = plain("-n", "id", **who)
+            assert (status, out) == (1, b"") and b"/etc/sudoers:4:%d: " % place in err, (line, err)
+            assert err.endswith(b"sudo: no valid sudoers sources found, quitting\n"), err
+    policy(rule + "Defaults set_utmp, ignore_unknown_defaults, nosuch\n")
+    status, out, err = plain("-n", "id", "-u", **ids)
+    assert (status, out) == (0, b"0\n") and b"set_utmp" in err and b"nosuch" not in err, err
+
+
 def test_unsafe_policies_refuse_everyone():
     rule = ROOT_RULE + "ALL ALL=(ALL:ALL) NOPASSWD: ALL\n@includedir /etc/sudoers.d\n"
 
@@ -188,22 +217,21 @@ def test_unsafe_policies_refuse_everyone():
             assert (status, out) == (1, b"") and text in err, (uid, err)
             assert err.endswith(b"sudo: no valid sudoers sources found, quitting\n"), err
 
-    for mode, text in ((0o442, b"is world writable"), (0o460, b"is group writable")):
-        policy(rule, mode)
-        refused(text)
+    policy(rule, 0o442)
+    refused(b"is world writable")
+    policy(rule, 0o460)
+    assert plain("-n", "id")[0] == 0
+    os.chown("/etc/sudoers", 0, 2001)
+    refused(b"/etc/sudoers is ")
     policy(rule)
+    os.chown("/etc/sudoers", 0, 2001)
+    assert plain("-n", "id")[0] == 0
     os.chown("/etc/sudoers", 2001, 0)
     refused(b"is owned by uid 2001, should be 0")
-    os.chown("/etc/sudoers", 0, 2001)
-    refused(b"is owned by gid 2001, should be 0")
-    policy(rule + "ua ALL=(root) /bin/id :\n")
-    refused(b"/etc/sudoers:4:")
     policy("")
     Path("/etc/sudoers").unlink()
-    refused(b"/etc/sudoers: ")
+    refused(b"unable to open /etc/sudoers: ")
     policy(rule)
-    put("/etc/sudoers.d/10-more", "Nonsense\n", 0o440)
-    refused(b"/etc/sudoers.d/10-more:1:")
     put("/etc/sudoers.d/10-more", "ua ALL=(root) !ALL\n", 0o440)
     put("/etc/sudoers.d/ignored.bak", "Nonsense\n", 0o440)
     assert plain("-n", "id", "-u", uid=2002, groups=())[0] == 0
@@ -276,7 +304,7 @@ def test_listing():
     assert status == 0 or b"not allowed to list" in err, err
     policy("ua ALL=(root) NOPASSWD: /bin/true\nub ALL=(root) ALL\n")
     status, out, err = plain("-l", "-U", "ub")
-    assert (status, out) == (1, b"") and b"not allowed to list the rules of ub" in err, err
+    assert (status, out) == (1, b"") and b"ua is not allowed to execute 'list' as ub on " in err, err
 
 
 def test_aliases_and_settings_for_some():
@@ -872,13 +900,13 @@ def test_visudo():
     assert b"/etc/sudoers:3:" in err and b"What now? " in err, err
     assert Path("/etc/sudoers").read_text() == good and not Path("/etc/sudoers.tmp").exists()
     # An include that sudo would refuse is an error, not a lockout.
-    put("/etc/sudoers.extra", "", 0o664)
+    put("/etc/sudoers.extra", "", 0o666)
     os.makedirs("/etc/sudoers.more", exist_ok=True)
-    os.chmod("/etc/sudoers.more", 0o775)
+    os.chmod("/etc/sudoers.more", 0o777)
     for line, name in (("@include /etc/sudoers.extra\n", b"/etc/sudoers.extra"),
                        ("@includedir /etc/sudoers.more\n", b"/etc/sudoers.more")):
         status, err = visudo(good + line, b"x\n")
-        assert name + b" is group writable" in err and b"What now? " in err, err
+        assert name + b" is world writable" in err and b"What now? " in err, err
         assert Path("/etc/sudoers").read_text() == good
         assert plain("-n", "id", "-u")[1] == b"0\n"
     # The settings for this host's network hold for visudo too.

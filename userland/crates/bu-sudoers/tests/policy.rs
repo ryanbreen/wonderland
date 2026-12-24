@@ -1,5 +1,5 @@
 //! The policy language: what parses, and which rule decides.
-use bu_sudoers::{load, Error, Lecture, Listing, Person, Policy, Tag, Task, Wish};
+use bu_sudoers::{load, seconds, Error, Kind, Lecture, Listing, Person, Policy, Tag, Task, Wish};
 use std::{
     ffi::OsString,
     fs,
@@ -54,104 +54,371 @@ fn decide(
         .map(|grant| grant.needs_password(&defaults))
 }
 
+/// Every mistake is found, and the policy goes on without what is wrong, unless
+/// that could lift a restriction.
 #[test]
-fn what_is_not_supported_or_not_correct_refuses_the_policy() {
-    for (text, at, why) in [
-        ("ua ALL=/nowhere/a\nua ALL", (2, 7), "'=' was expected"),
-        ("ua 10.0.0=ALL", (1, 4), "address is not correct"),
+fn mistakes_cost_their_line_or_the_policy() {
+    use Kind::{Broken, Lacking, Stop, Unknown};
+    for (text, at, why, kind) in [
+        (
+            "ua ALL=/nowhere/a\nua ALL",
+            (2, 7),
+            "'=' was expected",
+            Broken,
+        ),
+        ("ua 10.0.0=ALL", (1, 4), "address is not correct", Broken),
         (
             "ua ALL, !10.0.0.0/33=ALL",
             (1, 10),
             "address is not correct",
+            Stop,
         ),
-        ("ua 10.0.0.0/0=ALL", (1, 4), "address is not correct"),
-        ("ua ::1/129=ALL", (1, 4), "address is not correct"),
-        ("ua +net=ALL", (1, 4), "netgroups"),
-        ("ua ALL=relative", (1, 8), "absolute path"),
-        ("ua ALL=/nowhere/a b=c", (1, 20), "needs a backslash"),
-        ("ua ALL=(root ALL", (1, 14), "')' was expected"),
+        (
+            "ua 10.0.0.0/0=ALL",
+            (1, 4),
+            "address is not correct",
+            Broken,
+        ),
+        ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
+        ("ua +net=ALL", (1, 4), "netgroups", Lacking),
+        ("ua, !+net ALL=ALL", (1, 6), "netgroups", Stop),
+        ("%:others ALL=ALL", (1, 1), "other databases", Lacking),
+        ("ua ALL=relative", (1, 8), "absolute path", Broken),
+        ("ua ALL=PASSWD: relative", (1, 16), "absolute path", Stop),
+        ("ua ALL=(root ALL", (1, 14), "')' was expected", Broken),
         (
             "ua ALL=INTERCEPT: ALL",
             (1, 8),
             "INTERCEPT is not supported",
+            Stop,
         ),
         (
             "ua ALL=LOG_OUTPUT: ALL",
             (1, 8),
             "LOG_OUTPUT is not supported",
+            Stop,
         ),
-        ("ua ALL=CWD=/ ALL", (1, 8), "CWD is not supported"),
         (
-            "ua ALL=sha224:00 /nowhere/a",
+            "ua ALL=CHROOT=/n ALL",
             (1, 8),
-            "sha224 is not supported",
+            "CHROOT is not supported",
+            Stop,
         ),
-        ("ua ALL=/nowhere/a ^x$", (1, 19), "regular expressions"),
+        (
+            "ua ALL=CWD=x ALL",
+            (1, 12),
+            "must start with a '/', '~', or '*'",
+            Stop,
+        ),
+        (
+            "ua ALL=TIMEOUT=1x ALL",
+            (1, 16),
+            "invalid timeout value",
+            Stop,
+        ),
+        (
+            "ua ALL=NOTAFTER=2030 ALL",
+            (1, 17),
+            "invalid notafter value",
+            Stop,
+        ),
+        (
+            "ua ALL=NOPASSWD: UMASK=1 ALL",
+            (1, 23),
+            "unexpected text",
+            Broken,
+        ),
+        (
+            "ua ALL=sha224:00 /n/a",
+            (1, 15),
+            "digest is not correct",
+            Stop,
+        ),
+        ("ua ALL=/nowhere/a ^x", (1, 19), "unterminated", Broken),
+        (
+            "ua ALL=/nowhere/a ^(x$",
+            (1, 19),
+            "unmatched parenthesis",
+            Broken,
+        ),
         (
             "ua ALL=/nowhere/ x",
             (1, 19),
             "a directory takes no arguments",
+            Broken,
         ),
-        ("User_Alias a = ua", (1, 12), "name of an alias"),
-        ("User_Alias A = ua : ALL = ub", (1, 21), "reserved word ALL"),
-        ("Cmnd_Alias A = NOPASSWD: /n/a", (1, 26), "name of an alias"),
+        ("User_Alias a = ua", (1, 12), "name of an alias", Broken),
+        (
+            "User_Alias A = ua : ALL = ub",
+            (1, 21),
+            "reserved word ALL",
+            Broken,
+        ),
+        (
+            "Cmnd_Alias A = NOPASSWD: /n/a",
+            (1, 26),
+            "name of an alias",
+            Broken,
+        ),
         (
             "Host_Alias A = x\nHost_Alias A = y",
             (2, 12),
             "defined at /nowhere/sudoers:1:12",
+            Stop,
         ),
         // What an exclusion names has to exist.
         (
             "ua ALL=ALL, !SHELLS",
             (1, 14),
             "Cmnd_Alias \"SHELLS\" referenced",
+            Stop,
         ),
         (
             "User_Alias A = ua\nua ALL=(A) ALL",
             (2, 9),
             "Runas_Alias \"A\" referenced",
+            Stop,
         ),
         (
             "User_Alias A = B : B = A\nA ALL=ALL",
             (1, 20),
             "cycle in User_Alias \"A\"",
+            Stop,
         ),
-        ("+net ALL=ALL", (1, 1), "netgroups"),
-        ("#4294967295 ALL=ALL", (1, 1), "numeric ID"),
-        ("\"ua ALL=ALL", (1, 1), "unclosed quote"),
-        ("Defaults:ua", (1, 12), "setting was expected"),
-        ("Defaults!/n/a -x setenv", (1, 15), "setting was expected"),
-        ("Defaults:ua umask=8", (1, 13), "octal"),
+        ("#4294967295 ALL=ALL", (1, 1), "numeric ID", Broken),
+        ("\"ua ALL=ALL", (1, 1), "unclosed quote", Broken),
+        ("Defaults:ua", (1, 12), "setting was expected", Broken),
         (
-            "Defaults env_reset, insults",
+            "Defaults:al!authenticate",
+            (1, 10),
+            "blank was expected",
+            Broken,
+        ),
+        (
+            "Defaults:al!noexec, requiretty",
+            (1, 10),
+            "blank was expected",
+            Stop,
+        ),
+        (
+            "Defaults!/n/a -x setenv",
+            (1, 15),
+            "setting was expected",
+            Broken,
+        ),
+        (
+            "Defaults !lecture=once",
+            (1, 18),
+            "'=' was not expected",
+            Broken,
+        ),
+        (
+            "Defaults noexec passwd_tries=2",
+            (1, 17),
+            "unexpected text",
+            Stop,
+        ),
+        (
+            "Defaults:ua umask=8",
+            (1, 19),
+            "value \"8\" is invalid for option \"umask\"",
+            Stop,
+        ),
+        (
+            "Defaults env_reset, bogus",
+            (1, 26),
+            "unknown defaults entry \"bogus\"",
+            Unknown,
+        ),
+        (
+            "Defaults log_output",
+            (1, 20),
+            "\"log_output\" is not supported",
+            Stop,
+        ),
+        (
+            "Defaults log_format=json",
             (1, 21),
-            "unknown defaults entry \"insults\"",
+            "\"log_format\" is not supported",
+            Lacking,
         ),
         (
             "Defaults timestamp_timeout=inf",
-            (1, 10),
-            "number of minutes",
+            (1, 28),
+            "value \"inf\" is invalid",
+            Stop,
         ),
-        ("Defaults secure_path=bin", (1, 10), "absolute paths"),
-        ("Defaults closefrom=2", (1, 10), "at least 3"),
+        (
+            "Defaults secure_path=bin",
+            (1, 22),
+            "value \"bin\" is invalid",
+            Stop,
+        ),
+        (
+            "Defaults closefrom=2",
+            (1, 20),
+            "value \"2\" is invalid",
+            Stop,
+        ),
         (
             "Defaults lecture=sometimes",
-            (1, 10),
-            "never, once, or always",
+            (1, 18),
+            "value \"sometimes\" is invalid",
+            Broken,
         ),
-        ("Defaults syslog=mail", (1, 10), "facility"),
-        ("Defaults mailerpath=sendmail", (1, 10), "absolute path"),
-        ("Defaults env_reset=1", (1, 10), "takes no value"),
-        ("@incldue /x", (1, 1), "unknown directive"),
+        (
+            "Defaults syslog=mail",
+            (1, 17),
+            "value \"mail\" is invalid",
+            Stop,
+        ),
+        (
+            "Defaults mailerpath=sendmail",
+            (1, 21),
+            "must start with a '/'",
+            Broken,
+        ),
+        (
+            "Defaults env_reset=1",
+            (1, 20),
+            "does not take a value",
+            Stop,
+        ),
+        (
+            "Defaults !env_reset, insults+=1",
+            (1, 31),
+            "invalid operator \"+=\"",
+            Broken,
+        ),
+        (
+            "Defaults rlimit_nofile=\"20,10\"",
+            (1, 24),
+            "is invalid",
+            Stop,
+        ),
+        (
+            "Defaults rlimit_nofile=20,10",
+            (1, 27),
+            "syntax error",
+            Stop,
+        ),
+        ("Defaults a1", (1, 11), "syntax error", Broken),
+        ("@incldue /x", (1, 1), "unknown directive", Stop),
     ] {
-        let errors = read(text.as_bytes()).expect_err(text);
-        assert_eq!(errors[0].at, Some(at), "{text}: {errors:?}");
+        let errors = match read(text.as_bytes()) {
+            Ok(policy) => policy.mistakes,
+            Err(errors) => {
+                assert_eq!(kind, Stop, "{text}: {errors:?}");
+                errors
+            }
+        };
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        assert_eq!(
+            (errors[0].at, errors[0].kind),
+            (Some(at), kind),
+            "{text}: {errors:?}"
+        );
         assert!(errors[0].why.contains(why), "{text}: {errors:?}");
     }
     // Each bad line is named, and a continued one counts its own lines.
-    let errors = read(b"bad\nua ALL=/nowhere/a,\\\n  bad\nua ALL=ALL\nbad").unwrap_err();
-    let lines: Vec<_> = errors.iter().map(|e| e.at.unwrap().0).collect();
-    assert_eq!(lines, [1, 3, 5]);
+    let found = policy("bad\nua ALL=/nowhere/a,\\\n  bad\nua ALL=ALL\r\nbad");
+    let lines: Vec<_> = found.mistakes.iter().map(|e| e.at.unwrap().0).collect();
+    assert_eq!((lines, found.specs.len()), (vec![1, 3, 5], 1));
+}
+
+/// A rule that is lost can have asked for a password where the one before it
+/// does not, so that one asks now.
+#[test]
+fn a_lost_rule_leaves_no_more_than_it_gave() {
+    let ua = person("ua", 2001, &[]);
+    let rules = "ua ALL=NOPASSWD: ALL\nua ALL=(root /n/a\nua ALL=NOPASSWD: /n/b\n";
+    let rules = policy(rules);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/a", &[]), Some(true));
+    assert_eq!(decide(&rules, &ua, &root(), "/n/b", &[]), Some(false));
+}
+
+#[test]
+fn options_digests_and_expressions() {
+    let ua = person("ua", 2001, &[]);
+    let ask = |rule: &str, command: &str, args: &[&str]| {
+        decide(
+            &policy(&format!("ua ALL={rule}\n")),
+            &ua,
+            &root(),
+            command,
+            args,
+        )
+        .is_some()
+    };
+    assert!(ask(
+        "NOTBEFORE=20200101000000Z NOTAFTER=20990101000000Z ALL",
+        "/n/a",
+        &[]
+    ));
+    assert!(!ask("NOTBEFORE=20990101000000Z ALL", "/n/a", &[]));
+    // A rule that has ended says nothing, neither yes nor no.
+    assert!(ask("ALL, NOTAFTER=20200101000000Z !/n/a", "/n/a", &[]));
+    assert!(!ask("NOTAFTER=20200101000000Z ALL", "/n/a", &[]));
+
+    let ls = "/nowhere/ls ^-[la]+ (a,b|c:d)$";
+    assert!(ask(ls, "/nowhere/ls", &["-la", "a,b"]) && ask(ls, "/nowhere/ls", &["-l", "c:d"]));
+    assert!(!ask(ls, "/nowhere/ls", &["-l", "a,b", "x"]) && !ask(ls, "/nowhere/ls", &[]));
+    assert!(ask("^/nowhere/(a|b)$ x, /nowhere/c", "/nowhere/b", &["x"]));
+    assert!(!ask(
+        "^/nowhere/(a|b)$ x, /nowhere/c",
+        "/nowhere/ab",
+        &["x"]
+    ));
+    assert!(ask("^(?i)/NOWHERE/a$", "/nowhere/A", &[]));
+    assert!(ask("/nowhere/a x=1", "/nowhere/a", &["x=1"]));
+
+    let path = std::env::temp_dir().join(format!("sudoers-digest-{}", std::process::id()));
+    let path = fs::canonicalize(path.parent().unwrap())
+        .unwrap()
+        .join(path.file_name().unwrap());
+    fs::write(&path, "abc").unwrap();
+    let file = path.to_str().unwrap();
+    let hex = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015ad";
+    let base = "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=";
+    let other = "0".repeat(64);
+    let rule = |digest: &str| ask(&format!("sha256:{digest} {file}"), file, &[]);
+    let found = [rule(hex), rule(base), rule(&other)];
+    let both = ask(&format!("sha256:{other}, sha256 : {hex} ALL"), file, &[]);
+    // An exclusion with another digest is about another file.
+    let excluded = ask(&format!("ALL, sha256:{hex} !{file}"), file, &[]);
+    let kept = ask(&format!("ALL, sha256:{other} !{file}"), file, &[]);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(found, [true, true, false]);
+    assert_eq!((both, excluded, kept), (true, false, true));
+}
+
+#[test]
+fn time_limits_are_read_as_the_original_does() {
+    for (text, wanted) in [
+        ("90", Some(90)),
+        (" 1D2h3M4s", Some(93784)),
+        ("1d2d3h", Some(270_000)),
+        ("1s1s", Some(2)),
+        ("1m30", Some(90)),
+        ("0", Some(0)),
+        ("30s10m", None),
+        ("12m2w", None),
+        ("", None),
+        ("-1", None),
+        ("1.5", None),
+        ("99999999999", None),
+    ] {
+        assert_eq!(seconds(text), wanted, "{text}");
+    }
+}
+
+#[test]
+fn names_have_one_case_only_if_the_policy_says_so() {
+    let ua = person("ua", 2001, &[("ops", 2100)]);
+    let ask = |text: &str| decide(&policy(text), &ua, &root(), "/n/a", &[]).is_some();
+    assert!(ask("UA2, Ua ALL=ALL\nUser_Alias UA2 = ub\n") && ask("%OPS ALL=ALL\n"));
+    assert!(!ask("Ua ALL=ALL\nDefaults !case_insensitive_user\n"));
+    assert!(!ask("%OPS ALL=ALL\nDefaults !case_insensitive_group\n"));
 }
 
 #[test]
@@ -357,9 +624,15 @@ fn includes_are_read_in_place_and_in_order() {
         files.len() == 129 && errors[0].why.contains("too many levels"),
         "{errors:?}"
     );
-    // One bad file among them refuses everything.
-    fs::write(dir.0.join("d/9"), "bad").unwrap();
-    assert_eq!(load("main").unwrap_err().1[0].file, dir.0.join("d/9"));
+    // A bad line in one of them, or an include that is not there, costs that much.
+    fs::write(dir.0.join("d/9"), "bad\nua ALL=/n/b\n@include nothing\n").unwrap();
+    let rules = load("main").unwrap();
+    let wrong: Vec<_> = rules.mistakes.iter().map(|e| &e.file).collect();
+    assert_eq!(wrong, [&dir.0.join("d/9"), &dir.0.join("d/nothing")]);
+    assert_eq!((rules.files.len(), rules.specs.len()), (4, 5));
+    // What a file that cannot be read says is not known.
+    fs::create_dir(dir.0.join("d/nothing")).unwrap();
+    assert_eq!(load("main").unwrap_err().1[1].kind, Kind::Stop);
 }
 
 #[test]
@@ -605,8 +878,7 @@ fn defaults_can_be_for_some_calls_only() {
     assert!(d.env_check.contains(&b"X".to_vec()) && d.env_delete.is_empty());
 }
 
-/// The settings that Debian ships. A setting that this sudo does not carry out
-/// refuses the file.
+/// The settings that Debian ships.
 #[test]
 fn a_distribution_policy_reads() {
     let rules = policy(
@@ -617,5 +889,4 @@ fn a_distribution_policy_reads() {
     let defaults = rules.defaults(None);
     assert!(defaults.mail_badpass && defaults.use_pty);
     assert!(!policy("Defaults !use_pty\n").defaults(None).use_pty);
-    assert!(read(b"Defaults insults\n").is_err());
 }

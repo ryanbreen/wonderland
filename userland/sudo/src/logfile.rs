@@ -105,7 +105,7 @@ pub fn time(year: bool) -> Option<String> {
 
 impl Call<'_> {
     /// Add a record to the log file, if there is one. A file that cannot be
-    /// written is reported, and stops nothing.
+    /// written is reported, and `ignore_logfile_errors` says what comes of it.
     pub fn note(&self, fields: &[u8]) {
         let Some(path) = &self.defaults.logfile else {
             return;
@@ -134,6 +134,7 @@ impl Call<'_> {
         let text = wrap(&text, self.defaults.loglinelen);
         let written = file.and_then(|mut file| file.write_all(&text));
         if let Err(e) = written {
+            self.unlogged.set(true);
             let why = bu_diag::file_error(&e);
             say(&[
                 b"unable to open log file ",

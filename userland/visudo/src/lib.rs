@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use bu_login::input::Held;
 use bu_opt::{Arg, Spec};
-use bu_sudoers::{editor, Defaults, Editor, Error, Policy, POLICY};
+use bu_sudoers::{editor, Defaults, Editor, Error, Kind, Policy, POLICY};
 use bu_sys::{
     handlers::caught,
     signal::{self, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIG_IGN},
@@ -222,54 +222,34 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     bu_sudoers::bounded(File::open(path).map_err(failed)?)
 }
 
+type Loaded = Result<Policy, (Vec<bu_sudoers::File>, Vec<Error>)>;
+/// sudo goes on after most mistakes, without the lines that have them. Here
+/// each is an error. What stays in the policy is what sudo leaves undone.
+fn judge(loaded: Loaded) -> Loaded {
+    let policy = loaded?;
+    if policy.mistakes.iter().all(|m| m.kind == Kind::Lacking) {
+        return Ok(policy);
+    }
+    let ignored = policy.defaults(None).ignore_unknown_defaults;
+    let mut errors = policy.mistakes;
+    if ignored {
+        errors.retain(|error| error.kind != Kind::Unknown);
+    }
+    Err((policy.files, errors))
+}
+
 impl Options {
-    /// Syntax errors show their line, with a mark below the wrong word.
+    /// A line with a place starts with the file's name, as a compiler's does.
     fn report(&self, files: &[bu_sudoers::File], errors: &[Error]) {
-        for error in errors {
-            if self.quiet {
-                continue;
-            }
-            let name = error.file.as_os_str().as_bytes();
-            if error.why == "too many levels of includes" {
-                bare(&[name, b": ", error.why.as_bytes()]);
-                continue;
-            }
-            let (Some((row, mut column)), true) = (error.at, error.why.starts_with("syntax error"))
-            else {
-                let unread = error.file == self.path && error.why.starts_with(": ");
-                let open: &[u8] = if unread { b"unable to open " } else { b"" };
-                let line = if error.at.is_some() { bare } else { say };
-                line(&[open, &error.bytes()]);
-                continue;
-            };
-            let text = files.iter().find(|f| f.path == error.file);
-            let line = text
-                .and_then(|f| f.text.split(|&b| b == b'\n').nth(row - 1))
-                .unwrap_or_default();
-            let quote = error.why.ends_with("unclosed quote");
-            if quote || error.why.ends_with("unknown directive") {
-                column = line.len() + 1;
-            }
-            let word = line
-                .get(column - 1..)
-                .unwrap_or_default()
-                .iter()
-                .take_while(|b| !b.is_ascii_whitespace() && !b",=:()!\"#".contains(b))
-                .count();
-            let why = if word > 0 && error.why.ends_with("path or ALL was expected") {
-                "expected a fully-qualified path name"
-            } else if quote {
-                "unexpected line break in string"
-            } else {
-                "syntax error"
-            };
-            let mark = format!("{}^{}", " ".repeat(column - 1), "~".repeat(word.max(1) - 1));
-            let place = format!(":{row}:{column}: {why}\n");
-            bare(&[name, place.as_bytes(), line, b"\n", mark.as_bytes()]);
+        for error in errors.iter().filter(|_| !self.quiet) {
+            let line = if error.at.is_some() { bare } else { say };
+            line(&[&error.explain(files)]);
         }
     }
 
+    /// Say what is not wrong but might surprise.
     fn warn(&self, policy: &Policy) {
+        self.report(&policy.files, &policy.mistakes);
         for unused in &policy.unused {
             if !self.quiet {
                 bare(&[b"Warning: ", &unused.bytes()]);
@@ -302,7 +282,7 @@ impl Options {
             }
             Ok(bytes)
         });
-        let files = match loaded {
+        let files = match judge(loaded) {
             Ok(policy) => {
                 self.warn(&policy);
                 policy.files
@@ -335,11 +315,7 @@ impl Options {
     /// Load the policy with the edited copies in place. `strict` also refuses
     /// the owners and modes that sudo refuses. A copy gets the right ones when
     /// it is installed.
-    fn load(
-        &self,
-        drafts: &[Draft],
-        strict: bool,
-    ) -> Result<Policy, (Vec<bu_sudoers::File>, Vec<Error>)> {
+    fn load(&self, drafts: &[Draft], strict: bool) -> Loaded {
         let strict = strict && self.owner && self.mode;
         bu_sudoers::load(&self.path, &host(), &mut |path, directory| match drafts
             .iter()
@@ -375,7 +351,9 @@ impl Options {
                 policy.find_networks().map_err(|e| {
                     fail(&[b"network interfaces: ", bu_diag::file_error(&e).as_bytes()])
                 })?;
-                (policy.defaults(None), policy.files, Vec::new())
+                let mut errors = std::mem::take(&mut policy.mistakes);
+                errors.retain(|error| error.kind != Kind::Lacking);
+                (policy.defaults(None), policy.files, errors)
             }
             Err((files, errors)) => (Defaults::default(), files, errors),
         };
@@ -394,7 +372,7 @@ impl Options {
         for draft in &mut drafts {
             draft.edit(&editor, broken(&draft.path), signals)?;
         }
-        while let Err((files, errors)) = self.load(&drafts, true) {
+        while let Err((files, errors)) = judge(self.load(&drafts, true)) {
             self.report(&files, &errors);
             match question(signals)? {
                 b'x' => return Ok(()),

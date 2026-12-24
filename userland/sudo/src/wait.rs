@@ -2,7 +2,7 @@
 use super::*;
 use bu_sys::{
     handlers::sender,
-    signal::{SIGALRM, SIGCHLD, SIGCONT, SIGUSR1, SIGUSR2},
+    signal::{SIGALRM, SIGCHLD, SIGCONT, SIGKILL, SIGUSR1, SIGUSR2},
     Signal, SignalSet,
 };
 use std::os::unix::process::ExitStatusExt;
@@ -15,8 +15,8 @@ pub type Outcome = (Result<u8, i32>, Option<i32>);
 const RELAYED: [i32; 7] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM];
 
 /// Run `work` in a child, with the signal handling of this process as it was,
-/// and wait for its end.
-pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
+/// and wait for its end, or end it when it has had its time.
+pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Result<Outcome> {
     let mut watched = SignalSet::default();
     for &sig in RELAYED.iter().chain(&[SIGCHLD]) {
         if let Some(signal) = Signal::from_number(sig) {
@@ -36,7 +36,17 @@ pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
         }
         Fork::Parent(pid) => pid,
     };
-    let outcome = supervise(child, counts, || mask.suspend_without(watched));
+    let late = timeout.map(|timeout| {
+        // This wakes the wait below, which looks at the time itself.
+        std::thread::spawn(move || {
+            for wait in [timeout, job::GRACE] {
+                std::thread::sleep(wait);
+                let _ = bu_sys::signal::kill(std::process::id() as i32, SIGCHLD);
+            }
+        });
+        Instant::now() + timeout
+    });
+    let outcome = supervise(child, counts, late, || mask.suspend_without(watched));
     drop(held);
     mask.restore()?;
     outcome
@@ -48,12 +58,14 @@ pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
 fn supervise(
     child: i32,
     mut counts: Vec<(i32, u32)>,
+    late: Option<Instant>,
     wait: impl Fn() -> io::Result<()>,
 ) -> io::Result<Outcome> {
     let own = std::process::id() as i32;
     // The keys of a terminal signal the child too.
     let typed = job::terminal().is_some();
     let mut told = None;
+    let mut late = late.map(|at| (at, job::LATE));
     loop {
         let mut changed = shell::wait(child, false, true)?;
         if let Some(sig) = changed.and_then(|(_, status)| status.stopped_signal()) {
@@ -77,6 +89,12 @@ fn supervise(
         }
         if changed.is_some() {
             continue;
+        }
+        if let Some((at, signals)) = late.filter(|(at, _)| Instant::now() >= *at) {
+            for &sig in signals {
+                bu_sys::signal::kill(child, sig)?;
+            }
+            late = (signals == job::LATE).then(|| (at + job::GRACE, &[SIGKILL][..]));
         }
         match wait() {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),

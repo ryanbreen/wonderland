@@ -92,8 +92,9 @@ impl Call<'_> {
         }
         let recorded = match matter {
             Matter::Unasked => false,
-            Matter::Ended(_) => self.defaults.log_exit_status,
-            _ => true,
+            Matter::Ended(_) => self.defaults.log_exit_status && self.defaults.log_allowed,
+            Matter::Allowed => self.defaults.log_allowed,
+            _ => self.defaults.log_denied,
         };
         if recorded {
             self.note(&text);
