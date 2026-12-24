@@ -504,7 +504,7 @@ impl<'a> Finder<'a> {
         let fits = |i: &usize| {
             let m = &self.mounts[*i];
             types.is_none_or(|types| bu_mount::matches(types, &m.kind))
-                && options.is_none_or(|list| options_match(list, m.options.as_bytes()))
+                && options.is_none_or(|list| bu_mount::options_match(list, m.options.as_bytes()))
                 && source.as_ref().is_none_or(|source| source.fits(m))
                 && point.as_ref().is_none_or(|(path, full)| {
                     *path == Path::new(&m.target) || full.as_deref() == Some(Path::new(&m.target))
@@ -543,28 +543,6 @@ impl Source<'_> {
             || tags::device(&m.source).is_some_and(|d| d == *device)
             || (name.starts_with("/dev") && name.canonicalize().is_ok_and(|d| d == *device))
     }
-}
-
-/// Whether the options have each one in the list. One after "no" must be
-/// absent, and one after "+" is taken as it is.
-fn options_match(list: &[u8], options: &[u8]) -> bool {
-    let has = |wanted: &[u8]| {
-        options.split(|&b| b == b',').any(|option| {
-            option == wanted
-                || (!wanted.contains(&b'=')
-                    && option
-                        .strip_prefix(wanted)
-                        .is_some_and(|v| v.starts_with(b"=")))
-        })
-    };
-    let mut words = list.split(|&b| b == b',').filter(|word| !word.is_empty());
-    words.all(
-        |word| match (word.strip_prefix(b"+"), word.strip_prefix(b"no")) {
-            (Some(word), _) => has(word),
-            (_, Some(word)) => !has(word),
-            _ => has(word),
-        },
-    )
 }
 
 /// The file systems that keep nothing on a device or a server.
@@ -630,26 +608,6 @@ fn parents(mounts: &[Mount], rows: &[usize]) -> Vec<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn option_lists() {
-        let options = b"rw,nosuid,size=1024k";
-        for (list, fits) in [
-            (&b"rw"[..], true),
-            (b"nosuid", true),
-            (b"+nosuid", true),
-            (b"nonosuid", false),
-            (b"size", true),
-            (b"size=1024k", true),
-            (b"size=1", false),
-            (b"nosize", false),
-            (b"rw,ro", false),
-            (b"", true),
-        ] {
-            let name = String::from_utf8_lossy(list);
-            assert_eq!(options_match(list, options), fits, "{name}");
-        }
-    }
 
     #[test]
     fn a_cycle_of_parents_ends() {

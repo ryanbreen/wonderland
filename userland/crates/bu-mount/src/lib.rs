@@ -261,6 +261,28 @@ pub fn matches(list: &OsStr, kind: &OsStr) -> bool {
         }
     }) != exclude
 }
+/// Whether the options have each one in the list. One after "no" must be
+/// absent, and one after "+" is taken as it is.
+pub fn options_match(list: &[u8], options: &[u8]) -> bool {
+    let has = |wanted: &[u8]| {
+        options.split(|&b| b == b',').any(|option| {
+            option == wanted
+                || (!wanted.contains(&b'=')
+                    && option
+                        .strip_prefix(wanted)
+                        .is_some_and(|v| v.starts_with(b"=")))
+        })
+    };
+    let mut words = list.split(|&b| b == b',').filter(|word| !word.is_empty());
+    words.all(
+        |word| match (word.strip_prefix(b"+"), word.strip_prefix(b"no")) {
+            (Some(word), _) => has(word),
+            (_, Some(word)) => !has(word),
+            _ => has(word),
+        },
+    )
+}
+
 pub fn device(dev: u64) -> (u64, u64) {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
@@ -290,4 +312,24 @@ pub fn mounted(path: &Path) -> io::Result<Option<(u64, u64)>> {
     }
     let parent = fs::metadata(full.join(".."))?;
     Ok((meta.dev() != parent.dev() || meta.ino() == parent.ino()).then_some(dev))
+}
+
+#[test]
+fn option_lists() {
+    let options = b"rw,nosuid,size=1024k";
+    for (list, fits) in [
+        (&b"rw"[..], true),
+        (b"nosuid", true),
+        (b"+nosuid", true),
+        (b"nonosuid", false),
+        (b"size", true),
+        (b"size=1024k", true),
+        (b"size=1", false),
+        (b"nosize", false),
+        (b"rw,ro", false),
+        (b"", true),
+    ] {
+        let name = String::from_utf8_lossy(list);
+        assert_eq!(options_match(list, options), fits, "{name}");
+    }
 }
