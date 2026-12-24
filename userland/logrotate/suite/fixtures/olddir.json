@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"logs/a\" {\n rotate 1\n olddir ../open/old\n}\n\"logs/b\" {\n rotate 1\n olddir old\n createolddir 0700\n}\n"
+    },
+    {
+      "path": "logs",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "open",
+      "kind": "directory",
+      "mode": "0777"
+    },
+    {
+      "path": "open/old",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "logs/a",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "logs/b",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    }
+  ]
+}

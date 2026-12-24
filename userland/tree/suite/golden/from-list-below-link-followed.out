@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tree>
+  <file name="below">
+    <directory name="first" target="../target">
+      <file name="child"></file>
+    </directory>
+    <link name="last" target="../target">
+      <file name="child"></file>
+    </link>
+  </file>
+  <report>
+    <directories>3</directories>
+    <files>2</files>
+  </report>
+</tree>

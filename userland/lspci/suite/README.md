@@ -1,36 +1,45 @@
 # PCI inventory
 
-The daily and full sets are `-v`, `-nn` and `-k` from
-[lspci(8)](https://man7.org/linux/man-pages/man8/lspci.8.html).
-Breenix ships no pci.ids. Class and device codes use the empty database
-format. A single `-n` selects bare numbers.
+The reference is [lspci(8)](https://man7.org/linux/man-pages/man8/lspci.8.html)
+from pciutils.
 
-The command walks `/proc/bus/pci` and joins `/proc/breenix/pci-drivers`
-by address. The latter names bound drivers only. Breenix has no module
-catalog. A regular reader gets the standard header. When the capability
-list continues beyond it, the command reports access denied. BAR sizes
-require information outside this read-only snapshot.
+## Made-up machines
 
-## Reference
+`fixtures/dumps.json` holds dumps in the form that `-F` reads, and a short list
+of names in the form of pci.ids. No machine or published list has these
+functions, vendors, or devices. Nothing in them comes from the pci.ids project.
 
-The guest suite sets `BREENIX_BUS_ROOT=.` to read the recorded filesystem
-layout under its scratch directory. The default root is `/`.
+* `dump` has bridges two deep, and `domains` adds two more PCI domains.
+* `odd` has three root buses, every kind of PCI Express port, closed windows, a
+  CardBus bridge, a header of an unknown type, and cut-off capability lists.
+* `rare` has every other capability number, the extended capabilities, a
+  capability list that loops, and one that breaks.
+* `more` has the HyperTransport capabilities, and a bridge with a gap in the
+  buses behind it.
+* `bad` is not a dump.
 
-The four listing outputs in `golden/ORACLE` come from `bcapture --linux`
-with an empty file mounted at `/usr/share/misc/pci.ids`. For replay, use
-a read-only PCI sysfs fixture in the reference container. A plain capture
-against the local machine would enumerate unrelated hardware.
+Cases that use `-F` are captured as they stand. With `-k` or `-v`, the reference
+also reports on stderr that the container has no kernel modules. Those cases are
+marked `manual`, with that line taken out of their stderr.
 
-* Use the two configuration files from `fixtures/functions.json` as
-  `config` under `/sys/bus/pci/devices/0000:<address>`. Supply the matching
-  class, vendor, device, subsystem IDs and IRQ from the headers.
-* Set the NUMA node to -1. Give the first function a driver link to
-  `virtio-net` and single-address resource ranges at c000, fed000 and
-  100001000 hex. Leave the remaining resources empty.
-* Capture the default, `-nn`, `-k` and `-vnn` modes. The driver modes
-  also used `-p /dev/null` to leave the module map empty. Their stdout
-  and status are unchanged. The manual stderr expectation omits the
-  Linux container's libkmod initialization diagnostic.
+## The kernel's files
 
-The invalid option case checks the original byte in the diagnostic.
-The final blank line in verbose output belongs to the capture.
+Two fixtures stand for the kernel's own files, and the suite sets
+`BREENIX_BUS_ROOT=.` to read them instead of the files below `/`.
+
+`functions` is Breenix: `/proc/bus/pci`, and `/proc/breenix/pci-drivers`, which
+names bound drivers only. It has no names. `plain`, `numbers`, `driver`, and
+`verbose` were captured with an empty file mounted at
+`/usr/share/misc/pci.ids`, and a PCI sysfs tree made from the same two
+functions: their class, vendor, device, subsystem IDs, and IRQ from the headers,
+a NUMA node of -1, a driver link to `virtio-net` for the first function, and
+single-address resource ranges at c000, fed000, and 100001000 hex.
+
+`linux` has the made-up functions as Linux shows them, with resource sizes,
+NUMA nodes, IOMMU groups, a slot number, and a label. Its expected output came
+from the reference with `-A linux-sysfs -O sysfs.path=DIR`, where DIR is the
+fixture's `sys/bus/pci` with each function's bytes as `config`, and with `-i`
+naming the fixture's list. The libkmod line is left out here too.
+
+The invalid option case checks the original byte in the diagnostic. The final
+blank line in verbose output belongs to the capture.

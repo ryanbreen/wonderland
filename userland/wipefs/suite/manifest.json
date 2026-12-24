@@ -60,6 +60,81 @@
       ],
       "source": "gnu",
       "fixture": "ext"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "columns",
+      "argv": [
+        "-O",
+        "UUID,LABEL,LENGTH,TYPE,OFFSET,USAGE,DEVICE",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "bad-column",
+      "argv": [
+        "-O",
+        "FOO",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "parsable",
+      "argv": [
+        "-p",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
+    },
+    {
+      "id": "backup",
+      "argv": [
+        "-a",
+        "-b",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "bad-backup",
+      "argv": [
+        "-a",
+        "-babsent",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "both",
+      "argv": [
+        "-a",
+        "-o",
+        "0x438",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext"
     }
   ]
 }

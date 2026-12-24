@@ -21,4 +21,4 @@ Accept proposed repairs
 .B \-\-help
 Show this guide
 .SH LIMITS
-Only regular files with classic ext2 metadata, at most 4 GiB, 512 groups, and 262144 inodes are accepted. Repairs cover allocation maps, group and volume totals, link counts, and a missing lost+found directory with space in the first group. Ambiguous block ownership and unsupported metadata require manual recovery. Exit status 1 indicates repairs, 4 indicates unresolved damage, and 8 indicates an operational error.
+Only block devices and image files with classic ext2 metadata, at most 4 GiB, 512 groups, and 262144 inodes are accepted. Repairs cover allocation maps, group and volume totals, link counts, and a missing lost+found directory with space in the first group. Ambiguous block ownership and unsupported metadata require manual recovery. Exit status 1 indicates repairs, 4 indicates unresolved damage, and 8 indicates an operational error.

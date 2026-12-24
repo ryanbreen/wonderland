@@ -1,0 +1,21 @@
+[34mp[0m/
+├── [2mB10[0m
+├── [2mB9[0m
+├── [2ma&b<c>[0m
+├── [2mbig[0m
+├── [2mcafé[0m
+├── [34mempty[0m/
+├── [31mgone[0m -> [41mnowhere[0m
+├── [32mlink[0m -> [32mrun.sh[0m*
+├── [32mrun.sh[0m*
+├── [34msub[0m/
+│   ├── [34mdeep[0m/
+│   │   └── [36mend.c[0m
+│   ├── [2mkeep.o[0m
+│   ├── [36mmain.c[0m
+│   ├── [34mup[0m -> [34m..[0m/
+│   └── [2mx.o[0m
+├── [34mthere[0m -> [34msub[0m/
+└── [2mtwo words[0m
+
+6 directories, 13 files

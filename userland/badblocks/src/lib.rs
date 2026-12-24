@@ -1,4 +1,4 @@
-//! Scan in runs of adjacent unknown blocks. Only regular images may be modified.
+//! Scan in runs of adjacent unknown blocks. Only images that nobody uses may be modified.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Spec};
 use bu_sys::{Signal, SignalSet};
@@ -23,7 +23,7 @@ Read blocks numbered from zero. The two endpoints are included.
   -i LIST   skip listed blocks       -o LIST    save new bad block numbers
   -e LIMIT  stop after LIMIT errors  -p PASSES  consecutive clean scans
   -t VALUE  verify a pattern         -S SEED    seed random patterns
-  -n        write, verify, and restore regular image blocks
+  -n        write, verify, and restore the blocks
   -w        DESTROY selected image data with test patterns
 Use -t random only with -n or -w. Back up images before write tests.";
 
@@ -31,11 +31,23 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&argv.skip(1).collect::<Vec<_>>(), &mut io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let _ = writeln!(io::stderr(), "badblocks: {e}");
+            if !e.get_ref().is_some_and(|r| r.is::<InUse>()) {
+                let _ = writeln!(io::stderr(), "badblocks: {e}");
+            }
             ExitCode::FAILURE
         }
     }
 }
+
+/// The disk is in use, which has been reported.
+#[derive(Debug)]
+struct InUse;
+impl std::fmt::Display for InUse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the disk is in use")
+    }
+}
+impl std::error::Error for InUse {}
 
 fn number(b: &[u8]) -> Result<u64> {
     let s = std::str::from_utf8(b).map_err(|_| Error::other("invalid number"))?;
@@ -237,7 +249,7 @@ fn output(path: &OsStr, disk: &File) -> Result<File> {
     let f = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => File::create_new(path)?,
         Err(e) => return Err(e),
-        Ok(_) => bu_probe::image(Path::new(path), true)?,
+        Ok(_) => bu_probe::image_file(Path::new(path), true)?,
     };
     let a = f.metadata()?;
     let b = disk.metadata()?;
@@ -329,6 +341,9 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
     let mut disk = if mode == Mode::Read {
         File::open(path)?
     } else {
+        if bu_probe::refuse_in_use(None, Path::new(path), "it's not safe to run badblocks!")? {
+            return Err(Error::other(InUse));
+        }
         bu_probe::image(Path::new(path), true)?
     };
     let available = disk.seek(SeekFrom::End(0))? / size as u64;

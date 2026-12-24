@@ -12,7 +12,8 @@ With \-a, \-p, or \-y, recover intact orphan chains as FSCKnnnn.REC in the
 root directory. Use \-r or omit the mode to confirm recovery. The \-f
 salvage policy is already used for automatic recovery.
 .SH LIMITS
-Use an unmounted regular image for repair. Work on a copy.
+The image may be a file or a block device. Repair refuses one that is mounted
+or in use, where the reference writes to it. Work on a copy.
 The checker refuses ambiguous repairs including divergent FAT copies,
 cycles, and shared chains. It does not reconstruct long names, resize
 files, or expand a full root directory. Each FAT must fit in 64 MiB.

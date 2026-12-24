@@ -2,20 +2,35 @@
 .SH NAME
 crontab \- install or edit a personal schedule
 .SH SYNOPSIS
-.B crontab [\-u USER] [\-e | \-l | \-r | [FILE] | \-n FILE]
+.B crontab [\-u USER] [\-e | \-l | [\-i] \-r | [FILE] | \-n FILE]
 .SH DESCRIPTION
-Read a replacement from FILE. Omit FILE or use \- to install from standard input. \-n checks without installing. \-l prints the table, \-r removes it, and \-e edits a private copy using VISUAL, EDITOR, or vi. Only root can select a user with \-u.
+Read a replacement from FILE. Omit FILE or use \- to install from standard input. \-n checks without installing. \-l prints the table, \-r removes it, after a question with \-i, and \-e edits a private copy using VISUAL, EDITOR, or vi. Only root can select a user with \-u.
 .PP
 The private copy for \-e is made under TMPDIR, or /tmp when it is unset. An edit that
 leaves the table unchanged prints No modification made on standard error and installs
-nothing. Another user's table without privilege prints must be privileged to use \-u.
+nothing. When the edited table has a wrong line, the command asks whether to edit it again.
+After a no, or at the end of the input, the edits stay in the private copy, whose name is printed. Another user's table without privilege prints must be privileged to use \-u.
 An operand after \-e, \-l, or \-r, \-n without FILE, or two of \-e, \-l, and \-r is a
 usage error, reported with the usage and status 1.
 .PP
-Use five fields for minute, hour, day of month, month, and day of week, then a shell command. Lists, ranges, steps, and three\-letter names are supported. Use @reboot or @daily in place of the fields. End each entry with a newline. A percent sign separates the command from input. Escape it with a backslash for a literal percent.
+Use five fields for minute, hour, day of month, month, and day of week, then a shell command. Lists, ranges, steps, and three\-letter names are supported. In place of the fields, use @reboot, @yearly or @annually, @monthly, @weekly, @daily or @midnight, or @hourly. When both the day of month and the day of week are given, either one is enough. End each entry with a newline. A percent sign separates the command from input. Escape it with a backslash for a literal percent.
+.PP
+NAME = value sets a variable for the lines that follow. Matching quotes around the name or the value are removed.
 .PP
 Set CRON_TZ for subsequent schedules and MAILTO for output delivery. An empty MAILTO disables mail.
 .PP
-The installed program manages /var/spool/cron/crontabs. A private directory selected with \-c uses the file crontab and permanently drops installed privileges.
+Tables are kept in /var/spool/cron/crontabs, one file for each account. A private directory selected with \-c uses the file crontab and permanently drops installed privileges.
+.PP
+An account can use this command when /etc/cron.allow lists it. Without that file, an account that /etc/cron.deny does not list can.
+.PP
+\-l leaves out the three comment lines that Debian writes at the top of an installed table. Set CRONTAB_NOHEADER to N to see them. No such lines are written here.
+.SH LIMITS
+A line that the reference accepts and then never runs as written is refused: a day of the week over 7, a question mark, a tilde, an empty list item, a missing command, and a wrong time before a command of more than one word. A step that is longer than its field, and a range or a step that matches nothing, are accepted with a warning.
+.PP
+Two FILE operands are refused. An edit within one second of the start counts as an edit.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+.PP
+Where it is installed set\-group\-ID, as Debian does with the group crontab and a spool of mode 1730, or set\-user\-ID to root, the installed rights serve only to reach the spool and the two access lists. Files are read, and the editor runs, with the caller's own rights.
+.SH SEE ALSO
+cron(8)

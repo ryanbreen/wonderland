@@ -1,0 +1,25 @@
+Disk disk: 4 MiB, 4194304 bytes, 8192 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Old situation:
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *     2048  4095    2048   1M 83 Linux
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new DOS (MBR) disklabel with disk identifier 0x12345678.
+disk1: Created a new partition 1 of type 'Linux' and of size 1 MiB.
+disk2: Done.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *     2048  4095    2048   1M 83 Linux
+The partition table is unchanged (--no-act).

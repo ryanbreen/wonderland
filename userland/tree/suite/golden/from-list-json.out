@@ -1,0 +1,14 @@
+[
+  {"type":"file","name":"list","contents":[
+    {"type":"directory","name":"a","contents":[
+      {"type":"directory","name":"b","contents":[
+        {"type":"file","name":"c"}
+      ]},
+      {"type":"file","name":"d"}
+    ]},
+    {"type":"link","name":"e","target":"f"},
+    {"type":"directory","name":"z"}
+  ]}
+,
+  {"type":"report","directories":4,"files":3}
+]

@@ -1,16 +1,51 @@
 .TH CRON 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-cron \- run personal schedules
+cron \- run scheduled commands
 .SH SYNOPSIS
-.B cron [-nf] [-iP] [--spool DIR \-\-once]
+.B cron [\-f] [\-l] [\-L MASK] [\-n FQDN] [\-iP] [\-\-spool DIR \-\-once]
+.br
+.B cron \-N
 .SH DESCRIPTION
-Use the crond scheduler to run startup entries and then check each minute.
-Installed schedules run with the owning account's credentials.
-A private spool holds one file named crontab and runs as the caller.
+Read the tables, run their @reboot entries once after each start of the system, and
+then check every minute which commands are due. The tables are the personal ones in
+/var/spool/cron/crontabs, the system table /etc/crontab, and the files in /etc/cron.d.
+A line of a system table names an account between the time and the command.
+crontab(1) describes the times.
+.PP
+A table is read again within a minute of a change. A table with a wrong line is logged
+and ignored as a whole.
+.PP
+Each command runs with its account's IDs and groups, in its home folder, under SHELL
+or /bin/sh. The environment holds HOME, LOGNAME, PATH, SHELL, and the assignments that
+come before the line. PATH is /usr/bin:/bin at first.
+.PP
+What a command prints is mailed to the address in MAILTO, or to the account when
+MAILTO is not set. An empty MAILTO sends nothing. MAILFROM sets the sender, and
+CONTENT_TYPE and CONTENT_TRANSFER_ENCODING describe the text. The mail goes through
+/usr/sbin/sendmail. Without that program, the output is dropped and the log says so.
+.PP
+A command that falls in an hour that the clock skips runs right after it, and one that
+falls in an hour that comes twice runs once.
 .SH OPTIONS
 .TP
-.B \-n, \-f
-Run in the foreground.
+.B \-f
+Stay in the foreground.
+.TP
+.B \-l
+Take the names that the Linux Standard Base allows for files in /etc/cron.d. Without
+this option a name holds letters, digits, underscores, and hyphens, and other files
+are ignored.
+.TP
+.B \-L MASK
+Log the sum of 1 for each start, 2 for each end, 4 for each failure, and 8 for process
+IDs. The default is 1. With 4, the subject of a mail about a failed command ends in
+(failed).
+.TP
+.B \-n FQDN
+Use this host name in the subject of each mail.
+.TP
+.B \-N
+Run every command of every table now, whatever its time, and exit.
 .TP
 .B \-i
 Use polling, the native scheduling mode.
@@ -19,9 +54,37 @@ Use polling, the native scheduling mode.
 Inherit PATH unless the table supplies its own value.
 .TP
 .B \-\-spool DIR
-Read a private schedule from DIR.
+Read the private table DIR/crontab as the caller, and nothing else. In the background,
+a relative DIR keeps the daemon in the folder it was started in.
 .TP
 .B \-\-once
-Run startup entries in the private spool and wait for completion.
+With \-\-spool, run the startup entries, wait for them, and exit.
+.SH FILES
+.TP
+.I /etc/crontab, /etc/cron.d
+System tables. Each file belongs to root, has one link, and cannot be written by its
+group or others. A symbolic link of root's to such a file is followed.
+.TP
+.I /var/spool/cron/crontabs
+One table for each account. The folder belongs to root and is closed to others. It is
+mode 0700, or mode 1730 with a group for crontab(1). Each table belongs to root or to
+its account, and is mode 0600 with one link.
+.TP
+.I /run/crond.pid
+The process ID, locked by the running daemon.
+.TP
+.I /run/crond.reboot
+Shows that the @reboot entries ran since the system started.
 .SH LIMITS
-Clustering, relaxed table permissions, alternate mail commands, output redirection to syslog, and debug categories are unavailable.
+The debugging option \-x of the reference is refused. PAM is not used, so a command has
+umask 022, and neither /etc/environment nor /etc/security/limits.conf takes effect.
+SELinux contexts are not set.
+.PP
+A line that the reference accepts but never runs as written makes its table wrong here:
+a day of the week over 7, a question mark, a tilde, an empty list item, and a missing
+command. A range that runs backward, and a step after a single number, match nothing in
+both.
+.SH SECURITY
+This command has had no outside audit.
+.SH SEE ALSO
+crontab(1), anacron(8)

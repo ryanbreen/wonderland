@@ -1,0 +1,23 @@
+p/
+├── .gitignore
+├── .hidden
+├── B10
+├── B9
+├── a&b<c>
+├── big
+├── café
+├── empty/
+├── gone -> nowhere
+├── link -> run.sh*
+├── run.sh*
+├── sub/
+│   ├── deep/
+│   │   └── end.c
+│   ├── keep.o
+│   ├── main.c
+│   ├── up -> ../  [recursive, not followed]
+│   └── x.o
+├── there -> sub/  [recursive, not followed]
+└── two words
+
+6 directories, 15 files
