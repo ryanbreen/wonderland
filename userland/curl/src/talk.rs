@@ -36,6 +36,9 @@ struct Key {
     place: Place,
     login: Option<(Vec<u8>, Vec<u8>)>,
     options: Vec<crate::options::Given>,
+    /// Whether the login had all that the options say. A server that a redirect
+    /// names gets no token, and no transfer to one uses a login with it.
+    whole: bool,
     tls: Upgrade,
 }
 /// What takes the bytes of a body. See `Talk::stream`.
@@ -80,6 +83,7 @@ impl Key {
         fits && self.name == other.name
             && self.login == other.login
             && self.options == other.options
+            && self.whole == other.whole
     }
 }
 
@@ -129,9 +133,18 @@ pub(crate) fn clean(text: &[u8]) -> Result<Vec<u8>> {
 pub(crate) fn pass(this: &mut Try, line: &[u8]) -> Result<()> {
     trace::got(line);
     meter::got(line.len());
-    let written = this.sink.write_all(line);
-    this.info.size = this.sink.count;
-    written.map_err(|_| this.sink.cause(FULL))
+    let count = Cell::new(this.info.size);
+    let written = Counted::new(&mut *this.sink, this.opts, &count).write_all(line);
+    this.info.size = count.get();
+    written.map_err(|error| told(this, error))
+}
+/// Why a part of the output did not go out.
+fn told(this: &mut Try, error: io::Error) -> Error {
+    let error = this.sink.cause(transport(error));
+    if error.0 == LARGE.0 {
+        trace::info(error.1);
+    }
+    error
 }
 
 /// Say what went wrong now, because the end of the connection comes next.
@@ -154,9 +167,10 @@ impl Talk {
         this.info.proxied = !path.proxies.is_empty();
         let key = Key {
             name,
-            place: Place::new(opts, url, path, true)?,
+            place: Place::new(opts, url, path, !this.away)?,
             login: this.login(url)?,
             options: opts.uses(SHAPE).collect(),
+            whole: this.trusted() || !opts.has("oauth2-bearer"),
             tls: if secure {
                 Upgrade::Must
             } else {
@@ -284,8 +298,7 @@ impl Talk {
         let peer = tls::Peer {
             side: tls::Side::Server,
             inner: proxies.any(|proxy| proxy.secure),
-            // No redirect leads here.
-            own: true,
+            own: !this.away,
             server: (&url.host, url.port),
             // TLS names no protocol for these.
             protocols: &[],
@@ -502,14 +515,8 @@ impl Talk {
                 break Ok(true);
             }
         };
-        this.info.size = this.sink.count;
-        result.map_err(|error| {
-            let error = this.sink.cause(transport(error));
-            if error.0 == LARGE.0 {
-                trace::info(error.1);
-            }
-            error
-        })
+        this.info.size = written.get();
+        result.map_err(|error| told(this, error))
     }
     /// Take all that comes until the server ends the connection.
     pub(crate) fn rest(&mut self, this: &mut Try) -> Result<()> {

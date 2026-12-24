@@ -116,6 +116,16 @@ fn through(this: &mut Try, talk: &mut Talk, first: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+/// The same for the words of a line that belongs to no command.
+fn past(this: &mut Try, talk: &mut Talk, text: &[u8]) -> Result<()> {
+    // The texts of these are for people.
+    let status = [&b"OK"[..], b"NO", b"BAD", b"BYE", b"PREAUTH"];
+    let word = about(text);
+    match status.iter().any(|own| word.eq_ignore_ascii_case(own)) {
+        true => Ok(()),
+        false => through(this, talk, text),
+    }
+}
 /// Hear a command to its end. `each` gets the lines that belong to none.
 fn reply(
     this: &mut Try,
@@ -130,12 +140,7 @@ fn reply(
         }
         if let Some(text) = untagged(&line) {
             each(this, &line)?;
-            // The texts of these are for people.
-            let status = [&b"OK"[..], b"NO", b"BAD", b"BYE", b"PREAUTH"];
-            let word = about(text);
-            if !status.iter().any(|own| word.eq_ignore_ascii_case(own)) {
-                through(this, talk, &line)?;
-            }
+            past(this, talk, text)?;
         } else if let Some(text) = line.strip_prefix(b"+") {
             return Ok(End::More(text.trim_ascii().to_vec()));
         }
@@ -383,6 +388,26 @@ fn select(this: &mut Try, talk: &mut Talk, place: &Place) -> Result<()> {
     Ok(())
 }
 
+/// The commands that leave the mailbox of the connection open (RFC 9051 sections
+/// 6.3 and 6.4, and RFC 5256). Any other can open, close, or rename one, and the
+/// reference sends what comes next to the wrong mailbox then.
+const STAYS: [&[u8]; 14] = [
+    b"CAPABILITY",
+    b"CHECK",
+    b"COPY",
+    b"EXPUNGE",
+    b"FETCH",
+    b"LIST",
+    b"LSUB",
+    b"MOVE",
+    b"NOOP",
+    b"SEARCH",
+    b"SORT",
+    b"STATUS",
+    b"STORE",
+    b"UID",
+];
+
 /// Commands without a mail: that of -X, or what the URL names. The inner
 /// result is about a refusal after which the session goes on.
 fn ask(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
@@ -400,6 +425,10 @@ fn ask(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
     let command = match (own, &place.query) {
         (Some(own), _) => {
             let word = split(&own, b' ').0.to_ascii_uppercase();
+            if !STAYS.contains(&&word[..]) {
+                // The next transfer opens its own mailbox again.
+                talk.folder = None;
+            }
             // As in the reference, everything is a part of the reply to some
             // commands, and the reply to others can only have their name.
             let every = [
@@ -452,6 +481,13 @@ fn show(
     }
 }
 
+/// Whether a line has a part of a message, and not only what else is new about
+/// one, such as its flags. A server can tell that at any time (RFC 9051 section
+/// 7.5.2), and the reference takes it for the message.
+fn holds(line: &[u8]) -> bool {
+    let text = untagged(line).unwrap_or_default().to_ascii_uppercase();
+    about(&text) == b"FETCH" && text.windows(5).any(|part| part == b"BODY[")
+}
 /// Fetch a message, or a part of one.
 fn fetch(this: &mut Try, talk: &mut Talk, command: &[u8]) -> Result<Result<()>> {
     let tag = say(talk, command)?;
@@ -460,9 +496,11 @@ fn fetch(this: &mut Try, talk: &mut Talk, command: &[u8]) -> Result<Result<()>> 
         if ended(&line, &tag).is_some() {
             return Err(MISSING);
         }
-        let own = untagged(&line).map(about).unwrap_or_default();
-        if own.eq_ignore_ascii_case(b"FETCH") {
+        if holds(&line) {
             break line;
+        }
+        if let Some(text) = untagged(&line) {
+            past(this, talk, text)?;
         }
     };
     let Some(size) = literal(&line) else {
@@ -591,6 +629,15 @@ fn words() {
         ("* OK\r\n", None),
     ] {
         assert_eq!(literal(line.as_bytes()), size, "{line}");
+    }
+    for (line, own) in [
+        ("* 1 FETCH (UID 1 BODY[] {12}\r\n", true),
+        ("* 1 fetch (body[TEXT]<0> {12}\r\n", true),
+        ("* 7 FETCH (FLAGS (\\Seen))\r\n", false),
+        ("* 7 EXISTS\r\n", false),
+        ("* OK FETCH BODY[]\r\n", false),
+    ] {
+        assert_eq!(holds(line.as_bytes()), own, "{line}");
     }
     assert_eq!(flags(b"draft,-seen"), Some(vec![(2, true), (4, false)]));
     for bad in [&b""[..], b"Seen", b"seen,", b"+seen"] {

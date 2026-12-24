@@ -637,6 +637,11 @@ impl Try<'_, '_> {
             false => login::find(self.opts, url),
         }
     }
+    /// Whether the server gets what the user says about the first one, such as a
+    /// token.
+    pub(crate) fn trusted(&self) -> bool {
+        !self.away || self.opts.has("location-trusted")
+    }
     fn run(&mut self) -> Result<()> {
         let opts = self.opts;
         self.info.start = Instant::now();
@@ -672,6 +677,13 @@ impl Try<'_, '_> {
     }
     /// Transfer with a protocol that is not HTTP.
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
+        // A server that cannot begin in the middle sends all of it. FTP can, and
+        // the other two hold a conversation, which has no start to leave out.
+        let whole = !matches!(name, "ftp" | "ftps" | "telnet" | "ws" | "wss");
+        self.sink.skip = match self.sink.how {
+            How::Resume(offset) if whole && !self.put => offset,
+            _ => 0,
+        };
         match name {
             "dict" => dict::dict(self, url),
             "gopher" | "gophers" => gopher::gopher(self, url, name),
@@ -1112,8 +1124,9 @@ impl Try<'_, '_> {
                     "file" => (Parts::read(Some(opts), &location), url.clone()),
                     _ => address::read(opts, &location)?,
                 };
-                // What drops the body for a web server does so here.
-                if !keeps(put) {
+                // What drops the body for a web server does so here, now or at
+                // an earlier redirect.
+                if body.is_none() || !keeps(put) {
                     self.body = None;
                     self.put = false;
                 }
@@ -1130,6 +1143,7 @@ impl Try<'_, '_> {
                 self.info.scheme = Some(name);
                 self.info.expected = None;
                 self.info.url = Some(next.clone());
+                self.sink.before = waiting;
                 if name == "file" {
                     return file::fetch(self, &parts);
                 }

@@ -5,7 +5,7 @@ use super::{
     address::Parts,
     connect, meter,
     options::Options,
-    talk::{failed, Talk, WEIRD},
+    talk::{failed, Talk, URL, WEIRD},
     trace,
     transfer::{sending, transport, Counted, Try, LARGE, TIME, UNREAD},
     Result, BAD,
@@ -126,30 +126,31 @@ fn converse(this: &mut Try, talk: &mut Talk, session: &mut Session) -> Result<()
     let head = opts.has("head");
     let mut input = Input::open(this);
     let written = Cell::new(0);
+    let mut quiet = false;
     loop {
-        // The server comes first, so that neither side waits for the other.
-        match talk.there() {
+        // Both sides have their turn, however much the other one has to say.
+        let live = input.live.as_ref().filter(|_| input.queue.is_empty());
+        let live = live.map(|file| file.as_fd());
+        let sends = !input.queue.is_empty();
+        let ready = talk.connection.watch(quiet, sends, live);
+        let (room, typed) = ready.map_err(transport)?;
+        if typed {
+            input.read()?;
+        } else if room {
+            let count = input.queue.len().min(PIECE);
+            let bytes = doubled(&input.queue[..count]);
+            talk.give(&bytes).map_err(sending)?;
+            input.queue.drain(..count);
+            this.info.uploaded += count as u64;
+            this.info.asked += bytes.len() as u64;
+            meter::sent(count);
+        }
+        let heard = talk.there();
+        quiet = matches!(&heard, Err(error) if error.kind() == io::ErrorKind::WouldBlock);
+        match heard {
             Ok(Some(_)) => {}
             Ok(None) => return Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                let live = input.live.as_ref().filter(|_| input.queue.is_empty());
-                let ready = talk
-                    .connection
-                    .watch(!input.queue.is_empty(), live.map(|file| file.as_fd()));
-                let (room, typed) = ready.map_err(transport)?;
-                if typed {
-                    input.read()?;
-                } else if room {
-                    let count = input.queue.len().min(PIECE);
-                    let bytes = doubled(&input.queue[..count]);
-                    talk.give(&bytes).map_err(sending)?;
-                    input.queue.drain(..count);
-                    this.info.uploaded += count as u64;
-                    this.info.asked += bytes.len() as u64;
-                    meter::sent(count);
-                }
-                continue;
-            }
+            Err(_) if quiet => continue,
             Err(error) => {
                 let error = connect::failure(error);
                 return Err(match error == TIME {
@@ -169,7 +170,7 @@ fn converse(this: &mut Try, talk: &mut Talk, session: &mut Session) -> Result<()
             meter::got(text.len());
             out.write_all(text).map_err(Some)
         });
-        this.info.size = this.sink.count;
+        this.info.size = written.get();
         let answer = std::mem::take(&mut session.answer);
         if !answer.is_empty() {
             talk.give(&answer).map_err(sending)?;
@@ -255,6 +256,10 @@ impl Session {
         if let Some((user, _)) = this.login(url)?.filter(|(user, _)| !user.is_empty()) {
             if !user.is_ascii() {
                 return Err(BAD);
+            }
+            // Some of these stand for the start of another variable.
+            if user.iter().any(u8::is_ascii_control) {
+                return Err(URL);
             }
             session.variables.push((b"USER".to_vec(), Some(user)));
         }

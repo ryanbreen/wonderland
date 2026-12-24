@@ -99,8 +99,11 @@ impl Login {
         if user.contains(&0) || password.contains(&0) {
             return Err(talk::URL);
         }
-        let bearer = opts.get("oauth2-bearer").map(<[u8]>::to_vec);
-        let usual: Vec<_> = if bearer.is_some() {
+        // With a token, nothing else serves as a login, even where a redirect
+        // leads to a server that does not get it.
+        let token = opts.get("oauth2-bearer");
+        let bearer = token.filter(|_| this.trusted()).map(<[u8]>::to_vec);
+        let usual: Vec<_> = if token.is_some() {
             BEARERS.to_vec()
         } else {
             NAMES[1..].to_vec()
@@ -109,7 +112,7 @@ impl Login {
             user,
             password,
             given,
-            any: bearer.is_none(),
+            any: token.is_none(),
             bearer,
             other: opts.get("sasl-authzid").unwrap_or_default().to_vec(),
             allowed: usual.clone(),
@@ -138,7 +141,7 @@ impl Login {
             match known(value) {
                 _ if value == b"*" => {
                     login.allowed.extend(&usual);
-                    login.any = login.bearer.is_none();
+                    login.any = token.is_none();
                 }
                 Some(name) => login.allowed.push(name),
                 None => return Err(talk::URL),

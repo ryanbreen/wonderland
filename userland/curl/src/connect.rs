@@ -238,10 +238,17 @@ impl Connection {
     pub(crate) fn glance(&self, on: bool) {
         self.glance.set(on);
     }
-    /// Wait until the server sends something, or there is room to write if
-    /// that matters, or `other` has something. Tell the last two.
-    pub(crate) fn watch(&self, write: bool, other: Option<BorrowedFd>) -> io::Result<(bool, bool)> {
-        let time = self.remaining()?;
+    /// See whether there is room to write, if that matters, and whether `other`
+    /// has something. With `wait`, that takes until one of these is so or the
+    /// server sends something.
+    pub(crate) fn watch(
+        &self,
+        wait: bool,
+        write: bool,
+        other: Option<BorrowedFd>,
+    ) -> io::Result<(bool, bool)> {
+        let left = self.remaining()?;
+        let time = if wait { left } else { Some(Duration::ZERO) };
         let fd = self.socket.fd();
         let mut all = vec![Ready::new(fd, true, false), Ready::new(fd, false, write)];
         all.extend(other.map(|other| Ready::new(other, true, false)));
@@ -1292,7 +1299,10 @@ impl Place {
             let counts = |name: &str| name.starts_with("proxy-") || BARE.contains(&name);
             all.filter(|given| counts(given.name)).collect()
         };
-        self.path == other.path && self.server == other.server && shape(self) == shape(other)
+        self.path == other.path
+            && self.server == other.server
+            && self.own == other.own
+            && shape(self) == shape(other)
     }
     pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {

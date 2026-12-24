@@ -1,6 +1,6 @@
 //! WebSocket (RFC 6455) as far as the command uses it: ask a web server for one,
 //! and write what its messages hold until it ends the connection. The only
-//! frames that go out answer pings.
+//! frames that go out answer pings and the end.
 use super::{
     connect::{failure, Again, Line, Load, Place, Pool, Speech},
     door::{Door, Pass},
@@ -115,7 +115,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         login: pass,
         entry: Pass::default(),
         url: &url,
-        trusted: !this.away || opts.has("location-trusted"),
+        trusted: this.trusted(),
         proxy: line.place.path.reader(),
         tunneled,
         upgrade: false,
@@ -172,7 +172,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     take(this, &mut line)?;
     this.sink.finish()?;
     meter::last();
-    // The server is gone, so nothing else can use the connection.
+    // The conversation is over, so nothing else can use the connection.
     line.leave(reply.lasts(), &mut Pool::default());
     Ok(())
 }
@@ -199,10 +199,7 @@ fn take(this: &mut Try, line: &mut Line) -> Result<()> {
             Err(error) => break Err(failure(error)),
         };
         if bytes.is_empty() {
-            break frames
-                .whole()
-                .then_some(())
-                .ok_or((18, "the connection ended within a message"));
+            break frames.end();
         }
         // As in the reference, the frames count as they come, with their heads.
         let count = bytes.len();
@@ -228,6 +225,12 @@ fn take(this: &mut Try, line: &mut Line) -> Result<()> {
             trace::info("[WS] decode error 56");
             trace::info("[WS] decode error 56");
             return Err(over(this, line.id, error));
+        }
+        if frames.closed {
+            // Each side says once that it ends the connection (section 5.5.1),
+            // and a server can wait for that. One that did not has all it needs.
+            let _ = line.give(&frame(CLOSE, &frames.code, random()?));
+            break frames.end();
         }
         if large {
             let text = format!("Exceeded the maximum allowed file size ({most}) with {most} bytes");
@@ -264,16 +267,24 @@ struct Frames {
     ping: Vec<u8>,
     /// What the server wants back.
     pings: Vec<Vec<u8>>,
+    /// The number at the start of a close frame, and whether all of one came.
+    code: Vec<u8>,
+    closed: bool,
 }
 impl Frames {
     /// Whether nothing is missing.
     fn whole(&self) -> bool {
         self.head.is_empty() && self.left == 0 && !self.open
     }
-    /// Add what the bytes hold to the output, up to the first mistake. As in
-    /// the reference, that includes the text of a pong and of a close frame.
+    fn end(&self) -> Result<()> {
+        let cut = (18, "the connection ended within a message");
+        self.whole().then_some(()).ok_or(cut)
+    }
+    /// Add what the bytes hold to the output, up to the first mistake or the
+    /// end of a close frame, after which nothing counts. As in the reference,
+    /// that includes the text of a pong and of a close frame.
     fn read(&mut self, mut bytes: &[u8], out: &mut Vec<u8>) -> std::result::Result<(), String> {
-        while let Some(&byte) = bytes.first() {
+        while let Some(&byte) = bytes.first().filter(|_| !self.closed) {
             if self.left == 0 {
                 self.head.push(byte);
                 bytes = &bytes[1..];
@@ -288,12 +299,17 @@ impl Frames {
                     PING => self.ping.extend(own),
                     _ => out.extend(own),
                 }
+                if self.kind == CLOSE {
+                    let room = 2 - self.code.len();
+                    self.code.extend(own.iter().take(room));
+                }
                 bytes = rest;
                 self.left -= count as u64;
             }
             if self.left == 0 && self.kind == PING {
                 self.pings.push(std::mem::take(&mut self.ping));
             }
+            self.closed = self.left == 0 && self.kind == CLOSE;
         }
         Ok(())
     }
@@ -394,6 +410,30 @@ fn messages() {
         ),
     ] {
         assert_eq!(read(&[bytes]).3.as_deref(), Some(text));
+    }
+}
+#[test]
+fn ends() {
+    // Nothing counts after a close frame, and only its number goes back.
+    for (bytes, out, code, whole) in [
+        (
+            &b"\x81\x01a\x88\x05\x03\xe8bye\xff"[..],
+            &b"a\x03\xe8bye"[..],
+            &b"\x03\xe8"[..],
+            true,
+        ),
+        (b"\x88\x00\x81", b"", b"", true),
+        (b"\x01\x01a\x88\x00", b"a", b"", false),
+    ] {
+        for at in 0..=bytes.len() {
+            let (mut frames, mut text) = (Frames::default(), Vec::new());
+            for part in [&bytes[..at], &bytes[at..]] {
+                assert_eq!(frames.read(part, &mut text), Ok(()));
+            }
+            assert!(frames.closed);
+            assert_eq!((&text[..], &frames.code[..]), (out, code));
+            assert_eq!(frames.whole(), whole);
+        }
     }
 }
 #[test]

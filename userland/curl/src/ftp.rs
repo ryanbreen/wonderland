@@ -65,6 +65,9 @@ struct Control<'a> {
     /// The host and the port of the URL.
     server: (&'a [u8], u16),
     id: u64,
+    /// Whether the server is the one of the user, and not one that a redirect
+    /// names.
+    own: bool,
     /// Whether the data connections have TLS too.
     private: bool,
     dump: &'a Mutex<Option<Box<dyn Write + Send>>>,
@@ -96,7 +99,7 @@ impl Control<'_> {
         tls::Peer {
             side: tls::Side::Server,
             inner: false,
-            own: true,
+            own: self.own,
             server: self.server,
             protocols: &[],
             sessions: &self.shared.sessions,
@@ -464,6 +467,7 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         shared: this.shared,
         server: (&url.host, url.port),
         id,
+        own: !this.away,
         private: false,
         dump: &plan.dump,
         code: 0,
@@ -784,7 +788,7 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
         false,
     );
     c.finish(input.data);
-    this.info.size = this.sink.count;
+    this.info.size = written.get();
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
     if c.reply()?[0] != b'2' {
@@ -904,7 +908,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         None => c.finish(input.data),
         Some(_) => drop(input),
     }
-    let count = this.sink.count;
+    let count = written.get();
     this.info.size = count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     if limit == Some(count) {
@@ -1025,7 +1029,7 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
     let result = bu_tftp::get(&addresses, &name, binary, counted, terms, patience);
-    this.info.size = this.sink.count;
+    this.info.size = written.get();
     result.map_err(|e| this.sink.cause(quiet(tftp_error(e))))?;
     this.sink.finish()
 }
