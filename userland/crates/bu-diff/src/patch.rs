@@ -2,7 +2,7 @@
 //! a rejected or malformed hunk never leaves a partially written file.
 use super::content;
 use std::{borrow::Cow, cell::Cell, ops::Range};
-use Trouble::{Address, End, Line, Lost, Mark};
+use Trouble::{Address, End, Line, Lost, Mangled, Mark};
 
 mod merge;
 mod reject;
@@ -36,6 +36,8 @@ pub enum Trouble {
     Line,
     /// The blank line that stands for one after the end does not fit.
     Lost,
+    /// The lines that are missing at the end were not all context.
+    Mangled,
     Address,
     End,
     /// The line has to start with this.
@@ -53,6 +55,9 @@ impl PatchError {
         let what = match trouble {
             Trouble::Line => format!("malformed patch at line {line}: "),
             Trouble::Lost => return Some(format!("malformed patch at line {line}:  \n").into()),
+            Trouble::Mangled => {
+                return Some(format!("context mangled in hunk at line {line}").into())
+            }
             Trouble::Address => format!("missing line number at line {line}: "),
             Trouble::End => return Some(b"unexpected end of file in patch".to_vec()),
             Trouble::Mark(_) if text.is_none_or(|t| !t.ends_with(b"\n")) => {
@@ -253,6 +258,10 @@ fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
             _ => return Err(wrong),
         }
     }
+    // Every line that changes got lost.
+    if lost && old.rows.iter().chain(&new.rows).all(|row| row.0) {
+        return Err(input.odd(Lost));
+    }
     Ok(Hunk { old, new, title })
 }
 
@@ -327,15 +336,17 @@ fn context_side<'a>(input: &mut Input<'a>, old: bool) -> Result<Side<'a>> {
 }
 fn context<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
     let heading = input.take()?;
+    let begin = input.at;
     let mut old = context_side(input, true)?;
     let mut new = context_side(input, false)?;
     // The context at the end of the input can be lost. The old lines still have it.
     let lost = new.range.len().saturating_sub(new.rows.len());
     if lost > 0 && !new.rows.is_empty() && input.peek().is_none() && old.rows.len() >= lost {
         let rest = &old.rows[old.rows.len() - lost..];
-        if rest.iter().all(|r| r.0) {
-            new.rows.extend_from_slice(rest);
+        if !rest.iter().all(|r| r.0) {
+            return Err(PatchError::Malformed(begin, Mangled));
         }
+        new.rows.extend_from_slice(rest);
     }
     // Context format omits the unchanged half. A lone number can
     // denote an empty range just after that line (zero context).
@@ -690,7 +701,7 @@ pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
             _ => false,
         };
         if !shape {
-            if changes_text(cmd) {
+            if changes_text(cmd, found) {
                 return Err(input.odd(Line));
             }
             known = false;
@@ -771,8 +782,9 @@ pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 /// Whether ed would change the text for a line that is none of the commands above. To pass
-/// over it would give other text than the script is for.
-fn changes_text(line: &[u8]) -> bool {
+/// over it would give other text than the script is for. Once a script has been `found`, a
+/// command without an address is about the current line.
+fn changes_text(line: &[u8], found: bool) -> bool {
     // A line that a pattern or a number finds.
     let rest = match line {
         [mark @ (b'/' | b'?'), rest @ ..] => match rest.iter().position(|c| c == mark) {
@@ -783,7 +795,7 @@ fn changes_text(line: &[u8]) -> bool {
     };
     let part = |c: &u8| c.is_ascii_digit() || b".$,;+-%".contains(c);
     let (addr, op) = rest.split_at(rest.iter().take_while(|c| part(c)).count());
-    let given = rest.len() < line.len() || addr.iter().any(|c| !b"+-;".contains(c));
+    let given = found || rest.len() < line.len() || addr.iter().any(|c| !b"+-;".contains(c));
     let Some((&letter, rest)) = op.split_first() else {
         return false;
     };
@@ -794,11 +806,14 @@ fn changes_text(line: &[u8]) -> bool {
     };
     match letter {
         b's' if rest.is_empty() => given,
-        b's' => (given || rest[0] == b'/') && twice(),
+        b's' => twice(),
         b'g' | b'v' | b'G' | b'V' => rest.first() == Some(&b'/') && twice() || given && twice(),
         b'a' | b'c' | b'd' | b'i' | b'j' => given && rest.iter().all(|c| b"lnp".contains(c)),
         b'm' | b't' => given && rest.iter().all(part),
         b'r' => given && (rest.is_empty() || rest.starts_with(b" ")),
+        // Another file takes the place of the text, or the last change is taken back.
+        b'e' | b'E' => found && rest.starts_with(b" "),
+        b'u' | b'x' => found && rest.is_empty(),
         _ => false,
     }
 }

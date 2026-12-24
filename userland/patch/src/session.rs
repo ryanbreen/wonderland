@@ -1,7 +1,7 @@
 //! One run of patch(1): settle the options, then change one file at a time.
-use crate::headers::{epoch, git, header, hunks, relative, sections, Git, Move, Unusable};
+use crate::headers::{epoch, git, header, hunks, named, relative, sections, Git, Move, Unusable};
 use crate::later::{make_parent, same_entry, Change, Keeper, Later, What};
-use crate::write::{publish, same_file, writable, write_output};
+use crate::write::{publish, same_file, writable, write_output, Look};
 use crate::{invalid, GARBAGE};
 use bu_diff::{apply_defined, Outcome, PatchError, PatchOptions, Style};
 use bu_opt::Parsed;
@@ -399,7 +399,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     // Whether a file whose patch fits imperfectly gets a backup.
     let backs_up =
         has("backup") || has("backup-if-mismatch") || !has("no-backup-if-mismatch") && !posix;
-    later.keeper = Some(Keeper::new(p, backup, quoting));
     let mut lines_read = Lines {
         data: &data,
         at: 0,
@@ -422,6 +421,13 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let gits = chunks.iter().map(|chunk| git(chunk));
     let gits = gits.collect::<io::Result<Vec<Option<Git>>>>()?;
     let waits = gits.iter().flatten().any(|g| g.moves.is_some());
+    let mut names = vec![];
+    if file.is_none() {
+        for (chunk, git) in chunks.iter().zip(&gits) {
+            named(chunk, git.as_ref(), strip, &mut names);
+        }
+    }
+    later.keeper = Some(Keeper::new(p, backup, quoting, names.into_iter()));
     // A line that ends the input early does not count, except for the one about a missing
     // newline.
     let last = data.split_inclusive(|&c| c == b'\n').next_back();
@@ -570,10 +576,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             None => invalid(GARBAGE),
         };
         let extent = bu_diff::extent(delta);
-        // A malformed hunk ends the run below, once the file has been named.
+        // A malformed hunk ends the run below, once the file has been named. But the first
+        // one of a context diff ends it here.
         if let (true, Err(e)) = (context && !ed, &extent) {
-            cut_here()?;
-            return Err(malformed(*e));
+            let rows = |end: &usize| delta[..*end].split_inclusive(|&c| c == b'\n').count();
+            let second = offsets.get(1).map(rows);
+            if !matches!((e, second), (PatchError::Malformed(at, _), Some(row)) if *at >= row) {
+                cut_here()?;
+                return Err(malformed(*e));
+            }
         }
         used = match extent {
             Ok(extent) if !ed && !bare => {
@@ -1156,14 +1167,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut over = false;
         let keeper = later.keeper.as_mut().expect("made above");
         if let Some(old) = &from {
-            let there = target.is_file() && !same_entry(old, &target);
+            let apart = !same_entry(old, &target)?;
+            let there = target.is_file() && apart;
             // The file that is there gives way. The reference loses it, unless the whole patch
             // has another place for it.
             over = there && backs_up;
             if imperfect && moves == Some(Move::Rename) {
                 keeper.keep(old, &source, true, false)?;
             }
-            if imperfect && !same_entry(old, &target) {
+            if imperfect && apart {
                 let before = if there { fs::read(&target)? } else { vec![] };
                 over &= !keeper.keep(&target, &before, there, false)?;
             }
@@ -1236,15 +1248,16 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 };
                 base?.checked_add(Duration::from_nanos(t.nanoseconds().into()))
             });
-            let like = exists.then(|| fs::metadata(input)).transpose()?;
+            // A file that is there gives its owner and its mode.
+            let like = if exists {
+                Some(fs::metadata(input)?)
+            } else {
+                fs::metadata(&target).ok().filter(fs::Metadata::is_file)
+            };
+            let look = Look { like, time, mode };
             let change = Change {
                 target,
-                what: What::Write {
-                    bytes,
-                    like,
-                    time,
-                    mode,
-                },
+                what: What::Write { bytes, look },
                 old: from.filter(|_| moves == Some(Move::Rename)),
                 over,
             };
@@ -1306,7 +1319,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 write_output(&path, &content, false).map_err(created(path.as_os_str()))?;
             } else {
                 make_parent(&path)?;
-                publish(&path, &content, None, None)?;
+                publish(&path, &content)?;
             }
         }
     }

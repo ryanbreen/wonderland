@@ -632,6 +632,9 @@
     {"id": "git-rename-onto-folder", "argv": ["-p1"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "git-rename-onto-folder", "tree": ["a", "d"]},
     {"id": "hunk-after-text", "argv": ["-p1"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "hunk-after-text", "tree": ["a"]},
     {"id": "surplus-line", "argv": ["-p1"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "surplus-line", "tree": ["a", "a.orig"]},
-    {"id": "merge-line-numbers", "argv": ["--merge", "f"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "merge-line-numbers", "tree": ["f"]}
+    {"id": "merge-line-numbers", "argv": ["--merge", "f"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "merge-line-numbers", "tree": ["f"]},
+    {"id": "cut-before-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-before-changes", "tree": ["f"]},
+    {"id": "context-cut-in-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-in-changes", "tree": ["f"]},
+    {"id": "context-cut-later", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-later", "tree": ["f"]}
   ]
 }

@@ -72,8 +72,11 @@ of the first. So does a patch that renames a file after a part that changes it. 
 .PP
 A folder that a rename or a deletion leaves empty is removed.
 .PP
-In a patch that renames or copies, all of the new files are written before any takes
-its place. If one cannot be written, no file changes, and the exit status is 2.
+In a patch that renames or copies, all of the new files and backups are written, in a
+folder beside their places whose name starts with .patch\-, before any file changes. If
+one cannot be written, or two of them have one place, no file changes, and the exit status
+is 2. Two names have one place when the file system takes them for one, as README and
+Readme on most Macs.
 .SS Backups
 .TP
 .B \-b
@@ -87,6 +90,9 @@ only when a numbered one is there.
 Put TEXT before the whole path, before the last component, or after the name.
 These make simple names, and combine. Missing directories are created. They
 do not ask for a backup, which takes \-b or an imperfect match.
+.PP
+A backup never takes the name of a file that the patch names, in either case of its
+letters. It is numbered then, as in x.~1~.
 .TP
 .B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
 Decide whether a patch that does not fit exactly causes a backup. It does,
@@ -143,6 +149,10 @@ rename or the deletion of that file is refused, it is kept too. If it has a back
 earlier in the input, the next one is numbered. A folder or a symbolic link in its place
 is an error, but see \-\-follow\-symlinks.
 .TP
+A backup in the place of a file of the patch
+With \-b, a patch for x and x.orig gives x the backup x.~1~. GNU patch writes it over
+x.orig.
+.TP
 Several commits in one input
 They apply one after another when there is text between them. GNU patch loses the first
 change to a file that a later commit renames. Without text between them, a file that is
@@ -150,7 +160,8 @@ changed and then copied is copied as it was before.
 .TP
 Other commands in an ed script
 GNU patch passes over them, also over the s/^\e.// of its own diff3, and the text is then
-not what the script is for.
+not what the script is for. After the first command, one without a line number is about the
+current line, so it is an error too.
 .TP
 Lines after a hunk
 A hunk that follows text after a hunk of the same file still applies. A line there that
