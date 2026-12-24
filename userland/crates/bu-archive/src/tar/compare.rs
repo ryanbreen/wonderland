@@ -2,7 +2,6 @@
 //! A difference returns 1. A damaged archive or missing operand returns 2.
 use super::*;
 use extract::Accounts;
-use std::io::IsTerminal;
 use std::{
     fs::{self, File},
     os::unix::fs::MetadataExt,
@@ -18,7 +17,7 @@ struct Comparison {
 impl Comparison {
     fn difference(&mut self, name: &[u8], reason: &str) -> Result<()> {
         self.differs = true;
-        let mut out = io::stdout().lock();
+        let mut out = Stdout::text(true);
         out.write_all(&bu_quote::shown(name, out.is_terminal()))?;
         writeln!(out, ": {reason}")
     }
@@ -70,7 +69,7 @@ impl Comparison {
             let target = o.source_metadata(&target);
             if !target.is_ok_and(|t| (t.dev(), t.ino()) == (m.dev(), m.ino())) {
                 self.differs = true;
-                let mut out = io::stdout().lock();
+                let mut out = Stdout::text(true);
                 let line = [name, b": Not linked to ", &e.link].concat();
                 out.write_all(&bu_quote::shown(&line, out.is_terminal()))?;
                 out.write_all(b"\n")?;

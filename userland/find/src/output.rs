@@ -110,10 +110,9 @@ impl Output {
                             precision,
                         } => {
                             if *code == 'Z' {
-                                eprintln!(
-                                    "find: getfilecon failed: ‘{}’: No data available",
-                                    e.path.as_os_str().as_bytes().diagnostic()
-                                );
+                                let name = e.path.as_os_str().as_bytes().diagnostic();
+                                let text = format!("getfilecon failed: ‘{name}’: No data available");
+                                DIAG.error(text, 1);
                                 s.failed = true;
                             }
                             let mut value = value(e, s.plan, *code, *time);

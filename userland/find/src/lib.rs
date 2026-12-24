@@ -482,10 +482,8 @@ impl Expr {
                         } else {
                             bu_diag::file_error(&err)
                         };
-                        eprintln!(
-                            "find: cannot delete ‘{}’: {message}",
-                            e.path.as_os_str().as_bytes().diagnostic()
-                        );
+                        let name = e.path.as_os_str().as_bytes().diagnostic();
+                        DIAG.error(format!("cannot delete ‘{name}’: {message}"), 1);
                         s.failed = true;
                         false
                     }
@@ -652,15 +650,13 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
             Ok(input) => Some(input),
             Err(e) if file == "-" => {
                 let reason = bu_diag::file_error(&e);
-                eprintln!("find: ‘(standard input)’: read error: {reason}");
+                DIAG.error(format!("‘(standard input)’: read error: {reason}"), 1);
                 return Ok(false);
             }
             Err(e) => {
-                eprintln!(
-                    "find: cannot open ‘{}’ for reading: {}",
-                    file.as_bytes().diagnostic(),
-                    bu_diag::file_error(&e)
-                );
+                let name = file.as_bytes().diagnostic();
+                let reason = bu_diag::file_error(&e);
+                DIAG.error(format!("cannot open ‘{name}’ for reading: {reason}"), 1);
                 return Ok(false);
             }
         },
@@ -690,7 +686,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.pop();
             }
             if bytes.is_empty() {
-                eprintln!("find: ‘{label}’:{record}: invalid zero-length file name");
+                DIAG.error(format!("‘{label}’:{record}: invalid zero-length file name"), 1);
                 s.failed = true;
                 continue;
             }

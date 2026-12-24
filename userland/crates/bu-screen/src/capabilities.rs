@@ -8,6 +8,13 @@ pub struct Entry {
     /// Strings beyond those that `capability` lists, by terminfo name.
     pub extra: &'static [(&'static str, &'static [u8])],
 }
+impl Entry {
+    /// Whether the terminal only prints lines, and cannot place text.
+    pub fn is_dumb(&self) -> bool {
+        self.name == DUMB
+    }
+}
+const DUMB: &str = "80-column dumb tty";
 /// The tab, return, and blink sequences that every terminal here but a dumb one
 /// has in common.
 macro_rules! extra {
@@ -57,7 +64,7 @@ pub fn entry(term: &str) -> Option<Entry> {
         "linux" => ("Linux console", 8),
         "ansi" => ("ansi/pc-term compatible with color", 8),
         "vt100" => ("DEC VT100 (w/advanced video)", 0),
-        "dumb" => ("80-column dumb tty", 0),
+        "dumb" => (DUMB, 0),
         name if name.starts_with("xterm-") => ("xterm terminal emulator (X Window System)", 8),
         _ => return None,
     };

@@ -288,7 +288,7 @@ pub fn write(
     match codec {
         None => match file {
             Some(mut f) => produce(&mut f),
-            None => produce(&mut io::stdout().lock()),
+            None => produce(&mut Stdout::archive(o.tar)),
         },
         Some(Program(program)) => {
             let mut child = launch(
@@ -303,9 +303,10 @@ pub fn write(
         }
         Some(codec) => {
             let (r, mut w) = io::pipe()?;
+            let tar = o.tar;
             let worker = thread::Builder::new().spawn(move || match file {
                 Some(f) => codec.encode(r, f),
-                None => codec.encode(r, io::stdout().lock()),
+                None => codec.encode(r, Stdout::archive(tar)),
             })?;
             let result = produce(&mut w);
             drop(w);

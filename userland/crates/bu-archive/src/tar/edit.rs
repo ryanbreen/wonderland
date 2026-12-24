@@ -337,7 +337,7 @@ pub(crate) fn run(
         let prefix = probe(&mut stdin)?;
         let source = prefix.as_slice().chain(stdin);
         if o.blocking.size <= o.blocking.buffer() {
-            return delete(o, source, io::stdout().lock())?.finish();
+            return delete(o, source, Stdout::archive(true))?.finish();
         }
         // A pipe cannot retract a partial record when no operand matched.
         // Spill to an unlinked file instead of holding a giant record in RAM.
@@ -346,7 +346,7 @@ pub(crate) fn run(
         let len = stage.stream_position()?;
         let size = o.blocking.size as u64;
         stage.rewind()?;
-        exact(&mut stage, &mut io::stdout().lock(), len - len % size)?;
+        exact(&mut stage, &mut Stdout::archive(true), len - len % size)?;
         return selection.finish();
     }
     let mut file = OpenOptions::new()

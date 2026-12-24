@@ -1439,6 +1439,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -4283,6 +4284,7 @@ name = "ls"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-choice",
  "bu-collate",
  "bu-color",
  "bu-diag",
@@ -4910,6 +4912,7 @@ name = "nice"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -6411,6 +6414,7 @@ dependencies = [
 name = "timeout"
 version = "0.1.5"
 dependencies = [
+ "bu-quote",
  "bu-run",
  "bu-sys",
 ]

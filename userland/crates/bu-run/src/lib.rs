@@ -71,9 +71,11 @@ pub fn command(name: &str, words: &[&OsStr]) -> Command {
 }
 // flock uses sysexits (EX_UNAVAILABLE) for an unsuccessful exec.
 pub fn launch_error(name: &str, cmd: &Command, error: io::Error) -> ! {
-    let mut msg = OsString::from("failed to run command ‘");
+    let mut msg = OsString::from("failed to run command ");
+    msg.push(&*bu_quote::marks("‘"));
     msg.push(cmd.get_program());
-    msg.push(format!("’: {}", file_error(&error)));
+    msg.push(&*bu_quote::marks("’"));
+    msg.push(format!(": {}", file_error(&error)));
     fail(
         name,
         msg,

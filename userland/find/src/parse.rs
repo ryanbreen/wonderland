@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
     }
     fn warning(&self, text: &str) {
         if self.warn {
-            eprintln!("find: warning: {text}")
+            DIAG.error(format!("warning: {text}"), 1);
         }
     }
     /// The message for an expression that ends where a term should be.
@@ -722,7 +722,9 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                         "all" | "exec" | "opt" | "rates" | "search" | "stat" | "time" | "tree" => {
                             plan.debug.insert(category.into());
                         }
-                        _ => eprintln!("find: Ignoring unrecognised debug flag ‘{category}’"),
+                        _ => {
+                            DIAG.error(format!("Ignoring unrecognised debug flag ‘{category}’"), 1);
+                        }
                     }
                 }
             }

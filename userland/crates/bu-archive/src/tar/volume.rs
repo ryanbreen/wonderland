@@ -532,7 +532,7 @@ impl Writer<'_> {
             return Err(bad("volume too small for continuation and data"));
         }
         if self.media.name == b"-" {
-            io::stdout().write_all(&prefix)?;
+            Stdout::archive(true).write_all(&prefix)?;
         } else {
             o.backup.archive(path(&self.media.name))?;
             let mut f = output(path(&self.media.name))?;
@@ -549,7 +549,7 @@ impl Writer<'_> {
         let n = buf.len().min((self.capacity - self.used) as usize);
         match self.file.as_mut() {
             Some(file) => file.write(&buf[..n]),
-            None => io::stdout().write(&buf[..n]),
+            None => Stdout::archive(true).write(&buf[..n]),
         }
     }
 
@@ -594,7 +594,7 @@ impl Write for Writer<'_> {
     fn flush(&mut self) -> Result<()> {
         match self.file.as_mut() {
             Some(f) => f.flush(),
-            None => io::stdout().flush(),
+            None => Stdout::archive(true).flush(),
         }
     }
 }

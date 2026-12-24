@@ -116,7 +116,16 @@ fn read_error(error: &io::Error) -> String {
 }
 
 fn write_error(error: &io::Error) -> String {
-    format!("could not write output file: {}", file_error(error))
+    format!("{WRITE_ERROR}: {}", file_error(error))
+}
+const WRITE_ERROR: &str = "could not write output file";
+
+/// The commands that print a number word a failed write in their own way.
+fn print_error(message: String) -> String {
+    match message.strip_prefix(WRITE_ERROR) {
+        Some(reason) => format!("error writing to stdout{reason}"),
+        None => message,
+    }
 }
 
 fn open_error(path: &std::ffi::OsStr) {
@@ -389,10 +398,10 @@ impl Machine {
                         }
                         self.stack.push(Value::Text(s.into()))
                     }
-                    'p' => {
-                        self.show(self.top()?)?;
-                        output(b"\n")?
-                    }
+                    'p' => self
+                        .show(self.top()?)
+                        .and_then(|()| output(b"\n"))
+                        .map_err(print_error)?,
                     'f' => {
                         for v in self.stack.iter().rev() {
                             self.show(v)?;
@@ -401,7 +410,7 @@ impl Machine {
                     }
                     'n' => {
                         let v = self.pop()?;
-                        self.show(&v)?
+                        self.show(&v).map_err(print_error)?
                     }
                     'a' => {
                         let byte = match self.pop()? {

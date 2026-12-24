@@ -191,7 +191,8 @@ pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
     pub fn error(&self, reason: impl Reason, status: u8) -> ExitCode {
         if let Ok(mut err) = bu_io::stderr() {
-            let _ = writeln!(err, "{}: {}", self.0, reason.text());
+            let text = reason.text();
+            let _ = writeln!(err, "{}: {}", self.0, bu_quote::marks(&text));
         }
         status.into()
     }

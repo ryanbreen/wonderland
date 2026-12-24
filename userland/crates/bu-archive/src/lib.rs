@@ -12,12 +12,14 @@ mod names;
 mod progress;
 mod reporting;
 mod selection;
+mod standard;
 mod tar;
 mod unpack;
 pub mod zip;
 
 use args::Options;
 use io::Result;
+use standard::Stdout;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -312,7 +314,8 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     let mut meter = None;
-    let result = run(is_tar, version, argv, &mut meter);
+    let result = run(is_tar, version, argv, &mut meter)
+        .and_then(|status| Stdout::text(is_tar).flush().map(|()| status));
     let prog = if is_tar { "tar" } else { "cpio" };
     if result
         .as_ref()

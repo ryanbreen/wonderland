@@ -284,10 +284,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let result = match val("output") {
         Some(path) => match output(path, &p.operands) {
-            Ok(file) => bu_io::buffered(file, |out| run(out)),
+            Ok(file) => bu_io::buffered(bu_diag::Labeled::new(WRITING, file), |out| run(out)),
             Err(e) => return diag.operand(path, bu_diag::file_error(&e)),
         },
         None => bu_diag::stdout(|out| run(out)),
     };
-    diag.finish(result, u8::from(failed || cv.discarded))
+    match &result {
+        Err(e) if bu_diag::is_write_error(e) => {
+            let reason = bu_diag::write_reason(e).unwrap_or_default();
+            diag.error(format!("{WRITING}: {reason}"), 1)
+        }
+        _ => diag.finish(result, u8::from(failed || cv.discarded)),
+    }
 }
+const WRITING: &str = "conversion stopped due to problem in writing the output";
