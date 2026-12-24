@@ -121,16 +121,6 @@ Once START are, sshd turns away RATE percent of the new ones, more as their
 number grows, and all of them from FULL on. START alone turns away every
 one from there on.
 .TP
-.B LoginGraceTime TIME
-How long a connection may take to log in (default 2m): seconds, or numbers
-with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
-.TP
-.B MaxStartups START[:RATE:FULL]
-How many connections may be waiting to log in (default 10:30:100).
-Once START are, sshd turns away RATE percent of the new ones, more as their
-number grows, and all of them from FULL on. START alone turns away every
-one from there on.
-.TP
 .B PermitRootLogin VALUE
 Accepts yes, no, prohibit\-password, without\-password, and
 forced\-commands\-only. Root never logs in, whatever the value.

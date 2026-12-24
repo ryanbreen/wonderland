@@ -1142,6 +1142,18 @@ fn a_failed_home_changes_no_account() {
     assert!(!root.join("one").exists());
     let db = snapshot(&root).unwrap();
     assert!(lookup(&db.passwords, b"one").is_err());
+    // A directory that is there will do, and nothing else.
+    fs::write(root.join("file"), b"kept").unwrap();
+    std::os::unix::fs::symlink("/nowhere", root.join("link")).unwrap();
+    fs::create_dir(root.join("two")).unwrap();
+    for (home, fine) in [("file", false), ("link", false), ("two", true)] {
+        let lines = format!("two:abcdefgh:::Two:/{home}:/bin/sh\n");
+        let result = pinned(&root, "newusers", lines.as_bytes());
+        assert_eq!(result.status.success(), fine, "{home}: {result:?}");
+        let db = snapshot(&root).unwrap();
+        assert_eq!(lookup(&db.passwords, b"two").is_ok(), fine, "{home}");
+    }
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"kept");
     fs::remove_dir_all(root).unwrap();
 }
 

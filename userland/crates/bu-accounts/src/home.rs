@@ -92,11 +92,11 @@ impl Made {
         Ok(())
     }
 
-    /// Make the empty home of one of several accounts. Whatever has its name
-    /// already stays.
+    /// Make the empty home of one of several accounts. A directory that is
+    /// there already stays as it is, and anything else in its place is an error.
     pub fn plain_home(&mut self, path: PathBuf, (uid, gid): Ids) -> std::io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(&path) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && path.exists() => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && path.is_dir() => return Ok(()),
             made => made?,
         }
         self.parents.push(path.clone());
