@@ -152,6 +152,44 @@
         "db/etc/gshadow",
         "db/etc/gshadow.lock"
       ]
+    },
+    {
+      "id": "unchanged",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "env": {
+        "EDITOR": ":"
+      }
+    },
+    {
+      "id": "unchanged-protected",
+      "argv": [
+        "-R",
+        "db",
+        "-s"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "env": {
+        "EDITOR": ":"
+      }
+    },
+    {
+      "id": "unchanged-quiet",
+      "argv": [
+        "-R",
+        "db",
+        "-q"
+      ],
+      "source": "manual",
+      "fixture": "accounts",
+      "env": {
+        "EDITOR": ":"
+      }
     }
   ],
   "provenance": "The fixture editors check or change their argument. The manual specifies the locks and the editor. The question about the paired file and the messages are ours."

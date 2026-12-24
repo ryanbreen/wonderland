@@ -461,7 +461,8 @@ fn month(format: &[u8]) -> Option<usize> {
 }
 
 /// The words with spaces after each abbreviated month that is shorter than
-/// the longest one, or nothing if all have one width.
+/// the longest one, or before one that is a number, as in `1月`. Nothing if
+/// all have one width.
 pub(super) fn aligned(times: &Times) -> Option<Times> {
     let widths = times.short_months.each_ref().map(|name| width(name));
     let most = widths.into_iter().max()?;
@@ -470,8 +471,22 @@ pub(super) fn aligned(times: &Times) -> Option<Times> {
     }
     let mut times = times.clone();
     for (name, width) in times.short_months.iter_mut().zip(widths) {
-        name.to_mut()
-            .extend(std::iter::repeat_n(b' ', most - width));
+        let is_number = name.first().is_some_and(u8::is_ascii_digit);
+        let at = if is_number { 0 } else { name.len() };
+        let spaces = std::iter::repeat_n(b' ', most - width);
+        name.to_mut().splice(at..at, spaces);
     }
     Some(times)
+}
+
+#[test]
+fn months_that_are_numbers_end_in_one_column() {
+    let mut times = bu_nls::times::C.clone();
+    let names = std::array::from_fn(|i| format!("{}\u{6708}", i + 1).into_bytes().into());
+    times.short_months = names;
+    let names = aligned(&times).unwrap().short_months;
+    assert_eq!(*names[0], *" 1\u{6708}".as_bytes());
+    assert_eq!(*names[11], *"12\u{6708}".as_bytes());
+    times.short_months[0] = b"Jan"[..].into();
+    assert_eq!(*aligned(&times).unwrap().short_months[0], *b"Jan ");
 }

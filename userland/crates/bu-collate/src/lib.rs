@@ -5,8 +5,10 @@ use std::cmp::Ordering;
 
 mod general;
 mod raw;
+mod weights;
 pub use general::general_rank;
 pub use raw::{bytes, find, word};
+pub use weights::{Collation, Weights, PRIMARY_ROOM};
 
 /// Entries that start with a dot come first, the shortest names before all.
 fn priority(mut name: impl Iterator<Item = u8>) -> u8 {

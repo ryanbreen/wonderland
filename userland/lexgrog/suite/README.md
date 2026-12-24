@@ -11,6 +11,8 @@ These differ on purpose, and no case records them:
   where the reference drops the rest of the summary;
 - `\f[B]` is a font change, `\[u00E9]` is its character, `\*(lq` and `\*(rq` are
   quotation marks, and `\(rs` is a backslash;
+- a page in Shift_JIS keeps its backslashes. The reference finds no summary with
+  `-E SHIFT_JIS`, and leaves out the letters of a page that declares it;
 - an empty name, as in `foo,, bar`, is skipped.
 
 The host tests (`cargo test -p lexgrog`) cover those, a missing operand, and the help

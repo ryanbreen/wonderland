@@ -19,3 +19,47 @@ fn latin9_and_windows_have_distinct_euro_positions() {
     cv.convert(&[0x80, 0x81, 0xc0][..], &mut result).unwrap();
     assert_eq!(result, [0xa4, 0xc0]);
 }
+
+#[test]
+fn a_mark_sets_the_order_of_its_file() {
+    let mut cv = Converter::new("UTF-16", "UTF-8").unwrap();
+    let mut result = Vec::new();
+    // The one without a mark has the order of the one before it.
+    for file in [b"\xfe\xff\0a", b"\xff\xfeb\0", b"\xfe\xff\0c", b"\0d\0e"] {
+        cv.convert(&file[..], &mut result).unwrap();
+    }
+    assert_eq!(result, b"abcde");
+}
+
+/// Input that comes only once the output so far has a text.
+struct Waiting<'a>(&'a std::cell::RefCell<Vec<u8>>, Vec<(&'a str, &'a str)>);
+impl Read for Waiting<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.1.is_empty() {
+            return Ok(0);
+        }
+        let (wanted, next) = self.1.remove(0);
+        assert_eq!(self.0.borrow()[..], *wanted.as_bytes());
+        buf[..next.len()].copy_from_slice(next.as_bytes());
+        Ok(next.len())
+    }
+}
+struct Seen<'a>(&'a std::cell::RefCell<Vec<u8>>);
+impl Write for Seen<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_replaced_character_does_not_wait_for_more_input() {
+    let seen = Default::default();
+    let input = Waiting(&seen, vec![("", "caf\u{e9}\n"), ("caf?\n", "\u{e9}")]);
+    let mut cv = Converter::new("UTF-8", "ASCII").unwrap();
+    cv.translit = Some(Translit::BuiltIn { c_locale: true });
+    cv.convert(input, &mut Seen(&seen)).unwrap();
+    assert_eq!(seen.borrow()[..], *b"caf?\n?");
+}

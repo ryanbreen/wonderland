@@ -1,0 +1,3 @@
+{prog}: left:6: is not sorted: ch 6
+{prog}: right:3: is not sorted: ab z
+{prog}: input is not in sorted order

@@ -56,26 +56,35 @@ impl Style {
     }
 
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
-        self.write(text, Charset::of_locale(), plain_marks())
+        self.write(text, Charset::of_locale(), plain_marks(), false)
+    }
+
+    /// Quote the name of a directory that ls puts before a colon, so that no
+    /// colon of the name is taken for that one.
+    pub fn quote_heading(self, text: &[u8]) -> Vec<u8> {
+        self.write(text, Charset::of_locale(), plain_marks(), true)
     }
 
     /// Quote text whose characters are those of CHARSET.
     pub fn quote_in(self, text: &[u8], charset: Charset) -> Vec<u8> {
-        self.write(text, charset, charset == Charset::Bytes)
+        self.write(text, charset, charset == Charset::Bytes, false)
     }
 
-    fn write(self, text: &[u8], charset: Charset, plain: bool) -> Vec<u8> {
+    fn write(self, text: &[u8], charset: Charset, plain: bool, heading: bool) -> Vec<u8> {
+        let colon = heading && text.contains(&b':');
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
-            Self::Shell | Self::ShellAlways | Self::ShellEscape => {
-                return shell(text, self, false, charset)
+            Self::Shell | Self::ShellEscape => return shell(text, self, colon, false, charset),
+            Self::ShellAlways => return shell(text, self, true, heading, charset),
+            Self::ShellEscapeAlways => {
+                return shell(text, Self::ShellEscape, true, heading, charset)
             }
-            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true, charset),
             Self::CMaybe => {
                 // Quotation marks only where a character needs its escape.
-                let escaped = text.contains(&b'"') || charset.units(text).any(nonprinting);
+                let escaped = colon || text.contains(&b'"');
+                let escaped = escaped || charset.units(text).any(nonprinting);
                 return if escaped {
-                    Self::C.write(text, charset, plain)
+                    Self::C.write(text, charset, plain, false)
                 } else {
                     text.to_vec()
                 };
@@ -94,7 +103,8 @@ impl Style {
             } else {
                 if bytes == b"\\"
                     || bytes == close.as_bytes()
-                    || (self == Self::Escape && bytes == b" ")
+                    || (self == Self::Escape && bytes == b" " && !heading)
+                    || (heading && bytes == b":")
                 {
                     out.push(b'\\');
                 }
@@ -160,12 +170,11 @@ fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&[b'\\', code]);
 }
 
-fn shell(text: &[u8], style: Style, force: bool, charset: Charset) -> Vec<u8> {
+fn shell(text: &[u8], style: Style, force: bool, colons: bool, charset: Charset) -> Vec<u8> {
     let unprintable = charset.units(text).any(nonprinting);
     let ansi = style == Style::ShellEscape && unprintable;
     let needs_quotes = force
         || ansi
-        || style == Style::ShellAlways
         || text.is_empty()
         || matches!(text.first(), Some(b'~' | b'#'))
         || matches!(text, b"{" | b"}")
@@ -184,7 +193,14 @@ fn shell(text: &[u8], style: Style, force: bool, charset: Charset) -> Vec<u8> {
             b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b) && (i > 0 || !b"#~".contains(b))
         })
     {
-        return [b"\"".as_slice(), text, b"\""].concat();
+        let mut out = vec![b'"'];
+        for &b in text {
+            // The original does this, though a shell keeps the backslash.
+            out.extend((colons && b == b':').then_some(b'\\'));
+            out.push(b);
+        }
+        out.push(b'"');
+        return out;
     }
     // Alternate single-quoted text and ANSI-C strings. Adjacent nonprinting
     // units share one dollar-quoted span, even across malformed sequences.

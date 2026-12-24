@@ -3,8 +3,9 @@
 use crate::expand::Text;
 pub use bu_bytes::Charset;
 use bu_bytes::Unit;
+use bu_collate::Collation;
 use bu_locale::Class;
-use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path};
+use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
 
 #[derive(Clone)]
 enum Token {
@@ -25,8 +26,51 @@ enum Token {
 
 #[derive(Clone)]
 enum Element {
-    Range(Unit, Unit),
+    Span(Span),
     Class(Class),
+}
+
+/// The characters from one to another, with both.
+#[derive(Clone)]
+struct Span {
+    low: Unit,
+    high: Unit,
+    ranges: Ranges,
+    /// Nothing where the numbers of the characters decide.
+    collation: Option<Rc<Collation>>,
+}
+
+impl Span {
+    fn new(low: Unit, high: Unit, ranges: Ranges) -> Self {
+        Self {
+            low,
+            high,
+            ranges,
+            collation: None,
+        }
+    }
+
+    fn has(&self, unit: Unit) -> bool {
+        match (self.low, self.high, unit) {
+            (Unit::Scalar(low), Unit::Scalar(high), Unit::Scalar(c)) => {
+                // The ends can be in order by their numbers alone.
+                let is_in = self.are_ordered(low, c) && self.are_ordered(c, high);
+                is_in && self.are_ordered(low, high)
+            }
+            _ => self.low == unit,
+        }
+    }
+
+    fn are_ordered(&self, a: char, b: char) -> bool {
+        match &self.collation {
+            Some(collation) if self.ranges == Ranges::Localized || a.max(b) > '\u{ff}' => {
+                let (mut one, mut other) = ([0; 4], [0; 4]);
+                let (a, b) = (a.encode_utf8(&mut one), b.encode_utf8(&mut other));
+                collation.compare(a.as_bytes(), b.as_bytes()).is_le()
+            }
+            _ => a <= b,
+        }
+    }
 }
 
 impl Token {
@@ -36,10 +80,7 @@ impl Token {
             Self::Any | Self::Many => true,
             Self::Set { negated, items } => {
                 let found = items.iter().any(|item| match (item, unit) {
-                    (Element::Range(Unit::Scalar(a), Unit::Scalar(b)), Unit::Scalar(c)) => {
-                        (a..=b).contains(&&c)
-                    }
-                    (Element::Range(a, _), _) => *a == unit,
+                    (Element::Span(span), _) => span.has(unit),
                     (Element::Class(class), Unit::Scalar(c)) => class.matches(c),
                     (Element::Class(_), Unit::Invalid(_)) => false,
                 });
@@ -147,6 +188,31 @@ fn tokens(chars: &[Char], range: Range<usize>, closings: &[usize], depth: usize)
         });
     }
     tokens
+}
+
+/// Give the ranges the order that the locale has for characters.
+fn localize(tokens: &mut [Token], ranges: Ranges, collation: &dyn Fn() -> Rc<Collation>) {
+    for token in tokens {
+        match token {
+            Token::Set { items, .. } => {
+                for item in items {
+                    let Element::Span(span) = item else { continue };
+                    if span.low != span.high && span.ranges != Ranges::Numbered {
+                        if ranges == Ranges::Localized {
+                            span.ranges = ranges;
+                        }
+                        span.collation = Some(collation()).filter(|c| c.weights().is_some());
+                    }
+                }
+            }
+            Token::Group { options, .. } => {
+                for tokens in options {
+                    localize(tokens, ranges, collation);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The same tokens for text that is reversed.
@@ -311,6 +377,18 @@ pub struct Pattern {
     folds: bool,
 }
 
+/// What decides which characters a range such as `a-z` has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Ranges {
+    /// The numbers of the characters.
+    #[default]
+    Numbered,
+    /// The same between the first 256 of them, and the locale for others.
+    Mixed,
+    /// The locale.
+    Localized,
+}
+
 /// What a pattern can have, and what it does with letters.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Rules {
@@ -318,6 +396,7 @@ pub struct Rules {
     /// Groups such as `@(a|b)`.
     pub groups: bool,
     pub folds: bool,
+    pub ranges: Ranges,
 }
 
 /// How pathnames are found.
@@ -382,17 +461,21 @@ fn set(chars: &[Char]) -> Option<(Token, usize)> {
             return Some((Token::Set { negated, items }, i + 1));
         }
         let mut low = chars.get(i)?.0;
+        // A name such as `[.a.]` asks for the order of the locale.
+        let mut ranges = Ranges::Mixed;
         if let Some((kind, name, len)) = bracketed(&chars[i..]) {
             i += len;
             if kind == ':' {
                 // The two names that POSIX does not have.
                 match &name[..] {
                     "word" => {
+                        low = Unit::Scalar('_');
                         items.push(Element::Class(Class::Alnum));
-                        items.push(Element::Range(Unit::Scalar('_'), Unit::Scalar('_')));
+                        items.push(Element::Span(Span::new(low, low, Ranges::Numbered)));
                     }
                     "ascii" => {
-                        items.push(Element::Range(Unit::Scalar('\0'), Unit::Scalar('\x7f')));
+                        let [low, high] = ['\0', '\x7f'].map(Unit::Scalar);
+                        items.push(Element::Span(Span::new(low, high, Ranges::Numbered)));
                     }
                     _ => items.push(Element::Class(class(&name)?)),
                 }
@@ -400,6 +483,12 @@ fn set(chars: &[Char]) -> Option<(Token, usize)> {
             }
             let mut name = name.chars();
             low = Unit::Scalar(name.next().filter(|_| name.next().is_none())?);
+            if kind == '=' {
+                // No range starts here.
+                items.push(Element::Span(Span::new(low, low, Ranges::Numbered)));
+                continue;
+            }
+            ranges = Ranges::Localized;
         } else {
             if is(i, '\\') {
                 i += 1;
@@ -412,6 +501,7 @@ fn set(chars: &[Char]) -> Option<(Token, usize)> {
             i += 1;
             if let Some((_, name, len)) = bracketed(&chars[i..]) {
                 high = Unit::Scalar(name.chars().next()?);
+                ranges = Ranges::Localized;
                 i += len;
             } else {
                 i += usize::from(is(i, '\\'));
@@ -419,7 +509,7 @@ fn set(chars: &[Char]) -> Option<(Token, usize)> {
                 i += 1;
             }
         }
-        items.push(Element::Range(low, high));
+        items.push(Element::Span(Span::new(low, high, ranges)));
     }
 }
 
@@ -433,8 +523,17 @@ impl Pattern {
         self.tokens.is_empty()
     }
 
-    pub fn new(text: &Text, rules: Rules) -> Self {
-        Self::from_chars(marked(text, rules.charset), rules)
+    pub fn new(text: &Text, rules: Rules, collation: &dyn Fn() -> Rc<Collation>) -> Self {
+        Self::from_chars(marked(text, rules.charset), rules).localized(rules, collation)
+    }
+
+    /// The same pattern with the order of the locale where the rules ask for
+    /// it. A pattern without a range does not need the locale.
+    pub fn localized(mut self, rules: Rules, collation: &dyn Fn() -> Rc<Collation>) -> Self {
+        if rules.ranges != Ranges::Numbered {
+            localize(&mut self.tokens, rules.ranges, collation);
+        }
+        self
     }
 
     fn from_chars(mut chars: Vec<Char>, rules: Rules) -> Self {
@@ -745,14 +844,18 @@ pub fn is_active(text: &Text, groups: bool) -> bool {
 }
 
 /// The existing paths that match, sorted. The list can be empty.
-pub fn glob(text: &Text, how: &Paths) -> Vec<Vec<u8>> {
+pub fn glob(text: &Text, how: &Paths, collation: &dyn Fn() -> Rc<Collation>) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
     // Paths still to extend, with the place in the text each has reached.
     let mut paths = vec![(Vec::new(), 0)];
     while let Some((prefix, start)) = paths.pop() {
-        walk(prefix, text, start, how, &mut paths, &mut found);
+        walk(prefix, text, start, how, collation, &mut paths, &mut found);
     }
-    found.sort_unstable();
+    if found.len() > 1 {
+        let collation = collation();
+        // The bytes decide between paths that a locale has as equal.
+        found.sort_unstable_by(|a, b| collation.compare(a, b).then_with(|| a.cmp(b)));
+    }
     if how.deep {
         // Two `**` can reach the same file in more than one way.
         found.dedup();
@@ -845,6 +948,7 @@ fn walk(
     text: &Text,
     mut start: usize,
     how: &Paths,
+    collation: &dyn Fn() -> Rc<Collation>,
     paths: &mut Vec<(Vec<u8>, usize)>,
     found: &mut Vec<Vec<u8>>,
 ) {
@@ -876,7 +980,7 @@ fn walk(
     let plain = !chars
         .iter()
         .any(|(unit, quoted)| !quoted && unit.scalar().is_some_and(|c| "*?[\\+@!".contains(c)));
-    let pattern = Pattern::from_chars(chars, how.rules);
+    let pattern = Pattern::from_chars(chars, how.rules).localized(how.rules, collation);
     if plain && how.rules.folds {
         prefix.extend(&bytes[start..end]);
         paths.push((prefix, end));

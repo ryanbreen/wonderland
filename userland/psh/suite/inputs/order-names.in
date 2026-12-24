@@ -1,0 +1,5 @@
+printf '<%s>' *; echo
+printf '<%s>' */; echo
+LC_COLLATE=C
+printf '<%s>' *; echo
+printf '<%s>' */; echo

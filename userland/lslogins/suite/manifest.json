@@ -178,6 +178,296 @@
       ],
       "source": "gnu",
       "fixture": "accounts"
+    },
+    {
+      "id": "hashes",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,PWD-EMPTY,PWD-LOCK,PWD-DENY,PWD-METHOD"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "numbers",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,UID",
+        "-l",
+        "3001,0xbba,05673,+3004, 3005,4294970302,h07,2001,3000"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "bad-numbers",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,UID",
+        "-l",
+        "08,3001 ,99999999999999999999,3099,h01"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "group-number",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,UID",
+        "-g",
+        "200"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "group-name-of-digits",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,UID",
+        "-g",
+        "300"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "one-by-number",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        "3004"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "absent-number",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        "3099"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "empty-user",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        ""
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "bad-number",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        "08"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "table",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "btmp",
+        "--lastlog-file",
+        "lastlog",
+        "-l",
+        "alpha,beta"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "aligned",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "btmp",
+        "--lastlog-file",
+        "lastlog",
+        "-a",
+        "-p",
+        "-L",
+        "-f",
+        "-l",
+        "alpha,beta"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "one-user",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "btmp",
+        "--lastlog-file",
+        "lastlog",
+        "alpha"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "iso-login",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "btmp",
+        "--lastlog-file",
+        "lastlog",
+        "--time-format",
+        "iso",
+        "-o",
+        "USER,LAST-LOGIN",
+        "-l",
+        "alpha"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "full-login",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "btmp",
+        "--lastlog-file",
+        "lastlog",
+        "--time-format",
+        "full",
+        "-o",
+        "USER,LAST-LOGIN",
+        "-l",
+        "alpha"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "one-chosen-columns",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        "-o",
+        "UID,SHELL,PWD-MIN,PWD-MAX,USER",
+        "h03"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "one-bad-column",
+      "argv": [
+        "-R",
+        "db",
+        "--wtmp-file",
+        "wtmp",
+        "--btmp-file",
+        "wtmp",
+        "--lastlog-file",
+        "wtmp",
+        "-o",
+        "BAD",
+        "h03"
+      ],
+      "source": "gnu",
+      "fixture": "hashes"
+    },
+    {
+      "id": "supplementary",
+      "argv": [
+        "-R",
+        "db",
+        "-c",
+        "-o",
+        "USER,SUPP-GROUPS,SUPP-GIDS",
+        "-l",
+        "h01,h02,h03"
+      ],
+      "source": "gnu",
+      "fixture": "groups"
+    },
+    {
+      "id": "output-and-pwd",
+      "argv": [
+        "-R",
+        "db",
+        "-p",
+        "-o",
+        "+UID"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

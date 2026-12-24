@@ -654,7 +654,8 @@ impl Files {
     pub(super) fn before(&self, root: &Path) -> Result<ac::Made> {
         let mut made = ac::Made::default();
         if let Some((from, to)) = &self.moved {
-            made.move_home(from.clone(), to.clone())?;
+            made.move_home(from.clone(), to.clone())
+                .map_err(|why| Kind::Files.with(why))?;
         }
         let Some(new) = &self.new else {
             return Ok(made);
@@ -704,17 +705,30 @@ impl Files {
         if new != user {
             rename_mailbox(root, user, new, to.0);
         }
-        const SHOWN: usize = 10;
-        for why in failed.iter().take(SHOWN) {
-            eprintln!("{tool}: {why}");
-        }
-        if failed.len() > SHOWN {
-            eprintln!("{tool}: and {} more", failed.len() - SHOWN);
-        }
+        name_files(tool, &failed);
         match failed.is_empty() {
             true => Ok(()),
             false => Err(Kind::Files.with("Failed to change ownership of the home directory")),
         }
+    }
+    /// Say what had to stay in the old home of an account that has moved.
+    pub(super) fn left_behind(&self, tool: &str, kept: &[String]) {
+        name_files(tool, kept);
+        if let (Some((from, _)), false) = (&self.moved, kept.is_empty()) {
+            let from = from.as_os_str().as_bytes();
+            warning(tool, &[b"warning: failed to completely remove old home directory ", from]);
+        }
+    }
+}
+
+/// Name the first files with which something failed.
+fn name_files(tool: &str, failed: &[String]) {
+    const SHOWN: usize = 10;
+    for why in failed.iter().take(SHOWN) {
+        eprintln!("{tool}: {why}");
+    }
+    if failed.len() > SHOWN {
+        eprintln!("{tool}: and {} more", failed.len() - SHOWN);
     }
 }
 

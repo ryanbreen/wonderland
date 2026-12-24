@@ -1,0 +1,71 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "db",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/etc/default",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/home",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "db/srv",
+      "mode": "0755"
+    },
+    {
+      "path": "db/etc/login.defs",
+      "kind": "file",
+      "mode": "0644",
+      "text": "USERGROUPS_ENAB yes\nUID_MIN 1000\nUID_MAX 60000\nSYS_UID_MIN 100\nSYS_UID_MAX 999\nGID_MIN 1000\nGID_MAX 60000\nSYS_GID_MIN 100\nSYS_GID_MAX 999\n"
+    },
+    {
+      "path": "db/etc/default/useradd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "SHELL=/bin/sh\n"
+    },
+    {
+      "path": "db/etc/passwd",
+      "kind": "file",
+      "mode": "0644",
+      "text": "h00:x:3000:100::/:/bin/sh\nh01:x:3001:100::/:/bin/sh\nh02:x:3002:100::/:/bin/sh\nh03:x:3003:100::/:/bin/sh\nh04:x:3004:100::/:/bin/sh\nh05:x:3005:100::/:/bin/sh\nh06:x:3006:100::/:/bin/sh\nh07:x:3007:100::/:/bin/sh\nh08:x:3008:100::/:/bin/sh\nh09:x:3009:100::/:/bin/sh\nh10:x:3010:100::/:/bin/sh\nh11:x:3011:100::/:/bin/sh\nh12:x:3012:100::/:/bin/sh\nh13:x:3013:100::/:/bin/sh\nh14:x:3014:100::/:/bin/sh\nh15:x:3015:100::/:/bin/sh\nh16:x:3016:100::/:/bin/sh\nh17:x:3017:100::/:/bin/sh\nh18:x:3018:100::/:/bin/sh\nh19:x:3019:100::/:/bin/sh\nh20:x:3020:100::/:/bin/sh\nh21:x:3021:100::/:/bin/sh\nh22:x:3022:100::/:/bin/sh\nh23:x:3023:100::/:/bin/sh\nh24:x:3024:100::/:/bin/sh\nh25:x:3025:100::/:/bin/sh\nh26:x:3026:100::/:/bin/sh\nh27:x:3027:100::/:/bin/sh\nh28:x:3028:100::/:/bin/sh\nh29:x:3029:100::/:/bin/sh\nh30:x:3030:100::/:/bin/sh\nh31:x:3031:100::/:/bin/sh\nh32:x:3032:100::/:/bin/sh\nh33:x:3033:100::/:/bin/sh\nh34:x:3034:100::/:/bin/sh\nh35:x:3035:100::/:/bin/sh\n2001:x:3100:100::/:/bin/sh\n"
+    },
+    {
+      "path": "db/etc/shadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "h00:!$6$ab:20000:0:99999:7:::\nh01:!$6$ab$:20000:0:99999:7:::\nh02:!$6$$cd:20000:0:99999:7:::\nh03:!$6$ab$cdef:20000:0:99999:7:::\nh04:$6$ab$cdef:20000:0:99999:7:::\nh05:!$6$rounds=5000$ab$cd:20000:0:99999:7:::\nh06:!$6$ab$c d:20000:0:99999:7:::\nh07:!$6$ab$cd$e:20000:0:99999:7:::\nh08:$1$ab$cd:20000:0:99999:7:::\nh09:!$2a$05$ab:20000:0:99999:7:::\nh10:$2b$05$ab:20000:0:99999:7:::\nh11:!$2b$05abcdef:20000:0:99999:7:::\nh12:$2y$05$ab:20000:0:99999:7:::\nh13:$3$$cd:20000:0:99999:7:::\nh14:$5$ab$cd:20000:0:99999:7:::\nh15:$7$abcd:20000:0:99999:7:::\nh16:$8$ab$cd:20000:0:99999:7:::\nh17:$9$ab$cd:20000:0:99999:7:::\nh18:$a$ab$cd:20000:0:99999:7:::\nh19:$ab$ab$cd:20000:0:99999:7:::\nh20:$sha1$ab$cd:20000:0:99999:7:::\nh21:$md5$ab$cd:20000:0:99999:7:::\nh22:$2b:20000:0:99999:7:::\nh23:$9:20000:0:99999:7:::\nh24:*$1$:20000:0:99999:7:::\nh25:!$6$ab$cd.ef/G:20000:0:99999:7:::\nh26:$6$ab$cd_ef:20000:0:99999:7:::\nh27:$_$ab$c:20000:0:99999:7:::\nh28:!:20000:0:99999:7:::\nh29:!!:20000:0:99999:7:::\nh30:*:20000:0:99999:7:::\nh31:!*:20000:0:99999:7:::\nh32::20000:0:99999:7:::\nh33:x:20000:0:99999:7:::\nh34:ab.cdefghijkl:20000:0:99999:7:::\nh35:_abcdefghijklmnopqrs:20000:0:99999:7:::\n2001:*:20000::::::\n"
+    },
+    {
+      "path": "db/etc/group",
+      "kind": "file",
+      "mode": "0644",
+      "text": "users:x:100:\nteam:x:200:h03,h04\n300:x:400:h05\n"
+    },
+    {
+      "path": "db/etc/gshadow",
+      "kind": "file",
+      "mode": "0600",
+      "text": "users:!::\nteam:!::h03,h04\n300:!::h05\n"
+    },
+    {
+      "path": "wtmp",
+      "kind": "file",
+      "mode": "0644",
+      "text": ""
+    }
+  ]
+}

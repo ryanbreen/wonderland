@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **587 commands.** 586 stand in for programs from 88 existing packages, and the other
+- **588 commands.** 587 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **560,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -90,7 +90,7 @@ the project's test tools and shared libraries.
 | **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
 | **adduser** | 4 | `addgroup adduser delgroup deluser` |
-| **sudo** | 3 | `sudo sudoedit visudo` |
+| **sudo** | 4 | `sudo sudoedit sudoreplay visudo` |
 | **cron** | 2 | `cron crontab` |
 | **cronie** | 2 | `crond cronnext` |
 | **anacron** | 1 | `anacron` |
@@ -197,13 +197,14 @@ Some of these names are large programs in their own right:
   the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. `man` also reads compressed pages. 592 manual pages come with the
+  formatter written here. `man` also reads compressed pages. 593 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
-  `sudoedit` runs your editor without the other user's rights.
+  `sudoedit` runs your editor without the other user's rights, and `sudoreplay` plays the
+  sessions that the policy has `sudo` log.
 
 And some facts about the whole:
 
@@ -455,13 +456,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,850 cases. bcapture records the 11,785 marked
-`"source":"gnu"`, and the 1,065 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,275 rows, for 577 commands: 12,158 name a pinned reference
-program (417 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 13,012 cases. bcapture records the 11,932 marked
+`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,431 rows, for 578 commands: 12,314 name a pinned reference
+program (426 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 610 of 12,850
-cases have no ORACLE row (610 of the 1,065 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 616 of 13,012
+cases have no ORACLE row (616 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
