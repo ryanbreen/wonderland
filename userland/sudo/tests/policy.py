@@ -266,6 +266,25 @@ def test_time_limits():
     kill = subprocess.run(["/bin/sh", "-c", f"kill -STOP {child.pid} || kill -KILL {child.pid}"], user=2001, group=2001,
                           extra_groups=(), capture_output=True)
     assert kill.returncode != 0 and child.wait(20) == -signal.SIGHUP, kill
+    # Nor can the terminal, where the command shares it: by a key, by a read of another program in a background job, or
+    # when the caller continues the command without its sudo.
+    policy("Defaults !use_pty, user_command_timeouts\n" + rule)
+    for ignored, after, key, seen in (("TSTP", "", b"\x1a", b"Hangup"), ("TTIN", " | (sleep 1; cat /dev/tty) &", b"", b""),
+                                      ("HUP TERM", "", b"\x1a", b"Stopped")):
+        put("/srv/loop", f"trap '' {ignored}\necho ready $$. > /dev/tty\nwhile :; do sleep 0.1; done\n")
+        t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
+        t.send(f"sudo -n -T 2 sh /srv/loop{after}\n".encode()).expect(b"ready ").expect(b".")
+        pid = int(t.seen.split(b"ready ")[1].split(b".")[0])
+        if key:
+            t.send(key).expect(seen)
+        if seen == b"Stopped":
+            t.send(f"kill -CONT {pid}\n".encode())
+        end = time.monotonic() + 10
+        while runs(pid):
+            assert time.monotonic() < end, (ignored, "goes on after its time", t.seen)
+            time.sleep(0.05)
+        t.child.kill()
+        t.end(-signal.SIGKILL)
 
 
 def test_working_directories():
