@@ -105,6 +105,7 @@
     {"id": "program-theirs-stdin", "argv": ["--diff-program=diff", "m", "b", "-"], "fixture": "program-theirs-stdin", "source": "gnu"},
     {"id": "program-same", "argv": ["--diff-program=true", "m", "b", "t"], "fixture": "program-same", "source": "gnu"},
     {"id": "program-absent", "argv": ["--diff-program=./list", "m", "b", "t"], "fixture": "program-absent", "source": "gnu"},
-    {"id": "program-directory", "argv": ["--diff-program=.", "m", "b", "t"], "fixture": "program-directory", "source": "gnu"}
+    {"id": "program-directory", "argv": ["--diff-program=.", "m", "b", "t"], "fixture": "program-directory", "source": "gnu"},
+    {"id": "program-strip-stdin", "argv": ["-m", "--strip-trailing-cr", "--diff-program=diff", "m", "b", "-"], "fixture": "program-strip-stdin", "source": "gnu"}
   ]
 }

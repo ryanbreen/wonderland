@@ -1,0 +1,5 @@
+{prog}: invalid argument ‘x’ for ‘--endian’
+Valid arguments are:
+  - ‘little’
+  - ‘big’
+Try '{prog} --help' for more information.

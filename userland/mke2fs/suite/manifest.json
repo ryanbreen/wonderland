@@ -175,6 +175,8 @@
         "absent"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "ask-encrypted", "argv": ["disk", "2M"], "tree": ["disk"], "steps": [{"wait": "Proceed anyway? (y,N)", "row": 2, "any_col": true}, {"send": "n\r"}, {"exit": true}], "fixture": "ask-encrypted", "source": "gnu"},
+    {"id": "ask-partitions", "argv": ["disk", "2M"], "tree": ["disk"], "steps": [{"wait": "Proceed anyway? (y,N)", "row": 1, "any_col": true}, {"send": "\r"}, {"exit": true}], "fixture": "ask-partitions", "source": "gnu"}
   ]
 }

@@ -130,6 +130,10 @@ impl Scan {
             if len < 8 + bytes || len > e.len() || len % 4 != 0 || n >= self.links.len() {
                 return Err(bad());
             }
+            // Without the feature the type is the high byte of the length.
+            if !self.typed && e[7] != 0 {
+                return Err(bad());
+            }
             if n != 0 {
                 let name = &e[8..8 + bytes];
                 if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
@@ -145,6 +149,10 @@ impl Scan {
                         was: e[7],
                         now: self.kinds[n],
                     });
+                }
+                // The names of the directory itself and its parent end in a zero.
+                if matches!(name, b"." | b"..") && e[8 + bytes] != 0 {
+                    return Err(bad());
                 }
                 match name {
                     b"." => {
@@ -421,6 +429,24 @@ fn has_super(mut g: usize) -> bool {
     }
     false
 }
+/// Whether the other fields of a superblock can belong to a volume with only
+/// the features that this check knows. One of them that cannot is damage, or
+/// what a later format left there.
+fn settled(sb: &[u8], blocks: usize, size: usize) -> bool {
+    // Clusters are of one block.
+    long(sb, 28) == long(sb, 24)
+        && long(sb, 36) == long(sb, 32)
+        && long(sb, 8) <= blocks / 2
+        && (long(sb, 76) == 0 || long(sb, 84) == 11)
+        // The room for the group table to grow belongs to inode 7.
+        && word(sb, 206) <= if long(sb, 92) & 16 == 0 { 0 } else { size / 4 }
+        // A journal, on another device or in an inode.
+        && sb[208..228].iter().all(|&b| b == 0)
+        && matches!(word(sb, 254), 0..=1024 if word(sb, 254).count_ones() < 2)
+        && sb[372] < 32
+        // The inodes of the quotas and of the list of orphans.
+        && [576, 580, 620, 640].iter().all(|&at| long(sb, at) == 0)
+}
 pub fn check(
     f: &mut File,
     force: bool,
@@ -462,6 +488,7 @@ pub fn check(
         || !(8..=size * 8).contains(&ipg)
         || !isize.is_power_of_two()
         || !(128..=size).contains(&isize)
+        || !settled(&sb, blocks, size)
     {
         return Err(bad());
     }
@@ -470,6 +497,10 @@ pub fn check(
         return Err(bad());
     }
     let mut desc = read(f, (first + 1) * size, groups * 32)?;
+    // Only a later format leaves the maps of a group unwritten.
+    if desc.chunks_exact(32).any(|d| word(d, 18) & 3 != 0) {
+        return Err(bad());
+    }
     let mut report = Report {
         label: sb[120..136].split(|&b| b == 0).next().unwrap().to_vec(),
         stats: Stats {
@@ -553,6 +584,7 @@ pub fn check(
     let mut all = Vec::new();
     let mut addresses = vec![0; nodes + 1];
     let mut order = VecDeque::new();
+    let mut faults = Vec::new();
     for g in 0..groups {
         let base = first + g * per;
         let n = per.min(blocks - base);
@@ -609,6 +641,15 @@ pub fn check(
             // says. The time of its deletion tells that it is not.
             let deleted = long(node, 20) != 0;
             if no > 10 && word(node, 26) == 0 {
+                if !bit(&nodes_map, i) && !deleted && word(node, 0) != 0 {
+                    faults.push(Fault {
+                        order: (g, false, 0, no),
+                        by_type: None,
+                        text: format!("Deleted inode {no} has zero dtime."),
+                        edits: vec![(addr + 20, (time as u32).to_le_bytes().to_vec())],
+                    });
+                    continue;
+                }
                 if !bit(&nodes_map, i) || deleted || node.iter().all(|&v| v == 0) {
                     continue;
                 }
@@ -659,7 +700,6 @@ pub fn check(
     }
     scan.parents[2] = 2;
     order.push_front(2);
-    let mut faults = Vec::new();
     let table = 1 + (groups * 32).div_ceil(size);
     let room = table..table + word(&sb, 206);
     scan.room = Some((per, first, room.clone()));
@@ -680,9 +720,15 @@ pub fn check(
                 return Err(bad());
             }
         }
-        // Extents and data inside the inode are of a later format, and the
-        // rest was never used.
-        if long(&node, 32) & 0x1008_0000 != 0 || node[112..120].iter().any(|&b| b != 0) {
+        // Extents, data inside the inode, encryption, and names without case
+        // are of a later format, and the rest was never used. A value kept in
+        // an inode of its own is a file, and an index belongs to a directory.
+        let flags = long(&node, 32);
+        if flags & 0x5008_2800 != 0
+            || flags & 0x20_0000 != 0 && kind != 0x8000
+            || flags & 0x1000 != 0 && kind != 0x4000
+            || node[112..120].iter().any(|&b| b != 0)
+        {
             return Err(bad());
         }
         let ind = (12..15).map(|i| long(&node, 40 + i * 4)).find(|&b| b != 0);
@@ -806,14 +852,12 @@ pub fn check(
                 vec![edit(28, sectors)],
             );
         }
-        if kind == 0x4000 && long(&node, 32) & 0x1000 != 0 {
+        if flags & 0x1000 != 0 {
             let mut list = Vec::new();
             scan.blocks_of(f, &node, &mut list)?;
             if !indexed(f, size, &list)? {
                 return Err(bad());
             }
-        } else if long(&node, 32) & 0x1000 != 0 {
-            return Err(bad());
         }
         order.append(&mut scan.children);
     }
@@ -1091,6 +1135,11 @@ pub fn check(
     report.stats.free = long(&sb, 12);
     report.stats.unused = long(&sb, 16);
     if mode != Mode::Read && (!report.errors || report.modified) {
+        // The questions wait for answers, and the image can be mounted meanwhile.
+        if let Some(how) = bu_probe::image_in_use(f)? {
+            let text = format!("The image {}, and is not changed", how.text());
+            return Err(Error::other(text));
+        }
         put(&mut sb, 58, 0);
         write(f, 1024, &sb)?;
         f.sync_all()?;
@@ -1177,6 +1226,44 @@ pub(crate) mod tests {
         assert!(repair(&mut f).unwrap().repaired);
         assert!(!repair(&mut f).unwrap().repaired);
         (f, node, root + 44 + 7)
+    }
+
+    #[test]
+    fn what_no_feature_explains_is_refused() {
+        let (mut f, node, _) = volume("settled");
+        let sb = read(&mut f, 1024, 1024).unwrap();
+        let root = node - 10 * word(&sb, 88);
+        let root = long(&read(&mut f, root + 40, 4).unwrap(), 0) * 1024;
+        for (at, value) in [
+            // The superblock: reserved blocks, clusters, the first inode, the
+            // room for groups, a journal, the group's size, and quotas.
+            (1024 + 8, 2049),
+            (1024 + 28, 1),
+            (1024 + 36, 100),
+            (1024 + 84, 12),
+            (1024 + 204, 0x0101_0000),
+            (1024 + 208, 1),
+            (1024 + 224, 12),
+            (1024 + 252, 48 << 16),
+            (1024 + 372, 32),
+            (1024 + 576, 12),
+            // The group: a map that was not written.
+            (2048 + 16, 1 << 16),
+            // The inode: an index, encryption, and names without case.
+            (node + 32, 0x1000),
+            (node + 32, 0x800),
+            (node + 32, 0x4000_0000),
+            // The entry of the directory itself does not end in a zero.
+            (root + 8, 0x0100_012e),
+        ] {
+            let was = read(&mut f, at, 4).unwrap();
+            write(&mut f, at, &(value as u32).to_le_bytes()).unwrap();
+            let before = all(&mut f);
+            assert!(repair(&mut f).is_err(), "{at} {value:x}");
+            assert!(all(&mut f) == before);
+            write(&mut f, at, &was).unwrap();
+        }
+        assert!(!repair(&mut f).unwrap().repaired);
     }
 
     #[test]

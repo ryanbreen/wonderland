@@ -443,6 +443,17 @@ impl Work<'_> {
             // The target cannot make files there.
             Err(_) => (self.elsewhere(&source, old.size, &spot.name)?, None),
         };
+        // Making those takes a while, and somebody else can have saved the file
+        // meanwhile, in place or as a new one with its name.
+        let current = self.with(As::Target, || {
+            let named = entry.status()?;
+            Ok(State::of(&file)? == *old && (named.st_dev, named.st_ino) == old.file)
+        });
+        if !matches!(current, Ok(true)) {
+            new.into_iter().for_each(|new| self.forget(new));
+            self.forget(saved);
+            return Err(current.map_or_else(Bar::Failed, |_| Bar::Changed));
+        }
         // Within one file system, such a copy can share the room with its source.
         let from = new.as_ref().map_or(&*copy, |new| &new.file);
         let written = self.with(As::Target, || overwrite(&file, from, size));

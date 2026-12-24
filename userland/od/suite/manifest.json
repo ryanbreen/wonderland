@@ -54,6 +54,12 @@
     {"id": "missing-first", "argv": ["missing", "f"], "source": "gnu", "fixture": "pair"},
     {"id": "limit-before-missing", "argv": ["-N3", "f", "missing"], "source": "gnu", "fixture": "pair"},
     {"id": "skip-into-second", "argv": ["-j4", "f", "g"], "source": "gnu", "fixture": "pair"},
-    {"id": "skip-too-far", "argv": ["-j9", "f", "missing", "g"], "source": "gnu", "fixture": "pair"}
+    {"id": "skip-too-far", "argv": ["-j9", "f", "missing", "g"], "source": "gnu", "fixture": "pair"},
+    {"id": "bad-unit", "argv": ["-N", "1Kx"], "source": "gnu"},
+    {"id": "decimal-unit", "argv": ["-N", "1KB"], "source": "gnu"},
+    {"id": "bad-size", "argv": ["-t", "x3"], "source": "gnu"},
+    {"id": "bad-type", "argv": ["-t", "x1q"], "source": "gnu"},
+    {"id": "bad-radix", "argv": ["-A", "q"], "source": "gnu"},
+    {"id": "bad-order", "argv": ["--endian=x"], "source": "gnu"}
   ]
 }

@@ -149,6 +149,13 @@ pub fn in_use(path: &Path) -> io::Result<Option<Use>> {
     Ok(claimed(path).then_some(Use::Busy))
 }
 
+/// How an image file that is already open is in use, whatever its name leads to by
+/// now. A device that was opened for writing stays claimed, so it is not in use.
+pub fn image_in_use(file: &File) -> io::Result<Option<Use>> {
+    let meta = file.metadata()?;
+    Ok(behind_loop(&meta).filter(|_| meta.is_file()))
+}
+
 /// Whether the kernel refuses a claim on this device.
 fn claimed(path: &Path) -> bool {
     OpenOptions::new()

@@ -84,3 +84,48 @@ fn verbose_encoder_counts_the_bytes_it_wrote() {
     assert!(text.contains("block 1: crc = 0xad6755d6"));
     assert!(text.ends_with(&format!("4 in, {} out.\n", out.stdout.len())));
 }
+
+// The messages are those of bzip2 1.0.8, which was stopped in the same way.
+#[test]
+fn a_signal_stops_a_conversion_with_a_message() {
+    use std::os::unix::fs::FileExt;
+    let dir = std::env::temp_dir().join(format!("bzip2-signal-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    // A sparse file that takes longer to compress than the test.
+    let input = fs::File::create(dir.join("in")).unwrap();
+    input.write_all_at(b"end", 1 << 36).unwrap();
+    fs::write(dir.join("in.bz2"), "old").unwrap();
+    let mut child = command()
+        .args(["-vf", "in", "other"])
+        .current_dir(&dir)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The name of the input comes just before the signals are of interest.
+    let mut err = child.stderr.take().unwrap();
+    let mut head = [0; 4];
+    std::io::Read::read_exact(&mut err, &mut head).unwrap();
+    let id = child.id() as i32;
+    bu_sys::signal::kill(id, bu_sys::signal::SIGTERM).unwrap();
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut err, &mut rest).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+    assert_eq!(&head, b"  in");
+    let said = rest.trim_start_matches([':', ' ']);
+    let told = "
+bzip2: Control-C or similar caught, quitting.
+bzip2: Deleting output file in.bz2, if it exists.
+bzip2: WARNING: some files have not been processed:
+bzip2:    2 specified on command line, 1 not processed yet.
+
+";
+    assert_eq!(said, told);
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["in", "in.bz2"]);
+    assert_eq!(fs::read(dir.join("in.bz2")).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
