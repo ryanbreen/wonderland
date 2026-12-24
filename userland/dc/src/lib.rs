@@ -116,7 +116,7 @@ fn read_error(error: &io::Error) -> String {
 }
 
 fn write_error(error: &io::Error) -> String {
-    format!("error writing to stdout: {}", file_error(error))
+    format!("could not write output file: {}", file_error(error))
 }
 
 fn open_error(path: &std::ffi::OsStr) {

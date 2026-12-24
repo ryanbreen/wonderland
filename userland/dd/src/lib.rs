@@ -603,6 +603,9 @@ fn run(j: Job) -> Result<(), String> {
         }
         f
     } else {
+        // The library puts /dev/null in place of a descriptor that was closed.
+        bu_sys::stdout_ready()
+            .map_err(|e| format!("closing output file 'standard output': {}", reason(e)))?;
         File::from(io::stdout().as_fd().try_clone_to_owned().map_err(reason)?)
     };
     if j.seek != 0 {
@@ -636,7 +639,7 @@ fn run(j: Job) -> Result<(), String> {
                 "writing",
                 j.output
                     .as_deref()
-                    .map_or_else(|| "standard output".to_owned(), bu_quote::diagnostic),
+                    .map_or_else(|| "'standard output'".to_owned(), bu_quote::diagnostic),
             )
         };
         format!("error {op} {name}: {}", file_error(&e))

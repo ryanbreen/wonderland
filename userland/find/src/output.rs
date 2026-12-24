@@ -11,6 +11,7 @@ pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -
 }
 pub(super) struct Output {
     file: Option<File>,
+    name: OsString,
     stderr: bool,
     style: Style,
 }
@@ -33,6 +34,7 @@ enum Field {
 impl Output {
     pub fn new(op: &str, file: Option<&OsStr>, fmt: Option<&OsStr>) -> Result<Self> {
         let stderr = file == Some(OsStr::new("/dev/stderr"));
+        let name = file;
         let file = file
             .filter(|&name| !stderr && name != "/dev/stdout")
             .map(|name| -> io::Result<File> {
@@ -52,6 +54,7 @@ impl Output {
                     bu_diag::file_error(&e)
                 )
             })?;
+        let name = name.unwrap_or(OsStr::new(""));
         let style = if let Some(f) = fmt {
             Style::Format(compile(f)?)
         } else if op.ends_with("ls") {
@@ -61,6 +64,7 @@ impl Output {
         };
         Ok(Self {
             file,
+            name: name.to_owned(),
             style,
             stderr,
         })
@@ -71,7 +75,18 @@ impl Output {
         }
         Ok(())
     }
+    /// A file that cannot be written is named in place of the entry.
     pub fn write(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
+        let result = self.put(e, s);
+        match (&self.file, result) {
+            (Some(_), Err(err)) => {
+                s.error(Path::new(&self.name), err);
+                Ok(())
+            }
+            (_, result) => result,
+        }
+    }
+    fn put(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
         let mut stderr = io::stderr();
         let terminal = self.file.is_none() && bu_sys::isatty_fd(if self.stderr { 2 } else { 1 });
         let out: &mut dyn Write = match &mut self.file {

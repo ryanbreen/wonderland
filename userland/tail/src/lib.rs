@@ -253,6 +253,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             header(out, path, last.is_some())?;
                             last = Some(index)
                         }
+                        out.flush()?;
                         let reason = bu_diag::file_error(&e);
                         diag.error(format!("cannot fstat {}: {reason}", label(path)), 1);
                         failed = true;

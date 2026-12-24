@@ -254,7 +254,7 @@ fn budget(s: &str, option: &str) -> io::Result<usize> {
 fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
     let mut prev = None::<Vec<u8>>;
     for (i, line) in input(file)?.split(end).enumerate() {
-        let line = line?;
+        let line = line.map_err(|e| failure("read", file, e))?;
         if let Some(a) = &prev {
             let cmp = order.cmp(a, &line);
             if cmp.is_gt() || order.unique && cmp.is_eq() {

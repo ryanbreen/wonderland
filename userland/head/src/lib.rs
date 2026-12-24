@@ -165,6 +165,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let input = match &mut input {
                 Ok(input) => input,
                 Err(e) => {
+                    out.flush()?;
                     unreadable(e);
                     failed = true;
                     continue;
@@ -186,6 +187,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Ok(n) => &buf[..n],
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => {
+                        out.flush()?;
                         unreadable(&e);
                         failed = true;
                         break;

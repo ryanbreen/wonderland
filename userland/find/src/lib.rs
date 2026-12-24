@@ -650,6 +650,11 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     let mut stream = match &plan.files {
         Some(file) => match bu_io::input(file) {
             Ok(input) => Some(input),
+            Err(e) if file == "-" => {
+                let reason = bu_diag::file_error(&e);
+                eprintln!("find: ‘(standard input)’: read error: {reason}");
+                return Ok(false);
+            }
             Err(e) => {
                 eprintln!(
                     "find: cannot open ‘{}’ for reading: {}",

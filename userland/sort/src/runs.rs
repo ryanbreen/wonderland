@@ -118,7 +118,13 @@ impl Storage {
             self.serial
         ));
         self.serial += 1;
-        let (run, f) = ScratchFile::create(path)?;
+        let (run, f) = ScratchFile::create(path).map_err(|e| {
+            io::Error::other(format!(
+                "cannot create temporary file in {}: {}",
+                bu_quote::diagnostic(dir),
+                bu_diag::file_error(&e)
+            ))
+        })?;
         if let Some(cmd) = &self.compressor {
             let mut child = match Command::new(cmd)
                 .stdin(Stdio::piped())

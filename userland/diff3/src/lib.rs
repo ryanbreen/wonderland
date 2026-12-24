@@ -223,6 +223,23 @@ fn read_inputs(operands: &[&OsStr], text: bool) -> io::Result<Option<[Vec<u8>; 3
     let mut files: [Vec<u8>; 3] = Default::default();
     let mut loaded = [false; 3];
     for pair in [[1, 2], [0, 2]] {
+        let kinds = pair.map(|i| {
+            (operands[i] != "-").then(|| std::fs::metadata(operands[i]).ok().map(|m| m.is_dir()))
+        });
+        if let [Some(Some(a)), Some(Some(b))] = kinds {
+            if a != b {
+                let kind = |dir| if dir { "directory" } else { "regular file" };
+                let [x, y] = pair.map(|i| operands[i].as_bytes());
+                complain(&[
+                    b"diff3: diff failed: File ",
+                    x,
+                    format!(" is a {} while file ", kind(a)).as_bytes(),
+                    y,
+                    format!(" is a {}\n", kind(b)).as_bytes(),
+                ]);
+                return Ok(None);
+            }
+        }
         let mut opened = Vec::new();
         let mut failed = false;
         for i in pair.into_iter().filter(|&i| !loaded[i]) {

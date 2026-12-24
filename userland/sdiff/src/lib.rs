@@ -101,6 +101,7 @@ use std::{
     fs::{self, File},
     io::{BufRead, Read},
     os::unix::fs::MetadataExt,
+    path::Path,
     process::Command,
 };
 
@@ -244,12 +245,22 @@ fn run(p: Parsed) -> io::Result<u8> {
             .and_then(|_| err.write_all(path.as_encoded_bytes()))
             .and_then(|_| writeln!(err, ": {}", bu_diag::file_error(e)));
     };
+    // A directory stands for its file of the other operand's name.
+    let is_directory = |path: &OsStr| path != "-" && fs::metadata(path).is_ok_and(|m| m.is_dir());
+    let within = |dir: &OsStr, file: &OsStr| -> Option<OsString> {
+        let name = Path::new(file).file_name()?;
+        (is_directory(dir) && !is_directory(file) && file != "-")
+            .then(|| Path::new(dir).join(name).into_os_string())
+    };
+    let (first, second) = (within(a, b), within(b, a));
+    let a = first.as_deref().unwrap_or(a);
+    let b = second.as_deref().unwrap_or(b);
     // The reference's diff opens both files before reading either, and names
     // each one it cannot open, so a missing file leaves stdin unread. '-'
     // on both sides is one input compared with itself.
     let mut opened = Vec::new();
     for path in [a, b] {
-        if *path == "-" {
+        if path == "-" {
             opened.push(None);
             continue;
         }
@@ -305,8 +316,12 @@ fn run(p: Parsed) -> io::Result<u8> {
     let diff = bu_diff::compare(&a_data, &b_data, &opts);
     let code = u8::from(diff.different());
     let Some(path) = dest else {
-        out.write_all(&diff.display_columns(width, left, hide, tab, expand))?;
-        out.flush()?;
+        let columns = diff.display_columns(width, left, hide, tab, expand);
+        if let Err(e) = out.write_all(&columns).and_then(|()| out.flush()) {
+            // Without -o, the reference's sdiff becomes its diff.
+            bu_diag::Diagnostics("diff").error(e, 2);
+            return Ok(2);
+        }
         return Ok(code);
     };
     if let Ok(target) = fs::metadata(path) {
