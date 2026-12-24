@@ -1,0 +1,2 @@
+/usr/bin/find: unknown predicate `-bogus'
+{prog}: the search could not start, so the database stays as it was

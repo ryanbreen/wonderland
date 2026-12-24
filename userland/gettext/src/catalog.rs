@@ -1,7 +1,11 @@
 //! One message catalog, read from the layout in "The Format of GNU MO Files" of
 //! the GNU gettext manual. Offsets and lengths come from the file, so they are
 //! checked, and an entry that does not fit is not there.
-use crate::plural;
+use crate::{
+    output::{self, Output},
+    plural,
+};
+use bu_locale::charset::Charset;
 use std::{cmp::Ordering, fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 
 /// A larger file is not read. The catalogs of whole compilers take a few MiB.
@@ -15,16 +19,8 @@ pub struct Catalog {
     /// their translations.
     ids: usize,
     texts: usize,
-    charset: Charset,
-}
-
-/// How to turn a translation into UTF-8, the output of these commands.
-#[derive(Clone, Copy)]
-enum Charset {
-    /// UTF-8, or not declared. The bytes stay as they are.
-    Same,
-    Ascii,
-    Latin1,
+    /// Without one, the bytes of a translation stay as they are.
+    charset: Option<Charset>,
 }
 
 impl Catalog {
@@ -57,7 +53,7 @@ impl Catalog {
             count: 0,
             ids: 0,
             texts: 0,
-            charset: Charset::Same,
+            charset: None,
         };
         // Any minor revision can be read, and majors 0 and 1 are known.
         if catalog.word(4)? >> 16 > 1 {
@@ -71,15 +67,25 @@ impl Catalog {
             catalog.slice(table, size)?;
         }
         catalog.charset = match plural::after(catalog.header(), b"charset=") {
-            None => Charset::Same,
-            Some(name) => charset(name)?,
+            None => None,
+            Some(name) => {
+                let mut words = name.split(u8::is_ascii_whitespace);
+                Some(output::charset(words.next()?)?)
+            }
         };
         Some(catalog)
     }
 
     /// The translation of `id`. With a count, the form that the header selects.
-    pub fn translate(&self, id: &[u8], count: Option<u64>) -> Option<Vec<u8>> {
-        let forms = self.find(id)?;
+    /// All forms are converted, so one that has no conversion spoils the others,
+    /// as in the reference.
+    pub fn translate<'a>(
+        &self,
+        id: &[u8],
+        count: Option<u64>,
+        output: impl FnOnce() -> &'a Output,
+    ) -> Option<Vec<u8>> {
+        let forms = output().convert(self.charset, self.find(id)?)?;
         let mut forms = forms.split(|&b| b == 0);
         let first = forms.next()?;
         let form = match count {
@@ -91,7 +97,7 @@ impl Catalog {
             0 => first,
             form => forms.nth(form - 1).unwrap_or(first),
         };
-        self.to_utf8(text)
+        Some(text.to_vec())
     }
 
     /// The empty message is translated to the header.
@@ -133,37 +139,11 @@ impl Catalog {
     fn slice(&self, offset: usize, length: usize) -> Option<&[u8]> {
         self.bytes.get(offset..offset.checked_add(length)?)
     }
-
-    fn to_utf8(&self, text: &[u8]) -> Option<Vec<u8>> {
-        match self.charset {
-            Charset::Same => Some(text.to_vec()),
-            Charset::Ascii => text.is_ascii().then(|| text.to_vec()),
-            // ISO/IEC 8859-1 is the first 256 characters of Unicode.
-            Charset::Latin1 => Some(text.iter().map(|&b| b as char).collect::<String>().into()),
-        }
-    }
-}
-
-/// Gives a result only for a character set with a conversion here.
-fn charset(name: &[u8]) -> Option<Charset> {
-    let name: Vec<u8> = name
-        .iter()
-        .take_while(|b| !b.is_ascii_whitespace())
-        .filter(|b| b.is_ascii_alphanumeric())
-        .map(u8::to_ascii_lowercase)
-        .collect();
-    match &name[..] {
-        b"utf8" => Some(Charset::Same),
-        b"ascii" | b"usascii" => Some(Charset::Ascii),
-        b"iso88591" | b"latin1" => Some(Charset::Latin1),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-
     /// Build a catalog byte by byte, in the order of the manual's picture: the
     /// header, both tables, no hash table, and the strings. `entries` is sorted.
     pub fn build(entries: &[(&[u8], &[u8])], big_endian: bool) -> Vec<u8> {
@@ -220,7 +200,8 @@ pub mod tests {
                 ("open", None, None),
                 ("zebra", Some(1), None),
             ] {
-                let text = catalog.translate(id.as_bytes(), count);
+                let utf8 = Output::named(b"UTF-8");
+                let text = catalog.translate(id.as_bytes(), count, || &utf8);
                 assert_eq!(text.as_deref(), expected, "{id:?} {count:?}");
             }
         }
@@ -228,18 +209,27 @@ pub mod tests {
 
     #[test]
     fn character_sets() {
-        for (name, expected) in [
-            ("ISO-8859-1", Some("café")),
-            ("latin1", Some("café")),
-            ("US-ASCII", None),
-            ("KOI8-R", None),
-            ("", None),
+        for (name, to, expected) in [
+            ("ISO-8859-1", "UTF-8", Some("café".as_bytes())),
+            ("latin1", "UTF-8", Some("café".as_bytes())),
+            ("KOI8-R", "UTF-8", Some("cafИ".as_bytes())),
+            ("\"KOI8-R\"", "UTF-8", Some("cafИ".as_bytes())),
+            ("KOI8-R; format=flowed", "'UTF-8'", Some("cafИ".as_bytes())),
+            ("KOI8-R", "ISO-8859-5", Some(b"caf\xb8")),
+            ("CP850", "ISO-8859-1//IGNORE", Some(b"caf\xda")),
+            ("ISO-8859-1", "nosuch", None),
+            // The bytes stay, and need not be valid.
+            ("UTF-8", "utf8", Some(b"caf\xe9")),
+            ("UTF-8", "ISO-8859-1", None),
+            ("US-ASCII", "UTF-8", None),
+            ("nosuch", "UTF-8", None),
         ] {
             let header = format!("Content-Type: text/plain; charset={name}\n");
             let entries: &[(&[u8], &[u8])] = &[(b"", header.as_bytes()), (b"cup", b"caf\xe9")];
+            let output = Output::named(to.as_bytes());
             let text = Catalog::parse(build(entries, false))
-                .and_then(|catalog| catalog.translate(b"cup", None));
-            assert_eq!(text.as_deref(), expected.map(str::as_bytes), "{name}");
+                .and_then(|catalog| catalog.translate(b"cup", None, || &output));
+            assert_eq!(text.as_deref(), expected, "{name} {to}");
         }
     }
 
@@ -247,13 +237,14 @@ pub mod tests {
     /// the header and the tables. An access out of bounds would panic.
     #[test]
     fn damage_gives_a_translation_or_nothing() {
+        let utf8 = Output::named(b"UTF-8");
         let look = |bytes: &[u8]| {
             let catalog = Catalog::parse(bytes.to_vec())?;
             for id in FRENCH.iter().map(|e| e.0) {
                 let id = id.split(|&b| b == 0).next().unwrap();
-                catalog.translate(id, Some(2));
+                catalog.translate(id, Some(2), || &utf8);
             }
-            catalog.translate(b"raw", None)
+            catalog.translate(b"raw", None, || &utf8)
         };
         for big_endian in [false, true] {
             let good = build(FRENCH, big_endian);

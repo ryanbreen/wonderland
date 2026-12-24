@@ -7,8 +7,10 @@ publish.workspace = true
 
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
+bu-locale = { path = "../crates/bu-locale" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
+locale = { path = "../locale" }
 
 [lints]
 workspace = true

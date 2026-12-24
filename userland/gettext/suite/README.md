@@ -21,6 +21,12 @@ catalogs were built from its `fr.po` and `pl.po` with the image's `msgfmt`:
 The image has the locale `fr_FR.UTF-8`, because the reference does not translate in
 a locale that is not installed. `LANGUAGE` selects the other languages.
 
+`fixtures/locale.json` has the same `locale`, and a locale `xx_YY` that the image's
+`localedef -c -f ISO-8859-5` compiled from its `xy.src`. Its replacement for one letter is
+in no other locale. The way to choose among replacements was observed with such locales:
+the entry for the most characters comes first, then the first of its replacements that
+the character set has, then the characters to leave out, and then the one for all others.
+
 The format comes from the GNU gettext manual, "The Format of GNU MO Files". The
 manual does not say how unusual input is treated. Those answers were observed by
 running the reference on catalogs that a script built byte by byte. The unit
@@ -28,11 +34,12 @@ tests in `src` build theirs the same way.
 
 ## Where ours differs
 
-- A locale does not have to be installed for its name to select a language, because
-  the C library's locales are not used. The output is UTF-8. The reference translates only in an installed locale, and converts to its
-  character set.
-- Catalogs in UTF-8, ASCII, and ISO-8859-1 can be read. The reference converts from
-  more character sets. Both skip a catalog in a set that they do not know.
+- A locale does not have to be installed for its name to select a language. The output is
+  then in the character set of the name, or UTF-8. The reference translates only if the
+  locales of all categories are installed.
+- The character sets are the ones of our `iconv`, which has no East Asian set. Both skip a
+  catalog in a set that they do not know, and translate nothing for such an output. Ours
+  takes a few more spellings of the names, such as `UTF_8`.
 - A division by 0 in Plural-Forms gives the untranslated text. The reference is
   killed by SIGFPE.
 - An expression can nest 100 levels. A deeper one is malformed, and selects as

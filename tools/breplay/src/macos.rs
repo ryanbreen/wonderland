@@ -159,7 +159,7 @@ pub fn command(
         }
         if matches!(
             program,
-            "tftp" | "nc" | "dig" | "nslookup" | "host" | "ntpd"
+            "tftp" | "nc" | "dig" | "nslookup" | "host" | "ntpd" | "rdate"
         ) {
             profile.push_str("(allow network-bind (local udp \"*:*\") )");
         }
