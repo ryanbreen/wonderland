@@ -6,14 +6,7 @@ pub(super) type Changes = BTreeMap<usize, Vec<u8>>;
 const KEY_MAGIC: usize = 0xcade_cade;
 
 fn crc(data: &[u8]) -> usize {
-    let mut c = u32::MAX;
-    for &v in data {
-        c ^= u32::from(v);
-        for _ in 0..8 {
-            c = (c >> 1) ^ ((c & 1).wrapping_neg() & 0x82f63b78);
-        }
-    }
-    c as usize
+    crate::crc::crc32c(u32::MAX, data) as usize
 }
 fn wide(b: &[u8], i: usize) -> usize {
     long(b, i) | (long(b, i + 4) << 32)

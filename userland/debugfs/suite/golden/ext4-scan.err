@@ -1,0 +1,5 @@
+debugfs 1.47.2 (1-Jan-2025)
+icheck: inode <20>: Inode checksum does not match inode
+icheck: inode <22>: Extent block checksum does not match extent block
+ncheck: directory <18>: Directory block checksum does not match directory block
+ncheck: inode <20>: Inode checksum does not match inode
