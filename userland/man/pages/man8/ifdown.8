@@ -18,7 +18,17 @@ The recorded name of the stanzas counts, also when
 .I logical
 is another one.
 An interface that is not configured is left alone, with a message.
-The VLANs on an interface go down before it.
+The VLANs on an interface go down before it, except those that
+.B \-X
+leaves out and, with
+.BR \-a ,
+those on "no-auto-down" lines.
+Then ifdown deletes a VLAN; ifup(8) says which names are those of VLANs.
+.PP
+On SIGINT, SIGTERM, or SIGHUP, ifdown waits for the command that is running and
+starts no other one.
+The interface is then recorded as not configured, as with the original, but the
+exit status is 1.
 .PP
 A command that fails has its message, and ifdown goes on with the next
 command.
@@ -116,7 +126,8 @@ A line for each configured interface.
 The interfaces were taken down, or were not configured.
 .TP
 .B 1
-An interface is unknown, the file has an error, or the arguments are wrong.
+An interface is unknown, a signal left something out, the file has an error, or
+the arguments are wrong.
 .SH LIMITS
 The limits of
 .BR ifup (8)

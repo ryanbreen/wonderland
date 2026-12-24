@@ -32,7 +32,17 @@ It stands for each device that matches it.
 .PP
 An interface that is already configured is left alone, with a message.
 A VLAN such as eth0.5 first brings up the interface that it is on, if the
-file has a stanza for that one.
+file has a stanza for that one and
+.B \-X
+does not leave it out.
+The part of such a name after the dot is a number, so br.prod is no VLAN; for
+the partitions of an InfiniBand device, whose name starts with ib, it can be
+hexadecimal.
+.PP
+On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running,
+starts no other one, and records an interface that is not complete as not
+configured.
+A second signal ends the wait too.
 .PP
 When a command fails, ifup stops with that interface, records that it is not
 configured, and goes on with the next one.
@@ -131,8 +141,8 @@ Every interface was configured, had been configured before, or was mapped to
 a name that the file does not have.
 .TP
 .B 1
-An interface failed or has no stanza, the file has an error, or the arguments
-are wrong.
+An interface failed or has no stanza, a signal left something out, the file has
+an error, or the arguments are wrong.
 .SH LIMITS
 Each file is limited to 1 MiB, and all files together to 65,536 lines.
 Interface names consist of letters, digits, and the characters
@@ -140,6 +150,13 @@ _ . : \- + @ , %, because they become part of commands for the shell; bytes
 that are not ASCII are accepted too.
 The methods that interfaces(5) lists as not supported end with a message.
 The programs ifquery(8) and wpa_supplicant(8) have no counterpart here.
+.PP
+The original takes a name such as br.prod for a VLAN too, and ifdown then
+deletes that device.
+After a signal, it can leave an interface recorded as configured when the
+programs of if\-up.d did not run, with
+.BR \-\-ignore\-errors ,
+or after a second signal.
 .SH HOSTS
 On Linux, the commands of the methods run in
 .IR /bin/sh ,

@@ -509,6 +509,62 @@
         "BU_NETCFG_ROOT": ".",
         "NAME": "named"
       }
+    },
+    {
+      "id": "vlan-six",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "--no-scripts",
+        "e0.6",
+        "e0.7"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vlan-exclude",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--no-scripts",
+        "--no-loopback",
+        "--allow=auto",
+        "-X",
+        "e0.5",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vlan-exclude-parent",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--no-scripts",
+        "--no-loopback",
+        "-a",
+        "-X",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

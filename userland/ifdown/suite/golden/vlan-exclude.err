@@ -1,0 +1,2 @@
+ip -4 addr flush dev e0 2>/dev/null || true
+

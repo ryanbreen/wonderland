@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "proc"
+    },
+    {
+      "kind": "directory",
+      "path": "proc/net"
+    },
+    {
+      "kind": "file",
+      "path": "interfaces",
+      "text": "auto e0 e0.5\niface e0 inet manual\niface e0.5 inet manual\niface e0.6 inet6 static\n  address 2001:db8::1/64\n  mtu 1300\n  accept_ra 0\n  privext 2\niface e0.7 inet6 auto\n"
+    }
+  ]
+}

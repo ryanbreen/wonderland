@@ -51,6 +51,8 @@ Commands in the words are not run; a line with one has a message, and is
 skipped.
 A name without a leading slash belongs to the directory of the file with the
 line.
+The original looks there for a full name too when the word starts with a quote,
+so it skips such a file without a message.
 Files that do not exist are skipped, and so is a file that is being read
 already.
 An error in such a file ends only that file.

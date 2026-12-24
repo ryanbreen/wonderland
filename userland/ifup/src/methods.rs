@@ -84,13 +84,21 @@ pub struct Job<'a> {
     pub all: bool,
 }
 
-/// A VLAN's parent and number: "eth0.5" is number 5 on eth0.
+/// A VLAN's parent and number: "eth0.5" is number 5 on eth0. A name such as
+/// "br.prod" can be that of any device, which must not be deleted on the way
+/// down. The number of an InfiniBand partition is hexadecimal.
 pub fn vlan(dev: &[u8]) -> Option<(&[u8], &[u8])> {
     let end = dev.iter().position(|b| *b == b':').unwrap_or(dev.len());
     let dot = dev[..end].iter().position(|b| *b == b'.')?;
-    let rest = &dev[dot + 1..end];
-    let number = rest.iter().position(|b| *b == b'.').unwrap_or(rest.len());
-    (dot > 0 && number > 0).then(|| (&dev[..dot], &rest[..number]))
+    let (parent, rest) = (&dev[..dot], &dev[dot + 1..end]);
+    let digit = |b: &u8| match parent.starts_with(b"ib") {
+        true => b.is_ascii_hexdigit(),
+        false => b.is_ascii_digit(),
+    };
+    let mut numbers = rest.split(|b| *b == b'.');
+    let first = numbers.clone().next()?;
+    let known = numbers.all(|n| !n.is_empty() && n.iter().all(digit));
+    (dot > 0 && known).then_some((parent, first))
 }
 
 fn number(text: &[u8]) -> Option<u32> {
@@ -372,11 +380,15 @@ impl Job<'_> {
         let text = [b"ip link set dev ", self.dev, b" ", &value].concat();
         Shell(text, mtu.map(Native::Mtu).into_iter().collect())
     }
+    /// The start of a command that sets one of the device's IPv6 parameters.
+    /// sysctl(8) has a slash for the dot of a VLAN's name.
+    fn conf(&self) -> Vec<u8> {
+        let dev = self.dev.iter().map(|b| if *b == b'.' { b'/' } else { *b });
+        b"sysctl -q -e -w net.ipv6.conf.".iter().copied().chain(dev).collect()
+    }
     fn sysctl(&self, name: &str, option: &str) -> Action {
         self.option(option).map_or(Nothing, |value| {
-            shell(&[
-                b"sysctl -q -e -w net.ipv6.conf.", self.dev, b".", name.as_bytes(), b"=", value,
-            ])
+            shell(&[&self.conf(), b".", name.as_bytes(), b"=", value])
         })
     }
     fn mtu6(&self) -> Action {
@@ -384,7 +396,7 @@ impl Job<'_> {
             shell(&[
                 b"if [ \"$(cat /sys/class/net/", self.dev, b"/mtu)\" -lt ", mtu,
                 b" ]; then ip link set dev ", self.dev, b" mtu ", mtu,
-                b"; else sysctl -q -e -w net.ipv6.conf.", self.dev, b".mtu=", mtu, b"; fi",
+                b"; else ", &self.conf(), b".mtu=", mtu, b"; fi",
             ])
         })
     }
@@ -624,7 +636,7 @@ impl Job<'_> {
                     shell(&[LOAD]),
                     self.sysctl("use_tempaddr", "privext"),
                     self.sysctl("accept_ra", "accept_ra"),
-                    shell(&[b"sysctl -q -e -w net.ipv6.conf.", dev, b".autoconf=1"]),
+                    shell(&[&self.conf(), b".autoconf=1"]),
                 ];
                 list.extend(forget());
                 list.push(link_up(&[]));
@@ -768,6 +780,11 @@ mod tests {
         assert_eq!(vlan(b"e0:1.5"), None);
         assert_eq!(vlan(b"e0."), None);
         assert_eq!(vlan(b".5"), None);
+        assert_eq!(vlan(b"e0.5.6"), Some((&b"e0"[..], &b"5"[..])));
+        assert_eq!(vlan(b"ib0.8f01"), Some((&b"ib0"[..], &b"8f01"[..])));
+        for other in ["br.prod", "br.5x", "br.dead", "br.5.prod", "e0..5", "e0.5.", "ib0.x"] {
+            assert_eq!(vlan(other.as_bytes()), None, "{other}");
+        }
     }
 
     #[test]

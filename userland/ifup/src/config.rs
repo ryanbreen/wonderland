@@ -377,8 +377,8 @@ pub fn say(cmd: &str, parts: &[&[u8]]) {
 pub use bu_diag::file_error as reason;
 
 /// The words of a source line after the shell's expansions of quotes, a
-/// leading tilde, and variables. A pattern's bytes that were quoted come after
-/// a backslash. Commands are never run.
+/// leading tilde, and variables. A quoted byte that would mean something in a
+/// pattern comes after a backslash. Commands are never run.
 fn expand(
     text: &[u8],
     variable: impl Fn(&[u8]) -> Option<std::ffi::OsString>,
@@ -390,7 +390,11 @@ fn expand(
     while let [byte, tail @ ..] = rest {
         rest = tail;
         let literal = |word: &mut Option<Vec<u8>>, byte| {
-            word.get_or_insert_default().extend([b'\\', byte]);
+            let word = word.get_or_insert_default();
+            if matches!(byte, b'*' | b'?' | b'[' | b'\\') {
+                word.push(b'\\');
+            }
+            word.push(byte);
         };
         match (byte, quote) {
             (b'\'', None) | (b'"', None) => {
@@ -434,7 +438,8 @@ fn expand(
             }
             (b'~', None) if word.is_none() && matches!(rest, [] | [b'/' | b' ', ..]) => {
                 let home = variable(b"HOME").unwrap_or_default();
-                word = Some(home.as_bytes().to_vec());
+                word = Some(Vec::new());
+                home.as_bytes().iter().for_each(|b| literal(&mut word, *b));
             }
             (b' ' | b'\t', None) => words.extend(word.take()),
             (byte, None) => word.get_or_insert_default().push(*byte),
@@ -520,12 +525,39 @@ mod tests {
     #[test]
     fn a_source_line_expands_as_in_a_shell() {
         assert_eq!(words("one  /two/*"), ["one", "/two/*"]);
-        assert_eq!(words("'a *' b\"$X\"c"), ["\\a\\ \\*", "b\\a\\ \\b\\*c"]);
+        assert_eq!(words("'a *' b\"$X\"c"), ["a \\*", "ba b\\*c"]);
         assert_eq!(words("$X/${X}"), ["a", "b*/a", "b*"]);
-        assert_eq!(words("a\\ b '' $none"), ["a\\ b", ""]);
+        assert_eq!(words("a\\ b '' $none"), ["a b", ""]);
         for text in ["$(id)", "`id`", "'x", "${X"] {
             assert!(expand(text.as_bytes(), |_| None).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_quoted_name_is_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("ifup-source-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["a", "b*", "bb"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let full = dir.to_str().unwrap();
+        for (line, names) in [
+            (format!("\"{full}/a\""), &["a"][..]),
+            (format!("'{full}/a'"), &["a"]),
+            (format!("{full}/\"a\""), &["a"]),
+            (format!("{full}/\\a"), &["a"]),
+            ("'a'".to_owned(), &["a"]),
+            (format!("'{full}/b*'"), &["b*"]),
+            (format!("\"{full}/\"b*"), &["b*", "bb"]),
+            (format!("\"{full}/\"b'*'"), &["b*"]),
+            (format!("{full}/[b]'*'"), &["b*"]),
+        ] {
+            let words = expand(line.as_bytes(), |_| None).unwrap();
+            assert_eq!(words.len(), 1, "{line}");
+            let wanted: Vec<_> = names.iter().map(|name| dir.join(name)).collect();
+            assert_eq!(paths(&dir, &words[0]), wanted, "{line}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn parse(text: &str) -> Result<Config, (usize, String)> {

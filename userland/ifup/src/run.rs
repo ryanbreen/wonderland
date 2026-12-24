@@ -4,8 +4,14 @@ use crate::{
     methods::{complete, vlan, Action, Client, Job, Native},
 };
 use bu_netcfg::{glob, optional, prefix, Net, Result};
-use bu_sys::process::flock;
+use bu_sys::{
+    handlers::caught,
+    process::flock,
+    shell,
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIG_IGN},
+};
 use std::{
+    cell::Cell,
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Seek, Write},
@@ -23,6 +29,41 @@ const HELD: &str = "IFUPDOWN_";
 const EXCLUSIVE: i32 = 2;
 const AT_ONCE: i32 = 4;
 
+/// The signals that stop this program, with their names in strsignal(3).
+const STOP: [(i32, &str); 3] = [
+    (SIGINT, "Interrupt"),
+    (SIGTERM, "Terminated"),
+    (SIGHUP, "Hangup"),
+];
+
+/// While this lives, a signal does not end the process at once, so that the
+/// record can follow what became of the interface.
+struct Guard(Vec<(i32, Sigaction)>);
+impl Guard {
+    fn new() -> Self {
+        let mut before = Vec::new();
+        for (signal, _) in STOP {
+            let mut old = Sigaction::default();
+            let known = sigaction(signal, None, Some(&mut old)).is_ok();
+            // A signal that the caller ignores stays ignored.
+            if known
+                && old.handler != SIG_IGN
+                && sigaction(signal, Some(&Sigaction::counted()), None).is_ok()
+            {
+                before.push((signal, old));
+            }
+        }
+        Self(before)
+    }
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        for (signal, old) in &self.0 {
+            let _ = sigaction(*signal, Some(old), None);
+        }
+    }
+}
+
 pub struct Runner<'a> {
     pub net: &'a mut Net,
     pub config: Config,
@@ -39,11 +80,15 @@ pub struct Runner<'a> {
     pub class: Option<Vec<u8>>,
     /// The interfaces that --allow selects.
     pub only: Option<Vec<Vec<u8>>>,
+    /// The patterns of -X. They hold for what comes with an interface too.
+    pub excluded: Vec<Vec<u8>>,
     /// Options from the command line, in place of the ones in the file.
     pub options: Vec<(Vec<u8>, Vec<u8>)>,
     pub dir: PathBuf,
     /// The interfaces in progress, each with its phase.
     pub held: Vec<(Vec<u8>, &'static str)>,
+    /// Whether the message about a signal is out.
+    pub told: Cell<bool>,
 }
 
 /// The old and the new names of interfaces.
@@ -77,7 +122,21 @@ impl Runner<'_> {
     }
     /// Whether to go on after a step.
     fn on(&self, worked: bool) -> bool {
-        worked || !self.up || self.ignore
+        worked || (!self.up || self.ignore) && !self.stopped()
+    }
+    /// Whether a signal has asked for the end. What is running then ends by
+    /// itself, and nothing else starts.
+    pub fn stopped(&self) -> bool {
+        let Some((_, name)) = STOP.iter().find(|s| caught(s.0) != 0) else {
+            return false;
+        };
+        if !self.told.replace(true) {
+            eprintln!("Got signal {name}, terminating...");
+        }
+        true
+    }
+    pub fn excludes(&self, dev: &[u8]) -> bool {
+        self.excluded.iter().any(|p| glob(p, dev))
     }
 
     fn command(&self, program: &str, s: &Subject, phase: &str) -> Command {
@@ -120,12 +179,25 @@ impl Runner<'_> {
     /// Run a command to its end. It has said itself what went wrong, unless it
     /// did not start.
     fn finish(&self, mut p: Command) -> bool {
-        match p.status() {
-            Ok(status) => status.success(),
+        let child = match p.spawn() {
+            Ok(child) => child.id() as i32,
             Err(e) => {
                 let program = p.get_program().as_bytes().to_vec();
                 self.say(&[&program, b": ", reason(&e).as_bytes()]);
-                false
+                return false;
+            }
+        };
+        loop {
+            match shell::wait(child, true, false) {
+                Ok(Some((_, status))) => return status.success(),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    // A second signal does not wait for the command.
+                    let signals: u32 = STOP.iter().map(|s| caught(s.0)).sum();
+                    if self.stopped() && signals > 1 {
+                        return false;
+                    }
+                }
+                _ => return false,
             }
         }
     }
@@ -148,6 +220,10 @@ impl Runner<'_> {
             (false, false) => ("post-down", "post-down"),
         };
         let path = format!("/etc/network/if-{name}.d");
+        let none = self.dry || self.net.fixture() || !Path::new(&path).is_dir();
+        if !none && self.stopped() {
+            return false;
+        }
         let mut words = Vec::new();
         if self.up && !self.ignore {
             words.push("--exit-on-error");
@@ -157,7 +233,7 @@ impl Runner<'_> {
         }
         words.push(&path);
         self.trace(format!("run-parts {}", words.join(" ")).as_bytes());
-        if self.dry || self.net.fixture() || !Path::new(&path).is_dir() {
+        if none {
             return true;
         }
         let mut p = self.command("/usr/bin/run-parts", s, phase);
@@ -194,6 +270,9 @@ impl Runner<'_> {
             if !names.contains(&&name[..]) {
                 continue;
             }
+            if self.stopped() {
+                return false;
+            }
             self.trace(text);
             if !self.dry && !self.net.fixture() {
                 let worked = self.shell(text, s, phase);
@@ -229,7 +308,15 @@ impl Runner<'_> {
             if ready(self.net, s.dev) {
                 return true;
             }
-            thread::sleep(pause);
+            let mut left = pause;
+            while !left.is_zero() {
+                if self.stopped() {
+                    return false;
+                }
+                let part = left.min(Duration::from_millis(100));
+                thread::sleep(part);
+                left -= part;
+            }
         }
         ready(self.net, s.dev)
     }
@@ -239,6 +326,7 @@ impl Runner<'_> {
                 self.trace(b"");
                 true
             }
+            _ if self.stopped() => false,
             Action::Missing(name) => {
                 self.say(&[b"missing required variable: ", name.as_bytes()]);
                 false
@@ -259,7 +347,14 @@ impl Runner<'_> {
                     same.all(|a| a.3 & 0x40 == 0)
                 };
                 let done = self.wait(s, ["dad-attempts", "dad-interval"], ready);
-                println!("{}", if done { "Done" } else { "Timed out" });
+                println!(
+                    "{}",
+                    match done {
+                        true => "Done",
+                        false if self.stopped() => "Stopped",
+                        false => "Timed out",
+                    }
+                );
                 done
             }
             Action::LinkLocal => {
@@ -368,6 +463,8 @@ impl Runner<'_> {
         if self.up && !self.actions(jobs[0].first(), &subject(jobs[0].stanza), before) {
             return false;
         }
+        // On the way down, only a signal leaves something out.
+        let mut done = true;
         for job in &jobs {
             let s = &subject(job.stanza);
             self.hold(dev, before);
@@ -405,18 +502,16 @@ impl Runner<'_> {
                     return false;
                 }
             } else {
-                self.programs(s, true);
-                self.hooks(s, true);
-                self.actions(commands, s, before);
+                done &= self.step(s, true) && self.hooks(s, true);
+                done &= self.actions(commands, s, before);
                 self.hold(dev, after);
-                self.programs(s, false);
-                self.hooks(s, false);
+                done &= self.step(s, false) && self.hooks(s, false);
             }
         }
         if !self.up {
-            self.actions(jobs[0].last(), &subject(jobs[0].stanza), after);
+            done &= self.actions(jobs[0].last(), &subject(jobs[0].stanza), after);
         }
-        true
+        done
     }
     fn step(&self, s: &Subject, before: bool) -> bool {
         let worked = self.programs(s, before);
@@ -432,8 +527,10 @@ impl Runner<'_> {
         if self.verbose {
             self.say(&[b"running mapping script ", script, b" on ", dev]);
         }
+        let held: Vec<_> = self.held.iter().map(|h| (held(&h.0), h.1)).collect();
         let run = || -> Result<Option<Vec<u8>>> {
             let mut child = Command::new(OsStr::from_bytes(script))
+                .envs(held.iter().map(|h| (OsStr::from_bytes(&h.0), h.1)))
                 .arg(OsStr::from_bytes(dev))
                 .current_dir("/")
                 .stdin(Stdio::piped())
@@ -441,12 +538,17 @@ impl Runner<'_> {
                 .spawn()?;
             let (input, output) = (child.stdin.take(), child.stdout.take());
             let mut text = Vec::new();
-            thread::scope(|scope| {
-                // A script that does not read its input ends all the same.
+            // A script does not have to read its input, and then the rest of
+            // it must not end this program. The script has started with the
+            // usual action already.
+            let mut old = Sigaction::default();
+            sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
+            let read = thread::scope(|scope| {
                 scope.spawn(|| input.map(|mut pipe| pipe.write_all(&mapping.input)));
                 output.map(|mut pipe| pipe.read_to_end(&mut text))
-            })
-            .transpose()?;
+            });
+            sigaction(SIGPIPE, Some(&old), None)?;
+            read.transpose()?;
             Ok(child.wait()?.success().then_some(text))
         };
         let failed = match run() {
@@ -518,7 +620,13 @@ impl Runner<'_> {
             .truncate(false)
             .write(true)
             .open(self.dir.join(".ifstate.lock"))?;
-        flock(lock.as_fd(), EXCLUSIVE)?;
+        // Others hold this one for a moment only, and a signal must not keep
+        // the record from being right.
+        while let Err(e) = flock(lock.as_fd(), EXCLUSIVE) {
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
         let path = self.dir.join("ifstate");
         let old = optional(&path)?;
         let mut new = Vec::new();
@@ -560,6 +668,9 @@ impl Runner<'_> {
     /// Configure or deconfigure an interface. The answer is whether that
     /// worked; it is also true when there was nothing to do.
     pub fn interface(&mut self, dev: &[u8], given: Option<&[u8]>, named: bool) -> bool {
+        if self.stopped() {
+            return false;
+        }
         if !plain(dev) && !dev.is_empty() {
             self.say(&[b"interface name not supported: ", dev]);
             return false;
@@ -586,6 +697,7 @@ impl Runner<'_> {
         if let Some((parent, _)) = parent.filter(|p| self.busy(p.0).is_none()) {
             let allowed = |names: &Vec<Vec<u8>>| names.iter().any(|n| n == parent);
             let wanted = self.known(parent)
+                && !self.excludes(parent)
                 && self.state(parent).is_none()
                 && self.only.as_ref().is_none_or(allowed);
             if wanted && !self.interface(parent, None, false) {
@@ -626,6 +738,9 @@ impl Runner<'_> {
             }
             return true;
         }
+        // From here on, a command that wants this interface would wait for
+        // its lock.
+        self.hold(dev, "parent-lock");
         let mut logical = given.unwrap_or(dev).to_vec();
         if !self.up {
             logical = state.clone().unwrap_or(logical);
@@ -663,12 +778,20 @@ impl Runner<'_> {
         if !self.up {
             // The VLANs on a device go down before it.
             for child in self.configured() {
+                let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
+                if self.excludes(&child) || stays.any(|p| glob(p, &child)) {
+                    continue;
+                }
                 let known = self.state(&child).is_some_and(|l| self.known(&l));
                 if known && vlan(&child).is_some_and(|v| v.0 == dev) {
                     self.interface(&child, None, false);
                 }
             }
         }
+        if self.stopped() {
+            return false;
+        }
+        let _guard = (!self.dry).then(Guard::new);
         // The commands find the new state, and what they bring up comes after
         // this interface.
         let name = self.up.then_some(&logical[..]);
@@ -693,7 +816,11 @@ impl Runner<'_> {
             .and_then(|()| marker.write_all(&line));
         match written.and_then(|()| self.list(dev, logical)) {
             Ok(()) => true,
-            Err(e) => self.unrecorded(&e),
+            Err(e) => {
+                // This file decides, and nothing is configured yet.
+                let _ = marker.set_len(0);
+                self.unrecorded(&e)
+            }
         }
     }
     fn unrecorded(&self, error: &io::Error) -> bool {
@@ -818,9 +945,11 @@ mod tests {
             all: false,
             class: Some(b"auto".to_vec()),
             only: None,
+            excluded: Vec::new(),
             options: Vec::new(),
             dir: PathBuf::new(),
             held: vec![(b"d0".to_vec(), "post-up")],
+            told: Cell::new(false),
         }
     }
 

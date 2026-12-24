@@ -119,11 +119,12 @@ fn run(
         all: false,
         class: None,
         only: None,
+        excluded: Vec::new(),
         options: Vec::new(),
         held: Vec::new(),
+        told: Default::default(),
     };
     let (mut all, mut loopback, mut default) = (false, true, true);
-    let mut excluded = Vec::new();
     for option in &parsed.options {
         let value = option.value.unwrap_or_default();
         match option.name {
@@ -133,7 +134,7 @@ fn run(
             "allow" => runner.class = Some(value.as_bytes().to_vec()),
             "interfaces" => file = PathBuf::from(value),
             "state-dir" => (runner.dir, default) = (PathBuf::from(value), false),
-            "exclude" => excluded.push(value.as_bytes()),
+            "exclude" => runner.excluded.push(value.as_bytes().to_vec()),
             "no-act" => runner.dry = true,
             "verbose" => runner.verbose = true,
             "no-mappings" => runner.mappings = false,
@@ -240,7 +241,7 @@ fn run(
             expand(&runner, &words.collect::<Vec<_>>())
         }
     };
-    wanted.retain(|w| !excluded.iter().any(|p| glob(p, &w.0)));
+    wanted.retain(|w| !runner.excludes(&w.0));
     let mut seen = std::collections::HashSet::new();
     wanted.retain(|w| seen.insert((w.0.clone(), w.1.clone().unwrap_or_else(|| w.0.clone()))));
     let mut worked = true;
@@ -259,14 +260,15 @@ fn run(
         if ready && up && !all && allow.is_some() {
             // The VLANs of the class come up with their device.
             for (child, logical) in &members {
-                if vlan(child).is_some_and(|v| v.0 == *dev) {
+                let on_it = vlan(child).is_some_and(|v| v.0 == *dev);
+                if on_it && !runner.excludes(child) {
                     worked &= runner.interface(child, logical.as_deref(), false);
                 }
             }
         }
     }
     if all {
-        worked &= runner.everything(false);
+        worked &= !runner.stopped() && runner.everything(false);
     }
     // Each failure had its own line.
     worked.then_some(()).ok_or_else(stop)
