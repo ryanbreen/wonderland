@@ -1,0 +1,121 @@
+a.apk:          Android package (APK), with AndroidManifest.xml
+a.cbz:          Zip archive data, made by v2.0 UNIX, extract using at least v2.0, last modified Jan 02 2020 03:04:06, uncompressed size 1, method=deflate
+a.docx:         Microsoft Word 2007+
+a.ipa:          IOS/iPadOS IPA file iOS App
+a.rtf:          Rich Text Format data, version 1, ANSI, code page 1252
+accdb.accdb:    Microsoft Access Database
+ansi0:          Microsoft Outlook Personal Storage (<=2002, ANSI, version 0), 0 bytes, bSentinel=0
+at0:            MS Windows shortcut, Read-Only, length=0, window=normal
+at1:            MS Windows shortcut, Hidden, length=0, window=normal
+at10:           MS Windows shortcut, Reparse point, length=0, window=normal
+at11:           MS Windows shortcut, Compressed, length=0, window=normal
+at12:           MS Windows shortcut, Offline, length=0, window=normal
+at13:           MS Windows shortcut, NeedIndexed, length=0, window=normal
+at14:           MS Windows shortcut, Encrypted, length=0, window=normal
+at15:           MS Windows shortcut, length=0, window=normal
+at2:            MS Windows shortcut, System, length=0, window=normal
+at3:            MS Windows shortcut, Reserved1, length=0, window=normal
+at4:            MS Windows shortcut, Directory, length=0, window=normal
+at5:            MS Windows shortcut, Archive, length=0, window=normal
+at7:            MS Windows shortcut, Normal, length=0, window=normal
+at8:            MS Windows shortcut, Temporary, length=0, window=normal
+at9:            MS Windows shortcut, Sparse, length=0, window=normal
+b.apk:          Android package (APK), with gradle app-metadata.properties
+b.rtf:          Rich Text Format data, version 1, Apple Macintosh
+b.xlsx:         Microsoft Excel 2007+
+c.apk:          Android package (APK), with classes.dex
+c.rtf:          Rich Text Format data, version 1
+chm.chm:        MS Windows HtmlHelp Data
+cut.doc:        Composite Document File V2 Document, Can't read SAT
+d.rtf:          Rich Text Format data, version 1, ANSI, default language ID 1033
+dwg:            DWG AutoDesk AutoCAD 2018/2019/2020
+dwg-AC1006:     DWG AutoDesk AutoCAD Release 10
+dwg-AC1009:     DWG AutoDesk AutoCAD Release 11/12
+dwg-AC1015:     DWG AutoDesk AutoCAD 2000
+dwg-AC1027:     DWG AutoDesk AutoCAD 2013-2017
+dwg-AC1050:     ASCII text, with no line terminators
+e.rtf:          Rich Text Format data, version 1, IBM PC, code page 437
+empty-root.ole: Composite Document File V2 Document, Cannot read section info
+f.rtf:          Rich Text Format data, version 1, IBM PS/2, code page 850
+fl0:            MS Windows shortcut, Item id list present, length=0, window=normal
+fl10:           MS Windows shortcut, RunInSeparateProcess, length=0, window=normal
+fl12:           MS Windows shortcut, HasDarwinID, length=0, window=normal
+fl13:           MS Windows shortcut, RunAsUser, length=0, window=normal
+fl14:           MS Windows shortcut, HasExpIcon, length=0, window=normal
+fl15:           MS Windows shortcut, NoPidlAlias, length=0, window=normal
+fl17:           MS Windows shortcut, RunWithShimLayer, length=0, window=normal
+fl18:           MS Windows shortcut, ForceNoLinkTrack, length=0, window=normal
+fl19:           MS Windows shortcut, EnableTargetMetadata, length=0, window=normal
+fl2:            MS Windows shortcut, Has Description string, length=0, window=normal
+fl20:           MS Windows shortcut, DisableLinkPathTracking, length=0, window=normal
+fl21:           MS Windows shortcut, DisableKnownFolderTracking, length=0, window=normal
+fl22:           MS Windows shortcut, DisableKnownFolderAlias, length=0, window=normal
+fl23:           MS Windows shortcut, AllowLinkToLink, length=0, window=normal
+fl24:           MS Windows shortcut, UnaliasOnSave, length=0, window=normal
+fl25:           MS Windows shortcut, PreferEnvironmentPath, length=0, window=normal
+fl26:           MS Windows shortcut, KeepLocalIDListForUNCTarget, length=0, window=normal
+fl3:            MS Windows shortcut, Has Relative path, length=0, window=normal
+fl4:            MS Windows shortcut, Has Working directory, length=0, window=normal
+fl5:            MS Windows shortcut, Has command line arguments, length=0, window=normal
+fl6:            MS Windows shortcut, Icon number=0, length=0, window=normal
+fl7:            MS Windows shortcut, Unicoded, length=0, window=normal
+fl8:            MS Windows shortcut, NoLinkInfo, length=0, window=normal
+fl9:            MS Windows shortcut, HasEnvironment, length=0, window=normal
+g.rtf:          Rich Text Format data, version  
+h.rtf:          Rich Text Format data, version 1, ANSI, code page 1251, default middle east language ID 1025
+hot141:         MS Windows shortcut, length=0, window=normal, hot key A+SHIFT
+hot230:         MS Windows shortcut, length=0, window=normal, hot key 0+CONTROL
+hot241:         MS Windows shortcut, length=0, window=normal, hot key A+CONTROL
+hot441:         MS Windows shortcut, length=0, window=normal, hot key A+ALT
+hot61:          MS Windows shortcut, length=0, window=normal, hot key a
+hot670:         MS Windows shortcut, length=0, window=normal, hot key p+CONTROL+ALT
+hot741:         MS Windows shortcut, length=0, window=normal, hot key A+SHIFT+CONTROL+ALT
+hot90:          MS Windows shortcut, length=0, window=normal, hot key \220
+hwp.hwp:        Hancom HWP (Hangul Word Processor) file, version 5.0
+idl:            MS Windows shortcut, Item id list present, length=0, window=normal, IDListSize 0x0016, Root folder "03020100-0504-0706-0809-0A0B0C0D0E0F"
+idlvol:         MS Windows shortcut, Item id list present, Points to a file or directory, Unicoded, Archive, length=0, window=normal, IDListSize 0x0016, Root folder "03020100-0504-0706-0809-0A0B0C0D0E0F", LocalBasePath "C:\dir\a.txt"
+msg.msg:        CDFV2 Microsoft Outlook Message
+msi.msi:        Composite Document File V2 Document, Little Endian, Os: Windows, Version 6.0, MSI Installer, Code page: 1252, Title: Installation Database, Subject: App, Author: Vendor, Template: ;1033, Revision Number: {12345678-1234-1234-1234-123456789012}, Number of Pages: 200, Number of Words: 2, Name of Creating Application: WiX, Security: 2
+mt.epub:        EPUB document
+mt.fods:        OpenDocument
+mt.foo:         Zip data (MIME type "application/x-foo"?)
+mt.odb:         OpenDocument Database
+mt.odc:         OpenDocument Chart
+mt.odf:         OpenDocument Formula
+mt.odg:         OpenDocument Drawing
+mt.odi:         OpenDocument Image
+mt.odm:         OpenDocument Master Document
+mt.odp:         OpenDocument Presentation
+mt.ods:         OpenDocument Spreadsheet
+mt.odt:         OpenDocument Text
+mt.otg:         OpenDocument Drawing Template
+mt.oth:         OpenDocument HTML Document Template
+mt.otp:         OpenDocument Presentation Template
+mt.ots:         OpenDocument Spreadsheet Template
+mt.ott:         OpenDocument Text Template
+mt.sxc:         OpenOffice.org 1.x Calc spreadsheet
+mt.sxi:         OpenOffice.org 1.x Impress presentation
+mt.sxw:         OpenOffice.org 1.x Writer document
+neg:            MS Windows shortcut, Unicoded, Archive, length=4294967295, window=normal, hot key B+CONTROL+ALT
+onenote.one:    Microsoft OneNote
+onepkg:         Microsoft OneNote Revision Store File
+pst36:          Microsoft Outlook Personal Storage (>=2003, Unicode, version 36), bPlatformCreate=15, bPlatformAccess=22, dwReserved1=0x322b241d, dwReserved2=0x4e474039, bidUnused=0x867f78716a635c55, dwUnique=0xdad3ccc5, 16636253944091491509 bytes, bSentinel=0xad, bCryptMethod=180, CRC32 0x160f0801
+psta:           Microsoft Outlook Personal Storage (<=2002, ANSI, version 14), bPlatformCreate=15, bPlatformAccess=22, dwReserved1=0x322b241d, dwReserved2=0x4e474039, dwUnique=0xa29b948d, dwReserved=0x3e373029, 1515408453 bytes, bSentinel=0x41, bCryptMethod=72
+show3:          MS Windows shortcut, length=0, window=showmaximized
+show7:          MS Windows shortcut, length=0, window=showminnoactive
+strings:        MS Windows shortcut, Has Description string, Has Relative path, Has Working directory, Unicoded, Archive, length=0, window=normal
+times:          MS Windows shortcut, Unicoded, Archive, ctime=Sun Sep 13 12:26:40 2020, atime=Sun Sep 13 12:28:20 2020, mtime=Sun Sep 13 12:30:00 2020, length=1234, window=normal, hot key A+CONTROL
+wmf:            Non-ISO extended-ASCII text, with no line terminators
+wp.wpd:         WordPerfect document, v2.1
+wp0:            Corel WordPerfect: Unknown filetype 0, v2.1
+wp1:            WordPerfect macro, v2.1
+wp11:           WordPerfect dictionary, v2.1
+wp12:           WordPerfect thesaurus, v2.1
+wp13:           WordPerfect block, v2.1
+wp14:           WordPerfect rectangular block, v2.1
+wp15:           WordPerfect column block, v2.1
+wp16:           WordPerfect printer data, v2.1
+wp2:            WordPerfect help file, v2.1
+wp21:           WordPerfect Overlay file, v2.1
+wp23:           WordPerfect hyphenation code, v2.1
+wp4:            WordPerfect VAX keyboard definition, v2.1

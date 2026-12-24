@@ -1,0 +1,14 @@
+page-strict:     HTML document, ASCII text
+page-function:   HTML document, ASCII text
+page-module:     HTML document, ASCII text
+page-comment:    HTML document, ASCII text
+page-ruby:       HTML document, ASCII text
+page-perl:       HTML document, ASCII text
+page-part:       HTML document, ASCII text
+template:        JavaScript source, ASCII text
+payload.zip:     Zip archive data, made by v2.0 UNIX, extract using at least v2.0, last modified Dec 24 2026 10:00:00, uncompressed size 11, method=store
+props.zip:       Zip archive data, made by v2.0 UNIX, extract using at least v2.0, last modified Dec 24 2026 10:00:00, uncompressed size 11, method=store
+types.docx:      Microsoft Word 2007+
+loop.doc:        Composite Document File V2 Document, Cannot read section info
+loop-inside.doc: Composite Document File V2 Document, Cannot read section info
+root-far.img:    DOS/MBR boot sector, code offset 0x58+2, OEM-ID "MSDOS5.0", sectors/cluster 8, Media descriptor 0xf8, sectors/track 63, heads 255, sectors 20000000 (volumes > 32 MB), FAT (32 bit), sectors/FAT 20000, rootdir cluster 70000, serial number 0, unlabeled

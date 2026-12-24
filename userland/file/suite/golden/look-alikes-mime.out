@@ -1,0 +1,14 @@
+page-strict:     text/html; charset=us-ascii
+page-function:   text/html; charset=us-ascii
+page-module:     text/html; charset=us-ascii
+page-comment:    text/html; charset=us-ascii
+page-ruby:       text/html; charset=us-ascii
+page-perl:       text/html; charset=us-ascii
+page-part:       text/html; charset=us-ascii
+template:        application/javascript; charset=us-ascii
+payload.zip:     application/zip; charset=binary
+props.zip:       application/zip; charset=binary
+types.docx:      application/vnd.openxmlformats-officedocument.wordprocessingml.document; charset=binary
+loop.doc:        application/x-ole-storage; charset=binary
+loop-inside.doc: application/x-ole-storage; charset=binary
+root-far.img:    application/octet-stream; charset=binary

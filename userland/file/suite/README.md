@@ -17,9 +17,14 @@ These rows are manual:
 - `own-answers`. The reference names only some paths of an interpreter. It calls
   `#!/usr/bin/sh` and `#!/usr/bin/env sh` "a /usr/bin/sh script" and "a sh script".
   Ours goes by the interpreter's own name in any directory, also after `env -S`.
-  Ours shows the stored name of a gzip file that also has an extra field. HTML,
-  JSON, and C source are text, and UTF-32 text, Java classes, and old Zstandard
-  streams are data, because they are not among our formats.
+  Ours shows the stored name of a gzip file that also has an extra field.
+- `own-look-alikes`. The reference calls an ext4 file system without a journal ext2, and
+  a ZIP file with a folder `word` or `xl` an Office file. It shows the size of an NTFS
+  record without its sign. In a TIFF file it shows half of a 32-bit number, and
+  the offsets of the values that are not in the entry itself.
+- `own-uncompress-text`. The reference takes text that starts with `HKG`, `x^2`, or `BZh`
+  for damaged zlib or bzip2 data.
+- `uncompress-compress`. The reference gives the answer for a `.Z` file twice.
 - `list-formats` and `compile-none`. Our formats are code and not patterns, so `-l`
   without `-m` names them, and there is nothing for `-C` to compile.
 - `compile` and `compiled-elsewhere`. Our compiled file is the text of the patterns
@@ -56,8 +61,9 @@ Other differences have no row:
   about all three.
 - With `-k -i` and patterns, the reference can print an empty first answer.
 
-- Formats outside the list are text or data. A document in a ZIP file, such as
-  an EPUB file, is a ZIP file. Less common ELF machines are `*unknown arch*`.
+- Formats outside the list are text or data. Less common ELF machines are
+  `*unknown arch*`. Where the details of a known format differ is in
+  [docs/file-formats.md](../../../docs/file-formats.md).
 - MIPS, SPARC, and m68k files have no architecture level. Exif data has no
   details.
 - A truncated header gives no answer for its format. The reference prints the
@@ -65,28 +71,27 @@ Other differences have no row:
 - The PDF header has to start the file. The page count comes from the root of
   the page tree, where the reference takes the first count.
 - The fields of a cpio header need valid digits.
-- A ZIP file that has only local headers is still a ZIP file. The reference can
-  call it data.
 - With `-e tar`, the reference adds fields of the first member.
 - The word in `BuildID[...]` follows from the length alone, as in the reference. A
   linker can be given any bytes, so 8 of them are called `xxHash` by convention.
-- `-k` puts the same words in the first answer as without it. The reference
-  drops the kind of text from a script's first answer.
-- `--extension` lists `gz/tgz` for gzip, where the reference adds names of other
-  formats. It lists `zip` for ZIP files, which the reference does not. Directories
-  and pipes give `???`.
+- The rows `kinds-*` read the names of their samples from the file LIST of the fixture.
+  Most samples are the start of a file that a program of Debian wrote, and the others
+  were built from the document of the format.
+- For directories and pipes, `--extension` gives `???`.
 - With `-z`, the messages for damaged data are our own. For Zstandard the
   reference shows a few bytes of what `zstd` prints, and which ones changes from run
   to run (`uncompress-zstd-damaged`). The reference calls the outside of a ZIP file
   `data`, where ours names it (`uncompress-refused`).
-- lzip, LZMA, and `compress` files are data, also with `-z`. The reference names
-  them, and looks inside.
+- With `-z`, a damaged lzip, LZMA, zlib, or `compress` file is described by what comes
+  before the damage. The reference prints an error.
+- With `-e encoding`, a diff or a BinHex file still has the words about its characters.
 - If the first 64 KiB end inside the first multibyte character, the text is still
   UTF-8.
 - `bytes` is 7 MiB by default, as `file --help` says. file(1) says 1 MiB. A
-  negative value counts as 0. An ELF file and the size at the end of a gzip file
-  are read past the limit, as in the reference, which needs a little more than
-  the ELF header to do so.
+  negative value counts as 0. An ELF file, the size at the end of a gzip file, and the
+  directory and properties of an older office document are read past the limit, as in
+  the reference (`limit-bytes-inside`). For an ELF file the reference needs a little
+  more than the header to do so. For an office document, ours needs 512 bytes.
 - `-s` describes a pipe. The reference fails.
 - `-f` aligns a long list in parts, each of at most 1 MiB of names, and cuts a
   name after 8192 bytes.

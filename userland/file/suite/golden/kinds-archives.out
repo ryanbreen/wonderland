@@ -1,0 +1,20 @@
+a.7z:       7-zip archive data, version 0.4
+a.Z:        compress'd data 16 bits
+a.a:        current ar archive
+a.arj:      ARJ archive data, v11, slash-switched, created 13 sep 1980+53, original name: a.arj, os: Unix
+a.deb:      Debian binary package (format 2.0), with control.tar.xz , data compression xz
+a.lz:       lzip compressed data, version: 1
+a.lzma:     LZMA compressed data, streamed
+a.lzo:      lzop compressed data - version 1.040, LZO1X-1, os: Unix
+a.rpm:      RPM v3.0 bin noarch
+a.uu:       uuencoded or xxencoded text, file name "one", ASCII text
+b.deb:      Debian binary package (format 2.0), with control.tar.gz , data compression gz
+b.lzo:      lzop compressed data - version 1.040, LZO1X-1(15), os: Unix
+b.rpm:      RPM v3.0 src
+b.uu:       ASCII text
+c.deb:      Debian binary package (format 2.0), with control.tar.zst, data compression zst
+d.deb:      Debian binary package (format 2.0), with control.tar    
+git.bundle: Git bundle
+git.idx:    Git pack index, version 2
+git.index:  Git index, version 2, 1 entries
+git.pack:   Git pack, version 2, 3 objects

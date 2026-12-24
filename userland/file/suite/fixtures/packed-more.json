@@ -1,0 +1,7 @@
+{"entries": [
+  {"path": "t.lz", "kind": "file", "hex": "4c5a4950010c00341949ee8de917893a335ffcb209822ffffde280002d3b08af0c000000000000003000000000000000"},
+  {"path": "t.lzma", "kind": "file", "hex": "5d00008000ffffffffffffffff00341949ee8de917893a335ffcb209822ffffde28000"},
+  {"path": "t.zlib", "kind": "file", "hex": "789ccb48cdc9c95728cf2fca49e102001e720467"},
+  {"path": "t.lzo", "kind": "file", "hex": "894c5a4f000d0a1a0a104020a00940010503000001000081a46b2d7951000000000174396804600000000c0000000c1e72046768656c6c6f20776f726c640a00000000"},
+  {"path": "t.Z", "kind": "file", "hex": "1f9d9068cab061f306c49d3772d8905100"}
+]}

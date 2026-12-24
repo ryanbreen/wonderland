@@ -1,0 +1,3 @@
+behind.zip: data
+far.zip:    Zip archive data, at least v2.0 to extract, compression method=store
+far.doc:    Composite Document File V2 Document, Little Endian, Os: Windows, Version 10.0, Code page: 1252, Title: A title, Author: An author, Name of Creating Application: Microsoft Office Word
