@@ -220,6 +220,7 @@ pub(crate) fn word(scheme: Scheme) -> &'static str {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+        Scheme::Ftps => "ftps",
     }
 }
 

@@ -1,10 +1,15 @@
-//! Files, directories, and whole trees over FTP. Passive transfers ignore the
-//! advertised address and reuse the control peer.
+//! Files, directories, and whole trees over FTP, with TLS (RFC 4217) or without.
+//! Passive transfers ignore the advertised address and reuse the control peer.
 use super::*;
 use bu_http::Paced;
-use line::reason;
+use bu_tls::{Client, Reason, Watch};
+use line::{passed, reason, Way};
 use progress::{speed, Meter};
-use std::{fmt::Arguments, os::unix::fs::PermissionsExt};
+use std::{
+    cell::Cell,
+    fmt::Arguments,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 /// The most text that one directory can have.
 const LISTING: u64 = 64 * 1024 * 1024;
@@ -127,6 +132,7 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
         out
     };
     let place = format!("{}:{}", line::bracketed(&url.host), url.port);
+    let kind = scheme(url);
     let dir = url::decode(url.dir());
     let dir = match dir.strip_suffix(b"/").unwrap_or(&dir) {
         b"" => b"/",
@@ -165,7 +171,7 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
         let link = String::from_utf8_lossy(&quoted(&item.name)).into_owned();
         let dir = String::from_utf8_lossy(url.dir());
         page += &format!(
-            "  {:17}  {word:11} <a href=\"ftp://{place}{}{link}{slash}\">{}{slash}</a> ",
+            "  {:17}  {word:11} <a href=\"{kind}://{place}{}{link}{slash}\">{}{slash}</a> ",
             time.unwrap_or("time unknown".into()),
             dir.replace('"', "%22"),
             text(&item.name),
@@ -180,10 +186,92 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
     (page + "</pre>\n</body>\n</html>\n").into_bytes()
 }
 
+/// What the options say about FTP over TLS.
+#[derive(Default)]
+pub(super) struct Cover {
+    /// TLS begins with the connection, and the server needs no AUTH.
+    pub implicit: bool,
+    /// Data connections do not take up the session of the control connection.
+    pub anew: bool,
+    /// Only the control connection has TLS.
+    pub clear_data: bool,
+    /// Go on without TLS if the server has none.
+    pub fallback: bool,
+}
+/// The port for TLS from the start.
+const IMPLICIT: u16 = 990;
+/// A URL with the port that the connection really goes to.
+fn landed(opt: &Options, url: &Url) -> Url {
+    let mut url = url.clone();
+    if url.scheme == Scheme::Ftps && opt.cover.implicit && url.port == standard(url.scheme) {
+        url.port = IMPLICIT;
+    }
+    url
+}
+/// The sessions that a server lets others take up. The last one stays, as a
+/// server need not give another. Each has the certificates of the server, which
+/// can take a megabyte, so only the newest few count.
+#[derive(Default)]
+struct Tickets(Mutex<Vec<bu_tls::Session>>);
+const TICKETS: usize = 8;
+impl Tickets {
+    fn take(&self) -> Option<bu_tls::Session> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match all.len() {
+            0 | 1 => all.last().cloned(),
+            _ => all.pop(),
+        }
+    }
+}
+impl Watch for Tickets {
+    fn session(&self, session: bu_tls::Session) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.len() == TICKETS {
+            all.remove(0);
+        }
+        all.push(session)
+    }
+}
+/// A connection, of commands or of data.
+enum Talk {
+    Clear(TcpStream),
+    Secure(Box<Client<TcpStream>>),
+}
+impl Read for Talk {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        match self {
+            Self::Clear(stream) => stream.read(buf),
+            Self::Secure(client) => client.read(buf),
+        }
+    }
+}
+impl Write for Talk {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        match self {
+            Self::Clear(stream) => stream.write(data),
+            Self::Secure(client) => client.write(data),
+        }
+    }
+    fn flush(&mut self) -> Result<()> {
+        match self {
+            Self::Clear(stream) => stream.flush(),
+            Self::Secure(client) => client.flush(),
+        }
+    }
+}
+
 /// A control connection after the login.
 struct Session<'a> {
     opt: &'a Options,
-    input: BufReader<TcpStream>,
+    input: BufReader<Talk>,
+    /// The connection below TLS.
+    tcp: TcpStream,
+    host: Vec<u8>,
+    tickets: Arc<Tickets>,
+    /// What is wrong with the certificate that the user takes all the same.
+    doubt: Cell<Option<Reason>>,
+    /// Data connections have TLS too.
+    private: bool,
     /// The directory that the login led to, and the one it is in now.
     home: Vec<u8>,
     here: Option<Vec<u8>>,
@@ -200,16 +288,35 @@ impl<'a> Session<'a> {
         let login = opt.login(url, own)?;
         let given = opt.ftp_user.as_ref().or(opt.user.as_ref());
         let given = given.filter(|_| own);
-        let (stream, _) = opt.dial(&url.host, url.port)?;
+        if url.scheme == Scheme::Ftps {
+            opt.security.ready(opt)?;
+        }
+        let (stream, _) = opt.dial(&url.host, landed(opt, url).port)?;
         let mut own = Self {
             opt,
-            input: BufReader::new(stream),
+            input: BufReader::new(Talk::Clear(stream.try_clone()?)),
+            tcp: stream,
+            host: url.host.clone(),
+            tickets: Arc::default(),
+            doubt: Cell::default(),
+            private: false,
             home: b"/".to_vec(),
             here: None,
         };
+        let mut covered = url.scheme == Scheme::Ftps;
+        if covered && opt.cover.implicit {
+            own.cover().inspect_err(|_| {
+                opt.note(format_args!(
+                    "Server does not like implicit FTPS connections.\n"
+                ));
+            })?;
+        }
         let greeting = own.receive()?;
         if !greeting.starts_with(b"2") {
             return Err(broken(opt));
+        }
+        if covered && !opt.cover.implicit {
+            covered = own.ask()?;
         }
         let (user, password) = match login {
             Some(login) => (login.user, login.password),
@@ -237,7 +344,11 @@ impl<'a> Session<'a> {
             opt.note(format_args!("Login incorrect.\n"));
             return Err(told(6));
         }
-        own.step(format_args!("Logged in!\n==> SYST ... "));
+        own.step(format_args!("Logged in!\n"));
+        if covered {
+            own.protect()?;
+        }
+        own.step(format_args!("==> SYST ... "));
         own.send("SYST", b"")?;
         own.step(format_args!("done.    ==> PWD ... "));
         let answer = own.send("PWD", b"")?;
@@ -258,6 +369,80 @@ impl<'a> Session<'a> {
         own.step(format_args!("done.  "));
         Ok(own)
     }
+    /// Speak TLS over a connection. That of data, for which `again` is set, takes
+    /// up the session of this one, which shows the server that both have the
+    /// same client.
+    fn secure(&self, tcp: TcpStream, again: bool) -> Result<Talk> {
+        let opt = self.opt;
+        let resume = again && !opt.cover.anew;
+        if resume {
+            opt.note(format_args!("Resuming SSL session in data connection.\n"));
+        }
+        let session = self.tickets.take().filter(|_| resume);
+        let way = Way {
+            ftp: true,
+            session,
+            watch: (!again).then(|| self.tickets.clone() as Arc<dyn Watch>),
+            doubt: Some(&self.doubt),
+        };
+        let (_, client) = opt.security.wrap(opt, tcp, &self.host, way)?;
+        Ok(Talk::Secure(Box::new(client)))
+    }
+    /// Go on with TLS on this connection.
+    fn cover(&mut self) -> Result<()> {
+        self.input = BufReader::new(self.secure(self.tcp.try_clone()?, false)?);
+        Ok(())
+    }
+    /// Ask the server for TLS, and tell whether there is any.
+    fn ask(&mut self) -> Result<bool> {
+        let opt = self.opt;
+        self.step(format_args!("==> AUTH TLS ... "));
+        if !self.send("AUTH", b"TLS")?.starts_with(b"234") {
+            let text = "Server does not support AUTH TLS.";
+            if opt.cover.fallback {
+                opt.note(format_args!("{text} Falling back to FTP.\n"));
+                return Ok(false);
+            }
+            opt.note(format_args!("{text}\n"));
+            return Err(told(1));
+        }
+        // What came with the reply came without TLS, so anyone can have sent it.
+        if !self.input.buffer().is_empty() {
+            return Err(broken(opt));
+        }
+        self.cover()?;
+        self.step(format_args!(" done.\n"));
+        Ok(true)
+    }
+    /// Agree on what data connections have (RFC 4217 section 8 and 9).
+    fn protect(&mut self) -> Result<()> {
+        let level = if self.opt.cover.clear_data { "C" } else { "P" };
+        for (verb, arg, end) in [("PBSZ", "0", "  "), ("PROT", level, "\n")] {
+            self.step(format_args!("==> {verb} {arg} ... "));
+            if !self.send(verb, arg.as_bytes())?.starts_with(b"2") {
+                self.opt.note(format_args!(
+                    "Server did not accept the '{verb} {arg}' command.\n"
+                ));
+                return Err(told(1));
+            }
+            self.step(format_args!("done.{end}"));
+        }
+        self.private = !self.opt.cover.clear_data;
+        Ok(())
+    }
+    /// Start TLS on a data connection, if this session agreed on that.
+    fn begin(&self, data: TcpStream) -> Result<Talk> {
+        if !self.private {
+            return Ok(Talk::Clear(data));
+        }
+        self.secure(data, true).map_err(|error| {
+            // The next connection may fare better, unless no one vouches for it.
+            match verdict(&error) {
+                Some(told) if told.code == 4 => retry(4),
+                _ => error,
+            }
+        })
+    }
     /// What the log has in place of the commands and replies of -S.
     fn step(&self, text: Arguments<'_>) {
         if !self.opt.show {
@@ -265,13 +450,27 @@ impl<'a> Session<'a> {
         }
     }
     fn receive(&mut self) -> Result<Vec<u8>> {
+        self.reply().map_err(|_| broken(self.opt))
+    }
+    /// What the server says of a transfer that ended. `known` is what the line
+    /// about it begins with.
+    fn verdict(&mut self, known: &str) -> Result<Vec<u8>> {
+        self.reply().map_err(|_| {
+            let opt = self.opt;
+            opt.note(format_args!("{known}Control connection closed.\n"));
+            retry(4)
+        })
+    }
+    fn reply(&mut self) -> Result<Vec<u8>> {
         let mut text = Vec::new();
         let reply = bu_ftp::reply(&mut self.input, &mut text);
+        let text = String::from_utf8_lossy(&text);
         if self.opt.show {
-            let text = String::from_utf8_lossy(&text);
             self.opt.note(format_args!("{text}"));
+        } else {
+            self.opt.trace(format_args!("{text}"));
         }
-        reply.map_err(|_| broken(self.opt))
+        reply
     }
     fn send(&mut self, verb: &str, arg: &[u8]) -> Result<Vec<u8>> {
         self.write(verb, arg)?;
@@ -287,12 +486,13 @@ impl<'a> Session<'a> {
             self.opt.note(format_args!("wget: invalid FTP operand\n"));
             return Err(told(8));
         }
-        if self.opt.show {
+        if self.opt.show || self.opt.debug {
             let shown = match verb {
                 "PASS" => "PASS Turtle Power!".into(),
                 _ => String::from_utf8_lossy(&line) + "\r",
             };
-            self.opt.always(format_args!("--> {shown}\n\n"));
+            let start = if self.opt.show { "" } else { "\n" };
+            self.opt.always(format_args!("{start}--> {shown}\n\n"));
         }
         line.extend(b"\r\n");
         self.input.get_mut().write_all(&line).map_err(|error| {
@@ -315,11 +515,11 @@ impl<'a> Session<'a> {
         };
         let fresh = self.here.is_none();
         if self.here.as_ref() == Some(&dir) {
-            self.step(format_args!("==> CWD not required.\n"));
+            self.opt.say(format_args!("==> CWD not required.\n"));
             return Ok(());
         }
         if fresh && dir == self.home {
-            self.step(format_args!("==> CWD not needed.\n"));
+            self.opt.say(format_args!("==> CWD not needed.\n"));
             self.here = Some(dir);
             return Ok(());
         }
@@ -338,7 +538,7 @@ impl<'a> Session<'a> {
     }
     /// Get a data connection ready.
     fn data(&mut self) -> Result<Data> {
-        let peer = self.input.get_ref().peer_addr()?;
+        let peer = self.tcp.peer_addr()?;
         let verb = match (self.opt.active, peer.is_ipv4()) {
             (true, true) => "PORT",
             (true, false) => "EPRT",
@@ -355,7 +555,7 @@ impl<'a> Session<'a> {
             told(8)
         };
         let data = if self.opt.active {
-            let address = self.input.get_ref().local_addr()?.ip();
+            let address = self.tcp.local_addr()?.ip();
             let listener = std::net::TcpListener::bind((address, 0))?;
             let port = listener.local_addr()?.port();
             let arg = match address {
@@ -377,8 +577,12 @@ impl<'a> Session<'a> {
             let mut address = peer;
             address.set_port(port);
             let (limit, read) = self.opt.limits();
-            let stream = bu_inet::connect(address, limit).map_err(|error| {
-                let (ip, reason) = (address.ip(), reason(&error));
+            let ip = address.ip();
+            self.opt
+                .trace(format_args!("trying to connect to {ip} port {port}\n"));
+            let from = self.opt.origin()?;
+            let stream = line::connect(from, address, limit).map_err(|error| {
+                let reason = reason(&error);
                 self.opt.say(format_args!("\n"));
                 self.opt.note(format_args!(
                     "couldn't connect to {ip} port {port}: {reason}\n"
@@ -386,6 +590,7 @@ impl<'a> Session<'a> {
                 retry(4)
             })?;
             stream.set_read_timeout(read)?;
+            stream.set_write_timeout(read)?;
             Data::Open(stream)
         };
         self.step(format_args!("done.    "));
@@ -426,11 +631,53 @@ impl Data {
     }
 }
 
+/// What comes over a data connection, with the first part of it at hand.
+struct Feed {
+    data: Talk,
+    begun: Instant,
+    buffer: Vec<u8>,
+    first: Option<Result<usize>>,
+}
+impl Feed {
+    fn new(data: Talk) -> Self {
+        let mut own = Self {
+            data,
+            begun: Instant::now(),
+            buffer: vec![0; 64 * 1024],
+            first: None,
+        };
+        own.first = Some(own.read());
+        own
+    }
+    fn read(&mut self) -> Result<usize> {
+        loop {
+            match self.data.read(&mut self.buffer) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                came => return came,
+            }
+        }
+    }
+    /// The next part, which is empty at the end.
+    fn next(&mut self) -> Result<&[u8]> {
+        let size = self.first.take().unwrap_or_else(|| self.read())?;
+        Ok(&self.buffer[..size])
+    }
+    /// Whether anything came. A server can refuse a connection of TLS 1.3 once
+    /// the handshake is over on this side.
+    fn brings(&self) -> bool {
+        matches!(self.first, Some(Ok(1..)))
+    }
+}
+
 /// The files of one operand, over one control connection.
 struct Visit<'j, 'a> {
     job: &'j mut Job<'a>,
     opt: &'a Options,
     session: Option<Session<'a>>,
+    /// There was a connection already.
+    landed: bool,
+    /// A transfer failed, and the session can go on.
+    steady: bool,
     /// The letter of TYPE.
     kind: u8,
     /// The user named the server.
@@ -481,6 +728,8 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
         job,
         opt,
         session: None,
+        landed: false,
+        steady: false,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
         lent: false,
@@ -496,7 +745,7 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
         return visit.directory(&plain, &mut target);
     }
     let mut target = Target::new(visit.job, &plain, suffix(opt))?;
-    visit.file(&plain, &show(url), &mut target, None)
+    visit.single(&plain, url, &mut target)
 }
 /// Go on from a redirect of an HTTP server, or get a list of URLs, for which
 /// `own` is set.
@@ -507,6 +756,8 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool
         job,
         opt,
         session: None,
+        landed: false,
+        steady: false,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
         lent: true,
@@ -514,7 +765,7 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool
     if plain.path().ends_with(b"/") || kind == b'd' {
         return visit.directory(&plain, target);
     }
-    visit.file(&plain, &show(url), target, None)
+    visit.single(&plain, url, target)
 }
 
 impl<'a> Visit<'_, 'a> {
@@ -522,12 +773,32 @@ impl<'a> Visit<'_, 'a> {
     fn session(&mut self, url: &Url) -> Result<&mut Session<'a>> {
         if self.session.is_none() {
             self.session = Some(Session::open(self.opt, url, self.kind, self.own)?);
+            self.landed = true;
         }
         let session = self.session.as_mut().expect("opened above");
         session.enter(url)?;
         Ok(session)
     }
-    fn head(&self, shown: &str, name: &str, tries: u64) {
+    /// A URL as the log has it. Once there is a connection, that tells the port,
+    /// as in GNU wget.
+    fn place(&self, url: &Url) -> Url {
+        match self.landed {
+            true => landed(self.opt, url),
+            false => url.clone(),
+        }
+    }
+    fn show(&self, url: &Url) -> String {
+        show(&self.place(url))
+    }
+    /// After a failed transfer, drop the session, unless the server told on it
+    /// what happened.
+    fn leave(&mut self) {
+        if !std::mem::take(&mut self.steady) {
+            self.session = None;
+        }
+    }
+    fn head(&self, shown: &Url, name: &str, tries: u64) {
+        let shown = self.show(shown);
         let name = bu_quote::locale(name);
         let turn = match tries {
             1 => "          ".into(),
@@ -536,10 +807,20 @@ impl<'a> Visit<'_, 'a> {
         self.opt
             .say(format_args!("--{}--  {shown}\n{turn} => {name}\n", clock()));
     }
+    /// Take the data connection, with TLS if there is to be any, and wait for
+    /// what it brings first.
+    fn feed(&self, data: Data) -> Result<Feed> {
+        let data = data.stream(self.opt).map_err(|error| {
+            self.opt.note(format_args!("accept: {}\n", reason(&error)));
+            retry(4)
+        })?;
+        let session = self.session.as_ref().expect("the caller has one");
+        Ok(Feed::new(session.begin(data)?))
+    }
     /// Copy a data connection to its end, and return the size and the time.
     fn copy(
         &mut self,
-        data: Data,
+        mut feed: Feed,
         out: &mut dyn Write,
         name: &str,
         had: u64,
@@ -547,26 +828,21 @@ impl<'a> Visit<'_, 'a> {
         failed: &mut Option<io::Error>,
     ) -> Result<(u64, Duration)> {
         let opt = self.opt;
-        let mut data = data.stream(opt).map_err(|error| {
-            opt.note(format_args!("accept: {}\n", reason(&error)));
-            retry(4)
-        })?;
-        let mut meter = Meter::new(opt, name, had, whole);
-        let mut buffer = vec![0; 64 * 1024];
+        let session = self.session.as_mut().expect("the caller has one");
+        let mut meter = Meter::new(opt, name, had, whole).since(feed.begun);
         let mut count = 0;
         let mut trouble = None;
         loop {
-            match data.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(error) = out.write_all(&buffer[..n]) {
+            match feed.next() {
+                Ok([]) => break,
+                Ok(part) => {
+                    if let Err(error) = out.write_all(part) {
                         *failed = Some(error);
                         break;
                     }
-                    count += n as u64;
-                    meter.add(n as u64);
+                    count += part.len() as u64;
+                    meter.add(part.len() as u64);
                 }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     trouble = Some(e);
                     break;
@@ -579,12 +855,27 @@ impl<'a> Visit<'_, 'a> {
         let spent = meter.finish();
         self.job.spent += spent;
         if let Some(error) = trouble {
-            opt.say(format_args!(
-                "{} ({}) - Data connection: {}; ",
+            let cut = error.kind() == io::ErrorKind::UnexpectedEof;
+            let text = match &feed.data {
+                Talk::Secure(_) if cut => "The TLS connection was non-properly terminated.".into(),
+                _ => reason(&error),
+            };
+            opt.note(format_args!(
+                "{} ({}) - Data connection: {text}; ",
                 clock(),
                 speed(count, spent, opt.progress.bits),
-                reason(&error)
             ));
+            // A server that is silent here has nothing to say there either.
+            if !passed(&error) {
+                if opt.show {
+                    opt.note(format_args!("\n"));
+                }
+                let answer = session.verdict("")?;
+                if !answer.starts_with(b"2") {
+                    opt.note(format_args!("Data transfer aborted.\n"));
+                }
+                self.steady = true;
+            }
             return Err(retry(4));
         }
         Ok((count, spent))
@@ -592,7 +883,7 @@ impl<'a> Visit<'_, 'a> {
 
     /// Read a directory. `shown` is the URL of the file or the directory that
     /// the list is for.
-    fn list(&mut self, url: &Url, shown: &str) -> Result<Vec<u8>> {
+    fn list(&mut self, url: &Url, shown: &Url) -> Result<Vec<u8>> {
         let opt = self.opt;
         let dirs = opt.folders(url);
         let name = opt.placed(&dirs, OsStr::new(".listing"));
@@ -606,6 +897,9 @@ impl<'a> Visit<'_, 'a> {
                         let mut target = Target::apart(self.job, url, ".listing".into())?;
                         target.open(self.job, url, false)?;
                         target.writer(self.job, false).write_all(&text)?;
+                        if opt.xattr {
+                            target.describe(self.job, &self.place(url), None);
+                        }
                         self.job.received = self.job.received.saturating_add(text.len() as u64);
                         self.job.files += 1;
                     } else {
@@ -615,7 +909,7 @@ impl<'a> Visit<'_, 'a> {
                     return Ok(text);
                 }
                 Err(error) => {
-                    self.session = None;
+                    self.leave();
                     if !self.job.again(&error, tries, false) {
                         return Err(told(verdict(&error).map_or(4, |told| told.code)));
                     }
@@ -623,7 +917,7 @@ impl<'a> Visit<'_, 'a> {
             }
         }
     }
-    fn listing(&mut self, url: &Url, shown: &str, name: &str, tries: u64) -> Result<Vec<u8>> {
+    fn listing(&mut self, url: &Url, shown: &Url, name: &str, tries: u64) -> Result<Vec<u8>> {
         let opt = self.opt;
         let session = self.session(url)?;
         let data = session.data()?;
@@ -642,7 +936,8 @@ impl<'a> Visit<'_, 'a> {
         session.step(format_args!("done.\n"));
         let mut text = Bounded(Vec::new());
         let mut failed = None;
-        let (size, spent) = self.copy(data, &mut text, name, 0, None, &mut failed)?;
+        let feed = self.feed(data)?;
+        let (size, spent) = self.copy(feed, &mut text, name, 0, None, &mut failed)?;
         if failed.is_some() {
             opt.note(format_args!("wget: the listing is too long\n"));
             return Err(told(4));
@@ -655,8 +950,9 @@ impl<'a> Visit<'_, 'a> {
             let rows = String::from_utf8_lossy(&text.0).replace('\r', "");
             opt.note(format_args!("{rows}"));
         }
+        let shown = self.show(shown);
         if !opt.checks() {
-            self.finish(shown, name, size, size, spent, tries);
+            self.finish(&shown, name, size, size, spent, tries);
         } else {
             opt.brief(format_args!(
                 "{} URL: {shown} [{size}] -> \"{name}\" [{tries}]\n",
@@ -686,12 +982,12 @@ impl<'a> Visit<'_, 'a> {
     /// Save a directory as a page.
     fn directory(&mut self, url: &Url, target: &mut Target) -> Result<()> {
         let opt = self.opt;
-        let text = self.list(url, &show(url))?;
+        let text = self.list(url, url)?;
         if opt.no_index || opt.checks() {
             return Ok(());
         }
         let items: Vec<Item> = text.split(|b| *b == b'\n').filter_map(item).collect();
-        let page = index(url, &items);
+        let page = index(&self.place(url), &items);
         target.open(self.job, url, false)?;
         let name = target.shown(opt);
         {
@@ -715,8 +1011,9 @@ impl<'a> Visit<'_, 'a> {
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        let text = self.list(url, &show(url))?;
+        let text = self.list(url, url)?;
         Target::apart(self.job, url, ".listing".into())?.enter(self.job, url)?;
+        let url = &self.place(url);
         let items = text.split(|b| *b == b'\n').filter_map(item);
         let items: Vec<Item> = items
             .filter(|item| match name {
@@ -754,7 +1051,7 @@ impl<'a> Visit<'_, 'a> {
             }
             let next = below(&item.name, "");
             let mut target = Target::new(self.job, &next, suffix(opt))?;
-            if let Err(error) = self.file(&next, &show(&next), &mut target, Some(item)) {
+            if let Err(error) = self.file(&next, &next, &mut target, Some(item)) {
                 self.job.fail(&error);
             }
         }
@@ -778,17 +1075,34 @@ impl<'a> Visit<'_, 'a> {
         Ok(())
     }
 
+    /// Whether -nc keeps the local file.
+    fn keeps(&self, target: &Target) -> bool {
+        let opt = self.opt;
+        opt.no_clobber && !opt.checks() && opt.output.is_none() && target.exists()
+    }
+    /// Get the file of a URL that names it. Only a listing has its permissions.
+    fn single(&mut self, url: &Url, shown: &Url, target: &mut Target) -> Result<()> {
+        let mut item = None;
+        if self.opt.keep_mode && !self.opt.checks() && !self.keeps(target) {
+            let name = url::decode(&url.path()[url.dir().len()..]);
+            let text = self.list(url, shown)?;
+            let mut items = text.split(|b| *b == b'\n').filter_map(self::item);
+            item = items.find(|item| item.name == name && item.kind != Kind::Directory);
+        }
+        self.file(url, shown, target, item.as_ref())
+    }
+
     /// Get one file. `item` is its line in the listing, if there was one.
     fn file(
         &mut self,
         url: &Url,
-        shown: &str,
+        shown: &Url,
         target: &mut Target,
         item: Option<&Item>,
     ) -> Result<()> {
         let opt = self.opt;
         let quoted = bu_quote::locale(target.shown(opt));
-        if opt.no_clobber && !opt.checks() && opt.output.is_none() && target.exists() {
+        if self.keeps(target) {
             opt.say(format_args!(
                 "File {quoted} already there; not retrieving.\n"
             ));
@@ -821,14 +1135,15 @@ impl<'a> Visit<'_, 'a> {
         }
         self.job.pause();
         let mut tries = 0;
+        let mut spool = None;
         loop {
             tries += 1;
             self.head(shown, &target.planned(opt), tries);
-            let result = self.transfer(url, shown, target, size, tries);
+            let result = self.transfer(url, shown, target, size, tries, &mut spool);
             let Err(error) = result else {
                 break;
             };
-            self.session = None;
+            self.leave();
             if !self.job.again(&error, tries, false) {
                 return Err(told(verdict(&error).map_or(4, |told| told.code)));
             }
@@ -837,12 +1152,14 @@ impl<'a> Visit<'_, 'a> {
         if opt.checks() {
             return Ok(());
         }
-        if let (true, Some(item), Some(file)) = (opt.keep_mode, known, &target.file) {
-            let mode = std::fs::Permissions::from_mode(item.mode);
-            if file.set_permissions(mode).is_err() {
+        if let (true, Some(item)) = (opt.keep_mode, known) {
+            if target.permit(self.job, item.mode).is_err() {
                 let name = target.shown(opt);
                 opt.note(format_args!("Failed to set permissions for {name}.\n"));
             }
+        }
+        if opt.xattr {
+            target.describe(self.job, &self.place(url), None);
         }
         if opt.output.is_none() {
             target.stamp(self.job, item.and_then(|item| item.time));
@@ -867,13 +1184,24 @@ impl<'a> Visit<'_, 'a> {
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }
     }
+    /// Record what all tries together got of a file.
+    fn archive(&self, url: &Url, spool: &mut Option<warc::Spool>) {
+        if let (Some(archive), Some(spool)) = (&self.opt.archive, spool.take()) {
+            let mut bare = self.place(url);
+            bare.login = None;
+            archive.resource(self.opt, &show(&bare), spool);
+        }
+    }
+    /// Ask for the file once. `spool` has what earlier tries got of it, for the
+    /// archive.
     fn transfer(
         &mut self,
         url: &Url,
-        shown: &str,
+        shown: &Url,
         target: &mut Target,
         listed: Option<u64>,
         tries: u64,
+        spool: &mut Option<warc::Spool>,
     ) -> Result<()> {
         let opt = self.opt;
         let name = url::decode(&url.path()[url.dir().len()..]);
@@ -911,8 +1239,9 @@ impl<'a> Visit<'_, 'a> {
             }
             opt.note(format_args!("File {named} exists.\n"));
             opt.brief(format_args!(
-                "{} URL: {shown} [0] -> \"{}\" [{tries}]\n",
+                "{} URL: {} [0] -> \"{}\" [{tries}]\n",
                 clock(),
+                self.show(shown),
                 target.shown(opt)
             ));
             return Ok(());
@@ -920,9 +1249,12 @@ impl<'a> Visit<'_, 'a> {
         let session = self.session.as_mut().expect("opened above");
         let had = target.offset;
         target.same(size, [None, None])?;
-        if had > 0 && !target.written && size.is_some_and(|size| size <= had) {
+        // A file that this run began to write is whole at its very size alone.
+        if had > 0 && size.is_some_and(|size| size == had || size < had && !target.written) {
             opt.say(format_args!("File has already been retrieved.\n"));
-            self.finish(shown, &target.shown(opt), had, 0, Duration::ZERO, tries);
+            let shown = self.show(shown);
+            self.finish(&shown, &target.shown(opt), had, 0, Duration::ZERO, tries);
+            self.archive(url, spool);
             return Ok(());
         }
         let data = session.data()?;
@@ -947,8 +1279,10 @@ impl<'a> Visit<'_, 'a> {
             return Err(missing());
         }
         session.step(format_args!("done.\n"));
+        let private = session.private;
         let start = if append { had } else { 0 };
-        if let Some(size) = size {
+        let length = || {
+            let Some(size) = size else { return };
             let sized = |n: u64| match n {
                 0..1024 => n.to_string(),
                 _ => format!("{n} ({})", human(n)),
@@ -963,18 +1297,35 @@ impl<'a> Visit<'_, 'a> {
                 ""
             };
             opt.say(format_args!("Length: {}{rest}{end}\n", sized(size)));
+        };
+        // The log has the length before what it says about TLS.
+        if private {
+            length();
         }
-        target.open(self.job, url, append)?;
+        let feed = self.feed(data)?;
+        // An older file stays as it is until there is something in its place.
+        let brings = feed.brings();
+        if brings {
+            target.begin(self.job, url, append).map_err(|_| told(3))?;
+        }
+        if !private {
+            length();
+        }
         let place = target.shown(opt);
         let mut failed = None;
-        let mut spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+        if brings && !append || spool.is_none() {
+            *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+        }
         let result = {
             // The output borrows the job, which the count of time needs too.
             let output = self.job.output.take();
-            let mut out = target.writer_to(output.as_ref(), append);
+            let mut out = match brings {
+                true => target.writer_to(output.as_ref(), append),
+                false => Box::new(io::sink()),
+            };
             let mut paced = Paced::new(&mut out, Some(opt.rate), None);
-            let mut tee = warc::Tee(&mut paced, &mut spool);
-            let result = self.copy(data, &mut tee, &place, start, size, &mut failed);
+            let mut tee = warc::Tee(&mut paced, spool);
+            let result = self.copy(feed, &mut tee, &place, start, size, &mut failed);
             drop(paced);
             drop(out);
             self.job.output = output;
@@ -986,23 +1337,28 @@ impl<'a> Visit<'_, 'a> {
         let (count, spent) = result?;
         self.job.received = self.job.received.saturating_add(count);
         let session = self.session.as_mut().expect("the transfer used it");
-        let answer = session.receive()?;
+        let known = format!(
+            "{} ({}) - ",
+            clock(),
+            speed(count, spent, opt.progress.bits)
+        );
+        let answer = session.verdict(&known)?;
         let whole = start + count;
         if !answer.starts_with(b"2") || size.is_some_and(|size| size > whole) {
-            opt.say(format_args!(
-                "{} ({}) - Data transfer aborted. ",
-                clock(),
-                speed(count, spent, opt.progress.bits)
-            ));
+            opt.note(format_args!("{known}Data transfer aborted.\n"));
+            self.steady = true;
             return Err(retry(4));
         }
-        self.job.files += 1;
-        self.finish(shown, &place, whole, count, spent, tries);
-        if let (Some(archive), Some(spool)) = (&opt.archive, spool) {
-            let mut bare = url.clone();
-            bare.login = None;
-            archive.resource(opt, &show(&bare), spool);
+        if !brings {
+            // The rest of the file, or all of it, is empty.
+            target.begin(self.job, url, append).map_err(|_| told(3))?;
+            let output = self.job.output.as_ref();
+            let done = target.writer_to(output, append).flush();
+            done.map_err(|error| target.unwritable(opt, &error))?;
         }
+        self.job.files += 1;
+        self.finish(&self.show(shown), &place, whole, count, spent, tries);
+        self.archive(url, spool);
         Ok(())
     }
 }

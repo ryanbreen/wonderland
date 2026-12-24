@@ -446,6 +446,19 @@ fn lists_that_revoke() {
         assert!(mixed.iter().eq([server, middle, root, &other]));
     }
     assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
+    // In the other way, what matters is only whether a list has a certificate.
+    for (names, verdict) in [
+        (&[1][..], Ok(())),
+        (&[0, 4], Ok(())),
+        (&[2], Err(23)),
+        (&[1, 3], Err(23)),
+    ] {
+        let text: String = names.iter().map(|at| lists[*at]).collect();
+        let lists = Revocations::read(text.as_bytes()).unwrap();
+        let root = std::slice::from_ref(root);
+        let found = path::judge(&chain, root, Some(&lists), 1_800_000_000, false, true, true);
+        assert_eq!(found.map(|_| ()), verdict, "{names:?}");
+    }
 }
 
 /// Two authorities signed the one below them. As in OpenSSL, the first of the

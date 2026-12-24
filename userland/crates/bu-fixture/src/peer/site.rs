@@ -245,6 +245,12 @@ fn reply(request: &Request, port: u16) -> Reply {
             "Content-Disposition: attachment; filename=\"given.txt\"\r\n".into(),
             b"named\n".into(),
         ),
+        // Its link is in the encoding that the reply names.
+        "/letters" => (
+            "200 OK",
+            "Content-Type: text/html; charset=ISO-8859-1\r\n".into(),
+            b"<a href=\"files/caf\xe9\">coffee</a>\n".into(),
+        ),
         // A page that no field names as one.
         "/untyped" => ("200 OK", String::new(), b"<a href=/files/x>x</a>\n".into()),
         "/dated" => {

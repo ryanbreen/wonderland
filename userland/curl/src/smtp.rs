@@ -2,7 +2,7 @@
 //! RFC 4954). A mail goes out for -T or -F with --mail-rcpt. Without one, the
 //! command asks about addresses or for help.
 use super::{
-    idn, meter,
+    meter,
     options::Options,
     sasl::{self, Login, Turn},
     talk::{self, failed, Talk, Upgrade, URL, WEIRD},
@@ -225,7 +225,7 @@ fn address(text: &[u8]) -> Result<(Vec<u8>, bool)> {
         return Ok((text.to_vec(), !text.is_ascii()));
     };
     let (user, host) = text.split_at(at + 1);
-    let host = idn::ascii(host).unwrap_or_else(|| host.to_vec());
+    let host = bu_http::idn::ascii(host).unwrap_or_else(|| host.to_vec());
     let whole = [user, &host].concat();
     let wide = !whole.is_ascii();
     Ok((whole, wide))

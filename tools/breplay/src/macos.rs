@@ -192,7 +192,7 @@ pub fn command(
             profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
             profile.push_str(r#"(allow network-inbound (local udp "localhost:*"))"#);
         }
-        if program == "curl" && case.id == "site-local-port" {
+        if matches!((program, &case.id[..]), ("curl", "site-local-port") | ("wget", "web-bound")) {
             profile.push_str(r#"(allow network-bind (local tcp "*:*"))"#);
         }
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {
