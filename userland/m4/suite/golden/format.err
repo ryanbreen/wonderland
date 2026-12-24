@@ -1,0 +1,2 @@
+{prog}:stdin:3: Warning: unrecognized specifier in `%y%%'
+{prog}:stdin:3: non-numeric argument x

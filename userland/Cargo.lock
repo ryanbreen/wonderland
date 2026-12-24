@@ -914,6 +914,7 @@ dependencies = [
 name = "bu-archive"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
  "bu-bytes",
  "bu-bzip2",
  "bu-crc",
@@ -2801,7 +2802,11 @@ dependencies = [
 name = "dig"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-dns",
+ "bu-hash",
+ "bu-inet",
+ "bu-time",
  "libbreenix",
 ]
 
@@ -4495,8 +4500,10 @@ name = "m4"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-opt",
  "bu-regex",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4801,6 +4808,7 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-walk",
 ]
 
 [[package]]
@@ -5067,6 +5075,7 @@ dependencies = [
  "bu-diff",
  "bu-io",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-time",
 ]
@@ -7057,6 +7066,7 @@ name = "xz"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-sys",
  "bu-xz",
 ]

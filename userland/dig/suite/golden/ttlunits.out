@@ -1,0 +1,3 @@
+www.test.		1h	IN	A	192.0.2.1
+www.test.		1h	IN	A	192.0.2.2
+test.			1h	IN	MX	10 mail.test.

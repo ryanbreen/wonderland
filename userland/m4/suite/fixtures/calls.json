@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "path": "main",
+      "kind": "file",
+      "text": "define(`add',`eval($1+$2)')dnl\nadd(1,len(`abc'))\ninclude(`more')add(2,\n2)\n"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "text": "`from more' incr(4)\n"
+    },
+    {
+      "path": "lib",
+      "kind": "directory"
+    },
+    {
+      "path": "lib/found",
+      "kind": "file",
+      "text": "found\n"
+    },
+    {
+      "path": "search",
+      "kind": "file",
+      "text": "include(`found')dnl\ninclude(`more')done\n"
+    }
+  ]
+}

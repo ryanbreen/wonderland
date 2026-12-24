@@ -72,6 +72,8 @@ pub(crate) struct Report {
     pub(crate) ended: bool,
     pub(crate) number: u64,
     pub(crate) id: u64,
+    /// What --etag-save keeps once the transfer is done.
+    pub(crate) tag: Option<Vec<u8>>,
     /// Seconds that the server asks for before another try.
     pub(crate) wait: Option<u64>,
     /// When the file last changed, in seconds since 1970.
@@ -126,6 +128,7 @@ impl Report {
             ended: false,
             number: 0,
             id: 0,
+            tag: None,
             wait: None,
             modified: None,
         }

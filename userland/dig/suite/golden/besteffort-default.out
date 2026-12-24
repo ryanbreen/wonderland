@@ -1,0 +1,12 @@
+;; Warning: Message parser reports malformed message packet.
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1
+;; WARNING: Message has 15 extra bytes at end
+
+;; QUESTION SECTION:
+;broken.test.			IN	A
+
+;; ANSWER SECTION:
+broken.test.		60	IN	A	192.0.2.8
+

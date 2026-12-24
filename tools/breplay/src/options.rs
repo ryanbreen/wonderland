@@ -423,7 +423,18 @@ impl Inventory {
                 && word[1..].iter().all(u8::is_ascii_digit);
             // find(1) writes the level of -O in the same argument.
             let level = program == "find" && word.len() > 2 && word.starts_with(b"-O");
-            let key = if program == "find" && word.starts_with(b"-newer") && word.len() == 8 {
+            // dig writes +[no]NAME[=VALUE]. Most of them are on from the start,
+            // so only the form with no changes anything.
+            let positive;
+            let key = if program == "dig" && word.starts_with(b"+") {
+                let name = word.split(|&b| b == b'=').next().unwrap();
+                positive = [b"+", name.strip_prefix(b"+no").unwrap_or_default()].concat();
+                if self.spellings.contains_key(name) {
+                    name
+                } else {
+                    positive.as_slice()
+                }
+            } else if program == "find" && word.starts_with(b"-newer") && word.len() == 8 {
                 b"-newerXY".as_slice()
             } else if level {
                 b"-O".as_slice()

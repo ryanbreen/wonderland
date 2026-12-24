@@ -1,0 +1,23 @@
+test.			3600	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+test.			3600	IN	NS	ns1.test.
+test.			3600	IN	NS	ns2.test.
+test.			3600	IN	MX	10 mail.test.
+test.			3600	IN	DNSKEY	257 3 13 AB06V3SRrsvoBSI/XHmWs9DtCidEYX6buNXyDyxJZoOgvdr3FDFOa4il wt/8GTZTcI2qx+QBHjtYdZKvzOkGIw==
+test.			3600	IN	DS	4711 13 2 000102030405060708090A0B0C0D0E0F101112131415161718191A1B 1C1D1E1F
+ns1.test.		3600	IN	A	192.0.2.53
+ns2.test.		3600	IN	AAAA	2001:db8::53
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+www.test.		3600	IN	AAAA	2001:db8::1
+mail.test.		3600	IN	A	192.0.2.25
+alias.test.		3600	IN	CNAME	www.test.
+text.test.		3600	IN	TXT	"one \"two\" 3" "\\ \255ab"
+_dns._udp.test.		3600	IN	SRV	0 5 53 ns1.test.
+odd.test.		3600	IN	TYPE65400 \# 5 010203ABCD
+cert.test.		3600	IN	TLSA	3 1 1 6465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F 80818283
+host.test.		3600	IN	SSHFP	4 2 0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C 1D1E1F20
+issue.test.		3600	IN	CAA	0 issue "ca.test"
+phone.test.		3600	IN	NAPTR	100 50 "u" "E2U+sip" "!^.*$!sip:info@www.test!" .
+next.test.		3600	IN	NSEC	ns1.test. A NS SOA MX TXT AAAA RRSIG NSEC DNSKEY
+machine.test.		3600	IN	HINFO	"ARM64" "Breenix!"
+test.			3600	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300

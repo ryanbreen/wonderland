@@ -3,6 +3,7 @@
 mod advisory;
 mod clients;
 mod download;
+pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
 mod site;
@@ -10,7 +11,7 @@ mod submission;
 mod web;
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, TcpListener, UdpSocket},
+    net::{Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -19,6 +20,8 @@ const TIME: Duration = Duration::from_secs(4);
 const CLOSED: u16 = 49380;
 /// The FTP server of curl's and wget's cases, with its data port after it.
 const FILES: u16 = 49435;
+/// The DNS server of dig's option cases.
+const NAMES: u16 = 49461;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -31,6 +34,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("dig", "mx") => 49351,
         ("dig", "reverse") => 49352,
         ("dig", "trace") => 49385,
+        ("dig", "server-name") => return None,
+        ("dig", _) => NAMES,
         ("host", "mail") => 49353,
         ("nslookup", "mail") => 49354,
         ("nc", "stream") => 49355,
@@ -173,6 +178,14 @@ impl Peer {
                     }
                 }
             }));
+            return Ok(p);
+        }
+        if port == NAMES {
+            let listener = TcpListener::bind(addr)?;
+            p.listener = Some(listener.try_clone()?);
+            let mut sockets = vec![UdpSocket::bind(addr)?];
+            sockets.extend(UdpSocket::bind((Ipv6Addr::LOCALHOST, port)));
+            p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
         if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454)

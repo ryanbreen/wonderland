@@ -264,6 +264,7 @@ pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
 fn listed(list: &[u8], name: &str) -> bool {
     let mut allowed = true;
     for entry in list.split(|b| *b == b',') {
+        let entry = entry.trim_ascii();
         let (sign, word) = match entry.split_first() {
             Some((sign @ (b'+' | b'-' | b'='), word)) => (*sign, word),
             _ => (b'+', entry),
@@ -311,6 +312,7 @@ fn protocols() {
         ("=https", false, true),
         ("-http", false, true),
         ("-all,http", true, false),
+        ("all, -http", false, true),
         ("=bogus", false, false),
         ("ftp", true, true),
     ] {

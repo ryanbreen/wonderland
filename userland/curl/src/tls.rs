@@ -175,24 +175,33 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
     Ok(roots)
 }
 
+/// Who is at the other end of TLS.
+pub(crate) struct Peer<'a> {
+    pub(crate) side: Side,
+    /// Whether the connection has TLS of its own, to a proxy.
+    pub(crate) inner: bool,
+    /// Whether it is the server or the proxy of the user, and not a server that
+    /// a redirect names. It alone sees the certificate of --cert.
+    pub(crate) own: bool,
+    pub(crate) host: &'a [u8],
+    pub(crate) protocols: &'a [&'a [u8]],
+}
+
 /// TLS over a connection, trusting the system's authorities, those that the
-/// user names, or with -k anyone. `inner` tells that the connection has TLS of
-/// its own, to a proxy.
-pub(crate) fn secure(
-    opts: &Options,
-    side: Side,
-    inner: bool,
-    wire: Wire,
-    host: &[u8],
-    protocols: &[&[u8]],
-) -> Result<Client<Wire>> {
+/// user names, or with -k anyone.
+pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<Wire>> {
+    let side = peer.side;
     let anyone = side.has(opts, "insecure");
     let roots = if anyone {
         None
     } else {
         authorities(opts, side)?
     };
-    let identity = identity(opts, side)?;
+    let identity = if peer.own {
+        identity(opts, side)?
+    } else {
+        None
+    };
     let (oldest, newest) = versions(opts, side)?;
     let limits = Limits::read(opts, side)?;
     let settings = bu_tls::Settings {
@@ -201,7 +210,7 @@ pub(crate) fn secure(
             Some(roots) => Trust::Only(roots),
             None => Trust::System,
         },
-        protocols,
+        protocols: peer.protocols,
         identity: identity.as_ref(),
         oldest,
         newest,
@@ -214,7 +223,7 @@ pub(crate) fn secure(
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
-    let client = Client::connect(wire, host, &settings);
+    let client = Client::connect(wire, peer.host, &settings);
     let client = client.inspect(|client| {
         let version = match client.version() {
             Version::Tls12 => "TLSv1.2",
@@ -237,7 +246,7 @@ pub(crate) fn secure(
     let client = client.map_err(|e| match Fault::of(&e) {
         // The reference loses the reason when its own alert went out through
         // TLS to a proxy, and ends with the status of a failed handshake.
-        Some(Fault::Untrusted(reason)) if inner => {
+        Some(Fault::Untrusted(reason)) if peer.inner => {
             trace::info(&format!("SSL certificate problem: {reason}"));
             (35, "TLS connect error: error:00000000:lib(0)::reason(0)")
         }

@@ -1,0 +1,535 @@
+//! What must not happen, whatever a server does: a file that loses what it
+//! holds, a transfer that takes more bytes or time than it may, and a secret
+//! that reaches another server. The reference's own behavior is the measure,
+//! apart from the files that it empties.
+use bu_tls::fixture;
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("curl-guard-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn curl(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_curl"))
+            .env_clear()
+            .current_dir(&self.0)
+            .args(["-q", "-sS", "-m", "8"])
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+    fn write(&self, name: &str, text: impl AsRef<[u8]>) {
+        fs::write(self.0.join(name), text).unwrap();
+    }
+    fn read(&self, name: &str) -> Vec<u8> {
+        fs::read(self.0.join(name)).unwrap_or_else(|_| b"(absent)".to_vec())
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Give each connection to `talk`. A client can leave at any time.
+fn listen(talk: impl Fn(TcpStream) + Send + Sync + 'static) -> u16 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let talk = Arc::new(talk);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let talk = talk.clone();
+            thread::spawn(move || talk(stream.unwrap()));
+        }
+    });
+    port
+}
+fn head(input: &mut impl BufRead) -> String {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        if input.read_line(&mut head).unwrap_or(0) == 0 {
+            return String::new();
+        }
+    }
+    head
+}
+/// An HTTP server whose connections stay open after each answer. An answer that
+/// does not end with a line for the client ends the connection.
+type Log = Arc<Mutex<Vec<String>>>;
+fn site(answer: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> (String, Log) {
+    let log = Log::default();
+    let seen = log.clone();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        loop {
+            let head = head(&mut input);
+            if head.is_empty() {
+                return;
+            }
+            let answer = answer(&head);
+            seen.lock().unwrap().push(head);
+            if (&stream).write_all(&answer).is_err() || answer.ends_with(CUT) {
+                return;
+            }
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), log)
+}
+/// The end of an answer that is shorter than it says.
+const CUT: &[u8] = b"cut";
+fn reply(status: &str, fields: &str, body: &str) -> Vec<u8> {
+    let length = body.len();
+    format!("HTTP/1.1 {status}\r\n{fields}Content-Length: {length}\r\n\r\n{body}").into()
+}
+
+#[test]
+fn a_local_file_survives_its_own_url() {
+    let dir = Dir::new("own");
+    let data: Vec<u8> = (0..200_000).map(|n| (n / 7) as u8).collect();
+    dir.write("archive", &data);
+    let url = format!("file://{}/archive", dir.0.display());
+    fs::hard_link(dir.0.join("archive"), dir.0.join("other")).unwrap();
+    for args in [&["-O"][..], &["-o", "other"], &["-I", "-o", "archive"]] {
+        let out = dir.curl(&[args, &[&url]].concat());
+        assert_eq!(out.status.code(), Some(23), "{args:?}");
+        assert!(dir.read("archive") == data, "{args:?}");
+    }
+    // The source is older than the copy.
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let source = fs::File::options().append(true).open(dir.0.join("archive"));
+    source.unwrap().set_modified(old).unwrap();
+    for args in [&[][..], &["-i"], &["-I"]] {
+        dir.write("cached", "cached");
+        let common = ["-z", "cached", "-o", "cached", &url];
+        assert_eq!(dir.curl(&[args, &common].concat()).status.code(), Some(0));
+        assert_eq!(dir.read("cached"), b"cached", "{args:?}");
+    }
+}
+
+#[test]
+fn a_tag_is_kept_only_for_a_whole_body() {
+    let dir = Dir::new("tag");
+    let (url, log) = site(|head| {
+        if head.contains("If-None-Match: \"new\"") {
+            return reply("304 Not Modified", "ETag: \"new\"\r\n", "");
+        }
+        let status = if head.contains(" /none ") {
+            return reply("404 Not Found", "ETag: \"none\"\r\n", "none");
+        } else {
+            "HTTP/1.1 200 OK\r\nETag: \"new\"\r\nContent-Length: 10\r\n\r\ncut"
+        };
+        status.into()
+    });
+    dir.write("tag", "\"old\"\n");
+    let tags = ["--etag-compare", "tag", "--etag-save", "tag"];
+    let again = ["--retry", "1", "--retry-all-errors", "-o", "cached"];
+    let out = dir.curl(&[&tags[..], &again, &[&url]].concat());
+    assert_eq!(out.status.code(), Some(18), "{out:?}");
+    assert_eq!(dir.read("tag"), b"\"old\"\n");
+    for head in log.lock().unwrap().iter() {
+        assert!(head.contains("If-None-Match: \"old\""), "{head}");
+    }
+    let none = format!("{url}/none");
+    assert!(dir.curl(&[&tags[..], &[&none]].concat()).status.success());
+    assert_eq!(dir.read("tag"), b"\"old\"\n");
+}
+
+#[test]
+fn a_resumed_file_that_changes_gets_no_more() {
+    let dir = Dir::new("resume");
+    for whole in [false, true] {
+        let part = dir.0.join("part");
+        let gone = part.clone();
+        let (url, _) = site(move |_| {
+            fs::remove_file(&gone).unwrap();
+            let fields = "Content-Range: bytes 4-7/8\r\n";
+            if whole {
+                return reply("416 No", "Content-Range: bytes */4\r\n", "");
+            }
+            reply("206 Partial Content", fields, "5678")
+        });
+        dir.write("part", "1234");
+        let out = dir.curl(&["-C", "-", "-o", "part", &url]);
+        assert_eq!(out.status.code(), Some(23), "{out:?}");
+        assert!(!part.exists());
+    }
+}
+
+/// Send the parts of a first answer to a request that waits to send its body.
+fn upload(dir: &Dir, parts: &'static [&'static [u8]]) -> (Output, usize) {
+    let taken = Arc::new(Mutex::new(0));
+    let count = taken.clone();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        head(&mut input);
+        for part in parts {
+            if (&stream).write_all(part).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        stream
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let mut body = vec![0; LARGE];
+        if input.read_exact(&mut body).is_ok() {
+            *count.lock().unwrap() = body.len();
+            let _ = (&stream).write_all(&reply("200 OK", "", "ok"));
+        }
+    });
+    dir.write("large", vec![7; LARGE]);
+    let out = dir.curl(&["-T", "large", &format!("http://127.0.0.1:{port}/x")]);
+    let taken = *taken.lock().unwrap();
+    (out, taken)
+}
+const LARGE: usize = 2 << 20;
+
+#[test]
+fn an_interim_reply_can_come_in_parts() {
+    let dir = Dir::new("interim");
+    let whole: [&'static [&'static [u8]]; 3] = [
+        &[b"HTTP/1.1", b" 100 Continue\r\n\r\n"],
+        &[b"H", b"TTP/1.1 100 Continue\r\nX: y\r\n", b"\r\n"],
+        // The rest never comes, so the body goes after a second.
+        &[b"HTTP/1.1"],
+    ];
+    for parts in whole {
+        let (out, taken) = upload(&dir, parts);
+        assert_eq!(taken, LARGE, "{parts:?} {out:?}");
+    }
+    // A final reply in parts still keeps the body back.
+    let (out, taken) = upload(
+        &dir,
+        &[b"HTTP/1.1 4", b"13 No\r\nContent-Length: 2\r\n\r\nno"],
+    );
+    assert_eq!((&out.stdout[..], taken), (&b"no"[..], 0), "{out:?}");
+}
+
+#[test]
+fn an_endless_interim_reply_ends() {
+    let dir = Dir::new("endless");
+    dir.write("large", vec![7; LARGE]);
+    for (start, piece) in [
+        ("HTTP/1.1 100 ", "yyyyyyyyyyyyyyyy"),
+        ("HTTP/1.1 100 C\r\n", "A: yyyyyyyyyyy\r\n"),
+    ] {
+        let port = listen(move |stream| {
+            head(&mut BufReader::new(&stream));
+            let piece = piece.repeat(4096);
+            let _ = (&stream).write_all(start.as_bytes());
+            while (&stream).write_all(piece.as_bytes()).is_ok() {}
+        });
+        let out = dir.curl(&["-T", "large", &format!("http://127.0.0.1:{port}/x")]);
+        assert_eq!(out.status.code(), Some(100), "{out:?}");
+    }
+}
+
+/// An FTP server with one file, which also stands for any listing.
+fn ftp(data: &'static [u8], sized: bool) -> String {
+    let port = listen(move |stream| {
+        let mut out = &stream;
+        let mut data_port = None;
+        let mut start = 0;
+        out.write_all(b"220 ready\r\n").unwrap();
+        for line in BufReader::new(&stream).lines() {
+            let Ok(line) = line else { return };
+            let (verb, arg) = line.split_once(' ').unwrap_or((&line, ""));
+            let answer = match verb {
+                "USER" => "230 in".into(),
+                "PWD" => "257 \"/\"".into(),
+                "EPSV" => {
+                    let own = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                    let port = own.local_addr().unwrap().port();
+                    data_port = Some(own);
+                    format!("229 go (|||{port}|)")
+                }
+                "SIZE" if sized => format!("213 {}", data.len()),
+                "SIZE" => "500 unknown".into(),
+                "REST" => {
+                    start = arg.parse().unwrap();
+                    "350 more".into()
+                }
+                "RETR" | "LIST" => {
+                    let mut to = data_port.take().unwrap().accept().unwrap().0;
+                    let _ = out.write_all(b"150 go\r\n");
+                    let _ = to.write_all(&data[start..]);
+                    "226 done".into()
+                }
+                _ => "200 fine".to_owned(),
+            };
+            if out.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
+                return;
+            }
+        }
+    });
+    format!("ftp://127.0.0.1:{port}")
+}
+/// A TFTP server whose file never ends.
+fn endless_tftp() -> String {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("tftp://{}/f", socket.local_addr().unwrap());
+    thread::spawn(move || {
+        let mut buf = [0; 600];
+        loop {
+            let (_, client) = socket.recv_from(&mut buf).unwrap();
+            let own = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            own.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            let mut block = 1u16;
+            loop {
+                let packet = [&[0, 3][..], &block.to_be_bytes(), &[7; 512]].concat();
+                let _ = own.send_to(&packet, client);
+                if own.recv_from(&mut buf).is_err() {
+                    break;
+                }
+                block = block.wrapping_add(1);
+            }
+        }
+    });
+    url
+}
+
+#[test]
+fn no_protocol_gets_past_the_largest_size() {
+    let dir = Dir::new("largest");
+    let (url, _) = site(|_| {
+        let chunk = format!("3e8\r\n{}\r\n", "x".repeat(1000)).repeat(50);
+        format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}0\r\n\r\n").into()
+    });
+    const DATA: &[u8] = &[b'\n'; 50_000];
+    let file = |url: String| url + "/f";
+    dir.write("source", DATA);
+    for args in [
+        &[&url[..]][..],
+        &["--raw", &url],
+        &[&file(ftp(DATA, false))],
+        &["-B", &file(ftp(DATA, true))],
+        &[&(ftp(DATA, true) + "/")],
+        &[&endless_tftp()],
+        &[&format!("file://{}/source", dir.0.display())],
+    ] {
+        let out = dir.curl(&[&["--max-filesize", "2000", "-o", "f"], args].concat());
+        assert_eq!(out.status.code(), Some(63), "{args:?} {out:?}");
+        assert_eq!(dir.read("f").len(), 2000, "{args:?}");
+    }
+}
+
+#[test]
+fn the_time_limit_ends_tftp() {
+    let dir = Dir::new("tftp");
+    let start = Instant::now();
+    let out = dir.curl(&["-m", "1", "-o", "f", &endless_tftp()]);
+    assert_eq!(out.status.code(), Some(28), "{out:?}");
+    // A server that says nothing.
+    let silent = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("tftp://{}/f", silent.local_addr().unwrap());
+    dir.write("up", "up");
+    for args in [&[][..], &["-T", "up"]] {
+        let out = dir.curl(&[&["-m", "1", &url], args].concat());
+        assert_eq!(out.status.code(), Some(28), "{out:?}");
+    }
+    assert!(start.elapsed() < Duration::from_secs(7));
+}
+
+#[test]
+fn a_reply_without_a_body_ends_at_once() {
+    let dir = Dir::new("bodyless");
+    let (url, _) = site(|head| {
+        let status = if head.contains("/304") { 304 } else { 204 };
+        format!("HTTP/1.1 {status} X\r\nContent-Length: 5\r\n\r\n").into()
+    });
+    for path in ["/204", "/304"] {
+        let out = dir.curl(&["--ignore-content-length", &format!("{url}{path}")]);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+    }
+}
+
+/// As curl 8.24.0 has it. 8.14.1 ends with status 18 after the whole file.
+#[test]
+fn an_ftp_range_can_reach_past_the_end() {
+    let dir = Dir::new("range");
+    for sized in [true, false] {
+        for (range, size) in [("0-999", 500), ("100-999", 400), ("0-99", 100)] {
+            let url = ftp(&[b'x'; 500], sized) + "/f";
+            let out = dir.curl(&["-r", range, &url]);
+            assert_eq!(out.status.code(), Some(0), "{range} {out:?}");
+            assert_eq!(out.stdout.len(), size, "{range}");
+        }
+    }
+    let out = dir.curl(&["-r", "600-999", &(ftp(&[b'x'; 500], true) + "/f")]);
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "curl: (36) Offset (600) was beyond file size (500)\n"
+    );
+}
+
+/// As curl 8.24.0 has it. 8.14.1 gives 42, the status of the other transfer.
+#[test]
+fn the_first_failure_of_many_counts() {
+    let dir = Dir::new("early");
+    let port = listen(|stream| {
+        let mut input = BufReader::new(&stream);
+        if head(&mut input).contains("/none") {
+            thread::sleep(Duration::from_millis(300));
+            let _ = (&stream).write_all(&reply("404 Not Found", "", ""));
+            return;
+        }
+        let _ = (&stream).write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n");
+        for _ in 0..100 {
+            if (&stream).write_all(b"x").is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let url = |path: &str| format!("http://127.0.0.1:{port}/{path}");
+    let (none, slow) = (url("none"), url("slow"));
+    let out = dir.curl(&["-Z", "--fail-early", "-f", &slow, &none, &slow]);
+    assert_eq!(out.status.code(), Some(22), "{out:?}");
+}
+
+#[test]
+fn only_a_regular_file_goes_after_an_error() {
+    let dir = Dir::new("fifo");
+    let (url, _) = site(|_| reply("500 No", "", "bad"));
+    let fifo = dir.0.join("fifo");
+    let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(made.success());
+    let mut other = fs::File::options();
+    let _other = other.read(true).write(true).open(&fifo).unwrap();
+    let args = ["--remove-on-error", "--fail-with-body", &url, "-o"];
+    for (name, stays) in [("fifo", true), ("file", false)] {
+        let out = dir.curl(&[&args[..], &[name]].concat());
+        assert_eq!(out.status.code(), Some(22), "{out:?}");
+        assert_eq!(dir.0.join(name).exists(), stays, "{name}");
+    }
+}
+
+/// An HTTPS server that asks for a certificate, and answers whether one
+/// came.
+fn secure(to: Option<String>) -> String {
+    let port = listen(move |stream| {
+        let mut site = fixture::Site::default();
+        site.asks = true;
+        // A client can leave during the handshake too.
+        let Ok(tls) = fixture::accept(stream, &site) else {
+            return;
+        };
+        let known = tls.known;
+        let mut input = BufReader::new(tls);
+        loop {
+            if head(&mut input).is_empty() {
+                return;
+            }
+            let answer = match &to {
+                Some(to) => reply("302 Found", &format!("Location: {to}\r\n"), ""),
+                None => reply("200 OK", "", if known { "known " } else { "unknown " }),
+            };
+            if input.get_mut().write_all(&answer).is_err() {
+                return;
+            }
+        }
+    });
+    format!("https://127.0.0.1:{port}/")
+}
+
+/// As curl 8.24.0 has it. 8.14.1 shows the certificate to every server.
+#[test]
+fn a_redirect_takes_no_certificate_along() {
+    let dir = Dir::new("certificate");
+    dir.write("cert", fixture::identity());
+    dir.write("key", fixture::key());
+    let der = |data: Vec<u8>| if data[0] == 48 { "DER" } else { "PEM" };
+    let (kind, key) = (der(fixture::identity()), der(fixture::key()));
+    let own = ["--cert", "cert", "--cert-type", kind, "--key", "key"];
+    let own = [&own[..], &["--key-type", key, "-kL"]].concat();
+    let last = secure(None);
+    let first = secure(Some(last.clone()));
+    let (plain, _) = site({
+        let to = format!("Location: {last}\r\n");
+        move |_| reply("302 Found", &to, "")
+    });
+    // A connection from before the redirect does not serve after it, or the
+    // other way around.
+    for (args, want) in [
+        (&[&last[..]][..], "known "),
+        (&[&first], "unknown "),
+        (&["--location-trusted", &first], "unknown "),
+        (&[&plain], "unknown "),
+        (&[&first, &last], "unknown known "),
+        (&[&last, &first], "known unknown "),
+    ] {
+        let out = dir.curl(&[&own[..], args].concat());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{out:?}");
+    }
+}
+
+#[test]
+fn a_login_stays_with_its_server() {
+    let dir = Dir::new("login");
+    // The Base64 forms of first:one, second:two, url:typed, and cli:x.
+    let [first, second, typed, cli] = [
+        "Zmlyc3Q6b25l",
+        "c2Vjb25kOnR3bw==",
+        "dXJsOnR5cGVk",
+        "Y2xpOng=",
+    ];
+    let own = "machine 127.0.0.1 login first password one\n";
+    dir.write("one", own);
+    let both = format!("{own}machine localhost login second password two\n");
+    dir.write("both", both);
+    let (last, log) = site(|_| reply("200 OK", "", ""));
+    let to = last.replace("127.0.0.1", "localhost");
+    let to = format!("Location: {to}/\r\n");
+    let (url, before) = site(move |_| reply("302 Found", &to, ""));
+    let with_login = url.replace("//", "//url:typed@");
+    let login = |log: &Log| {
+        let head = log.lock().unwrap().pop().unwrap();
+        let row = head.lines().find_map(|l| l.strip_prefix("Authorization: "));
+        row.map_or("", |row| row.strip_prefix("Basic ").unwrap())
+            .to_owned()
+    };
+    for (args, start, end) in [
+        (&["--netrc-file", "both", &url[..]][..], first, second),
+        (&["--netrc-file", "one", &url], first, ""),
+        (&["-u", "cli:x", &url], cli, cli),
+        (&[&with_login], typed, ""),
+    ] {
+        for option in ["--location-trusted", "-L"] {
+            let out = dir.curl(&[&["-4", option], args].concat());
+            assert_eq!(out.status.code(), Some(0), "{out:?}");
+            let end = if (option, end) == ("-L", cli) {
+                ""
+            } else {
+                end
+            };
+            assert_eq!(login(&before), start, "{option} {args:?}");
+            assert_eq!(login(&log), end, "{option} {args:?}");
+        }
+    }
+}
+
+#[test]
+fn each_operation_asks_for_cookies() {
+    let dir = Dir::new("cookies");
+    let (url, log) = site(|_| reply("200 OK", "Set-Cookie: s=1\r\n", ""));
+    let out = dir.curl(&[
+        "-b", "none", &url, "--next", &url, "--next", "-b", "x", &url,
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let log = log.lock().unwrap();
+    let sent: Vec<_> = log.iter().map(|h| h.contains("Cookie: s=1")).collect();
+    assert_eq!(sent, [false, false, true]);
+}

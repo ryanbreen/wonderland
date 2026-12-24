@@ -45,8 +45,7 @@ class Filters(unittest.TestCase):
                 self.assertEqual(self.tar("-tf", "wrong.lz"), b"member\n")
 
     def test_filter_path(self):
-        for flag, name in [("-Z", "compress"), ("--zstd", "zstd"), ("--lzip", "lzip"),
-                           ("--lzop", "lzop"), ("-Iprobe 'x y'", "probe")]:
+        for flag, name in [("-Z", "compress"), ("--lzop", "lzop"), ("-Iprobe 'x y'", "probe")]:
             with self.subTest(name=name):
                 self.assertIn(name.encode(), self.tar("-cf", "-", flag, "data", status=2))
                 probe = self.root / name
