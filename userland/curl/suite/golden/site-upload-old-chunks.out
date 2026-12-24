@@ -1,0 +1,8 @@
+PUT /echo HTTP/1.0
+Host: {loopback}:29416
+Transfer-Encoding: chunked
+User-Agent: t
+
+line one
+line two
+29 130

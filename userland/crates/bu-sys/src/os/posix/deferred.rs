@@ -153,6 +153,13 @@ pub mod signal {
                 ..Self::default()
             }
         }
+        /// The same, and note who sent the signal, for `handlers::sender`.
+        pub fn counted_with_sender() -> Self {
+            Self {
+                handler: Handler::call_with_info(crate::handlers::count_with_sender),
+                ..Self::default()
+            }
+        }
         pub fn ignore() -> Self {
             Self {
                 handler: SIG_IGN,

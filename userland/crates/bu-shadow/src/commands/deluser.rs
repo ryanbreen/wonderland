@@ -20,7 +20,7 @@ const CONFLICT: u8 = 53;
 const NOT_ROOT: u8 = 54;
 const IS_ROOT: u8 = 55;
 const NOT_INSTALLED: u8 = 56;
-const FAILED: u8 = 82;
+pub(crate) const FAILED: u8 = 82;
 
 const SYSTEM: RangeInclusive<u32> = 100..=999;
 const REGULAR: RangeInclusive<u32> = 1000..=59999;
@@ -104,21 +104,13 @@ const DELETE: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-/// A status, the message, and whether the message is adduser(8)'s own
-/// complete text, printed without the program's name.
-struct Refusal(u8, String, bool);
-impl From<String> for Refusal {
-    fn from(why: String) -> Self {
-        Self(FAILED, why, false)
-    }
-}
-type Done<T = ()> = std::result::Result<T, Refusal>;
+type Done<T = ()> = Result<T>;
 fn refuse<T>(status: u8, why: impl Into<String>) -> Done<T> {
-    Err(Refusal(status, why.into(), false))
+    Err(Kind::Status(status).with(why))
 }
 /// Refuse with the reference's text, as in "fatal: The user `ann' does not exist."
 fn fatal<T>(status: u8, text: impl Into<String>) -> Done<T> {
-    Err(Refusal(status, text.into(), true))
+    Err(Failure::whole(status, text))
 }
 /// A name as adduser(8) quotes it: `name'.
 fn quoted(name: &[u8]) -> String {
@@ -147,11 +139,10 @@ pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
     }
     match run(tool, &args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Refusal(status, text, true)) => {
-            eprintln!("{text}");
-            ExitCode::from(status)
+        Err(why) => {
+            why.report(tool);
+            ExitCode::from(why.kind.status(tool))
         }
-        Err(Refusal(status, why, false)) => diag.error(why, status),
     }
 }
 
@@ -174,7 +165,7 @@ fn run(tool: &str, a: &Args) -> Done {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
     trusted(&root)?;
-    let live = fs::canonicalize(&root).map_err(ioerr)? == Path::new("/");
+    let live = is_live(&root)?;
     if uid.0 != uid.1 || live && uid.1 != 0 {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
@@ -184,11 +175,11 @@ fn run(tool: &str, a: &Args) -> Done {
     let word = names[0].as_bytes();
     // adduser 3.152's deluser ignores --group: it removes the user NAME.
     let group = tool == "delgroup";
-    let mut home = None;
+    let mut files = None;
     let edited = match names {
         [_] if tool == "addgroup" => add_group(&mut db, a, word),
         [_] if group => delete_group(&mut db, a, word),
-        [_] => delete_user(&mut db, a, &root, word, live).map(|found| home = found),
+        [_] => delete_user(&mut db, a, &root, word, live).map(|found| files = found),
         [_, from] => leave(&mut db, a, word, from.as_bytes()),
         _ => return refuse(USAGE, "expected one name"),
     };
@@ -200,15 +191,14 @@ fn run(tool: &str, a: &Args) -> Done {
     });
     if live {
         let label = std::str::from_utf8(word).unwrap_or("-");
-        let label = if parse::valid_name(word) { label } else { "-" };
+        let label = if parse::known_name(word) { label } else { "-" };
         ac::audit(&root, tool, label, result.is_ok());
     }
     result?;
-    // The account is gone first, so its user cannot add files meanwhile.
-    if let Some((path, uid)) = home {
-        edit::remove_files(tool, &root, word, &path, uid)?;
+    match files {
+        Some(files) => files.run(tool, &root),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
@@ -253,7 +243,7 @@ fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
             None => return refuse(NO_FREE_ID, "no free group ID in the range"),
         },
     };
-    Ok(edit::insert_group(db, group, gid)?)
+    edit::insert_group(db, group, gid)
 }
 
 /// With --system, a name that does not exist is already removed. The
@@ -309,8 +299,14 @@ fn delete_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
     Ok(())
 }
 
-type Home = Option<(Vec<u8>, u32)>;
-fn delete_user(db: &mut Db, a: &Args, root: &Path, user: &[u8], live: bool) -> Done<Home> {
+/// The answer is the files to remove once the account is gone.
+fn delete_user(
+    db: &mut Db,
+    a: &Args,
+    root: &Path,
+    user: &[u8],
+    live: bool,
+) -> Done<Option<edit::Removal>> {
     if a.has("only-if-empty") && !a.has("group") {
         return refuse(CONFLICT, "--only-if-empty needs --group");
     }
@@ -333,10 +329,11 @@ fn delete_user(db: &mut Db, a: &Args, root: &Path, user: &[u8], live: bool) -> D
     if !a.has("remove-home") {
         return Ok(None);
     }
-    if db.users.iter().any(|u| u[5] == home) {
-        return refuse(FAILED, "another user has the same home directory");
+    let removal = edit::Removal::find("deluser", root, user, &home, uid)?;
+    if removal.shares_home(db, root)? {
+        return refuse(FAILED, "another user has a home in the same directory");
     }
-    Ok(Some((home, uid)))
+    Ok(Some(removal))
 }
 
 fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
@@ -369,5 +366,5 @@ fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
         }],
         operands: vec![],
     });
-    Ok(groups::manage(db, &delete, 0, group)?)
+    groups::manage(db, &delete, 0, group)
 }

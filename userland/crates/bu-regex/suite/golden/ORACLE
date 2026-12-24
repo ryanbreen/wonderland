@@ -1,20 +1,20 @@
-longest	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-basic	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-repeat	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-edges	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-internal	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-symbols	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-fold	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-records	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-absent	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-subgroups	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-paired	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-alternatives	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-grep-quantifiers	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-grep-interval	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-sed-quantifiers	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-sed-interval	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-sed-unclosed	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e sed	/usr/bin/sed (GNU sed) 4.9
-bytes-dot	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-bytes-negated	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
-bytes-class	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e grep	grep (GNU grep) 3.8
+longest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+basic	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+repeat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+edges	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+internal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+symbols	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+fold	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+records	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+absent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+subgroups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+paired	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+alternatives	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+grep-quantifiers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+grep-interval	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+sed-quantifiers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+sed-interval	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+sed-unclosed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+bytes-dot	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+bytes-negated	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+bytes-class	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1

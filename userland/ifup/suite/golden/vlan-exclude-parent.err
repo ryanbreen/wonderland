@@ -1,0 +1,5 @@
+if test -d /sys/class/net/e0 &&         ! ip link show e0.5 >/dev/null 2>&1;     then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x5 > /sys/class/net/e0/create_child;         else             ip link set up dev e0;             ip link add link e0 name e0.5 type vlan id 5; 	fi;     fi
+
+
+
+ip link set dev e0.5 up 2>/dev/null || true

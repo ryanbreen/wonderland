@@ -17,7 +17,11 @@ Copy links as links, follow operand links only or follow all links. Use -d
 to retain link relationships without following links.
 .TP
 .B \-p, \-\-preserve[=LIST]
-Keep mode, ownership and timestamps. LIST can also name links or all. Use
+Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all.
+The mode includes the access control list, acl(5): a list that the source lacks is
+taken from the copy, so nobody whom it names keeps access. Extended attributes are copied
+with xattr, all, and -a: a file system that refuses one makes cp fail with
+xattr, only gives a message with all, and goes unmentioned with -a. Use
 --no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
 directories get the default permissions instead of those of the source.
 .TP
@@ -26,7 +30,9 @@ Recreate the source path under DEST. Use -x to stay on one filesystem.
 .TP
 .B \-l, \-s, \-\-attributes\-only
 Make hard links, make symbolic links or copy metadata without transferring
-file contents.
+file contents. The source of --attributes-only must be readable all the same. A
+link, or with -r a special file, does not take the place of an existing file
+then: use --remove-destination, or -f for a link.
 .TP
 .B \-\-sparse=WHEN, \-\-reflink[=WHEN]
 Choose auto, always or never for hole creation. Cloning in auto mode falls
@@ -51,14 +57,40 @@ Use DIR as the destination directory or treat DEST as the exact output
 name.
 .TP
 .B \-b, \-\-backup[=CONTROL], \-S TEXT
-Save replaced entries. Choose simple or numbered backups. Set the simple
-suffix with -S.
+Save replaced entries. CONTROL is none or off, simple or never, existing or nil,
+or numbered or t, and may be shortened. Set the simple suffix with -S. With -f
+too, cp of a file to its own name makes its backup. If the backup's name is a
+symbolic link then, cp writes to the file it leads to. This needs exactly that
+file and that name: a file found under its own name in the DIR that it is copied
+to is an error, and the backup made before it stays.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
+.TP
+.B \-\-debug
+Report each operation as -v does, and add how the contents were copied. This
+cp copies with plain reads and writes, so that line always says no.
 .SH LIMITS
-Bare --reflink and --reflink=always fail. Explicit --preserve=context and
---preserve=xattr are rejected. Combining --backup with --no-clobber fails.
+A directory cannot be copied into itself: everything but the new copy is
+copied, and then cp reports the problem and ends with status 1. If the
+destination was there before, it is part of the source, so its earlier contents
+are copied into it too.
+Two sources that are the same directory are copied once, unless -L or -H is given.
+Bare --reflink and --reflink=always fail and change nothing. --preserve=context
+is an error, as it is for the original without SELinux. The attributes that
+xattr.conf(5) leaves out by default are not copied, but cp does not read
+/etc/xattr.conf. On FreeBSD, access control lists are not copied, and only the extended
+attributes of the user namespace are. File flags, chflags(1), are not copied on any
+system. Where a file system cannot keep an access control list, cp gives the
+file's group only what the list allowed it, and the original gives it all that the
+list's mask allows. Where the source has no list and the destination has one, or a new
+file gets one from its directory's default list, a copy that keeps the mode removes it,
+and the original leaves it. With --no-preserve=mode, a new file in a directory with a default
+access control list keeps what that list gives it. Where a default list denies the
+group or others permission to write in a new directory, cp leaves it so, and the
+original can give it to them. A backup that would replace a file
+that the same command just made is refused; the original replaces it.
+--keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .SH EXAMPLE

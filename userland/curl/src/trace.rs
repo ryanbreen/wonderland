@@ -48,6 +48,9 @@ thread_local! {
     /// The transfer and the connection that this thread works on.
     static AT: Cell<(u64, Option<u64>)> = const { Cell::new((0, None)) };
     static SHOWN: Cell<bool> = const { Cell::new(false) };
+    /// How many connections with TLS are about to close, one below the other.
+    static HUSH: Cell<u32> = const { Cell::new(0) };
+    static MUTE: Cell<bool> = const { Cell::new(false) };
 }
 /// What this thread works on, for another one to join.
 pub(crate) fn here() -> (u64, Option<u64>) {
@@ -132,9 +135,23 @@ pub(crate) fn more(count: usize) {
 pub(crate) fn shown(on: bool) {
     SHOWN.set(on);
 }
+/// Tell nothing about what this thread does from here on.
+pub(crate) fn mute() {
+    MUTE.set(true);
+}
 /// Whether anyone reads what the functions below tell.
 pub(crate) fn on() -> bool {
-    trace().style != Style::Off
+    !MUTE.get() && trace().style != Style::Off
+}
+
+/// Leave the records of TLS out while a connection closes.
+pub(crate) fn hush(on: bool) {
+    let count = HUSH.get();
+    HUSH.set(if on { count + 1 } else { count - 1 });
+}
+/// Whether no one reads about the records of TLS.
+pub(crate) fn hushed() -> bool {
+    HUSH.get() > 0 || !on()
 }
 
 impl Trace {
@@ -161,6 +178,9 @@ impl Trace {
         mark
     }
     fn write(&mut self, text: &[u8]) {
+        if MUTE.get() {
+            return;
+        }
         self.data = false;
         let _ = match &mut self.out {
             Some(out) => out.write_all(text).and_then(|()| out.flush()),
@@ -218,7 +238,7 @@ impl Trace {
         match self.style {
             Style::Off => {}
             Style::Lines => {
-                if SHOWN.get() || self.data {
+                if SHOWN.get() || self.data || MUTE.get() {
                     return;
                 }
                 let text = format!("{sign} [{} bytes data]\n", data.len());
@@ -233,14 +253,26 @@ impl Trace {
 
 /// Something that this side does or finds.
 pub(crate) fn info(text: &str) {
+    note(text.as_bytes());
+}
+/// The same with bytes that need not be text.
+pub(crate) fn note(text: &[u8]) {
     let mut trace = trace();
-    let mark = trace.mark();
     let sign = match trace.style {
         Style::Off => return,
         Style::Lines => "* ",
         _ => "== Info: ",
     };
-    trace.write(format!("{mark}{sign}{text}\n").as_bytes());
+    let line = [trace.mark().as_bytes(), sign.as_bytes(), text, b"\n"].concat();
+    trace.write(&line);
+}
+/// A part of a record of TLS.
+pub(crate) fn sealed(out: bool, data: &[u8]) {
+    let (sign, what) = match out {
+        true => ("}", "=> Send SSL data"),
+        false => ("{", "<= Recv SSL data"),
+    };
+    trace().data(sign, what, data);
 }
 /// The header of a request, as it goes out.
 pub(crate) fn asked(header: &[u8]) {

@@ -92,6 +92,20 @@
     {"id": "crlf-merge", "argv": ["--strip-trailing-cr", "-m", "mine", "base", "theirs"], "source": "gnu", "fixture": "crlf"},
     {"id": "crlf-merge-lf-theirs", "argv": ["--strip-trailing-cr", "-m", "mine", "base", "theirs"], "source": "gnu", "fixture": "crlf-lf-theirs"},
     {"id": "crlf-ed", "argv": ["--strip-trailing-cr", "-e", "mine", "base", "theirs"], "source": "gnu", "fixture": "crlf"},
-    {"id": "crlf-report", "argv": ["--strip-trailing-cr", "mine", "base", "theirs"], "source": "gnu", "fixture": "crlf"}
+    {"id": "crlf-report", "argv": ["--strip-trailing-cr", "mine", "base", "theirs"], "source": "gnu", "fixture": "crlf"},
+    {"id": "program", "argv": ["--diff-program=diff", "m", "b", "t"], "fixture": "program", "source": "gnu"},
+    {"id": "program-merge", "argv": ["-m", "--diff-program=diff", "m", "b", "t"], "fixture": "program-merge", "source": "gnu"},
+    {"id": "program-ed", "argv": ["-e", "--diff-program=diff", "m", "b", "t"], "fixture": "program-ed", "source": "gnu"},
+    {"id": "program-strip", "argv": ["--strip-trailing-cr", "--diff-program=diff", "m", "b", "t"], "fixture": "program-strip", "source": "gnu"},
+    {"id": "program-no-newline", "argv": ["--diff-program=diff", "m", "b", "t"], "fixture": "program-no-newline", "source": "gnu"},
+    {"id": "program-binary", "argv": ["--diff-program=diff", "m", "b", "t"], "fixture": "program-binary", "source": "gnu"},
+    {"id": "program-text", "argv": ["-a", "--diff-program=diff", "m", "b", "t"], "fixture": "program-text", "source": "gnu"},
+    {"id": "program-mine-stdin", "argv": ["--diff-program=diff", "-", "b", "t"], "fixture": "program-mine-stdin", "source": "gnu"},
+    {"id": "program-base-stdin", "argv": ["--diff-program=diff", "-m", "m", "-", "t"], "fixture": "program-base-stdin", "source": "gnu"},
+    {"id": "program-theirs-stdin", "argv": ["--diff-program=diff", "m", "b", "-"], "fixture": "program-theirs-stdin", "source": "gnu"},
+    {"id": "program-same", "argv": ["--diff-program=true", "m", "b", "t"], "fixture": "program-same", "source": "gnu"},
+    {"id": "program-absent", "argv": ["--diff-program=./list", "m", "b", "t"], "fixture": "program-absent", "source": "gnu"},
+    {"id": "program-directory", "argv": ["--diff-program=.", "m", "b", "t"], "fixture": "program-directory", "source": "gnu"},
+    {"id": "program-strip-stdin", "argv": ["-m", "--strip-trailing-cr", "--diff-program=diff", "m", "b", "-"], "fixture": "program-strip-stdin", "source": "gnu"}
   ]
 }

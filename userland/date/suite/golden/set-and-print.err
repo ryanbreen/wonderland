@@ -1,0 +1,2 @@
+{prog}: the options to print and set the time may not be used together
+Try '{prog} --help' for more information.

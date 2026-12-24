@@ -1,6 +1,6 @@
 //! TFTP command mode and interactive transfers.
 #![forbid(unsafe_code)]
-use bu_tftp::Refused;
+use bu_tftp::{Patience, Refused};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -79,9 +79,9 @@ impl Client {
                     }
                 };
                 let result = if *verb == b"get" {
-                    bu_tftp::get(&self.remote, src, self.binary, file, None)
+                    bu_tftp::get(&self.remote, src, self.binary, file, None, Patience::default())
                 } else {
-                    bu_tftp::put(&self.remote, dest, self.binary, file, None)
+                    bu_tftp::put(&self.remote, dest, self.binary, file, None, Patience::default())
                 };
                 if let Err(e) = result {
                     let Some(refused) = e.get_ref().and_then(|d| d.downcast_ref::<Refused>())
@@ -166,7 +166,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
         match client.execute(&fields) {
             Ok(true) => {}
             Ok(false) => break,
-            Err(e) => eprintln!("tftp: {e}"),
+            Err(e) => eprintln!("tftp: {}", bu_diag::file_error(&e)),
         }
     }
     Ok(())
@@ -190,7 +190,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     io::stderr().write_all(&[b"tftp: invalid mode: ", &name[..], b"\n"].concat());
                 return ExitCode::from(64);
             }
-            eprintln!("tftp: {e}");
+            eprintln!("tftp: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

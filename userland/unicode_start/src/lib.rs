@@ -40,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         _ => None,
     };
     if let Some(result) = printed {
-        return result.map_or_else(|e| failed(format!("{NAME}: {e}")), |()| ExitCode::SUCCESS);
+        return result.map_or_else(|e| failed(format!("{NAME}: {}", bu_diag::file_error(&e))), |()| ExitCode::SUCCESS);
     }
     let terminal = unicode::terminal().filter(|name| unicode::is_console(name));
     let Some(terminal) = terminal else {

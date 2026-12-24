@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -91,7 +92,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::BufRead;
 
 #[derive(Default)]
 struct Compare {
@@ -128,6 +129,11 @@ impl Compare {
     }
 }
 
+/// An error whose message ends with a hint at --help.
+fn misuse(text: String) -> io::Error {
+    io::Error::other(text + "\nTry 'uniq --help' for more information.")
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut cmp = Compare::default();
     let (mut count, mut repeated, mut single, mut all, mut group) =
@@ -137,13 +143,16 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut end = b'\n';
     for o in p.options {
         let val = o.value.map(|x| x.to_str().unwrap_or_default());
-        let number = || {
-            val.unwrap_or_default().parse::<usize>().map_err(|_| {
-                io::Error::other(format!(
-                    "invalid number: ‘{}’",
-                    bu_diag::option_value(o.value.unwrap())
-                ))
-            })
+        // A number that is too large stands for the largest.
+        let number = |what: &str| {
+            let s = val.unwrap_or_default().trim_start();
+            let digits = s.strip_prefix('+').unwrap_or(s);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                let value = bu_diag::option_value(o.value.unwrap());
+                let text = format!("{value}: invalid number of {what}");
+                return Err(io::Error::other(text));
+            }
+            Ok(digits.parse().unwrap_or(usize::MAX))
         };
         match o.name {
             "count" => count = true,
@@ -160,19 +169,21 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 method = val.unwrap_or("separate")
             }
             "ignore-case" => cmp.fold = true,
-            "skip-fields" => cmp.fields = number()?,
-            "skip-chars" => cmp.skip = number()?,
-            "check-chars" => cmp.width = Some(number()?),
+            "skip-fields" => cmp.fields = number("fields to skip")?,
+            "skip-chars" => cmp.skip = number("bytes to skip")?,
+            "check-chars" => cmp.width = Some(number("bytes to compare")?),
             "zero-terminated" => end = 0,
             _ => {}
         }
     }
     if group && (count || repeated || single || all) {
-        return Err(io::Error::other("grouping and printing repeat counts/repeated lines/unique lines are mutually exclusive"));
+        return Err(misuse(
+            "--group is mutually exclusive with -c/-d/-D/-u".into(),
+        ));
     }
     if all && count {
-        return Err(io::Error::other(
-            "printing all duplicated lines and repeat counts is meaningless",
+        return Err(misuse(
+            "printing all duplicated lines and repeat counts is meaningless".into(),
         ));
     }
     if !method.is_empty() {
@@ -195,30 +206,28 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         } else {
             ("all-repeated", "  - ‘none’\n  - ‘prepend’\n  - ‘separate’")
         };
-        Diagnostics("uniq").usage(
-            format!(
-                "invalid argument ‘{}’ for ‘--{name}’\nValid arguments are:\n{choices}",
-                bu_diag::option_value(method_arg.unwrap_or_default())
-            ),
-            1,
-        );
-        return Ok(1);
-    }
-    if p.operands.len() > 2 {
-        return Err(io::Error::other(format!(
-            "extra operand ‘{}’",
-            bu_quote::diagnostic(p.operands[2])
+        let value = method_arg.unwrap_or_default();
+        // An empty one is the start of them all.
+        let fault = if value.is_empty() {
+            "ambiguous"
+        } else {
+            "invalid"
+        };
+        return Err(misuse(format!(
+            "{fault} argument {} for ‘--{name}’\nValid arguments are:\n{choices}",
+            bu_quote::locale(value)
         )));
     }
-    let input: Box<dyn BufRead> = match p.operands.first() {
-        Some(&path) if path != "-" => Box::new(BufReader::new(File::open(path).map_err(|e| {
-            io::Error::other(format!(
-                "{}: {}",
-                bu_diag::input_name(path),
-                bu_diag::file_error(&e)
-            ))
-        })?)),
-        _ => Box::new(io::stdin().lock()),
+    if let Some(extra) = p.operands.get(2) {
+        let extra = bu_quote::locale(extra);
+        return Err(misuse(format!("extra operand {extra}")));
+    }
+    let path = p.operands.first().copied().unwrap_or(OsStr::new("-"));
+    let reading = format!("error reading {}", bu_quote::diagnostic(path));
+    let input = match bu_io::input(path) {
+        Ok(input) => bu_diag::Labeled::new(reading, input),
+        Err(e) if path == "-" => return Err(bu_diag::labeled(reading, e)),
+        Err(e) => return Err(bu_diag::labeled(bu_diag::input_name(path), e)),
     };
     let emit = |out: &mut dyn Write| -> io::Result<()> {
         let mut first = None::<Vec<u8>>;
@@ -279,9 +288,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         Ok(())
     };
     if let Some(&path) = p.operands.get(1).filter(|s| **s != "-") {
-        bu_io::buffered(File::create(path)?, |w| emit(w))?
+        let file = File::create(path);
+        let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
+        bu_io::buffered(file, |w| emit(w))?
     } else {
-        bu_io::stdout(|w| emit(w))?
+        bu_diag::stdout(|w| emit(w))?
     }
     Ok(0)
 }

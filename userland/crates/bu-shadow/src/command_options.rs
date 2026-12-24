@@ -32,7 +32,7 @@ Change a password or inspect its status.
   -x, --maxdays DAYS  Set the maximum age.
   -i, --inactive DAYS  Set the grace period.
   -w, --warndays DAYS  Set the warning interval.
-  -q, --quiet  Omit the success message.
+  -q, --quiet  Omit the message after a change of the other fields.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
   -h, --help  Show usage.
@@ -55,7 +55,7 @@ Change a password or inspect its status.
                 r#"Usage: chpasswd [OPTIONS]
 Read login:password pairs from standard input and commit them together.
   -e, --encrypted  Import stored password fields.
-  -c, --crypt-method METHOD  Choose SHA256 or SHA512 (default).
+  -c, --crypt-method METHOD  Choose SHA512, the default and the only one.
   -s, --sha-rounds N  Set the SHA iteration count (default 500000).
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
@@ -88,7 +88,8 @@ Select a login shell.
         "chfn" => {
             const SPECS: &[Spec] = &[
                 Spec::new("full-name", Some('f'), Arg::Required),
-                Spec::new("office", Some('o'), Arg::Required),
+                Spec::new("other", Some('o'), Arg::Required),
+                Spec::new("office", None, Arg::Required),
                 Spec::new("office-phone", Some('p'), Arg::Required),
                 Spec::new("home-phone", Some('h'), Arg::Required),
                 Spec::new("version", Some('V'), Arg::Flag),
@@ -101,9 +102,10 @@ Select a login shell.
                 r#"Usage: chfn [OPTIONS] [LOGIN]
 Change the public profile fields.
   -f, --full-name NAME  Set the display name.
-  -o, --office ROOM  Set the office (also -r).
-  -p, --office-phone NUMBER  Set the work number (also -w).
+  -r, --room ROOM  Set the room number (also --office).
+  -w, --work-phone NUMBER  Set the work number (also -p, --office-phone).
   -h, --home-phone NUMBER  Set the home number.
+  -o, --other TEXT  Set the other information, which only root may do.
   -V, --version  Print the program version.
   -u, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.
@@ -143,13 +145,13 @@ Maintain group access and protected group records.
             const SPECS: &[Spec] = &[
                 Spec::new("command", Some('c'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
-                Spec::new("version", None, Arg::Flag),
+                Spec::new("version", Some('V'), Arg::Flag),
             ];
             Some((
                 r#"Usage: newgrp [-] [GROUP]
 Start a shell with the selected group. A dash requests a login environment.
   -c, --command TEXT  Execute TEXT with /bin/sh.
-      --version  Print the program version.
+  -V, --version  Print the program version.
   -h, --help  Show usage.
 "#,
                 SPECS,
@@ -159,13 +161,13 @@ Start a shell with the selected group. A dash requests a login environment.
             const SPECS: &[Spec] = &[
                 Spec::new("command", Some('c'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
-                Spec::new("version", None, Arg::Flag),
+                Spec::new("version", Some('V'), Arg::Flag),
             ];
             Some((
                 r#"Usage: sg [-] GROUP [[-c] COMMAND]
 Run a command under a selected group through newgrp.
   -c, --command TEXT  Execute TEXT with /bin/sh.
-      --version  Print the program version.
+  -V, --version  Print the program version.
   -h, --help  Show usage.
 "#,
                 SPECS,
@@ -226,8 +228,15 @@ Edit the group database under the password lock.
                 Spec::new("home", None, Arg::Required),
                 Spec::new("shell", None, Arg::Required),
                 Spec::new("disabled-password", None, Arg::Flag),
+                Spec::new("disabled-login", None, Arg::Flag),
                 Spec::new("no-create-home", None, Arg::Flag),
                 Spec::new("comment", None, Arg::Required),
+                Spec::new("gecos", None, Arg::Required),
+                Spec::new("quiet", None, Arg::Flag),
+                Spec::new("allow-bad-names", None, Arg::Flag),
+                Spec::new("force-badname", None, Arg::Flag),
+                Spec::new("firstuid", None, Arg::Required),
+                Spec::new("lastuid", None, Arg::Required),
                 Spec::new("ingroup", None, Arg::Required),
                 Spec::new("uid", None, Arg::Required),
                 Spec::new("gid", None, Arg::Required),
@@ -243,11 +252,15 @@ Create a local user or group, or enroll an existing user.
   --home DIR  Choose a home path.
   --shell PATH  Choose the login shell.
   --disabled-password  Leave password authentication locked.
+  --disabled-login  The same, with the login shell /usr/sbin/nologin.
   --no-create-home  Skip directory creation.
-  --comment TEXT  Set the public profile.
+  --comment, --gecos TEXT  Set the public profile.
+  --quiet  Print warnings and errors only, as is always done.
   --ingroup GROUP  Select an existing primary group.
   --uid ID  Choose a user ID.
-  --gid ID  Choose a group ID.
+  --gid ID  Choose the primary group by its ID.
+  --firstuid ID, --lastuid ID  Choose the user ID in this range.
+  --allow-bad-names  Permit a period, and a digit or an underscore in front.
       --version  Print the program version.
   -h, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.
@@ -282,7 +295,7 @@ Set group passwords in one batch.
         "newusers" => {
             const SPECS: &[Spec] = &[
                 Spec::new("system", Some('r'), Arg::Flag),
-                Spec::new("badname", None, Arg::Flag),
+                Spec::new("badname", Some('b'), Arg::Flag),
                 Spec::new("root", Some('R'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
                 Spec::new("version", None, Arg::Flag),
@@ -291,7 +304,7 @@ Set group passwords in one batch.
                 r#"Usage: newusers [OPTIONS] [FILE]
 Create or update accounts in a batch.
   -r, --system  Allocate system IDs and omit aging limits.
-  --badname  Request relaxed naming. Database safety rules still apply.
+  -b, --badname  Accept names that new accounts and groups do not get.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.
@@ -484,10 +497,8 @@ List accounts and login activity.
   --notruncate  Preserve full values.
   -o, --output LIST  Select columns or use + to append.
   --output-all  Show every column.
-  -H, --list-columns  Unavailable in the reference release.
   -p, --pwd  Include password status.
   -r, --raw  Skip column padding.
-  -J, --json  Unavailable in the reference release.
   -s, --system-accs  Select system accounts.
   --time-format FORMAT  Choose short, full, or iso dates.
   -u, --user-accs  Select regular accounts.

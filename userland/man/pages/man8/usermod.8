@@ -6,6 +6,7 @@ usermod \- change an account
 .SH DESCRIPTION
 The live database requires root. Database and configuration files are limited to 1 MiB each. Updates use the shared password lock and publish each file atomically.
 Dates are UTC calendar dates (YYYY-MM-DD) or day counts since 1970. Use -1 to clear an interval or date.
+The options -v, -V, -w, and -W may repeat. IDs are taken before others are given. Only one of -L, -p, and -U can be given.
 .TP
 .B \-a, \-\-append
 Add groups without removing existing memberships.
@@ -14,7 +15,7 @@ Add groups without removing existing memberships.
 Set comma-separated supplementary groups.
 .TP
 .B \-s, \-\-shell PATH
-Set the login shell.
+Set the login shell. With an empty PATH it is /bin/sh.
 .TP
 .B \-l, \-\-login NAME
 Rename the login and update memberships.
@@ -45,7 +46,57 @@ Resolve account paths under DIR.
 .TP
 .B \-P, \-\-prefix DIR
 Edit a caller-owned offline database.
+.TP
+.B \-r, \-\-remove
+Remove the user from the groups of -G, and from no other.
+.TP
+.B \-u, \-\-uid ID
+Change the user ID. The files in the home directory and the mailbox that belong to the old ID get the new one.
+.TP
+.B \-o, \-\-non\-unique
+Accept a user ID that another account has. This needs -u.
+.TP
+.B \-p, \-\-password HASH
+Set the password field to a hash, as crypt(3) makes one. Other users can see the arguments of a command while it runs, so chpasswd(8) is the better way.
+.TP
+.B \-f, \-\-inactive DAYS
+Set the number of days from the expiry of the password until the account is locked. -1 sets none.
+.TP
+.B \-v, \-\-add\-subuids FIRST\-LAST
+Give the user these subordinate user IDs, unless the user has them all.
+.TP
+.B \-V, \-\-del\-subuids FIRST\-LAST
+Take these subordinate user IDs from the user, who keeps the others of a range.
+.TP
+.B \-w, \-\-add\-subgids FIRST\-LAST
+The same as -v, for subordinate group IDs.
+.TP
+.B \-W, \-\-del\-subgids FIRST\-LAST
+The same as -V, for subordinate group IDs.
+.TP
+.B \-b, \-\-badname
+Accept any name that a record can hold. The option warns that it is deprecated, as the original does.
+.TP
+.B \-Z, \-\-selinux\-user USER
+Refused, because there is no SELinux.
 .SH FILES
+.TP
+.I /etc/subuid, /etc/subgid
+The subordinate IDs. A new login name does not change them, as in the original.
+.TP
+.I /var/mail
+The mailbox follows a new login name and a new user ID.
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, usermod warns, and its exit status is still that of the change.
+.SH EXIT STATUS
+.TP
+.B 12
+The account has its new IDs, but some of its files still have the old ones, for example because they are immutable, or because the home is a link itself. usermod names the first ten, and all others have changed.
+.SH LIMITS
+The owner of files changes only in a home directory that belongs to the user. Links above it are followed, and those in it are not. If the home is a link itself, nothing in it changes, as in the original. Files elsewhere keep the old ID, and find(1) finds them with -nouser. -m renames the home, so it cannot move one to another file system. For -m, every directory above the old home and the new one must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. The original also moves a home elsewhere. The user must have no running process for -d, -l, and -u.
+.PP
+-g is allowed while the user has processes, as in the original. A directory of the home belongs to root alone, with mode 0700, until everything in it has changed, so that no process can put another file in the place of one. For that time the user's processes cannot open files there by name. If usermod is killed with SIGKILL meanwhile, some directories stay root's.
+.PP
+\-\-selinux\-range of the original is missing, and is refused as an unknown
+option.

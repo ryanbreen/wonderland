@@ -14,4 +14,3 @@ Keys: P CPU, M memory, N PID, T time, R reverse, < > change sort, q quit
   k signal, r nice, d/s delay, space refresh, h help
   f fields, x sort highlight, J/j alignment, 0 hide zeros, y/b/z row styles
   V tree, v fold, o/O filters, L locate, & next, arrows scroll, C position
-Nice values are recorded without changing scheduling weights.

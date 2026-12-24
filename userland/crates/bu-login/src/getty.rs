@@ -1,12 +1,11 @@
 //! getty and agetty: ask for a login name on a terminal, then become login.
 //!
-//! Before the prompt a terminal that the last session left owned by its
-//! account is returned to root (mode 0620, group tty) and the logout is
-//! recorded (`docs/users/design.md`, section 3). Then the terminal is revoked
-//! from the descriptions still open on it (vhangup), so a process left from
-//! the last session cannot read the next login's input. The first prompt is
-//! drawn on a cleared screen. The acquisition marker goes to the service log,
-//! not to the terminal.
+//! Before the prompt a terminal that the last session left owned by its account
+//! is returned to root (mode 0620, group tty) and the logout is recorded. Then
+//! the terminal is revoked from the descriptions still open on it (vhangup), so
+//! a process left from the last session cannot read the next login's input. The
+//! first prompt is drawn on a cleared screen. The acquisition marker goes to
+//! the service log, not to the terminal.
 use super::{
     bytes, complain,
     config::Config,
@@ -39,7 +38,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PROMPT: &[u8] = b"Breenix login: ";
 /// The first prompt starts on a blank screen in the terminal's initial state.
 /// ECMA-48 CAN ends a control string or sequence the last session left
 /// unfinished (an OSC title, a DCS, a CSI without its final byte), which would
@@ -49,9 +47,8 @@ const PROMPT: &[u8] = b"Breenix login: ";
 /// (erase the whole display) erase the terminal's earlier output (boot or
 /// service messages, the last session's output) from the login screen. One
 /// write keeps the reset, the clear, and the prompt together. The service log
-/// copy gets the prompt alone. The host name replaces the default prompt on a
-/// system that has one.
-const FIRST_PROMPT: &[u8] = b"\x18\x1bc\x1b[H\x1b[2JBreenix login: ";
+/// copy gets the prompt alone.
+const CLEAR: &[u8] = b"\x18\x1bc\x1b[H\x1b[2J";
 const NAME_LIMIT: usize = 64;
 
 const HELP: &str = "\
@@ -343,12 +340,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
     } else {
         acquire(setup.line, logs)?;
     }
-    let local_name = setup.line == b"console"
-        || setup
-            .line
-            .strip_prefix(b"tty")
-            .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit));
-    setup.serial = !local_name && !setup.line.starts_with(b"pts/");
+    setup.serial = !crate::virtual_console(setup.line) && !setup.line.starts_with(b"pts/");
     let _signals = check(Held::set(
         &[SIGHUP, SIGINT, SIGQUIT, SIGTSTP],
         Sigaction::default_action(),
@@ -361,7 +353,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
             .speeds
             .extend(speed.filter(|speed| !setup.speeds.contains(speed)));
     }
-    if local_name {
+    if crate::virtual_console(setup.line) {
         check(sys::console_input_proof(std::io::stdin().as_fd(), 0))?;
     }
     // The acquisition marker is for the service log only. The terminal gets
@@ -372,7 +364,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
         ..Origin::local(setup.line)
     };
     if let Err(e) = Store(root()).waiting(&origin, std::process::id()) {
-        logs.warn("login records", &e.to_string());
+        logs.warn("login records", &bu_diag::file_error(&e));
     }
     if let Some(root) = value(parsed, "chroot") {
         let path = check(CString::new(root.as_bytes()))?;
@@ -423,14 +415,14 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
     command
         .args(login_arguments(parsed, name.as_deref()))
         .env_remove("BREENIX_SERVICE_LOG");
-    let term = std::env::var_os("TERM").filter(|term| !term.is_empty());
-    let fallback = if setup.serial { "vt100" } else { "breenix" };
+    // The reference does not keep the caller's TERM. On Breenix, init names
+    // the console's type in it.
+    let inherited = std::env::var_os("TERM")
+        .filter(|term| cfg!(target_os = "breenix") && !term.is_empty());
+    let term = setup.term.or(inherited.as_deref());
     command.env(
         "TERM",
-        setup
-            .term
-            .or(term.as_deref())
-            .unwrap_or(OsStr::new(fallback)),
+        term.unwrap_or(OsStr::new(crate::default_term(setup.line))),
     );
     let error = command.exec();
     Err(failed(&[bytes(program), b": can't exec"].concat(), &error))
@@ -496,7 +488,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
             .write(true)
             .custom_flags(O_NOCTTY)
             .open(&path)
-            .map_err(|e| format!("{path}: {e}"))
+            .map_err(|e| format!("{path}: {}", bu_diag::file_error(&e)))
     };
     // Init detached its session before spawning us. Repeating this on a
     // respawn also acquires the terminal after the previous session leader
@@ -504,7 +496,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     let sid = std::process::id() as i32;
     if let Err(e) = bu_sys::process::setsid() {
         if !bu_sys::launch::group_leader().unwrap_or(false) {
-            return Err(e.to_string().into());
+            return Err(bu_diag::file_error(&e).into());
         }
     }
     let line = open()?;
@@ -519,7 +511,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     return_terminal(line.as_fd(), logs)?;
     // The hangup also sends SIGHUP to this session.
     let ignored = check(Held::set(&[SIGHUP], Sigaction::ignore()))?;
-    check(sys::hang_up().map_err(|e| format!("revoke {path}: {e}")))?;
+    check(sys::hang_up().map_err(|e| format!("revoke {path}: {}", bu_diag::file_error(&e))))?;
     drop(line);
     let line = open()?;
     drop(ignored);
@@ -632,7 +624,7 @@ fn set_speed(t: &mut Termios, speed: u32) {
 }
 fn change(edit: impl FnOnce(&mut Termios)) -> Result<(), Stop> {
     let stdin = std::io::stdin();
-    let failed = |e: std::io::Error| Stop::Failed(format!("terminal: {e}"));
+    let failed = |e: std::io::Error| Stop::Failed(format!("terminal: {}", bu_diag::file_error(&e)));
     let mut t = bu_sys::terminal_attributes(stdin.as_fd()).map_err(failed)?;
     edit(&mut t);
     bu_sys::set_terminal_attributes(stdin.as_fd(), TCSADRAIN, &t).map_err(failed)
@@ -691,12 +683,10 @@ impl Dialog<'_> {
         let config = Config::load(&["etc/login.defs"]);
         let plain = self.set("nohostname") || config.yes("LOGIN_PLAIN_PROMPT", false);
         let prompt = issue::prompt(!plain, self.set("long-hostname"));
-        let clear: &[u8] = if self.set("noclear") {
-            b""
-        } else {
-            &FIRST_PROMPT[..FIRST_PROMPT.len() - PROMPT.len()]
-        };
-        let mut screen = clear.to_vec();
+        let mut screen = Vec::new();
+        if !self.set("noclear") {
+            screen.extend(CLEAR);
+        }
         screen.extend(screen_text(self.parsed, self.setup.line, *speed));
         let user = value(self.parsed, "autologin").map(|user| bytes(user).to_vec());
         if self.set("login-pause") {

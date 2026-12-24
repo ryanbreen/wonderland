@@ -32,7 +32,62 @@
       ],
       "fixture": "disk",
       "source": "manual"
+    },
+    {
+      "id": "name",
+      "argv": [
+        "data"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "path",
+      "argv": [
+        "/dev/null"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "empty",
+      "argv": [
+        ""
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-label",
+      "argv": [
+        "LABEL=no such label"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-uuid",
+      "argv": [
+        "UUID=00000000-0000-0000-0000-000000000000"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "two-names",
+      "argv": [
+        "a",
+        "b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-name",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-option",
+      "argv": [
+        "-Z"
+      ],
+      "source": "gnu"
     }
   ],
-  "provenance": "findfs has no alternate device root. Exercise the documented tag lookups on an isolated ext2 signature."
+  "provenance": "findfs has no alternate device root, so the cases with --sysroot are Wonderland's own. They look tags up on an isolated ext2 signature."
 }

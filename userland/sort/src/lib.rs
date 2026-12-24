@@ -14,7 +14,7 @@ Order records from files or stdin. Use -z for NUL records and -t SEP for fields.
   -s preserve ties   -u keep first equal key   -m merge sorted inputs
   -c report first disorder   -C only set status   -o FILE write results
   -S SIZE buffer budget   -T DIR scratch area   --batch-size=N merge fan-in
-  --compress-program=PROG pack runs   --parallel=N accept a worker limit
+  --compress-program=PROG pack runs   --parallel=N sort in N threads
   --files0-from=FILE read NUL-separated paths   --debug mark key spans
   --help  Show usage     --version  Show release
 "#;
@@ -44,7 +44,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("merge", Some('m'), Arg::Flag),
     Spec::new("output", Some('o'), Arg::Required),
     Spec::new("stable", Some('s'), Arg::Flag),
-    Spec::new("buffer-size", Some('S'), Arg::Required),
+    Spec::new("buffer-size", None, Arg::Required),
+    Spec::short_value("S", 'S'),
     Spec::new("field-separator", Some('t'), Arg::Required),
     Spec::new("temporary-directory", Some('T'), Arg::Required),
     Spec::new("parallel", None, Arg::Required),
@@ -153,34 +154,68 @@ mod key;
 mod runs;
 
 use key::{Key, Order};
-use runs::Storage;
+use runs::{exhausted, Rows, Step, Storage};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
-use std::os::unix::ffi::OsStringExt;
+use std::num::NonZero;
+use std::os::{
+    fd::{AsFd, BorrowedFd},
+    unix::{ffi::OsStringExt, fs::MetadataExt},
+};
 
 fn failure(action: &str, path: &OsStr, e: io::Error) -> io::Error {
-    let name = path
-        .to_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| bu_quote::diagnostic(path));
     io::Error::other(format!(
-        "{action} failed: {name}: {}",
+        "{action} failed: {}: {}",
+        bu_diag::input_name(path),
         bu_diag::file_error(&e)
     ))
 }
-fn input(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
+/// The device and the number of a regular file.
+type Place = (u64, u64);
+fn place(file: BorrowedFd) -> Option<Place> {
+    let meta = File::from(file.try_clone_to_owned().ok()?)
+        .metadata()
+        .ok()?;
+    meta.is_file().then(|| (meta.dev(), meta.ino()))
+}
+type Input = (Box<dyn BufRead>, Option<Place>);
+fn input(name: &OsStr, action: &str) -> io::Result<Input> {
     if name == "-" {
-        bu_io::input(name)
-    } else {
-        let f = File::open(name).map_err(|e| {
-            io::Error::other(format!(
-                "cannot read: {}: {}",
-                bu_quote::diagnostic(name),
-                bu_diag::file_error(&e)
-            ))
-        })?;
-        Ok(Box::new(BufReader::new(f)))
+        let step = if action == "open failed" {
+            "read"
+        } else {
+            "stat"
+        };
+        let input = bu_io::input(name).map_err(|e| failure(step, name, e))?;
+        return Ok((input, place(io::stdin().as_fd())));
+    }
+    match File::open(name) {
+        Ok(f) => {
+            let place = place(f.as_fd());
+            Ok((Box::new(BufReader::new(f)), place))
+        }
+        Err(e) => Err(io::Error::other(format!(
+            "{action}: {}: {}",
+            bu_diag::input_name(name),
+            bu_diag::file_error(&e)
+        ))),
+    }
+}
+/// Writes the result, and takes no more memory for it.
+type Sender<'a> = Box<dyn FnOnce(&mut dyn Write) -> io::Result<()> + 'a>;
+/// The output, and how much it was given.
+struct Counted<'a> {
+    out: &'a mut dyn Write,
+    size: usize,
+}
+impl Write for Counted<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.size += bytes.len();
+        self.out.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
@@ -188,17 +223,37 @@ fn input(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
 fn percentage_budget() {
     let pages = bu_sys::configuration::system(85).unwrap().unwrap();
     let size = bu_sys::configuration::system(30).unwrap().unwrap();
-    assert_eq!(budget("25%").unwrap(), (pages * size / 4) as usize);
+    assert_eq!(budget("25%", "-S").unwrap(), (pages * size / 4) as usize);
 }
 
-fn budget(s: &str) -> io::Result<usize> {
-    let bad = || {
+/// A number at the front of `s`, and the rest. `None` stands for one that is too large.
+fn number<'a>(s: &'a str, option: &str) -> io::Result<(Option<usize>, &'a str)> {
+    let digits = s.strip_prefix('+').unwrap_or(s);
+    let (digits, suffix) = digits.split_at(digits.bytes().take_while(u8::is_ascii_digit).count());
+    if digits.is_empty() {
+        return Err(io::Error::other(format!(
+            "invalid {option} argument {}",
+            bu_quote::diagnostic(s)
+        )));
+    }
+    Ok((digits.parse().ok(), suffix))
+}
+fn bad_suffix(s: &str, option: &str) -> io::Error {
+    io::Error::other(format!(
+        "invalid suffix in {option} argument {}",
+        bu_quote::diagnostic(s)
+    ))
+}
+
+fn budget(s: &str, option: &str) -> io::Result<usize> {
+    let (count, suffix) = number(s, option)?;
+    let large = || {
         io::Error::other(format!(
-            "invalid --buffer-size argument {}",
-            bu_quote::locale(s)
+            "{option} argument {} too large",
+            bu_quote::diagnostic(s)
         ))
     };
-    if let Some(percent) = s.strip_suffix('%') {
+    if suffix == "%" {
         #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         let bytes = bu_sys::configuration::physical_memory()?;
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
@@ -211,52 +266,74 @@ fn budget(s: &str) -> io::Result<usize> {
                     .parse::<usize>()
                     .ok()
             })
-            .ok_or_else(bad)?
+            .ok_or_else(large)?
             .saturating_mul(1024);
-        let pct = percent.parse::<usize>().map_err(|_| bad())?;
-        return Ok(bytes.saturating_mul(pct) / 100);
+        return Ok(bytes.saturating_mul(count.ok_or_else(large)?) / 100);
     }
-    if let Some(n) = s.strip_suffix('b') {
-        return n.parse().map_err(|_| bad());
-    }
-    if let Ok(n) = s.parse::<usize>() {
-        return n.checked_mul(1024).ok_or_else(bad);
-    }
-    match bu_human::parse(s) {
-        Some(bu_human::BlockSize::Fixed(n, _)) => n.get().try_into().map_err(|_| bad()),
-        _ => Err(bad()),
-    }
+    let power = match suffix {
+        "b" => 0,
+        "" | "k" | "K" => 1,
+        "m" | "M" => 2,
+        "g" | "G" => 3,
+        "t" | "T" => 4,
+        "P" => 5,
+        "E" => 6,
+        "Z" | "Y" | "R" | "Q" => 7,
+        _ => return Err(bad_suffix(s, option)),
+    };
+    1024_usize
+        .checked_pow(power)
+        .zip(count)
+        .and_then(|(unit, count)| unit.checked_mul(count))
+        .or((count == Some(0)).then_some(0))
+        .ok_or_else(large)
 }
 fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
-    let mut prev = None::<Vec<u8>>;
-    for (i, line) in input(file)?.split(end).enumerate() {
-        let line = line?;
-        if let Some(a) = &prev {
-            let cmp = order.cmp(a, &line);
-            if cmp.is_gt() || order.unique && cmp.is_eq() {
-                if !quiet {
-                    let mut err = io::stderr().lock();
-                    write!(
-                        err,
-                        "sort: {}:{}: disorder: ",
-                        bu_diag::input_name(file),
-                        i + 1
-                    )?;
-                    err.write_all(&line)?;
-                    err.write_all(&[end])?
-                }
-                return Ok(1);
-            }
-        }
-        prev = Some(line)
+    let mut rows = Rows::new(1, end);
+    let (mut input, _) = input(file, "open failed")?;
+    let found = rows
+        .disorder(&mut *input, order)
+        .map_err(|e| failure("read", file, e))?;
+    let Some((number, line)) = found else {
+        return Ok(0);
+    };
+    if !quiet {
+        let mut err = io::stderr().lock();
+        let name = bu_diag::input_name(file);
+        write!(err, "sort: {name}:{number}: disorder: ")?;
+        err.write_all(line)?;
+        err.write_all(&[end])?
     }
-    Ok(0)
+    Ok(1)
+}
+/// Whether the output can begin before the inputs, which are in these places,
+/// end. A file of -o keeps what it holds until the result is sure, and an input
+/// that grows by what is written to it has no end.
+fn streams(output: Option<&OsStr>, inputs: &[Option<Place>]) -> bool {
+    if output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file())) {
+        return false;
+    }
+    // The name of -o can stand for standard output too.
+    let place = place(io::stdout().as_fd());
+    place.is_none() || !inputs.contains(&place)
+}
+/// The memory to use for these files. Their size limits it, so it can be
+/// large. Nothing limits what comes from a pipe.
+fn room(files: &[OsString]) -> usize {
+    const LEAST: usize = 8 << 20;
+    let regular =
+        |name: &OsString| name != "-" && std::fs::metadata(name).is_ok_and(|meta| meta.is_file());
+    if !files.iter().all(regular) {
+        return LEAST;
+    }
+    budget("12%", "-S").map_or(LEAST, |most| most.max(LEAST))
 }
 
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut order = Order::default();
     let mut store = Storage::default();
-    let mut max = 8 * 1024 * 1024;
+    let mut max = None;
+    let mut threads = None;
     let mut quiet = None;
     let mut merge = false;
     let mut output = None;
@@ -264,32 +341,23 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut source = None;
     for o in p.options {
         let s = o.value.and_then(OsStr::to_str).unwrap_or("");
+        let option = format!("--{}", o.name);
         let s = if matches!(o.name, "sort" | "check") && o.value.is_some() {
-            let choices: &[&str] = if o.name == "check" {
-                &["quiet", "silent", "diagnose-first"]
+            let choices: bu_choice::Choices = if o.name == "check" {
+                &[&["quiet", "silent"], &["diagnose-first"]]
             } else {
                 &[
-                    "general-numeric",
-                    "human-numeric",
-                    "month",
-                    "numeric",
-                    "random",
-                    "version",
+                    &["general-numeric"],
+                    &["human-numeric"],
+                    &["month"],
+                    &["numeric"],
+                    &["random"],
+                    &["version"],
                 ]
             };
-            let mut found = choices.iter().filter(|word| word.starts_with(s));
-            match (found.next(), found.next()) {
-                (Some(word), None) => *word,
-                _ => {
-                    let mut message = format!(
-                        "invalid argument {} for {}\nValid arguments are:",
-                        bu_quote::locale(o.value.unwrap()),
-                        bu_quote::locale(format!("--{}", o.name))
-                    );
-                    for &word in choices {
-                        message.push_str(if word == "silent" { ", " } else { "\n  - " });
-                        message.push_str(&bu_quote::locale(word));
-                    }
+            match bu_choice::choose(&option, o.value.unwrap_or_default(), choices) {
+                Ok(word) => word,
+                Err(message) => {
                     Diagnostics("sort").usage(message, 1);
                     return Ok(1);
                 }
@@ -297,14 +365,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         } else {
             s
         };
-        let number = || {
-            s.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(|| {
-                io::Error::other(format!(
-                    "invalid --{} argument {}",
-                    o.name,
-                    bu_quote::locale(s)
-                ))
-            })
+        let whole = || match number(s, &option)? {
+            (_, suffix) if !suffix.is_empty() => Err(bad_suffix(s, &option)),
+            (n, _) => Ok(n.unwrap_or(usize::MAX)),
         };
         match o.name {
             "stable" => order.stable = true,
@@ -312,6 +375,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "merge" => merge = true,
             "key" => order.keys.push(Key::parse(s)?),
             "field-separator" => {
+                if s.is_empty() && o.value.is_some_and(OsStr::is_empty) {
+                    return Err(io::Error::other("empty tab"));
+                }
                 let sep = match o.value.unwrap().as_encoded_bytes() {
                     b"\\0" => 0,
                     [c] => *c,
@@ -319,7 +385,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                         return Err(io::Error::other(format!(
                             "multi-character tab {}",
                             bu_quote::locale(s)
-                        )))
+                        )));
                     }
                 };
                 if order.sep.replace(sep).is_some_and(|old| old != sep) {
@@ -329,7 +395,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "check" | "" => {
                 let q = match s {
                     "" | "diagnose-first" => false,
-                    "quiet" | "silent" => true,
+                    "quiet" => true,
                     _ => unreachable!(),
                 };
                 if quiet.replace(q).is_some_and(|old| old != q) {
@@ -350,13 +416,19 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "files0-from" => list = o.value,
             "zero-terminated" => store.end = 0,
             "temporary-directory" => store.dirs.push(o.value.unwrap().into()),
-            "buffer-size" => max = budget(s)?,
+            "buffer-size" => max = Some(budget(s, &option)?),
+            "S" => max = Some(budget(s, "-S")?),
             "parallel" => {
-                number()?;
+                threads = NonZero::new(whole()?);
+                if threads.is_none() {
+                    return Err(io::Error::other("number in parallel must be nonzero"));
+                }
             }
             "batch-size" => {
-                store.fan = number()?.min(32);
+                store.fan = whole()?.min(32);
                 if store.fan < 2 {
+                    let problem = format!("invalid --batch-size argument {}", bu_quote::locale(s));
+                    Diagnostics("sort").error(problem, 2);
                     return Err(io::Error::other(format!(
                         "minimum --batch-size argument is {}",
                         bu_quote::locale("2")
@@ -377,7 +449,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     return Err(io::Error::other(format!(
                         "invalid argument for {}",
                         bu_quote::locale("--sort")
-                    )))
+                    )));
                 }
             })?,
             name => order.flags.set(match name {
@@ -397,17 +469,25 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         }
     }
     order.validate()?;
+    let check_option = if quiet == Some(true) { "-C" } else { "-c" };
+    if order.debug && (quiet.is_some() || output.is_some()) {
+        let other = if quiet.is_some() { check_option } else { "-o" };
+        return Err(io::Error::other(format!(
+            "options '{other} --debug' are incompatible"
+        )));
+    }
     if order.random() {
         order.seed.resize(16, 0);
         if let Some(path) = source {
             File::open(path)
                 .map_err(|e| failure("open", path, e))?
                 .read_exact(&mut order.seed)
-                .map_err(|e| match e.kind() {
-                    io::ErrorKind::UnexpectedEof => {
-                        io::Error::other(format!("{}: end of file", bu_quote::locale(path)))
-                    }
-                    _ => failure("read", path, e),
+                .map_err(|e| {
+                    let problem = match e.kind() {
+                        io::ErrorKind::UnexpectedEof => "end of file".into(),
+                        _ => format!("read error: {}", bu_diag::file_error(&e)),
+                    };
+                    io::Error::other(format!("{}: {problem}", bu_quote::locale(path)))
                 })?
         } else if !matches!(bu_sys::random_bytes(&mut order.seed), Ok(16)) {
             return Err(io::Error::other("cannot obtain random bytes"));
@@ -418,83 +498,148 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     }
     let mut files: Vec<OsString> = p.operands.into_iter().map(OsStr::to_owned).collect();
     if let Some(path) = list {
-        if !files.is_empty() {
-            return Err(io::Error::other("extra operand with --files0-from"));
+        if let Some(extra) = files.first() {
+            let problem = format!(
+                "extra operand {}\nfile operands cannot be combined with --files0-from",
+                bu_quote::diagnostic(extra)
+            );
+            Diagnostics("sort").usage(problem, 2);
+            return Ok(2);
         }
-        for item in input(path)?.split(0) {
-            let name = item?;
-            if name.is_empty() || path == "-" && name == b"-" {
-                return Err(io::Error::other("invalid file name in --files0-from"));
+        let names: Box<dyn BufRead> = if path == "-" {
+            bu_io::input(path)?
+        } else {
+            Box::new(BufReader::new(
+                File::open(path).map_err(|e| failure("open", path, e))?,
+            ))
+        };
+        let shown = bu_quote::diagnostic(path);
+        for (at, item) in names.split(0).enumerate() {
+            let name =
+                item.map_err(|_| io::Error::other(format!("cannot read file names from {shown}")))?;
+            if name.is_empty() {
+                return Err(io::Error::other(format!(
+                    "{}:{}: invalid zero-length file name",
+                    bu_diag::input_name(path),
+                    at + 1
+                )));
+            }
+            if path == "-" && name == b"-" {
+                return Err(io::Error::other(
+                    "when reading file names from stdin, no file name of '-' allowed",
+                ));
             }
             files.push(OsString::from_vec(name))
         }
         if files.is_empty() {
-            return Err(io::Error::other("no input from --files0-from"));
+            return Err(io::Error::other(format!("no input from {shown}")));
         }
     } else if files.is_empty() {
         files.push("-".into())
     }
     if let Some(q) = quiet {
-        if files.len() != 1 || output.is_some() || order.debug {
-            return Err(io::Error::other("incompatible options with --check"));
+        if let Some(extra) = files.get(1) {
+            return Err(io::Error::other(format!(
+                "extra operand {} not allowed with {check_option}",
+                bu_quote::diagnostic(extra)
+            )));
+        }
+        if output.is_some() {
+            return Err(io::Error::other(format!(
+                "options '{check_option}o' are incompatible"
+            )));
         }
         return check(&files[0], &order, store.end, q);
     }
     if order.debug {
-        if output.is_some() {
-            return Err(io::Error::other("options '-o --debug' are incompatible"));
-        }
         order.explain();
     }
-    let mut rows = Vec::new();
-    let mut used = 0usize;
-    let end = store.end;
+    let max = max.unwrap_or_else(|| room(&files));
+    let threads = threads.unwrap_or_else(|| {
+        // More than these make little difference.
+        let all = std::thread::available_parallelism();
+        all.map_or(NonZero::<usize>::MIN, |all| {
+            all.min(NonZero::new(8).unwrap_or(all))
+        })
+    });
+    let mut rows = Rows::new(threads.get(), store.end);
     let many = files.len() > 1;
-    for file in files {
-        for line in input(&file)?.split(end) {
-            let line = line.map_err(|e| failure("read", &file, e))?;
-            used = used.saturating_add(line.capacity() + std::mem::size_of::<Vec<u8>>());
-            rows.push(line);
-            if used >= max {
-                store.spill(&mut rows, &order, merge)?;
-                used = 0
+    // Operands that share standard input take turns with it.
+    let shared = files.iter().filter(|name| *name == "-").count() > 1;
+    let mut opened = vec![];
+    let mut places = vec![];
+    if merge && !shared && files.len() <= store.fan {
+        for file in std::mem::take(&mut files) {
+            let (input, place) = input(&file, "cannot read")?;
+            opened.push((file, input));
+            places.push(place);
+        }
+    }
+    let direct = !opened.is_empty() && streams(output, &places);
+    let rest = if direct {
+        vec![]
+    } else {
+        std::mem::take(&mut opened)
+    };
+    let files = files
+        .into_iter()
+        .map(|file| input(&file, "cannot read").map(|(input, _)| (file, input)));
+    for file in rest.into_iter().map(Ok).chain(files) {
+        let (file, mut input) = file?;
+        while let Step::Full = rows
+            .read(&mut *input, &order, max)
+            .map_err(|e| failure("read", &file, e))?
+        {
+            // Without the memory to go on, sort what there is.
+            if rows.is_empty() {
+                return Err(exhausted());
             }
+            store.spill(&mut rows, &order, merge)?
         }
         if merge && many && !rows.is_empty() {
-            store.spill(&mut rows, &order, true)?;
-            used = 0
+            store.spill(&mut rows, &order, true)?
         }
     }
-    // No input descriptor is still being read, even for hard-linked output.
-    if store.spilled() && !rows.is_empty() {
-        store.spill(&mut rows, &order, merge)?
-    }
-    // Finish all scratch writes before -o can truncate an input.
-    let drain = store.spilled().then(|| store.prepare(&order)).transpose()?;
-    let send = |w: &mut dyn Write| {
-        if let Some(drain) = drain {
-            drain(w)
-        } else {
-            runs::write_rows(&mut rows, &order, end, merge, w, true)
+    // Unless the output streams, no input is still being read by now.
+    // Finish all scratch writes, and all that needs memory for each row,
+    // before -o can truncate an input.
+    let send: Sender = if direct {
+        Box::new(store.direct(opened, &order)?)
+    } else if store.spilled() {
+        if !rows.is_empty() {
+            store.spill(&mut rows, &order, merge)?
         }
+        drop(rows);
+        Box::new(store.prepare(&order)?)
+    } else {
+        Box::new(rows.prepare(&order, merge, true)?)
     };
-    if let Some(path) = output {
-        bu_io::buffered(
+    let mut size = 0;
+    let send = |out: &mut dyn Write| {
+        let mut out = Counted { out, size: 0 };
+        let result = send(&mut out);
+        size = out.size;
+        result
+    };
+    let result = match output {
+        Some(path) => bu_io::buffered(
             File::create(path).map_err(|e| failure("open", path, e))?,
             |w| send(w),
-        )?
-    } else if let Err(e) = bu_io::stdout(|w| send(w)) {
-        if e.raw_os_error() == Some(bu_sys::errno::EBADF) {
+        ),
+        None => bu_io::stdout(|w| send(w)),
+    };
+    match result {
+        // All other errors have their own text.
+        Err(e) if e.raw_os_error().is_some() => {
+            // The original finds out about a small output when it closes it.
+            let action = if size > 4096 { "write" } else { "fflush" };
+            let name = output.map_or("'standard output'".into(), bu_diag::input_name);
             Diagnostics("sort").error(
-                format_args!(
-                    "fflush failed: 'standard output': {}",
-                    bu_diag::file_error(&e)
-                ),
+                format_args!("{action} failed: {name}: {}", bu_diag::file_error(&e)),
                 2,
             );
-            return Err(io::Error::other("write error"));
+            Err(io::Error::other("write error"))
         }
-        return Err(e);
+        result => result.map(|()| 0),
     }
-    Ok(0)
 }

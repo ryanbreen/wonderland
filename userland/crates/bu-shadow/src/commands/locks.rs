@@ -7,7 +7,8 @@ use ac::journal::{no_hook, open, reclaim};
 pub(super) fn write(root: &Path, old: &Db, op: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let operate = || {
         let _lock = ac::Lock::acquire_prefix(root)?;
-        let result = open(root, &mut no_hook).and_then(|dir| {
+        let opened = open(root, &mut no_hook).map_err(Failure::from);
+        let result = opened.and_then(|dir| {
             if Db::load(root)? != *old {
                 return Err("account database changed".into());
             }
@@ -15,8 +16,8 @@ pub(super) fn write(root: &Path, old: &Db, op: impl FnOnce(&Path) -> Result<()>)
         });
         // This keeps a committed set, and puts back the files of any other.
         match (result, reclaim(root, &mut no_hook)) {
-            (Err(why), Err(kept)) => Err(format!("{why}; {kept}")),
-            (result, ended) => result.and(ended),
+            (Err(why), Err(kept)) => Err(why.said(|why| format!("{why}; {kept}"))),
+            (result, ended) => result.and(ended.map_err(Failure::from)),
         }
     };
     cleanup::journaled(root, operate)

@@ -1,0 +1,21 @@
+_T(1)                                Tables                                _T(1)
+
+aa
+       foo bar
+
+bb
+       foo bar
+
+       baz
+
+cc
+       foo
+
+       baz
+
+dd
+       foo tab(:); l l.  a:b
+
+       baz
+
+src                               May 1, 2026                             _T(1)

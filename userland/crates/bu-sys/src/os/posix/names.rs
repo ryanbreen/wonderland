@@ -1,5 +1,6 @@
 //! Native system and resolver records stay behind the byte-oriented API.
 use super::{abi, checked};
+use crate::NetworkInterface;
 use std::{
     ffi::{c_char, c_void, CStr, CString, OsString},
     io,
@@ -26,14 +27,15 @@ struct Address {
     next: *const Address,
 }
 
-// getifaddrs(3) on each host lists these fields first, in this order.
-// interface_addresses checks them against the host's own listing.
+// getifaddrs(3) on each host lists these fields first, in this order. The
+// tests check them against the host's own listing.
 #[repr(C)]
 struct Interface {
     next: *const Interface,
-    _name: *const c_char,
+    name: *const c_char,
     flags: u32,
     address: *const c_void,
+    mask: *const c_void,
 }
 
 type Fields = [[u8; abi::UTS_WIDTH]; abi::UTS_COUNT];
@@ -227,6 +229,20 @@ unsafe fn family(socket: *const c_void) -> u32 {
 /// The configured addresses in the host's order, without the loopback
 /// interface and IPv6 link-local addresses (hostname(1), -I).
 pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
+    let all = network_interfaces()?.into_iter().filter(listed);
+    Ok(all.map(|entry| entry.address).collect())
+}
+
+/// The address and the network mask of each interface that is up, but for the
+/// loopback interface. Link-local addresses are among them.
+pub fn networks() -> io::Result<Vec<(IpAddr, IpAddr)>> {
+    let on = |entry: &NetworkInterface| entry.up && !entry.loopback;
+    let all = network_interfaces()?.into_iter().filter(on);
+    Ok(all.map(|entry| (entry.address, entry.mask)).collect())
+}
+
+/// The addresses of all interfaces, in the host's order.
+pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
     // Take each family and length from the resolver's own records instead of
     // declaring family numbers.
     // Each entry is two whole words on purpose. The pinned compiler packs a
@@ -257,26 +273,55 @@ pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
         // family has the length the resolver gave. Std cannot decode a
         // native socket address.
         let address = unsafe { numeric(entry.address, len) }?;
-        if listed(entry.flags, &address) {
-            found.push(address);
-        }
+        let whole = match address {
+            IpAddr::V4(_) => IpAddr::from([0xff; 4]),
+            IpAddr::V6(_) => IpAddr::from([0xff; 16]),
+        };
+        // SAFETY: a non-null mask is a socket address, live while list is, and
+        // one of this family has the same length. Std cannot decode a native
+        // socket address.
+        let mask = unsafe {
+            if entry.mask.is_null() || family(entry.mask) != kind {
+                whole
+            } else {
+                numeric(entry.mask, len)?
+            }
+        };
+        // SAFETY: getifaddrs(3) names each entry with a terminated string,
+        // live while list is. Core reads a C string behind a pointer only
+        // through this call.
+        let name = unsafe { CStr::from_ptr(entry.name) };
+        found.push(NetworkInterface {
+            name: crate::os_string(name.to_bytes().to_vec()),
+            up: entry.flags & abi::IFF_UP != 0,
+            loopback: entry.flags & abi::IFF_LOOPBACK != 0,
+            address,
+            mask,
+        });
     }
     Ok(found)
 }
 
 /// A loopback interface can carry addresses outside 127/8, so ask its flag.
-fn listed(flags: u32, address: &IpAddr) -> bool {
-    flags & (abi::IFF_UP | abi::IFF_LOOPBACK) == abi::IFF_UP
-        && !matches!(address, IpAddr::V6(v6) if v6.is_unicast_link_local())
+fn listed(entry: &NetworkInterface) -> bool {
+    entry.up
+        && !entry.loopback
+        && !matches!(entry.address, IpAddr::V6(v6) if v6.is_unicast_link_local())
 }
 
 #[test]
 fn loopback_interfaces_are_not_listed() {
-    let address = IpAddr::from([192, 0, 2, 7]);
-    assert!(listed(0x1, &address));
-    assert!(!listed(0, &address));
-    assert!(!listed(0x1 | abi::IFF_LOOPBACK, &address));
-    assert!(!listed(0x1, &"fe80::1".parse().unwrap()));
+    let entry = |up, loopback, address: &str| NetworkInterface {
+        name: "x".into(),
+        up,
+        loopback,
+        address: address.parse().unwrap(),
+        mask: address.parse().unwrap(),
+    };
+    assert!(listed(&entry(true, false, "192.0.2.7")));
+    assert!(!listed(&entry(false, false, "192.0.2.7")));
+    assert!(!listed(&entry(true, true, "192.0.2.7")));
+    assert!(!listed(&entry(true, false, "fe80::1")));
 }
 
 /// std's ToSocketAddrs requires UTF-8 and omits the canonical name.

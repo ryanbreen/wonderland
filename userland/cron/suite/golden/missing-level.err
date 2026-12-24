@@ -1,0 +1,5 @@
+{prog}: option requires an argument -- 'L'
+Usage: cron [-f] [-l] [-L MASK] [-n FQDN] [-iP] [--spool DIR --once]
+       cron -N
+Run personal and system schedules. -f stays attached, -l takes LSB names in /etc/cron.d, and -n names the host in the subject of mail.
+-N runs every job now and exits. -i selects polling, and -P inherits PATH.

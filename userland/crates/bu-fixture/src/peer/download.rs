@@ -27,7 +27,7 @@ pub(super) fn fields(stream: &TcpStream, verb: &[u8], path: &[u8]) -> io::Result
 
 pub(super) fn serve(mut stream: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
     match port {
-        49411 => {
+        29411 => {
             let mut input = BufReader::new(&stream).take(8192);
             let mut data = Vec::new();
             while !data.ends_with(b"\r\n\r\n") {
@@ -40,7 +40,7 @@ pub(super) fn serve(mut stream: TcpStream, listener: TcpListener, port: u16) -> 
             check(body == *b"a=\xff")?;
             stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok")
         }
-        49412 => {
+        29412 => {
             let initial = fields(&stream, b"GET", b"/start")?;
             check(
                 initial
@@ -55,11 +55,11 @@ pub(super) fn serve(mut stream: TcpStream, listener: TcpListener, port: u16) -> 
             check(!forwarded.windows(14).any(|s| s == b"authorization:"))?;
             other.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nsafe")
         }
-        49414 => {
+        29414 => {
             request(&stream, b"GET", b"/gone")?;
             stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone")
         }
-        49406 => {
+        29406 => {
             let headers = request(&stream, b"GET", b"/part")?;
             check(
                 headers
@@ -68,17 +68,17 @@ pub(super) fn serve(mut stream: TcpStream, listener: TcpListener, port: u16) -> 
             )?;
             stream.write_all(b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n")
         }
-        49407 | 49418 => binary(stream),
-        49409 => digest(stream, listener),
-        49401 => {
+        29407 | 29418 => binary(stream),
+        29409 => digest(stream, listener),
+        29401 => {
             request(&stream, b"GET", b"/bytes")?;
             stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n\0\xff\r\n1\r\nx\r\n0\r\n\r\n")
         }
-        49402 => {
+        29402 => {
             request(&stream, b"HEAD", b"/gone")?;
             stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
         }
-        49403 => {
+        29403 => {
             let fields = request(&stream, b"GET", b"/part")?;
             check(
                 fields
@@ -170,7 +170,7 @@ fn binary(stream: TcpStream) -> io::Result<()> {
             b"SIZE raw\r\n" => out.write_all(b"213 4\r\n")?,
             b"MDTM raw\r\n" => out.write_all(b"500 Unsupported\r\n")?,
             b"PASV\r\n" | b"EPSV\r\n" => {
-                let p = 49408u16;
+                let p = 29408u16;
                 data = Some(TcpListener::bind((Ipv4Addr::LOCALHOST, p))?);
                 if line.starts_with(b"EPSV") {
                     write!(out, "229 Passive (|||{p}|)\r\n")?

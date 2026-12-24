@@ -43,7 +43,7 @@ impl<W: Write> Processor<W> {
         self.defs.clear();
         self.thaw(&mut input).map_err(|e| {
             let path = String::from_utf8_lossy(path);
-            io::Error::new(e.kind(), format!("{path}:{}: {e}", input.line))
+            io::Error::new(e.kind(), format!("{path}:{}: {}", input.line, bu_diag::file_error(&e)))
         })
     }
     fn thaw(&mut self, input: &mut Input) -> Result<()> {

@@ -149,7 +149,7 @@ fn expand(input: impl Read, format: Format) -> Result<(), Fault> {
         return Err(Fault::Input(format!("Error reading input file: {reason}")));
     }
     result.map_err(|e| {
-        Fault::Input(match e.to_string().as_str() {
+        Fault::Input(match bu_diag::file_error(&e).as_str() {
             "Compressed data is corrupt" => "File is corrupt".into(),
             reason => reason.into(),
         })

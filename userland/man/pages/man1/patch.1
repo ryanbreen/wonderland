@@ -19,7 +19,8 @@ Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
 Accept only unified, context, normal, or ed input. Git-style text patches can
-carry file modes.
+carry file modes, and a change of the mode alone needs no hunks. The mode changes when
+some hunks are rejected, but not when all are.
 .TP
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
@@ -27,7 +28,7 @@ Without this option, patch refuses a link.
 .TP
 .B \-\-read\-only=ACTION
 Handle a file that you may not write. ACTION is ignore, warn (the default),
-or fail.
+or fail. With \-o it does not matter, because the file is only read.
 .SS Applying changes
 .TP
 .B \-R, \-N
@@ -74,7 +75,7 @@ do not ask for a backup, which takes \-b or an imperfect match.
 .TP
 .B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
 Decide whether a patch that does not fit exactly causes a backup. It does,
-unless POSIXLY_CORRECT is set.
+unless \-\-posix is given or POSIXLY_CORRECT is set.
 .TP
 .B \-\-posix
 Keep a file that a patch would delete, empty, unless \-E is given. The other
@@ -83,7 +84,10 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 .TP
 .B \-o FILE, \-r FILE, \-E
 Redirect the result or the rejected changes, or remove empty files. A FILE of
-\- means standard output, and with \-r it discards the rejects.
+\- means standard output, and with \-r it discards the rejects. A FILE that you
+may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
+changed then. A result in a new file is readable by you alone. The rejects of
+several patches for one file go into one reject file, one after another.
 .TP
 .B \-\-reject\-format=FORMAT
 Write rejects as context or unified text. The default is the format of the
@@ -111,6 +115,14 @@ Binary Git patches and unsupported Git metadata fail. An ed script cannot
 be reversed, and only its a, c, d, w, and q commands work. A name that leads
 outside the directory or through a link is refused. In a reject, a line that
 ends its file without a newline keeps the marker that says so.
+.PP
+With \-o, a file that is there already stays as it is when patch read no file to
+write in its place, or when it is itself a file whose patch was refused. The exit
+status is then 1. GNU patch 2.8 leaves the file empty.
+.PP
+A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
+every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which
+can let others read a private file.
 .SH EXAMPLE
 .EX
 patch --dry-run -p1 -i changes.diff

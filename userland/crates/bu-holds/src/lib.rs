@@ -1,17 +1,17 @@
 //! File references for fuser(1) and lsof(8). Keep the proc link text for
 //! display and the object's device/inode for selection, even after unlink.
 #![forbid(unsafe_code)]
-use bu_proc::Proc;
+use bu_proc::{Open, Proc};
 pub mod net;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     ffi::OsString,
     fs::Metadata,
     os::unix::{
         ffi::OsStringExt,
         fs::{FileTypeExt, MetadataExt},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
@@ -43,6 +43,20 @@ impl Id {
         )
     }
 }
+/// Where a file is, as far as proc(5) says so without a look at the file itself.
+pub struct Place<'a> {
+    pub path: &'a Path,
+    /// The number of the mount, which descriptors alone have.
+    pub mount: Option<u64>,
+    /// The device of the file system, which mapped files have.
+    pub device: Option<(u64, u64)>,
+}
+/// The number of the mount in proc_pid_fdinfo(5). Breenix writes 0 where it knows none.
+fn mount(info: &[u8]) -> Option<u64> {
+    let mut lines = info.split(|&b| b == b'\n');
+    let number = lines.find_map(|line| number(line.strip_prefix(b"mnt_id:")?, 10));
+    number.filter(|&n| n != 0)
+}
 pub struct File {
     pub fd: String,
     pub path: PathBuf,
@@ -52,7 +66,15 @@ pub struct File {
     pub inode: Option<u64>,
     pub size: Option<u64>,
     pub pos: Option<u64>,
+    pub links: Option<u64>,
+    /// proc_pid_fdinfo(5), empty where there is none.
+    pub info: Vec<u8>,
     pub access: u8,
+    /// Whether the file's attributes were left alone.
+    pub spared: bool,
+    /// The device of the file system it belongs to, for a caller that knows it from
+    /// elsewhere to fill in.
+    pub system: Option<(u64, u64)>,
     /// The socket itself, where the descriptor's record holds its addresses.
     socket: Option<net::Socket>,
 }
@@ -92,6 +114,7 @@ impl File {
             .as_ref()
             .filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device())
             .map(|m| Id::device(m.rdev()));
+        let links = meta.as_ref().map(MetadataExt::nlink);
         let size = meta.filter(|m| m.is_file() || m.is_dir()).map(|m| m.len());
         Self {
             fd,
@@ -102,8 +125,20 @@ impl File {
             inode,
             size,
             pos: None,
+            links,
+            info: Vec::new(),
             access,
+            spared: false,
+            system: None,
             socket: None,
+        }
+    }
+    /// What proc(5) says of where the file is.
+    pub fn place(&self) -> Place<'_> {
+        Place {
+            path: &self.path,
+            mount: mount(&self.info),
+            device: self.id.map(|id| id.device),
         }
     }
     // proc_pid_fdinfo(5) gives octal flags. open(2) defines the two low
@@ -182,12 +217,50 @@ pub fn user(p: &Proc, id: Option<u32>) -> Vec<u8> {
     id.map(|id| p.user(id).unwrap_or_else(|_| id.to_string().into_bytes()))
         .unwrap_or_else(|| b"?".to_vec())
 }
+fn open_files(
+    p: &Proc,
+    pid: u32,
+    spare: &dyn Fn(&Place) -> bool,
+) -> std::io::Result<BTreeMap<u32, Open>> {
+    if p.native() {
+        return p.open_files(pid);
+    }
+    let open = |(n, path): (u32, PathBuf)| {
+        let info = p.read(format!("{pid}/fdinfo/{n}")).ok();
+        let place = Place {
+            path: &path,
+            mount: info.as_deref().and_then(mount),
+            device: None,
+        };
+        let metadata = match spare(&place) {
+            true => None,
+            false => p.metadata(format!("{pid}/fd/{n}")).ok(),
+        };
+        let open = Open {
+            path,
+            metadata,
+            info,
+            internet: None,
+        };
+        (n, open)
+    };
+    Ok(p.fd(pid)?.into_iter().map(open).collect())
+}
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     let mut name = link.into_os_string();
+    let error = match error.kind() {
+        std::io::ErrorKind::PermissionDenied => "Permission denied".into(),
+        _ => error.to_string(),
+    };
     name.push(format!(" ({op}: {error})"));
     File::new(fd.into(), name.into(), None, 0)
 }
 pub fn files(p: &Proc, pid: u32) -> Vec<File> {
+    files_sparing(p, pid, &|_| false)
+}
+/// The files of a process, without asking for the attributes of those that `spare` names:
+/// their file system may not answer.
+pub fn files_sparing(p: &Proc, pid: u32, spare: &dyn Fn(&Place) -> bool) -> Vec<File> {
     let dir = p.process(pid);
     let mut files = vec![];
     let mut seen = HashSet::new();
@@ -203,7 +276,14 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
             }
             Err(_) => (),
             Ok(path) => {
-                let file = File::new(fd.into(), path, p.metadata(link).ok(), access);
+                let spared = spare(&Place {
+                    path: &path,
+                    mount: None,
+                    device: None,
+                });
+                let meta = (!spared).then(|| p.metadata(link).ok()).flatten();
+                let mut file = File::new(fd.into(), path, meta, access);
+                file.spared = spared;
                 if let (b'e', Some(id)) = (access, file.id) {
                     seen.insert(id);
                 }
@@ -231,14 +311,25 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         if map.inode == 0 || !map.path.starts_with(b"/") || !seen.insert(id) {
             continue;
         }
-        let path = PathBuf::from(OsString::from_vec(map.path));
-        let mut file = File::new("mem".into(), path, None, b'm');
+        // A mapped file that has been deleted since.
+        let gone = map.path.strip_suffix(b" (deleted)");
+        let fd = if gone.is_some() { "DEL" } else { "mem" };
+        let path = PathBuf::from(OsString::from_vec(
+            gone.map(<[u8]>::to_vec).unwrap_or(map.path),
+        ));
+        let spared = spare(&Place {
+            path: &path,
+            mount: None,
+            device: Some(id.device),
+        });
+        let mut file = File::new(fd.into(), path, None, b'm');
+        file.spared = spared;
         file.id = Some(id);
         file.inode = Some(id.inode);
         file.kind = "REG";
         files.push(file)
     }
-    let descriptors = match p.open_files(pid) {
+    let descriptors = match open_files(p, pid, spare) {
         Ok(entries) => entries,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
@@ -250,8 +341,15 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
     for (n, open) in descriptors {
         let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
         if let Some(info) = open.info {
-            file.info(&info)
+            file.info(&info);
+            file.info = info;
         }
+        // A native host gives the attributes together with the name.
+        file.spared = !p.native()
+            && spare(&Place {
+                device: None,
+                ..file.place()
+            });
         file.socket = open.internet.map(Into::into);
         files.push(file)
     }

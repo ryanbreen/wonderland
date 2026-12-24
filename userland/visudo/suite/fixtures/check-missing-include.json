@@ -1,0 +1,3 @@
+{"entries": [
+  {"path": "policy", "kind": "file", "text": "ua ALL=ALL\n@include absent\nua ALL ALL\n"}
+]}

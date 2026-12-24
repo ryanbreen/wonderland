@@ -6,22 +6,32 @@ requests, and ours may take at most 1.20 times as long.
 
 `results.tsv` is the result, failures included. `python3 run.py compare` makes it again.
 
-## The first result
+## The latest result
 
-Our curl and wget first met these scripts on 2026-12-23, built from `76054170` on main. None of the
-100 passed. In 40 the only difference was the form of the requests: their HTTP version, and the
-names, order, and values of their headers. In 12 a different exit status came back.
+On 2026-12-24, with our programs built from `0b6639d7`, all 100 scripts gave the same result as with
+the originals, down to each request. None of the 69 that were long enough to time took more than 1.20
+times as long.
 
-| Scripts | Count | Same in every way | Only the requests' form differs | Exit status differs |
-|---|---|---|---|---|
-| about curl | 35 | 0 | 17 | 3 |
-| about wget | 25 | 0 | 2 | 6 |
-| shared | 40 | 0 | 21 | 3 |
+| Scripts | Count | Same in every way | Same, and within 1.20 | Same, but slower | Same, but too short to time |
+|---|---|---|---|---|---|
+| about curl | 35 | 35 | 20 | 0 | 15 |
+| about wget | 25 | 25 | 20 | 0 | 5 |
+| shared | 40 | 40 | 29 | 0 | 11 |
 
-Of the 88 that were timed, 19 were within 1.20 times the original's time, 62 were slower, and 7 were
-too short to tell. An earlier run of the same day was stopped after about 18 scripts, because the
-replay sent some answers in a form that the original curl refused too. The replay was mended, and
-the run started over.
+The time is about half the original's in the middle script about curl, and a seventh in the middle script
+about wget, where the original spends much of its time waiting. Processor time is a quarter and a third.
+Two rows stand out, both of scripts that limit the rate:
+
+- `pious-squid-update-eop-sw` takes 1.64 times the original's processor time, in 20 seconds that are
+  mostly waiting.
+- `cfgov-crawl` is too short to time, but ours took longer in all 20 pairs, 8.3 ms against 5.8 in the
+  last 10.
+
+The machine was not idle. A script whose spread crossed 1.20 was timed again, and its row is the last
+timing, not the best.
+
+In the first run, on 2026-12-23, built from `76054170`, none of the 100 passed. In the second, built from
+`fd99ddbc`, 98 did, and 51 were slow, all because of TLS.
 
 ## Where a script lives
 
@@ -107,8 +117,9 @@ conversation, both times.
 The scripts run in a throwaway container without privileges, mounts, credentials, or a way
 to the Internet, with limits on memory, processes, and time. Every host name in it
 leads to mitmproxy, whose throwaway certificate authority is in the system's store, so
-a script needs no change. Each run gets a new container. The two sides are alike except
-for what the first folder in PATH links to: Debian's program, or ours.
+a script needs no change. All runs of a comparison share one container, and each run gets a
+private space and an empty work folder in it. The two sides are alike except for what the
+first folder in PATH links to: Debian's program, or ours.
 
 ## What is compared
 

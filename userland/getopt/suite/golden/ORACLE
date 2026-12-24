@@ -1,9 +1,14 @@
-quote	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-test	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-quiet	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-name	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-raw-argument	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-raw-name	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-raw-input	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-raw-short	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
-raw-long	breenix-p2c-oracle getopt	getopt from util-linux 2.38.1
+quote	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+test	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+raw-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+raw-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+alternative	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+stop-at-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+operands-in-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+unquoted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1
+old-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getopt	util-linux 2.41.5-0+deb13u1

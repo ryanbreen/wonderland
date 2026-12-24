@@ -271,6 +271,8 @@ impl Troff<'_> {
                     (_, v) = self.place(parts, h, v);
                 }
                 Node::Link(target) => {
+                    // A control character would end the address early.
+                    let target = target.replace(char::is_control, "");
                     let text = format!("\x1b]8;;{target}\x1b\\");
                     self.cell(h, v, text.into(), Style::default(), true);
                 }

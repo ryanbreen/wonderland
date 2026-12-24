@@ -1,0 +1,11 @@
+label: dos
+label-id: 0x1234abcd
+device: disk
+unit: sectors
+grain: 512
+sector-size: 512
+
+disk1 : start=           1, size=          20, type=83, bootable
+disk2 : start=          24, size=         104, type=f
+disk5 : start=          25, size=          30, type=82
+disk6 : start=          60, size=          20, type=8e, bootable

@@ -2,7 +2,7 @@
   "format": 1,
   "program": "setleds",
   "binary": "setleds",
-  "provenance": "setleds(1), ioctl_kd(2) (KDGKBLED, KDSKBLED, KDGETLED, and KDSETLED), and Breenix's K56.",
+  "provenance": "setleds(1) and ioctl_kd(2) (KDGKBLED, KDSKBLED, KDGETLED, and KDSETLED).",
   "cases": [
     {"id": "query", "argv": [], "source": "gnu"},
     {"id": "set", "argv": ["+num"], "source": "gnu"},

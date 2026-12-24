@@ -52,11 +52,10 @@ pub fn check(
     } else {
         out
     };
-    let diagnostic = match &case.fuzz {
-        Some(spec) => spec.check(&status, err)?,
-        None => err,
-    };
-    let err = normalize_stderr(diagnostic, binary);
+    if let Some(spec) = &case.fuzz {
+        spec.check(&status)?;
+    }
+    let err = normalize_stderr(err, binary);
     if case.env.contains_key("LOOPBACK_PEER") {
         for (key, address) in [
             ("{loopback}", std::net::Ipv4Addr::LOCALHOST),
@@ -71,19 +70,25 @@ pub fn check(
     }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    if binary.ends_with("partprobe") || binary.ends_with("mount") {
-        replace(&mut goldens.out, b"/work/", &{
-            let mut path = scratch.as_os_str().as_encoded_bytes().to_vec();
-            path.push(b'/');
-            path
-        });
+    if ["partprobe", "mount", "sudo", "sudoedit"]
+        .iter()
+        .any(|name| binary.ends_with(name))
+    {
+        let path = [scratch.as_os_str().as_encoded_bytes(), b"/"].concat();
+        for text in [&mut goldens.out, &mut goldens.err] {
+            replace(text, b"/work/", &path);
+        }
     }
     // mandb and catman name each hierarchy by its absolute path. bcapture's
     // unprivileged account works in one of these two directories.
     if binary.ends_with("mandb") || binary.ends_with("catman") {
         for directory in ["/tmp/pages", "/tmp/index"] {
             for text in [&mut goldens.out, &mut goldens.err] {
-                replace(text, directory.as_bytes(), scratch.as_os_str().as_encoded_bytes());
+                replace(
+                    text,
+                    directory.as_bytes(),
+                    scratch.as_os_str().as_encoded_bytes(),
+                );
             }
         }
     }
@@ -241,22 +246,46 @@ fn random(goldens: &mut Goldens, actual: &[u8]) -> Result<(), String> {
 
 /// Expand only explicitly requested numeric fields. Delimiters and
 /// surrounding bytes must still compare exactly.
+///
+/// `{rate}` accepts the speed of a transfer, a number with the spaces that align
+/// it and its unit, and `{spent}` a number of seconds with the spaces after it.
 fn times(expected: &[u8], actual: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut rest = expected;
-    while let Some(n) = rest.windows(6).position(|w| w == b"{time}") {
+    let keys = [&b"{time}"[..], b"{rate}", b"{spent}"];
+    let find = |rest: &[u8]| {
+        let mut found = (0..rest.len()).filter(|&at| rest[at] == b'{');
+        found.find_map(|at| {
+            let key = keys.into_iter().find(|key| rest[at..].starts_with(key));
+            Some((at, key?))
+        })
+    };
+    while let Some((n, key)) = find(rest) {
         out.extend_from_slice(&rest[..n]);
         let value = actual.get(out.len()..).unwrap_or_default();
         let digits = |s: &[u8]| s.iter().take_while(|v| v.is_ascii_digit()).count();
-        let mut len = digits(value);
-        if len == 0 {
+        let blanks = |s: &[u8]| s.iter().take_while(|v| **v == b' ').count();
+        let lead = if key == b"{rate}" { blanks(value) } else { 0 };
+        let mut len = lead + digits(&value[lead..]);
+        if len == lead {
             return Err("expected unsigned time".into());
         }
         if value.get(len) == Some(&b'.') && value.get(len + 1).is_some_and(u8::is_ascii_digit) {
             len += 1 + digits(&value[len + 1..]);
         }
+        if key == b"{rate}" {
+            len += usize::from(value.get(len) == Some(&b' '));
+            len += usize::from(matches!(value.get(len), Some(b'K' | b'M' | b'G' | b'T')));
+            let unit = [&b"B/s"[..], b"b/s"].contains(&value.get(len..len + 3).unwrap_or_default());
+            len += if unit { 3 } else { 0 };
+        } else if key == b"{spent}" {
+            if value.get(len) != Some(&b's') {
+                return Err("expected seconds".into());
+            }
+            len += 1 + blanks(&value[len + 1..]);
+        }
         out.extend_from_slice(&value[..len]);
-        rest = &rest[n + 6..];
+        rest = &rest[n + key.len()..];
     }
     out.extend_from_slice(rest);
     Ok(out)
@@ -289,6 +318,19 @@ mod tests {
         // A separator in place of a field's byte is not a random name.
         let mut g = goldens(pattern);
         assert!(random(&mut g, b"ecf3b67b-9c8--48b7-9cb5-107f9e5bdcdf\n").is_err());
+    }
+
+    #[test]
+    fn a_transfer_can_take_any_time_at_any_speed() {
+        let golden = b"100%{rate}={time}s\n({rate}) in {spent}\n";
+        for actual in [
+            &b"100% 1.23M=0.001s\n(12.3 MB/s) in 0s      \n"[..],
+            b"100% 6.00 =1.8s\n(980 B/s) in 0.02s\n",
+        ] {
+            assert_eq!(times(golden, actual).unwrap(), actual);
+        }
+        let slow = b"100% --.-K=0s\n";
+        assert!(times(golden, slow).is_err());
     }
 
     #[test]

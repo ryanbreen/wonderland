@@ -100,41 +100,6 @@ pub trait Network {
     fn interrupted(&self) -> bool;
 }
 
-/// inet_aton(3): one to four parts, each decimal, octal, or hexadecimal,
-/// the last filling the remaining bytes.
-fn inet_aton(text: &[u8]) -> Option<Ipv4Addr> {
-    let parts: Vec<&[u8]> = text.split(|&b| b == b'.').collect();
-    if parts.len() > 4 {
-        return None;
-    }
-    let mut values = Vec::new();
-    for part in &parts {
-        let (digits, radix) = match part {
-            [b'0', b'x' | b'X', rest @ ..] => (rest, 16),
-            [b'0', rest @ ..] if !rest.is_empty() => (rest, 8),
-            _ => (*part, 10),
-        };
-        if digits.is_empty() && radix != 16 {
-            return None;
-        }
-        let text = std::str::from_utf8(digits).ok()?;
-        let value = if digits.is_empty() { 0 } else { u64::from_str_radix(text, radix).ok()? };
-        if text.starts_with(['+', '-']) {
-            return None;
-        }
-        values.push(value);
-    }
-    let (last, leading) = values.split_last()?;
-    if leading.iter().any(|&v| v > 255) || *last >= 1u64 << (8 * (4 - leading.len())) {
-        return None;
-    }
-    let mut word = *last as u32;
-    for (i, &v) in leading.iter().enumerate() {
-        word |= (v as u32) << (24 - 8 * i);
-    }
-    Some(Ipv4Addr::from(word))
-}
-
 /// rtnetlink(7) RTM_GETROUTE: ask the kernel to resolve the route to `to`,
 /// from `source` when one is given, as a socket sending there resolves it
 /// (local and policy rules included), and to answer with that one route.
@@ -365,7 +330,7 @@ fn reason(e: &io::Error) -> String {
 }
 
 fn address(net: &mut dyn Network, host: &OsStr) -> Result<Ipv4Addr, Stop> {
-    if let Some(ip) = inet_aton(host.as_bytes()) {
+    if let Some(ip) = bu_inet::inet_aton(host.as_bytes()) {
         return Ok(ip);
     }
     net.resolve(host).map_err(|why| Stop::Message(format!("{}: {why}", host.to_string_lossy())))

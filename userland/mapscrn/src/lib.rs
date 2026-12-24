@@ -1,6 +1,6 @@
 //! mapscrn(8): load the console's screen map, the table that turns the bytes
 //! a program writes into the characters the console shows. A direct map goes
-//! in with PIO_SCRNMAP (Breenix's K59), a map to Unicode with PIO_UNISCRNMAP;
+//! in with PIO_SCRNMAP, a map to Unicode with PIO_UNISCRNMAP;
 //! -o saves the map in use first, read with GIO_SCRNMAP and GIO_UNISCRNMAP.
 //! The console is looked up before anything else, as the reference does.
 //!
@@ -344,7 +344,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
             // The console lookup's own words carry no command name.
             Err(e) => {
-                let _ = writeln!(err, "{e}");
+                let _ = writeln!(err, "{}", bu_diag::file_error(&e));
                 ExitCode::FAILURE
             }
         },

@@ -1,7 +1,8 @@
 //! The header of an HTTP request.
+use super::connect::VERSIONS;
+use super::door::Pass;
 use super::{route, split, store, Error, Options, Payload, Result, BAD};
 use bu_http::{
-    auth::{Auth, Gate},
     date, h2,
     url::{Scheme, Url},
 };
@@ -27,20 +28,25 @@ pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> 
     Ok(())
 }
 
-/// The time of -z: fetch what changed after it or, with `unmodified`, before.
+/// The time of -z: fetch what changed after it or, with a "-", before.
 #[derive(Clone, Copy)]
 pub(crate) struct Since {
-    at: i64,
-    unmodified: bool,
+    pub(crate) at: i64,
+    pub(crate) unmodified: bool,
+    /// The field that tells the server.
+    pub(crate) field: &'static str,
 }
 impl Since {
     /// A date in UTC, or else a file whose time counts.
     pub(crate) fn read(opts: &Options) -> Option<Self> {
         let text = opts.get("time-cond")?;
-        let (text, unmodified) = match text.strip_prefix(b"-") {
-            Some(text) => (text, true),
-            None => (text, false),
+        let (field, text) = match text.split_first() {
+            Some((b'-', text)) => ("If-Unmodified-Since", text),
+            Some((b'=', text)) => ("Last-Modified", text),
+            Some((b'+', text)) => ("If-Modified-Since", text),
+            _ => ("If-Modified-Since", text),
         };
+        let unmodified = field == "If-Unmodified-Since";
         let midnight = || date::parse(&[text, b" 00:00"].concat());
         let seconds = |time: SystemTime| {
             let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
@@ -61,7 +67,11 @@ impl Since {
                 "Disabling time condition. See curl_getdate(3) for valid date syntax.",
             );
         }
-        at.map(|at| Self { at, unmodified })
+        at.map(|at| Self {
+            at,
+            unmodified,
+            field,
+        })
     }
     /// Whether the reply has nothing that the user wants. A server that
     /// checks If-Unmodified-Since itself answers 412.
@@ -87,6 +97,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) tunneled: bool,
     /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
     pub(crate) upgrade: bool,
+    /// Ask for a WebSocket, with this key (RFC 6455 section 4.1).
+    pub(crate) socket: Option<&'a [u8]>,
     pub(crate) verb: &'a [u8],
     pub(crate) body: Option<&'a Payload>,
     /// Whether the server may be asked before the body goes out.
@@ -100,19 +112,42 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// The place of --alt-svc that gets the request.
+    pub(crate) used: Option<Vec<u8>>,
+    /// Whether the body waits for the next request, and this one says that it
+    /// has none, whatever length the user gives.
+    pub(crate) withheld: bool,
+    /// The logins for the server and for the proxy that gets the request.
+    pub(crate) login: Pass,
+    pub(crate) entry: Pass,
 }
 
 /// The size of a body from which on the server is asked first, as the
 /// reference does it.
 const LARGE: usize = 1 << 20;
 
+/// The host of a URL, with its port unless the scheme says it already.
+pub(crate) fn host(url: &Url) -> &[u8] {
+    let port: &[u8] = match url.scheme {
+        Scheme::Https => b":443",
+        Scheme::Http => b":80",
+        Scheme::Ftp | Scheme::Ftps => b":21",
+    };
+    url.authority.strip_suffix(port).unwrap_or(&url.authority)
+}
+
+/// Whether a server gets this field of -H. The name is in small letters.
+pub(crate) fn goes(name: &[u8], trusted: bool, tunneled: bool) -> bool {
+    match name {
+        // This is a secret of the proxy, and the server would get it.
+        b"proxy-authorization" => trusted && !tunneled,
+        b"authorization" | b"cookie" | b"host" => trusted,
+        _ => true,
+    }
+}
+
 /// The header, and whether the body goes out in chunks.
-pub(crate) fn build(
-    opts: &Options,
-    ask: &Ask,
-    auth: &mut Auth,
-    gate: Option<&mut Gate>,
-) -> Result<(Vec<u8>, bool)> {
+pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     let Ask {
         url, verb, body, ..
     } = *ask;
@@ -120,21 +155,24 @@ pub(crate) fn build(
     if wrong(verb) {
         return Err(BAD);
     }
-    let old = opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]);
-    let old = old == Some("http1.0");
+    let old = opts.last(&VERSIONS);
+    let web = url.scheme != Scheme::Ftp;
+    let old = old == Some("http1.0") && ask.socket.is_none() && web;
     let mut buf = [verb, b" "].concat();
     match opts.get("request-target") {
         Some(target) if wrong(target) => return Err(BAD),
         Some(target) => buf.extend(target),
         None => {
             if ask.proxy.is_some() {
-                let port: &[u8] = if url.scheme == Scheme::Https {
-                    b":443"
-                } else {
-                    b":80"
+                let word = match ask.socket {
+                    Some(_) => "ws",
+                    None => super::address::word(url.scheme),
                 };
-                buf.extend([super::address::word(url.scheme).as_bytes(), b"://"].concat());
-                buf.extend(url.authority.strip_suffix(port).unwrap_or(&url.authority));
+                buf.extend([word.as_bytes(), b"://"].concat());
+                if let Some(login) = url.login.as_ref().filter(|_| !web) {
+                    buf.extend([login, &b"@"[..]].concat());
+                }
+                buf.extend(host(url));
             }
             buf.extend(&url.target);
         }
@@ -147,7 +185,9 @@ pub(crate) fn build(
     // The fields of -H follow the ones that curl makes, except for Host.
     let (mut custom, mut given) = (Vec::new(), Vec::new());
     let mut wants = false;
-    let own = ask.proxy.map(|_| &opts.proxy_headers);
+    // The type of a form in the words of the user.
+    let mut typed = None;
+    let own = ask.proxy.filter(|_| web).map(|_| &opts.proxy_headers);
     for row in opts.headers.iter().chain(own.into_iter().flatten()) {
         let empty = !row.contains(&b':');
         let (key, value) = if empty {
@@ -162,33 +202,32 @@ pub(crate) fn build(
         if !bu_http::token(&name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
             return Err(BAD);
         }
-        if ask.tunneled && name == b"proxy-authorization" {
-            // This is a secret of the proxy, and the server would get it.
-            continue;
-        }
-        if !ask.trusted
-            && matches!(
-                &name[..],
-                b"authorization" | b"proxy-authorization" | b"cookie" | b"host"
-            )
-        {
+        if ask.withheld && name == b"content-length" || !goes(&name, ask.trusted, ask.tunneled) {
             continue;
         }
         if empty {
             given.extend(key);
             given.extend(b":\r\n");
         } else if !value.trim_ascii().is_empty() {
-            let mut value = value.trim_ascii_start().to_vec();
+            // The value goes out as the user gives it, blanks included.
+            let mut value = value.to_vec();
             if let Some(kind) = body
                 .and_then(|b| b.kind.as_deref())
                 .filter(|k| name == b"content-type" && k.starts_with(b"multipart/"))
             {
                 // A form's own type needs the boundary to make sense.
                 value.extend([b";", split(kind, b';').1].concat());
+                typed = Some(value);
+                custom.push(name);
+                continue;
             }
-            wants |= name == b"transfer-encoding" && value.eq_ignore_ascii_case(b"chunked");
+            wants |= name == b"transfer-encoding"
+                && value
+                    .split(|b| *b == b',')
+                    .any(|coding| coding.trim_ascii().eq_ignore_ascii_case(b"chunked"));
             let host = name == b"host";
-            field(if host { &mut buf } else { &mut given }, key, &value)?
+            let to = if host { &mut buf } else { &mut given };
+            to.extend([if host { b"Host" } else { key }, b":", &value, b"\r\n"].concat());
         }
         custom.push(name);
     }
@@ -201,24 +240,44 @@ pub(crate) fn build(
         }
         Ok::<(), Error>(())
     };
-    own(&mut buf, b"Host", &url.authority)?;
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
-    if let Some(proxy) = ask.proxy {
-        // The digest covers the path alone, as the reference makes it.
-        let asked = || gate?.field(verb, &url.target, bytes);
-        if let Some(login) = proxy.field().or_else(asked) {
-            own(&mut buf, b"Proxy-Authorization", &login)?
+    match web {
+        true => own(&mut buf, b"Host", host(url))?,
+        // A server of HTTP has another usual port.
+        false => {
+            let mut place = host(url).to_vec();
+            if url.port == 21 {
+                place.extend(b":21");
+            }
+            own(&mut buf, b"Host", &place)?
         }
     }
-    if let Some(token) = opts.get("oauth2-bearer") {
+    let given_too = |buf: &mut Vec<u8>, name: &[u8], pass: &Pass| match &pass.field {
+        Some(login) if pass.firm => field(buf, name, login),
+        Some(login) => own(buf, name, login),
+        None => Ok(()),
+    };
+    if let Some(proxy) = ask.proxy {
+        match proxy.field() {
+            Some(login) => own(&mut buf, b"Proxy-Authorization", &login)?,
+            None => given_too(&mut buf, b"Proxy-Authorization", &ask.entry)?,
+        }
+    }
+    if opts.has("aws-sigv4") {
+        given_too(&mut buf, b"Authorization", &ask.login)?;
+        for (name, value) in &ask.login.more {
+            field(&mut buf, name, value)?
+        }
+    } else if let Some(token) = opts.get("oauth2-bearer") {
         if ask.trusted {
             own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
         }
-    } else if let Some(login) = auth.request_field(url, verb, bytes) {
-        own(&mut buf, b"Authorization", &login)?
+    } else {
+        given_too(&mut buf, b"Authorization", &ask.login)?
     }
-    let sends = body.is_some_and(|body| body.kind.is_none());
-    if sends {
+    let form = |kind: &[u8]| kind.starts_with(b"multipart/");
+    if body.is_some_and(|body| body.kind.as_deref().is_some_and(form)) {
+        // The reference has no range for a form.
+    } else if body.is_some() {
         // A part of a file that goes up (RFC 9110 section 14.4).
         // The reference counts a size it does not know as -1.
         let whole = match body {
@@ -245,18 +304,27 @@ pub(crate) fn build(
     if !json {
         own(&mut buf, b"Accept", b"*/*")?
     }
-    let coded = opts.has("tr-encoding");
+    let coded = opts.has("tr-encoding") && ask.socket.is_none();
+    if coded && !ask.upgrade {
+        own(&mut buf, b"Connection", b"TE")?
+    }
     if coded {
         own(&mut buf, b"TE", b"gzip")?
     }
-    if opts.has("compressed") {
-        own(&mut buf, b"Accept-Encoding", b"deflate, gzip")?
+    if opts.has("compressed") && ask.socket.is_none() && web {
+        own(&mut buf, b"Accept-Encoding", b"deflate, gzip, br, zstd")?
     }
     if let Some(value) = ask.referer {
         own(&mut buf, b"Referer", value)?
     }
     if ask.proxy.is_some() {
         own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
+    }
+    // Whoever gives the field decides on the chunks, with HTTP/1.0 too.
+    let decided = custom.iter().any(|name| name == b"transfer-encoding");
+    let chunked = body.is_some_and(|body| wants || !(body.sized || decided || old));
+    if chunked && !wants {
+        own(&mut buf, b"Transfer-Encoding", b"chunked")?;
     }
     if ask.upgrade {
         let words: &[u8] = if coded {
@@ -267,11 +335,18 @@ pub(crate) fn build(
         own(&mut buf, b"Connection", words)?;
         own(&mut buf, b"Upgrade", b"h2c")?;
         own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
-    } else if coded {
-        own(&mut buf, b"Connection", b"TE")?
+    }
+    if let Some(key) = ask.socket {
+        own(&mut buf, b"Upgrade", b"websocket")?;
+        own(&mut buf, b"Connection", b"Upgrade")?;
+        own(&mut buf, b"Sec-WebSocket-Version", b"13")?;
+        own(&mut buf, b"Sec-WebSocket-Key", key)?
+    }
+    if let Some(place) = &ask.used {
+        own(&mut buf, b"Alt-Used", place)?
     }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
-    if ask.trusted {
+    if ask.trusted && ask.socket.is_none() && web {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
         if !own.is_empty() {
             if !cookies.is_empty() {
@@ -284,34 +359,28 @@ pub(crate) fn build(
         own(&mut buf, b"Cookie", &cookies)?
     }
     if let Some(since) = ask.since {
-        let name: &[u8] = if since.unmodified {
-            b"If-Unmodified-Since"
-        } else {
-            b"If-Modified-Since"
-        };
+        let name = since.field.as_bytes();
         own(&mut buf, name, date::format(since.at).as_bytes())?
     }
     let kind = body.and_then(|body| body.kind.as_deref());
     buf.extend(&given);
     // --json stands for two fields of -H.
     if json {
-        if let Some(kind) = kind {
-            own(&mut buf, b"Content-Type", kind)?
-        }
+        own(&mut buf, b"Content-Type", b"application/json")?;
         own(&mut buf, b"Accept", b"application/json")?
     }
-    let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
     if let Some(body) = body {
         if !chunked {
             let length = body.bytes.len().to_string();
             own(&mut buf, b"Content-Length", length.as_bytes())?;
-        } else if !wants {
-            own(&mut buf, b"Transfer-Encoding", b"chunked")?;
         }
-        if let Some(kind) = kind.filter(|_| !json) {
+        if let Some(kind) = &typed {
+            field(&mut buf, b"Content-Type", kind.trim_ascii())?;
+        } else if let Some(kind) = kind.filter(|_| !json) {
             own(&mut buf, b"Content-Type", kind)?;
         }
-        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old {
+        let changes = ask.upgrade || ask.socket.is_some();
+        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old && !changes {
             own(&mut buf, b"Expect", b"100-continue")?;
         }
     }
@@ -351,7 +420,9 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             trusted: true,
             proxy: None,
             tunneled,
+            used: None,
             upgrade: false,
+            socket: None,
             verb: b"GET",
             body: None,
             asks: true,
@@ -361,8 +432,11 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             since: None,
             tag: None,
             referer: None,
+            withheld: false,
+            login: Pass::default(),
+            entry: Pass::default(),
         };
-        let (text, _) = build(&opts, &ask, &mut Auth::new(url.clone(), None), None).unwrap();
+        let (text, _) = build(&opts, &ask).unwrap();
         let text = String::from_utf8(text).unwrap();
         assert_eq!(text.contains("Proxy-Authorization"), sent);
         assert!(text.contains("X-Plain: yes"));

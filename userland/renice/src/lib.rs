@@ -1,4 +1,4 @@
-//! renice(1), getpriority(2). Nice is recorded but not yet weighted by the scheduler.
+//! renice(1), getpriority(2).
 #![forbid(unsafe_code)]
 use bu_sys::process::{getpriority, setpriority, Scope};
 use std::{ffi::OsStr, io::Write, process::ExitCode};
@@ -57,7 +57,10 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
         .as_ref()
         .and_then(|s| s.to_str()?.parse::<i32>().ok())
     else {
-        eprintln!("renice: invalid priority");
+        let value = priority.as_ref().map(|v| v.as_encoded_bytes()).unwrap_or_default();
+        let line = [b"renice: invalid priority '", value, b"'\n"].concat();
+        let _ = std::io::stderr().lock().write_all(&line);
+        eprintln!("Try 'renice --help' for more information.");
         return ExitCode::FAILURE;
     };
     let mut scope = Scope::Process;
@@ -80,35 +83,36 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                             None
                         }
                     });
-                let Some(id) = id else {
-                    let _ = std::io::stderr().lock().write_all(
-                        &[
-                            b"renice: invalid target: " as &[u8],
-                            arg.as_encoded_bytes(),
-                            b"\n",
-                        ]
-                        .concat(),
-                    );
-                    failed = true;
-                    continue;
-                };
                 let kind = match scope {
                     Scope::Process => "process ID",
                     Scope::Group => "process group ID",
                     Scope::User => "user ID",
                 };
-                let mut change = || -> std::io::Result<()> {
-                    let old = getpriority(scope, id)?;
-                    setpriority(scope, id, if relative { old.saturating_add(n) } else { n })?;
-                    let new = getpriority(scope, id)?;
+                let Some(id) = id.filter(|&id| id <= i32::MAX as u32) else {
+                    let what = match scope {
+                        Scope::User => "unknown user ".into(),
+                        _ => format!("bad {kind} value: "),
+                    };
+                    let line = [b"renice: ", what.as_bytes(), arg.as_encoded_bytes(), b"\n"].concat();
+                    let _ = std::io::stderr().lock().write_all(&line);
+                    failed = true;
+                    continue;
+                };
+                let mut change = || -> Result<(), (&str, std::io::Error)> {
+                    let get = || getpriority(scope, id).map_err(|e| ("get", e));
+                    let old = get()?;
+                    let wanted = if relative { old.saturating_add(n) } else { n };
+                    setpriority(scope, id, wanted).map_err(|e| ("set", e))?;
+                    let new = get()?;
                     out.line(format_args!(
                         "{id} ({kind}) old priority {old}, new priority {new}"
                     ));
                     Ok(())
                 };
-                if let Err(e) = change() {
+                if let Err((verb, e)) = change() {
                     failed = true;
-                    eprintln!("renice: {id}: {e}")
+                    let reason = bu_diag::file_error(&e);
+                    eprintln!("renice: failed to {verb} priority for {id} ({kind}): {reason}")
                 }
                 continue;
             }

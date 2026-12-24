@@ -1,11 +1,11 @@
 use bu_opt::{Arg, Spec};
 
 const USERADD_HELP: &str = r#"Usage: useradd [OPTIONS] LOGIN
-Create a locked account.
-  -m, --create-home  Populate a private home from the skeleton.
+Create an account, locked unless -p gives a password.
+  -m, --create-home  Create the home from the skeleton.
   -s, --shell PATH  Set the login shell.
   -G, --groups LIST  Set comma-separated supplementary groups.
-  -u, --uid ID  Select an unused user ID.
+  -u, --uid ID  Select the user ID.
   -d, --home-dir PATH  Set the home path.
   -r, --system  Allocate in the system ID range.
   -c, --comment TEXT  Set the account comment.
@@ -15,6 +15,18 @@ Create a locked account.
   -P, --prefix DIR  Edit a caller-owned offline database.
   -U, --user-group  Create a same-named private group.
   -R, --root DIR  Resolve account paths under DIR.
+  -N, --no-user-group  Use the default group and create none.
+  -o, --non-unique  Accept a user ID that is in use, with -u.
+  -p, --password HASH  Set the password field.
+  -f, --inactive DAYS  Set the days from password expiry to a locked account.
+  -b, --base-dir DIR  Put the home in DIR.
+  -k, --skel DIR  Take the files of a new home from DIR, with -m.
+  -K, --key KEY=VALUE  Replace a setting of login.defs.
+  -l, --no-log-init  Keep the count of failed logins of the user ID.
+  -F, --add-subids-for-system  Give a system account subordinate IDs too.
+  -D, --defaults  Print the defaults, or change them with -b, -e, -f, -g, and -s.
+  -Z, --selinux-user USER  Refused: there is no SELinux.
+      --badname  Accept a name that new accounts do not get.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -32,6 +44,18 @@ const USERADD: &[Spec] = &[
     Spec::new("prefix", Some('P'), Arg::Required),
     Spec::new("user-group", Some('U'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
+    Spec::new("no-user-group", Some('N'), Arg::Flag),
+    Spec::new("non-unique", Some('o'), Arg::Flag),
+    Spec::new("password", Some('p'), Arg::Required),
+    Spec::new("inactive", Some('f'), Arg::Required),
+    Spec::new("base-dir", Some('b'), Arg::Required),
+    Spec::new("skel", Some('k'), Arg::Required),
+    Spec::new("key", Some('K'), Arg::Required),
+    Spec::new("no-log-init", Some('l'), Arg::Flag),
+    Spec::new("add-subids-for-system", Some('F'), Arg::Flag),
+    Spec::new("defaults", Some('D'), Arg::Flag),
+    Spec::new("selinux-user", Some('Z'), Arg::Required),
+    Spec::new("badname", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -42,6 +66,7 @@ Remove an account and its memberships.
   -f, --force  Allow removal despite running processes.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
+  -Z, --selinux-user  Refused: there is no SELinux.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -50,6 +75,7 @@ const USERDEL: &[Spec] = &[
     Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
+    Spec::new("selinux-user", Some('Z'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -69,6 +95,17 @@ Change an account.
   -e, --expiredate DATE  Set the expiry day or clear with -1.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
+  -r, --remove  Remove the memberships that -G names.
+  -u, --uid ID  Change the user ID, and give the home's files to it.
+  -o, --non-unique  Accept a user ID that is in use, with -u.
+  -p, --password HASH  Set the password field.
+  -f, --inactive DAYS  Set the days from password expiry to a locked account.
+  -v, --add-subuids FIRST-LAST  Give the user subordinate user IDs.
+  -V, --del-subuids FIRST-LAST  Take subordinate user IDs away.
+  -w, --add-subgids FIRST-LAST  Give the user subordinate group IDs.
+  -W, --del-subgids FIRST-LAST  Take subordinate group IDs away.
+  -Z, --selinux-user USER  Refused: there is no SELinux.
+  -b, --badname  Accept a name that new accounts do not get.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -86,17 +123,32 @@ const USERMOD: &[Spec] = &[
     Spec::new("expiredate", Some('e'), Arg::Required),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
+    Spec::new("remove", Some('r'), Arg::Flag),
+    Spec::new("uid", Some('u'), Arg::Required),
+    Spec::new("non-unique", Some('o'), Arg::Flag),
+    Spec::new("password", Some('p'), Arg::Required),
+    Spec::new("inactive", Some('f'), Arg::Required),
+    Spec::new("add-subuids", Some('v'), Arg::Required),
+    Spec::new("del-subuids", Some('V'), Arg::Required),
+    Spec::new("add-subgids", Some('w'), Arg::Required),
+    Spec::new("del-subgids", Some('W'), Arg::Required),
+    Spec::new("selinux-user", Some('Z'), Arg::Required),
+    Spec::new("badname", Some('b'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
 
 const GROUPADD_HELP: &str = r#"Usage: groupadd [OPTIONS] GROUP
 Allocate a group.
-  -g, --gid ID  Select an unused group ID.
+  -g, --gid ID  Select the group ID.
   -r, --system  Allocate in the system ID range.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
   -f, --force  Accept an existing name or allocate if the ID is taken.
+  -o, --non-unique  Accept a group ID that is in use, with -g.
+  -p, --password HASH  Set the password field.
+  -K, --key KEY=VALUE  Replace a setting of login.defs.
+  -U, --users LIST  Set the comma-separated members.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -106,18 +158,24 @@ const GROUPADD: &[Spec] = &[
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
     Spec::new("force", Some('f'), Arg::Flag),
+    Spec::new("non-unique", Some('o'), Arg::Flag),
+    Spec::new("password", Some('p'), Arg::Required),
+    Spec::new("key", Some('K'), Arg::Required),
+    Spec::new("users", Some('U'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
 
 const GROUPDEL_HELP: &str = r#"Usage: groupdel [OPTIONS] GROUP
-Remove a group without primary users.
+Remove a group.
+  -f, --force  Remove it even if it is the primary group of a user.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
 const GROUPDEL: &[Spec] = &[
+    Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
@@ -127,9 +185,13 @@ const GROUPDEL: &[Spec] = &[
 const GROUPMOD_HELP: &str = r#"Usage: groupmod [OPTIONS] GROUP
 Rename a group or change its numeric id.
   -n, --new-name NAME  Set the new group name.
-  -g, --gid ID  Select an unused group ID.
+  -g, --gid ID  Select the group ID.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
+  -o, --non-unique  Accept a group ID that is in use, with -g.
+  -p, --password HASH  Set the password field.
+  -U, --users LIST  Set the comma-separated members.
+  -a, --append  Add the members of -U and keep the others.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -138,6 +200,10 @@ const GROUPMOD: &[Spec] = &[
     Spec::new("gid", Some('g'), Arg::Required),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
+    Spec::new("non-unique", Some('o'), Arg::Flag),
+    Spec::new("password", Some('p'), Arg::Required),
+    Spec::new("users", Some('U'), Arg::Required),
+    Spec::new("append", Some('a'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];

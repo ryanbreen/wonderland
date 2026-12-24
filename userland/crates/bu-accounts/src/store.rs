@@ -1,6 +1,6 @@
-//! The live `/etc` is the v2 shared binding of `/.breenix-shared/etc`.
-//! Keep account updates in that binding rather than a second copy or a generation factory tree.
-use crate::parse;
+//! The account files under `/etc`, or under the tree that -R names: their
+//! locks, their owners and modes, and replacing them whole.
+use crate::{home_path, parse};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
@@ -12,10 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub type Result<T> = std::result::Result<T, String>;
 pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
-fn io<T>(r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|e| e.to_string())
+pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
+    r.map_err(|e| bu_sys::errno::reason(&e))
 }
-fn owner() -> u32 {
+pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
     // belong to root, regardless of the invoking real identity.
     #[cfg(target_os = "breenix")]
@@ -34,7 +34,13 @@ fn group_owner() -> u32 {
     }
     #[cfg(not(target_os = "breenix"))]
     {
-        bu_sys::effective_gid()
+        // The files are root's also for a set-user-ID program, which keeps the
+        // group of its caller.
+        if owner() == 0 {
+            0
+        } else {
+            bu_sys::effective_gid()
+        }
     }
 }
 
@@ -72,11 +78,33 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
     }
     Ok(m)
 }
-fn owned_mode(file: &File, mode: u32) -> Result<()> {
-    io(std::os::unix::fs::fchown(file, Some(owner()), Some(group_owner())))?;
+/// The group and the mode for a new copy of an account file. Shadow and gshadow
+/// keep those they have, which are usually the group `shadow` and 0640. A new
+/// one of the two takes them from the other.
+fn placement(etc: &Path, name: &str, mode: u32) -> (u32, u32) {
+    [name, "shadow", "gshadow"]
+        .iter()
+        .filter_map(|file| fs::symlink_metadata(etc.join(file)).ok())
+        .find(|m| readable_secret(name, mode, m, owner()))
+        .map_or((group_owner(), mode), |m| (m.gid(), m.mode() & 0o777))
+}
+fn place(file: &File, (group, mode): (u32, u32)) -> Result<()> {
+    if bu_sys::user_ids().1 == 0 {
+        io(std::os::unix::fs::fchown(file, Some(owner()), Some(group)))?;
+    } else if io(file.metadata())?.gid() != group
+        && std::os::unix::fs::fchown(file, None, Some(group)).is_err()
+    {
+        // The owner of an offline tree is not in that group, so no group reads it.
+        let mode = if mode & 0o004 == 0 {
+            mode & 0o600
+        } else {
+            mode
+        };
+        return io(file.set_permissions(fs::Permissions::from_mode(mode)));
+    }
     io(file.set_permissions(fs::Permissions::from_mode(mode)))
 }
-fn sync_dir(path: &Path) -> Result<()> {
+pub(crate) fn sync_dir(path: &Path) -> Result<()> {
     io(io(File::open(path))?.sync_all())
 }
 
@@ -229,7 +257,7 @@ fn unique_line<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
-    if !parse::valid_name(name.as_bytes()) {
+    if !parse::known_name(name.as_bytes()) {
         return None;
     }
     let p = parse::Passwd::parse(unique_line(passwd, name)?.as_bytes())?;
@@ -246,13 +274,17 @@ pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
             groups.push(g.gid);
         }
     }
+    let or = |field: &[u8], usual| match field {
+        b"" => String::from(usual),
+        _ => text(field),
+    };
     Some(Account {
         name: name.into(),
         uid: p.uid,
         gid: p.gid,
         gecos: text(p.fields[4]),
-        home: text(p.fields[5]),
-        shell: text(p.fields[6]),
+        home: or(p.fields[5], "/"),
+        shell: or(p.fields[6], "/bin/sh"),
         groups,
     })
 }
@@ -263,9 +295,9 @@ fn read_file(root: &Path, name: &str, mode: u32) -> Result<String> {
 /// Whether a password file may be read as it stands. Distributions give
 /// shadow(5) and gshadow(5) to a `shadow` group with mode 0640, so for these
 /// two a read accepts any group that can only read, beside the 0600 that
-/// Breenix writes. The owner, the type, the single link, and the absence of
-/// any write, execute, or other-user bit stay required. Writers, passwd,
-/// and group keep the exact check.
+/// Breenix writes, and a writer keeps what it finds. The owner, the type, the
+/// single link, and the absence of any write, execute, or other-user bit stay
+/// required. Passwd and group keep the exact check.
 pub(crate) fn readable_secret(name: &str, mode: u32, m: &fs::Metadata, owner: u32) -> bool {
     matches!(name, "shadow" | "gshadow")
         && mode == 0o600
@@ -307,12 +339,11 @@ pub fn replace(
     checkpoint: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     let scratch = stage(root, name, bytes, mode, checkpoint)?;
-    let etc = root.join("etc");
     checkpoint()?;
-    io(fs::rename(&scratch.0, etc.join(name)))?;
+    io(fs::rename(&scratch.0, root.join("etc").join(name)))?;
     checkpoint()?; // after rename
     checkpoint()?; // before directory sync
-    sync_dir(&etc)?;
+    sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
     checkpoint()
 }
 
@@ -343,7 +374,7 @@ pub fn replace_set(
             io(fs::rename(&scratch.0, etc.join(writes[i].0)))?;
             count += 1;
             checkpoint()?;
-            sync_dir(&etc)?;
+            sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
             checkpoint()
         };
         if let Err(error) = publish() {
@@ -370,6 +401,7 @@ fn stage(
     if !matches!(
         (name, mode),
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow", 0o600) | ("sudoers", 0o440)
+            | ("subuid" | "subgid" | "default/useradd", 0o644)
     ) {
         return Err("invalid account file".into());
     }
@@ -395,13 +427,7 @@ fn stage(
         .open(&scratch))?;
     let cleanup = Scratch(scratch);
     checkpoint()?;
-    step(checkpoint, &mut || {
-        if bu_sys::user_ids().1 == 0 {
-            owned_mode(&f, mode)
-        } else {
-            io(f.set_permissions(fs::Permissions::from_mode(mode)))
-        }
-    })?;
+    step(checkpoint, &mut || place(&f, placement(&etc, name, mode)))?;
     step(checkpoint, &mut || io(f.write_all(bytes)))?;
     step(checkpoint, &mut || io(f.sync_all()))?;
     drop(f);
@@ -427,7 +453,7 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("cannot check processes: {e}")),
+            Err(e) => return Err(format!("cannot check processes: {}", bu_sys::errno::reason(&e))),
         };
         let ids = status
             .split(|&b| b == b'\n')
@@ -443,40 +469,29 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
     }
     Ok(false)
 }
-pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
-    if home == Path::new("/") || !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-        return Err("invalid home".into());
-    }
-    let path = root.join(home.strip_prefix("/").map_err(|_| "invalid home")?);
-    // Parents must belong to the writer (root on the live system, or
-    // the unprivileged owner of an offline prefix). Reject links and
-    // directories another identity can rename entries in.
-    let writer = bu_sys::user_ids().1;
-    let parent = path.parent().ok_or("home has no parent")?;
-    let mut current = root.to_path_buf();
-    for part in parent
-        .strip_prefix(root)
-        .map_err(|_| "home outside root")?
-        .components()
-    {
-        current.push(part);
-        let m = io(fs::symlink_metadata(&current))?;
-        if !m.is_dir() || m.uid() != writer || m.mode() & 0o022 != 0 {
-            return Err("unsafe home parent".into());
-        }
-    }
-    Ok(path)
-}
-pub fn create_home(root: &Path, home: &Path, uid: u32, gid: u32) -> Result<()> {
+/// The directories whose files a new home gets.
+pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];
+/// Make a home directory from skeletons, of which the first has priority and
+/// any may be missing.
+pub fn fill_home(
+    root: &Path,
+    home: &Path,
+    (uid, gid): crate::Ids,
+    mode: u32,
+    skeletons: &[&Path],
+) -> Result<()> {
     let path = home_path(root, home)?;
-    let skel = root.join("etc/skel");
     io(fs::create_dir(&path))?;
     let result = (|| {
         io(fs::set_permissions(&path, fs::Permissions::from_mode(0o700)))?;
         // Keep the top directory private until the last file has been copied.
-        if io(skel.try_exists())? {
-            copy_skel(&skel, &path, uid, gid, 0)?;
+        for dir in skeletons {
+            let skel = root.join(dir.strip_prefix("/").map_err(|_| "invalid skeleton")?);
+            if io(skel.try_exists())? {
+                copy_skel(&skel, &path, uid, gid, 0, (dir, home))?;
+            }
         }
+        io(fs::set_permissions(&path, fs::Permissions::from_mode(mode)))?;
         io(std::os::unix::fs::chown(&path, Some(uid), Some(gid)))?;
         sync_dir(&path)?;
         sync_dir(path.parent().ok_or("home has no parent")?)
@@ -486,7 +501,16 @@ pub fn create_home(root: &Path, home: &Path, uid: u32, gid: u32) -> Result<()> {
     }
     result
 }
-fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<()> {
+/// `names` has the skeleton and the home as links in the skeleton name them. A
+/// link into the skeleton leads to the same file in the home.
+fn copy_skel(
+    from: &Path,
+    to: &Path,
+    uid: u32,
+    gid: u32,
+    depth: u32,
+    names: (&Path, &Path),
+) -> Result<()> {
     if depth > 64 {
         return Err("skeleton nesting exceeds 64 directories".into());
     }
@@ -499,12 +523,32 @@ fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<(
         let src = e.path();
         let dest = to.join(e.file_name());
         let m = io(fs::symlink_metadata(&src))?;
-        if m.uid() != owner() || m.mode() & 0o022 != 0 {
+        let link = m.file_type().is_symlink();
+        if m.uid() != owner() || !link && m.mode() & 0o022 != 0 {
             return Err("unsafe skeleton entry".into());
         }
+        let known = fs::symlink_metadata(&dest).ok();
+        if known.is_some() && !m.is_dir() {
+            // An earlier skeleton has a file of this name.
+            continue;
+        }
+        if link {
+            let target = io(fs::read_link(&src))?;
+            let target = match target.strip_prefix(names.0) {
+                Ok(inner) => names.1.join(inner),
+                Err(_) => target,
+            };
+            io(std::os::unix::fs::symlink(target, &dest))?;
+            io(std::os::unix::fs::lchown(&dest, Some(uid), Some(gid)))?;
+            continue;
+        }
         if m.is_dir() {
-            io(fs::create_dir(&dest))?;
-            copy_skel(&src, &dest, uid, gid, depth + 1)?;
+            if known.is_none() {
+                io(fs::create_dir(&dest))?;
+            } else if !known.is_some_and(|m| m.is_dir()) {
+                continue;
+            }
+            copy_skel(&src, &dest, uid, gid, depth + 1, names)?;
         } else if m.is_file() {
             let mut source = io(File::open(&src))?;
             let mut f = io(OpenOptions::new()
@@ -513,9 +557,13 @@ fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<(
                 .mode(0o600)
                 .open(&dest))?;
             io(std::io::copy(&mut source, &mut f))?;
+            // The time of the original is of use, and not worth a failure.
+            if let Ok(time) = m.modified() {
+                let _ = f.set_modified(time);
+            }
             io(f.sync_all())?;
         } else {
-            return Err("skeleton links and special files are refused".into());
+            return Err("special files in a skeleton are refused".into());
         }
         io(std::os::unix::fs::chown(&dest, Some(uid), Some(gid)))?;
         io(fs::set_permissions(
@@ -530,23 +578,16 @@ fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<(
     }
     Ok(())
 }
-pub fn remove_home(root: &Path, home: &Path, uid: u32) -> Result<()> {
-    let path = home_path(root, home)?;
-    let m = io(fs::symlink_metadata(&path))?;
-    if !m.is_dir() || m.uid() != uid {
-        return Err("home is not a directory owned by the account".into());
-    }
+/// Remove a home at a place that `home_path` gave.
+pub fn remove_home(path: &Path) -> Result<()> {
     // Freeze the directory against the deleted user before traversing it.
     io(std::os::unix::fs::chown(
-        &path,
+        path,
         Some(owner()),
         Some(group_owner()),
     ))?;
-    io(fs::set_permissions(
-        &path,
-        fs::Permissions::from_mode(0o700),
-    ))?;
-    io(fs::remove_dir_all(&path))?;
+    io(fs::set_permissions(path, fs::Permissions::from_mode(0o700)))?;
+    io(fs::remove_dir_all(path))?;
     sync_dir(path.parent().ok_or("home has no parent")?)
 }
 
@@ -690,7 +731,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
             Ok(_) if name == "passwd" => Some(read_bytes(root, name, mode)?),
             Ok(_) => Some(read_file(root, name, mode)?.into_bytes()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(bu_sys::errno::reason(&e)),
         };
         let mut merged = present.clone().unwrap_or_default();
         for line in incoming.lines() {

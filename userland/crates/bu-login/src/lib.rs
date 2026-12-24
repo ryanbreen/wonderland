@@ -6,6 +6,7 @@
 mod config;
 pub mod getty;
 pub mod input;
+pub mod job;
 mod issue;
 pub mod launch;
 pub mod session;
@@ -32,6 +33,7 @@ mod tflag {
 
 use bu_opt::{Parsed, Spec};
 use bu_accounts as accounts;
+use bu_crypt::By;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
@@ -43,6 +45,24 @@ use std::{
 const ROOT: &str = "/";
 fn root() -> &'static Path {
     Path::new(ROOT)
+}
+
+/// Whether the line, a name under /dev, is a virtual console.
+fn virtual_console(line: &[u8]) -> bool {
+    line == b"console"
+        || line
+            .strip_prefix(b"tty")
+            .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+}
+
+/// The terminal type of a line when nothing names one: agetty(8)'s for a
+/// virtual console, and what the reference gives login on any other line.
+fn default_term(line: &[u8]) -> &'static str {
+    match virtual_console(line) {
+        true if cfg!(target_os = "breenix") => "breenix",
+        true => "linux",
+        false => "vt102",
+    }
 }
 
 /// One diagnostic line. Operands keep their bytes.
@@ -129,11 +149,21 @@ fn log(
     )
 }
 
-/// Spend the time of a password check for an account that has no password to
-/// check, so the answer's timing does not tell which names exist.
-fn decoy(password: &[u8]) {
-    let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
-    let _ = bu_crypt::crypt(password, &setting);
+/// Spend the time of the password checks that a refused attempt did not make.
+/// An account's hash is checked here or by the system's library, and a missing
+/// account's by nobody. With both checks behind each refusal, its timing does
+/// not tell the three apart, at the costs that passwd here and Debian's use.
+fn decoy(password: &[u8], done: Option<By>) {
+    // A hash of a random password that was not kept, by Debian's mkpasswd.
+    const YESCRYPT: &[u8] =
+        b"$y$j9T$imK9qJcijVEjL24UZNBE81$uxo7urtYxDPbXrIzaNjK4oNhUY76Oh6w2Yiwyz6w9z5";
+    if done != Some(By::Own) {
+        let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
+        let _ = bu_crypt::crypt(password, &setting);
+    }
+    if done != Some(By::System) {
+        let _ = bu_crypt::check(YESCRYPT, password);
+    }
 }
 
 /// Ask for a new password twice and store it. `old` has authenticated the

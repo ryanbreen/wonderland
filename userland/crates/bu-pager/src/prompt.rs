@@ -70,7 +70,7 @@ impl PromptInfo<'_> {
             }
             b'L' if !self.opt.no_lines => {
                 // A pipe read to its end has a line count to show.
-                if src.pipe && self.page.end {
+                if src.pipe && src.eof {
                     src.count_lines()?
                 }
                 src.total.and_then(numeric)

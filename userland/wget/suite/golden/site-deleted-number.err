@@ -1,0 +1,11 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/digits
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 7 [text/plain]
+Saving to: ‘digits.2.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘digits.2.tmp’ saved [7/7]
+
+Removing digits.2.tmp.

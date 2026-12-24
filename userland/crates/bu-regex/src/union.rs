@@ -1,26 +1,77 @@
-use super::{compile, dfa, Assert, Error, Inst, Regex};
+use super::{
+    compile, dfa, find_byte, needles::Needles, prefix::find_last_byte, Assert, Error, Inst, Regex,
+};
 use std::ops::Range;
 
 /// One search program and a bounded transition cache for whole records.
 pub struct Union {
-    regex: Regex,
+    pub(super) regex: Regex,
+    /// A search of many lines at a time can start with these.
+    needles: Option<Needles>,
+}
+
+/// The line of BLOCK that PLACE is in or at the end of, where FROM is where that
+/// line or one before it starts.
+fn around(block: &[u8], from: usize, place: usize) -> Range<usize> {
+    let start = find_last_byte(&block[from..place], b'\n');
+    let end = find_byte(&block[place..], b'\n');
+    let start = start.map_or(from, |i| from + i + 1);
+    start..end.map_or(block.len(), |i| place + i)
 }
 
 impl Union {
-    /// Whether searching a block of LF-terminated lines gives the same
-    /// nonempty matches as searching each line separately.
-    pub fn can_scan_lines(&self) -> bool {
-        let p = &self.regex.0;
-        !p.fragments
-            && !p.backrefs
-            && p.minimal == 0
-            && p.insts.iter().all(|&inst| match inst {
-                // LF is a non-word neighbor on either side. Both tests
-                // also hold on empty input, so the nullable check suffices.
-                Inst::Assert(a) => matches!(a, Assert::AfterNonWord | Assert::BeforeNonWord),
-                _ => !p.takes(inst, bu_bytes::Unit::Scalar('\n')),
-            })
-            && self.regex.is_match_bytes(b"") == Ok(false)
+    /// The first line of BLOCK that may have a match, without its LF. FROM is
+    /// where a line starts, and every line is a record of its own. Asking for
+    /// the match in the line costs no more than being sure of it here.
+    pub fn candidate(&self, block: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
+        match self.needles.as_ref().filter(|_| block.ends_with(b"\n")) {
+            Some(needles) if from < block.len() => {
+                let place = needles.find(block, from);
+                Ok(place.map(|place| around(block, from, place)))
+            }
+            _ => self.line(block, from),
+        }
+    }
+
+    /// The first line of BLOCK with a match, without its LF. FROM is where a
+    /// line starts, and every line is a record of its own.
+    pub fn line(&self, block: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
+        let mut start = from;
+        if let Some(needles) = self.needles.as_ref().filter(|_| block.ends_with(b"\n")) {
+            // Lines with a needle but no match cost more than a search that
+            // looks at every byte, if there are many.
+            let mut wrong = 0;
+            while wrong < 16 || start - from > 256 * wrong {
+                let Some(place) = needles.find(block, start) else {
+                    return Ok(None);
+                };
+                let line = around(block, start, place);
+                if needles.whole || self.is_match_bytes(&block[line.clone()])? {
+                    return Ok(Some(line));
+                }
+                wrong += 1;
+                start = line.end + 1;
+            }
+        }
+        if start >= block.len() {
+            return Ok(None);
+        }
+        if let Some(place) = self.regex.ask(|scanner, p| scanner.line(p, block, start)) {
+            return Ok(place.map(|place| around(block, start, place)));
+        }
+        while start < block.len() {
+            let line = around(block, start, start);
+            if self.find_at_bytes(&block[line.clone()], 0)?.is_some() {
+                return Ok(Some(line));
+            }
+            start = line.end + 1;
+        }
+        Ok(None)
+    }
+
+    /// A search with back-references can fail, when it takes too many steps.
+    pub fn has_backrefs(&self) -> bool {
+        self.regex.0.backrefs
     }
 
     /// Search the original record so assertions can inspect malformed neighbors.
@@ -37,6 +88,15 @@ impl Union {
             return Ok(dfa::fragments(p, text, from));
         }
         self.regex.find_at_bytes(text, from)
+    }
+
+    /// Whether TEXT has a match, which can take far less than finding it.
+    pub fn is_match_bytes(&self, text: &[u8]) -> Result<bool, Error> {
+        let p = &self.regex.0;
+        if p.fragments && !p.backrefs {
+            return Ok(dfa::fragments(p, text, 0).is_some());
+        }
+        self.regex.is_match_bytes(text)
     }
 
     pub fn find_in_chunk(
@@ -134,7 +194,6 @@ impl Regex {
             p.brackets.append(&mut arm.brackets);
             p.backrefs |= arm.backrefs;
             p.nsub = p.nsub.max(arm.nsub);
-            p.minimal = p.minimal.max(arm.minimal);
             p.insts.append(&mut arm.insts);
             exits.push(p.insts.len() - 1);
         }
@@ -147,6 +206,7 @@ impl Regex {
         }
         p.insts.push(Inst::Match);
         Ok(Union {
+            needles: Needles::new(&p),
             regex: Self::from_prog(p),
         })
     }

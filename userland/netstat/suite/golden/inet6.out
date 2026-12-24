@@ -1,0 +1,6 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp6       0      0 ::1:443                 :::*                    LISTEN     
+udp6       0      0 ::1:123                 :::*                               
+udpl6      0      0 ::1:53                  :::*                               
+raw6       0      0 :::58                   :::*                    7          

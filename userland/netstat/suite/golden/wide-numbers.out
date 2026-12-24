@@ -1,0 +1,59 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       User       Inode     
+tcp        0      0 127.0.0.1:1001          127.0.0.1:22            ESTABLISHED 1          101       
+tcp        0      0 127.0.0.1:1002          127.0.0.1:22            SYN_SENT    33         102       
+tcp        0      0 127.0.0.1:1003          127.0.0.1:22            SYN_RECV    4242       103       
+tcp        0      0 127.0.0.1:1004          127.0.0.1:22            FIN_WAIT1   0          104       
+tcp        0      0 127.0.0.1:1005          127.0.0.1:22            FIN_WAIT2   1          105       
+tcp        0      0 127.0.0.1:1006          127.0.0.1:22            TIME_WAIT   33         106       
+tcp        0      0 127.0.0.1:1007          127.0.0.1:22            CLOSE       4242       107       
+tcp        0      0 127.0.0.1:1008          127.0.0.1:22            CLOSE_WAIT  0          108       
+tcp        0      0 127.0.0.1:1009          127.0.0.1:22            LAST_ACK    1          109       
+tcp        0      0 127.0.0.1:1010          127.0.0.1:22            LISTEN      33         110       
+tcp        0      0 127.0.0.1:1011          127.0.0.1:22            CLOSING     4242       111       
+tcp        0      0 127.0.0.1:2000          127.0.0.1:80            ESTABLISHED 0          200       
+tcp        0      0 127.0.0.1:2001          127.0.0.1:80            ESTABLISHED 0          201       
+tcp        0      0 127.0.0.1:2002          127.0.0.1:80            ESTABLISHED 0          202       
+tcp        0      0 127.0.0.1:2003          127.0.0.1:80            ESTABLISHED 0          203       
+tcp        0      0 127.0.0.1:2004          127.0.0.1:80            ESTABLISHED 0          204       
+tcp        0      0 127.0.0.1:2005          127.0.0.1:80            ESTABLISHED 0          205       
+tcp        0      0 127.0.0.1:2007          127.0.0.1:80            ESTABLISHED 0          207       
+tcp   7654321 1234567 203.0.113.200:65535     198.51.100.250:65534    ESTABLISHED 0          300       
+tcp        2      1 203.0.113.200:443       198.51.100.250:*        ESTABLISHED 0          301       
+tcp        0      0 127.0.0.1:70            127.0.0.1:80            ESTABLISHED 0          3003      
+tcp6       0      0 2001:db8:1234:5678:9abc:def0:1234:5678:65535 2001:db8::1:443         ESTABLISHED 0          302       
+tcp6       0      0 127.0.0.1:80            198.51.100.7:4000       ESTABLISHED 0          303       
+tcp6       0      0 :::80                   :::*                    LISTEN      0          304       
+tcp6       0      0 fe80::1:81              fe80::2:82              ESTABLISHED 0          305       
+udp        0      0 127.0.0.1:53            127.0.0.1:9             ESTABLISHED 101        401       
+udp        0      0 127.0.0.1:53            0.0.0.0:*                           101        407       
+udp        0      0 127.0.0.1:53            127.0.0.1:9             UNKNOWN     101        402       
+udp        0      0 127.0.0.1:53            127.0.0.1:9             UNKNOWN     101        410       
+udp6       0      0 ::1:123                 :::*                                0          410       
+udpl       0      0 127.0.0.1:53            0.0.0.0:*                           0          420       
+udpl6      0      0 ::1:53                  :::*                                0          421       
+raw        0      0 127.0.0.1:1             0.0.0.0:*               7           0          430       
+raw        0      0 127.0.0.1:254           127.0.0.1:6             1           0          431       
+raw6       0      0 :::58                   :::*                    7           0          440       
+Active UNIX domain sockets (servers and established)
+Proto RefCnt Flags       Type       State         I-Node   Path
+unix  2      [ ]         UNKNOWN                  500      /t0
+unix  2      [ ]         STREAM                   501      /t1
+unix  2      [ ]         DGRAM                    502      /t2
+unix  2      [ ]         RAW                      503      /t3
+unix  2      [ ]         RDM                      504      /t4
+unix  2      [ ]         SEQPACKET                505      /t5
+unix  2      [ ]         UNKNOWN                  506      /t6
+unix  2      [ ]         UNKNOWN                  507      /t10
+unix  2      [ ]         STREAM     FREE          508      
+unix  2      [ ]         STREAM                   509      
+unix  2      [ ]         STREAM     CONNECTING    510      
+unix  2      [ ]         STREAM     CONNECTED     511      
+unix  2      [ ]         STREAM     DISCONNECTING 512      
+unix  2      [ ]         STREAM     UNKNOWN       513      
+unix  10     [ ACC ]     STREAM     LISTENING     514      /a
+unix  10     [ W ]       STREAM                   515      /a
+unix  10     [ N ]       STREAM                   516      /a
+unix  10     [ ACC W N ] STREAM     LISTENING     517      /a
+unix  10     [ ]         STREAM                   518      /a
+unix  10     [ ]         STREAM                   519      /a

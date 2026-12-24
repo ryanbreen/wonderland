@@ -48,7 +48,7 @@ fn snapshot() {
             &proc,
             3,
             args.iter().map(|a| a.as_bytes()).collect(),
-            None,
+            (None, None),
             &mut out,
         )
         .unwrap();
@@ -182,7 +182,7 @@ fn snapshot() {
     assert_eq!(run(&["-eo", "comm="]), b"init\nparent\nleaf\n");
     assert_eq!(
         run(&["-Lp3", "-o", "pid=,lwp=,times=,comm="]),
-        b"      3       3       1 leaf\n      3       9       2 worker\n"
+        b"      3       3        1 leaf\n      3       9        2 worker\n"
     );
     assert_eq!(run(&["-Lp2", "-o", "comm="]), b"parent\n");
     assert_eq!(run(&["-L", "-C", "worker", "-o", "comm="]), b"worker\n");
@@ -199,8 +199,40 @@ fn snapshot() {
 }
 
 #[test]
-fn wave_four() {
-    let root = std::env::temp_dir().join(format!("ps-wave-{}", std::process::id()));
+fn shares_of_several_processors_fit_their_columns() {
+    // The reference showed 402, 99, 999, 99.999, and 99.999 for a program with
+    // four busy threads, and 100 for one at exactly that.
+    let root = std::env::temp_dir().join(format!("ps-shares-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    for (pid, ticks) in [(5, 20123), (6, 5000), (7, 4999)] {
+        fs::create_dir_all(proc.process(pid)).unwrap();
+        fs::write(
+            proc.process(pid).join("stat"),
+            format!("{pid} (job) R 1 5 5 0 -1 0 7 2 3 4 {ticks} 0 0 0 20 0 2 0 0 12288 2"),
+        )
+        .unwrap();
+        fs::write(
+            proc.process(pid).join("status"),
+            "Uid: 1 2 3 4\nGid: 5 6 7 8\n",
+        )
+        .unwrap();
+    }
+    fs::write(proc.procfs().join("uptime"), "50 0").unwrap();
+    fs::write(proc.procfs().join("meminfo"), "MemTotal: 100 kB\n").unwrap();
+    let args = ["-q5,6,7", "--delimiter=|", "-opcpu=,c=,cp=,cuc=,cuu="];
+    let args = args.iter().map(|a| a.as_bytes()).collect();
+    let mut out = Vec::new();
+    assert!(execute(&proc, 5, args, (None, None), &mut out).unwrap());
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "402|99|999|99.999|99.999\n100|99|999|99.999|99.999\n99.9|99|999|99.980|99.980\n"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn formats_and_details() {
+    let root = std::env::temp_dir().join(format!("ps-formats-{}", std::process::id()));
     let proc = Proc::new(&root);
     let dir = proc.process(5);
     fs::create_dir_all(dir.join("fd")).unwrap();
@@ -331,6 +363,10 @@ fn wave_four() {
             &["-m", "-p5", "--delimiter=|", "-opid=,tid=,times="],
             b"5|-|1\n-|8|1\n-|9|1\n",
         ),
+        (
+            &["m", "-p5", "--delimiter=|", "-oblocked=,wops=,size=,fname="],
+            b"-|-|8|job\n0000000000000002|4|-|-\n0000000000000002|4|-|-\n",
+        ),
         (&["e", "-p5", "-oargs="], b"tool arg K=\xff X=Y\n"),
         (
             &[
@@ -361,7 +397,7 @@ fn wave_four() {
             &proc,
             5,
             args.iter().map(|a| a.as_bytes()).collect(),
-            None,
+            (None, None),
             &mut output,
         );
         if result.ok() != Some(!args.contains(&"99999999")) || output != *expected {
@@ -381,7 +417,7 @@ fn wave_four() {
             &proc,
             5,
             vec![b"-p6", b"--delimiter=|", b"-otrs=,drs="],
-            None,
+            (None, None),
             &mut output
         )
         .unwrap());
@@ -389,4 +425,185 @@ fn wave_four() {
     }
     fs::remove_dir_all(root).unwrap();
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn process_files() {
+    let root = std::env::temp_dir().join(format!("ps-files-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    fs::create_dir_all(&root).unwrap();
+    for (pid, group) in [
+        (5, "0::/system.slice/web.service"),
+        (
+            6,
+            "2:cpu:/\n1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/a.service\n0::/",
+        ),
+        (7, "0::/user.slice/user-1000.slice/session-3.scope"),
+        (8, "0::/lxc.payload.box/init.scope"),
+        (9, "0::/"),
+    ] {
+        let dir = proc.process(pid);
+        fs::create_dir_all(dir.join("ns")).unwrap();
+        fs::create_dir_all(dir.join("attr")).unwrap();
+        // 0x400140: a superuser's fork, and a flag that ps does not show.
+        fs::write(
+            dir.join("stat"),
+            format!("{pid} (job) S 1 5 5 0 -1 4194624 0 0 0 0 0 0 0 0 20 0 1 0 150 0 2 0 0 0 255"),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("status"),
+            "Uid: 1 2 3 4\nGid: 5 6 7 8\nVmRSS:\t    1316 kB\n",
+        )
+        .unwrap();
+        fs::write(dir.join("cgroup"), format!("{group}\n")).unwrap();
+        fs::write(dir.join("wchan"), "poll_schedule_timeout").unwrap();
+        fs::write(dir.join("oom_score_adj"), "-7\n").unwrap();
+        fs::write(dir.join("loginuid"), "4294967295").unwrap();
+        fs::write(dir.join("autogroup"), "/autogroup-12 nice -3\n").unwrap();
+        fs::write(dir.join("attr/current"), "web (enforce)\n").unwrap();
+        std::os::unix::fs::symlink("mnt:[4026531841]", dir.join("ns/mnt")).unwrap();
+    }
+    fs::write(proc.process(9).join("wchan"), "0").unwrap();
+    fs::write(proc.procfs().join("uptime"), "50.99 0").unwrap();
+    fs::write(proc.procfs().join("stat"), "cpu 0 0 0 0\nbtime 86399\n").unwrap();
+    fs::write(proc.procfs().join("meminfo"), "MemTotal: 100 kB\n").unwrap();
+    let run = |args: &[&str]| {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        let result = execute(&proc, 5, args, (None, None), &mut out);
+        result.map(|_| String::from_utf8(out).unwrap())
+    };
+    for (pid, expected) in [
+        ("5", "web.service|-|system.slice|-|-|-\n"),
+        (
+            "6",
+            "user@1000.service|a.service|user-1000.slice|-|1000|-\n",
+        ),
+        ("7", "session-3.scope|-|user-1000.slice|3|1000|-\n"),
+        ("8", "-|-|-.slice|-|-|box\n"),
+        ("9", "-|-|-.slice|-|-|-\n"),
+    ] {
+        let fields = "-ounit=,uunit=,slice=,lsession=,ouid=,lxc=";
+        assert_eq!(
+            run(&["-p", pid, "--delimiter=|", fields]).unwrap(),
+            expected
+        );
+    }
+    for (args, expected) in [
+        (
+            ["-p5", "-oflags=,rss=,wchan=,wchan:30="],
+            "5  1316 poll_s poll_schedule_timeout\n",
+        ),
+        (
+            ["-p9", "-owchan=,comm=,cgroup="],
+            "-      job             -\n",
+        ),
+        (
+            ["-p5", "-ooomadj=,luid=,ag_id=,ag_nice="],
+            "   -7     -    12   -3\n",
+        ),
+        (
+            ["-p5", "-olabel:14=,mntns=,netns="],
+            "web (enforce)  4026531841          -\n",
+        ),
+        // A value wider than its column takes from the padding of the next.
+        (
+            ["-p5", "-orss:2=,pid=,mntns:3=,comm="],
+            "1316     5 4026531841 job\n",
+        ),
+        (["-p9", "-ocgname="], "-\n"),
+    ] {
+        assert_eq!(run(&args).unwrap(), expected, "{args:?}");
+    }
+    // The kernel's boot time dates a start, without the uptime clock's drift.
+    // 86399 s after the epoch and 1.5 s after boot.
+    let start = Zone::load(std::env::var("TZ").ok().as_deref())
+        .unwrap_or_else(|_| Zone::utc())
+        .format(Timestamp::new(86400, 0).unwrap(), "%a %b %e %T %Y")
+        .unwrap();
+    assert_eq!(run(&["-p5", "-olstart="]).unwrap().trim(), start);
+    for (args, message) in [
+        (
+            ["-onosuch", "-p5"],
+            "unknown user-defined format specifier \"nosuch\"",
+        ),
+        (["-unosuch", "-p5"], "user name does not exist"),
+        (["-Gnosuch", "-p5"], "group name does not exist"),
+    ] {
+        let error = run(&args).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.to_string().as_str()),
+            (io::ErrorKind::InvalidInput, message)
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn help_and_info() {
+    let root = std::env::temp_dir().join(format!("ps-info-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    fs::create_dir_all(proc.process(5)).unwrap();
+    // 0x8841 is terminal 136,65.
+    fs::write(proc.process(5).join("stat"), "5 (ps) R 1 5 5 34881").unwrap();
+    fs::write(proc.process(5).join("status"), "Uid: 1 2 3 4\n").unwrap();
+    let run = |args: &[&str], width| {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        let result = execute(&proc, 5, args, (width, None), &mut out);
+        result.map(|_| String::from_utf8(out).unwrap())
+    };
+    let info = run(&["--info"], Some(80)).unwrap();
+    let page = proc.page();
+    assert!(info.ends_with(&format!(
+        "\nscreen_cols=80 screen_rows=24\nEUID=2 TTY=136,65 page_size={page}\n"
+    )));
+    assert!(run(&["--info", "-e"], None).is_err());
+    for (args, rows) in [(&["--info"][..], 50), (&["--info", "--rows=9"], 9)] {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        execute(&proc, 5, args, (None, Some(50)), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains(&format!("screen_rows={rows}\n")), "{out}");
+    }
+    let part = |name: &str| run(&["--help", name], None).unwrap();
+    for (name, own) in [
+        ("simple", "--deselect"),
+        ("list", "--ppid"),
+        ("output", "--signames"),
+        ("threads", "NLWP"),
+        ("misc", "--sort"),
+    ] {
+        let text = part(name);
+        assert_eq!(text, part(&name[..1]));
+        assert!(text.contains(own) && text.lines().all(|line| line.len() < 80));
+        assert!(part("all").contains(text.lines().nth(4).unwrap()));
+    }
+    assert_eq!(part("sim"), format!("{}\n", help::USAGE));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lines_as_long_as_the_columns_need() {
+    // The rooms that the reference left for the last column of pid,FIELD.
+    for (field, width, room) in [
+        ("user", 9, 10),
+        ("user", 15, 22),
+        ("user", 16, 8),
+        ("args", 10, 12),
+        ("args", 11, 3),
+        ("args:9", 11, 3),
+        ("wchan", 13, 18),
+        ("wchan", 14, 6),
+        ("user:3", 11, 3),
+    ] {
+        let list = format!("-opid,{field}");
+        let opt = Options::parse(vec![list.as_bytes()], Some(width)).unwrap();
+        assert_eq!(opt.width, Some(room + 8), "{field} {width}");
+    }
+    for (width, digits) in [(None, 16), (Some(23), 9), (Some(24), 16)] {
+        let opt = Options::parse(vec![b"-opid,blocked"], width).unwrap();
+        assert_eq!(opt.columns[1].mask, digits);
+    }
 }

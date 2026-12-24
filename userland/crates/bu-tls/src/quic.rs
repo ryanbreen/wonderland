@@ -1,10 +1,10 @@
 //! What QUIC takes from TLS (RFC 9001): the handshake without its records,
 //! and the protection of packets.
-use super::cert::Judge;
-use super::client::{allows, kept, proven, request, respond};
+use super::client::{allows, answers, proven, request, Jury};
+use super::exchange::Secrets;
 use super::hello::*;
 use super::*;
-use std::sync::Arc;
+use std::time::Instant;
 
 /// The number space of a packet, whose keys come from one step of the
 /// handshake. This client sends no early data.
@@ -37,12 +37,12 @@ pub trait Side {
 /// The error code of a handshake that failed: 0x100 and the alert that TLS
 /// would send (section 4.8).
 pub fn code(error: &io::Error) -> u64 {
-    0x100
-        + match Fault::of(error) {
-            Some(Fault::Untrusted(_)) => 42,
-            Some(Fault::Alert(_)) => 80,
-            None => 47,
-        }
+    let alert = match Fault::of(error) {
+        // The caller is the one who refuses this.
+        Some(Fault::Untrusted(Reason::Name)) => 42,
+        _ => Fault::answer(error).unwrap_or(80),
+    };
+    0x100 + u64::from(alert)
 }
 
 /// The keys of one direction (section 5.1).
@@ -102,9 +102,11 @@ impl Keys {
             }
             Cipher::Aes(aes) => {
                 let mut block = *sample;
-                aes.encrypt_block(&mut block);
+                aes.block(&mut block);
                 out.copy_from_slice(&block[..5]);
             }
+            // No suite of TLS 1.3 has it.
+            Cipher::Cbc(_) => {}
         }
         out
     }
@@ -122,7 +124,7 @@ impl Keys {
     /// Check and decrypt the payload of a packet with its tag. The result is
     /// the length without the tag.
     pub fn open(&self, number: u64, header: &[u8], payload: &mut [u8]) -> io::Result<usize> {
-        self.cipher.open_slice(&self.nonce(number), header, payload)
+        self.cipher.open(&self.nonce(number), header, payload)
     }
     /// How many packets one key may protect, and how many forged ones it may
     /// refuse (section 6.6).
@@ -217,11 +219,11 @@ fn extensions(mut body: &[u8], offered: &[&[u8]]) -> io::Result<(Vec<u8>, Vec<u8
 }
 
 enum Step {
-    /// ServerHello, with the suite and the group of an earlier retry.
-    Hello(Option<(Suite, Option<u16>)>),
+    /// ServerHello, with the suite of an earlier retry.
+    Hello(Option<Suite>),
     Extensions,
     Certificate,
-    Verify(Vec<Vec<u8>>),
+    Verify,
     Finished,
     Done,
 }
@@ -245,13 +247,19 @@ impl Side for Settled {
 pub struct Client<'a> {
     host: &'a [u8],
     settings: Settings<'a>,
+    jury: Jury<'a>,
+    groups: Vec<u16>,
     secrets: Secrets,
     flight: Flight,
     schedule: Option<Schedule>,
+    group: u16,
     requested: Option<Vec<u8>>,
     step: Step,
     protocol: Vec<u8>,
-    key: Vec<u8>,
+    shown: Shown,
+    path: Vec<Vec<u8>>,
+    scheme: Option<u16>,
+    met: Option<Met>,
     settled: Settled,
 }
 impl<'a> Client<'a> {
@@ -265,15 +273,31 @@ impl<'a> Client<'a> {
         if settings.newest < Version::Tls13 {
             return Err(invalid("QUIC needs at least TLS version 1.3"));
         }
-        let secrets = Secrets::new()?;
+        // Nothing older is on offer, whatever the caller would take over TCP.
+        let settings = Settings {
+            oldest: Version::Tls13,
+            ..settings
+        };
+        let groups = exchange::offered(&settings);
+        let schemes = schemes(&settings);
+        if groups.is_empty() {
+            return Err(Fault::NoGroup.into());
+        }
+        if schemes.is_empty() {
+            return Err(Fault::NoScheme.into());
+        }
+        let secrets = Secrets::new(&exchange::shared(&settings, &groups))?;
         let offer = Offer {
             host,
             protocols: settings.protocols,
             modern: true,
             older: false,
             settings: &settings,
-            session: [0; 32],
+            groups: &groups,
+            schemes: &schemes,
+            session: Vec::new(),
             parameters: Some(parameters),
+            ticket: None,
         };
         let hello = offer.message(&secrets, &random()?)?;
         let flight = Flight {
@@ -282,14 +306,20 @@ impl<'a> Client<'a> {
         };
         let new = Self {
             host,
+            jury: Jury::call(&settings, 0)?,
             settings,
+            groups,
             secrets,
             flight,
             schedule: None,
+            group: 0,
             requested: None,
             step: Step::Hello(None),
             protocol: Vec::new(),
-            key: Vec::new(),
+            shown: Shown::default(),
+            path: Vec::new(),
+            scheme: None,
+            met: None,
             settled: Settled(Flight::default()),
         };
         Ok((new, vec![Event::Send(Level::Initial, hello)]))
@@ -298,14 +328,9 @@ impl<'a> Client<'a> {
     pub fn settled(self) -> Settled {
         self.settled
     }
-    /// The protocol that the server chose.
-    pub fn protocol(&self) -> &[u8] {
-        &self.protocol
-    }
-    /// The public key of the server's certificate, as the DER of its
-    /// SubjectPublicKeyInfo.
-    pub fn public_key(&self) -> &[u8] {
-        &self.key
+    /// What the handshake told, once it is done.
+    pub fn met(&self) -> Option<&Met> {
+        self.met.as_ref()
     }
     fn hello(&mut self, raw: &[u8], events: &mut Vec<Event>) -> io::Result<()> {
         let settings = &self.settings;
@@ -318,18 +343,26 @@ impl<'a> Client<'a> {
         if reply.retries() {
             ensure(promised.is_none())?;
             let retry = retry_request(&reply, &[])?;
-            ensure(retry.group.is_none_or(|g| allows(settings.groups, g)))?;
-            let again = hello_again(&self.flight.log, &retry, &self.secrets)?;
+            if let Some(group) = retry.group {
+                // Section 4.2.8 of RFC 8446: one that was offered, and had no
+                // share.
+                ensure(self.groups.contains(&group) && !self.secrets.has(group))?;
+                self.secrets.add(group)?;
+                self.secrets.only(group);
+            }
+            let again = hello_again(&self.flight.log, raw, &retry, &self.secrets, None)?;
             self.flight.log = retried(retry.suite.bits, &self.flight.log, raw, &again);
-            self.step = Step::Hello(Some((retry.suite, retry.group)));
+            self.step = Step::Hello(Some(retry.suite));
             events.push(Event::Send(Level::Initial, again));
             return Ok(());
         }
-        let (suite, group, key) = server_hello(&reply, &[])?;
-        ensure(kept(promised, suite, group, settings))?;
+        let (suite, group, key, _) = server_hello(&reply, &[], None)?;
+        ensure(promised.is_none_or(|kept| kept == suite))?;
+        // Only a group with a share can be the one.
         let shared = self.secrets.shared(group, key)?;
+        self.group = group;
         self.flight.log.extend(raw);
-        let schedule = Schedule::new(suite, &shared, &self.flight.log);
+        let schedule = Schedule::new(suite, None, &shared, &self.flight.log);
         events.push(pair(Level::Handshake, &schedule.client, &schedule.server));
         self.schedule = Some(schedule);
         self.step = Step::Extensions;
@@ -343,10 +376,31 @@ impl<'a> Client<'a> {
         ensure(ct_eq(&raw[4..], &schedule.server.finished(log)))?;
         log.extend(raw);
         let (tx, rx) = schedule.application(log);
-        let start = log.len();
         let requested = self.requested.take();
-        respond(log, requested, self.settings.identity, &schedule.client)?;
-        events.push(Event::Send(Level::Handshake, log[start..].to_vec()));
+        let own = answers(log, requested, self.settings.identity, &schedule.client)?;
+        let session = Session {
+            version: Version::Tls13,
+            suite: tx.suite,
+            group: self.group,
+            secret: schedule.resumption(log),
+            name: Vec::new(),
+            mask: 0,
+            life: Default::default(),
+            since: Instant::now(),
+            early: 0,
+            extended: true,
+            protocol: Some(std::mem::take(&mut self.protocol)),
+            chain: std::mem::take(&mut self.shown.chain),
+        };
+        self.met = Some(Met {
+            session,
+            resumed: false,
+            status: self.shown.status.take(),
+            scheme: self.scheme,
+            path: std::mem::take(&mut self.path),
+            short: self.settings.short,
+        });
+        events.push(Event::Send(Level::Handshake, own.concat()));
         events.push(pair(Level::Application, &tx, &rx));
         events.push(Event::Done);
         self.step = Step::Done;
@@ -355,7 +409,6 @@ impl<'a> Client<'a> {
         Ok(())
     }
     fn message(&mut self, raw: Vec<u8>, events: &mut Vec<Event>) -> io::Result<()> {
-        let unexpected = || invalid("unexpected handshake message");
         let body = &raw[4..];
         match (raw[0], std::mem::replace(&mut self.step, Step::Done)) {
             (2, step @ Step::Hello(_)) => {
@@ -372,31 +425,23 @@ impl<'a> Client<'a> {
                 self.requested = Some(request(body)?);
                 self.step = Step::Certificate;
             }
-            (11, Step::Certificate) => self.step = Step::Verify(certificates(body)?),
-            (15, Step::Verify(chain)) => {
+            (11, Step::Certificate) => {
+                self.shown = Shown::modern(body, self.settings.status)?;
+                let chain = &self.shown.chain;
+                self.path = self.jury.trusted(chain, self.host, &self.settings, true)?;
+                self.step = Step::Verify;
+            }
+            (15, Step::Verify) => {
                 let bits = self.schedule.as_ref().map_or(256, |s| s.client.suite.bits);
-                let (settings, log) = (&self.settings, &self.flight.log);
-                #[cfg(not(target_os = "macos"))]
-                let system;
-                let judge = match settings.trust {
-                    #[cfg(target_os = "macos")]
-                    Trust::System => Judge::System,
-                    #[cfg(not(target_os = "macos"))]
-                    Trust::System => {
-                        system = cert::anchors()?;
-                        Judge::Roots(&system)
-                    }
-                    Trust::Only(named) => Judge::Roots(&named.0),
-                    Trust::Anyone => Judge::Anyone,
-                };
-                self.key = proven(body, &chain, self.host, settings, judge, (bits, log))?;
+                let past = (bits, &self.flight.log[..]);
+                self.scheme = Some(proven(body, &self.shown.chain, &self.settings, past)?);
                 self.step = Step::Finished;
             }
             (20, Step::Finished) => {
                 self.step = Step::Finished;
                 return self.finished(&raw, events);
             }
-            _ => return Err(unexpected()),
+            _ => return Err(Fault::Unexpected.into()),
         }
         self.flight.log.extend(raw);
         Ok(())
@@ -460,7 +505,8 @@ mod tests {
     #[test]
     fn chacha_packet() {
         let secret = hex("9ac312a7f877468ebe69422748ad00a15443f18203a07d6060f688f30f21632b");
-        let suite = MODERN[0];
+        let suite = MODERN.into_iter().find(|suite| suite.kind == Kind::ChaCha);
+        let suite = suite.unwrap();
         let keys = Keys::new(suite, secret);
         assert_eq!(keys.iv[..], hex("e0459b3474bdd0e44a41c144"));
         assert_eq!(

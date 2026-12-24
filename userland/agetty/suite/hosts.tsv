@@ -4,3 +4,8 @@ unknown-option	run	unprivileged
 autologin	unsupported	privileged
 show-issue	run	unprivileged
 show-issue-empty	run	unprivileged
+issue-escapes	run	unprivileged
+issue-no-interface	run	unprivileged
+issue-loopback	run	unprivileged
+issue-loopback	macos-unsupported	host lacks the facility
+issue-loopback	freebsd-unsupported	host lacks the facility

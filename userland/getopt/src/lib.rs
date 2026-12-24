@@ -254,5 +254,5 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return status.into();
     }
     output.push(b'\n');
-    diag.finish(bu_io::stdout(|out| out.write_all(&output)), status)
+    diag.finish(bu_diag::stdout(|out| out.write_all(&output)), status)
 }

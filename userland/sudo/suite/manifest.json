@@ -149,15 +149,20 @@
       }
     },
     {
-      "id": "refuses-edit",
+      "id": "edit",
       "argv": [
         "-e",
         "file"
       ],
-      "source": "manual",
+      "source": "gnu",
+      "fixture": "edit",
       "env": {
-        "BTEST_ROOT": "1"
-      }
+        "BTEST_ROOT": "1",
+        "EDITOR": "sh edit"
+      },
+      "tree": [
+        "file"
+      ]
     },
     {
       "id": "refuses-askpass",
@@ -177,7 +182,7 @@
         "5",
         "true"
       ],
-      "source": "manual",
+      "source": "gnu",
       "env": {
         "BTEST_ROOT": "1"
       }

@@ -168,6 +168,22 @@
     {"id": "unsorted", "argv": ["-U", "b.sh", "a.txt"], "source": "gnu", "fixture": "mixed"},
     {"id": "directory-order", "argv": ["-f", "b.sh", "a.txt"], "source": "gnu", "fixture": "mixed"},
     {"id": "context", "argv": ["-Z", "a.txt"], "source": "gnu", "fixture": "mixed"},
-    {"id": "hyperlink", "argv": ["--hyperlink=always", "-d", "/"], "source": "gnu"}
+    {"id": "hyperlink", "argv": ["--hyperlink=always", "-d", "/"], "source": "gnu"},
+    {"id": "quoting-shell-escape-always", "argv": ["-1", "--quoting-style=shell-escape-always", "d"], "fixture": "quoting-shell-escape-always", "source": "gnu"},
+    {"id": "quoting-c-maybe", "argv": ["-C", "-w", "40", "--quoting-style=c-maybe", "d"], "fixture": "quoting-c-maybe", "source": "gnu"},
+    {"id": "quoting-clocale", "argv": ["--quoting-style=clocale", "-d", "."], "source": "gnu"},
+    {"id": "quoting-clocale-c", "argv": ["--quoting-style=clocale", "-d", "."], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "quoting-variable-invalid", "argv": ["-d", "."], "env": {"QUOTING_STYLE": "bogus"}, "source": "gnu"},
+    {"id": "invalid-quoting-style", "argv": ["--quoting-style=zz"], "source": "gnu"},
+    {"id": "invalid-sort", "argv": ["--sort=zz"], "source": "gnu"},
+    {"id": "ambiguous-time", "argv": ["--time=a"], "source": "gnu"},
+    {"id": "invalid-time-style", "argv": ["-l", "--time-style=zz"], "source": "gnu"},
+    {"id": "invalid-width", "argv": ["-w", "zz"], "source": "gnu"},
+    {"id": "block-size-suffix", "argv": ["--block-size=1zz"], "source": "gnu"},
+    {"id": "block-size-too-large", "argv": ["--block-size=16E"], "source": "gnu"},
+    {"id": "dangling-followed-long", "argv": ["-LsgG", "--time-style=+%Y", "d"], "fixture": "dangling-followed-long", "source": "gnu"},
+    {"id": "dangling-followed-marks", "argv": ["-LF", "d"], "fixture": "dangling-followed-marks", "source": "gnu"},
+    {"id": "dangling-colors", "argv": ["--color=always", "d"], "env": {"LS_COLORS": "or=31:ln=36"}, "fixture": "dangling-colors", "source": "gnu"},
+    {"id": "home-apostrophe", "argv": ["-1", "--quoting-style=shell-escape"], "fixture": "home-apostrophe", "source": "gnu"}
   ]
 }

@@ -1,0 +1,99 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "man1"
+    },
+    {
+      "kind": "directory",
+      "path": "man3"
+    },
+    {
+      "kind": "directory",
+      "path": "more"
+    },
+    {
+      "kind": "directory",
+      "path": "more/man1"
+    },
+    {
+      "kind": "directory",
+      "path": "more/man3"
+    },
+    {
+      "kind": "file",
+      "path": "man1/common.1",
+      "text": ".SH COMMON\nWords that several pages share.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/first.1",
+      "text": ".so common.1\n.SH OWN\nWords of its own.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/dots.1",
+      "text": ".so ./common.1\n.SH OWN\nWords of its own.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/beside.1",
+      "text": ".TH beside 1\n.SH NAME\nbeside \\- includes a page beside it\n.SH OWN\nThis is the page beside.\n.so common.1\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/section.1",
+      "text": ".TH section 1\n.SH NAME\nsection \\- includes a page of another section\n.SH OWN\nThis is the page section.\n.so whale.3\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/longer.1",
+      "text": ".TH longer 1\n.SH NAME\nlonger \\- includes a page with a longer extension\n.SH OWN\nThis is the page longer.\n.so squid.3\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/other.1",
+      "text": ".TH other 1\n.SH NAME\nother \\- includes a page of another hierarchy\n.SH OWN\nThis is the page other.\n.so man3/krill.3\n"
+    },
+    {
+      "kind": "file",
+      "path": "man3/squid.3x",
+      "text": ".SH SQUID\nThe squid has ten arms.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man3/whale.3.gz",
+      "hex": "1f8b08000000000000ffd30bf15028cf48cc495530e6d20bf650f073f475e58208c4e82a242a24e7e71614a51617a7a6281424a6a782d5f887fb71856464162b005149462a580262881e170060a85c8c50000000"
+    },
+    {
+      "kind": "file",
+      "path": "man3/otter.3",
+      "text": ".TH otter 3\n.SH NAME\notter \\- a page that is not compressed\n.SH OWN\nThis is the page otter.\n"
+    },
+    {
+      "kind": "file",
+      "path": "more/man3/krill.3",
+      "text": ".SH KRILL\nKrill are small.\n"
+    },
+    {
+      "kind": "symlink",
+      "path": "man1/packed.1",
+      "target": "../man3/whale.3.gz"
+    },
+    {
+      "kind": "symlink",
+      "path": "man1/plain.1.gz",
+      "target": "../man3/otter.3"
+    },
+    {
+      "kind": "symlink",
+      "path": "man1/twice.1",
+      "target": "packed.1"
+    },
+    {
+      "kind": "file",
+      "path": "man1/through.1",
+      "text": ".TH through 1\n.SH NAME\nthrough \\- includes a page by its link\n.SH OWN\nThis is the page through.\n.so man1/plain.1\n"
+    }
+  ]
+}

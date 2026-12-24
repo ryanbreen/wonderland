@@ -1,7 +1,7 @@
 //! Become the account, then replace this process with its program. Between
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
-use super::{complain, config::Config, proxy, session};
+use super::{complain, config::Config, job, proxy, session};
 use bu_sys::{
     launch,
     shell::{self, Fork, Limit},
@@ -62,6 +62,9 @@ pub enum Session {
     New,
     /// Run in a session of its own on a new pseudoterminal.
     Pty,
+    /// Run on a new pseudoterminal as a job of the caller's shell, whose
+    /// terminal this is. A command that starts in the background gets false.
+    Job(std::fs::File, bool),
 }
 
 pub struct Start<'a> {
@@ -78,6 +81,16 @@ pub struct Start<'a> {
     pub args: Vec<OsString>,
     /// What to print once the identity and the directory are the account's.
     pub greet: Option<&'a dyn Fn()>,
+    /// Keep the program from running others. Where the system has no way to
+    /// do that, it does not run.
+    pub noexec: bool,
+    /// Whether /bin/sh runs a file that the system takes for no program, as
+    /// execvp(3) has it.
+    pub shell_scripts: bool,
+    /// What to do when a command on a terminal of its own has ended, with its
+    /// status or the signal that killed it. After a signal this process ends
+    /// the same way.
+    pub ended: Option<&'a dyn Fn(Result<u8, i32>)>,
 }
 
 /// A login environment: the account's values over the variables `keep`
@@ -85,6 +98,7 @@ pub struct Start<'a> {
 pub fn login_env(
     account: &Account,
     config: &Config,
+    root_path: [&'static str; 2],
     default_term: Option<&str>,
     keep: impl Fn(&OsStr) -> bool,
 ) -> Env {
@@ -100,19 +114,24 @@ pub fn login_env(
             set(key, value.as_bytes());
         }
     }
-    if let Some(path) = config.path(path_items(account)) {
+    if let Some(path) = config.path(&path_items(account, root_path)) {
         set("PATH", path);
     }
     set("MAIL", format!("/var/mail/{}", account.name).as_bytes());
     env
 }
 
+/// The login.defs(5) items for root's PATH, the one that wins first. login
+/// and su rank them differently.
+pub const LOGIN_ROOT_PATH: [&str; 2] = ["ENV_ROOTPATH", "ENV_SUPATH"];
+pub const SU_ROOT_PATH: [&str; 2] = ["ENV_SUPATH", "ENV_ROOTPATH"];
+
 /// The login.defs(5) items that set this account's PATH.
-pub fn path_items(account: &Account) -> &'static [&'static str] {
+pub fn path_items(account: &Account, root: [&'static str; 2]) -> Vec<&'static str> {
     if account.uid == 0 {
-        &["ENV_ROOTPATH", "ENV_SUPATH"]
+        root.to_vec()
     } else {
-        &["ENV_PATH"]
+        vec!["ENV_PATH"]
     }
 }
 
@@ -124,7 +143,7 @@ pub fn arg0(shell: &OsStr, login: bool) -> OsString {
 }
 
 impl Start<'_> {
-    fn command(&self) -> Command {
+    pub(super) fn command(&self) -> Command {
         let mut command = Command::new(&self.file);
         command
             .arg0(&self.arg0)
@@ -134,10 +153,10 @@ impl Start<'_> {
         command
     }
     /// Returns only on failure, with the status a shell would report.
-    fn replace(&self, mut command: Command) -> u8 {
+    pub(super) fn replace(&self, mut command: Command) -> u8 {
         for &(limit, values) in self.limits {
             if let Err(e) = shell::set_limit(limit, values) {
-                complain(self.name, &[b"restore limits: ", e.to_string().as_bytes()]);
+                complain(self.name, &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()]);
                 return 1;
             }
         }
@@ -155,7 +174,25 @@ impl Start<'_> {
             complain(self.name, &[why.as_bytes()]);
             return 1;
         }
-        let error = command.exec();
+        let error = if self.noexec {
+            let words: Vec<&OsStr> = [&self.arg0]
+                .into_iter()
+                .chain(&self.args)
+                .map(OsString::as_os_str)
+                .collect();
+            let env: Vec<_> = self.env.clone().into_iter().collect();
+            bu_sys::privilege::exec_alone(command, &self.file, &words, &env)
+        } else {
+            let error = command.exec();
+            if self.shell_scripts && error.raw_os_error() == Some(bu_sys::errno::ENOEXEC) {
+                // The streams and the session are the command's by now.
+                let mut shell = Command::new("/bin/sh");
+                shell.arg0("sh").arg(&self.file).args(&self.args);
+                shell.env_clear().envs(&self.env).exec()
+            } else {
+                error
+            }
+        };
         let reason = bu_diag::file_error(&error);
         complain(
             self.name,
@@ -177,9 +214,10 @@ impl Start<'_> {
             Session::Same => return self.replace(self.command()),
             Session::New => self.supervise(),
             Session::Pty => self.on_pty(),
+            Session::Job(tty, keyboard) => job::run(self, tty, keyboard),
         };
         result.unwrap_or_else(|e| {
-            complain(self.name, &[e.to_string().as_bytes()]);
+            complain(self.name, &[bu_diag::file_error(&e).as_bytes()]);
             1
         })
     }

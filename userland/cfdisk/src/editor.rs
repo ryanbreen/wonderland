@@ -23,12 +23,8 @@ fn rows(t: &Table) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut next = t.first;
     let gap = |rows: &mut Vec<Row>, start: usize, end: usize| {
-        let aligned = start.next_multiple_of(2048);
-        let start = if t.sectors >= 8192 && aligned < end {
-            aligned
-        } else {
-            start
-        };
+        let aligned = start.next_multiple_of(t.grain());
+        let start = if aligned < end { aligned } else { start };
         if start < end {
             rows.push(Row {
                 slot: None,
@@ -44,7 +40,8 @@ fn rows(t: &Table) -> Vec<Row> {
             start: p.start,
             size: p.size,
         });
-        next = p.start + p.size;
+        // Logical partitions follow the extended one that holds them.
+        next = next.max(p.start + p.size);
     }
     gap(&mut rows, next, t.last + 1);
     rows
@@ -215,6 +212,9 @@ impl Ui {
         table: &mut Table,
         file: &mut File,
     ) -> Result<&'static str> {
+        if matches!(key, b'n' | b'b' | b'd' | b'r' | b't' | b's') {
+            table.changeable()?;
+        }
         match key {
             b'n' if row.slot.is_none() => {
                 let slot = table.slots.iter().position(Option::is_none)
@@ -226,7 +226,7 @@ impl Ui {
                     }
                     let part = Partition {
                         start: row.start, size, boot: false, kind: sfdisk::kind(table.gpt, "L")?,
-                        uuid: bu_part::random()?, name: String::new(), attributes: 0,
+                        uuid: bu_part::random()?, name: String::new(), attributes: 0, entry: None,
                     };
                     replace(table, slot, part)?;
                 }
@@ -266,6 +266,9 @@ impl Ui {
                 }
                 if self.prompt("Write the table? Type yes to confirm: ")?.as_deref() == Some(b"yes") {
                     table.save(file)?;
+                    if matches!(bu_probe::reread(file)?, Some(Err(_))) {
+                        return Ok("Partition table written, but the kernel still uses the old one");
+                    }
                     return Ok("Partition table written");
                 }
                 return Ok("Write canceled");
@@ -376,7 +379,7 @@ pub(super) fn run(
             _ => {
                 status = match ui.edit(action, layout[cursor], &mut table, file) {
                     Ok(message) => message.into(),
-                    Err(e) if interactive && action != b'W' => e.to_string(),
+                    Err(e) if interactive && action != b'W' => bu_diag::file_error(&e),
                     Err(e) => return Err(e),
                 }
             }

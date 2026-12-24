@@ -28,6 +28,85 @@
       "tree": [
         "db/etc/passwd"
       ]
+    },
+    {
+      "id": "badname",
+      "argv": [
+        "-R",
+        "db",
+        "--badname"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "bad-user",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "bad-group",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "bad-line",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "keep",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "no-home",
+      "argv": [
+        "-R",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/group"
+      ]
     }
   ],
   "provenance": "bcapture --linux expands db to the absolute path of the scratch copy."

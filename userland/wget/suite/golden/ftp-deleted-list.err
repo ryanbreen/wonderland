@@ -1,0 +1,32 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:29435/a
+           => ‘a’
+Connecting to 127.0.0.1:29435... connected.
+Logging in as anonymous ... Logged in!
+==> SYST ... done.    ==> PWD ... done.
+==> TYPE I ... done.  ==> CWD not needed.
+==> SIZE a ... 2
+==> PASV ... done.    ==> RETR a ... done.
+Length: 2 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2]
+
+--{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:29435/a
+           => ‘a.1’
+Connecting to 127.0.0.1:29435... connected.
+Logging in as anonymous ... Logged in!
+==> SYST ... done.    ==> PWD ... done.
+==> TYPE I ... done.  ==> CWD not needed.
+==> SIZE a ... 2
+==> PASV ... done.    ==> RETR a ... done.
+Length: 2 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a.1’ saved [2]
+
+Removing a.1.
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 4 in {time}s ({rate})

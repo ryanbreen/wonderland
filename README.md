@@ -4,11 +4,11 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **582 commands.** 581 stand in for programs from 87 existing packages, and the other
+- **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **388,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **484,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 8,500 test cases.** For more than 7,500 of them, the expected output was
+- **More than 11,100 test cases.** For more than 10,100 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -89,7 +89,7 @@ the project's test tools and shared libraries.
 | **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
 | **adduser** | 4 | `addgroup adduser delgroup deluser` |
-| **sudo** | 2 | `sudo visudo` |
+| **sudo** | 3 | `sudo sudoedit visudo` |
 | **cron** | 2 | `cron crontab` |
 | **cronie** | 2 | `crond cronnext` |
 | **anacron** | 1 | `anacron` |
@@ -114,7 +114,7 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | `ip ss` |
 | **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | **iputils** | 4 | `arping clockdiff ping6 tracepath` |
-| **GNU Inetutils** | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
 | **BIND 9**<br>DNS lookups | 3 | `dig host nslookup` |
 | **whois** | 2 | `mkpasswd whois` |
 | **OpenBSD netcat** | 1 | `nc` |
@@ -154,48 +154,59 @@ Some of these names are large programs in their own right:
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
-- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
-  mode.
+- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
+  profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
-  certificate checks included. `curl` also speaks HTTP/2, goes through SOCKS proxies,
-  sends multipart forms, and keeps cookies, and `wget` downloads recursively.
+  certificate checks included. `curl` also speaks HTTP/2 and FTP over TLS, goes through
+  HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what
+  a WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel, and keeps
+  cookies. `wget` downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
-  TSIG keys.
-- **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
-  pages come with the commands.
+  TSIG keys. `host` can list a zone, too, and `nslookup` takes questions at a prompt.
+- **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
+  can serve many clients at once.
+- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
+  On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
+- **`sort`** sorts large inputs in several threads. Their number does not change the output.
+- **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
+  formatter written here. `man` also reads compressed pages. 587 manual pages come with the
+  commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
+  `sudoedit` runs your editor without the other user's rights.
 
 And some facts about the whole:
 
 - **The commands keep unsafe code in one crate.** The workspace sets
   `unsafe_code = "forbid"`, and every package inherits it except `userland/crates/bu-sys`,
-  which talks to the operating system. There, each unsafe block carries a comment that says why it is sound.
+  which talks to the operating system. There, each unsafe block carries a comment that says
+  why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
+  only while the program has one thread, the function's documentation states the rule.
 - **Sometimes matching the reference is the wrong answer.** In
   [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
   `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
   existing symbolic link.
 - **The commands are tested together, too.** Eight
-  [shell batteries](userland/batteries/README.md) run 1,127 steps that pass data between
-  112 commands. After each step, the output, the exit status, and the changed files are
+  [shell batteries](userland/batteries/README.md) run 1,141 steps that pass data between
+  116 commands. After each step, the output, the exit status, and the changed files are
   compared with what the real tools did.
 - **Other people's scripts are a test, too.** The
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
-  projects, that use `curl` or `wget`. In the only
-  [recorded run](userland/batteries/real-world/results.tsv), none of them passed: each did
-  something that it does not do with the original programs. In 40, only the requests
-  differed. Of the 88 that were timed, 62 took more than 1.2 times as long. That run came
-  before `curl` and `wget` gained TLS 1.2 and kept connections, and `curl` gained HTTP/2.
+  projects, that use `curl` or `wget`. In the latest
+  [recorded run](userland/batteries/real-world/results.tsv), all of them gave the same output,
+  files, and requests as with the original programs, and none of the 69 that were long
+  enough to time took more than 1.2 times as long. In the first run, a day earlier, none of
+  the 100 matched.
 - **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
   Breenix.
 
@@ -206,25 +217,34 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with: most with Debian stable's version, some with another, and a few with no original yet.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
-  and modes for these commands. 4,419 of them, or 53.4%, are used by at least one test case.
-  Of the 2,171 marked as being in daily use, 1,986 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, and `curl` has one for
-  233 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
-  missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, HTTPS
-  proxies, FTP over TLS, or NTLM and Kerberos logins, and `wget` cannot use a proxy.
-  `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
-  devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
-  pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
-  Breenix; elsewhere it checks its configuration and keys. The manual pages in
+  with. Of the 596 names, second spellings included, 569 were compared with Debian stable's
+  version in every recorded case, 19 with another in some cases or all, and 7 with no original
+  yet. The other is `psh`.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,455 options
+  and modes for these commands. 4,866 of them, or 57.6%, are used by at least one test case.
+  Of the 2,196 marked as being in daily use, 1,999 are, or 91%. `tar`, `find`, `grep`,
+  `sed`, `sort`, `ls`, `cp`, `dd`, and `dig` have a case for every option listed, `curl` has
+  one for 246 of 259, and `wget` for 151 of 154. But `e2fsck` has one for only 4 of 22, and
+  `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3 or
+  Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` has no logins with NTLM, and reads links in UTF-8 or a single-byte encoding
+  only. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only
+  on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary).
+  `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and refuses damage with
+  more than one possible repair, such as a block claimed twice. `fdisk` and `sfdisk` show
+  logical partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and
+  `nroff` do not format equations or pictures. `sshd` and `ftpd` accept connections only on
+  Breenix; elsewhere `sshd` checks its configuration and keys, and `ftpd` its command line.
+  `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse
+  to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
   made before this repository existed, covers 161 commands: 2,464 cases passed, and 31
-  could not run there. For macOS, `docs/portable` holds only the shell's results.
+  could not run there. For macOS, `docs/portable` holds only the shell's results, and for
+  Linux it holds no results of the suites. [Run them yourself](#run-the-tests) to see
+  what passes.
 
 ## How it was built and tested
 
@@ -239,7 +259,8 @@ does the same, and compare. The real program is a black box throughout:
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
 - `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge. It needs Python 3.11 or later.
+  Run it locally before a merge. It needs Python 3.11 or later. It does not replay the
+  suites: [Run the tests](#run-the-tests) says how to do that.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -266,7 +287,7 @@ export MANPATH="$PWD/userland/man/pages:"
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
 has a few more names than the tables above, because some commands
-have a second spelling, such as `bracket` for `[`. The 17 names that systems install
+have a second spelling, such as `bracket` for `[`. The 18 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
 
@@ -277,7 +298,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 669 workspace members.
+one, and `--workspace` builds the 675 workspace members.
 
 ### A static Linux binary
 
@@ -301,6 +322,59 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 ```
 
 `bu` is then in `userland/target/TARGET/release/`.
+
+A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
+the other commands that ask for a password check SHA-256 and SHA-512 hashes in it, and refuse
+the yescrypt ones that Debian makes. The build above, for a system with the GNU C library,
+checks those too. [`passwd(5)`](userland/man/pages/man5/passwd.5) has the details.
+
+## Run the tests
+
+`breplay` replays a command's cases against a build of it, and compares the output, the
+exit status, and the files with the goldens. On macOS or FreeBSD, use an ordinary account,
+not root. To run one suite, such as `sort`'s:
+
+```sh
+cargo build --manifest-path tools/breplay/Cargo.toml --release --locked
+cargo build --manifest-path userland/Cargo.toml --release --locked -p sort
+tools/breplay/target/release/breplay userland/target/release/sort userland/sort/suite userland/target/work
+```
+
+`userland/target/work` must not exist yet: breplay makes it and removes it. The result is JSON, with
+each case that passed, failed, or is unsupported, such as one that needs root. Some suites
+run a second command, which must be built too. The
+[breplay guide](tools/breplay/README.md) lists those.
+
+`--all` runs every suite and prints the totals and the failures. It takes a directory of
+commands, and `bu` makes one:
+
+```sh
+cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
+userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
+tools/breplay/target/release/breplay --package bu --all userland/target/links userland \
+  userland/target/work
+```
+
+On Linux, run the suites in the container that recorded the goldens, because many of them
+read the system: its accounts, its processes, and its network. This works on macOS too,
+with Docker. Build `bu` as [a static binary](#a-static-linux-binary), and breplay the same
+way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
+
+```sh
+docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
+  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux sh -c '
+    userland/target/TARGET/release/bu --install /tmp/links --symlink --privileged --object-tools
+    tools/breplay/target/TARGET/release/breplay --package bu --all /tmp/links userland /tmp/work'
+```
+
+The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
+suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need other
+container options, which the guide gives, and some of their cases fail without them.
+
+The Rust tests of a command or a crate run with
+`cargo test --manifest-path userland/Cargo.toml --locked -p sort`.
 
 ## What is where
 
@@ -337,10 +411,10 @@ to check the result.
 
 ## Breenix
 
-Breenix consumes Wonderland at pinned commits. Builds for Breenix come from the
-Breenix tree, which supplies the real `libs/libbreenix`. The copy here is a
-placeholder: `scripts/check.py` requires each dependency on it to be gated to
-`target_os = "breenix"`, so builds for other hosts do not compile it.
+Breenix builds its commands from a Wonderland checkout and supplies the real
+`libs/libbreenix`. The copy here is a placeholder: `scripts/check.py` requires each
+dependency on it to be gated to `target_os = "breenix"`, so builds for other hosts do not
+compile it. Its `Cargo.toml` names the oldest Breenix commit that the commands need.
 
 ## Contributing
 
@@ -355,13 +429,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,778 cases. bcapture records the 7,856 marked
-`"source":"gnu"`, and the 922 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 8,239 rows, for 561 commands: 8,124 name a pinned reference program
-(327 of them with a `manual:` note, for a case bcapture did not record), 101 record
-our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 574 of 8,778 cases
-have no ORACLE row (574 of the 922 marked `manual`).
+The suites' manifests hold 11,649 cases. bcapture records the 10,631 marked
+`"source":"gnu"`, and the 1,018 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 11,106 rows, for 573 commands: 10,991 name a pinned reference
+program (403 of them with a `manual:` note, for a case bcapture did not record), 101
+record our own build's output checked by decoding it with the reference, and 14 name
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,649
+cases have no ORACLE row (578 of the 1,018 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

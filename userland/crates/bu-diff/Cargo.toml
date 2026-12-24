@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 bu-locale = { path = "../bu-locale" }
+bu-sys = { path = "../bu-sys" }

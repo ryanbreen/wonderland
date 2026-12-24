@@ -79,7 +79,7 @@
         "disk"
       ],
       "source": "gnu",
-      "fixture": "blank"
+      "fixture": "small-blank"
     },
     {
       "id": "json-no-table",
@@ -88,7 +88,792 @@
         "disk"
       ],
       "source": "gnu",
-      "fixture": "blank"
+      "fixture": "small-blank"
+    },
+    {
+      "id": "part-type-none",
+      "argv": [
+        "--part-type",
+        "disk",
+        "9",
+        "U"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "delete-one",
+      "argv": [
+        "--delete",
+        "disk",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "free",
+      "argv": [
+        "-F",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "verify",
+      "argv": [
+        "-V",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "no-act",
+      "argv": [
+        "-n",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "types-gpt",
+      "argv": [
+        "-T",
+        "-X",
+        "gpt"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "types-dos",
+      "argv": [
+        "--list-types"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "types-bad",
+      "argv": [
+        "-T",
+        "-X",
+        "foo"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "part-type",
+      "argv": [
+        "--part-type",
+        "disk",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "part-type-set",
+      "argv": [
+        "--part-type",
+        "disk",
+        "1",
+        "S"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "part-label-set",
+      "argv": [
+        "--part-label",
+        "disk",
+        "1",
+        "new name"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "part-uuid-set",
+      "argv": [
+        "--part-uuid",
+        "disk",
+        "1",
+        "11111111-2222-3333-4444-555555555559"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "part-attrs-set",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "1",
+        "LegacyBIOSBootable"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "disk-id",
+      "argv": [
+        "--disk-id",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "disk-id-set",
+      "argv": [
+        "--disk-id",
+        "disk",
+        "11111111-2222-3333-4444-55555555555a"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "geometry",
+      "argv": [
+        "-g",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "size",
+      "argv": [
+        "-s",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "append",
+      "argv": [
+        "-a",
+        "-q",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "resize-one",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "delete-all",
+      "argv": [
+        "--delete",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "activate-none",
+      "argv": [
+        "-A",
+        "disk",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "list-bytes",
+      "argv": [
+        "-l",
+        "--bytes",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "list-columns",
+      "argv": [
+        "-l",
+        "-o",
+        "Device,Start,End,Name",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "free-bytes",
+      "argv": [
+        "-F",
+        "--bytes",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "append-label",
+      "argv": [
+        "-a",
+        "-X",
+        "dos",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-headers",
+      "argv": [
+        "-X",
+        "gpt",
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-none",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-quit",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-write",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-abort",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-full",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "quit-table",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "quit-none",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "write-label",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "id-alone",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "label-option-alone",
+      "argv": [
+        "-X",
+        "gpt",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-none",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-beyond",
+      "argv": [
+        "-N",
+        "9",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-new",
+      "argv": [
+        "-N",
+        "2",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-over-append",
+      "argv": [
+        "-N",
+        "1",
+        "-a",
+        "-q",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "full-abort",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "extended-abort",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "extended-last",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "logical",
+      "argv": [
+        "-l",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-dump",
+      "argv": [
+        "-d",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-json",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-verify",
+      "argv": [
+        "-V",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-active",
+      "argv": [
+        "-A",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-type",
+      "argv": [
+        "--part-type",
+        "disk",
+        "5"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-beyond",
+      "argv": [
+        "--part-type",
+        "disk",
+        "9"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-replace",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "logical",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json-empty",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "fixture": "no-partitions",
+      "source": "gnu"
+    },
+    {
+      "id": "gpt-grows",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-grows-named",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "gpt-shrinks",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-moves-up",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-moves-down",
+      "argv": [
+        "-N",
+        "1",
+        "-q",
+        "disk"
+      ],
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-grows-too-much",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-moves-off",
+      "argv": [
+        "-N",
+        "2",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "sign-of-new",
+      "argv": [
+        "-a",
+        "-q",
+        "disk"
+      ],
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "type-letters",
+      "argv": [
+        "-a",
+        "-n",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "source": "gnu"
+    },
+    {
+      "id": "attrs-commas",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "GUID:60,RequiredPartition"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "attrs-numbers",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "60 61"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "attrs-mixed",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "60, 61 ,RequiredPartition , 62,"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "attrs-nothing-between",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "60,,61"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-grows",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-shrinks",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }

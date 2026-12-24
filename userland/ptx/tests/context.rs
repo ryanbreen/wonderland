@@ -43,3 +43,11 @@ fn right_reference_follows_the_full_gap() {
         "    brown fox jumps over the lazy   dog                        The quick   :2"
     );
 }
+
+#[test]
+fn a_context_does_not_begin_inside_a_character() {
+    // The reference has the rows of a, b, and c, and no keyword \u{e9}.
+    let text = index(&["-w", "8"], "\u{e9} a b c\n".as_bytes());
+    let rows: Vec<_> = text.lines().filter(|row| !row.contains('\u{e9}')).collect();
+    assert_eq!(rows, ["    /   a/", "    /   b/", "    /   c"]);
+}

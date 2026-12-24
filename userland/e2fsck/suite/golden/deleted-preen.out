@@ -1,0 +1,4 @@
+disk: Inode 12, i_blocks is 2, should be 6.  FIXED.
+disk: Deleted inode 24 has zero dtime.  FIXED.
+disk: Inode 19, i_blocks is 3, should be 28.  FIXED.
+disk: 21/24 files (0.0% non-contiguous), 41/60 blocks

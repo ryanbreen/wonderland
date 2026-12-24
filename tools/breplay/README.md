@@ -1,7 +1,9 @@
 # Replay a userland suite on a host
 
 `breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]` runs the cases in
-`SUITE/manifest.json` as the invoking account. Use an unprivileged account
+`SUITE/manifest.json` as the invoking account.
+`breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT` does that for
+[every suite](#every-suite). Use an unprivileged account
 except for chroot on Linux and FreeBSD as described below. It requires
 a trusted, prebuilt command for the host and a trusted suite. It does no
 installation or guest setup. On macOS, the guard checks the suite program's
@@ -11,9 +13,10 @@ cases. Keep the checkout and Python 3 available. Use the original debug or
 release path so the guard can select the matching profile and target.
 On macOS, Linux, and FreeBSD the runner builds from Wonderland's
 packages alone; the case runner it shares with btest is
-`userland/crates/bu-harness`. Only edges gated to Breenix targets reach a
-Breenix package. `tests/userland_workspace_test.py` checks the package
-graph and the files that the runner's own sources include.
+`userland/crates/bu-harness`. btest runs the same suites on Breenix. It needs
+that system's own accounts and processes, so it is in the Breenix repository,
+under `userspace/commands/btest`. Only edges gated to Breenix targets reach a
+Breenix package.
 
 For a multi-call link, pass `--package bu` to verify the Cargo artifact
 behind the link. Keep the suite manifest unchanged. Its program selects
@@ -50,6 +53,31 @@ Manifest values override defaults.
 The runner removes scratch after comparison and removes the root on return.
 It refuses an existing root, including a symlink.
 
+## Every suite
+
+`--all` looks for `SUITES/PROGRAM/suite/manifest.json`, and replays each suite whose program
+is in the directory BINARIES, one after another, each in a run of breplay of its own. It
+prints a line for each suite, then the totals, the reasons of the unsupported cases, and
+the programs that BINARIES lacks. Each failed case follows with its difference, and each
+suite that could not run with what breplay said. If breplay cannot look for a suite or a
+program, such as in a directory it may not search, it runs nothing and exits 2. For all the
+commands, install `bu`'s links and replay those:
+
+```sh
+userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
+tools/breplay/target/release/breplay --nice 15 --package bu --all userland/target/links userland userland/target/work
+```
+
+Exit 0 means that some suite ran and that nothing failed. Unsupported cases do not change
+it, unlike in a run of one suite: read their count. On Linux, the five suites that
+[need other container options](#linux) fail or report unsupported cases in a run without them.
+
+The suite of renice comes last. On a FreeBSD account with no other processes, its `user` case
+raises the nice value of the account's processes, breplay and the login shell among them, to
+19 after `--nice 15`. Log in again before another run, or snice's `change` case fails.
+
+## Helpers
+
 For suites that launch external `echo`, build the userland `echo` beside the
 command with the same target and profile. For example, build `-p find -p echo`
 and pass the path to `find` as usual. The runner copies the sibling executable
@@ -61,32 +89,43 @@ and verification steps. Build the helpers alongside the command as needed.
 | Suites | Additional sibling binaries |
 |---|---|
 | env | nice and nohup for SIGPIPE inheritance |
-| nice, setsid | true, false, or tty as named in the arguments |
+| nice, setsid | echo, true, false, or tty as named in the arguments |
 | choom | cat, which reads the adjustment back |
-| pipesz | echo, as named in the arguments |
+| setarch | echo, cat, or true as named in the arguments |
+| inetd | cat for `dispatch` |
+| wget | echo for `site-askpass` |
+| chrt, find, nohup, pipesz, prlimit, setpgid | echo, as named in the arguments |
 | enosys | echo, false, or uname as named in the arguments |
 | unshare | echo, for the case that changes nothing |
-| timeout, taskset, flock, xargs | true or false as named in the arguments, and echo and sleep for flock's `wait` |
+| timeout, taskset, flock, xargs | echo, true, or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
-| chroot | id or touch as named in the arguments, and psh for `shell` |
-| stdbuf | printenv |
-| man | head |
+| socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
+| chroot | id, pwd, or touch as named in the arguments, and psh for `shell` |
+| stdbuf | echo or printenv as named in the arguments |
+| man | head for `pager`, and less for the cases that start with `less` |
 | ed | cat for shell |
 | sed | stat for mode and permissions |
-| tar | cat for command, child-ignore, and child-reset, ln for check-link, and gzip for filter |
+| tar | cat for command, child-ignore, and child-reset, ln for check-link, gzip for filter, and lzop for lzop |
 | vi, ex | tr |
-| psh | cat, env, and kill |
-| watch | touch, cat |
+| psh | cat, env, kill, and sleep |
+| watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |
+| diff3, sdiff | diff, echo, false, and true, for the cases that start with `program` |
 | unshar | chmod, gzip, md5sum, mkdir, sed, touch, uudecode, and wc, for the archives |
 | zcmp, bzcmp, lzcmp, xzcmp | cmp |
 | zdiff, bzdiff, lzdiff, xzdiff | diff |
-| zgrep, zegrep, zfgrep, and the bz, lz, and xz commands of the same kinds | grep |
+| zgrep, zegrep, zfgrep, the bz, lz, and xz commands of the same kinds, and zstdgrep | grep |
 | zless | less and gzip |
 | xzless, lzless | less and xz |
 | zstdless | less and zstd |
 | zmore, xzmore, lzmore | more or grep, as selected by PAGER |
+
+The runner decides by the names of the program and the case which helpers a case gets, and
+whether it may use the shell or read a system file. Those lists are `helpers`, `shell`, and
+`unsupported` in `src/main.rs`, and `src/selectors.rs`. They are in the runner, so a suite
+cannot give its own cases more access. A new or renamed case that needs a helper or the
+shell needs a line there.
 
 The split filters and the zless, zstdless, xzless, and lzless preprocessors use the shell. The which suite
 looks up executable metadata without launching the named programs. It
@@ -182,11 +221,10 @@ other terminals, including the one that started the runner.
 The `resize` suite uses the same `SHELL=/bin/sh` value to select output
 syntax. It keeps the ordinary sandbox profile without shell access.
 
+## Host variants
+
 Host replay accepts an optional `SUITE/hosts.tsv`. Each row has three
-tab-separated fields. Case IDs refer to the shared manifest except for
-the external `switch_root` handoff. That check requires a disposable root.
-Its guest declaration records the tracking issue and leaves the manifest
-cases and their results unchanged.
+tab-separated fields. Case IDs refer to the shared manifest.
 
 | Case ID | Field | Value | Meaning |
 |---|---|---|---|
@@ -206,7 +244,6 @@ cases and their results unchanged.
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
 | `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status. |
-| `handoff` | `guest-unsupported` | `guest lacks the facility (#4290)` | The guest cannot isolate the root for the `switch_root` handoff. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
 
 An unsupported case takes one of the five reasons listed below. The test
@@ -270,6 +307,8 @@ the runner tries exclusive creation with the original bytes and removes
 the probe before launch. Only EILSEQ accounts for an unsupported output
 name. Other creation errors and cleanup errors fail the case.
 
+## Results
+
 The JSON result gives the program, counts, and per-case IDs, statuses, and
 diagnostics. Unsupported details are `privileged`, `keyboard`, `clock`,
 `console`, or `host lacks the facility`. An unrepresentable fixture or
@@ -318,7 +357,7 @@ runner launched by nohup or from a background shell ignores HUP, INT, or
 QUIT, and the case would otherwise inherit that through exec.
 It starts a session per case and cleans up the process group. On macOS,
 kill(2) returns EPERM for a group with only exiting members, and for an
-emptied group that the kernel has not released (#4054). Cleanup then accepts the
+emptied group that the kernel has not released. Cleanup then accepts the
 group if sysctl(3) lists no member that can still run. Child limits
 cover CPU time, file size, process count, and address space where supported.
 On FreeBSD the address-space limit is the case's memory plus the pages that the
@@ -327,16 +366,19 @@ maps 22 MiB, and a 32 MiB limit that counted them left malloc(3) no room to
 start, so each command died of SIGSEGV before it read its input.
 The process allowances on the Mac and Linux account for the invoking account's
 existing processes. Linux counts them per user ID across the host, including
-those in other containers (#4130). The runner finds the count before each case by
+those in other containers. The runner finds the count before each case by
 looking for the lowest limit that still permits a fork, then lets the case
 add 14 processes. If no limit permits a fork, the account or the container is
 full, and the case gets a limit of 14 for the whole account. A burst of other
 processes under the same ID during a case can still use up that room. Some Mac
 systems reject the address-space limit with EINVAL.
 
+## Linux
+
 Linux requires Landlock ABI 3 or later. For the musl baseline use the pinned
 bcapture Linux image with a non-root UID, read-only inputs, an executable
-work tmpfs, no capabilities, and no network.
+work tmpfs, no capabilities, and no network. The repository's
+[README](../../README.md#run-the-tests) has the whole command.
 
 Five suites need different container options.
 

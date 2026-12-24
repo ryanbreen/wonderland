@@ -1,0 +1,39 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:29435/dir/b.txt
+           => ‘-’
+Connecting to 127.0.0.1:29435... connected.
+220 Fixture FTP server ready.
+Logging in as ann ... 
+--> USER ann
+
+331 Password required.
+--> PASS Turtle Power!
+
+230 Login successful.
+--> SYST
+
+215 UNIX Type: L8
+--> PWD
+
+257 "/" is the current directory.
+--> TYPE I
+
+200 Type set to I.
+--> CWD /dir
+
+250 Directory changed.
+--> SIZE b.txt
+
+213 3
+--> PASV
+
+227 Entering Passive Mode (127,0,0,1,114,252).
+--> RETR b.txt
+
+150 Opening data connection.
+Length: 3 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+226 Transfer complete.
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [3]
+

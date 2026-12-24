@@ -23,24 +23,521 @@
       "fixture": "sample"
     },
     {
-      "id": "meter",
+      "id": "missing",
       "argv": [
-        "-fp",
-        "-s",
-        "2"
+        "absent"
       ],
       "source": "gnu"
     },
     {
-      "id": "timer",
+      "id": "missing-bytes",
       "argv": [
-        "-fte",
-        "-s",
-        "2"
+        {
+          "hex": "61ff62"
+        }
       ],
       "source": "gnu"
     },
-    {"id": "missing", "argv": ["absent"], "source": "gnu"},
-    {"id": "missing-bytes", "argv": [{"hex": "61ff62"}], "source": "gnu"}
+    {
+      "id": "fields",
+      "argv": [
+        "-fpteb",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-width",
+      "argv": [
+        "-fp",
+        "-w40",
+        "-i60",
+        "-s200000",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-narrow",
+      "argv": [
+        "-fp",
+        "-w10",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-over",
+      "argv": [
+        "-fp",
+        "-w40",
+        "-i60",
+        "-s50k",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-block",
+      "argv": [
+        "-fp",
+        "-ublock",
+        "-w40",
+        "-i60",
+        "-s150000",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-granular",
+      "argv": [
+        "-fp",
+        "-ugranular",
+        "-w40",
+        "-i60",
+        "-s170000",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bar-shaded",
+      "argv": [
+        "-fp",
+        "-ushaded",
+        "-w40",
+        "-i60",
+        "-s150000",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "empty",
+      "argv": [
+        "-fpteb",
+        "-i60",
+        "empty"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bytes",
+      "argv": [
+        "-fb",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bytes-si",
+      "argv": [
+        "-fkb",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bits",
+      "argv": [
+        "-f8b",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "lines",
+      "argv": [
+        "-flbp",
+        "-w50",
+        "-i60",
+        "lines",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "lines-size",
+      "argv": [
+        "-flp",
+        "-s5",
+        "-w50",
+        "-i60",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "zeros",
+      "argv": [
+        "-f0b",
+        "-i60"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "name",
+      "argv": [
+        "-fb",
+        "-Ncopy",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "format",
+      "argv": [
+        "-f",
+        "-w60",
+        "-i60",
+        "-F",
+        "%N|%b|%t|%20p|%{bar-plain}|%{progress-amount-only}|%%|%z",
+        "-Nx",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "format-colors",
+      "argv": [
+        "-f",
+        "-i60",
+        "-F",
+        "%{sgr:red,bold}%b%{sgr:reset}",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "numeric",
+      "argv": [
+        "-n",
+        "-i60",
+        "-s300000",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "numeric-bytes",
+      "argv": [
+        "-nb",
+        "-i60",
+        "block"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-q",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "stop",
+      "argv": [
+        "-q",
+        "-S",
+        "-s5",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "stop-second",
+      "argv": [
+        "-q",
+        "-S",
+        "-s12",
+        "lines",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "stop-lines",
+      "argv": [
+        "-q",
+        "-lS",
+        "-s2",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "size-of",
+      "argv": [
+        "-fp",
+        "-w40",
+        "-i60",
+        "-s@lines",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "limit",
+      "argv": [
+        "-q",
+        "-L1M",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "buffer",
+      "argv": [
+        "-q",
+        "-B3",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "discard",
+      "argv": [
+        "-q",
+        "-X",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "sync",
+      "argv": [
+        "-q",
+        "-Y",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "skip-errors",
+      "argv": [
+        "-q",
+        "-E",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "store",
+      "argv": [
+        "-fb",
+        "-i60",
+        "-U-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "stats-early",
+      "argv": [
+        "-v",
+        "-i60",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "some-missing",
+      "argv": [
+        "-q",
+        "lines",
+        "absent",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "directory",
+      "argv": [
+        "-q",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-limit",
+      "argv": [
+        "-Lx",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-interval",
+      "argv": [
+        "-ix",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-width",
+      "argv": [
+        "-wx",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-size",
+      "argv": [
+        "-s1kB",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-size-file",
+      "argv": [
+        "-s@absent",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-buffer",
+      "argv": [
+        "-B",
+        "",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-window",
+      "argv": [
+        "-mx",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-watch",
+      "argv": [
+        "-q",
+        "-dx"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-output",
+      "argv": [
+        "-q",
+        "-oabsent/x",
+        "lines"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "unsized",
+      "argv": [
+        "-fb",
+        "-i60"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "last-written",
+      "argv": [
+        "-f",
+        "-A8",
+        "-i60",
+        "lines"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "previous-line",
+      "argv": [
+        "-fl",
+        "-i60",
+        "-F",
+        "%6L|",
+        "lines"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "store-stop",
+      "argv": [
+        "-q",
+        "-S",
+        "-l",
+        "-s2",
+        "-U-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "store-input",
+      "argv": [
+        "-q",
+        "-o",
+        "backup",
+        "-U",
+        "data",
+        "data"
+      ],
+      "source": "manual",
+      "fixture": "backup",
+      "tree": [
+        "backup",
+        "data"
+      ]
+    },
+    {"id": "store-missing", "argv": ["-q", "-o", "data", "-U", "store", "data"], "source": "gnu", "tree": ["data", "store"]}
   ]
 }

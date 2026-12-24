@@ -1,4 +1,4 @@
-//! accton(8): turn process accounting on or off with acct(2) (Breenix K55).
+//! accton(8): turn process accounting on or off with acct(2).
 //! The kernel appends an acct(5) record to the file as each process ends.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};

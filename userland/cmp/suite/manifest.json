@@ -188,6 +188,19 @@
       "env": {
         "LC_ALL": "C"
       }
-    }
+    },
+    {"id": "no-operand", "argv": ["-l"], "source": "gnu"},
+    {"id": "extra-operand", "argv": ["a", "b", "1", "2", "3"], "source": "gnu"},
+    {"id": "bad-skip", "argv": ["a", "b", "x"], "source": "gnu"},
+    {"id": "same-folder", "argv": [".", "."], "source": "gnu"},
+    {"id": "same-closed", "argv": ["closed", "closed"], "fixture": "same-closed", "source": "manual"},
+    {"id": "same-closed-quiet", "argv": ["-s", "closed", "closed"], "fixture": "same-closed", "source": "manual"},
+    {"id": "same", "argv": ["-l", "left", "left"], "fixture": "pair", "source": "gnu"},
+    {"id": "same-skip", "argv": ["-i1:2", "left", "left"], "fixture": "pair", "source": "gnu"},
+    {"id": "directory", "argv": ["-s", "a", "a/f"], "fixture": "tree", "source": "gnu"},
+    {"id": "same-directory", "argv": ["a", "a"], "fixture": "tree", "source": "gnu"},
+    {"id": "no-file", "argv": ["a", "missing"], "fixture": "tree", "source": "gnu"},
+    {"id": "large-limit", "argv": ["-n", "9223372036854775808", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "large-skip", "argv": ["left", "right", "9223372036854775808"], "fixture": "pair", "source": "gnu"}
   ]
 }

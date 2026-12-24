@@ -48,7 +48,7 @@ bu-shared = { path = "../crates/bu-shared" }
 [dependencies]
 one = { path = "../one" }
 """)
-        # A test helper does not reach the program two installs.
+        # A development dependency is not part of two's program.
         self.package("userland/two", "lib", "main", tail="""
 [dev-dependencies]
 bu-shared = { path = "../crates/bu-shared" }
@@ -173,7 +173,7 @@ class BumpVersionsTest(Tree):
 
         self.write("userland/two/src/lib.rs", "pub const A: u8 = 1;\n")
         self.commit()
-        # A second box can still be at the first base. one stays as it is.
+        # A second host can still be at the first base. one stays as it is.
         self.assertEqual([row[:3] for row in self.rows(self.base)],
                          [["bu", "0.1.1", "0.1.2"], ["two", "0.1.0", "0.1.1"]])
         self.assertIn(f"base {target}", (self.root / RECORD).read_text())

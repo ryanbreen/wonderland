@@ -5,11 +5,15 @@ mod age;
 mod cleanup;
 mod command_options;
 mod commands;
+mod defaults;
 mod edit;
+mod failure;
 mod options;
 mod store;
-use bu_accounts::{self as ac, parse, Result};
+mod subids;
+use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew};
+use failure::{Failure, Kind, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -20,7 +24,7 @@ use std::{
 use store::*;
 
 fn ioerr(e: std::io::Error) -> String {
-    e.to_string()
+    bu_diag::file_error(&e)
 }
 fn path(v: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(v))
@@ -46,17 +50,48 @@ fn source_day() -> u32 {
     }
 }
 fn number(v: &[u8]) -> Result<u32> {
-    parse::id(v).ok_or_else(|| "invalid number".into())
+    parse::id(v).ok_or_else(|| Kind::Value.with("invalid number"))
 }
+/// A name that a record may have.
 fn name(v: &[u8]) -> Result<&[u8]> {
+    if parse::known_name(v) {
+        Ok(v)
+    } else {
+        Err(Kind::Value.with("invalid name"))
+    }
+}
+/// A name for a new account.
+fn new_user(v: &[u8]) -> Result<&[u8]> {
     if parse::valid_name(v) {
         Ok(v)
     } else {
-        Err("invalid name".into())
+        Err(Kind::Login.with(format!("invalid user name '{}'", shown(v))))
+    }
+}
+/// A name for a new group.
+fn new_group(v: &[u8]) -> Result<&[u8]> {
+    if parse::valid_name(v) && v.len() <= 32 {
+        Ok(v)
+    } else {
+        Err(Kind::Value.with(format!("invalid group name '{}'", shown(v))))
+    }
+}
+/// A home directory or a shell for a new or changed account.
+fn absolute<'a>(what: &str, v: &'a [u8]) -> Result<&'a [u8]> {
+    if parse::absolute(v) {
+        Ok(v)
+    } else {
+        Err(Kind::Value.with(format!("invalid {what} '{}'", shown(v))))
     }
 }
 struct Args<'a>(bu_opt::Parsed<'a>);
 impl Args<'_> {
+    fn none() -> Self {
+        Self(bu_opt::Parsed {
+            options: vec![],
+            operands: vec![],
+        })
+    }
     fn get(&self, key: &str) -> Option<&[u8]> {
         self.0
             .options
@@ -66,36 +101,41 @@ impl Args<'_> {
             .value
             .map(OsStrExt::as_bytes)
     }
+    /// Every value of an option that may repeat, in order.
+    fn all<'b>(&'b self, key: &'b str) -> impl DoubleEndedIterator<Item = &'b [u8]> {
+        let options = self.0.options.iter().filter(move |o| o.name == key);
+        options.filter_map(|o| o.value.map(OsStrExt::as_bytes))
+    }
     fn has(&self, key: &str) -> bool {
         self.0.options.iter().any(|o| o.name == key)
     }
 }
 fn root_path(tool: &str, args: &Args) -> Result<PathBuf> {
     if args.has("prefix") && args.has("root") {
-        return Err("choose one root".into());
+        return Err(Kind::Combination.with("choose one root"));
     }
     let root = args.get("prefix").or(args.get("root")).map(path);
     if matches!(tool, "pwck" | "grpck") && !args.0.operands.is_empty() {
         let [a, b] = args.0.operands.as_slice() else {
-            return Err("expected both account files".into());
+            return Err(Kind::Combination.with("expected both account files"));
         };
         // A file that does not open is reported before the paths are compared.
         for file in [a, b] {
             if fs::File::open(file).is_err() {
-                return Err(format!("cannot open {}", bu_diag::option_value(file)));
+                return Err(Kind::Status(3).with(format!("cannot open {}", bu_diag::option_value(file))));
             }
         }
         let dir = Path::new(a)
             .parent()
             .and_then(Path::parent)
-            .ok_or("expected paths under etc")?;
+            .ok_or(Kind::Combination.with("expected paths under etc"))?;
         let (first, second) = if tool == "pwck" {
             ("etc/passwd", "etc/shadow")
         } else {
             ("etc/group", "etc/gshadow")
         };
         if root.is_some() || dir.join(first) != Path::new(a) || dir.join(second) != Path::new(b) {
-            return Err("expected account files from the same root".into());
+            return Err(Kind::Combination.with("expected account files from the same root"));
         }
         return Ok(if dir.as_os_str().is_empty() {
             PathBuf::from(".")
@@ -106,26 +146,59 @@ fn root_path(tool: &str, args: &Args) -> Result<PathBuf> {
     Ok(root.unwrap_or(Path::new("/")).to_owned())
 }
 
+/// Whether `root` is this system's own. One that cannot be reached is refused.
+fn is_live(root: &Path) -> Result<bool> {
+    let found = fs::canonicalize(root).map_err(|e| {
+        let (root, why) = (root.as_os_str(), bu_diag::file_error(&e));
+        let root = bu_diag::option_value(root);
+        Kind::Status(3).with(format!("cannot access chroot directory {root}: {why}"))
+    })?;
+    Ok(found == Path::new("/"))
+}
+
 fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Result<()> {
     let lock = ac::Lock::acquire_prefix(root)?;
     let old = Db::load(root)?;
     let mut db = old.clone();
+    let mut files = edit::Files::default();
     let check = matches!(tool, "pwck" | "grpck");
     if check {
         if args.has("sort") && args.has("read-only") {
-            return Err("cannot sort in read-only mode".into());
+            return Err(Kind::Combination.with("-s and -r are incompatible"));
         }
         edit::check(&mut db, tool, args, root)?;
     } else {
         old.validate_edit()?;
-        let user = name(target)?;
+        let user = target;
         match tool {
             "chage" => age::change(&mut db, args, user)?,
             "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, user)?,
-            _ => edit::user(&mut db, tool, args, root, user, live)?,
+            _ => files = edit::user(&mut db, tool, args, root, user, live)?,
         }
     }
-    let result = ac::replace_set(root, &db.writes(root, &old)?, &mut || Ok(()));
+    let writes = db.writes(root, &old)?;
+    // The original looks at the plain fields only.
+    let fields = [
+        "comment",
+        "expiredate",
+        "gid",
+        "home",
+        "inactive",
+        "login",
+        "non-unique",
+        "prefix",
+        "root",
+        "shell",
+        "uid",
+    ];
+    let field = |o: &bu_opt::OptionValue| fields.contains(&o.name);
+    if tool == "usermod" && writes.is_empty() && args.0.options.iter().all(field) {
+        println!("usermod: no changes");
+    }
+    let made = files.before(root)?;
+    ac::replace_set(root, &writes, &mut || Ok(()))?;
+    made.keep();
+    let result = files.after(root, tool);
     drop(lock);
     result
 }
@@ -140,55 +213,32 @@ fn deferred() -> Result<bu_sys::SignalSet> {
             }
         }
     }
-    blocked.block().map_err(ioerr)
+    Ok(blocked.block().map_err(ioerr)?)
 }
 
-fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
-    if let Some((help, specs)) = command_options::options(tool) {
-        let a = Args(match bu_opt::getopt_native(specs, argv) {
-            Ok(parsed) => parsed,
-            Err(message) if tool == "lslogins" => {
-                use std::io::Write;
-                let mut stderr = std::io::stderr().lock();
-                stderr.write_all(b"lslogins: ").map_err(ioerr)?;
-                stderr.write_all(message.as_bytes()).map_err(ioerr)?;
-                writeln!(stderr, "\nTry 'lslogins --help' for more information.").map_err(ioerr)?;
-                return Err(String::new());
-            }
-            Err(_) => return Err("invalid option or missing value".into()),
-        });
-        if a.has("help") {
-            print!("{help}");
-            return Ok(());
-        }
-        if a.has("version") {
-            println!("{}", bu_diag::version_line(tool, version));
-            return Ok(());
-        }
-        return commands::execute(tool, &a);
+/// useradd, chage, pwck, and the others that share `edit` and `run`.
+fn execute(tool: &str, args: &Args) -> Result<()> {
+    let root = root_path(tool, args)?;
+    let live = is_live(&root)?;
+    if args.has("selinux-user") {
+        return Err(Kind::Status(3).with(match args.has("prefix") {
+            true => "-Z cannot be used with --prefix",
+            false => "-Z requires SELinux enabled kernel",
+        }));
     }
-    let (help, options) = options::options(tool);
-    let args =
-        Args(bu_opt::getopt_native(options, argv).map_err(|_| "invalid option or missing value")?);
-    if args.has("help") {
-        print!("{help}");
-        return Ok(());
+    let defaults = tool == "useradd" && args.has("defaults");
+    if defaults && !defaults::changes(args)? {
+        return defaults::show(&root);
     }
-    if args.has("version") {
-        println!("{}", bu_diag::version_line(tool, version));
-        return Ok(());
-    }
-    let root = root_path(tool, &args)?;
-    let live = fs::canonicalize(&root).map_err(ioerr)? == Path::new("/");
     let (real, effective) = bu_sys::user_ids();
     if real != effective || (live && effective != 0) {
         return Err("root required".into());
     }
-    let target = if matches!(tool, "pwck" | "grpck") {
+    let target = if defaults || matches!(tool, "pwck" | "grpck") {
         b"-".as_slice()
     } else {
         let [login] = args.0.operands.as_slice() else {
-            return Err("expected one name".into());
+            return Err(Kind::Combination.with("expected one name"));
         };
         login.as_bytes()
     };
@@ -196,7 +246,10 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
     // Defer termination through the commit, directory sync, lock release,
     // and audit. The kernel releases the POSIX lock even on abrupt exit.
     let previous = deferred()?;
-    let operation = || run(tool, &args, &root, target, live);
+    let operation = || match defaults {
+        true => defaults::change(&root, args),
+        false => run(tool, args, &root, target, live),
+    };
     let result = if matches!(tool, "pwck" | "grpck") && !args.has("sort")
         || tool == "chage" && args.has("list")
     {
@@ -205,8 +258,8 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
         cleanup::guarded(&root, operation)
     };
     if live {
-        let label = if parse::valid_name(target) {
-            std::str::from_utf8(target).map_err(|_| "invalid name")?
+        let label = if parse::known_name(target) {
+            std::str::from_utf8(target).unwrap_or("-")
         } else {
             "-"
         };
@@ -223,69 +276,30 @@ pub fn debian(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -
 
 /// Run a shadow tool; `version` is the command's own.
 pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
-    match execute(tool, version, &argv.skip(1).collect::<Vec<_>>()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            // adduser(8) reports as "fatal: ..." without its name.
-            if e.starts_with("fatal: ") {
-                eprintln!("{e}")
-            } else if !e.is_empty() {
-                eprintln!("{tool}: {e}")
-            }
-            ExitCode::from(exit_status(tool, &e))
-        }
-    }
-}
-
-fn exit_status(tool: &str, error: &str) -> u8 {
-    if tool == "adduser"
-        && error.starts_with("fatal: The user `")
-        && error.ends_with("' already exists.")
-    {
-        return 11;
-    }
-    if tool == "passwd" {
-        return match error {
-            "unlock would leave a passwordless account" => 3,
-            "password file busy" => 5,
-            "invalid option or missing value"
-            | "expected one name"
-            | "invalid number"
-            | "incompatible options" => 6,
-            _ => 1,
-        };
-    }
-    // The reference names the account in these, so they match by shape.
-    let named = |kind: &str, tail: &str| {
-        error.starts_with(kind) && error.ends_with(tail) && error.contains(" '")
+    let argv: Vec<_> = argv.skip(1).collect();
+    let diag = bu_diag::Diagnostics(tool);
+    let shared = command_options::options(tool);
+    let (help, specs) = shared.unwrap_or_else(|| options::options(tool));
+    let args = match bu_opt::getopt_native(specs, &argv) {
+        Ok(parsed) => Args(parsed),
+        Err(wrong) => return diag.usage_os(&wrong, Kind::Option.status(tool)),
     };
-    match error {
-        "invalid option or missing value"
-        | "expected one name"
-        | "incompatible options"
-        | "append requires groups"
-        | "supply a name or ID"
-        | "choose one root" => 2,
-        _ if matches!(tool, "pwck" | "grpck") && error.starts_with("cannot open ") => 3,
-        _ if matches!(tool, "pwck" | "grpck") => 2,
-        _ if named("user", "' does not exist") || named("group", "' does not exist") => {
-            match tool {
-                "chfn" | "chsh" => 1,
-                "gpasswd" => 3,
-                _ => 6,
-            }
+    if args.has("help") {
+        return diag.report_help(help, 0);
+    }
+    if args.has("version") {
+        return diag.report_version(version, 0);
+    }
+    let result = match shared {
+        Some(_) => commands::execute(tool, &args),
+        None => execute(tool, &args),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            why.report(tool);
+            ExitCode::from(why.kind.status(tool))
         }
-        _ if named("user", "' already exists") || named("group", "' already exists") => 9,
-        _ if error.starts_with("cannot remove the primary group of user '") => 8,
-        "invalid number" | "invalid name" | "invalid date" => 3,
-        "ID reserved or already in use" | "group ID in use" => 4,
-        "unknown account or group" | "unknown group" => 6,
-        "user has running processes" => 8,
-        "account already exists"
-        | "group already exists"
-        | "group exists"
-        | "login already in use" => 9,
-        _ => 1,
     }
 }
 

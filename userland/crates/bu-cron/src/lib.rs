@@ -1,15 +1,59 @@
-//! Personal crontab(5) records. Each job sees only preceding assignments.
+//! crontab(5) records, personal and system. Each job sees only preceding assignments.
 #![forbid(unsafe_code)]
 pub mod anacron;
+pub mod mail;
 pub mod rotate;
 pub mod spool;
 use bu_time::{Timestamp, Zone};
-use std::{collections::BTreeMap, io};
-pub type Env = BTreeMap<Vec<u8>, Vec<u8>>;
+use std::io;
+/// Assignments in the order of the table, which a job's mail repeats.
+#[derive(Clone, Default)]
+pub struct Env(Vec<(Vec<u8>, Vec<u8>)>);
+impl Env {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn get(&self, name: &[u8]) -> Option<&Vec<u8>> {
+        self.0.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+    /// A second assignment replaces the value in the first one's place.
+    pub fn insert(&mut self, name: Vec<u8>, value: Vec<u8>) {
+        match self.0.iter_mut().find(|(k, _)| *k == name) {
+            Some(slot) => slot.1 = value,
+            None => self.0.push((name, value)),
+        }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.0.iter().map(|(k, v)| (k.as_slice(), v.as_slice()))
+    }
+}
+/// Why a table was refused, and the line that the reference names.
+#[derive(Debug)]
+pub struct Fault {
+    pub line: usize,
+    pub reason: &'static str,
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid crontab: line {}: {}", self.line, self.reason)
+    }
+}
+impl std::error::Error for Fault {}
+pub const NO_NEWLINE: &str = "missing newline before EOF";
+fn fault(line: usize, reason: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, Fault { line, reason })
+}
 pub struct Job {
     pub env: Env,
+    /// The account that a system table names, empty in a personal table.
+    pub user: Vec<u8>,
     pub command: Vec<u8>,
     pub input: Vec<u8>,
+    /// The command as its line gives it.
+    pub text: Vec<u8>,
+    /// The fields that start with an asterisk, from bit 0: minute, hour, day of the
+    /// month, and day of the week.
+    pub stars: u8,
     calendar: Option<Calendar>,
     zone: Zone,
 }
@@ -35,17 +79,22 @@ fn value(s: &[u8], field: usize) -> Option<u8> {
     }
     std::str::from_utf8(s).ok()?.parse().ok()
 }
+const LIMITS: [(u8, u8); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
+/// The minutes, hours, or days that a field names. A range that runs backward and
+/// a step after a single number are accepted and match nothing, as Debian's cron
+/// was seen to do, so that one such line does not stop the rest of a table.
 fn mask(s: &[u8], field: usize) -> Option<u64> {
-    let (min, max) = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)][field];
+    let (min, max) = LIMITS[field];
     let mut bits = 0;
     for part in s.split(|&c| c == b',') {
         let mut parts = part.split(|&c| c == b'/');
         let range = parts.next()?;
         let step = match parts.next() {
             None => 1,
-            Some(s) if range == b"*" || range.contains(&b'-') => value(s, 0)?,
-            _ => return None,
+            Some(s) => value(s, 0)?,
         };
+        let single = !range.contains(&b'-') && range != b"*";
+        let stepped = part.contains(&b'/');
         if step == 0 || parts.next().is_some() {
             return None;
         }
@@ -57,8 +106,11 @@ fn mask(s: &[u8], field: usize) -> Option<u64> {
             let n = value(range, field)?;
             (n, n)
         };
-        if start < min || end > max || end < start {
+        if start < min || end < min || start > max || end > max {
             return None;
+        }
+        if single && stepped {
+            continue;
         }
         for n in (start..=end).step_by(step.into()) {
             bits |= 1 << if field == 4 { n % 7 } else { n };
@@ -101,8 +153,72 @@ fn command(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
     }
     (cmd, stdin)
 }
-fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
+/// What crontab(1) says about a step that is longer than its field. The daemon says
+/// nothing. `never` adds the fields that can never match, which the reference
+/// accepts without a word.
+pub fn warnings(data: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in data.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start) {
+        if line.is_empty() || matches!(line[0], b'#' | b'@') || assignment(line).is_some() {
+            continue;
+        }
+        let fields = line
+            .split(u8::is_ascii_whitespace)
+            .filter(|w| !w.is_empty());
+        for (field, word) in fields.take(5).enumerate() {
+            for part in word.split(|&c| c == b',') {
+                let step = part
+                    .iter()
+                    .position(|&c| c == b'/')
+                    .and_then(|i| value(&part[i + 1..], 0));
+                if let Some(n) = step.filter(|n| *n > LIMITS[field].1) {
+                    out.push(format!(
+                        "Warning: Step size {n} higher than possible maximum of {}",
+                        LIMITS[field].1
+                    ));
+                }
+                if mask(part, field) == Some(0) {
+                    out.push(format!(
+                        "Warning: {} never matches, so its job never runs",
+                        String::from_utf8_lossy(part)
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+type Pair<'a> = (&'a [u8], &'a [u8]);
+/// `NAME = value`, with the matching quotes around the name or the value removed.
+/// `Some(None)` is an assignment whose quotes do not match.
+fn assignment(line: &[u8]) -> Option<Option<Pair<'_>>> {
+    let i = line.iter().position(|&c| c == b'=')?;
+    let quoted = |s: &[u8]| matches!(s.first(), Some(b'\'' | b'"'));
+    let mut key = line[..i].trim_ascii_end();
+    if key.len() > 2 && quoted(key) && key.last() == key.first() {
+        key = &key[1..key.len() - 1];
+    }
+    if key.is_empty() || !key.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+        return None;
+    }
+    let mut val = line[i + 1..].trim_ascii();
+    if quoted(val) {
+        if val.len() < 2 || val.last() != val.first() {
+            return Some(None);
+        }
+        val = &val[1..val.len() - 1];
+    }
+    Some(Some((key, val)))
+}
+fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
     let special = line.starts_with(b"@");
+    // Each word stands for a table entry of its own, whatever its fields say here.
+    let mut stars = match line.split(u8::is_ascii_whitespace).next()? {
+        b"@hourly" => 2,
+        b"@weekly" => 4,
+        b"@monthly" | b"@yearly" | b"@annually" => 8,
+        _ => 0,
+    };
     let mut spec = if special {
         match token(&mut line)? {
             b"@reboot" => b"".as_slice(),
@@ -127,8 +243,11 @@ fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
             if i < 2 && word.contains(&b'*') {
                 fixed = false
             }
-            if (i == 2 || i == 4) && word.starts_with(b"*") {
-                either = false
+            if word.starts_with(b"*") {
+                either &= i != 2 && i != 4;
+                if !special {
+                    stars |= [1, 2, 4, 0, 8][i];
+                }
             }
             *slot = mask(word, i)?;
         }
@@ -141,59 +260,101 @@ fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
             fixed,
         })
     };
+    let user = if system {
+        token(&mut line)?.to_vec()
+    } else {
+        Vec::new()
+    };
+    let text = line.to_vec();
     let (command, input) = command(line);
     if command.is_empty() || command.iter().all(u8::is_ascii_whitespace) {
         return None;
     }
-    let zone = match env.get(b"CRON_TZ".as_slice()) {
+    let zone = match env.get(b"CRON_TZ") {
         Some(tz) => Zone::load(Some(std::str::from_utf8(tz).ok()?)),
         None => Zone::load(std::env::var("TZ").ok().as_deref()),
     }
     .ok()?;
     Some(Job {
         env: env.clone(),
+        user,
         calendar,
         command,
         input,
+        text,
+        stars,
         zone,
     })
 }
+/// A personal table: five fields or an @ name, and then the command.
 pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    if data.contains(&0) || (!data.is_empty() && !data.ends_with(b"\n")) {
-        return Err(invalid());
+    table(data, false, true)
+}
+/// /etc/crontab and /etc/cron.d, whose lines name an account before the command.
+pub fn parse_system(data: &[u8]) -> io::Result<Vec<Job>> {
+    table(data, true, true)
+}
+/// The entries of a table that may have mistakes, without the lines that have them.
+pub fn valid(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
+    table(data, system, false)
+}
+fn table(data: &[u8], system: bool, strict: bool) -> io::Result<Vec<Job>> {
+    if strict && !data.is_empty() && !data.ends_with(b"\n") {
+        return Err(fault(0, NO_NEWLINE));
     }
     let mut env = Env::new();
     let mut jobs = Vec::new();
     let mut size = 0usize;
-    for line in data.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start) {
+    // A last line that nothing ends is no entry.
+    let whole = data.iter().rposition(|&b| b == b'\n').unwrap_or(0);
+    for (n, line) in data[..whole].split(|&b| b == b'\n').enumerate() {
+        let line = line.trim_ascii_start();
         if line.is_empty() || line[0] == b'#' {
             continue;
         }
-        if let Some(i) = line.iter().position(|&c| c == b'=') {
-            let key = line[..i].trim_ascii_end();
-            if !key.is_empty() && key.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                let mut val = line[i + 1..].trim_ascii();
-                if matches!(val.first(), Some(b'\'' | b'"')) {
-                    if val.len() < 2 || val.last() != val.first() {
-                        return Err(invalid());
-                    }
-                    val = &val[1..val.len() - 1];
-                }
-                env.insert(key.to_vec(), val.to_vec());
-                continue;
+        if strict && line.contains(&0) {
+            return Err(fault(n + 1, "bad command"));
+        }
+        if let Some(pair) = assignment(line) {
+            match pair {
+                Some((key, val)) => env.insert(key.to_vec(), val.to_vec()),
+                None if strict => return Err(fault(n + 1, "bad command")),
+                None => (),
             }
+            continue;
         }
         size += env
             .iter()
             .map(|(k, v)| 64 + k.len() + v.len())
             .sum::<usize>();
         if size > 4 * 1024 * 1024 || jobs.len() >= 1000 {
-            return Err(invalid());
+            return Err(fault(n + 1, "too many entries"));
         }
-        jobs.push(entry(line, &env).ok_or_else(invalid)?)
+        if let Some(job) = entry(line, &env, system) {
+            jobs.push(job)
+        } else if strict {
+            let mut rest = line;
+            // The reference counts the line of an unknown @ name one short.
+            return Err(match token(&mut rest) {
+                Some(word) if word.starts_with(b"@") && !SPECIAL.contains(&word) => {
+                    fault(n, "bad time specifier")
+                }
+                _ => fault(n + 1, "bad command"),
+            });
+        }
     }
     Ok(jobs)
 }
+const SPECIAL: [&[u8]; 8] = [
+    b"@reboot",
+    b"@yearly",
+    b"@annually",
+    b"@monthly",
+    b"@weekly",
+    b"@daily",
+    b"@midnight",
+    b"@hourly",
+];
 impl Job {
     // cron(8) treats a wall-clock change under three hours specially
     // for fixed hours and minutes. An empty history is daemon startup.

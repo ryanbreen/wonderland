@@ -1,0 +1,4 @@
+Only in l/one: null
+diff -rN l/one/text r/one/text
+1d0
+< text

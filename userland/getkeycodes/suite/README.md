@@ -6,8 +6,7 @@ Operands are ignored.
 
 What getkeycodes does on a console was observed by running the reference in the same
 image with its console requests answered by a stand-in console, a preloaded
-library that answers from given tables and records each request, as Breenix's
-docs/console/requests-capture.txt describes. The stand-in console cannot run
+library that answers from given tables and records each request. The stand-in console cannot run
 under btest or breplay, so the host tests in `src/lib.rs` hold what it recorded:
 
 - the whole table when keycodes differ from their scancodes from 5 on, and its

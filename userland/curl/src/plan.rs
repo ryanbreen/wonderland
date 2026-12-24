@@ -1,7 +1,7 @@
 //! Which transfers the command makes, and in which order: one for each value
 //! of each URL, one after the other or, with -Z, at the same time.
 use super::{
-    console, form,
+    address, console, form,
     glob::{self, Glob},
     login, message,
     meter::Board,
@@ -14,20 +14,41 @@ use super::{
 use std::{
     collections::VecDeque,
     io::Write,
-    sync::{atomic::Ordering::Relaxed, Arc, Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Mutex, OnceLock, PoisonError,
+    },
     time::{Duration, Instant},
 };
+
+/// The file of -D.
+pub(crate) type Dump = Mutex<Option<Box<dyn Write + Send>>>;
 
 /// What the transfers of one operation have in common.
 pub(crate) struct Plan {
     pub(crate) opts: Options,
-    pub(crate) body: Option<Payload>,
+    data: Option<Payload>,
+    forms: Forms,
     pub(crate) since: Option<Since>,
-    /// The file of -D.
-    pub(crate) dump: Mutex<Option<Box<dyn Write + Send>>>,
+    pub(crate) dump: Dump,
     urls: Vec<Address>,
     outputs: Vec<Output>,
     uploads: Vec<Text>,
+    /// Whether a transfer went to the web, so that the files of -c, --hsts, and
+    /// --alt-svc have something to say.
+    pub(crate) web: AtomicBool,
+}
+
+/// The form of -F as the web takes it, and as a mail. A URL that needs one of
+/// them makes it, since the files of a form can be large.
+#[derive(Default)]
+struct Forms([OnceLock<Result<Option<Payload>, Error>>; 2]);
+impl Forms {
+    fn get(&self, opts: &Options, url: &[u8]) -> Result<Option<&Payload>, Error> {
+        let mail = address::mail(&address::Parts::read(Some(opts), url).scheme);
+        let form = self.0[usize::from(mail)].get_or_init(|| form::build(opts, mail));
+        form.as_ref().map(Option::as_ref).map_err(|error| *error)
+    }
 }
 
 /// One transfer.
@@ -76,6 +97,10 @@ fn conflict(opts: &Options, upload: bool, form: bool) -> bool {
 }
 
 impl Plan {
+    /// What the transfer of a URL sends, if it is no file of -T.
+    pub(crate) fn body(&self, url: &[u8]) -> Result<Option<&Payload>, Error> {
+        Ok(self.forms.get(&self.opts, url)?.or(self.data.as_ref()))
+    }
     /// The code of an error that the user knows about already.
     fn new(operation: Operation, shared: &Shared) -> Result<Self, u8> {
         let Operation {
@@ -88,8 +113,15 @@ impl Plan {
             console::complain(error);
             error.0
         };
-        let form = form::build(&opts).map_err(tell)?;
-        if conflict(&opts, !uploads.is_empty(), form.is_some()) {
+        // Whatever is wrong with the form shows before the first transfer.
+        let forms = Forms::default();
+        let first = urls.first().map_or(&b""[..], |url| url.text);
+        let form = match forms.get(&opts, first) {
+            // The transfer itself says that a file is not there.
+            Err(transfer::UNREAD) => true,
+            form => form.map_err(tell)?.is_some(),
+        };
+        if conflict(&opts, !uploads.is_empty(), form) {
             return Err(2);
         }
         if urls.is_empty() {
@@ -99,23 +131,26 @@ impl Plan {
             return Err(2);
         }
         if opts.has("engine") {
-            return Err(tell((53, "OpenSSL engine not found")));
+            // Debian's curl looks for a library that the system comes without.
+            return Err(tell((53, "Failed to initialize provider: error:12800067:DSO support routines::could not load the shared library")));
         }
         if outputs.len().max(uploads.len()) > urls.len() {
             console::warn("Got more output options than URLs");
         }
-        if opts.has("remote-header-name") && opts.has("continue-at") {
-            console::detail("--continue-at and --remote-header-name cannot be combined");
+        if opts.has("remote-header-name") && opts.get("continue-at") == Some(b"-") {
+            // This shows even with -s.
+            console::say(b"curl: --continue-at and --remote-header-name cannot be combined\n");
+            console::hint();
             return Err(2);
         }
         login::complete(&mut opts).map_err(tell)?;
-        let body = form.or_else(|| opts.payload().filter(|_| !opts.has("get")));
+        let data = opts.payload().filter(|_| !form && !opts.has("get"));
         if let Some(verb) = opts.get("request") {
             let own: &[u8] = if !uploads.is_empty() {
                 b"PUT"
             } else if opts.has("head") {
                 b"HEAD"
-            } else if body.is_some() {
+            } else if form || data.is_some() {
                 b"POST"
             } else {
                 b"GET"
@@ -142,13 +177,15 @@ impl Plan {
         };
         shared.load(&opts);
         Ok(Self {
-            body,
+            data,
+            forms,
             since: Since::read(&opts),
             dump: Mutex::new(dump),
             opts,
             urls,
             outputs,
             uploads,
+            web: AtomicBool::new(false),
         })
     }
 }
@@ -259,6 +296,15 @@ impl Jobs<'_> {
 /// Make the transfers. The result is the exit status.
 pub(crate) fn run(operations: Vec<Operation>) -> u8 {
     let shared = Shared::default();
+    let first = operations.first();
+    let program = first.and_then(|operation| operation.opts.get("libcurl"));
+    let code = all(operations, &shared);
+    if let Some(name) = program {
+        shared.sample.save(name);
+    }
+    code
+}
+fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
     let opts = operations.first().map(|operation| &operation.opts);
     let has = |name| opts.is_some_and(|opts| opts.has(name));
     let early = has("fail-early");
@@ -267,7 +313,7 @@ pub(crate) fn run(operations: Vec<Operation>) -> u8 {
     let most = most.filter(|n| *n > 0).map_or(50, |n| n.min(300) as usize);
     let wait = opts.and_then(|opts| super::rate(opts.get("rate")?).ok());
     let mut jobs = Jobs {
-        shared: &shared,
+        shared,
         operations: operations.into_iter(),
         now: None,
         plans: Vec::new(),
@@ -279,7 +325,7 @@ pub(crate) fn run(operations: Vec<Operation>) -> u8 {
     } else {
         in_turn(&mut jobs, wait, early)
     };
-    for plan in &jobs.plans {
+    for plan in jobs.plans.iter().filter(|plan| plan.web.load(Relaxed)) {
         shared.save(&plan.opts);
     }
     if shared.skipped.load(Relaxed) && !shared.began.load(Relaxed) && code == 0 {
@@ -287,6 +333,24 @@ pub(crate) fn run(operations: Vec<Operation>) -> u8 {
         return transfer::UNREAD.0;
     }
     code
+}
+
+#[test]
+fn a_form_for_each_protocol() {
+    let opts = super::options::sample(&["-F", "a=b"]);
+    let forms = Forms::default();
+    for (url, web) in [
+        ("smtp://h.test/", false),
+        ("h.test/", true),
+        ("smtp.h.test", false),
+    ] {
+        let form = forms.get(&opts, url.as_bytes()).unwrap().unwrap();
+        assert_eq!(form.kind.is_some(), web, "{url}");
+        assert_eq!(
+            form.bytes.starts_with(b"Content-Type: multipart/mixed"),
+            !web
+        );
+    }
 }
 
 fn in_turn(jobs: &mut Jobs, wait: Option<Duration>, early: bool) -> u8 {

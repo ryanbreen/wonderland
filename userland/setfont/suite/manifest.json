@@ -2,7 +2,7 @@
   "format": 1,
   "program": "setfont",
   "binary": "setfont",
-  "provenance": "setfont(8), psfaddtable(1), and PC Screen Font. See docs/console/contract.md section 1.5.",
+  "provenance": "setfont(8), psfaddtable(1), and PC Screen Font (Wikipedia).",
   "cases": [
     {
       "id": "save-only",

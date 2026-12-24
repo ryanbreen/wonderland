@@ -136,7 +136,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("c++filt: {e}");
+            eprintln!("c++filt: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

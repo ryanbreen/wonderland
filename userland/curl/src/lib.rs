@@ -1,29 +1,47 @@
-//! Transfers over HTTP, HTTPS, FTP, TFTP, and from files. Only a command-line
-//! URL selects credentials.
+//! Transfers over HTTP, WebSocket, FTP, TFTP, SMTP, IMAP, POP3, DICT, Gopher,
+//! and Telnet, and from files. Only a command-line URL selects credentials.
 #![forbid(unsafe_code)]
 mod address;
+mod ahead;
 mod config;
 mod connect;
 mod console;
+mod dict;
+mod doh;
+mod door;
 mod file;
 mod form;
 mod ftp;
 mod glob;
+mod gopher;
 mod help;
+mod imap;
 mod login;
 mod meter;
 mod options;
+mod origin;
 mod output;
 mod plan;
+mod pop3;
 mod quic;
 mod report;
 mod request;
 mod route;
+mod sample;
+mod sasl;
+mod services;
+mod shown;
+mod sign;
+mod smtp;
 mod store;
 mod table;
+mod talk;
+mod telnet;
+mod tls;
 mod trace;
 mod transfer;
 mod variable;
+mod ws;
 use bu_http::url::split;
 use options::{Options, Stop};
 use std::{ffi::OsString, io, process::ExitCode, time::Duration};
@@ -38,11 +56,7 @@ fn message(code: u8, text: String) -> Error {
     (code, text.leak())
 }
 /// The system's words for an error.
-fn reason(error: &io::Error) -> String {
-    let text = bu_diag::file_error(error);
-    let end = text.find(" (os error").unwrap_or(text.len());
-    text[..end].to_owned()
-}
+use bu_diag::file_error as reason;
 
 /// What a request sends, and its media type. An upload has none.
 struct Payload {

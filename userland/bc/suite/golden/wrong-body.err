@@ -1,0 +1,6 @@
+(standard_in) 2: Break outside a for/while
+Runtime error (func=(main), adr=2): Function f not defined.
+(standard_in) 5: illegal character: $
+Runtime error (func=(main), adr=2): Function f not defined.
+(standard_in) 7: Return expression in a void function.
+Runtime error (func=(main), adr=2): Function f not defined.

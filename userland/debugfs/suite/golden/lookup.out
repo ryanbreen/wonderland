@@ -1,0 +1,47 @@
+debugfs: icheck 1 12 40 35 0x29 46 47 48 79 80
+Block	Inode number
+1	<block not found>
+12	<block not found>
+40	12
+35	12
+41	12
+46	20
+47	20
+48	22
+79	<block not found>
+80	<block not found>
+debugfs: icheck 5000
+Block	Inode number
+5000	<block not found>
+debugfs: ncheck 12 17 19
+Inode	Pathname
+12	//big
+17	//note
+17	/docs/hard
+19	/docs/two words
+debugfs: ncheck -c <17> 14 2 18
+Inode	Pathname
+14	//docs
+17	//note
+17	/docs/hard
+18	/docs/old
+debugfs: imap note
+Inode 17 is part of block group 0
+	located at block 9, offset 0x0000
+debugfs: imap <2>
+Inode 2 is part of block group 0
+	located at block 5, offset 0x0100
+debugfs: bmap big 0
+26
+debugfs: bmap big 13
+40
+debugfs: bmap big 14
+41
+debugfs: bmap holes 0
+0
+debugfs: bmap holes 19
+47
+debugfs: testb 47 3
+Block 47 marked in use
+Block 48 marked in use
+Block 49 not in use

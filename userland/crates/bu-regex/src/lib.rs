@@ -1,4 +1,4 @@
-//! Regular expressions for Breenix's UTF-8 locale. Pass one record at a
+//! Regular expressions over UTF-8 text and other bytes. Pass one record at a
 //! time. NUL is an ordinary scalar, including in the pattern. All spans
 //! are byte offsets in the original string, even after case folding.
 #![forbid(unsafe_code)]
@@ -7,9 +7,12 @@ mod candidates;
 mod capture;
 mod compile;
 mod dfa;
+mod needles;
 mod prefix;
+mod scanner;
 mod separator;
 mod union;
+pub use prefix::find_byte;
 pub use separator::Separator;
 pub use union::Union;
 
@@ -20,10 +23,9 @@ use std::{ops::Range, sync::Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WordEdges {
-    /// Malformed bytes count as their Latin-1 letters for assertions only.
+    /// Malformed bytes count as their Latin-1 letters for assertions only. This is
+    /// gawk's rule too.
     Sed,
-    /// Malformed bytes separate words.
-    Gawk,
     /// Each byte is projected to a scalar, but only ASCII forms words.
     GawkBytes,
     /// Like sed for explicit assertions, like gawk for -w.
@@ -75,6 +77,29 @@ pub enum Error {
     Limit,
 }
 
+impl Error {
+    /// The message that regcomp(3) has for `pattern`, as GNU's programs print it.
+    pub fn regcomp(self, pattern: &[u8]) -> &'static str {
+        match self {
+            Self::Parenthesis if pattern.ends_with(br"\)") => r"Unmatched ) or \)",
+            Self::Parenthesis => r"Unmatched ( or \(",
+            Self::Bracket if pattern.ends_with(b"[") => "Invalid regular expression",
+            Self::Bracket => "Unmatched [, [^, [:, [., or [=",
+            Self::Escape => "Trailing backslash",
+            Self::Repetition => "Invalid preceding regular expression",
+            Self::Brace => r"Unmatched \{",
+            Self::Bounds if !pattern.contains(&b'}') => r"Unmatched \{",
+            Self::Bounds => r"Invalid content of \{\}",
+            Self::Class => "Invalid character class name",
+            Self::Range => "Invalid range end",
+            Self::Reference => "Invalid back reference",
+            Self::Collation => "Invalid collation character",
+            Self::Limit => "Regular expression too big",
+            Self::Pattern | Self::Offset => "Invalid regular expression",
+        }
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -105,6 +130,8 @@ struct Search {
     cache: Mutex<dfa::Cache>,
     prefix: Option<prefix::Prefix>,
     ascii: Option<ascii::Scan>,
+    /// Made for the first search that asks for it. None if there is none.
+    scanner: Mutex<Option<Option<scanner::Scanner>>>,
 }
 
 #[test]
@@ -138,8 +165,21 @@ impl Regex {
                 cache: Mutex::default(),
                 prefix,
                 ascii,
+                scanner: Mutex::default(),
             }),
         )
+    }
+
+    /// What the scanner says, if there is one and it can tell.
+    #[inline]
+    fn ask<T>(&self, f: impl FnOnce(&mut scanner::Scanner, &Prog) -> Option<T>) -> Option<T> {
+        let mut slot = self.1.scanner.try_lock().ok()?;
+        let scanner = slot.get_or_insert_with(|| scanner::Scanner::new(&self.0));
+        let answer = f(scanner.as_mut()?, &self.0);
+        if scanner.as_ref().is_some_and(|s| s.full) {
+            *scanner = None;
+        }
+        answer
     }
 
     // Record edges affect anchor transitions. Only whole records share
@@ -167,15 +207,22 @@ impl Regex {
         if let Some(scan) = &self.1.ascii {
             return Ok(scan.find(text).is_some());
         }
-        if !self.0.backrefs && self.0.minimal == 0 {
+        if !self.0.backrefs {
             if let Some(prefix) = &self.1.prefix {
                 let Some(hit) = prefix.find(text, self.0.icase) else {
                     return Ok(false);
                 };
-                return Ok(prefix.complete || self.scan_record(text, hit.start, false).0.is_some());
+                return Ok(prefix.complete || self.matches_from(text, hit.start));
             }
+            return Ok(self.matches_from(text, 0));
         }
-        Ok(self.find_bytes(text)?.is_some())
+        capture::is_match(&self.0, text)
+    }
+
+    #[inline]
+    fn matches_from(&self, text: &[u8], from: usize) -> bool {
+        self.ask(|scanner, p| scanner.is_match(p, text, from))
+            .unwrap_or_else(|| self.scan_record(text, from, false).0.is_some())
     }
 
     pub fn find(&self, text: &str) -> Result<Option<Range<usize>>, Error> {
@@ -205,7 +252,7 @@ impl Regex {
         if !text.is_boundary(from) {
             return Err(Error::Offset);
         }
-        if self.0.backrefs || self.0.minimal != 0 {
+        if self.0.backrefs {
             return capture::separator(&self.0, text, from);
         }
         Ok(self.scan_record(text, from, true))
@@ -237,7 +284,7 @@ impl Regex {
         if from != 0 && !text.is_boundary(from) {
             return Err(Error::Offset);
         }
-        if !self.0.backrefs && self.0.minimal == 0 {
+        if !self.0.backrefs {
             if let Some(scan) = &self.1.ascii {
                 return Ok(scan
                     .find(&text[from..])
@@ -255,7 +302,9 @@ impl Regex {
                 from += hit.start;
             }
             if edges == (true, true) {
-                return Ok(self.scan_record(text, from, false).0);
+                return Ok(self
+                    .ask(|scanner, p| scanner.find_at(p, text, from))
+                    .unwrap_or_else(|| self.scan_record(text, from, false).0));
             }
             return Ok(dfa::find(&self.0, text, from, edges));
         }
@@ -274,7 +323,23 @@ impl Regex {
         self.captures_at_bytes(text.as_bytes(), from)
     }
     pub fn captures_at_bytes(&self, text: &[u8], from: usize) -> Result<Option<Captures>, Error> {
-        capture::search(&self.0, text, from, false, (true, true))
+        self.groups(text, from, false)
+    }
+    fn groups(&self, text: &[u8], mut from: usize, gnu: bool) -> Result<Option<Captures>, Error> {
+        if !self.0.backrefs && !self.0.fragments {
+            // Find the match first, and then the groups in it.
+            let Some(span) = self.find_at_bytes(text, from)? else {
+                return Ok(None);
+            };
+            if self.0.nsub == 0 {
+                return Ok(Some(vec![Some(span)]));
+            }
+            from = span.start;
+            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span, gnu)) {
+                return Ok(Some(groups));
+            }
+        }
+        capture::search(&self.0, text, from, gnu, (true, true))
     }
 
     /// For sed replacements, prefer the first successful alternative on
@@ -287,7 +352,7 @@ impl Regex {
         text: &[u8],
         from: usize,
     ) -> Result<Option<Captures>, Error> {
-        capture::search(&self.0, text, from, true, (true, true))
+        self.groups(text, from, true)
     }
 }
 
@@ -420,29 +485,152 @@ impl Prog {
     }
 }
 
-/// Translate locate and updatedb patterns to basic regex syntax. Grouping and alternation use
-/// BRE escapes, but + and ? repeat unless quoted or in a bracket set.
+/// Translate a pattern in the syntax of Emacs, which find, locate, updatedb,
+/// and m4 share, to a basic expression. Grouping and alternation are the same,
+/// + and ? repeat unless quoted, a brace is only a brace, and a bracket set has
+/// no character classes.
 pub fn emacs(pattern: &[u8]) -> Vec<u8> {
     let mut result = Vec::new();
-    let mut input = pattern.iter().copied();
-    let mut set = false;
-    while let Some(c) = input.next() {
-        if !set && c == b'\\' {
-            if let Some(next) = input.next() {
-                if !matches!(next, b'+' | b'?') {
+    let mut rest = pattern;
+    while let Some((&c, after)) = rest.split_first() {
+        rest = after;
+        match (c, rest.first()) {
+            (b'\\', Some(&next)) => {
+                if !matches!(next, b'+' | b'?' | b'{' | b'}') {
                     result.push(c)
                 }
                 result.push(next);
-                continue;
+                rest = &rest[1..];
             }
+            (b'+' | b'?', _) => result.extend([b'\\', c]),
+            (b'[', _) => {
+                result.push(c);
+                rest = emacs_set(rest, &mut result);
+            }
+            _ => result.push(c),
         }
-        match c {
-            b'[' => set = true,
-            b']' => set = false,
-            b'+' | b'?' if !set => result.push(b'\\'),
-            _ => (),
-        }
-        result.push(c)
     }
     result
+}
+
+/// Copy a set after its opening bracket, and return what follows it.
+fn emacs_set<'a>(mut rest: &'a [u8], result: &mut Vec<u8>) -> &'a [u8] {
+    let opening = usize::from(rest.starts_with(b"^"));
+    let opening = opening + usize::from(rest[opening..].starts_with(b"]"));
+    result.extend(&rest[..opening]);
+    rest = &rest[opening..];
+    while let Some((&c, after)) = rest.split_first() {
+        let named = match after.first() {
+            Some(&kind @ (b'.' | b'=')) if c == b'[' => after[1..]
+                .windows(2)
+                .position(|end| end == [kind, b']'])
+                .map(|n| n + 4),
+            _ => None,
+        };
+        if let Some(n) = named {
+            result.extend(&rest[..n]);
+            rest = &rest[n..];
+            continue;
+        }
+        rest = after;
+        if c == b'[' && rest.starts_with(b":") {
+            result.extend(b"[.[.]");
+            continue;
+        }
+        result.push(c);
+        if c == b']' {
+            break;
+        }
+    }
+    rest
+}
+
+/// The names of the syntaxes that find and locate know.
+pub const SYNTAXES: [&str; 13] = [
+    "findutils-default",
+    "ed",
+    "emacs",
+    "gnu-awk",
+    "grep",
+    "posix-awk",
+    "awk",
+    "posix-basic",
+    "posix-egrep",
+    "egrep",
+    "posix-extended",
+    "posix-minimal-basic",
+    "sed",
+];
+
+/// Whether SYNTAXES has `name`, or the message about it.
+pub fn known_syntax(name: &str) -> Result<(), String> {
+    if SYNTAXES.contains(&name) {
+        return Ok(());
+    }
+    Err(format!(
+        "Unknown regular expression type ‘{name}’; valid types are ‘{}’.",
+        SYNTAXES.join("’, ‘")
+    ))
+}
+
+/// Compile `pattern` in one of the SYNTAXES.
+pub fn in_syntax(name: &str, pattern: &[u8], icase: bool) -> Result<Regex, Error> {
+    let pattern = match name {
+        "emacs" | "findutils-default" => emacs(pattern),
+        "posix-minimal-basic" => {
+            let mut result = Vec::new();
+            let mut source = pattern.iter().copied();
+            while let Some(c) = source.next() {
+                match (c, source.clone().next()) {
+                    (b'\\', Some(next)) => {
+                        source.next();
+                        if !matches!(next, b'+' | b'?' | b'|') {
+                            result.push(c);
+                        }
+                        result.push(next);
+                    }
+                    _ => result.push(c),
+                }
+            }
+            result
+        }
+        _ => pattern.to_vec(),
+    };
+    let extended = matches!(
+        name,
+        "gnu-awk" | "posix-awk" | "awk" | "posix-egrep" | "egrep" | "posix-extended"
+    );
+    let options = Options {
+        extended,
+        icase,
+        sed: name == "sed",
+        ..Default::default()
+    };
+    Regex::new_bytes(&pattern, options)
+}
+
+#[cfg(test)]
+mod syntax_tests {
+    use super::*;
+
+    #[test]
+    fn emacs_patterns() {
+        for (typed, basic) in [
+            (r"a+\+?\?", r"a\++\??"),
+            (r"\(a\|b\{2\}\)", r"\(a\|b{2}\)"),
+            (r"[]+?]+", r"[]+?]\+"),
+            (r"[^]\]?", r"[^]\]\?"),
+            (r"[[:alpha:]]", r"[[.[.]:alpha:]]"),
+            (r"[[.].][=+=]]+", r"[[.].][=+=]]\+"),
+            (r"[a", r"[a"),
+            (r"a\", r"a\"),
+        ] {
+            assert_eq!(
+                emacs(typed.as_bytes()),
+                basic.as_bytes(),
+                "{typed} {}",
+                emacs(typed.as_bytes()).escape_ascii()
+            );
+        }
+    }
 }

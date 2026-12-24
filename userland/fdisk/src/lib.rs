@@ -2,25 +2,53 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Error, Result, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: fdisk [-l] IMAGE
-Edit a regular file with 512-byte sectors.
-  -l, --list  Show image geometry and partitions
-  -h, --help  Show this guide
-  --version   Show the package version
-In the editor, use o or g to replace the table with MBR or GPT.
-Use n to add, d to delete, p to list, and t to change a type.
-Write with w or quit without saving with q.
+mod editor;
+use bu_part::Table;
+use sfdisk::View;
+
+const HELP: &str = "Usage: fdisk [OPTIONS] DISK
+       fdisk -l [OPTIONS] [DISK...]
+       fdisk -s DISK...
+Show or edit the partition table of a disk, a block device or an image file.
+  -b, --sector-size 512     The size of a sector; no other is supported
+  -B, --protect-boot        Keep the boot code, as is always done
+      --bytes               Show sizes in bytes
+  -c, --compatibility[=nondos]  Accepted; the DOS mode is not supported
+  -L, --color[=auto|never]  Accepted; nothing is shown in color
+  -l, --list                Show partitions, of every disk by default
+  -o, --output LIST         Show these columns, or +NAME for one more
+  -s, --getsz               Show sizes in units of 1024 bytes
+  -t, --type dos|gpt        Recognize only this kind of table
+  -u, --units[=UNIT]        List in sectors, or with =cylinders in cylinders
+  -x, --list-details        Like -l, with more columns
+  -h, --help                Show this guide
+  -V, --version             Show the package version
+Columns of a gpt table: Device Start End Sectors Size Type Type-UUID Attrs Name
+UUID. Columns of a dos table: Device Boot Start End Sectors Cylinders Size Id
+Type Start-C/H/S End-C/H/S Attrs.
+In the editor, m shows the commands. Nothing is written before w.
 ";
 const OPTIONS: &[Spec] = &[
+    Spec::new("bytes", None, Arg::Flag),
+    Spec::new("color", Some('L'), Arg::Optional),
+    Spec::new("compatibility", Some('c'), Arg::Optional),
+    Spec::new("getsz", Some('s'), Arg::Flag),
     Spec::new("list", Some('l'), Arg::Flag),
+    Spec::new("list-details", Some('x'), Arg::Flag),
+    Spec::new("output", Some('o'), Arg::Required),
+    Spec::new("protect-boot", Some('B'), Arg::Flag),
+    Spec::new("sector-size", Some('b'), Arg::Required),
+    Spec::new("type", Some('t'), Arg::Required),
+    Spec::new("units", Some('u'), Arg::Optional),
     Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", None, Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+    Spec::new("version", Some('v'), Arg::Flag),
 ];
 pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let prog = argv.next().unwrap_or_default();
@@ -48,298 +76,165 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         out.flush()?;
         Ok(code)
     }) {
-        Ok(code) => ExitCode::from(code),
+        Ok(Some(code)) => ExitCode::from(code),
+        Ok(None) => diag.usage("bad usage", 1),
         Err(e) => diag.error(e, 1),
     }
 }
 
-use bu_part::{Partition, Table};
-use bu_sys::terminal::{cc, iflag, lflag, TCSANOW};
-use std::io::{IsTerminal, Read};
-use std::os::fd::AsFd;
-struct Console(Option<bu_sys::Termios>);
-impl Console {
-    fn enter() -> Result<Self> {
-        let input = io::stdin();
-        if !input.is_terminal() {
-            return Ok(Self(None));
-        }
-        let orig = bu_sys::terminal_attributes(input.as_fd())?;
-        let mut t = orig;
-        t.c_lflag &= !(lflag::ICANON | lflag::ECHO);
-        t.c_iflag &= !iflag::ICRNL;
-        t.c_cc[cc::VMIN] = 1;
-        t.c_cc[cc::VTIME] = 0;
-        // The Breenix termios record uses the same discard slot as stty.
-        #[cfg(target_os = "breenix")]
-        const VDISCARD: usize = 13;
-        #[cfg(not(target_os = "breenix"))]
-        use cc::VDISCARD;
-        for i in [VDISCARD, cc::VLNEXT] {
-            t.c_cc[i] = 0
-        }
-        bu_sys::set_terminal_attributes(input.as_fd(), TCSANOW, &t)?;
-        Ok(Self(Some(orig)))
-    }
-    fn prompt(&self, out: &mut impl Write, text: &str) -> Result<String> {
-        write!(out, "{text}")?;
-        out.flush()?;
-        let mut line = Vec::new();
-        for b in io::stdin().lock().bytes() {
-            let b = b?;
-            if matches!(b, b'\n' | b'\r') {
-                if self.0.is_some() {
-                    writeln!(out)?
-                }
-                return String::from_utf8(line)
-                    .map(|s| s.trim().to_owned())
-                    .map_err(|_| invalid());
-            }
-            if matches!(b, 8 | 127) {
-                if line.pop().is_some() && self.0.is_some() {
-                    write!(out, "\x08 \x08")?
-                }
-            } else if b == 4 {
-                return Err(Error::from(io::ErrorKind::UnexpectedEof));
-            } else {
-                if line.len() >= 4096 {
-                    return Err(Error::other("input line exceeds 4096 bytes"));
-                }
-                line.push(b);
-                if self.0.is_some() {
-                    out.write_all(&[b])?
-                }
-            }
-            out.flush()?;
-        }
-        Err(Error::from(io::ErrorKind::UnexpectedEof))
-    }
-    fn select(&self, t: &Table, out: &mut impl Write) -> Result<usize> {
-        let ids: Vec<_> = t.parts().map(|(i, _)| i).collect();
-        let last = *ids.last().ok_or_else(invalid)?;
-        if ids.len() == 1 {
-            writeln!(out, "Selected partition {last}")?;
-            return Ok(last - 1);
-        }
-        loop {
-            let id = self.prompt(out, &format!("Partition number (default {last}): "))?;
-            if let Ok(n) = number(&id, last) {
-                if ids.contains(&n) {
-                    return Ok(n - 1);
-                }
-            }
-            writeln!(out, "Invalid partition number.")?;
-        }
-    }
-    fn create(&self, t: &mut Table, out: &mut impl Write) -> Result<()> {
-        let free = t
-            .slots
-            .iter()
-            .position(Option::is_none)
-            .ok_or_else(invalid)?;
-        if !t.gpt {
-            loop {
-                let kind = self.prompt(out, "Select (default p): ")?;
-                if !matches!(kind.as_str(), "" | "p") {
-                    writeln!(out, "Only primary MBR partitions are supported.")?;
-                    continue;
-                }
-                break;
-            }
-        }
-        let i = if t.slots.iter().filter(|p| p.is_none()).count() == 1 {
-            free
-        } else {
-            loop {
-                let s = self.prompt(out, &format!("Partition number (default {}): ", free + 1))?;
-                if let Some(i) = number(&s, free + 1).ok().and_then(|v| v.checked_sub(1)) {
-                    if t.slots.get(i).is_some_and(Option::is_none) {
-                        break i;
-                    }
-                }
-                writeln!(out, "Invalid partition number.")?;
-            }
-        };
-        let (first, end) = sfdisk::space(t)?;
-        let start = loop {
-            let s = self.prompt(out, &format!("First sector (default {first}): "))?;
-            if let Ok(v) = number(&s, first) {
-                if (t.first..=t.last).contains(&v)
-                    && t.parts().all(|(_, p)| v < p.start || v >= p.start + p.size)
-                {
-                    break v;
-                }
-            }
-            writeln!(out, "Invalid first sector.")?;
-        };
-        let last = if start == first {
-            end
-        } else {
-            t.parts()
-                .filter(|(_, p)| p.start > start)
-                .map(|(_, p)| p.start - 1)
-                .min()
-                .unwrap_or(t.last)
-        };
-        let size = loop {
-            let s = self.prompt(
-                out,
-                &format!("Last sector, +/-sectors or +/-size{{K,M,G,T}} (default {last}): "),
-            )?;
-            let size = (|| -> Result<usize> {
-                Ok(if s.starts_with('+') {
-                    sfdisk::sectors(&s)?
-                } else {
-                    let end = if let Some(v) = s.strip_prefix('-') {
-                        last.checked_sub(sfdisk::sectors(v)?).ok_or_else(invalid)?
-                    } else {
-                        number(&s, last)?
-                    };
-                    end.checked_sub(start)
-                        .and_then(|v| v.checked_add(1))
-                        .ok_or_else(invalid)?
+/// `None` stands for a command line that asks for nothing that can be done.
+fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
+    let mut view = View::default();
+    let (mut list, mut sizes, mut only) = (false, false, None);
+    for o in &p.options {
+        // The value of a short option may be written with an equals sign.
+        let value = o.value.map(|v| v.to_string_lossy());
+        let value = value
+            .as_deref()
+            .map(|v| v.strip_prefix('=').unwrap_or(v))
+            .unwrap_or_default();
+        let refuse = |text: String| Err(Error::other(text));
+        match o.name {
+            "list" => list = true,
+            "list-details" => (list, view.details) = (true, true),
+            "bytes" => view.bytes = true,
+            "output" => view.output = o.value,
+            "getsz" => sizes = true,
+            "type" => {
+                only = Some(match value {
+                    "gpt" => true,
+                    "dos" => false,
+                    _ => return refuse(format!("unsupported disklabel: {value}")),
                 })
-            })();
-            if let Ok(n) = size {
-                if n > 0 && n <= last - start + 1 {
-                    break n;
+            }
+            "units" => match value {
+                "" | "sectors" => view.cylinders = false,
+                "cylinders" => view.cylinders = true,
+                _ => return refuse(format!("unsupported unit '{value}'")),
+            },
+            "compatibility" => match value {
+                "" | "nondos" => {}
+                "dos" => return refuse("the DOS mode is not supported".into()),
+                _ => return refuse(format!("unknown compatibility mode '{value}'")),
+            },
+            "color" => match value {
+                "" | "auto" | "never" => {}
+                "always" => return refuse("output in color is not supported".into()),
+                _ => return refuse(format!("unsupported color mode: '{value}'")),
+            },
+            "sector-size" => match value.parse::<u32>() {
+                Ok(512) => {}
+                Ok(1024 | 2048 | 4096) => {
+                    return refuse("only sectors of 512 bytes are supported".into())
                 }
-            }
-            writeln!(out, "Invalid last sector.")?;
-        };
-        t.slots[i] = Some(Partition {
-            start,
-            size,
-            kind: sfdisk::kind(t.gpt, "")?,
-            uuid: bu_part::random()?,
-            name: String::new(),
-            boot: false,
-            attributes: 0,
-        });
-        if let Err(e) = t.validate() {
-            t.slots[i] = None;
-            return Err(e);
-        }
-        writeln!(out, "Created a new partition {}.", i + 1)
-    }
-}
-impl Drop for Console {
-    fn drop(&mut self) {
-        if let Some(t) = &self.0 {
-            let _ = bu_sys::set_terminal_attributes(io::stdin().as_fd(), TCSANOW, t);
-        }
-    }
-}
-fn invalid() -> Error {
-    Error::other("invalid partition selection")
-}
-fn number(s: &str, default: usize) -> Result<usize> {
-    if s.is_empty() {
-        Ok(default)
-    } else {
-        s.parse().map_err(|_| invalid())
-    }
-}
-fn edit(f: &mut std::fs::File, path: &[u8], mut t: Table, out: &mut impl Write) -> Result<()> {
-    let tty = Console::enter()?;
-    writeln!(out, "\nPartition editor for regular images.")?;
-    writeln!(out, "Edits stay in memory until you write.")?;
-    writeln!(out, "Use q to discard them.\n")?;
-    loop {
-        let cmd = tty.prompt(out, "\nCommand (m for help): ")?;
-        let result = (|| -> Result<()> {
-            match cmd.as_str() {
-                "o" | "g" => t = Table::new(t.sectors, cmd == "g")?,
-                "n" => tty.create(&mut t, out)?,
-                "d" => {
-                    let i = tty.select(&t, out)?;
-                    t.slots[i] = None;
-                    writeln!(out, "Partition {} has been deleted.", i + 1)?
-                }
-                "p" => sfdisk::list(out, path, f.metadata()?.len() as usize, Some(&t))?,
-                "t" => {
-                    let i = tty.select(&t, out)?;
-                    let kind = loop {
-                        let code = tty.prompt(out, "Partition type or alias: ")?;
-                        let code = if t.gpt {
-                            match code.as_str() {
-                                "1" => "U",
-                                "4" => "21686148-6449-6E6F-744E-656564454649",
-                                "11" => "E",
-                                "23" => "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
-                                "42" => "933AC7E1-2EB4-4F13-B844-0E14E2AEF915",
-                                "44" => "V",
-                                "19" => "S",
-                                "20" => "L",
-                                v => v,
-                            }
-                        } else {
-                            &code
-                        };
-                        if let Ok(kind) = sfdisk::kind(t.gpt, code) {
-                            break kind;
-                        }
-                        writeln!(out, "Invalid partition type.")?;
-                    };
-                    let old = std::mem::replace(&mut t.slots[i].as_mut().unwrap().kind, kind);
-                    if let Err(e) = t.validate() {
-                        t.slots[i].as_mut().unwrap().kind = old;
-                        return Err(e);
-                    }
-                }
-                "m" => write!(out, "{HELP}")?,
-                "q" | "w" | "" => {}
-                _ => return Err(invalid()),
-            }
-            Ok(())
-        })();
-        if let Err(e) = result {
-            if e.kind() != io::ErrorKind::Other {
-                return Err(e);
-            }
-            writeln!(out, "{e}")?;
-            continue;
-        }
-        match cmd.as_str() {
-            "w" => {
-                t.save(f)?;
-                return writeln!(out, "The partition table has been altered.");
-            }
-            "q" => return Ok(()),
+                Ok(_) => return refuse("invalid sector size argument".into()),
+                Err(_) => return refuse(format!("invalid sector size argument: '{value}'")),
+            },
             _ => {}
         }
     }
-}
-fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
-    let list = !p.options.is_empty();
-    if !list && p.operands.len() != 1 {
-        return Err(Error::other("expected one image"));
+    if sizes {
+        return show_sizes(&p.operands, out, name);
     }
-    for &path in &p.operands {
-        let mut f = match sfdisk::open(name, path, !list)? {
-            Some(f) => f,
-            None => return Ok(1),
+    if !list {
+        let &[path] = &p.operands[..] else {
+            return Ok(None);
         };
-        let len = f.metadata()?.len() as usize;
-        let t = Table::load(&mut f)?;
-        if t.as_ref().is_some_and(|t| t.sectors != len / 512) {
-            if !list {
-                return Err(Error::other("cannot edit a displaced GPT backup"));
-            }
+        if view.cylinders {
+            return Err(Error::other("the editor works in sectors only"));
+        }
+        return start(path, only, view, out, name).map(Some);
+    }
+    if p.operands.is_empty() {
+        return sfdisk::list_disks(name, view, out).map(|_| Some(0));
+    }
+    let mut status = 0;
+    let mut shown = false;
+    for &path in &p.operands {
+        let Some(mut f) = sfdisk::open(name, path, false)? else {
+            status = 1;
+            continue;
+        };
+        if std::mem::replace(&mut shown, true) {
+            writeln!(out, "\n")?
+        }
+        let len = bu_probe::size(&f)? as usize;
+        // A disk too small for a table has none.
+        let table = if len < 1024 {
+            None
+        } else {
+            Table::load(&mut f)?
+        };
+        let table = table.filter(|t| only.is_none_or(|gpt| gpt == t.gpt));
+        sfdisk::notes(table.as_ref())?;
+        if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
             writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
         }
-        if list {
-            sfdisk::list(out, path.as_bytes(), len, t.as_ref())?
-        } else {
-            let t = match t {
-                Some(t) => t,
-                None => Table::new(len / 512, false)?,
-            };
-            match edit(&mut f, path.as_bytes(), t, out) {
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(0),
-                r => r?,
-            }
+        sfdisk::list(out, path.as_bytes(), len, table.as_ref(), view)?
+    }
+    Ok(Some(status))
+}
+
+fn show_sizes(disks: &[&OsStr], out: &mut impl Write, name: &str) -> Result<Option<u8>> {
+    if disks.is_empty() {
+        return Ok(None);
+    }
+    for &path in disks {
+        let Some(f) = sfdisk::open(name, path, false)? else {
+            return Ok(Some(1));
+        };
+        if disks.len() > 1 {
+            out.write_all(path.as_bytes())?;
+            write!(out, ": ")?
+        }
+        writeln!(out, "{}", bu_probe::size(&f)? / 1024)?
+    }
+    Ok(Some(0))
+}
+
+fn start(
+    path: &OsStr,
+    only: Option<bool>,
+    view: View<'_>,
+    out: &mut impl Write,
+    name: &str,
+) -> Result<u8> {
+    writeln!(
+        out,
+        "\nWelcome to fdisk (Wonderland {}).\nChanges will remain in memory only, until you decide to write them.\nBe careful before using the write command.\n",
+        env!("CARGO_PKG_VERSION")
+    )?;
+    out.flush()?;
+    // A disk in use can still be edited, as with the reference, after a
+    // warning: a partition may be added next to those in use.
+    let busy = matches!(bu_probe::in_use(Path::new(path)), Ok(Some(_)));
+    let opened = if busy {
+        sfdisk::change::open_shared(name, path)?
+    } else {
+        sfdisk::open(name, path, true)?
+    };
+    let Some(mut f) = opened else {
+        return Ok(1);
+    };
+    if busy {
+        writeln!(
+            io::stderr(),
+            "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n"
+        )?;
+    }
+    let sectors = bu_probe::size(&f)? as usize / 512;
+    let table = Table::load(&mut f)?;
+    if table.as_ref().is_some_and(|t| t.sectors != sectors) {
+        return Err(Error::other("cannot edit a displaced GPT backup"));
+    }
+    sfdisk::notes(table.as_ref())?;
+    if let (Some(gpt), Some(t)) = (only, &table) {
+        if gpt != t.gpt {
+            return Err(Error::other(format!(
+                "the disk has a {} table, which --type leaves out",
+                t.label()
+            )));
         }
     }
-    Ok(0)
+    editor::edit(&mut f, path, table, view, out)
 }

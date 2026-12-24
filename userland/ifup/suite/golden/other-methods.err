@@ -1,0 +1,32 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+
+run-parts --exit-on-error /etc/network/if-pre-up.d
+ip link set dev e5 up 2>/dev/null
+ip addr add dev e5 ::1 2>/dev/null
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+bootpc  --dev e5              --returniffail --serverbcast
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+pon p  
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+avahi-autoipd -D e5
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+ip link set dev e5 up 2>/dev/null
+ip addr add dev e5 ::1 2>/dev/null
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+bootpc  --dev e5              --returniffail --serverbcast
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+pon p  
+run-parts --exit-on-error /etc/network/if-up.d
+run-parts --exit-on-error /etc/network/if-pre-up.d
+avahi-autoipd -D e5
+run-parts --exit-on-error /etc/network/if-up.d
+
+run-parts --exit-on-error /etc/network/if-pre-up.d
+start-stop-daemon --start -x /usr/bin/wvdial                       -p /run/wvdial.e6.pid -b -m -- 
+run-parts --exit-on-error /etc/network/if-up.d

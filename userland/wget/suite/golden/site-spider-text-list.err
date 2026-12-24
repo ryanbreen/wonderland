@@ -1,0 +1,9 @@
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/site/notes.txt
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 6 [text/plain]
+Remote file exists.
+
+notes.txt.1.tmp: No such file or directory
+No URLs found in http://127.0.0.1:29417/site/notes.txt.

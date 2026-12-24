@@ -4,7 +4,7 @@ use bu_sys::signal::{self, Signal, SignalSet};
 use std::{
     env, fs,
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
     path::Path,
     process::{self, Command},
 };
@@ -109,12 +109,10 @@ fn probe() {
             io::stdin().read_line(&mut line).unwrap();
             assert_eq!(line, "ok\n");
         }
-        b"meter" => {
-            assert_eq!(env::var("BTEST_STEP_LIMIT").unwrap(), "5");
+        b"damage" => {
             let mut seed = [0];
             io::stdin().read_exact(&mut seed).unwrap();
             assert_eq!(seed[0].count_ones(), 1);
-            eprintln!("BTEST_STEPS=4");
             process::exit(1);
         }
         b"overflow" => io::stdout()
@@ -141,6 +139,78 @@ fn probe() {
 
 fn niceness() -> i32 {
     bu_sys::process::getpriority(bu_sys::process::Scope::Process, 0).unwrap()
+}
+
+/// --all runs each suite that has a program, adds the results up, and ends
+/// with what failed.
+fn every_suite(dir: &Path) {
+    let (programs, suites, work) = (dir.join("programs"), dir.join("suites"), dir.join("work"));
+    fs::create_dir_all(&programs).unwrap();
+    let suite = |name: &str, manifest: &str, out: &str| {
+        let suite = suites.join(name).join("suite");
+        fs::create_dir_all(suite.join("golden")).unwrap();
+        fs::write(suite.join("manifest.json"), manifest).unwrap();
+        for (ext, data) in [("out", out), ("err", ""), ("status", "0\n")] {
+            fs::write(suite.join("golden/linked.").with_extension(ext), data).unwrap();
+        }
+    };
+    let manifest = r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"linked","source":"manual","argv":["linked"]}]}"#;
+    suite("good", manifest, "");
+    suite("unbuilt", manifest, "");
+    let every = |programs: &Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_breplay"))
+            .args(["--package", "probe", "--all"])
+            .args([programs, &suites, &work])
+            .output()
+            .unwrap();
+        assert!(!work.exists());
+        out
+    };
+    let run = |programs: &Path| {
+        let out = every(programs);
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    // No program at all is not a success.
+    assert_eq!(run(&programs).0, Some(1));
+    for name in ["bad", "broken", "good"] {
+        std::os::unix::fs::symlink(env::current_exe().unwrap(), programs.join(name)).unwrap();
+    }
+    let good = "good: 1 passed, 0 failed, 0 unsupported\n";
+    let (code, out) = run(&programs);
+    assert_eq!(code, Some(0), "{out}");
+    assert_eq!(
+        out,
+        format!("{good}\n1 of 2 suites ran: 1 passed, 0 failed, 0 unsupported\nNo program for unbuilt\n")
+    );
+    suite("bad", manifest, "something else\n");
+    suite("broken", "{", "");
+    let (code, out) = run(&programs);
+    assert_eq!(code, Some(1), "{out}");
+    let head = format!(
+        "bad: 0 passed, 1 failed, 0 unsupported\nbroken: did not run\n{good}\n\
+         2 of 4 suites ran: 1 passed, 1 failed, 0 unsupported\nNo program for unbuilt\n\nbad linked:\n"
+    );
+    assert!(out.starts_with(&head), "{out}");
+    assert!(out.contains("\n\nbroken: did not run (exit status: 2)\n"), "{out}");
+    // renice's suite can raise the nice value of the runner itself, so no
+    // other suite may follow it.
+    for name in ["renice", "snice"] {
+        suite(name, manifest, "");
+        std::os::unix::fs::symlink(env::current_exe().unwrap(), programs.join(name)).unwrap();
+    }
+    let (_, out) = run(&programs);
+    assert!(out.find("\nsnice: 1 passed") < out.find("\nrenice: 1 passed"), "{out}");
+    assert!(out.contains("\nsnice: 1 passed"), "{out}");
+    // A suite or a program that breplay cannot look for is not left out.
+    for hidden in [suites.join("good"), programs.clone()] {
+        let mode = |mode| fs::set_permissions(&hidden, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0);
+        let out = every(&programs);
+        mode(0o700);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains(&format!("look for {}/", hidden.display())), "{said}");
+    }
 }
 
 fn main() {
@@ -182,6 +252,7 @@ fn main() {
         panic!("{staged:?}");
     };
     assert_eq!(summary["program"].to_string(), r#""clear""#);
+    every_suite(&dir.join("every"));
     // --nice counts from 0, whatever nice value the launcher has, and nice(1)
     // counts from the launcher's. It cannot lower one.
     let inherited = niceness();
@@ -480,7 +551,7 @@ fn main() {
     }
     run(
         &format!(
-            r#"{raw},{{"id":"seed","source":"manual","argv":["meter"],"fuzz":{{"seed":1,"mutation":"flip","status":1,"count":2,"steps":5,"memory":67108864}}}}"#
+            r#"{raw},{{"id":"seed","source":"manual","argv":["damage"],"fuzz":{{"seed":1,"mutation":"flip","status":1,"count":2,"steps":5,"memory":67108864}}}}"#
         ),
         0,
         [3, 0, 0],

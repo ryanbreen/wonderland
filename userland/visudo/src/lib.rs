@@ -4,12 +4,11 @@
 #![forbid(unsafe_code)]
 use bu_login::input::Held;
 use bu_opt::{Arg, Spec};
-use bu_sudoers::{Defaults, Error, Policy, POLICY};
+use bu_sudoers::{editor, Defaults, Editor, Error, Policy, POLICY};
 use bu_sys::{
     handlers::caught,
     signal::{self, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIG_IGN},
 };
-use bu_accounts::policy;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Permissions},
@@ -64,6 +63,12 @@ const SPECS: &[Spec] = &[
 fn say(parts: &[&[u8]]) {
     let line = [b"visudo: ", &parts.concat()[..], b"\n"].concat();
     let _ = io::stderr().lock().write_all(&line);
+}
+/// A line about a policy file starts with the file's name.
+fn bare(parts: &[&[u8]]) {
+    let _ = io::stderr()
+        .lock()
+        .write_all(&[&parts.concat()[..], b"\n"].concat());
 }
 fn fail(parts: &[&[u8]]) -> u8 {
     say(parts);
@@ -147,7 +152,6 @@ impl Signals {
 struct Options {
     /// The policy, as the caller named it.
     path: PathBuf,
-    default: bool,
     owner: bool,
     mode: bool,
     includes: bool,
@@ -186,7 +190,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let options = Options {
         path,
-        default: file.is_none(),
         owner: file.is_none() || has("owner"),
         mode: file.is_none() || has("perms"),
         includes: !has("no-includes"),
@@ -206,7 +209,10 @@ fn host() -> Vec<u8> {
 /// Standard input, up to the size of any other policy file.
 fn standard_input() -> Result<Vec<u8>, String> {
     let file = io::stdin().as_fd().try_clone_to_owned();
-    bu_sudoers::bounded(file.map_err(|e| format!(": {e}"))?.into())
+    bu_sudoers::bounded(
+        file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?
+            .into(),
+    )
 }
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |e: io::Error| format!(": {}", bu_diag::file_error(&e));
@@ -217,10 +223,56 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 impl Options {
-    fn report(&self, errors: &[Error]) {
+    /// Syntax errors show their line, with a mark below the wrong word.
+    fn report(&self, files: &[bu_sudoers::File], errors: &[Error]) {
         for error in errors {
+            if self.quiet {
+                continue;
+            }
+            let name = error.file.as_os_str().as_bytes();
+            if error.why == "too many levels of includes" {
+                bare(&[name, b": ", error.why.as_bytes()]);
+                continue;
+            }
+            let (Some((row, mut column)), true) = (error.at, error.why.starts_with("syntax error"))
+            else {
+                let unread = error.file == self.path && error.why.starts_with(": ");
+                let open: &[u8] = if unread { b"unable to open " } else { b"" };
+                let line = if error.at.is_some() { bare } else { say };
+                line(&[open, &error.bytes()]);
+                continue;
+            };
+            let text = files.iter().find(|f| f.path == error.file);
+            let line = text
+                .and_then(|f| f.text.split(|&b| b == b'\n').nth(row - 1))
+                .unwrap_or_default();
+            let quote = error.why.ends_with("unclosed quote");
+            if quote || error.why.ends_with("unknown directive") {
+                column = line.len() + 1;
+            }
+            let word = line
+                .get(column - 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|b| !b.is_ascii_whitespace() && !b",=:()!\"#".contains(b))
+                .count();
+            let why = if word > 0 && error.why.ends_with("path or ALL was expected") {
+                "expected a fully-qualified path name"
+            } else if quote {
+                "unexpected line break in string"
+            } else {
+                "syntax error"
+            };
+            let mark = format!("{}^{}", " ".repeat(column - 1), "~".repeat(word.max(1) - 1));
+            let place = format!(":{row}:{column}: {why}\n");
+            bare(&[name, place.as_bytes(), line, b"\n", mark.as_bytes()]);
+        }
+    }
+
+    fn warn(&self, policy: &Policy) {
+        for unused in &policy.unused {
             if !self.quiet {
-                say(&[&error.bytes()]);
+                bare(&[b"Warning: ", &unused.bytes()]);
             }
         }
     }
@@ -232,11 +284,6 @@ impl Options {
             if stdin && main {
                 return standard_input();
             }
-            if self.default && main {
-                if let Some(text) = policy::unmigrated(Path::new("/")) {
-                    return Ok(text.into_bytes());
-                }
-            }
             // What sudo refuses is an error here even when the text is good.
             if self.owner && self.mode {
                 bu_sudoers::trusted(path, directory)?;
@@ -247,8 +294,7 @@ impl Options {
             let bytes = read(path)?;
             if let Ok(meta) = fs::metadata(path) {
                 if self.owner && (meta.uid(), meta.gid()) != (0, 0) {
-                    unsafe_files
-                        .push((path.to_owned(), "wrong owner (uid, gid), should be (0, 0)"));
+                    unsafe_files.push((path.to_owned(), "wrong owner (uid, gid) should be (0, 0)"));
                 }
                 if self.mode && main && meta.mode() & 0o7777 != MODE {
                     unsafe_files.push((path.to_owned(), "bad permissions, should be mode 0440"));
@@ -257,15 +303,18 @@ impl Options {
             Ok(bytes)
         });
         let files = match loaded {
-            Ok(policy) => policy.files,
-            Err((_, errors)) => {
-                self.report(&errors);
+            Ok(policy) => {
+                self.warn(&policy);
+                policy.files
+            }
+            Err((files, errors)) => {
+                self.report(&files, &errors);
                 return Err(1);
             }
         };
         for (path, why) in &unsafe_files {
             if !self.quiet {
-                say(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
+                bare(&[path.as_os_str().as_bytes(), b": ", why.as_bytes()]);
             }
         }
         if !unsafe_files.is_empty() {
@@ -274,7 +323,7 @@ impl Options {
         if self.quiet {
             return Ok(());
         }
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             files.iter().try_for_each(|file| {
                 out.write_all(file.path.as_os_str().as_bytes())?;
                 out.write_all(b": parsed OK\n")
@@ -304,10 +353,6 @@ impl Options {
     }
 
     fn edit(&self) -> Result<(), u8> {
-        if self.default {
-            policy::migrate(Path::new("/"))
-                .map_err(|why| fail(&[why.as_bytes(), b"; repair or remove it first"]))?;
-        }
         let mut signals = Signals::hold().map_err(failed(&self.path))?;
         // The drafts are gone, and the installed files put back, when this
         // returns.
@@ -325,10 +370,16 @@ impl Options {
         let mut drafts = vec![Draft::open(&self.path)?];
         // The first look finds the files to edit, and those with errors.
         let (defaults, files, errors) = match self.load(&drafts, false) {
-            Ok(policy) => (policy.defaults, policy.files, Vec::new()),
+            Ok(mut policy) => {
+                // A setting for a network can say which editors are allowed.
+                policy.find_networks().map_err(|e| {
+                    fail(&[b"network interfaces: ", bu_diag::file_error(&e).as_bytes()])
+                })?;
+                (policy.defaults(None), policy.files, Vec::new())
+            }
             Err((files, errors)) => (Defaults::default(), files, errors),
         };
-        let editor = Editor::choose(&defaults)?;
+        let editor = choose(&defaults)?;
         let broken = |path: &Path| {
             let own = errors.iter().filter(|e| real(&e.file) == path);
             own.filter_map(|e| e.at).map(|at| at.0).next()
@@ -343,8 +394,8 @@ impl Options {
         for draft in &mut drafts {
             draft.edit(&editor, broken(&draft.path), signals)?;
         }
-        while let Err((_, errors)) = self.load(&drafts, true) {
-            self.report(&errors);
+        while let Err((files, errors)) = self.load(&drafts, true) {
+            self.report(&files, &errors);
             match question(signals)? {
                 b'x' => return Ok(()),
                 b'Q' => break,
@@ -430,63 +481,34 @@ fn question(signals: &Signals) -> Result<u8, Stop> {
     }
 }
 
-struct Editor {
-    path: PathBuf,
-    args: Vec<OsString>,
-}
-impl Editor {
-    fn choose(defaults: &Defaults) -> Result<Self, u8> {
-        let program = |path: &Path| {
-            fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        };
-        let listed: Vec<PathBuf> = defaults
-            .editor
+fn choose(defaults: &Defaults) -> Result<Editor, u8> {
+    let setting = &defaults.editor;
+    let listed = |path: &Path| {
+        setting
             .split(|&b| b == b':')
-            .map(|path| OsStr::from_bytes(path).into())
-            .collect();
-        let wanted = ["SUDO_EDITOR", "VISUAL", "EDITOR"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .find(|value| !value.is_empty());
-        if let Some(wanted) = wanted {
-            let mut words = wanted
-                .as_bytes()
-                .split(|b| b.is_ascii_whitespace())
-                .filter(|word| !word.is_empty())
-                .map(|word| OsStr::from_bytes(word).to_owned());
-            let word = words.next().unwrap_or_default();
-            let search = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
-            let found = if word.as_bytes().contains(&b'/') {
-                Some(PathBuf::from(&word)).filter(|path| program(path))
-            } else {
-                std::env::split_paths(&search)
-                    .map(|dir| dir.join(&word))
-                    .find(|path| program(path))
-            };
-            match found {
-                Some(path) if defaults.env_editor || listed.contains(&path) => {
-                    return Ok(Self {
-                        path,
-                        args: words.collect(),
-                    });
-                }
-                None if defaults.env_editor => {
-                    return Err(fail(&[
-                        b"specified editor (",
-                        word.as_bytes(),
-                        b") doesn't exist",
-                    ]));
-                }
-                _ => {}
+            .any(|own| path.as_os_str() == OsStr::from_bytes(own))
+    };
+    let wanted = editor::VARIABLES
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty());
+    if let Some(wanted) = wanted {
+        let search = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+        match Editor::named(&wanted, &search) {
+            Some(editor) if defaults.env_editor || listed(&editor.path) => return Ok(editor),
+            None if defaults.env_editor => {
+                let word = editor::words(wanted.as_bytes()).into_iter().next();
+                return Err(fail(&[
+                    b"specified editor (",
+                    &word.unwrap_or_default(),
+                    b") doesn't exist",
+                ]));
             }
+            _ => {}
         }
-        let path = listed.into_iter().find(|path| program(path));
-        path.map(|path| Self {
-            path,
-            args: Vec::new(),
-        })
-        .ok_or_else(|| fail(&[b"no editor found (editor path = ", &defaults.editor, b")"]))
     }
+    Editor::listed(setting)
+        .ok_or_else(|| fail(&[b"no editor found (editor path = ", setting, b")"]))
 }
 
 /// One policy file and the copy that the editor changes.
@@ -728,7 +750,7 @@ impl Draft {
                 let right = (!options.owner || had == wants)
                     && (!options.mode || meta.mode() & 0o7777 == MODE);
                 if *old == text && right {
-                    say(&[self.name.as_os_str().as_bytes(), b" unchanged"]);
+                    say(&[self.name.as_os_str().as_bytes(), b".tmp unchanged"]);
                     return Ok(());
                 }
                 (uid, gid) = (Some(had.0), Some(had.1));

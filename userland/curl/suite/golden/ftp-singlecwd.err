@@ -1,5 +1,5 @@
-*   Trying 127.0.0.1:49435...
-* Connected to 127.0.0.1 (127.0.0.1) port 49435
+*   Trying 127.0.0.1:29435...
+* Connected to 127.0.0.1 (127.0.0.1) port 29435
 < 220 Fixture FTP server ready.
 > USER anonymous
 < 331 Password required.
@@ -12,10 +12,10 @@
 < 250 Directory changed.
 > EPSV
 * Connect data stream passively
-< 229 Entering Extended Passive Mode (|||49436|).
-* Connecting to 127.0.0.1 (127.0.0.1) port 49436
-*   Trying 127.0.0.1:49436...
-* Connected 2nd connection to 127.0.0.1 port 49436
+< 229 Entering Extended Passive Mode (|||29436|).
+* Connecting to 127.0.0.1 (127.0.0.1) port 29436
+*   Trying 127.0.0.1:29436...
+* Connected 2nd connection to 127.0.0.1 port 29436
 > TYPE I
 < 200 Type set to I.
 > SIZE c

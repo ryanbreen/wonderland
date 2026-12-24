@@ -96,9 +96,9 @@ pub(crate) fn warn(text: &str) {
         say(lines("Warning: ", text, columns()).as_bytes());
     }
 }
-/// Something that -v tells.
+/// Something that -v tells, unless -s is there.
 pub(crate) fn note(text: &str) {
-    if VERBOSE.load(Relaxed) {
+    if VERBOSE.load(Relaxed) && !silenced() {
         say(lines("Note: ", text, columns()).as_bytes());
     }
 }
@@ -116,6 +116,12 @@ pub(crate) fn complain((code, text): Error) {
     }
     if !SILENT.load(Relaxed) || SHOWN.load(Relaxed) {
         say(format!("curl: ({code}) {text}\n").as_bytes());
+        if code == 60 {
+            say(b"More details here: https://curl.se/docs/sslcerts.html\n\n");
+            say(b"curl failed to verify the legitimacy of the server and therefore could not\n");
+            say(b"establish a secure connection to it. To learn more about this situation and\n");
+            say(b"how to fix it, please visit the webpage mentioned above.\n");
+        }
     }
 }
 /// Where to read more, after an error in the options.

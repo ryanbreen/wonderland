@@ -1,4 +1,5 @@
 //! The server's side of a handshake over QUIC, for the same tests.
+use super::super::exchange::{Secrets, X25519};
 use super::super::quic::{pair, Event, Flight, Level, Side};
 use super::*;
 
@@ -57,21 +58,21 @@ impl Server {
             return Ok(vec![Event::Send(Level::Initial, retry)]);
         };
         self.flight.log.extend(raw);
-        let secrets = Secrets::new()?;
+        let secrets = Secrets::new(&[*group])?;
         let mut ext = extension(43, &[3, 4]);
-        ext.extend(extension(51, &extension(*group, &secrets.public(*group))));
+        ext.extend(extension(51, &extension(*group, &secrets.public(*group)?)));
         let shared = secrets.shared(*group, peer)?;
         let reply = super::hello(&random::<32>()?, &[], suite, &ext);
         let log = &mut self.flight.log;
         log.extend(&reply);
-        let schedule = Schedule::new(suite, &shared, log);
+        let schedule = Schedule::new(suite, None, &shared, log);
         let start = log.len();
         let chosen = client.protocol(&site);
         let mut ext = alpn(&chosen);
         ext.extend(extension(PARAMETERS, &self.parameters));
         log.extend(message(8, &sized(2, &ext)));
         if self.asks {
-            let schemes = extension(13, &sized(2, &SCHEMES));
+            let schemes = extension(13, &sized(2, &schemes()));
             log.extend(message(13, &[vec![0], sized(2, &schemes)].concat()));
         }
         let own = Identity::read(&identity(), &key()).map_err(io::Error::other)?;
@@ -111,7 +112,7 @@ impl Server {
                 return self.hello(&raw);
             }
             (11, Step::Certificate) => {
-                let chain = certificates(&raw[4..])?;
+                let Shown { chain, .. } = Shown::modern(&raw[4..], false)?;
                 self.step = if chain.is_empty() {
                     Step::Finished
                 } else {
@@ -187,20 +188,21 @@ mod tests {
         assert_eq!(done, 2);
         client.read(Level::Application, &Server::ticket()).unwrap();
         assert!(client.read(Level::Application, &message(24, &[0])).is_err());
-        Ok((client.protocol().to_vec(), parameters))
+        let protocol = client.met().and_then(|met| met.protocol());
+        Ok((protocol.unwrap().to_vec(), parameters))
     }
 
     #[test]
     fn handshakes_over_quic() {
         let own = Identity::read(&identity(), &key()).unwrap();
-        for (asks, group) in [(false, None), (true, None), (true, Some(P384))] {
+        for (asks, group) in [(false, None), (true, None), (true, Some(exchange::P384))] {
             let site = Site {
                 protocols: &[b"h3"],
                 asks,
                 group,
                 ..Site::default()
             };
-            let roots = Authorities(vec![identity()]);
+            let roots = Authorities::new(vec![identity()]);
             let settings = Settings {
                 trust: Trust::Only(&roots),
                 protocols: &[b"h3"],
@@ -218,14 +220,14 @@ mod tests {
             };
             let mut server = Server::new(&site, b"theirs".to_vec());
             assert!(meet(other, &mut server).is_err());
-            let none = Authorities(Vec::new());
+            let none = Authorities::new(Vec::new());
             let strict = Settings {
                 trust: Trust::Only(&none),
                 ..settings
             };
             let mut server = Server::new(&site, b"theirs".to_vec());
             let error = meet(strict, &mut server).unwrap_err();
-            assert_eq!(code(&error), 0x100 + 42);
+            assert_eq!(code(&error), 0x100 + 48);
         }
     }
 }

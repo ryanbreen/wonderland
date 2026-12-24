@@ -30,6 +30,7 @@ Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .B \-M, \-n
 Use large integers or allow octal and hexadecimal input. -M does not
 guarantee arbitrary precision for fractions.
+With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
 Request POSIX or traditional rules. Sandbox mode blocks external commands
@@ -39,9 +40,32 @@ and redirections.
 Request portability or old-language warnings, dump globals, format source
 without running it or extract translation strings.
 .SH LIMITS
-Wonderland refuses -l (--load), -D (--debug), -p (--profile) and -I
-(--trace). Intervals are already enabled. -r, -N, -O and -s do not change
-evaluation.
+\-D (\-\-debug) and \-I (\-\-trace) are refused. \-r, \-N, \-O, and \-s do not
+change evaluation. gawk(1) describes the other options, the modules, and what
+they lack.
+.PP
+A for loop over an array visits text subscripts in byte order, and then
+integers from the lowest. The original's order depends on how the array was
+filled. Set PROCINFO["sorted_in"] when the order matters.
+.PP
+The reference is GNU Awk 5.2.1, the version in Debian 13. \-k is an
+extension from a later version. As in the reference, \eu in a string is a plain
+u, and a warning names an escape sequence that means nothing.
+.PP
+rand() has a sequence of its own, so a program that sets srand() gets other
+numbers than from the original. PROCINFO["version"] is Wonderland's version.
+.PP
+Text that is not valid in the locale keeps its bytes. toupper(), tolower(), and
+a precision or width in printf can replace or drop such a byte in the original.
+In gsub(), gensub(), and split(), a pattern that matches an empty string
+matches between characters, and not inside one as in the original.
+.PP
+Calls that wait for one another can hold 512 MiB of values and strings. A
+program that needs more stops with an error.
+.PP
+In a UTF-8 locale a byte such as \e251 in FS, RS, or a pattern matches only
+where it stands alone, and not inside a character. The original can match it
+inside one in a pattern.
 .SH EXAMPLE
 .EX
 awk '{sum += $1} END {print sum}' counts

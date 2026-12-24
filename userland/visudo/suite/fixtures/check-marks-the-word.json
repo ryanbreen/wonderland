@@ -1,0 +1,3 @@
+{"entries": [
+  {"path": "policy", "kind": "file", "text": "ua ALL=(root foo) ls\n\tua\tALL\tALL\nua ALL=ls\nub ALL=\nua ALL=ALL, , ALL\nDefaults env_reset x\nua ALL=(root) \\\n  ls \\\n ALL\nua ALL=ALL extra\n= ALL\nua, ALL=ALL\nua ALL=(ALL) ALL) x\nua ALL=(root ALL=x\nua ALL=(a,)ALL\nDefaults\nua ALL"}
+]}

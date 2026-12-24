@@ -23,7 +23,8 @@ Serve one FTP connection from standard input. FTP sends passwords in clear text.
   -l, --logging         log sessions to syslog, twice to include file operations
   -?, --help            display this help
   -V, --version         display the version
-Command lines are limited to 4096 bytes including CRLF.";
+Command lines are limited to 4096 bytes including CRLF.
+Only Breenix can serve connections.";
 const SPECS: &[Spec] = &[
     Spec::new("daemon", Some('D'), Arg::Flag),
     Spec::new("anonymous-only", Some('A'), Arg::Flag),
@@ -82,7 +83,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     #[cfg(target_os = "breenix")]
     return diag.finish(login::run(opts), 0);
     #[cfg(not(target_os = "breenix"))]
-    diag.error("FTP login requires Breenix", 1)
+    diag.error("serving FTP connections needs Breenix", 1)
 }
 
 #[cfg(any(target_os = "breenix", test))]

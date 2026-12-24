@@ -159,9 +159,7 @@ def log():
 
 def install():
     put("/etc/profile", "")
-    # Off Breenix the account store expects files of the effective group, so
-    # su is also set-group-ID here. Breenix installs it as mode 4755.
-    for name, mode in (("su", 0o6755), ("login", 0o755), ("true", 0o755)):
+    for name, mode in (("su", 0o4755), ("login", 0o755), ("true", 0o755)):
         if (BINS / name).exists():
             Path("/bin", name).unlink(missing_ok=True)
             shutil.copy(BINS / name, f"/bin/{name}")
@@ -178,7 +176,7 @@ def test_login():
     line = t.slave.removeprefix("/dev/")
     stat = os.stat(t.slave)
     assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o777) == (2001, 5, 0o620)
-    t.send(PROBE.encode() + b"\n").expect(b"end--sh").send(b"exit\n")
+    t.expect(b"$ ").send(PROBE.encode() + b"\n").expect(b"end--sh").send(b"exit\n")
     seen = t.end(0).replace(b"\r", b"")
     assert b"\n2001\n2001\n2001 2100\n" in seen, seen
     assert b"H=/home/ua S=/bin/sh U=ua P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n" in seen, seen
@@ -268,6 +266,21 @@ def test_su():
     assert b"P=/usr/bin:/bin:/usr/local/bin T=xterm X=\n0027\n/home/ua\n" in full, full
     root = Terminal("/bin/su", "-c", PROBE, uid=2002, env={"PATH": "/home/ub:/bin"}).password(ROOT_PW).end(0)
     assert b"P=/usr/sbin:/usr/bin:/sbin:/bin " in root, root
+    # Root's password is all it takes. No group is asked for, as in Debian.
+    assert b"\nroot\r\n" in Terminal("/bin/su", "-c", "id -un", uid=2001).password(ROOT_PW).end(0)
+    # ENV_SUPATH wins in su, and ENV_ROOTPATH in login. A shell that is no
+    # login shell takes neither without ALWAYS_SET_PATH.
+    items = "ENV_ROOTPATH /r\nENV_SUPATH PATH=/s\n"
+    show = "echo P=$PATH"
+    for text, argv, expected in (
+        (items, ("/bin/su", "-", "-c", show), b"P=/s\r"),
+        (items, ("/bin/su", "-c", show), b"P=/usr/sbin:/usr/bin:/sbin:/bin\r"),
+        (items + "ALWAYS_SET_PATH yes\n", ("/bin/su", "-c", show), b"P=/s\r"),
+        ("ENV_ROOTPATH /r\n", ("/bin/su", "-", "-c", show), b"P=/r\r"),
+    ):
+        put("/etc/login.defs", text)
+        shown = Terminal(*argv).end(0)
+        assert expected in shown, (text, argv, shown)
     Terminal("/bin/su", "ua", "-c", "exit 7", uid=2002).password().end(7)
     Terminal("/bin/su", "ua", "-c", "kill -9 $$", uid=2002).password().end(137)
     Terminal("/bin/su", "ua", "-s", "/nosh", uid=2002).password().end(127)
@@ -283,9 +296,6 @@ def test_su_refusals():
             for name, secret in (("ua", b"wrong"), ("missing", GOOD), ("svc", GOOD))}
     assert said == {b"Password: \r\nsu: Authentication failure\r\n"}, said
     assert [r[2] for r in records("/var/log/btmp")] == ["ua", "missing", "svc"]
-    said = Terminal("/bin/su", uid=2001).end(1)
-    assert b"only members of group wheel" in said and b"assword" not in said
-    assert "refused:not-wheel" in log()
     assert b"only root" in Terminal("/bin/su", "-g", "root", "ua", uid=2002).password().end(1)
     assert b"no terminal" in subprocess.run(
         ["/bin/su", "ua"], user=2002, group=2002, start_new_session=True, capture_output=True).stderr
@@ -406,6 +416,26 @@ def test_getty_issue_operand():
     assert show.stdout == b"banner-text\n", show
 
 
+def test_terminal_types():
+    """Without a type for the line, login names a dumb terminal and agetty and
+    sulogin a vt102, as util-linux 2.41.5 does on a pseudoterminal."""
+    put("/tmp/show", "#!/bin/sh\necho \"T=$TERM P=$PATH\"\n", 0o755)
+    show = ("-l", "/tmp/show", "-n", "@line")
+    for argv, term in ((show, b"vt102"), ((*show, "9600", "ansi"), b"ansi")):
+        t = Terminal(BINS / "agetty", *argv, attach=False)
+        t.expect(b"T=" + term + b" ").end()
+    put("/etc/login.defs", "ROOT_LOGIN yes\nENV_ROOTPATH /r\nENV_SUPATH /s\n")
+    text = Path("/etc/passwd").read_text()
+    put("/etc/passwd", text.replace(":/root:/bin/sh", ":/root:/tmp/show"))
+    put("/etc/shells", "/bin/sh\n/tmp/show\n")
+    for given, term in (("", b"dumb"), ("foo", b"foo")):
+        Terminal("/bin/login", "-f", "root", env={"TERM": given}).expect(b"T=" + term + b" P=/r\r").end(0)
+    shadow("root", 1, "!")
+    for given, term in (("", b"vt102"), ("foo", b"foo")):
+        t = Terminal(BINS / "sulogin", "-e", env={"TERM": given, "SUSHELL": "/tmp/show"})
+        t.expect(b"continue): ").send(b"\r").expect(b"T=" + term + b" ").end(0)
+
+
 def test_getty_speeds():
     """agetty(8), --keep-baud: a BREAK goes on to the listed speeds, and then
     back to the speed the line had, here the pseudoterminal's 38400."""
@@ -458,7 +488,7 @@ def test_sulogin():
     Terminal(BINS / "sulogin", uid=2001).end(1)
     # A root password of a hash method sulogin cannot check is no reason for
     # --force to skip it: sulogin refuses as it does without --force.
-    shadow("root", 1, "$y$j9T$0123456789abcdef$0123456789abcdefghijklmnopqrstuvwxyzABCDE")
+    shadow("root", 1, "$nobody$0123456789abcdef$0123456789abcdefghijklmnopqrstuvwxyzABCDE")
     t = Terminal(BINS / "sulogin", "-e").expect(b"cannot be read").send(b"\n")
     assert b"# " not in t.end(1)
     shadow("root", 1, "!")
@@ -512,7 +542,9 @@ def test_account_removal():
     run("deluser", "ua", "ua", code=43)
     run("deluser", "ua", "extra")
     run("delgroup", "--only-if-empty", "extra")
-    run("deluser", "--group", "new")
+    # Debian's deluser ignores --group, and there is no user of that name.
+    run("deluser", "--group", "new", code=12)
+    run("delgroup", "new")
     run("deluser", "root", code=55)
     run("deluser", "--system", "ua", code=13)
     run("deluser", "--shell", "x", "ua", code=51)

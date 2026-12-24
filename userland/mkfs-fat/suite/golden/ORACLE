@@ -1,2 +1,4 @@
-format	sha256:e11940c65c4baf7b918185553076ee46f1a0417423da5efb34adbf1f346621de mkfs.fat	dosfstools 4.2-1.2
-bad-label	sha256:e11940c65c4baf7b918185553076ee46f1a0417423da5efb34adbf1f346621de mkfs.fat	dosfstools 4.2-1.2
+format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+bad-label	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+whole	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2
+leading-blank	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 mkfs.fat	dosfstools 4.2-1.2

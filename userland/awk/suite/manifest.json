@@ -122,9 +122,12 @@
       "argv": [
         "{ $0 = $1 = $2 $(NF = 1); print }"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {"id": "length-c", "argv": ["{print length(),substr($0,80,1)} length > 80"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "length-utf8", "argv": ["{print length(),substr($0,80,1)} length > 80"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "length-utf8", "argv": ["{print length(),substr($0,80,1)} length > 80"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "escape-names", "argv": ["BEGIN{print \"\\q\", \"q\" ~ /\\q/, \"\\u0041\"}"], "source": "gnu"},
+    {"id": "regex-literal", "argv": ["/a(b/{print}"], "source": "gnu"},
+    {"id": "program-is-directory", "argv": ["-f", "dir"], "fixture": "program-is-directory", "source": "gnu"}
   ]
 }

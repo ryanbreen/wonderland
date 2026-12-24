@@ -11,23 +11,35 @@ pub enum Style {
     Shell,
     ShellAlways,
     ShellEscape,
+    ShellEscapeAlways,
     C,
+    CMaybe,
     Escape,
     Locale,
+    CLocale,
 }
 
 impl Style {
+    /// Every style, in the order in which GNU lists them.
+    pub const NAMES: [(&str, Self); 10] = [
+        ("literal", Self::Literal),
+        ("shell", Self::Shell),
+        ("shell-always", Self::ShellAlways),
+        ("shell-escape", Self::ShellEscape),
+        ("shell-escape-always", Self::ShellEscapeAlways),
+        ("c", Self::C),
+        ("c-maybe", Self::CMaybe),
+        ("escape", Self::Escape),
+        ("locale", Self::Locale),
+        ("clocale", Self::CLocale),
+    ];
     pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "literal" => Self::Literal,
-            "shell" => Self::Shell,
-            "shell-always" => Self::ShellAlways,
-            "shell-escape" => Self::ShellEscape,
-            "c" => Self::C,
-            "escape" => Self::Escape,
-            "locale" => Self::Locale,
-            _ => return None,
-        })
+        let found = Self::NAMES.into_iter().find(|(n, _)| *n == name);
+        found.map(|(_, style)| style)
+    }
+    pub fn name(self) -> &'static str {
+        let found = Self::NAMES.into_iter().find(|(_, style)| *style == self);
+        found.map_or("literal", |(n, _)| n)
     }
     pub fn for_ls(option: Option<&str>, quoting_style: Option<&str>, tty: bool) -> Option<Self> {
         match option.or(quoting_style) {
@@ -47,8 +59,20 @@ impl Style {
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
             Self::Shell | Self::ShellAlways | Self::ShellEscape => return shell(text, self, false),
+            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true),
+            Self::CMaybe => {
+                // Quotation marks only where a character needs its escape.
+                let escaped = text.contains(&b'"') || text.units().any(nonprinting);
+                return if escaped {
+                    Self::C.quote_bytes(text)
+                } else {
+                    text.to_vec()
+                };
+            }
             Self::C => ("\"", "\""),
-            Self::Locale => ("‘", "’"),
+            Self::Locale | Self::CLocale if !plain_marks() => ("‘", "’"),
+            Self::Locale => ("'", "'"),
+            Self::CLocale => ("\"", "\""),
             Self::Escape => ("", ""),
         };
         let mut out = open.as_bytes().to_vec();
@@ -98,8 +122,12 @@ pub fn shown(name: &[u8], terminal: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
+/// In the C locale, a curly quotation mark in a name is an escape too: marks()
+/// would take it for one of the message's own.
 fn nonprinting(unit: Unit) -> bool {
-    !unit.scalar().is_some_and(|c| Class::Print.matches(c))
+    !unit.scalar().is_some_and(|c| {
+        Class::Print.matches(c) && !(matches!(c, '\u{2018}' | '\u{2019}') && plain_marks())
+    })
 }
 
 fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -139,25 +167,17 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     if apostrophe
         && !ansi
         && !text.units().any(nonprinting)
-        && !text
-            .iter()
-            .any(|b| b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b))
+        && !text.iter().enumerate().any(|(i, b)| {
+            // The two that start a comment or a home do so without quotes.
+            b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b) && (i > 0 || !b"#~".contains(b))
+        })
     {
         return [b"\"".as_slice(), text, b"\""].concat();
     }
     // Alternate single-quoted text and ANSI-C strings. Adjacent nonprinting
     // units share one dollar-quoted span, even across malformed sequences.
-    // GNU keeps an empty quoted prefix before a leading escape and
-    // before ordinary text with an apostrophe and a trailing escape.
+    // GNU keeps an empty quoted prefix before a leading escape.
     let mut out = vec![b'\''];
-    if ansi
-        && apostrophe
-        && !text.starts_with(b"'")
-        && !text.units().next().is_some_and(nonprinting)
-        && text.units().next_back().is_some_and(nonprinting)
-    {
-        out.extend_from_slice(b"''");
-    }
     let mut escaping = false;
     for (i, unit) in text.unit_indices() {
         let bytes = &text[i..i + unit.width()];
@@ -221,6 +241,9 @@ fn adjacent_invalid_bytes() {
         (Escape, br"a\377\376b"),
         (C, br#""a\377\376b""#),
         (Locale, "‘a\\377\\376b’".as_bytes()),
+        (CLocale, "‘a\\377\\376b’".as_bytes()),
+        (CMaybe, br#""a\377\376b""#),
+        (ShellEscapeAlways, br"'a'$'\377\376''b'"),
     ] {
         assert_eq!(style.quote_bytes(b"a\xff\xfeb"), expected, "{style:?}");
     }
@@ -235,27 +258,33 @@ fn shell_nonprinting_boundaries() {
         (Shell, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellAlways, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellEscape, b"\xffb", br"''$'\377''b'"),
-        (ShellEscape, b"it's\xff", br"'''it'\''s'$'\377'"),
+        (ShellEscape, b"it's\xff", br"'it'\''s'$'\377'"),
         (ShellEscape, b"a\xff'b", br"'a'$'\377'\''b'"),
     ] {
         assert_eq!(style.quote_bytes(name), expected, "{style:?} {name:?}");
     }
 }
 
-/// Locale-style diagnostics escape malformed bytes in octal.
-pub fn locale(value: impl AsRef<OsStr>) -> String {
-    let quoted = String::from_utf8(Style::Locale.quote_bytes(value.as_ref().as_bytes()))
-        .expect("locale quoting escapes malformed bytes");
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+/// Whether messages are in the C locale, whose quotation mark is `'`.
+fn plain_marks() -> bool {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
-        .find(|v| !v.is_empty());
-    if locale.is_some_and(|v| v == "C" || v == "POSIX") {
-        format!(
-            "'{}'",
-            quoted['‘'.len_utf8()..quoted.len() - '’'.len_utf8()].replace('\'', "\\'")
-        )
+        .find(|v| !v.is_empty())
+        .is_some_and(|v| v == "C" || v == "POSIX")
+}
+
+/// A message that was written with ‘ and ’, with the marks of the locale.
+pub fn marks(message: &str) -> Cow<'_, str> {
+    if message.contains(['‘', '’']) && plain_marks() {
+        message.replace(['‘', '’'], "'").into()
     } else {
-        quoted
+        message.into()
     }
+}
+
+/// Locale-style diagnostics escape malformed bytes in octal.
+pub fn locale(value: impl AsRef<OsStr>) -> String {
+    String::from_utf8(Style::Locale.quote_bytes(value.as_ref().as_bytes()))
+        .expect("locale quoting escapes malformed bytes")
 }

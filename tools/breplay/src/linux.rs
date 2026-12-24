@@ -213,7 +213,7 @@ fn add_rule(rules: &OwnedFd, parent_fd: i32, access: u64) -> io::Result<()> {
 /// getrlimit(2) says that RLIMIT_NPROC counts the threads of the real user ID,
 /// and that fork(2) fails with EAGAIN once they reach the limit. The count
 /// covers the host, so a fixed 16 left no room where other containers ran 28
-/// threads under the same ID (#4130). The container's /proc omits them, so
+/// threads under the same ID. The container's /proc omits them, so
 /// find the lowest limit that still permits a fork. Real user ID 0 is
 /// exempt and gets the bare 14.
 ///
@@ -420,6 +420,10 @@ pub fn command(
         // Without --set, pipesz uses the unprivileged limit, pipe(7).
         allow(&rules, Path::new("/proc/sys/fs/pipe-max-size"), READ_FILE)?;
     }
+    if program == "sysctl" {
+        // sysctl(8) reads the kernel's settings. No case here writes one.
+        allow(&rules, Path::new("/proc/sys"), READ_FILE | READ_DIR)?;
+    }
     if program == "losetup" {
         // losetup lists loop devices from sysfs(5). The container for its
         // suite has an empty tmpfs there.
@@ -460,7 +464,7 @@ pub fn command(
     // getent's loopback case reads the address's first host line.
     if matches!(program, "hostname" | "dnsdomainname")
         || program == "wget"
-            && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span")
+            && matches!(&case.id[..], "cve-2016-4971-redirect-ftp" | "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-hsts-end" | "web-hsts-nowhere" | "web-no-hsts")
         || program == "getent" && case.id == "loopback"
     {
         allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;

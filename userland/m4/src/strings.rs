@@ -35,27 +35,6 @@ pub fn step(bytes: &[u8]) -> usize {
     valid.chars().next().map_or(1, char::len_utf8)
 }
 
-/// The syntax has no intervals, so a brace after a backslash is only a brace.
-fn plain_braces(pattern: &[u8]) -> Bytes {
-    let mut result = Vec::new();
-    let mut input = pattern.iter().copied();
-    let mut set = false;
-    while let Some(c) = input.next() {
-        match c {
-            b'\\' if !set => match input.next() {
-                Some(brace @ (b'{' | b'}')) => result.push(brace),
-                Some(next) => result.extend([c, next]),
-                None => result.push(c),
-            },
-            _ => {
-                set = if set { c != b']' } else { c == b'[' };
-                result.push(c);
-            }
-        }
-    }
-    result
-}
-
 pub fn regex(
     global: bool,
     text: &[u8],
@@ -64,7 +43,7 @@ pub fn regex(
     notes: &mut Vec<String>,
 ) -> Result<Bytes, String> {
     let re = Regex::new_bytes(
-        &bu_regex::emacs(&plain_braces(pat)),
+        &bu_regex::emacs(pat),
         Options {
             extended: false,
             ..Options::default()
@@ -345,6 +324,10 @@ pub fn format(whole: &[u8], args: &[Bytes]) -> (Bytes, Vec<Note>) {
         let left = flags.contains('-');
         if !left {
             out.resize(out.len() + fill, b' ');
+        }
+        // As with the reference, a NUL ends what its conversion adds.
+        if kind == b'c' && plain == [0] {
+            continue;
         }
         out.extend(plain);
         if left {

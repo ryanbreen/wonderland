@@ -6,11 +6,18 @@ od \- display bytes as numbers or characters
 .SH DESCRIPTION
 Read blocks and prefix rows with their offsets. Repeated rows normally
 collapse to an asterisk.
+The files are read as one input. Each opens when the one before it has ended,
+so a file past the end of -N is not opened. A file that cannot be read is
+reported and left out, and the files after it are shown in full, where the
+original can show zeros in their place.
 .SH OPTIONS
 .TP
 .B \-A RADIX, \-j N, \-N N
 Use d, o, x or n for decimal, octal, hexadecimal or absent offsets. Skip
-bytes with -j and cap the bytes read with -N.
+bytes of the combined input with -j, which is an error when it is shorter, and
+cap the bytes read with -N. A device that can seek, such as /dev/null, takes all
+of the skip, as in the original. The rest of standard input is left for the next
+command.
 .TP
 .B \-t TYPE, \-c, \-x
 Select named characters (a), escapes (c), signed, floating, octal,
@@ -39,6 +46,9 @@ for two-byte hex and -H or -X for four-byte hex.
 .B \-\-traditional
 Accept a trailing +OFFSET, normally octal. A final dot selects decimal and
 0x selects hexadecimal.
+.SH LIMITS
+A floating value has four or eight bytes. The sizes 2 and 16 and the letters H, B,
+and L are refused, and so is a row of more than 16 MiB.
 .SH EXAMPLE
 .EX
 od -A x -t x1z -N 64 data

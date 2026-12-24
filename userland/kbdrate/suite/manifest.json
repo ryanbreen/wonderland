@@ -2,7 +2,7 @@
   "format": 1,
   "program": "kbdrate",
   "binary": "kbdrate",
-  "provenance": "kbdrate(8), Breenix's K57 (KDKBDREP), and its docs/console/requests-capture.txt.",
+  "provenance": "kbdrate(8), and a black-box capture of the KDKBDREP requests that the reference sends.",
   "cases": [
     {"id": "defaults", "argv": [], "source": "gnu"},
     {"id": "rate", "argv": ["-r", "20"], "source": "gnu"},

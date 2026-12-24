@@ -1,0 +1,927 @@
+{
+ "entries": [
+  {
+   "path": "root",
+   "kind": "directory"
+  },
+  {
+   "path": "root/dev",
+   "kind": "directory"
+  },
+  {
+   "path": "root/dev/loop0",
+   "kind": "file",
+   "text": ""
+  },
+  {
+   "path": "root/dev/loop1",
+   "kind": "file",
+   "text": ""
+  },
+  {
+   "path": "root/dev/mapper",
+   "kind": "directory"
+  },
+  {
+   "path": "root/dev/mapper/secret",
+   "kind": "file",
+   "text": "ID_FS_TYPE=LVM2_member\nID_FS_UUID_ENC=aBcDeF-0000-1111-2222-3333-4444-555555\nID_FS_VERSION=LVM2 001\n"
+  },
+  {
+   "path": "root/dev/mapper/vg-root",
+   "kind": "file",
+   "text": "ID_FS_TYPE=ext4\nID_FS_UUID_ENC=44444444-2222-3333-4444-555555555555\nID_FS_LABEL_ENC=root\nID_FS_VERSION=1.0\n"
+  },
+  {
+   "path": "root/dev/mapper/vg-swap",
+   "kind": "file",
+   "text": "ID_FS_TYPE=swap\nID_FS_UUID_ENC=55555555-2222-3333-4444-555555555555\nID_FS_VERSION=1\n"
+  },
+  {
+   "path": "root/dev/md0",
+   "kind": "file",
+   "text": "ID_FS_TYPE=crypto_LUKS\nID_FS_UUID_ENC=33333333-2222-3333-4444-555555555555\nID_FS_VERSION=2\n"
+  },
+  {
+   "path": "root/dev/nvme0n1",
+   "kind": "file",
+   "text": "ID_MODEL=FAST_256\nID_SERIAL_SHORT=NV-1\n"
+  },
+  {
+   "path": "root/dev/nvme0n1p1",
+   "kind": "file",
+   "text": "ID_FS_TYPE=ext4\nID_FS_UUID_ENC=22222222-2222-3333-4444-555555555555\nID_FS_LABEL_ENC=data and more\nID_FS_VERSION=1.0\n"
+  },
+  {
+   "path": "root/dev/ram0",
+   "kind": "file",
+   "text": ""
+  },
+  {
+   "path": "root/dev/sda",
+   "kind": "file",
+   "text": "ID_PART_TABLE_TYPE=gpt\nID_PART_TABLE_UUID=aaaaaaaa-0000-4000-8000-000000000000\nID_MODEL=SPINNER_500A\nID_SERIAL_SHORT=SN-a\n"
+  },
+  {
+   "path": "root/dev/sda1",
+   "kind": "file",
+   "text": "ID_FS_TYPE=vfat\nID_FS_UUID_ENC=0011-22AA\nID_FS_LABEL_ENC=EFI\nID_FS_VERSION=FAT32\n"
+  },
+  {
+   "path": "root/dev/sda2",
+   "kind": "file",
+   "text": "ID_FS_TYPE=linux_raid_member\nID_FS_UUID_ENC=11111111-2222-3333-4444-555555555555\nID_FS_LABEL_ENC=host:0\nID_FS_VERSION=1.2\n"
+  },
+  {
+   "path": "root/dev/sdb",
+   "kind": "file",
+   "text": "ID_PART_TABLE_TYPE=gpt\nID_PART_TABLE_UUID=aaaaaaaa-0000-4000-8000-000000000007\nID_MODEL=SPINNER_500B\nID_SERIAL_SHORT=SN-b\n"
+  },
+  {
+   "path": "root/dev/sdb1",
+   "kind": "file",
+   "text": "ID_FS_TYPE=vfat\nID_FS_UUID_ENC=1011-22AA\nID_FS_VERSION=FAT32\n"
+  },
+  {
+   "path": "root/dev/sdb2",
+   "kind": "file",
+   "text": "ID_FS_TYPE=linux_raid_member\nID_FS_UUID_ENC=11111111-2222-3333-4444-555555555555\nID_FS_LABEL_ENC=host:0\nID_FS_VERSION=1.2\n"
+  },
+  {
+   "path": "root/dev/sr0",
+   "kind": "file",
+   "text": ""
+  },
+  {
+   "path": "root/proc",
+   "kind": "directory"
+  },
+  {
+   "path": "root/proc/partitions",
+   "kind": "file",
+   "text": "major minor  #blocks  name\n\n   8        0  524288000 sda\n   8        1     524288 sda1\n   8        2  523239424 sda2\n   8       16  524288000 sdb\n   8       17     524288 sdb1\n   8       18  523239424 sdb2\n 259        0  268435456 nvme0n1\n 259        1  209715200 nvme0n1p1\n  11        0    1048576 sr0\n   9        0  522190848 md0\n 254        0  522190848 dm-0\n 254        1  419430400 dm-1\n 254        2    8388608 dm-2\n   7        0      65536 loop0\n   7        1          0 loop1\n   1        0      16384 ram0\n"
+  },
+  {
+   "path": "root/proc/self",
+   "kind": "directory"
+  },
+  {
+   "path": "root/proc/self/mountinfo",
+   "kind": "file",
+   "text": "20 1 254:1 / / rw,relatime - ext4 /dev/mapper/vg-root rw\n21 1 8:1 / /boot/efi rw,relatime - vfat /dev/sda1 rw\n22 1 259:1 / /srv/data rw,relatime - ext4 /dev/nvme0n1p1 rw\n23 1 259:1 /backups /home/user/a\\040long\\040path/backups rw,relatime - ext4 /dev/nvme0n1p1 rw\n24 1 7:0 / /snap/thing/42 rw,relatime - squashfs /dev/loop0 rw\n"
+  },
+  {
+   "path": "root/sys",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-0",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-0/dev",
+   "kind": "file",
+   "text": "254:0\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/dm",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-0/dm/name",
+   "kind": "file",
+   "text": "secret\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/dm/suspended",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/dm/uuid",
+   "kind": "file",
+   "text": "CRYPT-LUKS2-33\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-0/holders/dm-1",
+   "kind": "symlink",
+   "target": "../../../../sys/block/dm-1"
+  },
+  {
+   "path": "root/sys/block/dm-0/holders/dm-2",
+   "kind": "symlink",
+   "target": "../../../../sys/block/dm-2"
+  },
+  {
+   "path": "root/sys/block/dm-0/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/size",
+   "kind": "file",
+   "text": "1044381696\n"
+  },
+  {
+   "path": "root/sys/block/dm-0/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-0/slaves/md0",
+   "kind": "symlink",
+   "target": "../../../../sys/block/md0"
+  },
+  {
+   "path": "root/sys/block/dm-1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-1/dev",
+   "kind": "file",
+   "text": "254:1\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/dm",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-1/dm/name",
+   "kind": "file",
+   "text": "vg-root\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/dm/suspended",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/dm/uuid",
+   "kind": "file",
+   "text": "LVM-1\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-1/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/size",
+   "kind": "file",
+   "text": "838860800\n"
+  },
+  {
+   "path": "root/sys/block/dm-1/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-1/slaves/dm-0",
+   "kind": "symlink",
+   "target": "../../../../sys/block/dm-0"
+  },
+  {
+   "path": "root/sys/block/dm-2",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-2/dev",
+   "kind": "file",
+   "text": "254:2\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/dm",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-2/dm/name",
+   "kind": "file",
+   "text": "vg-swap\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/dm/suspended",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/dm/uuid",
+   "kind": "file",
+   "text": "LVM-2\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-2/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/size",
+   "kind": "file",
+   "text": "16777216\n"
+  },
+  {
+   "path": "root/sys/block/dm-2/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/dm-2/slaves/dm-0",
+   "kind": "symlink",
+   "target": "../../../../sys/block/dm-0"
+  },
+  {
+   "path": "root/sys/block/loop0",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop0/dev",
+   "kind": "file",
+   "text": "7:0\n"
+  },
+  {
+   "path": "root/sys/block/loop0/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop0/loop",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop0/loop/backing_file",
+   "kind": "file",
+   "text": "/srv/image.squashfs\n"
+  },
+  {
+   "path": "root/sys/block/loop0/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/loop0/ro",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/loop0/size",
+   "kind": "file",
+   "text": "131072\n"
+  },
+  {
+   "path": "root/sys/block/loop0/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop1/dev",
+   "kind": "file",
+   "text": "7:1\n"
+  },
+  {
+   "path": "root/sys/block/loop1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/loop1/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/loop1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/loop1/size",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/loop1/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/md0",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/md0/dev",
+   "kind": "file",
+   "text": "9:0\n"
+  },
+  {
+   "path": "root/sys/block/md0/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/md0/holders/dm-0",
+   "kind": "symlink",
+   "target": "../../../../sys/block/dm-0"
+  },
+  {
+   "path": "root/sys/block/md0/md",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/md0/md/level",
+   "kind": "file",
+   "text": "raid1\n"
+  },
+  {
+   "path": "root/sys/block/md0/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/md0/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/md0/size",
+   "kind": "file",
+   "text": "1044381696\n"
+  },
+  {
+   "path": "root/sys/block/md0/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/md0/slaves/sda2",
+   "kind": "symlink",
+   "target": "../../../../sys/block/sda/sda2"
+  },
+  {
+   "path": "root/sys/block/md0/slaves/sdb2",
+   "kind": "symlink",
+   "target": "../../../../sys/block/sdb/sdb2"
+  },
+  {
+   "path": "root/sys/block/nvme0n1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/dev",
+   "kind": "file",
+   "text": "259:0\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/dev",
+   "kind": "file",
+   "text": "259:1\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/partition",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/size",
+   "kind": "file",
+   "text": "419430400\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/nvme0n1p1/start",
+   "kind": "file",
+   "text": "2048\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/queue",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/queue/rotational",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/size",
+   "kind": "file",
+   "text": "536870912\n"
+  },
+  {
+   "path": "root/sys/block/nvme0n1/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/ram0",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/ram0/dev",
+   "kind": "file",
+   "text": "1:0\n"
+  },
+  {
+   "path": "root/sys/block/ram0/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/ram0/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/ram0/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/ram0/size",
+   "kind": "file",
+   "text": "32768\n"
+  },
+  {
+   "path": "root/sys/block/ram0/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/dev",
+   "kind": "file",
+   "text": "8:0\n"
+  },
+  {
+   "path": "root/sys/block/sda/device",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/device/model",
+   "kind": "file",
+   "text": "SPINNER 500A\n"
+  },
+  {
+   "path": "root/sys/block/sda/device/rev",
+   "kind": "file",
+   "text": "1.0\n"
+  },
+  {
+   "path": "root/sys/block/sda/device/vendor",
+   "kind": "file",
+   "text": "ACME\n"
+  },
+  {
+   "path": "root/sys/block/sda/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/queue",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/queue/logical_block_size",
+   "kind": "file",
+   "text": "512\n"
+  },
+  {
+   "path": "root/sys/block/sda/queue/rotational",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/sda/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sda/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/dev",
+   "kind": "file",
+   "text": "8:1\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/partition",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/size",
+   "kind": "file",
+   "text": "1048576\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda1/start",
+   "kind": "file",
+   "text": "2048\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda2",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/dev",
+   "kind": "file",
+   "text": "8:2\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/holders/md0",
+   "kind": "symlink",
+   "target": "../../../../../sys/block/md0"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/partition",
+   "kind": "file",
+   "text": "2\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/size",
+   "kind": "file",
+   "text": "1046478848\n"
+  },
+  {
+   "path": "root/sys/block/sda/sda2/start",
+   "kind": "file",
+   "text": "4096\n"
+  },
+  {
+   "path": "root/sys/block/sda/size",
+   "kind": "file",
+   "text": "1048576000\n"
+  },
+  {
+   "path": "root/sys/block/sda/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/dev",
+   "kind": "file",
+   "text": "8:16\n"
+  },
+  {
+   "path": "root/sys/block/sdb/device",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/device/model",
+   "kind": "file",
+   "text": "SPINNER 500B\n"
+  },
+  {
+   "path": "root/sys/block/sdb/device/rev",
+   "kind": "file",
+   "text": "1.0\n"
+  },
+  {
+   "path": "root/sys/block/sdb/device/vendor",
+   "kind": "file",
+   "text": "ACME\n"
+  },
+  {
+   "path": "root/sys/block/sdb/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/queue",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/queue/logical_block_size",
+   "kind": "file",
+   "text": "512\n"
+  },
+  {
+   "path": "root/sys/block/sdb/queue/rotational",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/sdb/removable",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sdb/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/dev",
+   "kind": "file",
+   "text": "8:17\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/partition",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/size",
+   "kind": "file",
+   "text": "1048576\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb1/start",
+   "kind": "file",
+   "text": "2048\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/dev",
+   "kind": "file",
+   "text": "8:18\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/holders/md0",
+   "kind": "symlink",
+   "target": "../../../../../sys/block/md0"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/partition",
+   "kind": "file",
+   "text": "2\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/size",
+   "kind": "file",
+   "text": "1046478848\n"
+  },
+  {
+   "path": "root/sys/block/sdb/sdb2/start",
+   "kind": "file",
+   "text": "4096\n"
+  },
+  {
+   "path": "root/sys/block/sdb/size",
+   "kind": "file",
+   "text": "1048576000\n"
+  },
+  {
+   "path": "root/sys/block/sdb/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sr0",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sr0/dev",
+   "kind": "file",
+   "text": "11:0\n"
+  },
+  {
+   "path": "root/sys/block/sr0/holders",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/block/sr0/removable",
+   "kind": "file",
+   "text": "1\n"
+  },
+  {
+   "path": "root/sys/block/sr0/ro",
+   "kind": "file",
+   "text": "0\n"
+  },
+  {
+   "path": "root/sys/block/sr0/size",
+   "kind": "file",
+   "text": "2097152\n"
+  },
+  {
+   "path": "root/sys/block/sr0/slaves",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/dev",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/dev/block",
+   "kind": "directory"
+  },
+  {
+   "path": "root/sys/dev/block/11:0",
+   "kind": "symlink",
+   "target": "../../block/sr0"
+  },
+  {
+   "path": "root/sys/dev/block/1:0",
+   "kind": "symlink",
+   "target": "../../block/ram0"
+  },
+  {
+   "path": "root/sys/dev/block/254:0",
+   "kind": "symlink",
+   "target": "../../block/dm-0"
+  },
+  {
+   "path": "root/sys/dev/block/254:1",
+   "kind": "symlink",
+   "target": "../../block/dm-1"
+  },
+  {
+   "path": "root/sys/dev/block/254:2",
+   "kind": "symlink",
+   "target": "../../block/dm-2"
+  },
+  {
+   "path": "root/sys/dev/block/259:0",
+   "kind": "symlink",
+   "target": "../../block/nvme0n1"
+  },
+  {
+   "path": "root/sys/dev/block/259:1",
+   "kind": "symlink",
+   "target": "../../block/nvme0n1/nvme0n1p1"
+  },
+  {
+   "path": "root/sys/dev/block/7:0",
+   "kind": "symlink",
+   "target": "../../block/loop0"
+  },
+  {
+   "path": "root/sys/dev/block/7:1",
+   "kind": "symlink",
+   "target": "../../block/loop1"
+  },
+  {
+   "path": "root/sys/dev/block/8:0",
+   "kind": "symlink",
+   "target": "../../block/sda"
+  },
+  {
+   "path": "root/sys/dev/block/8:1",
+   "kind": "symlink",
+   "target": "../../block/sda/sda1"
+  },
+  {
+   "path": "root/sys/dev/block/8:16",
+   "kind": "symlink",
+   "target": "../../block/sdb"
+  },
+  {
+   "path": "root/sys/dev/block/8:17",
+   "kind": "symlink",
+   "target": "../../block/sdb/sdb1"
+  },
+  {
+   "path": "root/sys/dev/block/8:18",
+   "kind": "symlink",
+   "target": "../../block/sdb/sdb2"
+  },
+  {
+   "path": "root/sys/dev/block/8:2",
+   "kind": "symlink",
+   "target": "../../block/sda/sda2"
+  },
+  {
+   "path": "root/sys/dev/block/9:0",
+   "kind": "symlink",
+   "target": "../../block/md0"
+  }
+ ]
+}

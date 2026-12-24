@@ -1,0 +1,15 @@
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/a
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 2 [text/plain]
+Remote file exists.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/site/
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 291 [text/html]
+Remote file exists and could contain further links,
+but recursion is disabled -- not retrieving.
+

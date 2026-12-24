@@ -16,17 +16,18 @@ pub enum Output<W: Write> {
     Line(LineWriter<W>),
 }
 impl<W: Write> Output<W> {
+    /// A terminal gets each line at once, so that a filter answers what is typed.
     pub fn stdout(sink: W) -> Self {
-        Self::new(sink, "_STDBUF_O", false)
+        let lines = bu_sys::isatty(io::stdout().as_fd());
+        Self::new(sink, "_STDBUF_O", if lines { "L" } else { "" })
     }
-    fn new(sink: W, key: &str, unbuffered: bool) -> Self {
-        let mode = std::env::var(key).unwrap_or_default();
+    fn new(sink: W, key: &str, default: &str) -> Self {
+        let mode = std::env::var(key).unwrap_or_else(|_| default.into());
         if mode == "L" {
             return Self::Line(LineWriter::new(sink));
         }
         Self::Block(match size(&mode) {
             Some(n) => BufWriter::with_capacity(n, sink),
-            None if unbuffered => BufWriter::with_capacity(0, sink),
             None => BufWriter::new(sink),
         })
     }
@@ -46,7 +47,7 @@ impl<W: Write> Write for Output<W> {
     }
 }
 pub fn stderr() -> io::Result<Output<io::StderrLock<'static>>> {
-    Ok(Output::new(bu_sys::stderr()?, "_STDBUF_E", true))
+    Ok(Output::new(bu_sys::stderr()?, "_STDBUF_E", "0"))
 }
 pub fn standard_output<W: Write>(
     sink: W,

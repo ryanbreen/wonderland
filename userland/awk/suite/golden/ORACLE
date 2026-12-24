@@ -1,16 +1,20 @@
-totals	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-file	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-arg	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-name	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-input	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-order	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-record-format	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-field-sub	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-numeric-fields	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-paragraph	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-numeric-char	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-case-map	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-width	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-random-seed	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-length-c	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 gawk	gawk 1:5.2.1-2+b2
-length-utf8	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 gawk	gawk 1:5.2.1-2+b2
+totals	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-arg	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+record-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+field-sub	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numeric-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+paragraph	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numeric-char	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-map	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+random-seed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+cve-2021-42378-reused-field	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+length-c	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+length-utf8	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escape-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-literal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+program-is-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2

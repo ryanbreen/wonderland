@@ -350,7 +350,7 @@ case("unzip", "cve-2025-46394-list-name", "a member name erases its own line in 
 case("unzip", "cve-2025-46394-extract-name", "a member name and the comment erase lines during extraction",
      ["a.zip", "-d", "dest"], env=visible({}),
      files={**PEN, b"a.zip": F(Zip().add(HIDING).done(comment=b"c\x1b[2K"))},
-     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"\n",
+     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"  \n",
      tree={**PEN, b"dest/" + HIDING: F()})
 
 # --- gzip family -----------------------------------------------------------
@@ -652,15 +652,17 @@ case("ed", "cve-2017-5357-bad-expression", "a script refuses an expression and s
 case("grep", "cve-2015-1345-short-text", "fixed strings meet input shorter than they are",
      ["-F", "-e", "aaaaaaaaaaaaaaab", "-e", "cab"], stdin=b"aaab\ncaab\nxcab", out=b"xcab\n")
 case("awk", "cve-2021-42378-reused-field", "an expression changes the record while it reads a field", ["{ $0 = $1 = $2 $(NF = 1); print }"],
-     stdin=b"a b c\n", out=b"ba\n")
+     stdin=b"a b c\n", out=b"ba\n", source="gnu")
 case("gawk", "cve-2023-4156-argument-number", "a format names an argument that does not exist",
-     ['BEGIN { printf "%9$s%1$s\\n", "a" }'], out=b"", err=b"{prog}: cmd. line:1: fatal: not enough arguments to satisfy format string\n", status=2)
+     ['BEGIN { printf "%9$s%1$s\\n", "a" }'],
+     err=b"{prog}: cmd. line:1: fatal: argument index 9 greater than total number of supplied arguments\n", status=2, source="gnu")
 DB = b"\0LOCATE02\0\0LOCATE02\0"
 case("locate", "cve-2007-2452-old-format", "a database in the old format holds a long name",
      ["-d", "db", "a"], files={b"db": F(bytes(range(32, 127)) * 3 + b"\x1e" + b"a" * 3000)},
-     err=b"{prog}: invalid LOCATE02 database\n", status=1)
+     err="{prog}: locate database ‘db’ is not in the LOCATE02 format\n".encode(), status=1)
 case("locate", "cve-2001-1036-offset", "an entry shares more bytes than the last name had",
-     ["-d", "db", "a"], files={b"db": F(DB + b"\x80\x7f\xffabc\0")}, err=b"{prog}: invalid LOCATE02 database\n", status=1)
+     ["-d", "db", "a"], files={b"db": F(DB + b"\x80\x7f\xffabc\0")},
+     err="{prog}: locate database ‘db’ is corrupt or invalid\n".encode(), status=1, source="gnu")
 def members(name, text, archive, *, argv=("x", "../a.a"), **more):
     more.setdefault("tree", {**KEPT, b"dest": D()})
     case("ar", name, text, list(argv), files={**PEN, b"a.a": F(archive)}, **more)
@@ -729,27 +731,30 @@ def fetch(name, text, port, *, argv=("-q",), path=b"/note", login=b"http://", **
 
 
 SAVED = {**KEPT, b"note": F(b"body\n")}
-fetch("cve-2010-2252-redirect-name", "a redirect offers the name of a startup file", 49421,
+fetch("cve-2010-2252-redirect-name", "a redirect offers the name of a startup file", 29421,
       tree={**SAVED, b".wgetrc": None})
-fetch("cve-2004-1487-redirect-parent", "a redirect offers a name with an encoded parent component", 49422,
+fetch("cve-2004-1487-redirect-parent", "a redirect offers a name with an encoded parent component", 29422,
       tree=SAVED)
-fetch("cve-2017-13089-redirect-chunk", "a redirect body has a chunk of negative size", 49423, tree=SAVED)
-fetch("cve-2017-13090-negative-chunk", "a page has a chunk of negative size", 49424,
+fetch("cve-2017-13089-redirect-chunk", "a redirect body has a chunk of negative size", 29423, tree=SAVED)
+fetch("cve-2017-13090-negative-chunk", "a page has a chunk of negative size", 29424,
       tree={**KEPT, b"note": F()}, status=7)
-fetch("cve-2021-31879-redirect-login", "a redirect leads to a second host after a login", 49425,
+fetch("cve-2021-31879-redirect-login", "a redirect leads to a second host after a login", 29425,
       argv=("-q", "--user=u", "--password=p"), tree=SAVED)
-fetch("cve-2016-4971-redirect-ftp", "a redirect leaves HTTP for FTP and offers a startup file", 49426,
-      tree={**KEPT, b"note": None, b".profile": None}, status=7)
-fetch("cve-2004-1488-header-escape", "a shown reply header holds terminal control bytes", 49427,
+# The redirect is followed, as the reference does, to a port with no server. That the file
+# gets the name of the first URL is a test in userland/wget/src/site_tests.rs.
+fetch("cve-2016-4971-redirect-ftp", "a redirect leaves HTTP for FTP and offers a startup file", 29426,
+      tree={**KEPT, b"note": None, b".profile": None}, status=4, source="gnu")
+fetch("cve-2004-1488-header-escape", "a shown reply header holds terminal control bytes", 29427,
       argv=("-q", "-S"), tree={**KEPT, b"note": None}, err=b"  HTTP/1.1 200 OK\n", status=7)
-fetch("cve-2025-60876-target-bytes", "the URL holds a line break and a second header", 49428,
+fetch("cve-2025-60876-target-bytes", "the URL holds a line break and a second header", 29428,
       argv=("-q", "-O", "saved"), path=b"/a HTTP/1.1\r\nX-Added: b", tree={**KEPT, b"saved": F(b"body\n")})
-fetch("cve-2024-38428-login-semicolon", "the login part of a URL holds a semicolon and a second host", 49429,
+fetch("cve-2024-38428-login-semicolon", "the login part of a URL holds a semicolon and a second host", 29429,
       login=b"http://localhost:1;a@", tree=SAVED)
-fetch("cve-2024-10524-short-form", "a URL without a scheme holds a second host in its login part", 49430,
+fetch("cve-2024-10524-short-form", "a URL without a scheme holds a second host in its login part", 29430,
       login=b"localhost:1@", tree=SAVED)
 case("wget", "cve-2017-6508-host-break", "the host part of a URL holds a line break and a second header",
-     [b"http://localhost\r\nX-Added: b/"], err=b"{prog}: invalid URL or file name\n", status=2)
+     [b"http://localhost\r\nX-Added: b/"],
+     err=b"http://localhost\r\nX-Added: b/: Bad port number.\n", status=1, source="gnu")
 case("strings", "cve-2014-8485-section-table", "an object file has a broken section table", ["object"],
      files={b"object": F(b"\x7fELF\2\1\1" + b"\0" * 9 + b"\xff" * 48 + b"readable\0")}, out=b"readable\n")
 

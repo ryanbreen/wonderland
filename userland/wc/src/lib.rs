@@ -74,20 +74,27 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         diag.error("using scalar line counting", 0);
     }
     let implicit = files.is_empty() && list.is_none();
+    // A name of the list that names nothing is kept as its message, in its turn.
+    let mut refused = std::collections::BTreeMap::new();
+    let mut streamed = false;
     let mut names: Vec<OsString> = files.into_iter().map(OsStr::to_owned).collect();
     if let Some(path) = list {
         if !names.is_empty() {
-            return diag.usage("file operands cannot be combined with --files0-from", 1);
+            let extra = bu_quote::diagnostic(&names[0]);
+            return diag.usage(
+                format!("extra operand {extra}\nfile operands cannot be combined with --files0-from"),
+                1,
+            );
         }
-        let read = if path == "-" {
-            let mut bytes = Vec::new();
-            io::stdin().read_to_end(&mut bytes).map(|_| bytes)
+        let from_stdin = path == "-";
+        let file = if from_stdin {
+            stdin()
         } else {
-            fs::read(path)
+            File::open(path)
         };
-        let data = match read {
-            Ok(d) => d,
-            Err(e) => {
+        let mut data = Vec::new();
+        let read = match file {
+            Err(e) if !from_stdin => {
                 return diag.error(
                     format!(
                         "cannot open {} for reading: {}",
@@ -97,35 +104,52 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     1,
                 )
             }
+            file => file.and_then(|mut f| {
+                // The columns are only as wide as they must be when the list is
+                // a pipe, which the original reads as it counts.
+                streamed = !f.metadata()?.is_file();
+                f.read_to_end(&mut data)
+            }),
         };
-        for field in data.split_inclusive(|&b| b == 0) {
+        if let Err(e) = read {
+            return diag.error(
+                format!(
+                    "{}: read error: {}",
+                    bu_diag::input_name(path),
+                    bu_diag::file_error(&e)
+                ),
+                1,
+            );
+        }
+        for (index, field) in data.split_inclusive(|&b| b == 0).enumerate() {
             let field = field.strip_suffix(&[0]).unwrap_or(field);
             if field.is_empty() {
-                return diag.error("invalid zero-length file name", 1);
-            }
-            if field == b"-" && path == "-" {
-                return diag.error(
-                    "when reading file names from stdin, no file name of ‘-’ allowed",
-                    1,
-                );
+                let name = bu_diag::input_name(path);
+                let at = index + 1;
+                refused.insert(index, format!("{name}:{at}: invalid zero-length file name"));
+            } else if field == b"-" && path == "-" {
+                let text = "when reading file names from stdin, no file name of '-' allowed";
+                refused.insert(index, text.into());
             }
             names.push(OsString::from_vec(field.into()))
         }
     } else if implicit {
         names.push("-".into())
     }
-    let width = if total == "only" || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1 {
+    let width = if streamed
+        || total == "only"
+        || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1
+    {
         1
     } else {
         let mut size = 0u128;
         let mut minimum = 1;
-        for n in &names {
-            use std::os::fd::AsFd;
+        for (index, n) in names.iter().enumerate() {
+            if refused.contains_key(&index) {
+                continue;
+            }
             let metadata = if n == "-" {
-                io::stdin()
-                    .as_fd()
-                    .try_clone_to_owned()
-                    .and_then(|fd| fs::File::from(fd).metadata())
+                stdin().and_then(|f| f.metadata())
             } else {
                 fs::metadata(n)
             };
@@ -139,6 +163,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let mut sums = [0u128; 5];
     let mut failed = false;
+    let bytes_only = show == [false, false, false, true, false];
     let single_byte = ["LC_ALL", "LC_CTYPE", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
@@ -157,42 +182,47 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 out.write_all(b" ")?;
                 out.write_all(s.as_bytes())?
             }
-            writeln!(out)
+            writeln!(out)?;
+            // Each line goes out before the errors that follow it.
+            out.flush()
         };
-        for name in &names {
-            let result = if name == "-" {
-                count(io::stdin().lock(), single_byte)
-            } else {
-                fs::File::open(name).and_then(|f| {
-                    if show == [false, false, false, true, false] {
-                        let m = f.metadata()?;
-                        if m.is_file() && m.len() != 0 {
-                            return Ok([0, 0, 0, m.len() as u128, 0]);
-                        }
-                    }
-                    count(io::BufReader::new(f), single_byte)
-                })
+        for (index, name) in names.iter().enumerate() {
+            if let Some(message) = refused.get(&index) {
+                diag.error(message, 1);
+                failed = true;
+                continue;
+            }
+            let dash = name == "-";
+            let file = if dash { stdin() } else { File::open(name) };
+            // What was read before a failure counts, and a standard input
+            // that was closed counts as an empty one.
+            let shown = dash || file.is_ok();
+            let (values, error) = match file {
+                Ok(mut f) => {
+                    let passed = if bytes_only { pass(&mut f) } else { 0 };
+                    let (mut counts, error) = count(f, single_byte, show);
+                    counts[3] += u128::from(passed);
+                    (counts, error)
+                }
+                Err(e) => ([0; 5], Some(e)),
             };
-            match result {
-                Ok(values) => {
-                    for i in 0..4 {
-                        sums[i] += values[i]
-                    }
-                    sums[4] = sums[4].max(values[4]);
-                    if total != "only" {
-                        print(values, (!implicit).then_some(name.as_os_str()))?
-                    }
+            if shown {
+                for i in 0..4 {
+                    sums[i] += values[i]
                 }
-                Err(e) => {
-                    if e.kind() == io::ErrorKind::IsADirectory && total != "only" {
-                        print([0; 5], Some(name))?;
-                    }
-                    diag.error(
-                        format!("{}: {}", bu_diag::input_name(name), bu_diag::file_error(&e)),
-                        1,
-                    );
-                    failed = true
+                sums[4] = sums[4].max(values[4]);
+                if total != "only" {
+                    print(values, (!implicit).then_some(name.as_os_str()))?
                 }
+            }
+            if let Some(e) = error {
+                let label = if implicit {
+                    "'standard input'".to_owned()
+                } else {
+                    bu_diag::input_name(name)
+                };
+                diag.error(format!("{label}: {}", bu_diag::file_error(&e)), 1);
+                failed = true
             }
         }
         if matches!(total, "always" | "only") || total == "auto" && names.len() > 1 {
@@ -200,87 +230,217 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         Ok(())
     });
+    if names.iter().any(|name| name == "-") {
+        if let Err(e) = bu_sys::stdin() {
+            diag.error(format!("-: {}", bu_diag::file_error(&e)), 1);
+            failed = true
+        }
+    }
     diag.finish(result, failed.into())
+}
+
+/// Go to the end that the size of a file gives, and return how many bytes that
+/// passed. The kernel's own files give sizes that are not theirs, so the last
+/// byte must be there.
+fn pass(file: &mut File) -> u64 {
+    let Ok(at) = file.stream_position() else {
+        return 0;
+    };
+    let size = file
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
+    if size <= at {
+        return 0;
+    }
+    if file.seek(SeekFrom::Start(size - 1)).is_ok() && matches!(file.read(&mut [0]), Ok(1)) {
+        return size - at;
+    }
+    let _ = file.seek(SeekFrom::Start(at));
+    0
+}
+
+/// Standard input itself. Std reports one that it cannot read as empty.
+fn stdin() -> io::Result<File> {
+    Ok(bu_sys::stdin()?.as_fd().try_clone_to_owned()?.into())
 }
 use std::{
     ffi::{OsStr, OsString},
-    fs,
-    io::{self, Read, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom, Write},
+    os::{
+        fd::AsFd,
+        unix::ffi::{OsStrExt, OsStringExt},
+    },
 };
 
-fn count(mut input: impl Read, single_byte: bool) -> io::Result<[u128; 5]> {
-    let mut counts = [0; 5];
-    let mut column = 0;
-    let mut word = false;
-    let mut buf = [0u8; 32768];
-    let mut carry = 0;
-    let posix = std::env::var_os("POSIXLY_CORRECT").is_some();
-    loop {
-        let n = input.read(&mut buf[carry..])?;
-        if n == 0 {
-            break;
+/// How many bytes satisfy `test`. Short blocks keep the sums narrow enough
+/// for the compiler to add many bytes at a time.
+fn tally(bytes: &[u8], test: impl Fn(u8) -> bool) -> u64 {
+    bytes
+        .chunks(255)
+        .map(|block| {
+            u64::from(
+                block
+                    .iter()
+                    .fold(0u8, |n, &b| n.wrapping_add(u8::from(test(b)))),
+            )
+        })
+        .sum()
+}
+
+struct Counter {
+    /// Lines, words, characters, and the widest line.
+    lines: u64,
+    words: u64,
+    chars: u64,
+    widest: u64,
+    column: u64,
+    /// The last character belonged to a word.
+    word: bool,
+    posix: bool,
+    show: [bool; 5],
+}
+impl Counter {
+    /// Count bytes that are one character each. Bytes past ASCII have no width.
+    fn single(&mut self, bytes: &[u8]) {
+        let Some(&last) = bytes.last() else { return };
+        self.chars += bytes.len() as u64;
+        if self.show[0] {
+            self.lines += tally(bytes, |b| b == b'\n');
         }
-        counts[3] += n as u128;
-        if single_byte {
-            counts[2] += n as u128;
-            for &b in &buf[..n] {
-                // GNU wc's extra separators include 0xa0 even in byte mode.
-                let space = matches!(b, b' ' | b'\t'..=b'\r') || (!posix && b == 0xa0);
-                counts[1] += u128::from(!word && !space);
-                word = !space;
-                counts[0] += u128::from(b == b'\n');
+        if self.show[1] {
+            // GNU wc's extra separators include 0xa0 even in byte mode.
+            let nbsp = if self.posix { b' ' } else { 0xa0 };
+            let space = |b: u8| (b == b' ') | (b.wrapping_sub(b'\t') < 5) | (b == nbsp);
+            self.words += u64::from(!self.word && !space(bytes[0]));
+            // A word starts at each byte that follows a separator.
+            for (before, block) in bytes.chunks(255).zip(bytes[1..].chunks(255)) {
+                let starts = before.iter().zip(block);
+                self.words += u64::from(starts.fold(0u8, |n, (&a, &b)| {
+                    n.wrapping_add(u8::from(space(a) & !space(b)))
+                }));
+            }
+            self.word = !space(last);
+        }
+        if self.show[4] {
+            for &b in bytes {
                 match b {
-                    b'\n' | b'\r' | 0x0c => column = 0,
-                    b'\t' => column += 8 - column % 8,
-                    b' '..=b'~' => column += 1,
+                    b'\n' | b'\r' | 0x0c => self.column = 0,
+                    b'\t' => self.column += 8 - self.column % 8,
+                    b' '..=b'~' => self.column += 1,
                     _ => (),
                 }
-                counts[4] = counts[4].max(column);
+                self.widest = self.widest.max(self.column);
             }
+        }
+    }
+    fn text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.chars += 1;
+            self.column += bu_locale::wcwidth(c).max(0) as u64;
+            let space = if matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}') {
+                !self.posix
+            } else {
+                c != '\u{85}' && c.is_whitespace()
+            };
+            self.words += u64::from(!space && !self.word);
+            self.word = !space;
+        }
+        self.widest = self.widest.max(self.column);
+    }
+    /// Count UTF-8. Return the length of a character cut off at the end.
+    fn utf8(&mut self, mut bytes: &[u8]) -> usize {
+        while !bytes.is_empty() {
+            let ascii = bytes
+                .iter()
+                .position(|b| !b.is_ascii())
+                .unwrap_or(bytes.len());
+            self.single(&bytes[..ascii]);
+            bytes = &bytes[ascii..];
+            let end = bytes.iter().position(u8::is_ascii).unwrap_or(bytes.len());
+            let mut run = &bytes[..end];
+            while !run.is_empty() {
+                let (text, skip) = match std::str::from_utf8(run) {
+                    Ok(s) => (s, 0),
+                    Err(e) => {
+                        let valid = std::str::from_utf8(&run[..e.valid_up_to()]).unwrap_or("");
+                        let rest = run.len() - valid.len();
+                        match e.error_len() {
+                            None if end == bytes.len() => {
+                                self.text(valid);
+                                return rest;
+                            }
+                            length => (valid, length.unwrap_or(rest)),
+                        }
+                    }
+                };
+                self.text(text);
+                // Malformed bytes belong to words, and are not characters.
+                if skip > 0 {
+                    self.words += u64::from(!self.word);
+                    self.word = true
+                }
+                run = &run[text.len() + skip..];
+            }
+            bytes = &bytes[end..];
+        }
+        0
+    }
+}
+
+/// Count to the end of the input, or to the failure that is returned.
+fn count(
+    mut input: impl Read,
+    single_byte: bool,
+    show: [bool; 5],
+) -> ([u128; 5], Option<io::Error>) {
+    let mut counter = Counter {
+        lines: 0,
+        words: 0,
+        chars: 0,
+        widest: 0,
+        column: 0,
+        word: false,
+        posix: std::env::var_os("POSIXLY_CORRECT").is_some(),
+        show,
+    };
+    let mut total = 0u64;
+    let mut buf = vec![0u8; 128 * 1024];
+    let mut carry = 0;
+    let mut error = None;
+    // Newlines and bytes are the same in every encoding.
+    let single_byte = single_byte || !(show[1] || show[2] || show[4]);
+    loop {
+        let n = match input.read(&mut buf[carry..]) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                error = Some(e);
+                break;
+            }
+        };
+        total += n as u64;
+        if single_byte {
+            counter.single(&buf[..n]);
             continue;
         }
-        let mut bytes = &buf[..carry + n];
-        while !bytes.is_empty() {
-            let (text, skip) = match std::str::from_utf8(bytes) {
-                Ok(s) => (s, Some(0)),
-                Err(e) => (
-                    std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap(),
-                    e.error_len(),
-                ),
-            };
-            for c in text.chars() {
-                counts[2] += 1;
-                if c == '\n' {
-                    counts[0] += 1
-                }
-                match c {
-                    '\n' | '\r' | '\x0c' => column = 0,
-                    '\t' => column += 8 - column % 8,
-                    _ => column += bu_locale::wcwidth(c).max(0) as u128,
-                }
-                counts[4] = counts[4].max(column);
-                let space = if matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}') {
-                    !posix
-                } else {
-                    c.is_whitespace()
-                };
-                if !space && !word {
-                    counts[1] += 1
-                }
-                word = !space
-            }
-            bytes = &bytes[text.len()..];
-            let Some(skip) = skip else { break };
-            if skip > 0 && !word {
-                counts[1] += 1;
-                word = true
-            }
-            bytes = &bytes[skip..]
-        }
         let end = carry + n;
-        carry = bytes.len();
+        carry = counter.utf8(&buf[..end]);
         buf.copy_within(end - carry..end, 0);
     }
-    Ok(counts)
+    // A character cut off by the end of the input belongs to a word.
+    if carry > 0 {
+        counter.words += u64::from(!counter.word);
+    }
+    let counts = [
+        counter.lines,
+        counter.words,
+        counter.chars,
+        total,
+        counter.widest,
+    ];
+    (counts.map(u128::from), error)
 }

@@ -9,7 +9,7 @@ case reads a tree the fixture builds (`fixtures/sysfs.json`)
 through `--sysroot`, so no case depends on the
 memory of the machine that runs it:
 
-- `breenix` is laid out as Breenix PR #4412 lists its tree: four 128 MiB
+- `breenix` is laid out as Breenix shows its memory: four 128 MiB
   blocks, all online and not removable, with no node links, and zones of
   `DMA32`, `none`, and `Normal`.
 - `mixed` has online and offline blocks, removable blocks, a hole, two nodes,

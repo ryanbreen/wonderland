@@ -27,14 +27,30 @@ impl Exec {
             }
         }
         if words.is_empty() {
-            return Err("missing argument to ‘-exec’".into());
+            return Err("missing argument to `-exec'".into());
         }
         if local {
             if words[0] != "{}" && words[0].as_bytes().windows(2).any(|w| w == b"{}") {
                 return Err("The command name in -execdir may not contain ‘{}’".into());
             }
-            if env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|x| !x.is_absolute())) {
-                return Err("The PATH environment variable contains a relative directory, which is insecure in combination with the -execdir action of find.".into());
+            let action = if ask { "-okdir" } else { "-execdir" };
+            let insecure = format!("is included in the PATH environment variable, which is insecure in combination with the {action} action of find.  Please remove");
+            // An empty PATH holds the current directory, as an empty entry does.
+            let path = env::var_os("PATH");
+            if let Some(entry) = path
+                .iter()
+                .flat_map(env::split_paths)
+                .find(|p| !p.is_absolute())
+            {
+                let entry = entry.as_os_str().as_bytes();
+                return Err(if matches!(entry, b"" | b".") {
+                    format!("The current directory {insecure} the current directory from your $PATH (that is, remove \".\", doubled colons, or leading or trailing colons)")
+                } else {
+                    format!(
+                        "The relative path ‘{}’ {insecure} that entry from $PATH",
+                        entry.diagnostic()
+                    )
+                });
             }
         }
         let fixed: usize = words.iter().map(|w| w.len() + 1).sum();
@@ -76,11 +92,8 @@ impl Exec {
                 Ok(status.success())
             }
             Err(e) => {
-                eprintln!(
-                    "find: ‘{}’: {}",
-                    args[0].as_bytes().diagnostic(),
-                    bu_diag::file_error(&e)
-                );
+                let reason = bu_diag::file_error(&e);
+                DIAG.error(format!("‘{}’: {reason}", args[0].as_bytes().diagnostic()), 1);
                 s.failed |= self.batch;
                 Ok(false)
             }

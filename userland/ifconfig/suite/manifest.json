@@ -4,18 +4,178 @@
   "binary": "ifconfig",
   "cases": [
     {
+      "id": "up",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "short",
+      "argv": [
+        "-s"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "short-all",
+      "argv": [
+        "-a",
+        "-s"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "one",
+      "argv": [
+        "test0"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias",
+      "argv": [
+        "test0:1"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "short-alias",
+      "argv": [
+        "-s",
+        "test0:1"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stopped",
+      "argv": [
+        "-v",
+        "test9"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "short-stopped",
+      "argv": [
+        "-s",
+        "test9"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "option",
+      "argv": [
+        "-z"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "word",
+      "argv": [
+        "test0",
+        "-foo"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "host",
+      "argv": [
+        "test0",
+        "127.5.0.300",
+        "up"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "ether",
+      "argv": [
+        "test0",
+        "hw",
+        "ether",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet6",
+      "argv": [
+        "test0",
+        "inet6",
+        "::1"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "set",
       "argv": [
         "test0",
-        {
-          "hex": "3139322e302e322e37"
-        },
+        "127.5.0.7",
         "netmask",
-        {
-          "hex": "3235352e3235352e3235352e30"
-        }
+        "255.255.255.0"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "set",
       "env": {
         "BU_NETCFG_ROOT": "."
@@ -27,19 +187,178 @@
         "test0",
         "down"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "lower",
       "env": {
         "BU_NETCFG_ROOT": "."
       }
     },
     {
-      "id": "unassigned",
+      "id": "words",
       "argv": [
-        "test0"
+        "test0",
+        "inet",
+        "127.5.0.1/25",
+        "broadcast",
+        "127.5.0.9",
+        "mtu",
+        "1400",
+        "txqueuelen",
+        "0x7",
+        "arp",
+        "multicast",
+        "dstaddr",
+        "127.5.0.2",
+        "promisc",
+        "allmulti",
+        "dynamic",
+        "-trailers",
+        "hw",
+        "ether",
+        "2:0:0:0:0:78"
       ],
-      "source": "manual",
-      "fixture": "unassigned",
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "clear",
+      "argv": [
+        "test0",
+        "-arp",
+        "-promisc",
+        "-allmulti",
+        "-multicast",
+        "-dynamic",
+        "trailers",
+        "-broadcast",
+        "-pointopoint",
+        "broadcast"
+      ],
+      "source": "gnu",
+      "fixture": "clear",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rename",
+      "argv": [
+        "test0",
+        "down",
+        "name",
+        "test7"
+      ],
+      "source": "gnu",
+      "fixture": "rename",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-add",
+      "argv": [
+        "test0",
+        "add",
+        "127.5.0.9"
+      ],
+      "source": "gnu",
+      "fixture": "alias-add",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-delete",
+      "argv": [
+        "test0",
+        "del",
+        "127.5.0.3"
+      ],
+      "source": "gnu",
+      "fixture": "alias-delete",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-start",
+      "argv": [
+        "test0:2-",
+        "127.5.0.6"
+      ],
+      "source": "gnu",
+      "fixture": "alias-start",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-clear",
+      "argv": [
+        "test0:4",
+        "0.0.0.0"
+      ],
+      "source": "gnu",
+      "fixture": "alias-clear",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet6-add",
+      "argv": [
+        "test0",
+        "inet6",
+        "add",
+        "::5:1/64",
+        "add",
+        "::5:2",
+        "del",
+        "::6:1/64",
+        "del",
+        "::7:7/64"
+      ],
+      "source": "gnu",
+      "fixture": "inet6-add",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refused",
+      "argv": [
+        "test0",
+        "pointopoint",
+        "127.5.0.2",
+        "netmask",
+        "255.255.255.0",
+        "hw",
+        "ether",
+        "1:0:0:0:0:0",
+        "name",
+        "lo",
+        "mtu",
+        "1300"
+      ],
+      "source": "gnu",
+      "fixture": "refused",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nosuch",
+      "argv": [
+        "nosuch",
+        "127.5.0.1",
+        "mtu",
+        "1300"
+      ],
+      "source": "gnu",
+      "fixture": "nosuch",
       "env": {
         "BU_NETCFG_ROOT": "."
       }
@@ -52,19 +371,113 @@
         },
         "up"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "bytes",
       "env": {
         "BU_NETCFG_ROOT": "."
       }
     },
     {
-      "id": "missing",
+      "id": "refuse-number",
       "argv": [
-        "nosuch"
+        "test0",
+        "up",
+        "mtu",
+        "14x"
       ],
-      "source": "gnu",
-      "fixture": "unassigned",
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-short-ether",
+      "argv": [
+        "test0",
+        "down",
+        "hw",
+        "ether",
+        "02:00:00:00:00"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-mask",
+      "argv": [
+        "test0",
+        "127.5.0.1",
+        "netmask",
+        "255.0.255.0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-word",
+      "argv": [
+        "test0",
+        "irq",
+        "5"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-table",
+      "argv": [],
+      "source": "manual",
+      "fixture": "no-table",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rename-up",
+      "argv": [
+        "test0",
+        "down",
+        "name",
+        "test7",
+        "up"
+      ],
+      "source": "manual",
+      "fixture": "rename-up",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-unlisted",
+      "argv": [
+        "test0",
+        "add",
+        "127.5.0.9"
+      ],
+      "source": "manual",
+      "fixture": "alias-unlisted",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-hex",
+      "argv": [
+        "test0:0",
+        "0x"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

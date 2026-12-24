@@ -1,0 +1,21 @@
+214-EHLO size
+214-MAIL FROM:<ann@a.test> SIZE=493
+214-RCPT TO:<bob@b.test>
+214-DATA
+214-Content-Type: multipart/mixed; boundary=------------------------{random:22}
+214-Mime-Version: 1.0
+214-Subject: parts
+214-
+214---------------------------{random:22}
+214-
+214-hello
+214---------------------------{random:22}
+214-Content-Disposition: attachment; name=\"file\"; filename=\"m\"
+214-Content-Type: application/octet-stream
+214-Content-Transfer-Encoding: base64
+214-
+214-RnJvbTogYW5uQGEudGVzdA0KU3ViamVjdDogZG90cw0KDQoub25lDQouLg0KZW5kDQo=
+214---------------------------{random:22}--
+214-.
+214-HELP
+214 done

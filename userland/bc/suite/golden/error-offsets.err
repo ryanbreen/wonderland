@@ -1,0 +1,12 @@
+Runtime error (func=(main), adr=9): Divide by zero
+Runtime error (func=(main), adr=23): Divide by zero
+Runtime error (func=(main), adr=36): Divide by zero
+Runtime error (func=(main), adr=10): Divide by zero
+Runtime error (func=(main), adr=47): Divide by zero
+Runtime error (func=(main), adr=16): Divide by zero
+Runtime error (func=(main), adr=30): Divide by zero
+Runtime error (func=(main), adr=12): Divide by zero
+Runtime error (func=(main), adr=25): Divide by zero
+Runtime error (func=(main), adr=10): Divide by zero
+Runtime error (func=(main), adr=13): Divide by zero
+Runtime warning (func=(main), adr=6): non-zero scale in exponent

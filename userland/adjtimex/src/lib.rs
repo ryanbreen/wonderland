@@ -1,5 +1,6 @@
-//! Board interface from the published BusyBox adjtimex manual. Breenix
-//! applies a microsecond offset with adjtimex(2)'s finite single-shot slew.
+//! adjtimex(8), with the options of the published BusyBox manual page: -q, -o,
+//! -f, and -t. An offset in microseconds is applied with adjtimex(2)'s finite
+//! single-shot slew.
 #![forbid(unsafe_code)]
 use bu_sys::klog::{self as timex, Request, State};
 use std::{
@@ -102,13 +103,13 @@ fn run(
     mut adjust: impl FnMut(Request) -> io::Result<State>,
     out: &mut dyn Write,
 ) -> Result<(), OsString> {
-    let write_error = |e| OsString::from(format!("write error: {}", bu_diag::file_error(&e)));
+    let write_error = |e| OsString::from(bu_diag::write_error(&e));
     if args.len() == 1 && args[0] == "--help" {
-        return bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| e.to_string().into());
+        return bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| bu_diag::file_error(&e).into());
     }
     if args.len() == 1 && args[0] == "--version" {
         return bu_diag::print_version("adjtimex", env!("CARGO_PKG_VERSION"))
-            .map_err(|e| e.to_string().into());
+            .map_err(|e| bu_diag::file_error(&e).into());
     }
     let Options {
         quiet,

@@ -53,6 +53,10 @@ Use NUL records with -z or end printed filenames with NUL using -Z.
 .B \-\-color[=WHEN], \-\-colour[=WHEN], \-\-line\-buffered
 Apply GREP_COLORS always, never or automatically. Use line buffering to
 flush each result.
+.SH LIMITS
+A search with a back-reference ends with an error when one record takes more
+than 50 million steps, as records of many thousand characters can. The original
+has no such limit.
 .SH EXAMPLE
 .EX
 egrep -n '^(warn|error)' events

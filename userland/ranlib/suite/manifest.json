@@ -25,6 +25,12 @@
       "tree": [
         "lib.a"
       ]
-    }
+    },
+    {"id": "date-missing", "argv": ["-t", "none.a"], "fixture": "date-missing", "source": "gnu"},
+    {"id": "missing-of-two", "argv": ["empty.a", "none.a"], "fixture": "missing-of-two", "source": "gnu"},
+    {"id": "date-text", "argv": ["-t", "text"], "fixture": "date-text", "source": "gnu"},
+    {"id": "text", "argv": ["text"], "fixture": "text", "source": "gnu"},
+    {"id": "date-device", "argv": ["-t", "/dev/null"], "source": "gnu"},
+    {"id": "device", "argv": ["/dev/null"], "source": "gnu"}
   ]
 }

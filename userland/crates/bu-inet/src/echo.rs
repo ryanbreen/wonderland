@@ -9,9 +9,11 @@ use std::{
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod queue;
+mod session;
 #[cfg(test)]
 mod tests;
 pub mod timestamp;
+pub use session::{Kind, Message, Session, What};
 
 pub fn destination(host: &OsStr) -> io::Result<Ipv4Addr> {
     crate::endpoints(host.as_encoded_bytes(), 0)?
@@ -125,10 +127,11 @@ pub struct Answer {
     pub ttl: Option<u8>,
     pub time: Option<SystemTime>,
     pub error: Option<(u8, u8)>,
+    /// The length of the ICMP message.
+    pub size: usize,
 }
 
 /// icmp(4) on FreeBSD has only raw sockets, and those are root's.
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 fn refused(error: io::Error) -> io::Error {
     if cfg!(target_os = "freebsd") && error.kind() == io::ErrorKind::PermissionDenied {
         return io::Error::new(error.kind(), "FreeBSD lets only root open an ICMP socket");
@@ -189,6 +192,11 @@ impl Probe {
         })
     }
 
+    /// The socket that sends, for its options.
+    pub fn socket(&self) -> &UdpSocket {
+        self.udp.as_ref().unwrap_or(&self.receiver)
+    }
+
     pub fn send(&mut self, seq: u16, ttl: Option<u8>) -> io::Result<Sent> {
         self.sequence = seq;
         let socket = self.udp.as_ref().unwrap_or(&self.receiver);
@@ -240,6 +248,7 @@ impl Probe {
                 ttl,
                 time,
                 error: Some((icmp[0], icmp[1])),
+                size: icmp.len(),
             });
         }
         if self.udp.is_some() || from != *self.target.ip() {
@@ -251,6 +260,7 @@ impl Probe {
             ttl,
             time,
             error: None,
+            size: icmp.len(),
         })
     }
 

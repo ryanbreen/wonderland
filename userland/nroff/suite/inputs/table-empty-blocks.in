@@ -1,0 +1,103 @@
+.TH EMPTY 1
+.SH TABLES
+Before 1.
+.TS
+l.
+T{
+.br
+T}
+.TE
+After 1.
+.PP
+Before 2.
+.TS
+center;
+l l.
+T{
+.br
+T}	T{
+.\" a comment
+T}
+.TE
+After 2.
+.PP
+Before 3.
+.TS
+box;
+l.
+T{
+.br
+T}
+.TE
+After 3.
+.PP
+Before 4.
+.TS
+allbox;
+l l.
+T{
+.br
+T}	x
+T{
+.br
+T}	T{
+.br
+T}
+a	b
+.TE
+After 4.
+.PP
+Before 5.
+.TS
+|l|.
+T{
+.br
+T}
+.TE
+After 5.
+.PP
+Before 6.
+.TS
+l.
+_
+T{
+.br
+T}
+_
+T{
+.br
+T}
+x
+.TE
+After 6.
+.PP
+Before 7.
+.TS
+l l.
+T{
+.br
+T}	T{
+.br
+T}
+\^	\^
+.TE
+After 7.
+.PP
+Before 8.
+.TS
+l.
+T{
+T}
+.TE
+After 8.
+.PP
+Before 9.
+.TS
+l.
+T{
+.sp 0
+T}
+.sp 0
+.TE
+After 9.
+.PP

@@ -1148,6 +1148,11 @@
     {"id": "old-value", "argv": ["cf"], "source": "gnu"},
     {"id": "no-operation", "argv": [], "source": "gnu"},
     {"id": "strip-bad", "argv": ["-xf", "-", "--strip-components=x"], "source": "gnu"},
-    {"id": "strip-dot", "argv": ["-xvPf", "-", "--strip-components=1"], "source": "gnu", "tree": ["file", "twin", "s"]}
+    {"id": "strip-dot", "argv": ["-xvPf", "-", "--strip-components=1"], "source": "gnu", "tree": ["file", "twin", "s"]},
+    {"id": "top-dir", "argv": ["-xvf", "-", "-C", "d"], "source": "gnu", "fixture": "top-dir", "tree": [{"path": "d", "mtime": true}]},
+    {"id": "top-dir-skip", "argv": ["-xf", "-", "-C", "d", "--skip-old-files"], "source": "gnu", "fixture": "top-dir", "tree": ["d"]},
+    {"id": "top-dir-unlink", "argv": ["-xvUf", "-", "-C", "d"], "source": "gnu", "fixture": "top-dir", "tree": [{"path": "d", "mtime": true}]},
+    {"id": "special-bits", "argv": ["--no-same-permissions", "-xf", "-", "-C", "dest"], "source": "gnu", "tree": ["dest"], "fixture": "special-bits"},
+    {"id": "special-bits-kept", "argv": ["-xpf", "-", "-C", "dest", "shared", "held"], "source": "gnu", "tree": ["dest"], "fixture": "special-bits"}
   ]
 }

@@ -46,6 +46,210 @@
       "tree": [
         "events.1"
       ]
+    },
+    {
+      "id": "shared",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "shared",
+      "tree": [
+        "a.log",
+        "a.log.1.out",
+        "a.log.2.out",
+        "b.log.1.out"
+      ]
+    },
+    {
+      "id": "script-fails",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "script-fails",
+      "tree": [
+        "a.log",
+        "b.log.1",
+        "c.log.1"
+      ]
+    },
+    {
+      "id": "dateext",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "dateext",
+      "tree": [
+        "a.log",
+        "a-day.log",
+        "b.log.%%",
+        "c.log",
+        "c.log-day"
+      ]
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "tree": [
+        "a.log",
+        "old",
+        "b.log",
+        "b.1.log",
+        "b.2.log",
+        "b.3.log",
+        "c",
+        "c.1.txt",
+        "d",
+        "d.1",
+        "e",
+        "e.1"
+      ]
+    },
+    {
+      "id": "bad-lines",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "bad-lines",
+      "tree": [
+        "a.log",
+        "b.log",
+        "b.log.1",
+        "c.log"
+      ]
+    },
+    {
+      "id": "include",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "include",
+      "tree": [
+        "a.1",
+        "b",
+        "c",
+        "d.1"
+      ]
+    },
+    {
+      "id": "size",
+      "argv": [
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "size",
+      "tree": [
+        "a",
+        "a.1",
+        "b",
+        "b.1",
+        "c",
+        "c.1",
+        "d"
+      ]
+    },
+    {
+      "id": "scripts",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "scripts",
+      "tree": [
+        "a.log",
+        "a.log.1",
+        "a.log.2",
+        "b.log",
+        "b.log.1"
+      ]
+    },
+    {
+      "id": "mail-fails",
+      "argv": [
+        "-f",
+        "-m",
+        "./missing",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "mail-fails",
+      "tree": [
+        "a",
+        "a.1",
+        "a.2",
+        "a.3",
+        "b",
+        "b.1",
+        "b.2",
+        "c",
+        "c.1",
+        "c.2"
+      ]
+    },
+    {
+      "id": "olddir",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "olddir",
+      "tree": [
+        "logs/a",
+        "logs/b",
+        "logs/old",
+        "open/old/a.1"
+      ]
+    },
+    {
+      "id": "damaged-state",
+      "argv": [
+        "-f",
+        "-s",
+        "state",
+        "config"
+      ],
+      "fixture": "damaged-state",
+      "tree": [
+        "a.log",
+        "a.log.1"
+      ],
+      "source": "gnu"
     }
   ]
 }

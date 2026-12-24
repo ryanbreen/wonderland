@@ -1,6 +1,6 @@
-//! login: authenticate an account on a terminal and start its shell
-//! (`docs/users/design.md`, section 3). Refusals wait the same time and
-//! print the same line. The authentication log and btmp record the reason.
+//! login: authenticate an account on a terminal and start its shell. Refusals
+//! wait the same time and print the same line. The authentication log and btmp
+//! record the reason.
 use super::{
     complain,
     config::Config,
@@ -120,7 +120,7 @@ struct Login<'a> {
 
 impl Login<'_> {
     fn run(&self, mut name: Option<Vec<u8>>, force: bool) -> Result<u8, String> {
-        let text = |e: io::Error| e.to_string();
+        let text = |e: io::Error| bu_diag::file_error(&e);
         let limit = Duration::from_secs(self.config.number("LOGIN_TIMEOUT", 60).min(86400));
         let stdin = io::stdin();
         let signals = [SIGHUP, SIGTERM];
@@ -268,7 +268,7 @@ impl Login<'_> {
     }
     fn proof(&self, action: i32) -> Result<(), String> {
         if self.console {
-            bu_sys::accounts::session::console_input_proof(io::stdin().as_fd(), action).map_err(|e| e.to_string())?;
+            bu_sys::accounts::session::console_input_proof(io::stdin().as_fd(), action).map_err(|e| bu_diag::file_error(&e))?;
         }
         Ok(())
     }
@@ -295,7 +295,9 @@ impl Login<'_> {
             return fail(why);
         }
         let safe = self.config.value("LOGIN_ENV_SAFELIST").unwrap_or_default();
-        let env = launch::login_env(account, &self.config, Some("breenix"), |key| {
+        let term = if cfg!(target_os = "breenix") { "breenix" } else { "dumb" };
+        let paths = launch::LOGIN_ROOT_PATH;
+        let env = launch::login_env(account, &self.config, paths, Some(term), |key| {
             self.preserve
                 || key == "COLORTERM"
                 || key == "NO_COLOR"
@@ -308,6 +310,9 @@ impl Login<'_> {
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
         let greet = || self.greet(account, last.as_ref());
         Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: NAME,
             account,
             umask: self.defs.umask,

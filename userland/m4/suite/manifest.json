@@ -60,6 +60,8 @@
     {"id": "too-deep", "argv": ["-L3"], "source": "gnu"},
     {"id": "version", "argv": ["--version"], "source": "manual"},
     {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "format-long", "argv": [], "source": "gnu"}
+    {"id": "format-long", "argv": [], "source": "gnu"},
+    {"id": "format-nul", "argv": [], "source": "gnu"},
+    {"id": "regex-sets", "argv": [], "source": "gnu"}
   ]
 }

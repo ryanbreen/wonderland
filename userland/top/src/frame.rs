@@ -1,10 +1,10 @@
 use super::{
-    fields::{Process, Row},
+    fields::{Process, Row, Shared},
     window, Options, Window,
 };
 use bu_proc::Proc;
 use bu_time::{Timestamp, Zone};
-use std::{collections::BTreeMap, io, rc::Rc, time::SystemTime};
+use std::{collections::BTreeMap, io, path::Path, rc::Rc, time::SystemTime};
 
 // proc_stat(5): guest and guest_nice are already charged to user and nice.
 type Cpu = [u64; 8];
@@ -66,6 +66,21 @@ fn graph(label: &str, value: f64, mode: u8) -> Vec<u8> {
     format!("{label} {value:5.1}% [{:<40}]", fill.repeat(cells)).into_bytes()
 }
 
+/// The login sessions, as uptime(1) counts them, and the end of the word for them.
+/// Copied files say nothing of sessions.
+fn users(p: &Proc) -> (String, &'static str) {
+    if p.procfs() != Path::new("/proc") {
+        return ("0".into(), "s");
+    }
+    match bu_utmp::current(None) {
+        Ok(records) => match records.iter().filter(|r| r.active()).count() {
+            1 => ("1".into(), ""),
+            n => (n.to_string(), "s"),
+        },
+        Err(_) => ("?".into(), "s"),
+    }
+}
+
 fn title(p: &Proc, uptime: f64, boot: Option<u64>) -> io::Result<String> {
     let [a, b, c] = p.loadavg()?.averages;
     let minutes = uptime as u64 / 60;
@@ -91,9 +106,9 @@ fn title(p: &Proc, uptime: f64, boot: Option<u64>) -> io::Result<String> {
     } else {
         format!("{hours:2}:{:02}", minutes % 60)
     };
-    // Breenix has no utmp sessions.
+    let (users, s) = users(p);
     Ok(format!(
-        "top - {stamp} up {prefix}{elapsed},  0 users,  load average: {a:.2}, {b:.2}, {c:.2}"
+        "top - {stamp} up {prefix}{elapsed},  {users} user{s},  load average: {a:.2}, {b:.2}, {c:.2}"
     ))
 }
 
@@ -206,8 +221,10 @@ impl History {
             } else {
                 continue;
             };
-            let process = Rc::new(Process::read(p, pid, &mut users));
+            let shared = Rc::new(Shared::read(p, pid));
             for stat in stats {
+                let tid = o.threads.then_some(stat.pid);
+                let process = Rc::new(Process::read(p, &shared, tid, &mut users));
                 let ticks = (stat.field(14).unwrap_or(0) + stat.field(15).unwrap_or(0)) as u64;
                 let key = (stat.pid, stat.field(22).unwrap_or(0));
                 // top(1) Irix mode: one busy CPU is 100%, even on SMP.
@@ -223,7 +240,7 @@ impl History {
                 let age = (uptime * 100.0 - key.1 as f64).max(0.);
                 rows.push(Row {
                     stat,
-                    process: process.clone(),
+                    process,
                     faults: [minor.saturating_sub(min), major.saturating_sub(maj)],
                     age,
                     ticks,
@@ -360,7 +377,7 @@ impl Table {
             };
             let variable = matches!(
                 name,
-                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS"
+                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS" | "CGNAME"
             );
             let n = if adjustable > 0 {
                 if o.extra_width >= 0 {
@@ -387,12 +404,16 @@ impl Table {
                 name.len().min(room)
             } else {
                 match name {
-                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" => 7,
-                    "PR" | "NI" | "CLS" => 3,
+                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" | "DATA" => 7,
+                    "STARTED" | "ELAPSED" | "%CUC" => 7,
+                    "PR" | "NI" | "CLS" | "nTH" | "vMj" | "vMn" => 3,
+                    "P" | "NU" => 2,
+                    "nMaj" | "nMin" | "nDRT" | "OOMs" | "AGNI" => 4,
+                    "OOMa" | "AGID" | "ioRop" | "ioWop" => 5,
                     "S" => 1,
                     "%CPU" | "%MEM" => 5,
                     "TIME+" => 9,
-                    "Flags" | "TIME" | "STARTED" | "ELAPSED" => 8,
+                    "Flags" => 8,
                     _ => 6,
                 }
             };

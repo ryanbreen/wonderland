@@ -11,6 +11,7 @@ use std::{
     path::Path,
 };
 pub mod columns;
+#[derive(Clone, Default)]
 pub struct Mount {
     pub id: Option<u64>,
     pub parent: Option<u64>,
@@ -68,10 +69,16 @@ fn parse_rows(
     if data.len() > LIMIT as usize {
         return Err(invalid());
     }
+    // The kernel writes a carriage return or a form feed in a path as it is.
+    let kernel = info && cfg!(not(target_os = "breenix"));
+    let separator = |b: &u8| match kernel {
+        true => matches!(b, b' ' | b'\t'),
+        false => b.is_ascii_whitespace(),
+    };
     let mut out = Vec::new();
     for (index, line) in data.split(|&c| c == 10).enumerate() {
         let mut f: Vec<_> = line
-            .split(u8::is_ascii_whitespace)
+            .split(separator)
             .filter(|s| !s.is_empty())
             .take_while(|s| info || !s.starts_with(b"#"))
             .take(1025)
@@ -93,7 +100,7 @@ fn parse_rows(
                 continue;
             }
         }
-        if out.len() == 16384 || f.len() < 4 || f.len() > 1024 {
+        if f.len() < 4 || f.len() > 1024 {
             return Err(invalid());
         }
         let row = if info {
@@ -169,7 +176,9 @@ fn parse_rows(
     }
     Ok(out)
 }
-const LIMIT: u64 = 1024 * 1024;
+/// For a file that never ends. The kernel keeps 100,000 mounts by default, and
+/// writes several hundred bytes for some.
+const LIMIT: u64 = 1 << 28;
 pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
     read_fstab_with(path, &mut |line| {
         eprintln!("mount: parse error at line {line} -- ignored")
@@ -177,14 +186,19 @@ pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
 }
 /// `read_fstab` for a command that reports the lines that do not parse itself.
 pub fn read_fstab_with(path: &OsStr, ignored: &mut dyn FnMut(usize)) -> io::Result<Vec<Mount>> {
+    parse_fstab(&load(path)?, ignored)
+}
+pub fn parse_fstab(data: &[u8], ignored: &mut dyn FnMut(usize)) -> io::Result<Vec<Mount>> {
+    parse_rows(data, false, Some(ignored))
+}
+/// The bytes of a table. A table over the limit does not parse.
+pub fn load(path: &OsStr) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
-    parse_rows(&data, false, Some(ignored))
+    Ok(data)
 }
 pub fn read(path: &OsStr, info: bool) -> io::Result<Vec<Mount>> {
-    let mut data = Vec::new();
-    File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
-    parse(&data, info)
+    parse(&load(path)?, info)
 }
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
 pub fn mounts() -> io::Result<Vec<Mount>> {
@@ -216,7 +230,8 @@ pub fn mounts() -> io::Result<Vec<Mount>> {
         })
         .collect())
 }
-/// Children before parents, including stacked mounts. Without IDs use path components.
+/// Children before parents, including stacked mounts, and what was mounted later
+/// first, because it may lie over its neighbors. Without IDs use path components.
 pub fn descendants(rows: &[Mount], base: usize) -> Vec<usize> {
     if rows[base].id.is_none() {
         let mut order: Vec<_> = (0..rows.len())
@@ -241,7 +256,7 @@ pub fn descendants(rows: &[Mount], base: usize) -> Vec<usize> {
         }
         out.push(i);
         if let Some(list) = rows[i].id.and_then(|id| children.get(&id)) {
-            stack.extend(list)
+            stack.extend(list.iter().rev())
         }
     }
     out.reverse();
@@ -261,6 +276,44 @@ pub fn matches(list: &OsStr, kind: &OsStr) -> bool {
         }
     }) != exclude
 }
+/// Whether the options have each one in the list. One after "no" must be
+/// absent, and one after "+" is taken as it is.
+pub fn options_match(list: &[u8], options: &[u8]) -> bool {
+    let has = |wanted: &[u8]| {
+        options.split(|&b| b == b',').any(|option| {
+            option == wanted
+                || (!wanted.contains(&b'=')
+                    && option
+                        .strip_prefix(wanted)
+                        .is_some_and(|v| v.starts_with(b"=")))
+        })
+    };
+    let mut words = list.split(|&b| b == b',').filter(|word| !word.is_empty());
+    words.all(
+        |word| match (word.strip_prefix(b"+"), word.strip_prefix(b"no")) {
+            (Some(word), _) => has(word),
+            (_, Some(word)) => !has(word),
+            _ => has(word),
+        },
+    )
+}
+/// Join the mount namespace of a process, or the one that a file names. A
+/// failure comes with the name of the file.
+pub fn enter(namespace: &OsStr) -> Result<(), (OsString, io::Error)> {
+    use std::os::fd::AsFd;
+    const NEW_MOUNTS: u32 = 0x20000;
+    let digits = !namespace.is_empty() && namespace.as_bytes().iter().all(u8::is_ascii_digit);
+    let file = if digits {
+        let id = namespace.to_string_lossy();
+        format!("/proc/{id}/ns/mnt").into()
+    } else {
+        namespace.to_owned()
+    };
+    File::open(&file)
+        .and_then(|f| bu_sys::namespace::setns(f.as_fd(), NEW_MOUNTS))
+        .map_err(|e| (file, e))
+}
+
 pub fn device(dev: u64) -> (u64, u64) {
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
@@ -290,4 +343,38 @@ pub fn mounted(path: &Path) -> io::Result<Option<(u64, u64)>> {
     }
     let parent = fs::metadata(full.join(".."))?;
     Ok((meta.dev() != parent.dev() || meta.ino() == parent.ino()).then_some(dev))
+}
+
+/// A table that a command takes for empty can cost a file system.
+#[test]
+fn a_long_table_is_read_whole() {
+    let mut table = Vec::new();
+    for n in 0..40000 {
+        let place = if n == 7 { "a\rb\x0cc" } else { "d" };
+        table.extend(format!("{n} 1 7:3 / /mnt/{place}/{n} rw - ext4 /dev/loop3 rw\n").bytes());
+    }
+    let rows = parse(&table, true).unwrap();
+    assert_eq!(rows.len(), 40000);
+    #[cfg(not(target_os = "breenix"))]
+    assert_eq!(rows[7].target, "/mnt/a\rb\x0cc/7");
+}
+
+#[test]
+fn option_lists() {
+    let options = b"rw,nosuid,size=1024k";
+    for (list, fits) in [
+        (&b"rw"[..], true),
+        (b"nosuid", true),
+        (b"+nosuid", true),
+        (b"nonosuid", false),
+        (b"size", true),
+        (b"size=1024k", true),
+        (b"size=1", false),
+        (b"nosize", false),
+        (b"rw,ro", false),
+        (b"", true),
+    ] {
+        let name = String::from_utf8_lossy(list);
+        assert_eq!(options_match(list, options), fits, "{name}");
+    }
 }

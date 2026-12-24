@@ -3,7 +3,7 @@
 use super::*;
 use bu_sys::accounts::session::{self, Secret};
 use std::io::{self, Write};
-mod adduser;
+pub(super) mod adduser;
 mod batch;
 mod convert;
 pub(super) mod deluser;
@@ -12,7 +12,7 @@ mod faillog;
 mod groups;
 mod locks;
 mod logins;
-mod passwords;
+pub(crate) mod passwords;
 mod porttime;
 mod profile;
 #[cfg(test)]
@@ -32,7 +32,7 @@ fn zone(root: &Path) -> bu_time::Zone {
 fn one<'a>(a: &'a Args) -> Result<&'a [u8]> {
     match a.0.operands.as_slice() {
         [login] => name(login.as_bytes()),
-        _ => Err("expected one name".into()),
+        _ => Err(Kind::Combination.with("expected one name")),
     }
 }
 fn caller(db: &Db, uid: u32) -> Result<&Row> {
@@ -52,7 +52,7 @@ fn target<'a>(db: &'a Db, a: &Args, uid: u32) -> Result<&'a [u8]> {
                 &db.users[user_row(&db.users, login.as_bytes())?]
             }
         }
-        _ => return Err("expected one name".into()),
+        _ => return Err(Kind::Combination.with("expected one name")),
     };
     if uid != 0 && number(&user[2])? != uid {
         return Err("may change only your own account".into());
@@ -94,8 +94,8 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return Err("root required".into());
     }
     let root = root_path(tool, a)?;
+    let live = is_live(&root)?;
     trusted(&root)?;
-    let live = fs::canonicalize(&root).map_err(ioerr)? == Path::new("/");
     if live && effective != 0 {
         return Err("root required".into());
     }
@@ -113,7 +113,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             | "chgpasswd"
     ) && !a.0.operands.is_empty()
     {
-        return Err("unexpected operand".into());
+        return Err(Kind::Combination.with("unexpected operand"));
     }
     match tool {
         "logoutd" => return porttime::run(&root, offline),
@@ -142,6 +142,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     let mut db = old.clone();
     let label = match tool {
         "passwd" if a.has("all") => return passwords::all(&db, a, uid),
+        // Only the password itself and the report have the caller as a default,
+        // so that a name left out never changes the entry of root.
+        "passwd" if passwords::updates(a) && a.0.operands.is_empty() => {
+            return Err(Kind::Combination.with("expected one name"));
+        }
         "passwd" | "chfn" | "chsh" => target(&old, a, uid)?,
         "chpasswd" | "chgpasswd" | "newusers" => b"-",
         "expiry" => &caller(&old, uid)?[0],
@@ -155,42 +160,45 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
                     .ok_or("unknown group")?[0]
             }
         },
-        "adduser" => name(a.0.operands.first().ok_or("expected one name")?.as_bytes())?,
+        "adduser" => name(a.0.operands.first().ok_or(Kind::Combination.with("expected one name"))?.as_bytes())?,
         _ => one(a)?,
     };
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
-        let mut homes = Vec::new();
+        let mut homes = None;
+        let mut files = edit::Files::default();
         match tool {
             "passwd" => passwords::change(&mut db, a, uid, label)?,
             "chpasswd" => passwords::batch(&mut db, a)?,
             "chgpasswd" => batch::groups(&mut db, a)?,
-            "newusers" => homes = batch::users(&root, &mut db, a)?,
+            "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
             "expiry" => batch::expiry(&mut db, a, uid, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
             "gpasswd" => groups::manage(&mut db, a, uid, label)?,
-            "adduser" => adduser::prepare(&mut db, a, label)?,
+            "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
-        if old == db && homes.is_empty() {
+        if old == db && homes.is_none() {
             return Ok(());
         }
         guarded(&root, &old, |_| {
-            if tool == "adduser" {
-                adduser::create(&root, &db, a, label)?;
-            }
+            let made = match tool {
+                "adduser" => adduser::create(&root, &db, a, label, &files)?,
+                _ => match homes {
+                    Some(homes) => batch::homes(&root, &db, homes)?,
+                    None => ac::Made::default(),
+                },
+            };
             if old != db {
                 publish(&root, &old, &db)?;
             }
-            for i in homes {
-                batch::home(&root, &db.users[i]);
-            }
-            Ok(())
+            made.keep();
+            files.after(&root, tool)
         })
     };
     let result = action();
-    let login = std::str::from_utf8(label).map_err(|_| "invalid name")?;
+    let login = std::str::from_utf8(label).unwrap_or("-");
     if live && !a.has("status") {
         ac::audit(&root, tool, login, result.is_ok());
     }
@@ -203,11 +211,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             println!("Removing user {} from group {group}", shown(user));
         }
     }
-    if tool == "passwd" && !a.has("quiet") && !a.has("status") {
-        if ["lock", "unlock", "delete"].iter().any(|k| a.has(k)) {
+    if tool == "passwd" && !a.has("status") {
+        if passwords::asks(a) {
+            eprintln!("passwd: password updated successfully");
+        } else if !a.has("quiet") {
             println!("passwd: password changed.");
-        } else {
-            println!("passwd: password updated for {login}");
         }
     }
     Ok(())
@@ -215,7 +223,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
 
 /// Set an aged-out password during a login or su. `old` has authenticated the
 /// account. A change of the account since then fails the update.
-pub fn renew(login: &str, old: &Secret, new: &Secret) -> Result<()> {
+pub fn renew(login: &str, old: &Secret, new: &Secret) -> ac::Result<()> {
     if old.0 == new.0 {
         return Err("the new password must differ from the old one".into());
     }
@@ -231,13 +239,13 @@ pub fn renew(login: &str, old: &Secret, new: &Secret) -> Result<()> {
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    result
+    result.map_err(String::from)
 }
 
 fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()> {
     let row = lookup(&db.passwords, name(login.as_bytes())?)?;
     passwords::verify(&db.passwords[row][1], old)?;
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }
@@ -247,7 +255,7 @@ fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()>
 /// `*`, or an administrator's lock in front of a hash) is left alone. A change
 /// of the account files after they were read fails the update, so it keeps a
 /// password set meanwhile.
-pub fn first_password(login: &str, new: &Secret) -> Result<()> {
+pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     let root = Path::new("/");
     trusted(root)?;
     let mask = bu_sys::replace_umask(0o077);
@@ -260,7 +268,7 @@ pub fn first_password(login: &str, new: &Secret) -> Result<()> {
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    result
+    result.map_err(String::from)
 }
 
 fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {
@@ -268,7 +276,7 @@ fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }
@@ -293,7 +301,7 @@ fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result
     let writes = db.writes(root, &old)?;
     ac::journal::begin(root, &writes, hook)?;
     ac::replace_set(root, &writes, &mut || hook("publish").map_err(ioerr))?;
-    ac::journal::commit(root, hook)
+    Ok(ac::journal::commit(root, hook)?)
 }
 
 fn guarded(root: &Path, old: &Db, op: impl FnOnce(&Path) -> Result<()>) -> Result<()> {

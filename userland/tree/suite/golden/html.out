@@ -1,0 +1,13 @@
+ab	[drwxr-xr-x]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/">p/sub</a><br>
+	├── [drwxr-xr-x]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/deep/">deep</a><br>
+	│   └── [-rw-r--r--]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/deep/end.c">end.c</a><br>
+	├── [-rw-r--r--]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/keep.o">keep.o</a><br>
+	├── [-rw-r--r--]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/main.c">main.c</a><br>
+	├── [lrwxrwxrwx]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/up/">up</a><br>
+	└── [-rw-r--r--]&nbsp;&nbsp;&nbsp;&nbsp;<a href="http://localhost/xp/sub/x.o">x.o</a><br>
+<br><br><p>
+
+3 directories, 4 files
+
+</p>
+abc

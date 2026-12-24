@@ -1,4 +1,4 @@
-//! lsattr(1): list inode flags (FS_IOC_GETFLAGS, Breenix need K35).
+//! lsattr(1): list inode flags (FS_IOC_GETFLAGS).
 //!
 //! The 22 flag columns, their letters, and their long names were observed
 //! from e2fsprogs 1.47.2's lsattr in the pinned capture image: each bit was

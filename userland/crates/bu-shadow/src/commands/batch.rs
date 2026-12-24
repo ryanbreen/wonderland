@@ -1,14 +1,13 @@
 use super::*;
 use edit::Defaults;
 use std::io::Read;
-use std::os::unix::fs::DirBuilderExt;
 
 fn input(a: &Args) -> Result<Secret> {
     let mut source: Box<dyn Read> = match a.0.operands.as_slice() {
         [] => Box::new(io::stdin()),
         [file] if file.as_bytes() == b"-" => Box::new(io::stdin()),
         [file] => Box::new(fs::File::open(file).map_err(ioerr)?),
-        _ => return Err("expected at most one input file".into()),
+        _ => return Err(Kind::Combination.with("expected at most one input file")),
     };
     const LIMIT: usize = 1 << 20;
     let mut data = Secret(vec![0; LIMIT + 1]);
@@ -25,11 +24,13 @@ fn input(a: &Args) -> Result<Secret> {
 }
 
 pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
-    if a.has("encrypted") && (a.has("crypt-method") || a.has("sha-rounds") || a.has("md5")) {
-        return Err("incompatible options".into());
-    }
-    if a.has("md5") || a.get("crypt-method").is_some_and(|v| v != b"SHA512") {
-        return Err("unsupported password method".into());
+    passwords::one_form(a)?;
+    let method = match a.has("md5") {
+        true => b"MD5",
+        false => a.get("crypt-method").unwrap_or(b"SHA512"),
+    };
+    if method != b"SHA512" {
+        return Err(passwords::unsupported(method));
     }
     let rounds = a
         .get("sha-rounds")
@@ -45,8 +46,13 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
                 i + 1
             )
         })?;
-        let group = name(&line[..split])?;
-        group_row(&db.groups, group)?;
+        let group = &line[..split];
+        group_row(&db.groups, group).map_err(|e| {
+            format!(
+                "line {}: {e}\nchgpasswd: error detected, changes ignored",
+                i + 1
+            )
+        })?;
         let table = groups::protected(db);
         let row = lookup(table, group)?;
         let value = &line[split + 1..];
@@ -69,7 +75,7 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
         .count()
         != 1
     {
-        return Err("choose one group operation".into());
+        return Err(Kind::Combination.with("choose one group operation"));
     }
     let i = group_row(&db.groups, group)?;
     if a.has("list") {
@@ -78,7 +84,7 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
             out.push(b' ');
         }
         out.push(b'\n');
-        return io::stdout().write_all(&out).map_err(ioerr);
+        return Ok(io::stdout().write_all(&out).map_err(ioerr)?);
     }
     if let Some(login) = a.get("add") {
         user_row(&db.users, name(login)?)?;
@@ -119,11 +125,14 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
 }
 
 pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()> {
-    if a.has("check") == a.has("force") {
-        return Err("choose check or force".into());
+    if a.has("check") && a.has("force") {
+        return Err(Kind::Combination.with("options -c and -f conflict"));
+    }
+    if !a.has("check") && !a.has("force") {
+        return Err(Kind::Combination.with("choose check or force"));
     }
     let line = db.passwords[lookup(&db.passwords, login)?].join(&b':');
-    let row = parse::Shadow::record(&line).ok_or("invalid shadow entry")?;
+    let row = parse::Shadow::parse(&line).ok_or("invalid shadow entry")?;
     let today = ac::today();
     if row.expired(today) {
         return Err("account expired".into());
@@ -133,7 +142,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
         parse::PasswordAge::ChangeRequired if a.has("force") => {
             passwords::change(db, a, uid, login)
         }
-        parse::PasswordAge::ChangeRequired => Err(String::new()),
+        parse::PasswordAge::ChangeRequired => Err(Kind::Other.with("")),
         parse::PasswordAge::Current => {
             if let (Some(last), Some(max), Some(warn)) =
                 (row.last_change, row.maximum, parse::id(row.fields[5]))
@@ -149,11 +158,7 @@ pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()
 }
 
 pub(super) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
-    let age = |key| match c.value(key, b"") {
-        b"-1" => vec![],
-        _ if system => vec![],
-        v => v.to_vec(),
-    };
+    let age = |key| if system { vec![] } else { c.days(key) };
     vec![
         user.to_vec(),
         hash.to_vec(),
@@ -167,7 +172,18 @@ pub(super) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row
     ]
 }
 
-fn primary(db: &mut Db, c: &Defaults, system: bool, user: &[u8], value: &[u8]) -> Result<Vec<u8>> {
+/// The primary group of a new account. One that does not exist is made, and
+/// with --badname has any name that a record may have.
+/// The group of a new account, which is made when it does not exist. A new
+/// group gets the number of the account, if that is free and in the range.
+fn primary(
+    db: &mut Db,
+    c: &Defaults,
+    a: &Args,
+    (user, uid): (&[u8], u32),
+    value: &[u8],
+) -> Result<Vec<u8>> {
+    let system = a.has("system");
     let id = parse::id(value);
     if let Some(group) = db
         .groups
@@ -179,99 +195,108 @@ fn primary(db: &mut Db, c: &Defaults, system: bool, user: &[u8], value: &[u8]) -
     let group = if id.is_some() || value.is_empty() {
         user
     } else {
-        name(value)?
+        value
     };
-    let gid = c.id(&db.groups, "GID", system, id)?;
+    if !(a.has("badname") && parse::known_name(group)) {
+        new_group(group)?;
+    }
+    let same = id.is_none()
+        && c.range("GID", system)?.contains(&uid)
+        && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid));
+    let gid = c.id(&db.groups, "GID", system, if same { Some(uid) } else { id })?;
     edit::insert_group(db, group, gid)?;
     Ok(gid.to_string().into_bytes())
 }
 
-pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<usize>> {
+/// Add or change the accounts of the input. The result is the line and the
+/// account of each home that a line names.
+pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, usize)>> {
     let c = Defaults::load(root)?;
     let data = input(a)?;
     let system = a.has("system");
-    let mut homes = std::collections::BTreeSet::new();
+    let badname = a.has("badname");
+    if badname {
+        let text = b"WARNING: -b and --badname are deprecated and will be removed";
+        edit::warning("newusers", &[text]);
+    }
+    let mut homes = Vec::new();
     for (line_no, line) in (1..).zip(data.0.split_inclusive(|b| *b == b'\n')) {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let fields: Vec<_> = line.split(|b| *b == b':').take(8).collect();
         let &[user, password, uid, group, gecos, home, shell] = fields.as_slice() else {
-            return Err(format!("line {line_no}: expected seven fields"));
+            return Err(format!("line {line_no}: invalid line").into());
         };
-        name(user)?;
         let old = index(&db.users, user);
-        let id = if uid.is_empty() {
-            match old {
-                Some(i) => number(&db.users[i][2])?,
-                None => c.id(&db.users, "UID", system, None)?,
-            }
-        } else if let Some(id) = parse::id(uid) {
-            id
-        } else {
-            number(&db.users[user_row(&db.users, uid)?][2])?
+        // As in the original, the reason, and then the line it is on.
+        let on_line = |what: &'static str| {
+            move |e: Failure| format!("{e}\nnewusers: line {line_no}: can't create {what}")
         };
-        if (id == 0 && old.is_none_or(|i| db.users[i][2] != b"0"))
-            || db
-                .users
-                .iter()
-                .enumerate()
-                .any(|(i, r)| Some(i) != old && parse::id(&r[2]) == Some(id))
-        {
-            return Err("ID reserved or already in use".into());
+        if !home.is_empty() && !parse::absolute(home) {
+            return Err(format!("line {line_no}: homedir must be an absolute path").into());
         }
-        if old.is_none() {
-            db.reserve_login(user)?;
+        if !shell.is_empty() {
+            absolute("shell", shell).map_err(|e| format!("line {line_no}: {e}"))?;
         }
-        let gid = primary(db, &c, system, user, group)?;
-        let row = vec![
-            user.to_vec(),
-            b"x".to_vec(),
-            id.to_string().into_bytes(),
-            gid,
-            gecos.to_vec(),
-            home.to_vec(),
-            shell.to_vec(),
-        ];
         let i = if let Some(i) = old {
-            db.users[i] = row;
+            // An account that exists keeps its IDs, and the fields that the
+            // line leaves empty.
+            for (field, value) in [(4, gecos), (5, home), (6, shell)] {
+                if !value.is_empty() {
+                    db.users[i][field] = value.to_vec();
+                }
+            }
             i
         } else {
-            db.users.push(row);
+            let id = if uid.is_empty() {
+                c.id(&db.users, "UID", system, None)?
+            } else if let Some(id) = parse::id(uid) {
+                id
+            } else {
+                let i = user_row(&db.users, uid).map_err(on_line("user"))?;
+                number(&db.users[i][2])?
+            };
+            if id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id)) {
+                return Err(Kind::IdTaken.with("ID reserved or already in use"));
+            }
+            db.reserve_login(user)?;
+            let gid = primary(db, &c, a, (user, id), group).map_err(on_line("group"))?;
+            edit::login_name(badname, user).map_err(on_line("user"))?;
+            db.users.push(vec![
+                user.to_vec(),
+                b"x".to_vec(),
+                id.to_string().into_bytes(),
+                gid,
+                gecos.to_vec(),
+                home.to_vec(),
+                shell.to_vec(),
+            ]);
             db.passwords.push(aging(&c, system, user, b"!"));
             db.users.len() - 1
         };
-        homes.insert(i);
+        if !home.is_empty() {
+            homes.push((line_no, i));
+        }
         if !password.is_empty() {
             let j = lookup(&db.passwords, user)?;
             db.passwords[j][1] = passwords::hash(password, bu_crypt::DEFAULT_ROUNDS)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }
     }
-    Ok(homes.into_iter().collect())
+    Ok(homes)
 }
 
-// newusers(8) diagnoses a failed mkdir without undoing valid account rows.
-pub(super) fn home(root: &Path, row: &Row) {
-    if row[5] == b"/" {
-        return;
-    }
-    let create = || -> Result<()> {
-        let dest = ac::home_path(root, path(&row[5]))?;
-        match fs::symlink_metadata(&dest) {
-            Ok(m) if m.is_dir() => return Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            _ => return Err("unsafe home".into()),
+/// Make the homes that do not exist. Without one of them no account changes.
+pub(super) fn homes(root: &Path, db: &Db, homes: Vec<(usize, usize)>) -> Result<ac::Made> {
+    let mut made = ac::Made::default();
+    for (line, i) in homes {
+        let row = &db.users[i];
+        if row[5] == b"/" {
+            continue;
         }
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&dest)
-            .map_err(ioerr)?;
-        if bu_sys::user_ids().1 == 0 {
-            std::os::unix::fs::chown(&dest, Some(number(&row[2])?), Some(number(&row[3])?))
-                .map_err(ioerr)?;
-        }
-        Ok(())
-    };
-    if let Err(e) = create() {
-        eprintln!("newusers: cannot create {}: {e}", shown(&row[5]));
+        let failed = |why: &str| format!("line {line}: mkdir {} failed: {why}", shown(&row[5]));
+        let place = ac::home_path(root, path(&row[5])).map_err(|e| failed(&e.to_string()))?;
+        made.plain_home(place, (number(&row[2])?, number(&row[3])?))
+            .map_err(|e| failed(&bu_diag::file_error(&e)))?;
     }
+    Ok(made)
 }

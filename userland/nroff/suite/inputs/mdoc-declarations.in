@@ -1,0 +1,31 @@
+.Dd May 1, 2006
+.Dt W 4
+.Os
+.Sh NAME
+.Nm wtest
+.Nd x
+.Sh SYNOPSIS
+.In a.h
+.Ft int
+.Fn foo "int aaaaaaaaaaaaaaaaaaa" "int bbbbbbbbbbbbbbbbbbbbbbbb" "int cccccccccccc"
+.Cd x
+.Ft int
+.Fn foo "int aaaaaaaaaaaaaaaaaaa" "int bbbbbbbbbbbbbbbbbbbbbbbb" "int cccccccccccc"
+.Nm
+.Fl b aaaaaaa bbbbbbbbbb cccccccc ddddddddd eeeeeee fffffff ggggggg hhhhhhh
+.Ft int
+.Fn foo "int aaaaaaaaaaaaaaaaaaa" "int bbbbbbbbbbbbbbbbbbbbbbbb" "int cccccccccccc"
+.Pp
+.Cd xx
+and
+.Bd -ragged -offset indent
+.Cd y
+.Cd z
+.Ed
+.Pp
+Also aaaaaaa bbbbbbbbbb cccccccc ddddddddd eeeeeee fffffff ggggggg hhhhhhh
+.Cd z
+.Sh DESC
+x
+.Cd a
+b

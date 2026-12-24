@@ -50,6 +50,219 @@
       "env": {
         "BTEST_ROOT": "1"
       }
+    },
+    {
+      "id": "tos-large",
+      "argv": [
+        "-T",
+        "256",
+        "a"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "tos-text",
+      "argv": [
+        "-T",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "ttl-zero",
+      "argv": [
+        "--ttl=0",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "ttl-large",
+      "argv": [
+        "--ttl=256",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "timeout-zero",
+      "argv": [
+        "-w0",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "timeout-text",
+      "argv": [
+        "-w",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "linger-zero",
+      "argv": [
+        "-W0",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "preload-text",
+      "argv": [
+        "-l",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "pattern-text",
+      "argv": [
+        "-p",
+        "xyz",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "flood-interval",
+      "argv": [
+        "-f",
+        "-i1",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "size-large",
+      "argv": [
+        "-s",
+        "70000",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "count-text",
+      "argv": [
+        "-c",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "type-echo",
+      "argv": [
+        "-qt",
+        "ECHO",
+        "-c1",
+        "-s7",
+        "-W2",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1",
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "type-number",
+      "argv": [
+        "-t",
+        "13",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "stamp-type",
+      "argv": [
+        "-R",
+        "--ip-timestamp=tso",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "option-unknown",
+      "argv": [
+        "-b",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     }
   ]
 }

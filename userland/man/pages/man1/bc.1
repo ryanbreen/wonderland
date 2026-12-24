@@ -10,13 +10,33 @@ and output bases. Use define for functions and quit to end the session.
 .SH OPTIONS
 .TP
 .B \-l, \-\-mathlib
-Start at scale 20 and provide the math functions s, c, a, l, e and j.
+Start at scale 20 and provide the math functions s, c, a, l, e, and j.
 .TP
 .B \-q, \-i
 Omit the greeting or request interactive behavior on a pipe.
 .TP
 .B \-s, \-w
 Require standard syntax or warn about extensions.
+.SH ERRORS
+A line with an error does not run, and each error names its line. An error at the
+end of a line counts for the next one. An error while a line runs names the
+function and the offset in its code, and drops the rest of the line. The files
+and standard input are one program: a statement may begin in one and end in the
+next.
+.PP
+A new definition of a function that has an error in its body forgets the function.
+With an error before the body, such as a name given twice, the function keeps the
+body it had, and whether it is void follows the new definition.
+.SH LIMITS
+After a syntax error the next line starts afresh. GNU bc 1.07.1 can take the next
+line as part of the one with the error, and then drops it too. An exponent larger
+than 2147483649 and an array index larger than 16777215 are refused.
+.PP
+A statement that nests too deeply ends the program with "memory exhausted", as
+GNU bc does, though not at the same depth: some hundred thousand levels fit
+here, and a few thousand there. A function can call itself about a hundred
+thousand times before "Function calls nest too deeply" ends the line. GNU bc goes on until
+the memory runs out.
 .SH EXAMPLE
 .EX
 echo 'scale=3; 5/8' | bc -q

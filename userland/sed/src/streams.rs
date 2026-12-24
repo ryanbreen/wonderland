@@ -3,14 +3,12 @@ use crate::{
     Config,
 };
 use bu_bytes::ByteString;
+use bu_diag::Labeled;
 use std::{
     collections::HashMap,
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
-    os::{
-        fd::AsFd,
-        unix::fs::{fchown, MetadataExt},
-    },
+    os::unix::fs::{fchown, MetadataExt},
     path::{Path, PathBuf},
 };
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
@@ -28,6 +26,12 @@ fn failure(action: &[u8], path: &[u8], error: io::Error) -> io::Error {
         [action, path, b": ", bu_diag::file_error(&error).as_bytes()].concat(),
         4,
     ))
+}
+fn unreadable_stdin(error: io::Error) -> io::Error {
+    failure(b"read error on ", b"stdin", error)
+}
+pub fn is_failure(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<FileFailure>())
 }
 
 pub struct Input<'a> {
@@ -54,9 +58,9 @@ impl<'a> Input<'a> {
     fn open(&self, path: &ByteString) -> io::Result<BufReader<File>> {
         let stdin = self.config.edit.is_none() && matches!(path.as_slice(), b"-" | b"/dev/stdin");
         let file = if stdin {
-            File::from(io::stdin().as_fd().try_clone_to_owned()?)
+            bu_sys::stdin_file().map_err(unreadable_stdin)?
         } else {
-            File::open(path)?
+            File::open(target(path, self.config.follow)?)?
         };
         Ok(if self.config.unbuffered {
             BufReader::with_capacity(1, file)
@@ -86,7 +90,10 @@ impl<'a> Input<'a> {
             if let Some(input) = &mut self.current {
                 if !input
                     .fill_buf()
-                    .map_err(|e| failure(b"read error on ", self.source, e))?
+                    .map_err(|e| match self.source {
+                        b"-" => unreadable_stdin(e),
+                        name => failure(b"read error on ", name, e),
+                    })?
                     .is_empty()
                 {
                     return Ok(false);
@@ -101,6 +108,7 @@ impl<'a> Input<'a> {
                     self.current = Some(file);
                     self.source = path;
                 }
+                Err(e) if is_failure(&e) => return Err(e),
                 Err(e) => {
                     crate::file_error(b"can't read ", path, &e)?;
                     self.failed = true;
@@ -108,26 +116,50 @@ impl<'a> Input<'a> {
             }
         }
     }
-    pub fn read(&mut self) -> io::Result<Option<Record>> {
+    /// Read the next record into RECORD, whose buffer is used again. False,
+    /// with RECORD as it was, if there is none.
+    pub fn read(&mut self, record: &mut Record) -> io::Result<bool> {
         if self.last()? {
-            return Ok(None);
+            return Ok(false);
         }
-        let mut bytes = vec![];
-        self.current
-            .as_mut()
-            .unwrap()
-            .read_until(self.config.sep, &mut bytes)?;
+        record.text.clear();
+        self.add(record)?;
+        Ok(true)
+    }
+    /// Add the next record to RECORD, after a separator.
+    pub fn append(&mut self, record: &mut Record) -> io::Result<bool> {
+        if self.last()? {
+            return Ok(false);
+        }
+        record.text.push(self.config.sep);
+        self.add(record)?;
+        Ok(true)
+    }
+    fn add(&mut self, record: &mut Record) -> io::Result<()> {
+        record.terminated = false;
+        if let Some(reader) = self.current.as_mut() {
+            loop {
+                let buf = match reader.fill_buf() {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    buf => buf?,
+                };
+                let end = bu_regex::find_byte(buf, self.config.sep);
+                record
+                    .text
+                    .extend_from_slice(&buf[..end.unwrap_or(buf.len())]);
+                let used = end.map_or(buf.len(), |end| end + 1);
+                reader.consume(used);
+                record.terminated = end.is_some();
+                if used == 0 || end.is_some() {
+                    break;
+                }
+            }
+        }
         self.name = self.source;
         self.line += 1;
-        let terminated = bytes.last() == Some(&self.config.sep);
-        if terminated {
-            bytes.pop();
-        }
-        let text = ByteString(bytes);
-        Ok(Some(Record { text, terminated }))
+        Ok(())
     }
 }
-#[derive(Clone)]
 pub struct Record {
     pub text: ByteString,
     pub terminated: bool,
@@ -138,6 +170,11 @@ impl Record {
             text,
             terminated: true,
         }
+    }
+    pub fn copy(&mut self, other: &Self) {
+        self.text.clear();
+        self.text.extend_from_slice(&other.text);
+        self.terminated = other.terminated;
     }
     pub fn append(&mut self, other: &Self, sep: u8) {
         self.text.push(sep);
@@ -185,9 +222,7 @@ impl<W: Write> Output<W> {
     }
     pub fn print_slice(&mut self, text: &[u8], terminated: bool, first: bool) -> io::Result<()> {
         self.begin()?;
-        let part = first
-            .then(|| text.iter().position(|&b| b == self.sep))
-            .flatten();
+        let part = first.then(|| bu_regex::find_byte(text, self.sep)).flatten();
         self.dest.write_all(&text[..part.unwrap_or(text.len())])?;
         if part.is_some() || terminated {
             self.dest.write_all(&[self.sep])?
@@ -222,10 +257,12 @@ impl SideFiles {
                 let file: Box<dyn Write> = match path.as_slice() {
                     b"/dev/stdout" => Box::new(bu_sys::Stdout),
                     b"/dev/stderr" => Box::new(io::stderr()),
-                    _ => Box::new(
-                        File::create(path)
-                            .map_err(|e| failure(b"couldn\x27t open file ", path, e))?,
-                    ),
+                    _ => {
+                        let file = File::create(path)
+                            .map_err(|e| failure(b"couldn\x27t open file ", path, e))?;
+                        let label = format!("couldn't write to {}", bu_diag::option_value(path.as_os_str()));
+                        Box::new(Labeled::new(label, file))
+                    }
                 };
                 side.writers.insert(path.clone(), Output::new(file, config));
             }
@@ -298,11 +335,17 @@ pub fn target(name: &ByteString, follow: bool) -> io::Result<PathBuf> {
     let mut path = PathBuf::from(name.as_os_str());
     if follow {
         let mut seen = std::collections::HashSet::new();
-        while fs::symlink_metadata(&path)?.is_symlink() {
+        let unresolved = |path: &PathBuf, e| {
+            failure(b"couldn't readlink ", path.as_os_str().as_bytes(), e)
+        };
+        while fs::symlink_metadata(&path)
+            .map_err(|e| unresolved(&path, e))?
+            .is_symlink()
+        {
             if !seen.insert(path.clone()) {
                 return Err(io::Error::other("Too many levels of symbolic links"));
             }
-            let next = fs::read_link(&path)?;
+            let next = fs::read_link(&path).map_err(|e| unresolved(&path, e))?;
             path = path.with_file_name(next);
         }
     }
@@ -325,16 +368,18 @@ pub fn edit(
     path: &Path,
     suffix: &[u8],
     index: usize,
-    run: impl FnOnce(&mut io::BufWriter<File>) -> io::Result<()>,
+    run: impl FnOnce(&mut io::BufWriter<Labeled<File>>) -> io::Result<()>,
 ) -> io::Result<()> {
     let metadata = fs::metadata(path)?;
-    let (guard, file) = bu_sys::ScratchFile::create(
-        path.with_file_name(format!(".sed-{}-{index}", std::process::id())),
-    )?;
-    bu_io::buffered(file, |out| {
+    let scratch = path.with_file_name(format!(".sed-{}-{index}", std::process::id()));
+    let name = scratch.as_os_str().as_bytes().to_vec();
+    let (guard, file) = bu_sys::ScratchFile::create(scratch)
+        .map_err(|e| failure(b"couldn't open temporary file ", &name, e))?;
+    let label = format!("couldn't write to {}", bu_diag::option_value(OsStr::from_bytes(&name)));
+    bu_io::buffered(Labeled::new(label, file), |out| {
         run(out)?;
         out.flush()?;
-        let file = out.get_ref();
+        let file = out.get_ref().get_ref();
         let staged = file.metadata()?;
         if (staged.uid(), staged.gid()) != (metadata.uid(), metadata.gid()) {
             // Changing ownership can clear the set-ID bits. Restore mode last.

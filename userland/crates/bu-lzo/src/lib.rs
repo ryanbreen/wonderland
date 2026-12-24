@@ -1,7 +1,7 @@
 //! The lzop container and the LZO1X stream inside it.
 //!
 //! The format comes from experiments on the lzop binary, used as a black box.
-//! Breenix's docs/lzop-format.md states each rule (S for the stream, C for the container)
+//! docs/lzop-format.md states each rule (S for the stream, C for the container)
 //! with the experiment behind it, and reference.py repeats the experiments.
 #![forbid(unsafe_code)]
 mod container;

@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Database {
     pub zones: BTreeMap<Vec<u8>, Vec<Era>>,
+    /// The names of the zones as the source lists them.
+    pub names: Vec<Vec<u8>>,
     pub links: BTreeMap<Vec<u8>, Vec<u8>>,
     rules: BTreeMap<Vec<u8>, Vec<Rule>>,
 }
@@ -147,6 +149,7 @@ impl Database {
                         if self.zones.contains_key(&f[1]) {
                             return Err("duplicate zone");
                         }
+                        self.names.push(f[1].clone());
                         (f[1].clone(), &f[2..])
                     }
                     1 if f.len() == 10 && f[4] == b"-" => {
@@ -233,7 +236,8 @@ impl Database {
                         r.to + 1
                     })
                 }
-                if let Some((text, missing)) = posix::footer(era, rules) {
+                if let Some((text, missing, moved)) = posix::footer(era, rules) {
+                    z.moved = moved;
                     z.tail = text;
                     last_exception = missing;
                 } else {
@@ -250,7 +254,9 @@ impl Database {
                 }
             }
             events.sort_by_key(|p| p.0);
-            z.change(start, era.kind(save));
+            // The type at the start of an era with rules is known once they
+            // pass the start, and is listed after theirs.
+            let mut opening = None;
             let mut last = i64::MIN;
             for (nominal, r) in events {
                 let mut t = nominal - r.when.subtract(base, save.seconds);
@@ -261,6 +267,10 @@ impl Database {
                     return Err("conflicting zone rules");
                 }
                 last = t;
+                if t > start && opening.is_none() {
+                    opening = Some(era.kind(save));
+                    z.compiled(start, era.kind(save));
+                }
                 // A simultaneous spring advance can cancel a move west.
                 if start != i64::MIN
                     && t > start
@@ -286,7 +296,22 @@ impl Database {
                     z.footer_start = Some(if in_cycle { start } else { t.max(start) });
                 }
                 save = &r.save;
-                z.change(t.max(start), era.kind(save));
+                if t >= start {
+                    z.compiled(t, era.kind(save));
+                    z.list(era.kind(save));
+                }
+            }
+            let kind = opening.unwrap_or_else(|| {
+                let kind = era.kind(save);
+                z.compiled(start, kind.clone());
+                kind
+            });
+            if start == i64::MIN && !z.order.is_empty() && z.order.iter().all(|k| k.dst) {
+                // Only daylight time is known, so it also holds before the
+                // first change.
+                z.initial = z.order[0].clone();
+            } else {
+                z.list(kind);
             }
             // The last finite rule can determine both the offset and
             // the letters. Only fall back to a fixed TZ string if no

@@ -29,7 +29,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
   -A, -B, -G     list sections, Berkeley totals, or GNU totals
   -d, -o, -x     decimal, octal, or hexadecimal numbers
   -t             add totals across files
-  --common       count common symbols as uninitialized data"#,
+  --common       count common symbols as uninitialized data
+  --target=NAME  name the object format"#,
         execute,
     )
 }

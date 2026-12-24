@@ -1,0 +1,6 @@
+CONNECT h.test:23 HTTP/1.1
+Host: h.test:23
+User-Agent: t
+Proxy-Connection: Keep-Alive
+
+bye

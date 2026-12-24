@@ -81,7 +81,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
         return Err("only superuser can run this program".into());
     }
-    let text = |e: std::io::Error| e.to_string();
+    let text = |e: std::io::Error| bu_diag::file_error(&e);
     if let Some(tty) = parsed.operands.first() {
         attach(tty)?;
     }
@@ -112,14 +112,15 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     let found = session::inspect(root(), "root");
     let usable = found
         .as_ref()
-        .is_ok_and(|status| !status.entry.password_locked());
+        .is_ok_and(|status| status.entry.password_usable());
     // --force skips the password only when root has no password: its field is off,
     // or the files are missing or damaged. A root password this command
-    // cannot check, such as another hash method, refuses as without --force.
-    let unchecked = found.is_err() && session::holds_password(root(), "root");
+    // cannot check, such as one of a method that the system's library lacks,
+    // refuses as without --force.
+    let unchecked = !usable && session::holds_password(root(), "root");
     if !usable {
         if !force || unchecked {
-            let why: &[u8] = if found.is_ok() {
+            let why: &[u8] = if found.is_ok() && !unchecked {
                 b"\nCannot open access to console, the root account is locked.\n"
             } else {
                 b"\nCannot open access to console, the root account cannot be read.\n"
@@ -195,9 +196,15 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     .into_iter()
     .flatten()
     {
-        let mut env = launch::login_env(&account, &Config::default(), Some("breenix"), |_| true);
+        let paths = launch::LOGIN_ROOT_PATH;
+        let term = crate::default_term(tty.as_bytes());
+        let mut env =
+            launch::login_env(&account, &Config::default(), paths, Some(term), |_| true);
         env.insert("SHELL".into(), shell.clone());
         status = Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: NAME,
             account: &account,
             umask: LoginDefs::read(root()).umask,
@@ -271,7 +278,7 @@ fn authenticate(input: &Input<'_>, root_status: &Status, tty: &str) -> Result<()
     loop {
         // Aging does not count here: this shell is for repairs.
         let secret = input.secret(PROMPT)?;
-        if root_status.entry.secret_matches(&secret.0) {
+        if root_status.entry.check(&secret.0).matches {
             return Ok(());
         }
         drop(secret);

@@ -1,0 +1,13 @@
+*   Trying 127.0.0.1:29479...
+* Connected to 127.0.0.1 (127.0.0.1) port 29479
+{ [47 bytes data]
+* abort upload
+{ [0 bytes data]
+* shutting down connection #0
+* Hostname 127.0.0.1 was found in DNS cache
+*   Trying 127.0.0.1:29479...
+* Connected to 127.0.0.1 (127.0.0.1) port 29479
+{ [48 bytes data]
+* abort upload
+{ [0 bytes data]
+* shutting down connection #1

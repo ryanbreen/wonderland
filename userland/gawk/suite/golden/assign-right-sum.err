@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { 1 + y = 3 }
+{prog}: cmd. line:1:               ^ syntax error

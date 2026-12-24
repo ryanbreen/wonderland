@@ -1,76 +1,93 @@
-unified	breenix-w2f-patch patch	GNU patch 2.7.6
-dry	breenix-w2f-patch patch	GNU patch 2.7.6
-reverse	breenix-w2f-patch patch	GNU patch 2.7.6
-normal	breenix-w2f-patch patch	GNU patch 2.7.6
-reject	breenix-w2f-patch patch	GNU patch 2.7.6
-bad	breenix-w2f-patch patch	GNU patch 2.7.6
-context	breenix-w2f-patch patch	GNU patch 2.7.6
-ed	breenix-w2f-patch patch	GNU patch 2.7.6
-forward	breenix-w2f-patch patch	GNU patch 2.7.6
-fuzz	breenix-w2f-patch patch	GNU patch 2.7.6
-remove	breenix-w2f-patch patch	GNU patch 2.7.6
-byte-name	breenix-w2f-patch patch	GNU patch 2.7.6
-byte-arg	breenix-w2f-patch patch	GNU patch 2.7.6
-byte-input	breenix-w2f-patch patch	GNU patch 2.7.6
-trailing	breenix-w2f-patch patch	GNU patch 2.7.6
-merge	breenix-w2f-patch patch	GNU patch 2.7.6
-reverse-query	breenix-w2f-patch patch	GNU patch 2.7.6
-offset	breenix-w2f-patch patch	GNU patch 2.7.6
-git-mode	breenix-w2f-patch patch	GNU patch 2.7.6
-git-create	breenix-w2f-patch patch	GNU patch 2.7.6
-silent-fail	breenix-w2f-patch patch	GNU patch 2.7.6
-negative-offset	breenix-w2f-patch patch	GNU patch 2.7.6
-kept-delete	breenix-w2f-patch patch	GNU patch 2.7.6
-empty-create	breenix-w2f-patch patch	GNU patch 2.7.6
-bad-backup	breenix-w2f-patch patch	GNU patch 2.7.6
-input	breenix-w2f-patch patch	GNU patch 2.7.6
-merged	breenix-w2f-patch patch	GNU patch 2.7.6
-merge-hunks	breenix-w2f-patch patch	GNU patch 2.7.6
-merge-placed	breenix-w2f-patch patch	GNU patch 2.7.6
-directory	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-spacing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-unified-only	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-unified-refuses	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-backup-numbered	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-backup-names	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-backup-basename	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-suffix-needs-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-mismatch-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-mismatch-no-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-posix	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-reject-file	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-reject-context	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-reject-unified	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-reject-reversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-reject-stdout	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-batch	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-batch-missing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-missing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-batch-unreversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-forward-unreversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-force	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-quoted-name	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-quoting-style	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-ifdef	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-ifdef-reversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-set-utc	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-set-time-mismatch	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-verbose	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-verbose-context	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-verbose-skip	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-create-occupied	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-create-anyway	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-bad-strip	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-bad-directory	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-bad-input	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-bad-option	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-extra-operand	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-strip-returns	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-binary	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-binary-endings	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-ifdef-delete	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-ifdef-delete-output	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-posix-delete	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-read-only-ed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-read-only-mode	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
-read-only-output	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+unified	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+dry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reverse	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+normal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+ed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch -e -o - left	patch 2.8-2+deb13u1; manual: patch 2.8 ends on a failed assertion (status 134) when an ed script's result goes to standard output, so the expected output is the one that patch 2.7.6-7+deb12u1 wrote; ed-output captures the same script with a named result
+ed-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+forward	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+fuzz	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+remove	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+byte-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+byte-arg	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+byte-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+trailing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+merge	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reverse-query	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-create	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+silent-fail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+negative-offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+kept-delete	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+empty-create	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+merged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+merge-hunks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+merge-placed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+spacing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+unified-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+unified-refuses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+backup-numbered	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+backup-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+backup-basename	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+suffix-needs-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+mismatch-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+mismatch-no-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-unified	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-reversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reject-stdout	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+batch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+batch-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+batch-unreversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+forward-unreversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+force	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+quoted-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+quoting-style	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+strip-returns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+binary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+binary-endings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+ifdef	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+ifdef-reversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+set-utc	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+set-time-mismatch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+verbose-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+verbose-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+create-occupied	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+create-anyway	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad-strip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+bad-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+extra-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+ifdef-delete	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+ifdef-delete-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+posix-delete	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+read-only-ed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+read-only-mode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+read-only-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+output-locked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-absent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-follow	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-create-remove	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-partly	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-turned	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+git-mode-named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+rejects-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+rejects-together	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+file-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+posix-no-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+suffix-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+stripped-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1

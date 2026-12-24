@@ -6,91 +6,112 @@ use std::{
 };
 
 // ps(1) standard keywords and C locale minimum widths from bcapture --linux.
-// Internal preset and obsolete sort fields follow the standard list.
-pub const FIELDS: &[(&str, &str, usize, bool)] = &[
+type Field = (&'static str, &'static str, usize, bool);
+pub const FIELDS: &[Field] = &[
     ("%cpu", "%CPU", 4, false),
     ("%mem", "%MEM", 4, false),
-    ("ag_id", "AGID", 4, false),
+    ("ag_id", "AGID", 5, false),
     ("ag_nice", "AGNI", 4, false),
     ("args", "COMMAND", 27, true),
-    ("blocked", "BLOCKED", 16, false),
+    ("atime", "TIME", 8, false),
+    ("blocked", "BLOCKED", 9, false),
     ("bsdstart", "START", 6, false),
     ("bsdtime", "TIME", 6, false),
     ("c", "C", 2, false),
-    ("caught", "CAUGHT", 16, false),
+    ("caught", "CAUGHT", 9, false),
+    ("cgname", "CGNAME", 27, true),
+    ("cgroup", "CGROUP", 27, true),
+    ("cgroupns", "CGROUPNS", 10, false),
     ("class", "CLS", 3, true),
-    ("cls", "CLS", 3, true),
+    ("cls", "CLS", 3, false),
     ("cmd", "CMD", 27, true),
-    ("comm", "COMMAND", 27, true),
+    ("comm", "COMMAND", 15, true),
     ("command", "COMMAND", 27, true),
+    ("context", "CONTEXT", 31, true),
     ("cp", "CP", 3, false),
-    ("cpu", "CPU", 3, false),
     ("cpuid", "CPUID", 5, false),
     ("cputime", "TIME", 8, false),
-    ("cputimes", "TIME", 7, false),
+    ("cputimes", "TIME", 8, false),
     ("cuc", "%CUC", 7, false),
     ("cuu", "%CUU", 6, false),
-    ("docker", "DOCKER", 6, false),
     ("drs", "DRS", 5, false),
+    ("dsiz", "DSIZ", 4, false),
     ("egid", "EGID", 5, false),
     ("egroup", "EGROUP", 8, true),
     ("eip", "EIP", 16, false),
     ("esp", "ESP", 16, false),
     ("etime", "ELAPSED", 11, false),
     ("etimes", "ELAPSED", 7, false),
-    ("environ", "ENVIRON", 27, true),
     ("euid", "EUID", 5, false),
     ("euser", "EUSER", 8, true),
     ("exe", "EXE", 27, true),
     ("f", "F", 1, false),
-    ("fds", "FDS", 3, false),
     ("fgid", "FGID", 5, false),
     ("fgroup", "FGROUP", 8, true),
     ("flag", "F", 1, false),
     ("flags", "F", 1, false),
     ("fname", "COMMAND", 8, true),
+    ("fsgid", "FSGID", 5, false),
+    ("fsgroup", "FSGROUP", 8, true),
+    ("fsuid", "FSUID", 5, false),
+    ("fsuser", "FSUSER", 8, true),
     ("fuid", "FUID", 5, false),
     ("fuser", "FUSER", 8, true),
     ("gid", "GID", 5, false),
     ("group", "GROUP", 8, true),
-    ("htprv", "HTPRV", 5, false),
-    ("htshr", "HTSHR", 5, false),
-    ("ignored", "IGNORED", 16, false),
+    ("ignored", "IGNORED", 9, false),
+    ("intpri", "PRI", 3, false),
+    ("ipcns", "IPCNS", 10, false),
+    ("label", "LABEL", 31, true),
     ("lastcpu", "C", 3, false),
+    ("lim", "LIM", 5, false),
+    ("longtname", "TTY", 8, true),
+    ("lsession", "SESSION", 11, true),
     ("lstart", "STARTED", 24, false),
-    ("lsession", "SESSION", 7, false),
-    ("luid", "LUID", 4, false),
+    ("luid", "LUID", 5, false),
     ("lwp", "LWP", 7, false),
-    ("lxc", "LXC", 3, false),
-    ("machine", "MACHINE", 7, false),
+    ("lxc", "LXC", 8, true),
+    ("m_drs", "DRS", 5, false),
+    ("m_size", "SIZE", 5, false),
+    ("m_trs", "TRS", 5, false),
+    ("machine", "MACHINE", 31, true),
     ("maj_flt", "MAJFL", 6, false),
+    ("majflt", "MAJFLT", 6, false),
     ("min_flt", "MINFL", 6, false),
+    ("minflt", "MINFLT", 6, false),
+    ("mntns", "MNTNS", 10, false),
+    ("netns", "NETNS", 10, false),
     ("ni", "NI", 3, false),
     ("nice", "NI", 3, false),
     ("nlwp", "NLWP", 4, false),
     ("numa", "NUMA", 4, false),
-    ("nwchan", "WCHAN", 5, false),
-    ("oom", "OOM", 3, false),
-    ("oomadj", "OOMADJ", 6, false),
-    ("ouid", "OWNER", 5, false),
-    ("pcap", "PCAP", 4, false),
-    ("pcaps", "PCAPS", 5, false),
+    ("oom", "OOM", 4, false),
+    ("oomadj", "OOMADJ", 5, false),
+    ("opri", "PRI", 3, false),
+    ("ouid", "OWNER", 5, true),
+    ("pagein", "PAGEIN", 6, false),
     ("pcpu", "%CPU", 4, false),
-    ("pending", "PENDING", 16, false),
+    ("pending", "PENDING", 9, false),
     ("pgid", "PGID", 7, false),
     ("pgrp", "PGRP", 7, false),
     ("pid", "PID", 7, false),
+    ("pidns", "PIDNS", 10, false),
     ("pmem", "%MEM", 4, false),
     ("policy", "POL", 3, true),
     ("ppid", "PPID", 7, false),
     ("pri", "PRI", 3, false),
+    ("pri_api", "API", 3, false),
+    ("pri_bar", "BAR", 3, false),
+    ("pri_baz", "BAZ", 3, false),
+    ("pri_foo", "FOO", 3, false),
+    ("priority", "PRI", 3, false),
     ("psr", "PSR", 3, false),
     ("pss", "PSS", 5, false),
-    ("rbytes", "RBYTES", 6, false),
-    ("rchars", "RCHARS", 6, false),
+    ("rbytes", "RBYTES", 5, false),
+    ("rchars", "RCHARS", 5, false),
     ("rgid", "RGID", 5, false),
     ("rgroup", "RGROUP", 8, true),
-    ("rops", "ROPS", 4, false),
+    ("rops", "ROPS", 5, false),
     ("rss", "RSS", 5, false),
     ("rssize", "RSS", 5, false),
     ("rsz", "RSZ", 5, false),
@@ -99,74 +120,109 @@ pub const FIELDS: &[(&str, &str, usize, bool)] = &[
     ("ruser", "RUSER", 8, true),
     ("s", "S", 1, true),
     ("sched", "SCH", 3, false),
-    ("seat", "SEAT", 4, false),
+    ("seat", "SEAT", 11, true),
     ("sess", "SESS", 7, false),
+    ("session", "SESS", 7, false),
     ("sgi_p", "P", 1, false),
+    ("sgi_rss", "RSS", 4, true),
     ("sgid", "SGID", 5, false),
     ("sgroup", "SGROUP", 8, true),
     ("sid", "SID", 7, false),
-    ("sig", "PENDING", 16, false),
-    ("sigcatch", "CAUGHT", 16, false),
-    ("sigignore", "IGNORED", 16, false),
-    ("sigmask", "BLOCKED", 16, false),
+    ("sig", "PENDING", 9, false),
+    ("sig_block", "BLOCKED", 9, false),
+    ("sig_catch", "CATCHED", 9, false),
+    ("sig_ignore", "IGNORED", 9, false),
+    ("sig_pend", "SIGNAL", 9, false),
+    ("sigcatch", "CAUGHT", 9, false),
+    ("sigignore", "IGNORED", 9, false),
+    ("sigmask", "BLOCKED", 9, false),
     ("size", "SIZE", 5, false),
-    ("slice", "SLICE", 5, false),
+    ("slice", "SLICE", 31, true),
     ("spid", "SPID", 7, false),
     ("stackp", "STACKP", 16, false),
     ("start", "STARTED", 8, false),
+    ("start_stack", "STACKP", 16, false),
     ("start_time", "START", 5, false),
     ("stat", "STAT", 4, true),
     ("state", "S", 1, true),
     ("stime", "STIME", 5, false),
     ("suid", "SUID", 5, false),
-    ("supgid", "SUPGID", 27, true),
-    ("supgrp", "SUPGRP", 27, true),
+    ("supgid", "SUPGID", 20, true),
+    ("supgrp", "SUPGRP", 40, true),
     ("suser", "SUSER", 8, true),
     ("svgid", "SVGID", 5, false),
+    ("svgroup", "SVGROUP", 8, true),
     ("svuid", "SVUID", 5, false),
+    ("svuser", "SVUSER", 8, true),
     ("sz", "SZ", 5, false),
     ("tgid", "TGID", 7, false),
     ("thcount", "THCNT", 5, false),
     ("tid", "TID", 7, false),
     ("time", "TIME", 8, false),
-    ("times", "TIME", 7, false),
+    ("timens", "TIMENS", 10, false),
+    ("times", "TIME", 8, false),
     ("tname", "TTY", 8, true),
     ("tpgid", "TPGID", 7, false),
-    ("trs", "TRS", 5, false),
-    ("tt", "TT", 2, true),
-    ("tty", "TTY", 8, true),
-    ("ucmd", "CMD", 27, true),
-    ("ucomm", "COMMAND", 27, true),
+    ("trs", "TRS", 4, false),
+    ("trss", "TRSS", 4, false),
+    ("tsig", "PENDING", 9, false),
+    ("tsiz", "TSIZ", 4, false),
+    ("tt", "TT", 8, true),
+    ("tty", "TT", 8, true),
+    ("tty4", "TTY", 4, true),
+    ("tty8", "TTY", 8, true),
+    ("ucmd", "CMD", 15, true),
+    ("ucomm", "COMMAND", 15, true),
     ("uid", "UID", 5, false),
+    ("uid_hack", "UID", 8, true),
     ("uname", "USER", 8, true),
-    ("unit", "UNIT", 4, false),
+    ("unit", "UNIT", 31, true),
     ("user", "USER", 8, true),
+    ("userns", "USERNS", 10, false),
     ("uss", "USS", 5, false),
-    ("uunit", "UUNIT", 5, false),
+    ("util", "C", 2, false),
+    ("utsns", "UTSNS", 10, false),
+    ("uunit", "UUNIT", 31, true),
     ("vsize", "VSZ", 6, false),
     ("vsz", "VSZ", 6, false),
-    ("wbytes", "WBYTES", 6, false),
-    ("wcbytes", "WCBYTES", 7, false),
+    ("wbytes", "WBYTES", 5, false),
+    ("wcbytes", "WCBYTES", 5, false),
     ("wchan", "WCHAN", 6, true),
-    ("wchars", "WCHARS", 6, false),
-    ("wops", "WOPS", 4, false),
-    ("session", "SESS", 7, false),
-    ("addr", "ADDR", 4, false),
-    ("tmout", "TMOUT", 5, false),
-    ("alarm", "ALARM", 5, false),
-    ("cutime", "CUTIME", 6, false),
-    ("cstime", "CSTIME", 6, false),
-    ("utime", "UTIME", 5, false),
-    ("cmin_flt", "CMINFL", 6, false),
-    ("cmaj_flt", "CMAJFL", 6, false),
-    ("share", "SHARE", 5, false),
-    ("priority", "PRI", 3, false),
+    ("wchars", "WCHARS", 5, false),
+    ("wname", "WCHAN", 6, true),
+    ("wops", "WOPS", 5, false),
+    ("zone", "ZONE", 31, true),
 ];
+/// Names that the list L leaves out: obsolete sort fields, preset columns, and
+/// fields newer than the reference. The reference has nothing to show for alarm and
+/// tmout either.
+const UNLISTED: &[Field] = &[
+    ("addr", "ADDR", 4, false),
+    ("addr_1", "ADDR", 1, true),
+    ("alarm", "ALARM", 5, false),
+    ("cmaj_flt", "CMAJFL", 6, false),
+    ("cmin_flt", "CMINFL", 6, false),
+    ("cpu", "CPU", 3, false),
+    ("cstime", "CSTIME", 6, false),
+    ("cutime", "CUTIME", 6, false),
+    ("environ", "ENVIRONMENT", 11, true),
+    ("fds", "FDS", 3, false),
+    ("nwchan", "WCHAN", 6, false),
+    ("share", "SHARE", 5, false),
+    ("tmout", "TMOUT", 5, false),
+    ("utime", "UTIME", 6, false),
+];
+/// An error that ps explains with its usage, as the reference does.
+pub fn usage(message: &str) -> io::Error {
+    Error::new(io::ErrorKind::InvalidInput, message)
+}
 pub struct Column {
     pub key: String,
     pub header: Vec<u8>,
     pub width: usize,
     pub left: bool,
+    /// The places that a mask of signals takes, whatever the width, and 0 for other fields.
+    pub mask: usize,
 }
 impl Column {
     pub fn list(list: &[u8]) -> io::Result<Vec<Self>> {
@@ -175,7 +231,7 @@ impl Column {
             let mut parts = item.splitn(2, |&b| b == b'=');
             let names = parts.next().unwrap().trim_ascii();
             if names.is_empty() {
-                return Err(Error::other("missing format"));
+                return Err(usage("improper format list"));
             }
             for key in names
                 .split(u8::is_ascii_whitespace)
@@ -195,7 +251,7 @@ impl Column {
     pub fn new(key: &[u8]) -> io::Result<Self> {
         let mut parts = key.splitn(2, |&b| b == b':');
         let key = std::str::from_utf8(parts.next().unwrap())
-            .map_err(|_| Error::other("unknown format"))?;
+            .map_err(|_| usage("unknown user-defined format specifier"))?;
         // AIX descriptors, ps(1).
         let key = match key {
             "%C" => "pcpu",
@@ -211,44 +267,71 @@ impl Column {
             "%t" => "etime",
             "%u" => "ruser",
             "%x" => "time",
-            "%y" => "tty",
+            "%y" => "tname",
             "%z" => "vsz",
-            "fsuid" => "fuid",
-            "fsuser" => "fuser",
-            "fsgid" => "fgid",
-            "fsgroup" => "fgroup",
-            "svuser" => "suser",
-            "svgroup" => "sgroup",
-            "sig_block" => "blocked",
-            "sig_ignore" => "ignored",
-            "sig_catch" => "caught",
-            "sig_pend" => "pending",
-            "majflt" => "maj_flt",
-            "minflt" => "min_flt",
-            "label" | "context" => return Err(Error::other("SELinux unavailable")),
-            "cgroup" | "cgroupns" | "cgname" => return Err(Error::other("cgroups unavailable")),
-            s if s.ends_with("ns") => return Err(Error::other("namespaces unavailable")),
             _ => key,
         };
         let &(_, header, width, left) = FIELDS
             .iter()
+            .chain(UNLISTED)
             .find(|f| f.0 == key)
-            .ok_or_else(|| Error::other("unknown format"))?;
-        let width = if let Some(n) = parts.next() {
+            .ok_or_else(|| usage(&format!("unknown user-defined format specifier \"{key}\"")))?;
+        let given = parts.next().map(|n| {
             std::str::from_utf8(n)
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .filter(|n| (1..=65536).contains(n))
-                .ok_or_else(|| Error::other("invalid column width"))?
-        } else {
-            width
+                .ok_or_else(|| usage("column widths must be unsigned decimal numbers"))
+        });
+        let given: Option<usize> = given.transpose()?;
+        // Names that show another field under a heading or width of their own.
+        let key = match key {
+            "addr_1" => "addr",
+            "atime" => "cputime",
+            "context" | "zone" => "label",
+            "dsiz" | "m_drs" => "drs",
+            "fsuid" => "fuid",
+            "fsuser" => "fuser",
+            "fsgid" => "fgid",
+            "fsgroup" => "fgroup",
+            "intpri" | "opri" => "sysv_pri",
+            "longtname" | "tty4" | "tty8" => "tname",
+            "m_trs" | "trss" | "tsiz" => "trs",
+            "majflt" | "pagein" => "maj_flt",
+            "minflt" => "min_flt",
+            "sgi_rss" => "rss",
+            "sig_block" => "blocked",
+            "sig_catch" => "caught",
+            "sig_ignore" => "ignored",
+            "sig_pend" | "tsig" => "pending",
+            "start_stack" => "stackp",
+            "svgroup" => "sgroup",
+            "svuser" => "suser",
+            "uid_hack" => "euser",
+            "util" => "c",
+            "wname" => "wchan",
+            _ => key,
         };
-        Ok(Self {
+        let mut column = Self {
             key: key.into(),
             header: header.as_bytes().to_vec(),
-            width,
+            width: given.unwrap_or(width),
             left,
-        })
+            mask: 0,
+        };
+        if column.signal().is_some() {
+            column.mask = width;
+        }
+        Ok(column)
+    }
+    /// The room that a line needs for this column as its last one. Text that can be of any
+    /// length does with little.
+    pub fn least(&self) -> usize {
+        match self.key.as_str() {
+            "args" | "cmd" | "command" | "comm" | "ucmd" | "ucomm" | "exe" | "environ"
+            | "cgroup" | "cgname" | "supgid" | "supgrp" | "label" => 3,
+            _ => self.width,
+        }
     }
     pub fn signal(&self) -> Option<&'static str> {
         Some(match self.key.as_str() {
@@ -261,7 +344,7 @@ impl Column {
     }
     fn number(&self, r: &Row) -> Option<i128> {
         let stat = |n| r.stat.field(n);
-        let extra = |key: &str| r.details.numbers.get(key).copied().map(i128::from);
+        let extra = |key: &str| r.details.numbers.get(key).copied();
         match self.key.as_str() {
             "svuid" => return extra("suid"),
             "svgid" => return extra("sgid"),
@@ -275,13 +358,18 @@ impl Column {
                 };
                 return Some(bytes / 1024);
             }
-            "sz" => return Some(stat(23)? / 4096), // Breenix 4 KiB user pages
+            "sz" => return Some(stat(23)? / i128::from(r.page)),
             "cpu" | "cpuid" | "lastcpu" | "psr" => return stat(39),
             "sched" => return stat(41),
             "rtprio" => return stat(40).filter(|n| *n != 0),
             "pri" => return Some(39 - stat(18)?), // ps(1) high first, inverse of 0..39 in proc_pid_stat(5)
             "priority" => return stat(18),
             "sysv_pri" => return Some(60 + stat(18)?),
+            "pri_foo" => return Some(stat(18)? - 20),
+            "pri_bar" => return Some(stat(18)? + 1),
+            "pri_baz" => return Some(stat(18)? + 100),
+            "pri_api" => return Some(-1 - stat(18)?),
+            "m_size" => return stat(23),
             "min_flt" | "maj_flt" => {
                 let n = if self.key == "min_flt" { 10 } else { 12 };
                 return Some(stat(n)? + if r.cumulative { stat(n + 1)? } else { 0 });
@@ -291,10 +379,14 @@ impl Column {
             "utime" => return stat(14),
             "cutime" => return stat(16),
             "cstime" => return stat(17),
-            "cp" => return Some((r.pcpu * 10.) as i128),
-            // pid_stat::write reserves field 9 as zero. It does not track
-            // the fork/exec or privilege history required by ps(1).
-            "f" | "flags" | "flag" => return None,
+            "cp" => return Some(((r.pcpu * 10.) as i128).min(999)),
+            // ps(1) PROCESS FLAGS: 1 for a fork that has not run exec, and 4 for
+            // superuser privileges used. proc_pid_stat(5) field 9 carries them as
+            // 0x40 and 0x100. A system that does not keep them writes 0.
+            "f" | "flags" | "flag" => {
+                let flags = stat(9).filter(|&n| n != 0)?;
+                return Some(flags >> 6 & 5);
+            }
             _ => (),
         }
         let value: i64 = match self.key.as_str() {
@@ -314,7 +406,7 @@ impl Column {
             "rss" | "rssize" | "rsz" => r.rss,
             "etimes" => r.elapsed / 100,
             "times" | "cputimes" => r.cpu / 100,
-            "c" => r.pcpu as i64,
+            "c" => (r.pcpu as i64).min(99),
             _ => return extra(&self.key),
         };
         Some(value.into())
@@ -354,7 +446,9 @@ impl Column {
         };
         (r.field(14) + r.field(15) + children) as f64 * 100. / r.elapsed.max(1) as f64
     }
-    pub fn render(&self, r: &Row, opt: &Options, prefix: &[u8], last: bool) -> Vec<u8> {
+    /// `room` is what the line has left for its last column.
+    pub fn render(&self, r: &Row, opt: &Options, prefix: &[u8], room: Option<usize>) -> Vec<u8> {
+        let last = room.is_some();
         let key = self.key.as_str();
         if (r.summary
             && matches!(
@@ -379,6 +473,29 @@ impl Column {
                     | "policy"
                     | "sched"
                     | "rtprio"
+                    | "pri_api"
+                    | "pri_bar"
+                    | "pri_baz"
+                    | "pri_foo"
+                    | "sgi_p"
+                    | "wchan"
+                    | "eip"
+                    | "esp"
+                    | "oom"
+                    | "oomadj"
+                    | "blocked"
+                    | "sigmask"
+                    | "ignored"
+                    | "sigignore"
+                    | "caught"
+                    | "sigcatch"
+                    | "rchars"
+                    | "wchars"
+                    | "rops"
+                    | "wops"
+                    | "rbytes"
+                    | "wbytes"
+                    | "wcbytes"
             ))
             || (opt.mixed
                 && r.task
@@ -403,9 +520,24 @@ impl Column {
                         | "comm"
                         | "ucmd"
                         | "ucomm"
+                        | "fname"
+                        | "exe"
+                        | "tpgid"
+                        | "supgid"
+                        | "supgrp"
+                        | "stackp"
                         | "rss"
+                        | "rssize"
+                        | "rsz"
                         | "vsz"
+                        | "vsize"
                         | "sz"
+                        | "size"
+                        | "m_size"
+                        | "trs"
+                        | "drs"
+                        | "pss"
+                        | "uss"
                         | "pmem"
                         | "%mem"
                 ))
@@ -413,21 +545,16 @@ impl Column {
             return vec![b'-'];
         }
         if let Some(signal) = self.signal() {
-            let mask = if r.task {
-                r.stat
-                    .field(match signal {
-                        "pending" => 31,
-                        "blocked" => 32,
-                        "ignored" => 33,
-                        _ => 34,
-                    })
-                    .map(|n| n as u64)
-            } else {
-                r.details.numbers.get(signal).copied()
+            let signal = match signal {
+                "pending" if r.task => "own pending",
+                signal => signal,
             };
-            let Some(bits) = mask else { return vec![b'-'] };
+            let Some(&bits) = r.details.numbers.get(signal) else {
+                return vec![b'-'];
+            };
+            let bits = bits as u64;
             if !opt.signames {
-                if self.width == 9 {
+                if self.mask == 9 {
                     let high = if bits > u32::MAX.into() { "+" } else { "" };
                     return format!("{high}{:08x}", bits as u32).into_bytes();
                 }
@@ -437,19 +564,14 @@ impl Column {
                 return vec![b'-'];
             }
             // signal(7) numbers are one-based.
-            let mut names = (1..=64)
+            let names: Vec<String> = (1..=64)
                 .filter(|n| bits & (1u64 << (n - 1)) != 0)
-                .map(|n| {
-                    let name = bu_sys::signal::signame(n);
-                    name.strip_prefix("SIG")
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| n.to_string())
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-                .into_bytes();
-            if names.len() > self.width {
-                names.truncate(self.width - 1);
+                .map(signal_name)
+                .collect();
+            let mut names = names.join(",").into_bytes();
+            let limit = room.unwrap_or(self.width).max(1);
+            if names.len() > limit {
+                names.truncate(limit - 1);
                 names.push(b'+')
             }
             return names;
@@ -462,8 +584,9 @@ impl Column {
                 return id.to_string().into_bytes();
             }
             let mut v = text.clone();
-            if v.len() > self.width {
-                v.truncate(self.width - 1);
+            let limit = room.unwrap_or(self.width).max(1);
+            if v.len() > limit {
+                v.truncate(limit - 1);
                 v.push(b'+')
             }
             v
@@ -486,12 +609,26 @@ impl Column {
             out
         };
         let command = |value: &[u8]| display(prefix, value);
-        let percent = |ratio: f64| format!("{:.1}", (ratio * 10.).floor() / 10.);
+        // Threads can use more than one processor. The decimal goes, so that the
+        // number still fits its column.
+        let percent = |ratio: f64| {
+            if ratio >= 100. {
+                format!("{ratio:.0}", ratio = ratio.floor())
+            } else {
+                format!("{:.1}", (ratio * 10.).floor() / 10.)
+            }
+        };
         match self.key.as_str() {
             "user" | "euser" | "uname" => return name(r.uid, &r.user),
             "ruser" => return name(r.ruid, &r.ruser),
             "group" | "egroup" => return name(r.gid, &r.group),
             "rgroup" => return name(r.rgid, &r.rgroup),
+            "suser" | "fuser" | "sgroup" | "fgroup" if !opt.numeric => {
+                return match r.details.text.get(key) {
+                    Some(text) => name(0, text),
+                    None => vec![b'-'],
+                };
+            }
             "fname" => return command(&r.stat.comm[..r.stat.comm.len().min(8)]),
             "comm" | "ucmd" | "ucomm" => return command(&r.stat.comm),
             "args" | "cmd" | "command" => {
@@ -542,9 +679,26 @@ impl Column {
                 _ => "-",
             }
             .into(), // ps(1), sched(7)
+            "eip" | "esp" | "stackp" => {
+                // proc_pid_stat(5) fields 30, 29, and 28.
+                let field = match key {
+                    "eip" => 30,
+                    "esp" => 29,
+                    _ => 28,
+                };
+                r.stat
+                    .field(field)
+                    .map_or("-".into(), |n| format!("{n:016x}"))
+            }
+            // These keep their full names, whatever the width.
+            "unit" | "uunit" | "slice" | "lsession" | "ouid" | "lxc" => {
+                return r.details.text.get(key).cloned().unwrap_or(b"-".to_vec());
+            }
+            "lim" => "xx".into(), // no limit on resident memory
+            "wchan" => return display(&[], if r.wchan.is_empty() { b"-" } else { &r.wchan }),
             "sgi_p" if r.stat.state != b'R' => "*".into(),
             "sgi_p" => r.stat.field(39).map_or("-".into(), |n| n.to_string()),
-            "cuc" | "cuu" => format!("{:.3}", self.utilization(r)),
+            "cuc" | "cuu" => format!("{:.3}", self.utilization(r).min(99.999)),
             _ => {
                 let key = if opt.numeric {
                     match key {
@@ -569,8 +723,34 @@ impl Column {
         }
         .into_bytes()
     }
+    /// The places that a number takes however narrow its column is.
+    pub fn places(&self) -> usize {
+        match self.key.as_str() {
+            "c" => 2,
+            "cp" => 3,
+            "%mem" | "pmem" => 4,
+            "bsdtime" | "bsdstart" => 6,
+            _ => self.mask,
+        }
+    }
 }
 
+/// A signal by its short name. Linux has two that the C library keeps for itself, and
+/// after them those for real-time use, which count up from the first.
+fn signal_name(n: i32) -> String {
+    let linux = !cfg!(any(target_os = "macos", target_os = "freebsd"));
+    match n {
+        29 if linux => "POLL".into(),
+        32 | 33 if linux => format!("LIBC+{:02}", n - 32),
+        34 if linux => "RTMIN".into(),
+        35..=64 if linux => format!("RTMIN+{:02}", n - 34),
+        _ => {
+            let name = bu_sys::signal::signame(n);
+            name.strip_prefix("SIG")
+                .map_or_else(|| n.to_string(), str::to_owned)
+        }
+    }
+}
 fn duration(t: i64, elapsed: bool) -> String {
     let mut s = format!("{:02}:{:02}", t / 60 % 60, t % 60);
     if !elapsed || t >= 3600 {

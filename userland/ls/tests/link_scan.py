@@ -1,4 +1,4 @@
-"""ARM64 Linux checks for #3904. Run with python3 link_scan.py PATH_TO_BUILT_LS.
+"""Checks of how ls reads links on ARM64 Linux. Run with python3 link_scan.py PATH_TO_BUILT_LS.
 
 The reference was coreutils 9.7-3 through bcapture --linux with strace
 6.13 as the suite binary and ls as its traced command. Use the same
@@ -30,7 +30,7 @@ def stats(binary, root):
     items = root / "items"
     items.mkdir()
     (items / "sub").symlink_to("..")
-    for i in range(1000):  # #3904 item 4
+    for i in range(1000):
         (items / f"f{i}").touch()
         (items / f"l{i}").symlink_to(f"f{i}")
     result = subprocess.run(

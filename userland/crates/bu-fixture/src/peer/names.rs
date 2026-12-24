@@ -1,4 +1,4 @@
-//! A small DNS server for dig's option cases, on UDP and TCP. It answers for
+//! A small DNS server for dig, host, and nslookup, on UDP and TCP. It answers for
 //! the zone `test.` from RFC 1035's records and the later types it names.
 //! `echo.test.` answers with the query itself, so a golden records the bytes
 //! that the reference sent. The server runs until the driver ends the case
@@ -267,6 +267,27 @@ fn answer(q: &Query, tcp: bool) -> Reply {
                 r.flags |= 0x200
             }
         }
+        // Over UDP, the last record that the header counts stops in its middle.
+        "cut.test." => {
+            let row = |n: u8| record(&name, TXT, 1, 60, &text(&[b'a' + n; 60]));
+            r.sections[0] = (0..3).map(row).collect();
+            if !tcp {
+                r.flags |= 0x200;
+                r.sections[0][2].truncate(40);
+            }
+        }
+        // From a server that is no authority for the name, and names those.
+        "cached.test." => {
+            r.flags = 0x80;
+            if q.ty == A {
+                r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]));
+            }
+            let row = |row: &Row| record(row.0, row.1, 1, 86400, &row.2);
+            let zone = rows.iter().filter(|r| r.0 == "test." && matches!(r.1, NS | SOA));
+            r.sections[1].extend(zone.map(row));
+            let servers = rows.iter().filter(|r| r.0.starts_with("ns"));
+            r.sections[2].extend(servers.map(row));
+        }
         // The data's length passes the end of the message.
         "broken.test." => {
             let mut bad = record(&name, A, 1, 60, &[192, 0, 2, 9]);
@@ -309,19 +330,6 @@ fn answer(q: &Query, tcp: bool) -> Reply {
     }
     r
 }
-/// HMAC-SHA256 (RFC 2104).
-fn hmac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
-    let hash = |pad: u8, parts: &[&[u8]]| {
-        let mut block = [pad; 64];
-        block.iter_mut().zip(key).for_each(|(b, k)| *b ^= k);
-        let mut d = bu_hash::new("sha256", None).expect("SHA-256 is built in");
-        d.update(&block);
-        parts.iter().for_each(|p| d.update(p));
-        d.finish()
-    };
-    let inner = hash(0x36, parts);
-    hash(0x5c, &[&inner])
-}
 /// The TSIG record at the end of a query (RFC 8945): its key name and
 /// algorithm, the time and the fudge, and the MAC with its length.
 fn signed(q: &[u8]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
@@ -350,7 +358,8 @@ fn sign(out: &mut Vec<u8>, q: &[u8]) {
     };
     let key = wire("key.test.");
     let class = [&numbers(&[ANY])[..], &[0; 4]].concat();
-    let digest = hmac(
+    let digest = bu_mac::hmac(
+        "sha256",
         b"secret of the test",
         &[&mac, out, &key, &class, &algorithm, &time, &[0; 4]],
     );

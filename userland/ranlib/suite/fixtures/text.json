@@ -1,0 +1,4 @@
+{"entries": [
+  {"path": "text", "kind": "file", "text": "not an archive\n"},
+  {"path": "empty.a", "kind": "file", "text": "!<arch>\n"}
+]}

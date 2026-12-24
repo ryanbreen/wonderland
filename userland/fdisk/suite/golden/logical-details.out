@@ -1,0 +1,12 @@
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x1234abcd
+
+Device Boot Start   End Sectors Id Type                 Start-C/H/S End-C/H/S Attrs
+disk1  *        1    20      20 83 Linux                      0/0/2    0/0/21    80
+disk2          24   127     104  f W95 Ext'd (LBA)           0/0/25     0/2/2 
+disk5          25    54      30 82 Linux swap / Solaris      0/0/26    0/0/55 
+disk6  *       60    79      20 8e Linux LVM                 0/0/61    0/1/17    80

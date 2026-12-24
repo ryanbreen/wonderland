@@ -1,0 +1,8 @@
+{"entries": [
+  {"path": "d", "kind": "directory"},
+  {"path": "d/a b", "kind": "file", "text": ""},
+  {"path": "d/back\\slash", "kind": "file", "text": ""},
+  {"path": "d/plain", "kind": "file", "text": ""},
+  {"path": "d/q\"d", "kind": "file", "text": ""},
+  {"path": "d/n\nl", "kind": "file", "text": ""}
+]}

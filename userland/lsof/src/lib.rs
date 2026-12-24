@@ -1,437 +1,509 @@
-//! lsof(8). Positive selectors form a union. Exclusions take priority.
+//! lsof(8). What is asked for selects processes, files, or both: any one of the lists is
+//! enough, unless -a requires them all. Exclusions take priority.
 #![forbid(unsafe_code)]
+mod ends;
+mod names;
 mod network;
+mod options;
+mod output;
+mod spared;
+mod table;
 use bu_holds::{
-    escaped, files,
-    net::{Names, Protocol, Socket, Sockets},
-    uid, user, Id,
+    files_sparing,
+    net::{Protocol, Socket, Sockets},
+    uid, user, File, Id, Place,
 };
-use bu_proc::Proc;
+use bu_mount::Mount;
+use bu_proc::{Proc, Stat};
+use ends::{End, Ends};
+use options::{Options, Repeat, Request};
+use output::{Holder, Item, Table};
 use std::{
-    collections::{HashMap, HashSet},
-    ffi::OsStr,
-    fs,
+    collections::HashSet,
+    fs::Metadata,
     io::{self, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{FileTypeExt, MetadataExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use table::{Both, Mounts};
 
+const USAGE: &str = "\
+Usage: lsof [OPTION]... [FILE]...
+Which files (any one is enough, or all of them with -a; ^ leaves an item out):
+  -p PID,...  -u USER,...  -g [PGID,...]  -c COMMAND or /PATTERN/[bix]
+  -d FD,...   -i [4|6][TCP|UDP][@HOST][:PORT,...]  -sTCP:STATE,...  -U  -N
+  +d DIR or +D DIR (-x [fl] crosses file systems and links)  +L COUNT  -K [i]
+  -f or +f before FILE: a plain file, or a file system
+  -b asks no server about a file, and -e or +e DIR nothing about the files on DIR
+What to show:
+  -E  +E  the other ends of pipes and sockets, or their files too
+  -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -T [qs]  +c WIDTH
+  -r or +r [SECONDS][cCOUNT][mFORMAT]  -Q  -V  -w  -X  -h  -v
+";
+
+/// The names of the threads after the first of a process.
+fn threads(p: &Proc, pid: u32) -> Vec<(u32, Vec<u8>)> {
+    let tasks = p.tasks(pid).unwrap_or_default();
+    let others = tasks.into_iter().filter(|&tid| tid != pid);
+    others
+        .filter_map(|tid| Some((tid, p.task_stat(pid, tid).ok()?.comm)))
+        .collect()
+}
+/// What a descriptor of no table is, from the name of its protocol.
+fn unknown(p: &Proc, id: u32, file: &File, skipped: bool) -> Option<Vec<u8>> {
+    let raw = file.path.as_os_str().as_encoded_bytes();
+    if p.native() || file.kind != "sock" || !raw.starts_with(b"socket:[") {
+        return None;
+    }
+    if skipped {
+        return Some(b"can't identify protocol (-X specified)".to_vec());
+    }
+    let fd = file.fd.trim_end_matches(['r', 'w', 'u']);
+    let link = p.process(id).join("fd").join(fd);
+    Some(protocol(&link).unwrap_or_else(|| b"can't identify protocol".to_vec()))
+}
+/// The name of a socket's protocol, which Linux keeps in an extended attribute.
+#[cfg(not(target_os = "breenix"))]
+fn protocol(link: &Path) -> Option<Vec<u8>> {
+    let mut name = [0; 64];
+    let read = bu_sys::xattr::path::get(link, false, b"system.sockprotoname", &mut name);
+    if !matches!(read, Ok(n) if n > 0) {
+        return None;
+    }
+    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+    Some([b"protocol: ", &name[..end]].concat())
+}
+/// bu-sys has no extended attributes for Breenix, so the protocol stays unnamed.
+#[cfg(target_os = "breenix")]
+fn protocol(_link: &Path) -> Option<Vec<u8>> {
+    None
+}
+
+/// What a listing has found so far of the things it was asked for.
 #[derive(Default)]
-struct Selection {
-    pids: Vec<(u32, bool)>,
-    users: Vec<(u32, bool)>,
-    objects: HashMap<Id, Vec<usize>>,
-    devices: HashMap<(u64, u64), Vec<usize>>,
-    operands: usize,
-    terse: bool,
-    and: bool,
-    internet: Vec<network::Filter>,
-    display: network::Display,
+struct Found {
+    tasks: bool,
+    nfs: bool,
+    pids: HashSet<u32>,
+    users: HashSet<u32>,
+    groups: HashSet<u32>,
+    commands: HashSet<usize>,
 }
-fn warn(err: &mut dyn Write, path: &Path, error: io::Error) -> io::Result<()> {
-    write!(err, "lsof: WARNING: ")?;
-    err.write_all(&escaped(path.as_os_str().as_bytes()))?;
-    writeln!(err, ": {error}")
+/// Which files of a process belong in the listing.
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    /// The process was asked for, so every file, or with -a what the file lists name.
+    All,
+    /// The files that a list names.
+    Asked,
+    /// None but the other ends of a file from elsewhere, for +E.
+    Ends,
 }
-impl Selection {
-    // +D follows neither descendant symlinks nor mount points. Collect
-    // identities, not strings: the same object may be held under an alias.
-    fn add(&mut self, p: &Proc, path: &Path, recurse: bool, err: &mut dyn Write) -> io::Result<()> {
-        let index = self.operands;
-        self.operands += 1;
-        let meta = match fs::metadata(path) {
-            Ok(meta) => meta,
-            Err(e) if !recurse => {
-                // The reference's form for a named file it cannot stat.
-                write!(err, "lsof: status error on ")?;
-                err.write_all(&escaped(path.as_os_str().as_bytes()))?;
-                return writeln!(err, ": {}", bu_diag::file_error(&e));
+struct Lister<'a> {
+    p: &'a Proc,
+    sockets: Sockets,
+    nfs: HashSet<(u64, u64)>,
+    queues: HashSet<(u64, u64)>,
+    found: Found,
+}
+impl Lister<'_> {
+    /// How far the files of a process may show, or None if none of them may.
+    fn process(&mut self, o: &Options, s: &Stat, id: Option<u32>, tasks: bool) -> Option<Reach> {
+        let group = s.field(5).and_then(|n| u32::try_from(n).ok());
+        let user_in = |list: &[u32]| id.is_some_and(|id| list.contains(&id));
+        let group_in = |list: &[u32]| group.is_some_and(|id| list.contains(&id));
+        if o.pids.excluded.contains(&s.pid)
+            || user_in(&o.users.excluded)
+            || group_in(&o.groups.excluded)
+            || o.other_commands.iter().any(|c| c.matches(&s.comm))
+        {
+            return None;
+        }
+        // For each kind of list: whether it was given, and whether the process is on it.
+        let mut commands = false;
+        for (index, command) in o.commands.iter().enumerate() {
+            if command.matches(&s.comm) {
+                commands = true;
+                self.found.commands.insert(index);
             }
-            Err(e) => return warn(err, path, e),
+        }
+        let lists = [
+            (!o.pids.wanted.is_empty(), o.pids.wanted.contains(&s.pid)),
+            (!o.users.wanted.is_empty(), user_in(&o.users.wanted)),
+            (!o.groups.wanted.is_empty(), group_in(&o.groups.wanted)),
+            (!o.commands.is_empty(), commands),
+            (o.tasks == Some(true), tasks),
+        ];
+        self.found.pids.insert(s.pid);
+        self.found.users.extend(id);
+        self.found.groups.extend(group);
+        if o.and {
+            let all = lists.iter().all(|(given, hit)| !given || *hit);
+            self.found.tasks |= all && tasks;
+            return Some(if all { Reach::All } else { Reach::Ends });
+        }
+        self.found.tasks |= tasks;
+        let any = lists.iter().any(|(given, hit)| *given && *hit);
+        Some(if any { Reach::All } else { Reach::Asked })
+    }
+    /// The files of a process or a thread, with what is not to be asked about left alone.
+    fn files(&self, o: &Options, id: u32) -> Vec<File> {
+        let spared = &o.files.spared;
+        let theirs = (spared.any() || o.ends.is_some()).then(|| Mounts::read(self.p, Some(id)));
+        let mounts = Both {
+            theirs: theirs.unwrap_or_default(),
+            own: &spared.mounts,
         };
-        let id = Id::of(&meta);
-        let block = meta.file_type().is_block_device();
-        if !recurse && (block || meta.is_dir()) {
-            // The live macOS system has no proc(5) table; a fixture root does.
-            let mounts = if p.native() {
-                bu_sys::mounts()?
-            } else {
-                bu_sys::Mount::parse(&fs::read(p.procfs().join("mounts"))?)?
-            };
-            for mount in mounts {
-                if block {
-                    if !Path::new(&mount.source).is_absolute()
-                        || !fs::metadata(&mount.source).is_ok_and(|m| {
-                            m.file_type().is_block_device() && m.rdev() == meta.rdev()
-                        })
-                    {
-                        continue;
-                    }
-                    self.devices
-                        .entry(Id::of(&fs::metadata(mount.target)?).device)
-                        .or_default()
-                        .push(index);
-                } else if fs::metadata(mount.target).is_ok_and(|m| Id::of(&m) == id) {
-                    self.devices.entry(id.device).or_default().push(index);
-                    return Ok(());
+        let silent = |mount: &Mount| spared.silent(mount);
+        let spare = |place: &Place| {
+            spared.by(place.path).is_some()
+                || mounts.find(place, &silent).is_some()
+                || spared.careful && mounts.foreign(place)
+        };
+        let mut list = files_sparing(self.p, id, &spare);
+        for file in &mut list {
+            file.system = match file.kind {
+                "CHR" => mounts.terminals(file),
+                _ if file.spared => {
+                    let mount = mounts.find(&file.place(), &silent);
+                    mount.and_then(|m| m.device)
                 }
+                _ => None,
+            };
+            let device = file.id.map(|id| id.device);
+            if file.kind == "REG" && device.is_some_and(|d| self.queues.contains(&d)) {
+                file.kind = "PSXMQ";
             }
         }
-        self.objects.entry(id).or_default().push(index);
-        if !recurse {
-            return Ok(());
-        }
-        if !meta.is_dir() {
-            return Err(io::Error::other("+D requires a directory"));
-        }
-        let mut dirs = vec![(path.to_owned(), id)];
-        let mut visited = HashSet::new();
-        while let Some((dir, id)) = dirs.pop() {
-            if !visited.insert(id) {
+        list
+    }
+    fn end(&self, file: &File) -> Option<End> {
+        End::of(file, self.sockets.lookup(file), self.p.native())
+    }
+    /// The files of a process, or of one of its threads, that belong in the listing.
+    fn items(&mut self, o: &mut Options, id: u32, files: Vec<File>, reach: Reach) -> Vec<Item> {
+        let mut items = Vec::new();
+        for mut file in files {
+            // A mapped pathname can now refer to a replacement file.
+            if file.fd == "mem" && !file.spared {
+                let meta = o.files.spared.stat(&file.path).ok();
+                let same = meta.filter(|m| Some(Id::of(m)) == file.id);
+                file.size = same.as_ref().map(Metadata::len);
+                file.links = same.as_ref().map(MetadataExt::nlink);
+            }
+            let socket = self.sockets.lookup(&file);
+            let fd = match file.fd.strip_suffix(['r', 'w', 'u']) {
+                Some(fd) if fd.starts_with(|c: char| c.is_ascii_digit()) => fd,
+                _ => &file.fd,
+            };
+            let named = o.descriptors.given() && o.descriptors.names(fd);
+            if o.descriptors.exclude && named || socket.is_some_and(|s| !o.states.admits(s)) {
                 continue;
             }
-            let entries = match fs::read_dir(&dir) {
-                Ok(entries) => entries,
-                Err(e) => {
-                    warn(err, &dir, e)?;
-                    continue;
-                }
+            let internet: Vec<usize> = match socket {
+                Some(Socket::Inet(s)) => (0..o.internet.len())
+                    .filter(|&i| o.internet[i].matches(s))
+                    .collect(),
+                _ => Vec::new(),
             };
-            for entry in entries {
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(e) => {
-                        warn(err, &dir, e)?;
-                        continue;
-                    }
-                };
-                let m = match entry.metadata() {
-                    Ok(m) => m,
-                    Err(e) => {
-                        warn(err, &entry.path(), e)?;
-                        continue;
-                    }
-                };
-                let key = Id::of(&m);
-                if m.is_symlink() || key.device != id.device {
-                    continue;
+            let bound = match socket {
+                Some(Socket::Unix { path, .. }) => Some(&path[..]),
+                Some(_) => Some(&b""[..]),
+                None => None,
+            };
+            let hits = o.files.hits(&file, bound);
+            let device = file.id.map(|id| id.device).or(file.system);
+            let fewer = |most| file.kind != "sock" && file.links.is_some_and(|n| n < most);
+            let lists = [
+                (!o.internet.is_empty(), !internet.is_empty()),
+                (o.unix, matches!(socket, Some(Socket::Unix { .. }))),
+                (o.nfs, device.is_some_and(|d| self.nfs.contains(&d))),
+                (o.fewer_links.is_some(), o.fewer_links.is_some_and(fewer)),
+                (o.files.given(), !hits.is_empty()),
+                (o.descriptors.given() && !o.descriptors.exclude, named),
+            ];
+            let include = match reach {
+                Reach::Ends => false,
+                _ if o.and => lists.iter().all(|(given, hit)| !given || *hit),
+                Reach::All => true,
+                Reach::Asked => lists.iter().any(|(given, hit)| *given && *hit),
+            };
+            let end = o.ends.and_then(|_| self.end(&file));
+            if !include {
+                if o.ends == Some(true) && end.is_some() {
+                    items.push(self.item(o, id, file, end, true));
                 }
-                self.objects.entry(key).or_default().push(index);
-                if m.is_dir() {
-                    dirs.push((entry.path(), key))
-                }
+                continue;
             }
+            for index in internet {
+                o.internet[index].found = true;
+            }
+            o.files.found(hits);
+            self.found.nfs |= device.is_some_and(|d| self.nfs.contains(&d));
+            items.push(self.item(o, id, file, end, false));
         }
-        Ok(())
+        items
     }
-    fn list(&self, p: &Proc, out: &mut dyn Write) -> io::Result<u8> {
-        let mut sockets = Sockets::default();
+    fn item(&self, o: &Options, id: u32, mut file: File, end: Option<End>, extra: bool) -> Item {
+        let row = self
+            .sockets
+            .lookup(&file)
+            .zip(file.inode)
+            .map(|(socket, inode)| o.display.row(socket, inode));
+        let fallback = match row {
+            None => unknown(self.p, id, &file, o.skip_internet),
+            Some(_) => None,
+        };
+        let suffix = match file.spared {
+            true => o.files.spared.mark(&mut file),
+            false => Vec::new(),
+        };
+        Item {
+            socket: row,
+            fallback,
+            file,
+            end,
+            extra,
+            suffix,
+        }
+    }
+}
+/// One listing. Returns whether it had anything to show.
+fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io::Result<bool> {
+    let mut sockets = Sockets::default();
+    if !o.skip_internet {
         // An ordinary listing can still show the raw descriptor link if
         // its table is unavailable. An explicit selection needs that table.
         for proto in [Protocol::Tcp, Protocol::Udp] {
             if let Err(e) = sockets.load_inet(p, proto) {
-                if self.internet.iter().any(|filter| filter.accepts(proto)) {
+                if o.internet.iter().any(|filter| filter.accepts(proto)) {
                     return Err(e);
                 }
             }
+            sockets.load_inet6(p, proto);
         }
-        if !self.terse {
-            let _ = sockets.load_unix(p);
-        }
-        let mut addresses = vec![false; self.internet.len()];
-        let mut found = false;
-        let header = [
-            "COMMAND", "PID", "USER", "FD", "TYPE", "DEVICE", "SIZE/OFF", "NODE", "NAME",
-        ]
-        .map(|s| s.as_bytes().to_vec());
-        let mut widths = header.each_ref().map(Vec::len);
-        let mut rows = vec![header];
-        let mut matched = vec![false; self.operands];
-        let mut remaining_pids: HashSet<_> = self
-            .pids
-            .iter()
-            .filter_map(|&(n, exclude)| (!exclude).then_some(n))
-            .collect();
-        let mut remaining_users: HashSet<_> = self
-            .users
-            .iter()
-            .filter_map(|&(n, exclude)| (!exclude).then_some(n))
-            .collect();
-        let all = self.internet.is_empty()
-            && self.operands == 0
-            && self.users.iter().all(|v| v.1)
-            && self.pids.iter().all(|v| v.1);
-        for s in p.select(|_| true)? {
-            let id = uid(p, s.pid);
-            let login = user(p, id);
-
-            if self.pids.contains(&(s.pid, true))
-                || self
-                    .users
-                    .iter()
-                    .any(|&(v, exclude)| exclude && Some(v) == id)
-            {
-                continue;
-            }
-            let pid_hit = self.pids.contains(&(s.pid, false));
-            let user_hit = self.users.iter().any(|&(v, _)| Some(v) == id);
-            // A named file that could not be resolved still forms a list,
-            // one that no open file matches.
-            let files_named = !self.internet.is_empty() || self.operands > 0;
-            // With -a, a process must pass each list it was given. Without
-            // it, any one list selects it.
-            let process_passes = (!self.pids.iter().any(|v| !v.1) || pid_hit)
-                && (!self.users.iter().any(|v| !v.1) || user_hit);
-            let selected = if self.and {
-                process_passes && !files_named
-            } else {
-                all || pid_hit || user_hit
-            };
-            if self.and && !process_passes || !self.and && !selected && !files_named {
-                continue;
-            }
-            let mut printed = false;
-            for f in files(p, s.pid) {
-                let socket = sockets.lookup(&f);
-                let mut internet_hits = Vec::new();
-                if let Some(Socket::Inet(s)) = socket {
-                    for (i, filter) in self.internet.iter().enumerate() {
-                        if filter.matches(s) {
-                            internet_hits.push(i);
-                        }
-                    }
-                }
-                let mut object_hits: Vec<usize> = Vec::new();
-                if let Some(key) = f.id {
-                    object_hits.extend(
-                        self.objects
-                            .get(&key)
-                            .into_iter()
-                            .chain(self.devices.get(&key.device))
-                            .flatten(),
-                    );
-                }
-                let include = if self.and {
-                    selected
-                        || files_named
-                            && (self.internet.is_empty() || !internet_hits.is_empty())
-                            && (self.operands == 0 || !object_hits.is_empty())
-                } else {
-                    selected || !internet_hits.is_empty() || !object_hits.is_empty()
-                };
-                if !include {
-                    continue;
-                }
-                for i in internet_hits {
-                    addresses[i] = true;
-                }
-                for index in object_hits {
-                    matched[index] = true;
-                }
-                remaining_pids.remove(&s.pid);
-                if let Some(uid) = id {
-                    remaining_users.remove(&uid);
-                }
-                found = true;
-                if self.terse {
-                    if !printed {
-                        writeln!(out, "{}", s.pid)?;
-                        printed = true;
-                    }
-                    continue;
-                }
-                let [kind, device, size, node, name] =
-                    if let (Some(socket), Some(ino)) = (socket, f.inode) {
-                        self.display.columns(socket, ino)
-                    } else {
-                        let device = f.rdev.or_else(|| f.id.map(|key| key.device));
-                        // A mapped pathname can now refer to a replacement file.
-                        let size = if f.fd == "mem" {
-                            fs::metadata(&f.path)
-                                .ok()
-                                .filter(|m| Some(Id::of(m)) == f.id)
-                                .map(|m| m.len())
-                        } else {
-                            f.size
-                        };
-                        [
-                            f.kind.as_bytes().to_vec(),
-                            device
-                                .map_or_else(|| "-".into(), |(a, b)| format!("{a},{b}"))
-                                .into_bytes(),
-                            size.map(|n| n.to_string())
-                                .or_else(|| f.pos.map(|pos| format!("0t{pos}")))
-                                .unwrap_or_else(|| "-".into())
-                                .into_bytes(),
-                            f.inode
-                                .map_or_else(|| "-".into(), |n| n.to_string())
-                                .into_bytes(),
-                            escaped(f.path.as_os_str().as_bytes()),
-                        ]
-                    };
-                let row = [
-                    escaped(&s.comm),
-                    s.pid.to_string().into_bytes(),
-                    escaped(&login),
-                    f.fd.into_bytes(),
-                    kind,
-                    device,
-                    size,
-                    node,
-                    name,
-                ];
-                for (width, value) in widths.iter_mut().zip(&row) {
-                    *width = (*width).max(value.len());
-                }
-                rows.push(row);
-            }
-        }
-        if found && !self.terse {
-            for row in rows {
-                for (i, value) in row.iter().enumerate() {
-                    let pad = widths[i] - value.len();
-                    if i == 0 {
-                        out.write_all(value)?;
-                        write!(out, "{:pad$}", "")?;
-                    } else {
-                        if i == 8 {
-                            write!(out, " ")?;
-                        } else {
-                            write!(out, " {:pad$}", "")?;
-                        }
-                        out.write_all(value)?;
-                    }
-                }
-                writeln!(out)?;
-            }
-        }
-        Ok(u8::from(
-            !found
-                || addresses.contains(&false)
-                || matched.contains(&false)
-                || !remaining_pids.is_empty()
-                || !remaining_users.is_empty(),
-        ))
     }
-}
-fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<u8> {
-    let mut select = Selection::default();
-    select.display.names = Names::read(p);
-    let mut words = args.iter().copied().peekable();
-    let mut literal = false;
-    while let Some(arg) = words.next() {
-        if literal || !matches!(arg.first(), Some(b'-' | b'+')) {
-            select.add(p, Path::new(OsStr::from_bytes(arg)), false, err)?;
+    if !o.terse || o.unix || o.files.given() || o.ends.is_some() {
+        let _ = sockets.load_unix(p);
+        sockets.load_others(p, !o.skip_internet);
+    }
+    let mounts = Mounts::read(p, None);
+    let mut lister = Lister {
+        p,
+        sockets,
+        nfs: mounts.devices(&["nfs", "nfs4"]),
+        queues: mounts.devices(&["mqueue"]),
+        found: std::mem::take(found),
+    };
+    o.files.spared.mounts = mounts;
+    let (some_process, some_file) = (o.some_process(), o.some_file());
+    let everything = !some_process && !some_file;
+    let mut table = Vec::new();
+    let mut ends = o.ends.map(|_| Ends::new(p.procfs() == Path::new("/proc")));
+    for s in p.select(|_| true)? {
+        let user_id = uid(p, s.pid);
+        let tasks = match o.tasks {
+            Some(false) => Vec::new(),
+            None if !everything => Vec::new(),
+            _ => threads(p, s.pid),
+        };
+        let mut reach = lister.process(o, &s, user_id, !tasks.is_empty());
+        if reach == Some(Reach::Asked) && everything {
+            reach = Some(Reach::All);
+        }
+        if let (Some(Reach::Asked), false) = (reach, some_file) {
+            reach = Some(Reach::Ends);
+        }
+        // Any process can hold the other end of a file.
+        if ends.is_none() && matches!(reach, None | Some(Reach::Ends)) {
             continue;
         }
-        match arg {
-            b"--" => {
-                literal = true;
+        let mut own = Some(lister.files(o, s.pid));
+        if let Some(ends) = &mut ends {
+            for file in own.iter().flatten() {
+                if let Some(end) = lister.end(file) {
+                    ends.add(end, s.pid, &s.comm, file);
+                }
+            }
+        }
+        let Some(reach) = reach else {
+            continue;
+        };
+        let login = user(p, user_id);
+        let whole = std::iter::once(None).chain(tasks.into_iter().map(Some));
+        for task in whole {
+            let id = task.as_ref().map_or(s.pid, |(tid, _)| *tid);
+            let files = own.take().unwrap_or_else(|| lister.files(o, id));
+            let mut items = lister.items(o, id, files, reach);
+            if o.terse {
+                // Files that may not be read say nothing about the process.
+                items.retain(|item| item.file.kind != "unknown");
+            }
+            if items.is_empty() {
                 continue;
             }
-            b"-h" | b"-?" | b"--help" => {
-                bu_diag::stdout(|out| {
-                    writeln!(out,"Usage: lsof [-anPt] [-i [ADDRESS]] [-p PID,...] [-u USER,...] [+D DIR] [FILE...]\n-i select Internet sockets, optionally by [4][TCP|UDP][@HOST][:PORT,...]\n-t list process IDs once   +D search a directory tree\n-p select processes   -u select logins or numeric IDs   ^ excludes a list entry\n-a require every selection list to match   -n keep numeric addresses   -P keep numeric ports")
-                })?;
-                return Ok(0);
-            }
-            b"-v" | b"--version" => {
-                bu_diag::stdout(|out| {
-                    writeln!(
-                        out,
-                        "{}",
-                        bu_diag::version_line("lsof", env!("CARGO_PKG_VERSION"))
-                    )
-                })?;
-                return Ok(0);
-            }
-            _ => (),
-        }
-        for (i, &flag) in arg.iter().enumerate().skip(1) {
-            match (arg[0], flag) {
-                (b'-', b't') => select.terse = true,
-                (b'-', b'a') => select.and = true,
-                (b'-', b'n') => select.display.numeric_hosts = true,
-                (b'-', b'P') => select.display.numeric_ports = true,
-                (b'-', b'i') => {
-                    let value = if i + 1 < arg.len() {
-                        &arg[i + 1..]
-                    } else {
-                        words
-                            .next_if(|v| !matches!(v.first(), Some(b'-' | b'+')))
-                            .unwrap_or_default()
-                    };
-                    match network::Filter::parse(value, &select.display.names) {
-                        Ok(filter) => select.internet.push(filter),
-                        Err(reason) => {
-                            write!(err, "lsof: {reason} in: -i ")?;
-                            err.write_all(&escaped(value))?;
-                            writeln!(err)?;
-                            return Ok(1);
-                        }
-                    }
-                    break;
-                }
-                (b'+', b'D') | (b'-', b'p' | b'u') => {
-                    let value = if i + 1 < arg.len() {
-                        &arg[i + 1..]
-                    } else {
-                        words
-                            .next()
-                            .ok_or_else(|| io::Error::other("missing option value"))?
-                    };
-                    if flag == b'D' {
-                        select.add(p, Path::new(OsStr::from_bytes(value)), true, err)?;
-                        break;
-                    }
-                    for item in value.split(|&b| b == b',') {
-                        let exclude = item.starts_with(b"^");
-                        let raw = item.strip_prefix(b"^").unwrap_or(item);
-                        if raw.is_empty() {
-                            return Err(io::Error::other("empty selection"));
-                        }
-                        if flag == b'p' {
-                            let id = std::str::from_utf8(raw)
-                                .ok()
-                                .and_then(|v| v.parse().ok())
-                                .ok_or_else(|| io::Error::other("invalid PID"))?;
-                            select.pids.push((id, exclude))
-                        } else {
-                            let Some(id) = p.user_id(raw)? else {
-                                write!(err, "lsof: can't get UID for ")?;
-                                err.write_all(&escaped(raw))?;
-                                writeln!(err)?;
-                                return Ok(1);
-                            };
-                            select.users.push((id, exclude))
-                        }
-                    }
-                    break;
-                }
-                _ => return Err(io::Error::other("unknown option")),
+            let holder = Holder {
+                pid: s.pid,
+                task,
+                parent: s.ppid,
+                group: s.field(5).unwrap_or_default(),
+                command: s.comm.clone(),
+                user: user_id,
+                login: login.clone(),
+            };
+            table.push((holder, items));
+            if o.terse && ends.is_none() {
+                break;
             }
         }
     }
-    select.list(p, out)
+    if let Some(ends) = &ends {
+        let wanted = ends.wanted(table.iter().flat_map(|(_, items)| items));
+        for (holder, items) in &mut table {
+            items.retain(|item| {
+                !item.extra || item.end.as_ref().is_some_and(|end| wanted.contains(end))
+            });
+            for item in items {
+                let text = ends.text(holder.pid, item, o.command_width);
+                item.suffix.extend(text);
+            }
+        }
+        table.retain(|(_, items)| !items.is_empty());
+    }
+    let any = !table.is_empty();
+    if o.terse {
+        table.dedup_by_key(|(holder, _)| holder.pid);
+    }
+    let mut rows = Table::new(o);
+    for (holder, items) in &table {
+        match &o.fields {
+            _ if o.terse => writeln!(out, "{}", holder.pid)?,
+            Some(letters) => output::fields(out, o, letters, holder, items)?,
+            None => items.iter().for_each(|item| rows.add(holder, item)),
+        }
+    }
+    rows.print(out)?;
+    *found = lister.found;
+    Ok(any)
+}
+/// What was asked for and is nowhere.
+fn missing(p: &Proc, o: &Options, found: &Found) -> Vec<String> {
+    let mut list = Vec::new();
+    for (index, command) in o.commands.iter().enumerate() {
+        if !found.commands.contains(&index) {
+            list.push(format!("command not located: {}", command.text()));
+        }
+    }
+    list.extend(o.files.missing());
+    for filter in o.internet.iter().filter(|f| !f.found) {
+        let text = String::from_utf8_lossy(&bu_holds::escaped(&filter.text)).into_owned();
+        list.push(match text.is_empty() {
+            true => "no Internet files located".into(),
+            false => format!("Internet address not located: {text}"),
+        });
+    }
+    if o.nfs && !found.nfs {
+        list.push("no NFS files located".into());
+    }
+    let ids = [
+        ("process ID", &o.pids.wanted, &found.pids),
+        ("process group ID", &o.groups.wanted, &found.groups),
+    ];
+    for (what, wanted, seen) in ids {
+        let absent = wanted.iter().filter(|id| !seen.contains(id));
+        list.extend(absent.map(|id| format!("{what} not located: {id}")));
+    }
+    for id in o.users.wanted.iter().filter(|id| !found.users.contains(id)) {
+        let login = user(p, Some(*id));
+        let login = String::from_utf8_lossy(&bu_holds::escaped(&login)).into_owned();
+        list.push(format!("login name (UID {id}) not located: {login}"));
+    }
+    if o.tasks == Some(true) && !found.tasks {
+        list.push("no tasks located".into());
+    }
+    list
+}
+fn marker(repeat: &Repeat, fields: bool) -> String {
+    let start = if fields { "m" } else { "" };
+    let Some(format) = &repeat.marker else {
+        return if fields { "m".into() } else { "=======".into() };
+    };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
+        .unwrap_or_else(|_| bu_time::Zone::utc());
+    let text = bu_time::Timestamp::new(now.unwrap_or_default().as_secs() as i64, 0)
+        .and_then(|time| zone.format(time, format))
+        .unwrap_or_default();
+    format!("{start}{text}")
+}
+fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<u8> {
+    let mut o = match options::parse(p, args, err)? {
+        Request::List(options) => options,
+        Request::Nothing => return Ok(1),
+        Request::Help => {
+            bu_diag::stdout(|out| out.write_all(USAGE.as_bytes()))?;
+            return Ok(0);
+        }
+        Request::Version => {
+            let version = bu_diag::version_line("lsof", env!("CARGO_PKG_VERSION"));
+            bu_diag::stdout(|out| writeln!(out, "{version}"))?;
+            return Ok(0);
+        }
+        Request::Fields => {
+            bu_diag::stdout(|out| {
+                for (letter, text) in output::FIELDS {
+                    writeln!(out, " {letter}  {text}")?;
+                }
+                writeln!(
+                    out,
+                    " 0  end each field with a null, and each set with a newline"
+                )
+            })?;
+            return Ok(0);
+        }
+    };
+    let mut found = Found::default();
+    let mut any = list(p, &mut o, out, &mut found)?;
+    if let Some(repeat) = o.repeat.take() {
+        let mut done = 1;
+        while any || !repeat.until_none {
+            writeln!(out, "{}", marker(&repeat, o.fields.is_some()))?;
+            out.flush()?;
+            if repeat.count.is_some_and(|count| done >= count) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(repeat.seconds));
+            any = list(p, &mut o, out, &mut found)?;
+            done += 1;
+        }
+    }
+    let missing = missing(p, &o, &found);
+    if o.verbose {
+        for text in &missing {
+            writeln!(out, "lsof: {text}")?;
+        }
+    }
+    Ok(u8::from(!missing.is_empty() && !o.quiet))
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("lsof: {e}");
+        eprintln!("lsof: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
-    let args = args
-        .iter()
-        .map(|a| a.as_encoded_bytes())
-        .collect::<Vec<_>>();
+    let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
     let mut err = io::stderr().lock();
-    match run(&Proc::new("/"), &args, &mut io::stdout().lock(), &mut err) {
-        Ok(s) => s.into(),
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = run(&Proc::new("/"), &args, &mut out, &mut err).and_then(|status| {
+        out.flush()?;
+        Ok(status)
+    });
+    match result {
+        Ok(status) => status.into(),
         Err(e) => {
-            let _ = writeln!(err, "lsof: {e}");
+            let _ = out.flush();
+            let _ = writeln!(err, "lsof: {}", bu_diag::file_error(&e));
             1.into()
         }
     }

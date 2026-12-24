@@ -1,0 +1,48 @@
+OIL(1)                        Lamp Manual                        OIL(1)
+
+NAME
+       oil, oilcan - measure the oil that is left
+
+SYNOPSIS
+       oil [-hv] [-u unit] lamp ...
+
+       oilcan --into=lamp
+
+DESCRIPTION
+       oil prints how much oil each lamp has, in liters, and nothing at
+       all about internationalization or the characteristics of the
+       environment.
+
+   Units
+       Each unit is one of these:
+
+           • liters
+
+           • gallons, which are not all alike:
+
+             1.  the imperial gallon
+
+             2.  the other one
+
+OPTIONS
+       -h, --human
+              Print sizes that people can read.
+
+       -u  Use unit.
+       --unit
+           The same.
+
+       -v is for a very long story about oil and lamps, whose second
+           line hangs below its first one.
+
+EXAMPLES
+       $ oil north
+       north     12.5
+
+SEE ALSO
+       lamp(8), the oil page
+
+REPORTING BUGS
+       The keeper.
+
+Lamps 1.2                    December 2026                       OIL(1)

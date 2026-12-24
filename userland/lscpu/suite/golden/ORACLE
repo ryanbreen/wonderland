@@ -1,11 +1,46 @@
 invalid	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 lscpu	util-linux 2.41.5-0+deb13u1
-hierarchy	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 lscpu	util-linux 2.41.5-0+deb13u1
-cache-error	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 lscpu	util-linux 2.41.5-0+deb13u1
 extended	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu -e=CPU,CORE,SOCKET,ONLINE -r -s .	manual: the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
 parse	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu -p=CPU,CORE -s .	manual: the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
+hierarchy	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 lscpu	util-linux 2.41.5-0+deb13u1
+cache-error	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 lscpu	util-linux 2.41.5-0+deb13u1
 json-parse	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu -J -p=CPU,CORE -s .	manual: the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
 json	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu -J -e=cpu,online -s .	manual: the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
-cache	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu --caches=NAME,ONE-SIZE -r -s .	manual: the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
+cache	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lscpu --caches=NAME,ONE-SIZE -r -s .	manual: with a topology and no caches the reference prints nothing and exits 0, as here; on this root the reference needs sysfs CPU topology in the root and exits 1 with "failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"; lscpu reads /proc/cpuinfo because Breenix has no sysfs	util-linux 2.41.5-0+deb13u1
 missing-root-extended	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 /usr/bin/lscpu -s no-such-root -e=BOGUS	manual: bcapture captured this command line (status 1, empty stdout, stderr "{prog}: failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"), so the reference fails on the root before it checks the column, as lscpu does; its message names its sysfs file where lscpu names ROOT/proc/cpuinfo, so the golden is lscpu's own message with the captured status and stdout	util-linux 2.41.5-0+deb13u1
 missing-root-parse	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 /usr/bin/lscpu -s no-such-root -p=BOGUS	manual: bcapture captured this command line (status 1, empty stdout, stderr "{prog}: failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"), so the reference fails on the root before it checks the column, as lscpu does; its message names its sysfs file where lscpu names ROOT/proc/cpuinfo, so the golden is lscpu's own message with the captured status and stdout	util-linux 2.41.5-0+deb13u1
 missing-root-caches	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 /usr/bin/lscpu -s no-such-root -C=BOGUS	manual: bcapture captured this command line (status 1, empty stdout, stderr "{prog}: failed to determine number of CPUs: /sys/devices/system/cpu/possible: No such file or directory"), so the reference fails on the root before it checks the column, as lscpu does; its message names its sysfs file where lscpu names ROOT/proc/cpuinfo, so the golden is lscpu's own message with the captured status and stdout	util-linux 2.41.5-0+deb13u1
+summary-hybrid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-arm	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-server-tree	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-books	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-hex-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-json-tree	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+summary-json-flat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-hybrid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-arm	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-server	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-books	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-every	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-physical	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-offline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-online	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-add	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-raw	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-json-off	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+extended-json-every	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-server	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-every	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-every-uncached	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+parse-physical-off	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+caches-hybrid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+caches-every	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+caches-json-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+caches-json-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+exclusive-views	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+exclusive-states	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+state-alone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+unknown-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1
+empty-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lscpu	util-linux 2.41.5-0+deb13u1

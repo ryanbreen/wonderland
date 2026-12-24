@@ -1,0 +1,21 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/cut
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 10 [text/plain]
+Saving to: ‘cut’
+
+     0K                                                        40%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - Connection closed at byte 4. Retrying.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  (try: 2)  http://127.0.0.1:29417/cut
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 206 Partial Content
+Length: 10, 6 remaining
+Saving to: ‘cut’
+
+     0K
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘cut’ saved [10/10]
+

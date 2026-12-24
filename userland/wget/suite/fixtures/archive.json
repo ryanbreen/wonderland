@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "known.cdx", "kind": "file", "text": " CDX a b a m s k r M V g u\nhttp://127.0.0.1:29417/files/a 20250101000000 http://127.0.0.1:29417/files/a text/plain 200 H54GQUHDQ5KQ7WVYG3WX43OIQHPCGAA3 - - 700 v.warc.gz <urn:uuid:4f02c681-d093-4d14-89d0-02623836df77>\n"}
+  ]
+}

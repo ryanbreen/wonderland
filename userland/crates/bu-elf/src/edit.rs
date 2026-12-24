@@ -284,7 +284,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     let mut data = Vec::new();
     source.read_to_end(&mut data)?;
     let result = if cmd == "elfedit" {
-        header::update(&data, args)?
+        header::update(&data, args, input)?
     } else {
         convert(cmd, args, &data, input, dest)?
     };
@@ -353,8 +353,9 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
     match execute(cmd, version, argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if !e.to_string().is_empty() {
-                let _ = writeln!(std::io::stderr().lock(), "{cmd}: {e}");
+            let text = bu_diag::file_error(&e);
+            if !text.is_empty() {
+                let _ = writeln!(std::io::stderr().lock(), "{cmd}: {text}");
             }
             ExitCode::FAILURE
         }

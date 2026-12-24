@@ -1,0 +1,8 @@
+{"entries": [
+  {"path": "d", "kind": "directory"},
+  {"path": "d/tab\there", "kind": "file", "text": ""},
+  {"path": "d/esc\u001b[1m", "kind": "file", "text": ""},
+  {"path": "d/line\nfeed", "kind": "file", "text": ""},
+  {"path": "d/c1", "kind": "file", "text": ""},
+  {"path": "d/back\\slash é", "kind": "file", "text": ""}
+]}

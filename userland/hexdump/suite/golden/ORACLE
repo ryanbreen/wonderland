@@ -1,7 +1,10 @@
-canonical	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-units	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-words	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-raw-argument	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-raw-name	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-raw-input	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
-float-value	breenix-p2c-oracle hexdump	hexdump from util-linux 2.38.1
+canonical	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+units	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+words	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+float-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+displays	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+format-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+missing-between	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1

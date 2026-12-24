@@ -1,0 +1,164 @@
+Usage: wget [OPTION]... [URL]...
+Retrieve files over HTTP, HTTPS, FTP, or FTPS.
+
+Starting and messages:
+  -b, --background             go on without the terminal
+  -e, --execute=LINE           take LINE as one of a settings file
+      --config=FILE            read FILE in place of ~/.wgetrc
+      --no-config              read no settings file
+  -o, --output-file=FILE       write messages to FILE (-a to append)
+  -d, --debug                  also write requests, replies, and decisions
+  -q, --quiet                  silence progress and diagnostics
+  -nv, --no-verbose            print one line for each file
+      --progress=TYPE          show dots or a bar (dot:mega, bar:force)
+      --show-progress          show the progress even with -q or -nv
+      --report-speed=bits      give speeds in bits
+  -i, --input-file=FILE        read one URL per line (- for stdin)
+  -F, --force-html             read the input file as HTML
+  -B, --base=URL               start the links of the input file from URL
+  -V, --version, -h, --help    print the version, or this text
+
+Files:
+  -O, --output-document=FILE   combine downloads in FILE (- for stdout)
+  -P, --directory-prefix=DIR   save files below DIR
+  -c, --continue               resume a partial file
+      --start-pos=SIZE         leave out the first SIZE bytes
+  -nc, --no-clobber            skip files that exist
+      --backups=N              rotate N copies of a file that exists
+      --unlink                 remove a file before writing it again
+  -N, --timestamping           skip unchanged files
+      --no-if-modified-since   compare times by a request of their own
+      --no-use-server-timestamps
+                               leave new files with the current time
+  -nd, -x                      make no directories, or always make them
+  -nH, --cut-dirs=N            make fewer of them
+      --protocol-directories   start them with the name of the protocol
+      --default-page=NAME      call the page of a directory NAME
+  -E, --adjust-extension       end names of pages in .html or .css
+      --restrict-file-names=LIST
+                               limit names to unix, vms, windows, ascii,
+                               lowercase, uppercase, or nocontrol
+      --content-disposition    take the file name that the server gives
+      --trust-server-names     take the file name that a redirect ends at
+      --local-encoding=NAME    read arguments and name files in this encoding
+      --remote-encoding=NAME   read links of servers in this encoding
+      --no-iri                 leave names and links outside ASCII alone
+      --xattr                  note the URL in the attributes of the file
+
+Connections:
+  -t, --tries=N                try each file N times (0 or inf for no limit)
+      --waitretry=TIME         wait up to TIME before another try
+      --retry-connrefused, --retry-on-host-error
+                               try again after those errors too
+      --retry-on-http-error=LIST
+                               try again after these HTTP statuses
+  -T, --timeout=TIME           limit each connection and each read to TIME
+      --connect-timeout, --dns-timeout, --read-timeout=TIME
+                               limit one of them
+  -w, --wait=TIME              pause between files (--random-wait varies it)
+      --limit-rate=SIZE        receive at most SIZE bytes a second
+  -Q, --quota=SIZE             stop -r and -i once SIZE bytes have arrived
+  -4, --inet4-only             connect only to IPv4 addresses (-6 for IPv6)
+      --prefer-family=KIND     try addresses of KIND first (IPv4, IPv6, or none)
+      --bind-address=ADDRESS   connect from this address of the machine
+      --no-dns-cache           look a name up again for each connection
+      --no-proxy               ignore the proxies of the environment
+      --proxy-user=NAME, --proxy-password=WORD
+                               log in to the proxy
+      --user=NAME              log in to HTTP and FTP servers as NAME
+      --password=WORD          log in with WORD
+      --ask-password           ask for the password
+      --use-askpass=PROGRAM    let PROGRAM ask for the name and the password
+      --no-netrc               leave ~/.netrc alone
+
+HTTP:
+      --http-user=NAME         use NAME instead of --user for HTTP
+      --http-password=WORD     use WORD instead of --password for HTTP
+      --auth-no-challenge      send the login before the server asks
+      --header=TEXT            send TEXT as a field of each HTTP request
+  -U, --user-agent=NAME        identify as NAME (--referer=URL names a page)
+      --no-cache               ask caches for a new copy
+      --compression=TYPE       accept gzip (auto, gzip, or none)
+      --max-redirect=N         follow at most N redirects
+      --no-http-keep-alive     open a connection for each request
+      --ignore-length          read each file to the end of its connection
+  -S, --server-response        show server replies
+      --save-headers           save the header of the reply before the file
+      --content-on-error       save what comes with an error status
+      --no-cookies             neither send nor take cookies
+      --load-cookies=FILE      start with the cookies in FILE
+      --save-cookies=FILE      write the cookies to FILE at the end
+      --keep-session-cookies   write those of the session too
+      --post-data=DATA         send DATA with POST to each HTTP URL
+      --post-file=FILE         send the contents of FILE with POST instead
+      --method=VERB            send VERB, with --body-data or --body-file
+      --spider                 check availability without saving files
+
+HTTPS:
+      --secure-protocol=NAME   take only this version of TLS (TLSv1_3, or auto)
+      --https-only             follow only links with HTTPS
+      --no-check-certificate   disable TLS identity checks (unsafe)
+      --ca-certificate=FILE    trust the authorities in FILE
+      --ca-directory=DIR       trust the authorities in the files of DIR
+      --crl-file=FILE          refuse the certificates that a list in FILE has
+      --certificate=FILE       show the server the certificate in FILE
+      --private-key=FILE       prove it with the key in FILE
+      --certificate-type, --private-key-type=TYPE
+                               PEM or DER
+      --pinnedpubkey=KEY       accept only a server with this key, a file or
+                               sha256//HASH
+      --ciphers=STRING         take only the ciphers of this GnuTLS string
+      --no-hsts                forget which hosts ask for HTTPS
+      --hsts-file=FILE         keep them in FILE, not ~/.wget-hsts
+
+FTP:
+      --ftp-user=NAME          use NAME instead of --user for FTP
+      --ftp-password=WORD      use WORD instead of --password for FTP
+      --no-passive-ftp         let the server open the data connection
+      --no-glob                take * and ? in a file name as they are
+      --no-remove-listing      keep the listings of directories
+      --preserve-permissions   give files the permissions that they have there
+      --retr-symlinks          get the files that links lead to
+      --ftps-implicit          begin with TLS for an ftps URL (port 990)
+      --no-ftps-resume-ssl     start a new TLS session for each data connection
+      --ftps-clear-data-connection
+                               have TLS for the commands only
+      --ftps-fallback-to-ftp   go on without TLS if the server has none (unsafe)
+
+Archives:
+      --warc-file=NAME         also write what came and went to NAME.warc.gz
+      --warc-header=TEXT       add TEXT to the record that describes it
+      --warc-max-size=SIZE     begin another file after SIZE bytes
+      --warc-cdx               write an index to NAME.cdx
+      --warc-dedup=FILE        store nothing again that the index FILE has
+      --no-warc-compression    write NAME.warc without gzip
+      --no-warc-digests, --no-warc-keep-log
+                               leave out the digests, or the messages
+      --warc-tempdir=DIR       keep what arrives in DIR until it is complete
+
+Recursive downloads:
+  -r, --recursive              follow links to depth five
+  -l, --level=DEPTH            follow links to DEPTH (0 or inf for no limit)
+  -p, --page-requisites        fetch the images and style sheets of a page
+  -m, --mirror                 recurse without a depth limit and timestamp files
+      --delete-after           remove each file once it is read
+  -k, --convert-links          make saved pages link to saved files
+      --convert-file-only      change only the name in a link
+  -K, --backup-converted       keep converted files as FILE.orig
+  -A, -R LIST                  save only, or never, files with these suffixes
+      --accept-regex, --reject-regex=REGEX
+                               take only, or never, URLs that match
+      --regex-type=TYPE        posix or pcre
+  -I, -X LIST                  follow links only into, or never into, these
+                               directories
+  -D, --domains=LIST           follow links only to these domains
+      --exclude-domains=LIST   follow none to these
+  -H, --span-hosts             follow links to other hosts
+  -L, --relative               follow relative links only
+  -np, --no-parent             stay under the starting directory
+      --follow-ftp             follow links to FTP servers
+      --follow-tags, --ignore-tags=LIST
+                               take only, or never, links of these elements
+      --ignore-case            compare names without their case
+      --strict-comments        end a comment of HTML as SGML does
+      --rejected-log=FILE      write why links were left out to FILE

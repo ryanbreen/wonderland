@@ -1,8 +1,8 @@
 //! lsmem(1): list the ranges of memory blocks and their state, from sysfs's
-//! `devices/system/memory` (the kernel's memory-hotplug guide, as Breenix PR
-//! #4412 lays it out): `block_size_bytes` in bare hexadecimal, and one
-//! `memoryN` directory per block with `state`, `removable`, `valid_zones`,
-//! and a `nodeM` link to its NUMA node.
+//! `devices/system/memory` (the kernel's memory-hotplug guide):
+//! `block_size_bytes` in bare hexadecimal, and one `memoryN` directory per
+//! block with `state`, `removable`, `valid_zones`, and a `nodeM` link to its
+//! NUMA node.
 //!
 //! The table's layout (widths, alignment, the summary's columns, and the
 //! JSON, pairs, and raw forms) is util-linux 2.41.5's lsmem's, observed as a
@@ -233,7 +233,8 @@ fn render(out: &mut dyn Write, o: &Options, block_size: u64, blocks: &[Block]) -
             _ => Kind::Text,
         };
         let least = if column == Column::Size { 5 } else { 0 };
-        bu_table::Column { name: header(column), kind, right: column != Column::Range, least }
+        let right = column != Column::Range;
+        bu_table::Column { kind, right, least, ..bu_table::Column::text(header(column)) }
     });
     let cells = |range: &Range<'_>| {
         let cell = |&c| cell(range, c, block_size, o.bytes).unwrap_or_default().into_bytes();
@@ -243,7 +244,7 @@ fn render(out: &mut dyn Write, o: &Options, block_size: u64, blocks: &[Block]) -
         name: "memory",
         columns: columns.collect(),
         rows: ranges(blocks, o).iter().map(cells).collect(),
-        tree: None,
+        ..Table::default()
     };
     table.print(out, o.format, o.headings)
 }
@@ -446,7 +447,7 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     })();
     match result {
         Ok(()) => 0,
-        Err(e) => fail(err, format!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

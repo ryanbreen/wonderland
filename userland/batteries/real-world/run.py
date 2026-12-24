@@ -22,11 +22,14 @@ import io
 import json
 import os
 import re
+import select
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -116,7 +119,7 @@ class Proxy:
         return self
 
     def __exit__(self, *_):
-        docker("rm", "-f", self.name)
+        docker("rm", "-f", "-v", self.name)
 
 
 def packed(row):
@@ -141,22 +144,72 @@ def packed(row):
     return out.getvalue()
 
 
-def run(row, side, names, mode="plain", seconds=150):
-    """One run in a throwaway container: what the script wrote, made, and asked for."""
-    name = f"real-world-test-{os.getpid()}"
-    mounts = [arg for path in ("/work", "/home/user", "/tmp", "/box")
-              for arg in ("--tmpfs", f"{path}:exec,uid=1000,gid=1000,mode=755,size=400m")]
-    command = ["docker", "run", "-i", "--rm", "--name", name, "--hostname", "test", "--network", NETWORK, "--ip", GUEST,
-               "--dns", PROXY, "--read-only", *mounts, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-               "--user", "1000:1000", "--memory", "1g", "--memory-swap", "1g", "--pids-limit", "256",
-               "--cpuset-cpus", "0,1", "real-world-test", "bash", "/usr/local/lib/real-world/guest.sh",
-               side, mode, str(seconds), row["run"], row["absent"], *names]
-    try:
-        out = subprocess.run(command, input=packed(row), check=True, stdout=subprocess.PIPE,
-                             timeout=seconds + 60).stdout
-    except subprocess.TimeoutExpired:
-        docker("rm", "-f", name)
-        raise
+# The system calls, by their numbers for arm64 and x86-64, that Docker's filter admits because the container may
+# administer: lookup_dcookie, umount2, mount, quotactl, unshare, syslog, perf_event_open, fanotify_init, setns, bpf,
+# open_tree, fsconfig, mount_setattr, and quotactl_fd.
+ADMINISTRATION = [(18, 212), (39, 166), (40, 165), (60, 179), (97, 272), (116, 103), (241, 298), (262, 300),
+                  (268, 308), (280, 321), (428, 428), (431, 431), (442, 442), (443, 443)]
+
+
+def call_filter():
+    """A classic BPF program (seccomp(2)) that refuses them, and namespaces, as in a container without privileges."""
+    load, equal, any_bit, give = 0x20, 0x15, 0x45, 0x06
+    allow, error, kill = 0x7FFF0000, 0x00050000, 0x80000000
+    code = []
+    # seccomp_data has the call's number at 0, the architecture at 4, and the first argument at 16.
+    for column, (architecture, clone) in enumerate([(0xC00000B7, 220), (0xC000003E, 56)]):
+        rules = [(load, 0, 0, 0)]
+        for call in ADMINISTRATION:
+            rules += [(equal, 0, 1, call[column]), (give, 0, 0, error | 1)]
+        # clone3(2) answers that it does not exist, so that the C library uses clone(2).
+        rules += [(equal, 0, 1, 435), (give, 0, 0, error | 38), (equal, 0, 3, clone), (load, 0, 0, 16),
+                  (any_bit, 0, 1, 0x7E020000), (give, 0, 0, error | 1), (give, 0, 0, allow)]
+        code += [(load, 0, 0, 4), (equal, 0, len(rules), architecture), *rules]
+    return b"".join(struct.pack("=HBBI", *line) for line in [*code, (give, 0, 0, kill)])
+
+
+class Box:
+    """The throwaway container that all runs of a comparison share. box.sh gives each run a private space in it."""
+
+    def __enter__(self):
+        self.name = f"real-world-test-{os.getpid()}"
+        self.folder = tempfile.TemporaryDirectory()
+        self.share = Path(self.folder.name).resolve()
+        shutil.copy(HERE / "box.sh", self.share)
+        (self.share / "filter").write_bytes(call_filter())
+        mounts = [arg for path in ("/work", "/home/user", "/tmp", "/box")
+                  for arg in ("--tmpfs", f"{path}:exec,uid=1000,gid=1000,mode=755,size=400m")]
+        # box.sh needs the capabilities to make the private spaces. No run holds any.
+        caps = [f"--cap-add={cap}" for cap in ("SYS_ADMIN", "SETUID", "SETGID", "SETPCAP", "DAC_OVERRIDE")]
+        self.process = subprocess.Popen(
+            ["docker", "run", "-i", "--rm", "--name", self.name, "--hostname", "test", "--network", NETWORK,
+             "--ip", GUEST, "--dns", PROXY, "--read-only", *mounts, "--mount", f"type=bind,src={self.share},dst=/mnt",
+             "--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges", "--memory", "1g",
+             "--memory-swap", "1g", "--pids-limit", "256", "--cpuset-cpus", "0,1", "real-world-test",
+             "bash", "/mnt/box.sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        return self
+
+    def __exit__(self, *_):
+        self.process.stdin.close()  # The container ends with it.
+        self.process.wait()
+        self.folder.cleanup()
+
+    def run(self, given, seconds, *args):
+        """The tar that guest.sh writes, for the tar GIVEN of a work folder."""
+        (self.share / "in").write_bytes(given)
+        self.process.stdin.write("\t".join(args).encode() + b"\n")
+        if not select.select([self.process.stdout], [], [], seconds + 60)[0]:
+            docker("rm", "-f", "-v", self.name)
+            raise subprocess.TimeoutExpired(args, seconds + 60)
+        status = self.process.stdout.readline().decode().strip()
+        if status != "0":
+            raise subprocess.CalledProcessError(int(status or 125), args)
+        return (self.share / "out").read_bytes()
+
+
+def run(box, row, side, names, mode="plain", seconds=150):
+    """One run in a private space of the container BOX: what the script wrote, made, and asked for."""
+    out = box.run(packed(row), seconds, side, mode, str(seconds), row["run"], row["absent"], " ".join(names))
     result, made = {}, {}
     with tarfile.open(fileobj=io.BytesIO(out)) as tar:
         members = tar.getmembers()
@@ -248,8 +301,8 @@ def record(name, row, post):
     path = CACHE / "recordings" / (name.replace("/", "-") + ".flows")
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with Proxy(post=post) as proxy:
-            result = run(row, "reference", [])
+        with Proxy(post=post) as proxy, Box() as box:
+            result = run(box, row, "reference", [])
             docker("cp", f"{proxy.name}:/tmp/recording.flows", str(path), stderr=subprocess.DEVNULL)
         requests = result["requests"]["requests"]
         if not any(r["known"] for r in requests):
@@ -268,11 +321,11 @@ def record(name, row, post):
     sys.stdout.write(result["stdout"].decode(errors="replace")[:2000] + result["stderr"].decode(errors="replace")[:2000])
 
 
-def twice(name, row, ours, every):
+def twice(box, name, row, ours, every):
     """Two replays with the reference: the first one, what weakens it, and how the two differ."""
     notes = []
-    first = run(row, "reference", ours)
-    again = run(row, "reference", every, "watched")
+    first = run(box, row, "reference", ours)
+    again = run(box, row, "reference", every, "watched")
     if not all(r["known"] for r in first["requests"]["requests"]):
         notes.append("the reference made a request the recording lacks")
     ran = {line.split()[0] for line in again["times"].decode().splitlines()}
@@ -285,8 +338,8 @@ def twice(name, row, ours, every):
 
 
 def check(name, row, every):
-    with Proxy(recording=recording_path(name, row)):
-        first, notes, wobble = twice(name, row, [row["program"]] if row["program"] else row["commands"], every)
+    with Proxy(recording=recording_path(name, row)), Box() as box:
+        first, notes, wobble = twice(box, name, row, [row["program"]] if row["program"] else row["commands"], every)
     print(f"{name}: exit {first['status'].decode().strip()}, {'; '.join(notes) or 'steady'}\n{wobble}", flush=True)
 
 
@@ -299,9 +352,9 @@ def compare(name, row, pairs, every):
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
         print(f"{name}: no recording with the SHA-256 in recordings.tsv")
         return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
-    with Proxy(recording=path):
-        reference, notes, wobble = twice(name, row, ours, every)
-        mine = run(row, "wonderland", ours)
+    with Proxy(recording=path), Box() as box:
+        reference, notes, wobble = twice(box, name, row, ours, every)
+        mine = run(box, row, "wonderland", ours)
         differ, text = differences(aspects(name, reference), aspects(name, mine))
         out["exit"] = reference["status"].decode().strip()
         out["output"] = "differs: " + ", ".join(differ) if differ else "same"
@@ -312,7 +365,7 @@ def compare(name, row, pairs, every):
             sides = {"reference": [], "wonderland": []}
             for i in range(pairs):
                 for side in sorted(sides, reverse=i % 2 == 1):
-                    sides[side].append(busy(run(row, side, ours, "timed"), ours))
+                    sides[side].append(busy(run(box, row, side, ours, "timed"), ours))
             wall = {side: [w for w, _ in values] for side, values in sides.items()}
             cpu = {side: statistics.median(c for _, c in values) for side, values in sides.items()}
             left, right = (statistics.median(wall[s]) for s in ("reference", "wonderland"))

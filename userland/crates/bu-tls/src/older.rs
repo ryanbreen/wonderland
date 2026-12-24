@@ -1,21 +1,22 @@
-//! The TLS 1.2 handshake (RFC 5246 section 7.3) with ephemeral keys on a
-//! curve (RFC 8422) and the extended master secret (RFC 7627).
-use super::cert::Judge;
-use super::client::allows;
-use super::hello::{chosen, Reply, Secrets, SCHEMES};
+//! The TLS 1.2 handshake (RFC 5246 section 7.3) with the extended master secret
+//! (RFC 7627).
+use super::client::Jury;
+use super::hello::{chosen, schemes, Reply};
+use super::premaster::Theirs;
 use super::*;
+use std::time::{Duration, Instant};
 
-/// RFC 5246 section 7.1.
-const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 pub(super) const DONE: usize = 12;
+/// How long a session can be of use (RFC 5246 appendix F.1.4).
+const LIFE: Duration = Duration::from_secs(86_400);
 
-/// The keys of each direction, the protocol that the server chose, and the
-/// public key of its certificate.
+/// The keys of each direction, and what a later connection can take up again.
 pub(super) struct Agreed {
     pub(super) tx: Traffic,
     pub(super) rx: Traffic,
-    pub(super) protocol: Option<Vec<u8>>,
-    pub(super) key: Vec<u8>,
+    pub(super) met: Met,
+    /// The bytes that the server took ahead of the handshake.
+    pub(super) early: usize,
 }
 
 /// The master secret: from the transcript through ClientKeyExchange when both
@@ -56,24 +57,29 @@ pub(super) fn handshake(
     stream: &mut (impl Read + Write),
     hs: &mut Handshake,
     (reply, random): (&Reply, &[u8; 32]),
-    secrets: &Secrets,
+    groups: &[u16],
     host: &[u8],
     settings: &Settings,
-    judge: Judge,
+    jury: &Jury,
 ) -> io::Result<Agreed> {
     hs.older = true;
-    let (suite, curve) = reply.older_suite()?;
+    let suite = reply.older_suite()?;
     let mut protocol = None;
     let mut extended = false;
     let mut guarded = false;
+    let mut outside = false;
+    let mut stapled = false;
     for &(kind, value) in &reply.extensions {
         match kind {
             0 if value.is_empty() => {}
+            5 if value.is_empty() && settings.status => stapled = true,
             11 => {
                 let mut value = value;
                 ensure(vector(&mut value, 1)?.contains(&0) && value.is_empty())?;
             }
             16 => protocol = Some(chosen(value, settings.protocols)?),
+            // Section 3 of RFC 7366: it means nothing for an AEAD.
+            22 if value.is_empty() && suite.mac > 0 => outside = true,
             23 if value.is_empty() => extended = true,
             0xff01 if value == [0] => guarded = true,
             _ => return Err(invalid("unexpected ServerHello extension")),
@@ -84,33 +90,115 @@ pub(super) fn handshake(
         // one that someone else began.
         return Err(invalid("the server lacks secure renegotiation"));
     }
+    if settings.outside && suite.mac > 0 && !outside {
+        return Err(Fault::Outside.into());
+    }
+    if settings.extended && !extended {
+        return Err(Fault::Extended.into());
+    }
 
-    let certs = hs.next(stream, None, 11)?;
-    let chain = chain(&certs[4..], false)?;
-    hs.log.extend(certs);
-    let exchange = hs.next(stream, None, 12)?;
-    let mut body = &exchange[4..];
-    let whole = body;
-    ensure(number(&mut body, 1)? == 3)?;
-    let group = number(&mut body, 2)? as u16;
-    let key = vector(&mut body, 1)?;
-    let params = &whole[..whole.len() - body.len()];
-    let scheme = number(&mut body, 2)? as u16;
-    let signature = vector(&mut body, 2)?;
-    let offered = SCHEMES.chunks_exact(2).any(|s| s == scheme.to_be_bytes());
-    let offered = offered && allows(settings.schemes, scheme) && allows(settings.groups, group);
-    ensure(body.is_empty() && offered && curve == matches!(scheme, 0x403 | 0x503))?;
-    let proof = cert::Proof {
-        modern: false,
-        scheme,
-        message: &[random, reply.random, params].concat(),
-        signature,
+    let kept = settings.session.filter(|kept| {
+        kept.version == Version::Tls12 && !kept.name.is_empty() && kept.name == reply.session
+    });
+    if let Some(kept) = kept {
+        // RFC 7627 section 5.3: both connections or neither.
+        ensure(kept.suite == suite && kept.extended == extended)?;
+        let randoms = [reply.random, random].concat();
+        let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
+        let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+        theirs(stream, hs, &mut rx, &kept.secret)?;
+        let mut out = Vec::new();
+        hs.change(&mut out)?;
+        ours(&mut out, hs, &mut tx, &kept.secret)?;
+        stream.write_all(&out)?;
+        stream.flush()?;
+        let session = Session {
+            protocol,
+            ..kept.clone()
+        };
+        return Ok(Agreed {
+            tx,
+            rx,
+            met: Met {
+                session,
+                resumed: true,
+                status: None,
+                scheme: None,
+                path: Vec::new(),
+                short: settings.short,
+            },
+            early: 0,
+        });
+    }
+
+    let mut chain = Vec::new();
+    let mut path = Vec::new();
+    if suite.by != By::Password {
+        let certs = hs.next(stream, None, 11)?;
+        chain = Shown::read(&certs[4..], false, false)?.chain;
+        let signs = suite.by != By::Rsa;
+        path = jury.trusted(&chain, host, settings, signs)?;
+        hs.log.extend(certs);
+    }
+    let mut status = None;
+    // With the server's own key, it has nothing to add to its certificate.
+    let after: &[u8] = match suite.by {
+        By::Rsa => &[13, 14],
+        _ => &[12],
     };
-    cert::verify(&chain, host, judge, &proof)?;
-    let shared = secrets.shared(group, key)?;
-    hs.log.extend(&exchange);
-
-    let mut next = hs.next_one_of(stream, None, &[13, 14])?;
+    let mut next = if stapled && suite.by != By::Password {
+        hs.next_one_of(stream, None, &[after, &[22]].concat())?
+    } else {
+        hs.next_one_of(stream, None, after)?
+    };
+    if next[0] == 22 {
+        // A server can say that it has a status and then send none.
+        status = Some(super::stapled(&next[4..])?);
+        hs.log.extend(next);
+        next = hs.next_one_of(stream, None, after)?;
+    }
+    // RFC 8422 section 5.1: the groups are for the certificate as well.
+    if cert::group(&chain).is_some_and(|own| !groups.contains(&own)) {
+        return Err(Fault::Curve.into());
+    }
+    let mut scheme = None;
+    let mut group = 0;
+    let half;
+    let shared;
+    if suite.by == By::Rsa {
+        (half, shared) = premaster::chosen(&chain)?;
+    } else {
+        let mut body = &next[4..];
+        let whole = body;
+        let theirs = Theirs::read(suite.by, &mut body)?;
+        let params = &whole[..whole.len() - body.len()];
+        group = theirs.group();
+        if group != 0 && !groups.contains(&group) {
+            return Err(Fault::Curve.into());
+        }
+        if suite.by != By::Password {
+            let own = number(&mut body, 2)? as u16;
+            let signature = vector(&mut body, 2)?;
+            let curved = suite.by == By::Ecdsa;
+            ensure(schemes(settings).contains(&own) && curved == cert::curved(own))?;
+            let proof = cert::Proof {
+                modern: false,
+                scheme: own,
+                message: &[random, reply.random, params].concat(),
+                signature,
+            };
+            cert::proven(&chain, &proof)?;
+            scheme = Some(own);
+        }
+        ensure(body.is_empty())?;
+        (half, shared) = theirs.answer(settings)?;
+        hs.log.extend(&next);
+        // RFC 5246 section 7.4.4: a server without a certificate asks for none.
+        next = match suite.by {
+            By::Password => hs.next(stream, None, 14)?,
+            _ => hs.next_one_of(stream, None, &[13, 14])?,
+        };
+    }
     let mut requested = None;
     if next[0] == 13 {
         let mut request = &next[4..];
@@ -125,49 +213,91 @@ pub(super) fn handshake(
     ensure(next.len() == 4 && hs.pending.is_empty())?;
     hs.log.extend(next);
 
-    let mut flight = Vec::new();
+    let mut out = Vec::new();
     let mut signer = None;
     if let Some(schemes) = requested {
         let scheme = |own: &Identity| own.scheme(&schemes, false);
         signer = settings.identity.and_then(|own| Some((own, scheme(own)?)));
         let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
         let list: Vec<u8> = list.iter().flat_map(|der| sized(3, der)).collect();
-        flight.extend(message(11, &sized(3, &list)));
+        let own = message(11, &sized(3, &list));
+        hs.say(&mut out, 3, &own)?;
+        hs.log.extend(own);
     }
-    flight.extend(message(16, &sized(1, &secrets.public(group))));
-    hs.log.extend(&flight);
+    let own = message(16, &half);
+    hs.say(&mut out, 3, &own)?;
+    hs.log.extend(own);
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
     let master = master(bits, &shared, log, random, reply.random);
     if let Some((own, scheme)) = signer {
         let signature = own.sign(scheme, &hs.log)?;
         let verify = message(15, &extension(scheme, &signature));
-        hs.log.extend(&verify);
-        flight.extend(verify);
+        hs.say(&mut out, 3, &verify)?;
+        hs.log.extend(verify);
     }
-    let (mut tx, mut rx) = Traffic::older(suite, &master, &[reply.random, random].concat());
-    let own = message(20, &finished(bits, &master, "client", &hs.log));
-    hs.log.extend(&own);
-    let mut out = Vec::new();
-    plain(&mut out, &flight)?;
-    out.extend(CHANGE);
-    tx.send(&mut out, 22, &own)?;
+    let randoms = [reply.random, random].concat();
+    let (tx, rx) = Traffic::older(suite, &master, &randoms, outside);
+    let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+    hs.change(&mut out)?;
+    ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
     stream.flush()?;
-
-    let (header, data) = frame(stream)?;
-    if header[0] == 21 {
-        return Err(alert(&data));
-    }
-    ensure(header[0] == 20 && data == [1])?;
-    let theirs = hs.next(stream, Some(&mut rx), 20)?;
-    let want = finished(bits, &master, "server", &hs.log);
-    ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
-    let key = cert::public_key_info(&chain);
+    theirs(stream, hs, &mut rx, &master)?;
+    let session = Session {
+        version: Version::Tls12,
+        suite,
+        group,
+        secret: master,
+        name: reply.session.to_vec(),
+        mask: 0,
+        life: LIFE,
+        since: Instant::now(),
+        early: 0,
+        extended,
+        protocol,
+        chain,
+    };
     Ok(Agreed {
         tx,
         rx,
-        protocol,
-        key,
+        met: Met {
+            session,
+            resumed: false,
+            status,
+            scheme,
+            path,
+            short: settings.short,
+        },
+        early: 0,
     })
+}
+/// Seal this side's Finished message.
+fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) -> io::Result<()> {
+    let own = message(20, &finished(tx.suite.bits, master, "client", &hs.log));
+    hs.log.extend(&own);
+    tx.say(out, &own)
+}
+/// Read the server's change of keys and its Finished message.
+fn theirs(
+    stream: &mut impl Read,
+    hs: &mut Handshake,
+    rx: &mut Traffic,
+    master: &[u8],
+) -> io::Result<()> {
+    ensure(hs.pending.is_empty())?;
+    let (header, data) = frame(stream, |own| hs.tell(false, Piece::Header, own))?;
+    if header[0] == 21 {
+        hs.tell(false, Piece::Alert, &data);
+        return Err(alert(&data));
+    }
+    if header[0] != 20 {
+        return Err(Fault::Unexpected.into());
+    }
+    ensure(data == [1])?;
+    let want = finished(rx.suite.bits, master, "server", &hs.log);
+    let theirs = hs.next(stream, Some(rx), 20)?;
+    ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
+    hs.log.extend(theirs);
+    Ok(())
 }

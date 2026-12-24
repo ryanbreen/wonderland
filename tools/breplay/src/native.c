@@ -90,8 +90,8 @@ int group_exited(int pid) {
 
 // Darwin kill(2) returns EPERM when a group has no member left to signal:
 // each is a zombie or exiting (zombie_group_cleanup, exiting_group_cleanup),
-// or the last was reaped and the group is not released yet. In a probe for
-// #4054 the two timed empty groups lasted 2 and 7 ms under fork load.
+// or the last was reaped and the group is not released yet. In a probe
+// the two timed empty groups lasted 2 and 7 ms under fork load.
 // A live member would have received the signal, so EPERM with one present
 // is still an error.
 int terminate_group(int pid) {

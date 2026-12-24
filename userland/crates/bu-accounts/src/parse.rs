@@ -1,12 +1,35 @@
 //! Strict, borrowed records: a bad line is unusable, its neighbours still parse.
 
+/// The longest login name, LOGIN_NAME_MAX of Linux without its NUL.
+const NAME_MAX: usize = 255;
+
+/// A name that a new account may get, as useradd(8) describes them: letters,
+/// digits, periods, underscores, and hyphens, with a dollar sign at most at the
+/// end. It does not start with a hyphen, and it is not a number, `.`, or `..`.
 pub fn valid_name(name: &[u8]) -> bool {
-    !name.is_empty()
-        && name.len() <= 32
-        && (name[0].is_ascii_lowercase() || name[0] == b'_')
-        && name
+    let word = name.strip_suffix(b"$").unwrap_or(name);
+    !word.is_empty()
+        && name.len() <= NAME_MAX
+        && !word.starts_with(b"-")
+        && !matches!(word, b"." | b"..")
+        && !name.iter().all(u8::is_ascii_digit)
+        && word
             .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(b))
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(b))
+}
+
+/// A name that a record may have. Other tools can write names that a new
+/// account does not get here, and their accounts stay usable. A name still
+/// cannot leave the directory of a path that ends in it.
+pub fn known_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name.len() <= NAME_MAX
+        && !name.starts_with(b"-")
+        && !name.starts_with(b"+")
+        && !matches!(name, b"." | b"..")
+        && !name
+            .iter()
+            .any(|b| b.is_ascii_control() || b":,/".contains(b))
 }
 
 pub fn id(text: &[u8]) -> Option<u32> {
@@ -51,6 +74,8 @@ pub fn absolute(path: &[u8]) -> bool {
                 .all(|p| !p.is_empty() && p != b"." && p != b".."))
 }
 
+/// The home directory and the shell may be empty. An `Account` then has `/` and
+/// `/bin/sh`, which passwd(5) gives for the shell.
 #[derive(Debug)]
 pub struct Passwd<'a> {
     pub fields: [&'a [u8]; 7],
@@ -63,7 +88,8 @@ impl<'a> Passwd<'a> {
         let f = byte_fields::<7>(line)?;
         core::str::from_utf8(f[5]).ok()?;
         core::str::from_utf8(f[6]).ok()?;
-        if !valid_name(f[0]) || f[1] != b"x" || !absolute(f[5]) || !absolute(f[6]) {
+        let path = |f: &[u8]| f.is_empty() || absolute(f);
+        if !known_name(f[0]) || f[1] != b"x" || !path(f[5]) || !path(f[6]) {
             return None;
         }
         Some(Self {
@@ -82,9 +108,9 @@ pub struct Group<'a> {
 impl<'a> Group<'a> {
     pub fn parse(line: &'a [u8]) -> Option<Self> {
         let f = fields::<4>(line)?;
-        if !valid_name(f[0])
+        if !known_name(f[0])
             || f[1] != b"x"
-            || (!f[3].is_empty() && !f[3].split(|b| *b == b',').all(valid_name))
+            || (!f[3].is_empty() && !f[3].split(|b| *b == b',').all(known_name))
         {
             return None;
         }
@@ -112,25 +138,17 @@ fn days(text: &[u8]) -> Option<Option<u32>> {
     }
 }
 impl<'a> Shadow<'a> {
+    /// The password field can hold any method's hash, or text that no password
+    /// matches (shadow(5)). The verifier decides what it can check, and it
+    /// refuses an empty field and every other hash.
     pub fn parse(line: &'a [u8]) -> Option<Self> {
-        let entry = Self::record(line)?;
-        let hash = entry.fields[1].strip_prefix(b"!").unwrap_or(entry.fields[1]);
-        (!hash.starts_with(b"$5$")).then_some(entry)
-    }
-
-    /// Administrative readers also retain SHA-256 records. The session
-    /// verifier still accepts only SHA-512.
-    pub fn record(line: &'a [u8]) -> Option<Self> {
-        let f = fields::<9>(line)?;
-        if !valid_name(f[0]) || !f[8].is_empty() {
-            return None;
-        }
-        // An empty hash is syntactically valid; authentication must refuse it.
-        let hash = f[1].strip_prefix(b"!").unwrap_or(f[1]);
-        if !hash.is_empty() && hash != b"*" && hash != b"!" && !valid_hash(hash) {
+        let f = byte_fields::<9>(line)?;
+        if !known_name(f[0]) {
             return None;
         }
         days(f[5])?;
+        // Reserved, and a number where another tool filled it.
+        days(f[8])?;
         Some(Self {
             last_change: days(f[2])?,
             minimum: days(f[3])?,
@@ -163,15 +181,6 @@ impl<'a> Shadow<'a> {
             _ => PasswordAge::ChangeRequired,
         }
     }
-    pub fn password_allowed(&self, today: u32) -> bool {
-        let hash = self.fields[1];
-        !self.expired(today)
-            && hash.starts_with(b"$6$")
-            && self
-                .last_change
-                .zip(self.maximum)
-                .is_none_or(|(last, max)| today <= last.saturating_add(max))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,39 +192,12 @@ pub enum PasswordAge {
     Inactive,
 }
 
-fn valid_hash(hash: &[u8]) -> bool {
-    let (mut body, length) = if let Some(body) = hash.strip_prefix(b"$6$") {
-        (body, 86)
-    } else if let Some(body) = hash.strip_prefix(b"$5$") {
-        (body, 43)
-    } else {
-        return false;
-    };
-    if let Some(rest) = body.strip_prefix(b"rounds=") {
-        let Some(end) = rest.iter().position(|b| *b == b'$') else {
-            return false;
-        };
-        if !id(&rest[..end]).is_some_and(|n| (1000..=999_999_999).contains(&n)) {
-            return false;
-        }
-        body = &rest[end + 1..];
-    }
-    let Some(end) = body.iter().position(|b| *b == b'$') else {
-        return false;
-    };
-    let alphabet = |b: &u8| b.is_ascii_alphanumeric() || b"./".contains(b);
-    (1..=16).contains(&end)
-        && body[..end].iter().all(alphabet)
-        && body[end + 1..].len() == length
-        && body[end + 1..].iter().all(alphabet)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn strict_records_disable_only_the_bad_line() {
-        let records = b"ok:x:1000:1000::/home/ok:/bin/bsh\nBad:x:1001:1001::/home/Bad:/bin/bsh\nno:x:4294967296:0::/:/bin/sh\nyes:x:1002:1002::/:/bin/sh";
+        let records = b"ok:x:1000:1000::/home/ok:/bin/bsh\n-ad:x:1001:1001::/home/bad:/bin/bsh\nno:x:4294967296:0::/:/bin/sh\nyes:x:1002:1002::/:/bin/sh";
         let names: std::vec::Vec<_> = records
             .split(|b| *b == b'\n')
             .filter_map(Passwd::parse)
@@ -242,9 +224,47 @@ mod tests {
         let locked = Shadow::parse(b"ok:!:10:0:99999:7::20:").unwrap();
         assert!(!locked.expired(20));
         assert!(locked.expired(21));
-        assert!(!locked.password_allowed(15));
         assert!(Shadow::parse(b"ok::10:0:99999:7:::").is_some());
-        assert!(Shadow::parse(b"ok:$6$broken:10:0:99999:7:::").is_none());
         assert!(Shadow::parse(b"ok:!:10:0:x:7:::").is_none());
+    }
+    #[test]
+    fn a_password_field_can_hold_anything() {
+        for field in [&b"$6$salt$hash"[..], b"$y$j9T$salt$hash", b"*LK*", b"!", b""] {
+            let line = [b"ok:", field, b":10:0:99999:7:::"].concat();
+            assert_eq!(Shadow::parse(&line).unwrap().fields[1], field);
+        }
+    }
+    #[test]
+    fn new_names_and_names_on_record() {
+        let long = [b'a'; 256];
+        for name in [
+            &b"ann"[..],
+            b"John.Smith",
+            b"_a",
+            b".a",
+            b"1a",
+            b"0x1",
+            b"a-b$",
+            &long[1..],
+        ] {
+            assert!(valid_name(name) && known_name(name), "{name:?}");
+        }
+        for name in [&b"a@b"[..], b"a b", b"11", b"a$b", b"\xc3\xa9"] {
+            assert!(!valid_name(name) && known_name(name), "{name:?}");
+        }
+        for name in [
+            &b""[..],
+            b".",
+            b"..",
+            b"-a",
+            b"a/b",
+            b"a:b",
+            b"a,b",
+            b"a\nb",
+            &long,
+        ] {
+            assert!(!valid_name(name) && !known_name(name), "{name:?}");
+        }
+        assert!(!valid_name(b"$"));
     }
 }

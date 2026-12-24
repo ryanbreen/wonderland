@@ -32,6 +32,17 @@ fn create_new(parent: &File, leaf: &CStr) -> Result<File> {
     entry(parent, leaf).create_new(0o600)
 }
 
+fn install_link(parent: &File, leaf: &CStr, target: &[u8]) -> Result<()> {
+    // macOS and FreeBSD mask symlink permissions. Restore the mask before
+    // propagating any failure.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    let mask = bu_sys::replace_umask(0);
+    let result = entry(parent, leaf).symlink(OsStr::from_bytes(target));
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    bu_sys::replace_umask(mask);
+    result
+}
+
 fn directory(parent: &File, name: &CStr, create: bool) -> Result<File> {
     component(parent, name, create, false)
 }
@@ -274,8 +285,6 @@ pub struct Root {
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
-    /// The mode and lists of the top directory, to set after all else, with --acls.
-    top: Option<(u32, tar::acls::Labels)>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
     pub source: Option<std::path::PathBuf>,
     /// What messages put before a member's name.
@@ -305,7 +314,6 @@ impl Root {
             symlinks: BTreeMap::new(),
             dirs: BTreeMap::new(),
             active: vec![],
-            top: None,
             source: None,
             prefix: vec![],
             skipped: false,
@@ -408,27 +416,28 @@ impl Root {
         let (parent, leaf) = self.parent(name, false)?;
         attr.apply_member(&directory(&parent, &leaf, false)?, self.tar.then_some(name))
     }
-    pub(super) fn root_xattrs(&mut self, o: &Options, e: &Entry) {
-        if !matches!(
-            o.extraction.choice,
-            Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files")
-        ) {
-            tar::xattrs::restore(o, &self.root, e);
-            if o.labels.acls {
-                self.top = Some((self.mode(o, e), e.labels.clone()));
-            }
-        }
-    }
     /// The permissions a member gets.
     fn mode(&self, o: &Options, e: &Entry) -> u32 {
         let mut mode = e.mode & 0o7777;
         if !self.privileged || !o.preserve || o.no_owner {
             mode &= !0o6000
         }
-        if o.tar && !o.preserve && (!self.privileged || o.extraction.mask) {
-            mode &= !self.mask
+        if self.masked(o) {
+            mode &= 0o777 & !self.mask
         }
         mode
+    }
+    /// Whether tar leaves the special bits out, and applies the umask.
+    fn masked(&self, o: &Options) -> bool {
+        o.tar && !o.preserve && (!self.privileged || o.extraction.mask)
+    }
+    /// A directory keeps its own special bits when the archive gives it none, such
+    /// as the set-group-ID bit from the directory above.
+    fn retain(&self, o: &Options, dir: &File, attr: &mut Attr) -> Result<()> {
+        if self.masked(o) {
+            attr.mode |= dir.metadata()?.mode() & 0o7000;
+        }
+        Ok(())
     }
     /// Refuse to copy a file over itself. GNU cpio removes it first, and then has
     /// nothing to copy.
@@ -532,7 +541,7 @@ impl Root {
         } else {
             (o.uid.unwrap_or(e.uid), o.gid.unwrap_or(e.gid))
         };
-        let attr = Attr {
+        let mut attr = Attr {
             mode,
             owner: restore_owner.then_some(owner),
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
@@ -558,12 +567,15 @@ impl Root {
         if matches!(e.kind(), CHAR | BLOCK) && !self.privileged {
             return Err(bad("device requires privilege"));
         }
-        if e.name == b"." && e.kind() == DIR && o.extraction.top.is_some() {
-            self.root_xattrs(o, e);
+        // The directory that receives the members gets its attributes, and keeps the
+        // files that it has, with --recursive-unlink too.
+        if o.tar && e.name == b"." && e.kind() == DIR {
             if !matches!(
                 o.extraction.choice,
-                Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files")
+                Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files" | "keep-newer-files")
             ) {
+                tar::xattrs::restore(o, &self.root, e);
+                self.retain(o, &self.root, &mut attr)?;
                 self.dirs.insert(e.name.clone(), attr);
             }
             if o.incremental {
@@ -592,6 +604,7 @@ impl Root {
         if e.kind() == DIR {
             let dir = directory(&parent, &leaf, true)?;
             tar::xattrs::restore(o, &dir, e);
+            self.retain(o, &dir, &mut attr)?;
             self.dirs.insert(e.name.clone(), attr);
             // Incremental archives put directory inventories before file
             // bodies. Apply the inventory now and leave attributes for finish.
@@ -679,14 +692,7 @@ impl Root {
                     let (dir, old) = self.parent(first, false)?;
                     return hard_link(&dir, &old, &parent, &leaf);
                 }
-                // macOS and FreeBSD mask symlink permissions. Restore the mask
-                // before propagating any failure.
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                let mask = bu_sys::replace_umask(0);
-                let result = entry(&parent, &leaf).symlink(OsStr::from_bytes(target.to_bytes()));
-                #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-                bu_sys::replace_umask(mask);
-                result?;
+                install_link(&parent, &leaf, target.to_bytes())?;
                 link.installed.get_or_init(|| name.clone());
                 link.attr.apply_at(&parent, &leaf)
             })();
@@ -694,14 +700,25 @@ impl Root {
                 failure.get_or_insert(err);
             }
         }
+        let top = self.dirs.remove(b".".as_slice());
         // Reverse byte order places descendants before parents.
         for (name, attr) in self.dirs.iter().rev() {
             if let Err(err) = self.restore_directory(name, attr) {
                 failure.get_or_insert(err);
             }
         }
-        if let Some((mode, lists)) = &self.top {
-            lists.restore_acls(b".", &self.root, *mode, true);
+        // The top directory comes last, since its mode can bar the way to the others.
+        if let Some(attr) = top {
+            if let Err(err) = attr.apply_member(&self.root, Some(b".")) {
+                failure.get_or_insert_with(|| {
+                    // Any other error has been reported.
+                    if err.raw_os_error().is_none() {
+                        return err;
+                    }
+                    let why = bu_diag::file_error(&err);
+                    replace::message(b".", &format!("Cannot change mode or time: {why}"))
+                });
+            }
         }
         failure.map_or(Ok(()), Err)
     }

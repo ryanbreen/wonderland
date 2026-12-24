@@ -10,18 +10,17 @@ logsave	-a -s	-a -s -v
 cfdisk	-r -z	-r,--read-only -z,--zero -L?,--color? --lock? -b:,--sector-size: -h,--help -V,--version
 # The question-mark aliases for help collide with the optional argument suffix.
 socat	-u -U -b -t -T -4	-u -U -b: -t: -T: -4 -6 -0 -V -h -hh -hhh -d,-d1 -d0 -dd,-d2 -ddd,-d3 -dddd,-d4 -D --experimental -ly? -lf: -ls -lp: -lu -lm? -lh -v -x -r: -R: -s -S: -g -L: -W: --statistics
-ping	-c -i -W -s -q -4	-c:,--count: -i:,--interval: -W:,--linger: -s:,--size: -q,--quiet -4 -6 --address --mask --echo --timestamp -t:,--type: -d,--debug -f,--flood -l:,--preload: -n,--numeric -p:,--pattern: -R,--route -r,--ignore-routing -v,--verbose --ttl: -T:,--tos: -w:,--timeout: --ip-timestamp: --help -V,--version
+ping	-c -i -W -s -q -4 -n -w -f --ttl	-c:,--count: -i:,--interval: -W:,--linger: -s:,--size: -q,--quiet -4 -6 --address --mask --echo --timestamp -t:,--type: -d,--debug -f,--flood -l:,--preload: -n,--numeric -p:,--pattern: -R,--route -r,--ignore-routing -v,--verbose --ttl: -T:,--tos: -w:,--timeout: --ip-timestamp: --help -V,--version
 traceroute	-n -m -w -q -I	-n -m:,--max-hop: -w:,--wait: -q:,--tries: -I,--icmp -f:,--first-hop: -g:,--gateways: -M:,--type: -p:,--port: --resolve-hostnames -t:,--tos: --help --usage -V,--version -4 -6 -F,--dont-fragment -i:,--interface: -s:,--source: -z:,--sendwait:
 ip	-br -j -4 -c	-br,-brief -j,-json -4 -c?,-color? -V,-Version -h,-human,-human-readable -s,-statistics -d,-details -r,-resolve -iec -f:,-family: -6 -B -0 -l:,-loops: -o,-oneline -rc:,-rcvbuf: -t,-timestamp -ts,-tshort -n:,-netns: -N,-Numeric -a,-all -p,-pretty -force -b:,-batch: -echo -M -D @addr-show @addr-add @addr-change @addr-replace @addr-del @addr-save @addr-flush @addr-restore @addr-showdump @addr-dev @addr-scope @addr-metric @addr-to @addr-label @addr-up @addr-master @addr-type @addr-vrf @addr-nomaster @addr-proto @addr-peer @addr-broadcast @addr-anycast @addr-valid-lft @addr-preferred-lft @addr-home @addr-mngtmpaddr @addr-nodad @addr-optimistic @addr-noprefixroute @addr-autojoin @addr-temporary @addr-secondary @addr-primary @addr-tentative @addr-deprecated @addr-dadfailed @addr-dynamic @addr-permanent @link-show @link-set @link-add @link-delete @link-property @link-help @link-up @link-down @link-dev @link-group @link-type @link-arp @link-dynamic @link-multicast @link-allmulticast @link-promisc @link-protodown @link-protodown-reason @link-name @link-link @link-txqueuelen @link-address @link-broadcast @link-mtu @link-index @link-numtxqueues @link-numrxqueues @link-gso-max-size @link-gso-ipv4-max-size @link-gso-max-segs @link-gro-max-size @link-gro-ipv4-max-size @link-netns @link-alias @link-vf @link-xdp @link-xdpgeneric @link-xdpdrv @link-xdpoffload @link-master @link-nomaster @link-vrf @link-novrf @link-addrgenmode @link-mode @link-state @link-altname @route-show @route-flush @route-save @route-restore @route-get @route-add @route-del @route-change @route-append @route-replace @route-root @route-match @route-exact @route-table @route-vrf @route-proto @route-type @route-scope @route-tos @route-metric @route-ttl-propagate @route-via @route-dev @route-weight @route-onlink @route-pervasive @route-nexthop @route-nhid @route-encap @route-src @route-realm @route-mtu @route-advmss @route-window @route-rtt @route-rttvar @route-reordering @route-cwnd @route-ssthresh @route-realms @route-rto-min @route-initcwnd @route-initrwnd @route-features @route-quickack @route-congctl @route-pref @route-expires @route-fastopen-no-cookie @route-from @route-iif @route-oif @route-mark @route-ipproto @route-sport @route-dport @route-connected @route-fibmatch @neigh-show @neigh-add @neigh-del @neigh-change @neigh-replace @neigh-flush @neigh-get @neigh-lladdr @neigh-nud @neigh-proxy @neigh-dev @neigh-router @neigh-use @neigh-managed @neigh-extern-learn @neigh-extern-valid @neigh-protocol @neigh-to @neigh-vrf @neigh-nomaster @addr-cacheinfo @addr-multicast @addr-pointopoint @addr-loopback @link-vlan @link-spoofchk @link-trust @link-rate
-ifconfig	@iface @up @down @address-netmask	@iface @up @down @address-netmask -a @mtu -s -v @broadcast @hw
-route	-n	-n @add @del -e -4 -6 -F -C
+ifconfig	@iface @up @down @address-netmask	@iface @up @down @address-netmask -a @mtu -s -v @broadcast @hw @arp @promisc @allmulti @multicast @dynamic @dstaddr @netmask @add @del @pointopoint @txqueuelen @name @irq @io_addr @mem_start @media @tunnel
+route	-n	-n,--numeric @add @del -e,--extend -4,--inet -6,--inet6 -F,--fib -C,--cache -v,--verbose -N,--symbolic -A: -net -host @netmask @gw @metric @mss @window @irtt @reject @mod @dyn @reinstate @dev
 arp	-a -n -d	-a,--display -n,--numeric -d:,--delete: -i:,--device: -e -s:,--set: -H:,--hw-type: -v,--verbose -f?,--file? -D,--use-device
-netstat	-tulpn -r -i -s	-tulpn -r,--route -i,--interfaces -s,--statistics -t,--tcp -u,--udp -l,--listening -p,--program -n,--numeric -a,--all -e,--extend -v,--verbose -c,--continuous -g,--groups -M,--masquerade -o,--timers -w,--raw -x,--unix -A:,--protocol: -W,--wide -4,--inet -6,--inet6 --numeric-hosts --numeric-ports --numeric-users
-# The board counts -a and -v. The dry-run modifier is also available as -n or --no-act.
+netstat	-tulpn -r -i -s	-tulpn -r,--route -i,--interfaces -s,--statistics -t,--tcp -u,--udp -U,--udplite -S,--sctp -l,--listening -p,--programs -n,--numeric -a,--all -e,--extend -v,--verbose -c,--continuous -g,--groups -M,--masquerade -o,--timers -w,--raw -x,--unix -A:,--protocol: -W,--wide -4,--inet -6,--inet6 -F,--fib -C,--cache -N,--symbolic -Z -2 -f --numeric-hosts --numeric-ports --numeric-users
 ifup	-a -v	-a,--all -v,--verbose
 ifdown	-a -v	-a,--all -v,--verbose
 # psh is measured by its language, so its daily names include traps, job control, and [[ ]].
-# Section 4.1 families, restricted to shared command implementations in core.tsv.
+# Families of names in core.tsv that share one implementation.
 # Each #alias row gives the command, family, local mode, witness case, and exact argv.
 # vdir's long case forces long output with -g. The defaults case lists two empty directories. Their totals
 # show -l, and the doubled backslash in a heading shows -b.
@@ -78,7 +77,7 @@ ifdown	-a -v	-a,--all -v,--verbose
 #witness	e2fsck	-y	repair	-fy	disk
 #witness	e2fsck	-p	preen	-fp	disk
 fdisk	-l	-l,--list -b:,--sector-size: -B,--protect-boot -c?,--compatibility? -L?,--color? -x,--list-details --lock? -n,--noauto-pt --nocheck-collisions -o:,--output: --bytes -s,--getsz -t:,--type: -u?,--units? -C:,--cylinders: -H:,--heads: -S:,--sectors: -w:,--wipe: -W:,--wipe-partitions: -V,--version
-sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete
+sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel
 tune2fs	-l -L -c -C -m -r	-l -L: -c: -C: -m: -r: -e: -f -i: -I: -j -J: -o: -u: -g: -E: -M: -O: -Q: -T: -U: -z:
 dumpe2fs	-h -g	-h -g -b -f -i -m -x -V -o:
 e2label	@file @source-dest	@file @source-dest
@@ -122,7 +121,7 @@ base32,base64	-d -w	-d,--decode -i,--ignore-garbage -w:,--wrap:
 basename	-s -a -z	-a,--multiple -s:,--suffix: -z,--zero
 basenc	--base64 --base64url --base16 --z85 -d -w	-d,--decode -i,--ignore-garbage -w:,--wrap: --base64 --base64url --base32 --base32hex --base16 --base2msbf --base2lsbf --z85 --base58
 bc	-l -q	-l,--mathlib -q,--quiet -i,--interactive -s,--standard -w,--warn
-blkid	-s -o @export -p	-s:,--match-tag: -o:,--output: @export -p,--probe -t:,--match-token: -n:,--match-types: -l,--list-one -d,--no-encoding -c:,--cache-file: -g,--garbage-collect -L:,--label: -U:,--uuid: -O:,--offset: -S:,--size: -u:,--usages:
+blkid	-s -o @export -p	-s:,--match-tag: -o:,--output: @export -p,--probe -t:,--match-token: -n:,--match-types: -l,--list-one -d,--no-encoding -c:,--cache-file: -g,--garbage-collect -L:,--label: -U:,--uuid: -O:,--offset: -S:,--size: -u:,--usages: -i,--info -k,--list-filesystems -D,--no-part-details
 bracket,test	-f -d -e -z -n -eq -nt -ot -ef	-f -d -e -z -n -eq -nt -ot -ef -L,-h -ne -lt -le -gt -ge ! -a -o =,== != < > -b -c -g -G -k -O -p -r -s -S -t -u -w -x
 bunzip2,bzcat,bzip2	-d -k -c -1 -t -9	-d,--decompress -z,--compress -k,--keep -f,--force -c,--stdout -t,--test -v,--verbose -q,--quiet -s,--small -L,--license -1,--fast -2 -3 -4 -5 -6 -7 -8 -9,--best --repetitive-fast --repetitive-best
 cal	-3 -y -m -j	-1,--one -3,--three -n:,--months: -S,--span -s,--sunday -m,--monday -t,--saturday -j,--julian -y,--year -Y,--twelve -c:,--columns: --reform: --iso
@@ -166,7 +165,7 @@ mkfs-minix,mkfs.minix	-c -n -v	-c,--check -n:,--namelength: -v,-2
 #witness	fsck-ext2	-p	preen	-fp	disk
 mount	-t -o -a	-t:,--types: -o:,--options: -a,--all -B,--bind -M,--move -f,--fake -v,--verbose -T:,--fstab: -r,--ro,--read-only -w,--rw,--read-write -c,--no-canonicalize -n,--no-mtab -F,--fork -i,--internal-only -l,--show-labels -L:,--label: -N:,--namespace: -O:,--test-opts: -R,--rbind -s -U:,--uuid: --source: --target: --target-prefix: --options-mode: --options-source: --options-source-force --make-shared --make-slave --make-private --make-unbindable --make-rshared --make-rslave --make-rprivate --make-runbindable -m?,--mkdir? --onlyonce --beneath --exclusive -V,--version
 findmnt	-t -T -o -l -n	-t:,--types: -T:,--target: -o:,--output: -l,--list -n,--noheadings -F:,--tab-file: -a,--ascii -r,--raw -f,--first-only -S:,--source: -M:,--mountpoint: -s,--fstab -k,--kernel? -A,--all -b,--bytes -c,--canonicalize -D,--df -e,--evaluate -i,--invert -J,--json -m,--mtab -O:,--options: -P,--pairs -R,--submounts -u,--notruncate
-lsblk	-f -o -p -n	-f,--fs -o:,--output: -p,--paths -n,--noheadings -l,--list -b,--bytes -r,--raw -d,--nodeps -i,--ascii --sysroot: -a,--all -D,--discard -e:,--exclude: -I:,--include: -J,--json -m,--perms -O,--output-all -P,--pairs -s,--inverse -S,--scsi -t,--topology -T,--tree? -x:,--sort: -z,--zoned -N,--nvme
+lsblk	-f -o -p -n	-f,--fs -o:,--output: -p,--paths -n,--noheadings -l,--list -b,--bytes -r,--raw -d,--nodeps -i,--ascii --sysroot: -a,--all -D,--discard -e:,--exclude: -I:,--include: -J,--json -m,--perms -O,--output-all -P,--pairs -s,--inverse -S,--scsi -t,--topology -T,--tree? -x:,--sort: -z,--zoned -N,--nvme -A,--noempty -E:,--dedup: -H,--list-columns -v,--virtio -y,--shell
 findfs	@tag	@tag
 blockdev	--getsize64	--getsize64 --getss --setro --rereadpt --report --getro --getsz --getbsz --getra --flushbufs --getalignoff --getdiscardzeroes --getdiskseq --getzonesz --getfra --getiomin --getioopt --getmaxsect --getpbsz --getsize --setbsz: --setfra: --setra: --setrw -v
 partprobe	-s	-s,--summary
@@ -223,7 +222,7 @@ locate	-i -c -l -r -e	-d:,--database: -e,--existing -E,--non-existing -i,--ignor
 logger	-t -p -i -s --rfc5424	-i --id? -f:,--file: -e,--skip-empty --no-act -p:,--priority: --octet-count --prio-prefix -s,--stderr -S:,--size: -t:,--tag: -n:,--server: -P:,--port: -T,--tcp -d,--udp --rfc3164 --rfc5424? --sd-id: --sd-param: --msgid: -u:,--socket: --socket-errors: --journald?
 look	-f -d	-a,--alternative -d,--alphanum -f,--ignore-case -t:,--terminate:
 lzcat,lzma,unlzma,unxz,xz,xzcat	-d -k -c -T -0 -e -l -F -1 -2 -3 -4 -5 -6 -7 -8 -9	-d,--decompress,--uncompress -k,--keep -c,--stdout,--to-stdout -T:,--threads: -0,--fast -1 -2 -3 -4 -5 -6 -7 -8 -9,--best -e,--extreme -l,--list -F:,--format: -C:,--check: -S:,--suffix: -M:,--memlimit:,--memory: -z,--compress -f,--force -t,--test -q,--quiet -v,--verbose -Q,--no-warn --single-stream --ignore-check --no-sparse --no-adjust --robot --info-memory --files? --files0? --lzma1? --lzma2? --delta? --memlimit-compress: --memlimit-decompress: --memlimit-mt-decompress: --block-size: --block-list: --flush-timeout: --x86 --powerpc --ia64 --arm --armthumb --sparc --arm64 --riscv
-man	-k -f -a	-a,--all -f,--whatis -k,--apropos -t,--troff -H?,--html? -X?,--gxditview? -Z,--ditroff
+man	-k -f -a -w -K -l -s	-a,--all -f,--whatis -k,--apropos -K,--global-apropos -l,--local-file -w,--where,--path,--location -W,--where-cat,--location-cat -e:,--extension: -i,--ignore-case -I,--match-case -L:,--locale: -m:,--systems: -M:,--manpath: -s:,-S:,--sections: --names-only --no-subpages --regex --wildcard -R:,--recode: -7,--ascii -E:,--encoding: --no-hyphenation,--nh --no-justification,--nj -p:,--preprocessor: -P:,--pager: -r:,--prompt: -C:,--config-file: -D,--default -c,--catman -d,--debug -t,--troff -T?,--troff-device? -H?,--html? -X?,--gxditview? -Z,--ditroff -u,--update --warnings? --help --usage -V,--version
 md5sum,sha1sum,sha224sum,sha256sum,sha384sum,sha512sum	-c --tag	-c,--check --tag -z,--zero --ignore-missing --quiet --status --strict -w,--warn -b,--binary -t,--text
 mesg	@terminal	@terminal
 mkdir	-p -m -v	-p,--parents -m:,--mode: -v,--verbose -Z,--context?
@@ -289,7 +288,7 @@ timeout	-s -k -p -f	-f,--foreground -p,--preserve-status -v,--verbose -k:,--kill
 touch	-c -t -d -r -h @MMDDhhmmYY	-a -m -f -c,--no-create -h,--no-dereference -d:,--date: -r:,--reference: -t: --time: @MMDDhhmmYY
 tput	clear cols lines setaf sgr0 bold	-T:,--terminal: -S,--script -x,--keep -v,--verbose clear cols lines setaf sgr0 bold
 tr	-d -s -c	-c,--complement,-C -d,--delete -s,--squeeze-repeats -t,--truncate-set1
-tree	-L -a -d -f -h -I --dirsfirst	-L:,--level: -a,--all -d,--directories -f,--full -h,--human-readable -I:,--ignore: --dirsfirst
+tree	-L -a -d -f -h -I --dirsfirst	-a -d -l -f -x -L: -R -P: -I: --gitignore --gitfile: --ignore-case --matchdirs --metafirst --info --infofile: --prune --noreport --charset: --filelimit: -o: -q -N -Q -p -u -g -s -h --si --du -D --timefmt: -F --inodes --device -v -t -c -U -r --dirsfirst --filesfirst --sort: -i -A -S -n -C -X -J -H: -T: --nolinks --hintro: --houtro: --hyperlink --scheme: --authority: --fromfile --fromtabfile --fflinks --opt-toggle
 truncate	-s -r -c	-c,--no-create -o,--io-blocks -r:,--reference: -s:,--size:
 ts	-s -i	-r -i -s -m
 tset	@no-args	-q,--query,- -Q,--quiet -c,--modes -w,--window -I,--no-init -r,--report -s,--shell -e:,--erase: -i:,--interrupt: -k:,--kill: -m:,--map: @terminal @no-args
@@ -313,7 +312,7 @@ wc	-l -w -c -m -L --files0-from	-l,--lines -w,--words -m,--chars -c,--bytes -L,-
 whereis	-b -m -s	-b -B: -m -M: -s -S: -f -u -g -l
 which	-a --skip-dot --show-tilde	-a,--all --skip-dot --show-dot --skip-tilde --show-tilde --tty-only -i,--read-alias --skip-alias --read-functions --skip-functions
 who	-a -b -H -m -q -u	-a,--all -b,--boot -d,--dead -H,--heading -l,--login --lookup -m -p,--process -q,--count -r,--runlevel -s,--short -t,--time -T,-w,--mesg,--message,--writable -u,--users
-wipefs	-a -n	-a,--all -n,--no-act -o:,--offset: -i,--noheadings -q,--quiet -t:,--types: -b?,--backup? -f,--force
+wipefs	-a -n	-a,--all -n,--no-act -o:,--offset: -i,--noheadings -q,--quiet -t:,--types: -b?,--backup? -f,--force -J,--json -O:,--output: -p,--parsable
 write	@user	@user
 #witness	write	@user	no-terminal	absent-login
 xargs	-0 -n -P -I -r -d -a -t	-0,--null -d:,--delimiter: -a:,--arg-file: -e?,--eof?,-E:,--E: -I:,--I:,-i?,--replace? -l?,--max-lines?,-L:,--L: -n:,--max-args: -s:,--max-chars: -x,--exit -P:,--max-procs: --process-slot-var: -r,--no-run-if-empty -t,--verbose -p,--interactive -o,--open-tty --show-limits
@@ -326,43 +325,44 @@ zless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -
 zmore	@input	-n: -s -l -f -d -e -p -c -u @input
 znew	-f -t -K	-f -t -v -9 -P -K
 mkpasswd	-m -S -s	-m:,--method: -S:,--salt: -s,--stdin
-useradd	-m -s -G -u -d -r -c	-b:,--base-dir: -c:,--comment: -d:,--home-dir: -D,--defaults -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -k:,--skel: -K:,--key: -l,--no-log-init -m,--create-home -M,--no-create-home -N,--no-user-group -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--user-group -Z:,--selinux-user: --badname -F,--add-subids-for-system
+useradd	-m -s -G -u -d -r -c	-b:,--base-dir: -c:,--comment: -d:,--home-dir: -D,--defaults -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -k:,--skel: -K:,--key: -l,--no-log-init -m,--create-home -M,--no-create-home -N,--no-user-group -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--user-group -Z:,--selinux-user: --badname --btrfs-subvolume-home --selinux-range: -F,--add-subids-for-system
 userdel	-r -f	-r,--remove -f,--force -R:,--root: -P:,--prefix: -Z,--selinux-user
 usermod	-G -s -l -L -U -d -m	-a,--append -b,--badname -c:,--comment: -d:,--home: -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -l:,--login: -L,--lock -m,--move-home -o,--non-unique -p:,--password: -r,--remove -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--unlock -v:,--add-subuids: -V:,--del-subuids: -w:,--add-subgids: -W:,--del-subgids: -Z:,--selinux-user: --selinux-range:
-groupadd	-g -r	-f,--force -g:,--gid: -K:,--key: -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix:
-groupdel	@group	@group -R:,--root: -P:,--prefix:
-groupmod	-n -g	-g:,--gid: -n:,--new-name: -o,--non-unique -p:,--password: -R:,--root: -P:,--prefix:
-pwck	-r -s	-r,--read-only -s,--sort -R:,--root: -q,--quiet
+groupadd	-g -r	-f,--force -g:,--gid: -K:,--key: -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -U:,--users:
+groupdel	@group	@group -f,--force -R:,--root: -P:,--prefix:
+groupmod	-n -g	-g:,--gid: -n:,--new-name: -o,--non-unique -p:,--password: -R:,--root: -P:,--prefix: -a,--append -U:,--users:
+pwck	-r -s	-b,--badname -r,--read-only -s,--sort -R:,--root: -q,--quiet
 grpck	-r -s	-r,--read-only -s,--sort -R:,--root: -S,--silence-warnings
 chage	-l -M -E -d	-l,--list -M:,--maxdays: -E:,--expiredate: -d:,--lastday: -i,--iso8601 -m:,--mindays: -I:,--inactive: -W:,--warndays: -R:,--root: -P:,--prefix:
 dig	+short +trace -x	+short +trace -x: -4 -6 -b: -c: -f: -k: -m -p: -q: -t: -v -y: +aaflag +additional +adflag +all +answer +authority +besteffort +bufsize: +cdflag +class +cmd +comments +cookie +crypto +defname +dnssec +domain: +edns +ednsflags +ednsnegotiation +ednsopt: +expire +fail +header-only +identify +ignore +keepalive +multiline +ndots: +nsid +nssearch +opcode: +qr +question +recurse +retry: +search +showsearch +stats +subnet: +tcp +timeout: +tries: +ttlid +vc
 dnsdomainname	-f -s -d -I	-s,--short -f,--fqdn,--long -d,--domain -a,--alias -i,--ip-address -I,--all-ip-addresses -A,--all-fqdns -b,--boot -F:,--file: -v,--verbose
-host	-t	-a -A -C -d -l -n -r -s -T -U -w -v -c: -N: -p: -R: -t: -W: -m: -4 -6 -V
-nc	-l -p -z -v -w -u -k	-l -p: -z -v -w: -u -k -4 -6 -b -C -D -d -I: -i: -N -n -O: -q: -s: -T: -t -U -V: -X:
-nslookup	-type	-type:,-querytype:
+host	-t	-a -A -C -d,-v -i -l -n -r -s -T -U -w -c: -N: -p: -R: -t: -W: -m: -4 -6 -V,--version --help
+nc	-l -p -z -v -w -u -k -n -N -U -4 -6 -q -s	-l -p: -z -v -w: -u -k -4 -6 -b -C -D -d -I: -i: -N -n -O: -q: -s: -T: -t -U -V: -X: -F -h -M: -m: -P: -r -S -W: -x: -Z
+nslookup	-type	-type:,-ty:,-querytype:,-query:,-qu:,-q: -class:,-cl: -domain:,-do: -ndots: -port:,-po: -retry:,-ret: -timeout:,-t: -search,-nosearch,-defname,-nodefname -recurse,-norecurse -vc,-novc -fail,-nofail -debug,-nodebug -all @commands -version,--version --help
 rdate	-p -s	-p -s
 ss	-tulpn -s -a @state	-tulpn -s,--summary -a,--all @state -t,--tcp -u,--udp -l,--listening -p,--processes -n,--numeric -H,--no-header -4,--ipv4 -6,--ipv6 -h,--help -V,--version -N:,--net: -O,--oneline -r,--resolve -o,--options -e,--extended -m,--memory -i,--info --inet-sockopt -K,--kill -w,--raw -x,--unix -S,--sctp --vsock --tipc --xdp -d,--dccp -0,--packet -f:,--family: -A:,--query: -D:,--diag: -F:,--filter: -E,--events -Z,--context -z,--contexts --cgroup --bpf
 telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -x,--encrypt
 tftp	-m	-m:
 ftp	-n -p -v	-n,--no-login -p,--passive -v,--verbose -4,--ipv4 -6,--ipv6 -A,--active -d,--debug -e,--no-edit -g,--no-glob -i,--no-prompt -N:,--netrc: --prompt? -t,--trace @user @get @put @mget @ls @cd @binary
 sendmail	-t -f -i -oi	-t -f: -i -oi
-passwd	-l -u -d -e -S	-l,--lock -u,--unlock -d,--delete -e,--expire -S,--status -a,--all -i:,--inactive: -k,--keep-tokens -n:,--mindays: -q,--quiet -r:,--repository: -R:,--root: -P:,--prefix: -w:,--warndays: -x:,--maxdays:
+passwd	-l -u -d -e -S	-l,--lock -u,--unlock -d,--delete -e,--expire -s,--stdin -S,--status -a,--all -i:,--inactive: -k,--keep-tokens -n:,--mindays: -q,--quiet -r:,--repository: -R:,--root: -P:,--prefix: -w:,--warndays: -x:,--maxdays:
 chpasswd	-e -c	-e,--encrypted -c:,--crypt-method: -m,--md5 -R:,--root: -P:,--prefix: -s:,--sha-rounds:
 chsh	-s -l	-s:,--shell: -l,--list-shells -h,--help -V,--version
-chfn	-f -r -w	-f:,--full-name: -r:,-o:,--office:,--room: -w:,-p:,--office-phone:,--work-phone: -h:,--home-phone: -u,--help -V,--version
+chfn	-f -r -w	-f:,--full-name: -r:,--room: -o:,--other: -w:,--work-phone: -h:,--home-phone: -u,--help -R:,--root:
 gpasswd	-a -d -A -M	-a:,--add: -d:,--delete: -A:,--administrators: -M:,--members: -r,--remove-password -R,--restrict -Q:,--root: -h,--help
 newgrp	@group	@group
 sg	-c	-c:,--command:
 vipw	-s	-s,--shadow -p,--passwd -g,--group -q,--quiet
 vigr	-s	-s,--shadow -p,--passwd -g,--group -q,--quiet
-adduser	--system --group --home --shell --disabled-password	--system --group --home: --shell: --disabled-password
+adduser	--system --group --home --shell --disabled-password --gecos	--system --group --home: --shell: --disabled-password --disabled-login --gecos:,--comment: --no-create-home --ingroup: --uid: --gid: --firstuid: --lastuid: --firstgid: --lastgid: --allow-bad-names,--force-badname --allow-all-names --add-extra-groups --encrypt-home --conf: --quiet --verbose --debug
 agetty,getty	-L -a -8 -J	-8,--8bits -a:,--autologin: -c,--noreset -E,--remote -f:,--issue-file: --show-issue -h,--flow-control -H:,--host: -i,--noissue -I:,--init-string: -J,--noclear -l:,--login-program: -L?,--local-line? -m,--extract-baud --list-speeds -n,--skip-login -N,--nonewline -o:,--login-options: -p,--login-pause -r:,--chroot: -R,--hangup -s,--keep-baud -t:,--timeout: -U,--detect-case -w,--wait-cr --nohints --nohostname --long-hostname --erase-chars: --kill-chars: --nologin-message: --chdir: --delay: --nice: --reload
 login	-p -f -h	-p -f -h: -H -s:,--shell: --help -V,--version
 su	-l -c -s -m	-l,--login -c:,--command: -s:,--shell: -m,-p,--preserve-environment -f,--fast -g:,--group: -G:,--supp-group: -P,--pty --session-command: -w:,--whitelist-environment: -T,--no-pty -h,--help -V,--version
 runuser	-l -c -s -m	-l,--login -c:,--command: -s:,--shell: -m,-p,--preserve-environment -f,--fast -g:,--group: -G:,--supp-group: -P,--pty --session-command: -w:,--whitelist-environment: -T,--no-pty -u:,--user: -h,--help -V,--version
 sulogin	-e -t	-e,--force -p,--login-shell -t:,--timeout: -h,--help -V,--version
 # The manual spells help -h only as the sole argument. Elsewhere -h takes a host.
-sudo	-u -g -i -s -l -v -k -K -n -E -H -S -b -V --help	-u:,--user: -g:,--group: -i,--login -s,--shell -l,--list -v,--validate -k,--reset-timestamp -K,--remove-timestamp -n,--non-interactive -E --preserve-env? -H,--set-home -S,--stdin -b,--background -V,--version --help -h:,--host: -U:,--other-user: -A,--askpass -B,--bell -C:,--close-from: -D:,--chdir: -e,--edit -N,--no-update -P,--preserve-groups -p:,--prompt: -R:,--chroot: -T:,--command-timeout:
+sudo	-u -g -i -s -l -v -k -K -n -E -H -S -b -V --help -e	-u:,--user: -g:,--group: -i,--login -s,--shell -l,--list -v,--validate -k,--reset-timestamp -K,--remove-timestamp -n,--non-interactive -E --preserve-env? -H,--set-home -S,--stdin -b,--background -V,--version --help -h:,--host: -U:,--other-user: -A,--askpass -B,--bell -C:,--close-from: -D:,--chdir: -e,--edit -N,--no-update -P,--preserve-groups -p:,--prompt: -R:,--chroot: -T:,--command-timeout:
+sudoedit	-u -g -n -k -S -p -h -V	-u:,--user: -g:,--group: -A,--askpass -B,--bell -C:,--close-from: -D:,--chdir: -k,--reset-timestamp -N,--no-update -n,--non-interactive -p:,--prompt: -R:,--chroot: -S,--stdin -T:,--command-timeout: -h,--help -V,--version
 visudo	-c -f	-c,--check -f:,--file: -I,--no-includes -O,--owner -P,--perms -q,--quiet -s,--strict -h,--help -V,--version
 vlock	-a -c	-a,--all -c,--current -n,--new -s,--disable-sysrq -t:,--timeout: -h,--help -v,--version
 deluser	--system --group	--system --group --remove-home --remove-all-files --backup --backup-to: --backup-suffix: --only-if-empty --quiet --verbose --debug
@@ -377,8 +377,7 @@ watchdog	-t -T -F	-t: -T -F,--foreground
 lslocks	-p -o	-p:,--pid: -o:,--output: -b,--bytes -i,--noinaccessible -n,--noheadings -r,--raw -u,--notruncate --output-all
 slabtop	-o -s	-o,--once -s:,--sort: -d:,--delay: --human -h,--help -V,--version
 fallocate	-l -d -p -o	-l:,--length: -d,--dig-holes -p,--punch-hole -o:,--offset: -n,--keep-size -z,--zero-range -c,--collapse-range -i,--insert-range
-# The last wave 1 commands. crond and klogd list our own manual's options, and the others the reference's.
-# crontab adds our -c. docs/portable/option-totals.tsv records the totals that moved from the board's.
+# crond and klogd list our own manual's options, and the others the reference's. crontab adds our -c.
 w	-h -s -f -i	-h,--no-header -u,--no-current -s,--short -t,--terminal -f,--from -o,--old-style -i,--ip-addr -p,--pids
 last,lastb	-n -F -x -w -a	-a,--hostlast -d,--dns -f:,--file: -F,--fulltimes -i,--ip -n:,--limit: @-NUM -p:,--present: -R,--nohostname -s:,--since: -t:,--until: -T,--tab-separated --time-format: -w,--fullnames -x,--system
 lastlog	-u -b -t	-b:,--before: -C,--clear -R:,--root: -S,--set -t:,--time: -u:,--user: -a
@@ -403,15 +402,14 @@ crond	-f -L	-f,--foreground -L:,--loglevel: -c:,--spool: --once
 crontab	-e -l -r -u	-u:,--user: -e,--edit -l,--list -r,--remove -i -n,--dry-run -c:,--spool:
 klogd	-c -n	-n,--no-detach -c:,--console: -f:,--file: --input: --state:
 inetd	-d	-d,--debug
-# The board counts listen, secure, and create. Standalone mode also has -L and -a.
+# tftpd also has -L and -a, for a server without inetd. This row leaves them out.
 tftpd	-l -s -c	-l,--listen -s,--secure -c,--create
 telnetd	-a -D -h	-a:,--authmode: -D?,--debug? -h,--no-hostinfo
 ftpd	-D -A -l	-D,--daemon -A,--anonymous-only -l,--logging
 sshd	-D -f -h -p -t	-D -e -f: -h: -p: -t -V
 ntpd	-q -g -n -c	-q,--quit -g,--panicgate -n,--nofork -c:,--configfile:
-# Keep every spelling in the daily usage row. The board caps daily credit at eight.
-# The 150 groups exclude Metalink, FTPS, and the EGD entropy source.
-wget	-O -q -c -r -np -N -i --mirror --spider --no-check-certificate -S	-V,--version -h,--help -b,--background -e:,--execute: -o:,--output-file: -a:,--append-output: -d,--debug -q,--quiet -v,--verbose -nv,--no-verbose --report-speed: -i:,--input-file: --xattr -F,--force-html -B:,--base: --config: --rejected-log: --bind-address: --bind-dns-address: --dns-servers: -t:,--tries: -O:,--output-document: -nc,--no-clobber --backups: --no-netrc -c,--continue --start-pos: --progress: --show-progress -N,--timestamping --no-if-modified-since --no-use-server-timestamps -S,--server-response --spider -T:,--timeout: --dns-timeout: --connect-timeout: --read-timeout: --limit-rate: -w:,--wait: --waitretry: --random-wait --no-proxy -Q:,--quota: --no-dns-cache --restrict-file-names: -4,--inet4-only -6,--inet6-only --prefer-family: --retry-connrefused --user: --password: --ask-password --use-askpass: --no-iri --local-encoding: --remote-encoding: --unlink -nd,--no-directories -x,--force-directories -nH,--no-host-directories --protocol-directories --cut-dirs: -P:,--directory-prefix: --default-page: -E,--adjust-extension --http-user: --http-password: --no-http-keep-alive --no-cache --no-cookies --load-cookies: --save-cookies: --keep-session-cookies --ignore-length --header: --compression: --max-redirect: --proxy-user: --proxy-password: --referer: --save-headers -U:,--user-agent: --post-data: --post-file: --method: --body-data: --body-file: --content-disposition --content-on-error --trust-server-names --auth-no-challenge --retry-on-host-error --retry-on-http-error: --secure-protocol: --https-only --ciphers: --no-check-certificate --certificate: --certificate-type: --private-key: --private-key-type: --ca-certificate: --ca-directory: --crl-file: --pinnedpubkey: --random-file: --no-hsts --hsts-file: --warc-file: --warc-header: --warc-max-size: --warc-cdx --warc-dedup: --no-warc-compression --no-warc-digests --no-warc-keep-log --warc-tempdir: --ftp-user: --ftp-password: --no-remove-listing --no-glob --no-passive-ftp --preserve-permissions --retr-symlinks -r,--recursive -l:,--level: --delete-after -k,--convert-links --convert-file-only -K,--backup-converted --mirror,-m -p,--page-requisites --strict-comments -A:,--accept: -R:,--reject: --accept-regex: --reject-regex: --regex-type: -D:,--domains: --exclude-domains: --follow-ftp --follow-tags: --ignore-tags: --ignore-case -H,--span-hosts -L,--relative -I:,--include-directories: -X:,--exclude-directories: -np,--no-parent
+# wget's groups leave out Metalink, FTPS, and the EGD entropy source.
+wget	-O -q -c -r -np -N -i --mirror --spider --no-check-certificate -S	-V,--version -h,--help -b,--background -e:,--execute: -o:,--output-file: -a:,--append-output: -d,--debug -q,--quiet -v,--verbose -nv,--no-verbose --report-speed: -i:,--input-file: --xattr -F,--force-html -B:,--base: --config: --rejected-log: --bind-address: --bind-dns-address: --dns-servers: -t:,--tries: -O:,--output-document: -nc,--no-clobber --backups: --no-netrc -c,--continue --start-pos: --progress: --show-progress -N,--timestamping --no-if-modified-since --no-use-server-timestamps -S,--server-response --spider -T:,--timeout: --dns-timeout: --connect-timeout: --read-timeout: --limit-rate: -w:,--wait: --waitretry: --random-wait --no-proxy -Q:,--quota: --no-dns-cache --restrict-file-names: -4,--inet4-only -6,--inet6-only --prefer-family: --retry-connrefused --user: --password: --ask-password --use-askpass: --no-iri --local-encoding: --remote-encoding: --unlink -nd,--no-directories -x,--force-directories -nH,--no-host-directories --protocol-directories --cut-dirs: -P:,--directory-prefix: --default-page: -E,--adjust-extension --http-user: --http-password: --no-http-keep-alive --no-cache --no-cookies --load-cookies: --save-cookies: --keep-session-cookies --ignore-length --header: --compression: --max-redirect: --proxy-user: --proxy-password: --referer: --save-headers -U:,--user-agent: --post-data: --post-file: --method: --body-data: --body-file: --content-disposition --content-on-error --trust-server-names --auth-no-challenge --retry-on-host-error --retry-on-http-error: --secure-protocol: --https-only --ciphers: --no-check-certificate --certificate: --certificate-type: --private-key: --private-key-type: --ca-certificate: --ca-directory: --crl-file: --pinnedpubkey: --random-file: --no-hsts --hsts-file: --warc-file: --warc-header: --warc-max-size: --warc-cdx --warc-dedup: --no-warc-compression --no-warc-digests --no-warc-keep-log --warc-tempdir: --ftp-user: --ftp-password: --no-remove-listing --no-glob --no-passive-ftp --preserve-permissions --retr-symlinks --ftps-implicit --no-ftps-resume-ssl --ftps-clear-data-connection --ftps-fallback-to-ftp -r,--recursive -l:,--level: --delete-after -k,--convert-links --convert-file-only -K,--backup-converted --mirror,-m -p,--page-requisites --strict-comments -A:,--accept: -R:,--reject: --accept-regex: --reject-regex: --regex-type: -D:,--domains: --exclude-domains: --follow-ftp --follow-tags: --ignore-tags: --ignore-case -H,--span-hosts -L,--relative -I:,--include-directories: -X:,--exclude-directories: -np,--no-parent
 adjtimex	-q -o -f -t	-p,--print -t:,--tick: -f:,--frequency: -s:,--singleshot: -o:,--offset: -S:,--status: -R,--reset -m:,--maxerror: -e:,--esterror: -T:,--timeconstant: -c?,--compare? -a?,--adjust? --force-adjust -i:,--interval: -u,--utc -d,--directisa -n,--nointerrupt -l?,--log? -h:,--host: -w,--watch -r?,--review? -V,--verbose -v,--version --help -q,--quiet
 chrt	-f -r -o -p	-o,--other -f,--fifo -r,--rr -b,--batch -i,--idle -d,--deadline -e,--ext -T:,--sched-runtime: -P:,--sched-period: -D:,--sched-deadline: -G,--reclaim-grub -O,--deadline-overrun -U:,--clamp-min: -X:,--clamp-max: -R,--reset-on-fork -a,--all-tasks -m,--max -p,--pid -v,--verbose -h,--help -V,--version
 chvt	@vt	-C:,--console: -V,--version -h,--help @vt
@@ -444,7 +442,7 @@ pidof	-s -o -x	-c -o: -q -s -S: -t -w -x
 pidwait	-f -u -x -n -o -P	-A,--ignore-ancestors -c,--count -e,--echo -F:,--pidfile: -f,--full -g:,--pgroup: -G:,--group: -i,--ignore-case -L,--logpidfile -n,--newest -o,--oldest -O:,--older: -p:,--pid: -P:,--parent: -r:,--runstates: -s:,--session: -t:,--terminal: -u:,--euid: -U:,--uid: -v,--inverse -w,--lightweight -x,--exact --cgroup: --env: --ns: --nslist: --quiet -V,--version -h,--help
 pkill	-f -9 -u -x	-9 --signal: -A,--ignore-ancestors -c,--count -e,--echo -F:,--pidfile: -f,--full -g:,--pgroup: -G:,--group: -H,--require-handler -i,--ignore-case -L,--logpidfile -m,--mrelease -n,--newest -o,--oldest -O:,--older: -p:,--pid: -P:,--parent: -q:,--queue: -r:,--runstates: -s:,--session: -t:,--terminal: -u:,--euid: -U:,--uid: -v,--inverse -x,--exact --cgroup: --env: --ns: --nslist: --quiet -V,--version -h,--help
 pmap	-x -XX	-x,--extended -o:,--fields: -H,--list-fields -d,--device -q,--quiet -A:,--range: -X -XX -p,--show-path -k,--use-kernel-name -c,--read-rc -C:,--read-rc-from: -n,--create-rc -N:,--create-rc-to: -h,--help -V,--version
-ps	@aux -e -f -o --sort -p -u --forest -L	@aux -A -a -d -e -N,--deselect -C: -G:,--Group: -g:,--group: -p:,--pid: --ppid: -q:,--quick-pid: -s:,--sid: -t:,--tty: -U:,--User: -u:,--user: -c -f -F -M --context -j -l -O: -o:,--format: -P -y --cols:,--columns:,--width: --cumulative -D:,--date-format: --delimiter: --forest -H --headers --lines:,--rows: --no-headers --sort: --signames -w -L -m -T --help? --info -V,--version
+ps	@aux -e -f -o --sort -p -u --forest -L	@aux -A -a -d -e -N,--deselect -C: -G:,--Group: -g:,--group: -p:,--pid: --ppid: -q:,--quick-pid: -s:,--sid: -t:,--tty: -U:,--User: -u:,--user: -c -f -F -M -Z,--context -j -l -O: -o:,--format: -P -y --cols:,--columns:,--width: --cumulative -D:,--date-format: --delimiter: --forest -H --headers --lines:,--rows: --no-headers --sort: --signames -w -L -m -T --help? --info -V,--version
 pstree	-p -a -u -h -s	-a,--arguments -A,--ascii -c,--compact-not -C:,--color: -g,--show-pgids -G,--vt100 -h,--highlight-all -H:,--highlight-pid: -k,--kthreads -l,--long -n,--numeric-sort -N:,--ns-sort: -p,--show-pids -P,--show-paths -s,--show-parents -S,--ns-changes -t,--thread-names -T,--hide-threads -u,--uid-changes -U,--unicode -V,--version -Z,--security-context
 pwdx	@pid	-V,--version -h,--help @pid
 runlevel	@no-args	@no-args
@@ -457,7 +455,7 @@ taskset	-c -p	-a,--all-tasks -c,--cpu-list -p,--pid -h,--help -V,--version
 top	-b -n -d -p -o -H	-A,--apply-defaults -b,--batch -c,--cmdline-toggle -d:,--delay: -E:,--scale-summary-mem: -e:,--scale-task-mem: -H,--threads-show -h,--help -i,--idle-toggle -n:,--iterations: -O,--list-fields -o:,--sort-override: -p:,--pid: -S,--accum-time-toggle -s,--secure-mode -U:,--filter-any-user: -u:,--filter-only-euser: -V,--version -w?,--width? -1,--single-cpu-toggle
 uptime	-p -s	-c,--container -p,--pretty -h,--help -r,--raw -s,--since -V,--version
 vmstat	@delay-count -s -a -w -S	-a,--active -f,--forks -m,--slabs -n,--one-header -s,--stats -d,--disk -D,--disk-sum -p:,--partition: -S:,--unit: -t,--timestamp -w,--wide -y,--no-first -V,--version -h,--help @delay-count
-curl	-4 -d -f -H -I -i -k -L -n -o -O -s -S -u -w -X	--abstract-unix-socket: --alt-svc: --anyauth -a,--append --aws-sigv4: --basic --ca-native --cacert: --capath: -E:,--cert: --cert-status --cert-type: --ciphers: --compressed --compressed-ssh -K:,--config: --connect-timeout: --connect-to: -C:,--continue-at: -b:,--cookie: -c:,--cookie-jar: --create-dirs --create-file-mode: --crlf --crlfile: --curves: -d:,--data: --data-ascii: --data-binary: --data-raw: --data-urlencode: --delegation: --digest -q,--disable --disable-eprt --disable-epsv --disallow-username-in-url --dns-interface: --dns-ipv4-addr: --dns-ipv6-addr: --dns-servers: --doh-cert-status --doh-insecure --doh-url: -D:,--dump-header: --egd-file: --engine: --etag-compare: --etag-save: --expect100-timeout: -f,--fail --fail-early --fail-with-body --false-start -F:,--form: --form-escape --form-string: --ftp-account: --ftp-alternative-to-user: --ftp-create-dirs --ftp-method: --ftp-pasv -P:,--ftp-port: --ftp-pret --ftp-skip-pasv-ip --ftp-ssl-ccc --ftp-ssl-ccc-mode: --ftp-ssl-control -G,--get -g,--globoff --happy-eyeballs-timeout-ms: --haproxy-clientip: --haproxy-protocol -I,--head -H:,--header: -h?,--help? --hostpubmd5: --hostpubsha256: --hsts: --http0.9 -0,--http1.0 --http1.1 --http2 --http2-prior-knowledge --http3 --http3-only --ignore-content-length -i,--include -k,--insecure --interface: --ipfs-gateway: -4,--ipv4 -6,--ipv6 --json: -j,--junk-session-cookies --keepalive-time: --key: --key-type: --krb: --libcurl: --limit-rate: -l,--list-only --local-port: -L,--location --location-trusted --login-options: --mail-auth: --mail-from: --mail-rcpt: --mail-rcpt-allowfails -M,--manual --max-filesize: --max-redirs: -m:,--max-time: --metalink --negotiate -n,--netrc --netrc-file: --netrc-optional -:,--next --no-alpn -N,--no-buffer --no-clobber --no-keepalive --no-npn --no-progress-meter --no-sessionid --noproxy: --ntlm --ntlm-wb --oauth2-bearer: -o:,--output: --output-dir: -Z,--parallel --parallel-immediate --parallel-max: --pass: --path-as-is --pinnedpubkey: --post301 --post302 --post303 --preproxy: -#,--progress-bar --proto: --proto-default: --proto-redir: -x:,--proxy: --proxy-anyauth --proxy-basic --proxy-ca-native --proxy-cacert: --proxy-capath: --proxy-cert: --proxy-cert-type: --proxy-ciphers: --proxy-crlfile: --proxy-digest --proxy-header: --proxy-http2 --proxy-insecure --proxy-key: --proxy-key-type: --proxy-negotiate --proxy-ntlm --proxy-pass: --proxy-pinnedpubkey: --proxy-service-name: --proxy-ssl-allow-beast --proxy-ssl-auto-client-cert --proxy-tls13-ciphers: --proxy-tlsauthtype: --proxy-tlspassword: --proxy-tlsuser: --proxy-tlsv1 -U:,--proxy-user: --proxy1.0: -p,--proxytunnel --pubkey: -Q:,--quote: --random-file: -r:,--range: --rate: --raw -e:,--referer: -J,--remote-header-name -O,--remote-name --remote-name-all -R,--remote-time --remove-on-error -X:,--request: --request-target: --resolve: --retry: --retry-all-errors --retry-connrefused --retry-delay: --retry-max-time: --sasl-authzid: --sasl-ir --service-name: -S,--show-error -s,--silent --socks4: --socks4a: --socks5: --socks5-basic --socks5-gssapi --socks5-gssapi-nec --socks5-gssapi-service: --socks5-hostname: -Y:,--speed-limit: -y:,--speed-time: --ssl --ssl-allow-beast --ssl-auto-client-cert --ssl-no-revoke --ssl-reqd --ssl-revoke-best-effort -2,--sslv2 -3,--sslv3 --stderr: --styled-output --suppress-connect-headers --tcp-fastopen --tcp-nodelay -t:,--telnet-option: --tftp-blksize: --tftp-no-options -z:,--time-cond: --tls-max: --tls13-ciphers: --tlsauthtype: --tlspassword: --tlsuser: -1,--tlsv1 --tlsv1.0 --tlsv1.1 --tlsv1.2 --tlsv1.3 --tr-encoding --trace: --trace-ascii: --trace-config: --trace-ids --trace-time --unix-socket: -T:,--upload-file: --url: --url-query: -B,--use-ascii -u:,--user: -A:,--user-agent: --variable: -v,--verbose -V,--version -w:,--write-out: --xattr
+curl	-4 -d -f -H -I -i -k -L -n -o -O -s -S -u -w -X	--abstract-unix-socket: --alt-svc: --anyauth -a,--append --aws-sigv4: --basic --ca-native --cacert: --capath: -E:,--cert: --cert-status --cert-type: --ciphers: --compressed --compressed-ssh -K:,--config: --connect-timeout: --connect-to: -C:,--continue-at: -b:,--cookie: -c:,--cookie-jar: --create-dirs --create-file-mode: --crlf --crlfile: --curves: -d:,--data: --data-ascii: --data-binary: --data-raw: --data-urlencode: --delegation: --digest -q,--disable --disable-eprt --disable-epsv --disallow-username-in-url --dns-interface: --dns-ipv4-addr: --dns-ipv6-addr: --dns-servers: --doh-cert-status --doh-insecure --doh-url: -D:,--dump-header: --egd-file: --engine: --etag-compare: --etag-save: --expect100-timeout: -f,--fail --fail-early --fail-with-body --false-start -F:,--form: --form-escape --form-string: --ftp-account: --ftp-alternative-to-user: --ftp-create-dirs --ftp-method: --ftp-pasv -P:,--ftp-port: --ftp-pret --ftp-skip-pasv-ip --ftp-ssl-ccc --ftp-ssl-ccc-mode: --ftp-ssl-control -G,--get -g,--globoff --happy-eyeballs-timeout-ms: --haproxy-clientip: --haproxy-protocol -I,--head -H:,--header: -h?,--help? --hostpubmd5: --hostpubsha256: --hsts: --http0.9 -0,--http1.0 --http1.1 --http2 --http2-prior-knowledge --http3 --http3-only --ignore-content-length -i,--show-headers,--include -k,--insecure --interface: --ipfs-gateway: -4,--ipv4 -6,--ipv6 --json: -j,--junk-session-cookies --keepalive-time: --key: --key-type: --krb: --libcurl: --limit-rate: -l,--list-only --local-port: -L,--location --location-trusted --login-options: --mail-auth: --mail-from: --mail-rcpt: --mail-rcpt-allowfails -M,--manual --max-filesize: --max-redirs: -m:,--max-time: --metalink --negotiate -n,--netrc --netrc-file: --netrc-optional -:,--next --no-alpn -N,--no-buffer --no-clobber --no-keepalive --no-npn --no-progress-meter --no-sessionid --noproxy: --ntlm --ntlm-wb --oauth2-bearer: -o:,--output: --output-dir: -Z,--parallel --parallel-immediate --parallel-max: --pass: --path-as-is --pinnedpubkey: --post301 --post302 --post303 --preproxy: -#,--progress-bar --proto: --proto-default: --proto-redir: -x:,--proxy: --proxy-anyauth --proxy-basic --proxy-ca-native --proxy-cacert: --proxy-capath: --proxy-cert: --proxy-cert-type: --proxy-ciphers: --proxy-crlfile: --proxy-digest --proxy-header: --proxy-http2 --proxy-insecure --proxy-key: --proxy-key-type: --proxy-negotiate --proxy-ntlm --proxy-pass: --proxy-pinnedpubkey: --proxy-service-name: --proxy-ssl-allow-beast --proxy-ssl-auto-client-cert --proxy-tls13-ciphers: --proxy-tlsauthtype: --proxy-tlspassword: --proxy-tlsuser: --proxy-tlsv1 -U:,--proxy-user: --proxy1.0: -p,--proxytunnel --pubkey: -Q:,--quote: --random-file: -r:,--range: --rate: --raw -e:,--referer: -J,--remote-header-name -O,--remote-name --remote-name-all -R,--remote-time --remove-on-error -X:,--request: --request-target: --resolve: --retry: --retry-all-errors --retry-connrefused --retry-delay: --retry-max-time: --sasl-authzid: --sasl-ir --service-name: -S,--show-error -s,--silent --socks4: --socks4a: --socks5: --socks5-basic --socks5-gssapi --socks5-gssapi-nec --socks5-gssapi-service: --socks5-hostname: -Y:,--speed-limit: -y:,--speed-time: --ssl --ssl-allow-beast --ssl-auto-client-cert --ssl-no-revoke --ssl-reqd --ssl-revoke-best-effort -2,--sslv2 -3,--sslv3 --stderr: --styled-output --suppress-connect-headers --tcp-fastopen --tcp-nodelay -t:,--telnet-option: --tftp-blksize: --tftp-no-options -z:,--time-cond: --tls-max: --tls13-ciphers: --tlsauthtype: --tlspassword: --tlsuser: -1,--tlsv1 --tlsv1.0 --tlsv1.1 --tlsv1.2 --tlsv1.3 --tr-encoding --trace: --trace-ascii: --trace-config: --trace-ids --trace-time --unix-socket: -T:,--upload-file: --upload-flags: --url: --url-query: -B,--use-ascii -u:,--user: -A:,--user-agent: --variable: -v,--verbose -V,--version -w:,--write-out: --xattr --dump-ca-embed --ech: --ip-tos: --keepalive-cnt: --mptcp --sigalgs: --skip-existing --ssl-sessions: --tls-earlydata --vlan-priority:
 getent	-s -i	-s:,--service: -i,--no-idn -?,--help --usage -V,--version
 whois	-h -p -H -r	-a -F -g: -h:,--server: -H -i: -l -L -m -M -p: -q: -r -R -s: -S -t: -T: -V,--verbose -x -?,--help --usage --version
 captoinfo	-1 -e -w	-0 -1 -a -c -C -D -e: -f -g -G -I -K -L -N -o: -Q? -q -R: -r -s -t -T -U -V -v? -W -w? -x
@@ -486,7 +484,7 @@ zstdgrep	-i -n -c -F -q	-E,--extended-regexp -F,--fixed-strings -G,--basic-regex
 zstdless	@input -S	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -K -I -a -A -g -G -p: -j: -t: -T: --lesskey-src: --header: --wordwrap --incsearch -k: -w -z: --file-size --follow-name --lesskey-content: --no-search-headers @input
 logrotate	-f -d -s -v	-f,--force -d,--debug -s:,--state: --skip-state-lock --wait-for-state-lock -v,--verbose -l:,--log: -m:,--mail: --usage -?,--help --version
 anacron	-f -n -s -d -q -t -S -T	-f -u -s -n -d -q -t: -T -S: -V -h
-cron	-n -i -P	-h -i -m: -n,-f -p -P -c -s -x: -V
+cron	-f -l -L	-f -l -L: -n: -N -x: -h -i -P --spool: --once -V
 cronnext	-t -q -j	-i: -e: -s -a -t: -q: -j: -l -c -f -h -V
 telinit	@level	@level
 tracepath	-4 -n -b -l -m -p	-4 -6 -n -b -l: -m: -p: -e -V
@@ -530,7 +528,7 @@ switch_root	-h -V	-h,--help -V,--version
 #witness	pidwait	-x	partial-name	-c	-x	-P	{parent}	^bt
 #witness	pidwait	-u	wrong-user	-c	-u	2147483647	-P	{parent}	{name}
 chgpasswd	-e -c	-c:,--crypt-method: -e,--encrypted -m,--md5 -s:,--sha-rounds: -R:,--root: -h,--help
-newusers	-r -R	-r,--system --badname -R:,--root: -h,--help
+newusers	-r -R	-r,--system -b,--badname -R:,--root: -h,--help
 groupmems	-g -a -d -l -p	-a:,--add: -d:,--delete: -g:,--group: -l,--list -p,--purge -R:,--root: -h,--help
 pwconv	-R	-R:,--root: -h,--help
 pwunconv	-R	-R:,--root: -h,--help
@@ -538,9 +536,9 @@ grpconv	-R	-R:,--root: -h,--help
 grpunconv	-R	-R:,--root: -h,--help
 expiry	-c -f	-c,--check -f,--force -R:,--root: -h,--help
 faillog	-a -u -r -m -l -t	-a,--all -l:,--lock-secs: -m:,--maximum: -r,--reset -t:,--time: -u:,--user: -R:,--root: -h,--help
-lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -H,--list-columns -p,--pwd -r,--raw -J,--json -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
+lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -p,--pwd -r,--raw -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: --lastlog2-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
 logoutd	-R	-R:,--root: -h,--help
-# Lane 16. chrt's real-time policies are refused without privilege, klogd refuses a level
+# chrt's real-time policies are refused without privilege, klogd refuses a level
 # outside 1 to 8, and ntpd's failures come from the file -c names, -q's single attempt,
 # -g letting a large first offset through to clock_settime, and -n keeping it attached.
 #witness	chrt	-f	fifo	-f	1	true
@@ -550,20 +548,23 @@ logoutd	-R	-R:,--root: -h,--help
 #witness	ntpd	-c	minsane	-q	-c	sane.conf
 #witness	ntpd	-g	ignored	-qg	-c	full.conf
 #witness	ntpd	-n	foreground	-n	-c	full.conf
-#witness	curl	--max-filesize	site-max-size	--no-progress-meter	-A	t	--max-filesize	5	http://127.0.0.1:49416/files/abcdef
-#witness	curl	--proto-redir	site-proto-redir	--no-progress-meter	-A	t	-L	--proto-redir	=https	http://127.0.0.1:49416/hop
-#witness	curl	--disallow-username-in-url	site-no-user	--no-progress-meter	-A	t	--disallow-username-in-url	http://u@127.0.0.1:49416/files/a
-#witness	curl	--cert-status	web-status	--no-progress-meter	-A	t	-k	--cert-status	https://127.0.0.1:49433/a
-#witness	curl	--remove-on-error	site-short	--no-progress-meter	-A	t	--remove-on-error	-o	f	http://127.0.0.1:49416/short
-#witness	curl	--retry-connrefused	refused-retry	--no-progress-meter	-A	t	--retry	1	--retry-delay	1	--retry-connrefused	http://127.0.0.1:49380/
-#witness	curl	--fail-early	site-fail-early	--no-progress-meter	-A	t	--fail-early	-f	http://127.0.0.1:49416/none	http://127.0.0.1:49416/files/a
+#witness	curl	--max-filesize	site-max-size	--no-progress-meter	-A	t	--max-filesize	5	http://127.0.0.1:29416/files/abcdef
+#witness	curl	--proto-redir	site-proto-redir	--no-progress-meter	-A	t	-L	--proto-redir	=https	http://127.0.0.1:29416/hop
+#witness	curl	--disallow-username-in-url	site-no-user	--no-progress-meter	-A	t	--disallow-username-in-url	http://u@127.0.0.1:29416/files/a
+#witness	curl	--cert-status	web-status	--no-progress-meter	-A	t	-k	--cert-status	https://127.0.0.1:29433/a
+#witness	curl	--remove-on-error	site-short	--no-progress-meter	-A	t	--remove-on-error	-o	f	http://127.0.0.1:29416/short
+#witness	curl	--retry-connrefused	refused-retry	--no-progress-meter	-A	t	--retry	1	--retry-delay	1	--retry-connrefused	http://127.0.0.1:29380/
+#witness	curl	--fail-early	site-fail-early	--no-progress-meter	-A	t	--fail-early	-f	http://127.0.0.1:29416/none	http://127.0.0.1:29416/files/a
 #witness	curl	--unix-socket	unix-absent	-s	--unix-socket	none.sock	http://localhost/
 #witness	curl	--abstract-unix-socket	abstract-absent	-s	--abstract-unix-socket	none	http://localhost/
-#witness	curl	-6	only-ipv6	-s	-6	http://127.0.0.1:49380/
+#witness	curl	-6	only-ipv6	-s	-6	http://127.0.0.1:29380/
+#witness	curl	--proxy-capath	web-proxy-unknown	-sk	--proxy-cacert	other.pem	--proxy-capath	certs	-w	%{http_connect}\n	-x	https://h.test:29433	--resolve	h.test:29433:127.0.0.1	http://h.test/a
+#witness	curl	--proxy-pinnedpubkey	web-proxy-pin	-sS	--proxy-insecure	--proxy-pinnedpubkey	sha256//x	-x	https://127.0.0.1:29433	http://h.test/a
+#witness	curl	--tls-earlydata	web-ahead	-sSk	-A	t	--tls-earlydata	-w	%{tls_earlydata} %{num_connects}\n	--http1.1	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version
-# Wave 2 (processes and accounting). --debug in the accounting readers prints the reference's
+# Processes and accounting. --debug in the accounting readers prints the reference's
 # internal tables and is not implemented.
 choom	-n -p	-n:,--adjust: -p:,--pid: -h,--help -V,--version
 pipesz	-g -s -f -n -v	-g,--get -s:,--set: -f:,--file: -n:,--fd: -i,--stdin -o,--stdout -e,--stderr -c,--check -q,--quiet -v,--verbose -h,--help -V,--version
@@ -573,7 +574,7 @@ ctrlaltdel	@hard @soft	@no-args @hard @soft -h,--help -V,--version
 dump-acct	-r -R -n	-r,--reverse -R,--raw -n:,--num: --byteswap --format: --ahz: --debug -h,--help --version
 lastcomm	-f --user --command --tty -p --pid	-f:,--file: --forwards --command: --user: --tty: --strict-match --print-controls -p,--show-paging --pid --ahz: --debug -h,--help -V,--version
 sa	-a -c -m -u -n -r -s -i -l	-a,--list-all-names -b,--sort-sys-user-div-calls -c,--percentages -d,--sort-avio -D,--sort-tio -f,--not-interactive -i,--dont-read-summary-files -j,--print-seconds -k,--sort-cpu-avmem -K,--sort-ksec -l,--separate-times -m,--user-summary --group-summary -n,--sort-num-calls -p,--show-paging -P,--show-paging-avg -r,--reverse-sort -s,--merge -t,--print-ratio -u,--print-users -v:,--threshold: --separate-forks --sort-real-time --ahz: --other-acct-file: --other-savacct-file: --other-usracct-file: --debug -h,--help -V,--version
-# Wave 4 (swap areas, subordinate IDs, the kernel profile, and SELinux contexts). mkswap's
+# Swap areas, subordinate IDs, the kernel profile, and SELinux contexts. mkswap's
 # -c reads a block device's pages; chcon and runcon run as on a kernel without SELinux.
 mkswap	-L -U -f -p -c -q	-c,--check -f,--force -p:,--pagesize: -L:,--label: -v:,--swapversion: -U:,--uuid: -e:,--endianness: -o:,--offset: -s:,--size: -F,--file -q,--quiet --verbose --lock? -h,--help -V,--version
 swaplabel	-L -U	-L:,--label: -U:,--uuid: -h,--help -V,--version
@@ -586,7 +587,7 @@ swapoff	-a -v -L -U	-a,--all -v,--verbose -h,--help -V,--version -L: -U:
 ping6	-c -i -w -W -s -q -n -I -t	-3 -4 -6 -a -A -b -B -c:,--count: -C -d -D -e: -f -F: -h,--help -H -i:,--interval: -I: -l: -L -m: -M: -n -N: -O -p: -q,--quiet -Q: -r -R -s:,--size: -S: -t: -T: -U -v -V,--version -w: -W:,--linger:
 chcon	-R -t -u -r -v -h --reference	-h,--no-dereference --dereference -u:,--user: -r:,--role: -t:,--type: -l:,--range: --reference: --no-preserve-root --preserve-root -R,--recursive -H -L -P -v,--verbose --help --version
 runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --help --version
-# Wave 5 (execution domains, filesystem freezes, POSIX ACLs, memory blocks, and huge pages).
+# Execution domains, filesystem freezes, POSIX ACLs, memory blocks, and huge pages.
 # setarch also answers as linux32, linux64, uname26, i386, and x86_64.
 setarch	-R -v --list --show --uname-2.6 -L -3	-B,--32bit -F,--fdpic-funcptrs -I,--short-inode -L,--addr-compat-layout -R,--addr-no-randomize -S,--whole-seconds -T,--sticky-timeouts -X,--read-implies-exec -Z,--mmap-page-zero -3,--3gb --4gb --uname-2.6 -v,--verbose --list --show? -h,--help -V,--version
 fsfreeze	-f -u	-f,--freeze -u,--unfreeze -h,--help -V,--version
@@ -595,14 +596,14 @@ getfacl	-c -R -a -d -n -t	-a,--access -d,--default -c,--omit-header -e,--all-eff
 setfacl	-m -x -b -k -R -d -M --set	-m:,--modify: -M:,--modify-file: -x:,--remove: -X:,--remove-file: -b,--remove-all -k,--remove-default --set: --set-file: --mask -n,--no-mask -d,--default -R,--recursive -L,--logical -P,--physical --restore: --test -v,--version -h,--help
 chacl	-l -b -d -B -R -D	-b -d -R -D -B -l -r --help --version
 hugetop	-o -n -H -d	-d:,--delay: -n,--numa -o,--once -H,--human -h,--help -V,--version
-# Wave 6 (interface names, multicast groups, ARP probes, watchdogs, and wake alarms). wdctl
+# Interface names, multicast groups, ARP probes, watchdogs, and wake alarms. wdctl
 # never opens a watchdog, so it refuses -s and -p; no case suspends or powers off a machine.
 wdctl	-x -O -r -n -o -f	-f:,--flags: -F,--noflags -I,--noident -n,--noheadings -O,--oneline -o:,--output: -p:,--setpretimeout: -g:,--setpregovernor: -r,--raw -T,--notimeouts -s:,--settimeout: -x,--flags-only -h,--help -V,--version
 rtcwake	-m -s -t -d -n -u -l	-a,--auto -A:,--adjfile: --date: -d:,--device: -n,--dry-run -l,--local --list-modes -m:,--mode: -s:,--seconds: -t:,--time: -u,--utc -v,--verbose -h,--help -V,--version
 nameif	-c -s	-c: -s --help --version
 ipmaddr	@show @add @del	@show @add @del -V,--version -h,--help -s,-stats
 arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V,--version -h --help -c: -w: -i: -I: -s:
-# Wave 7 (the bzip2 and XZ Utils helpers). The search, comparison, and pager commands pass
+# The bzip2 and XZ Utils helpers. The search, comparison, and pager commands pass
 # their options to grep, diff, cmp, or less. bzless, bzmore, lzmore, and xzmore take none.
 bzegrep,bzfgrep,bzgrep,lzegrep,lzfgrep,lzgrep,xzegrep,xzfgrep,xzgrep	-i -n -c -l -v -q	-E,--extended-regexp -F,--fixed-strings -G,--basic-regexp -P,--perl-regexp -e:,--regexp: -f:,--file: -i,--ignore-case,-y,--y --no-ignore-case -v,--invert-match -w,--word-regexp -x,--line-regexp -c,--count --color?,--colour? -L,--files-without-match -l,--files-with-matches -m:,--max-count: -o,--only-matching -q,--quiet,--silent -s,--no-messages -b,--byte-offset -H,--with-filename -h,--no-filename --label: -n,--line-number -T,--initial-tab -Z,--null -z,--null-data -A:,--after-context: -B:,--before-context: -C:,--context: --group-separator: --no-group-separator -a,--text --binary-files: -I,--I -D:,--devices: -d:,--directories: -r,--recursive -R,--dereference-recursive --include: --exclude: --exclude-dir: --exclude-from: --line-buffered -U,--binary
 bzcmp,lzcmp,xzcmp	-s -n -i -l	-c,--print-chars -b,--print-bytes -i:,--ignore-initial: -l,--verbose -n:,--bytes: -s,--quiet,--silent
@@ -612,7 +613,7 @@ lzless,xzless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U
 lzmadec,xzdec	-d -k -c -q	-d,--decompress,--uncompress -k,--keep -c,--stdout,--to-stdout -q,--quiet -Q,--no-warn -h,--help -V,--version
 lzmainfo	@input	@input --help --version
 bzip2recover	@file	@file --help --version
-# Wave 8 (manual-page tools).
+# Manual-page tools.
 apropos	-e -r -w -a -s -l -M	-d,--debug -v,--verbose -r,--regex -e,--exact -w,--wildcard -a,--and -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
 whatis	-r -w -s -l -M	-d,--debug -v,--verbose -r,--regex -w,--wildcard -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
 mandb	-c -f -p -q -s -t	-c,--create -C:,--config-file: -d,--debug -f:,--filename: -p,--no-purge -q,--quiet -s,--no-straycats -t,--test -u,--user-db --help --usage -V,--version
@@ -637,7 +638,7 @@ unicode_stop	@no-args	@no-args -h,--help -V,--version
 shar	-o -q -l -L -z -B -T -c -n -x	-p,--intermix-type -C:,--compactor: -z,--gzip -j,--bzip2 -g:,--level-of-compression:,--level-for-gzip: -M,--mixed-uuencode -B,--uuencode -T,--text-files -o:,--output-prefix: -l:,--whole-size-limit: -L:,--split-size-limit: -I:,--input-file-list: -S,--stdin-file-list -n:,--archive-name: -s:,--submitter: -a,--net-headers -c,--cut-mark -t,--translate --no-character-count -D,--no-md5-digest -F,--force-prefix -d:,--here-delimiter: -V,--vanilla-operation -P,--no-piping -x,--no-check-existing -X,--query-user -m,--no-timestamp -Q,--quiet-unshar -f,--basename --no-i18n --print-text-domain-dir -q,--quiet,--silent -h,--help -v,--version
 unshar	@input -d -c -E	@input -d:,--directory: -c,--overwrite -f,--force -E:,--split-at: -e,--exit-0 -D,--debug -h,--help -v,--version
 info	@input -f -n -o -w -k -O -d --subnodes	@input -a,--all -k:,--apropos: -d:,--directory: -f:,--file: -h,--help --index-search: -n:,--node: -o:,--output: --subnodes -w,--where,--location -O,--show-options,--usage --vi-keys --strict-node-location --version
-# Wave 12 (core scheduling, utilization clamps, memory and CPU hotplug, and login accounting).
+# Core scheduling, utilization clamps, memory and CPU hotplug, and login accounting.
 # --debug in ac prints the reference's internal state and is not implemented.
 coresched	-s -d -t -v	-s:,--source: -d:,--dest: -t:,--dest-type: -v,--verbose -h,--help -V,--version
 uclampset	-m -M -p -s	-m: -M: -a,--all-tasks -p:,--pid: -s,--system -R,--reset-on-fork -v,--verbose -h,--help -V,--version

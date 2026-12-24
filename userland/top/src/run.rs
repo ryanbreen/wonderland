@@ -135,7 +135,10 @@ fn interactive(p: &Proc, mut o: Options) -> io::Result<()> {
                         None => continue,
                         Some(Action::Save) => {
                             let info = match o.save() {
-                                Ok(()) => b"Settings saved".to_vec(),
+                                Ok(path) => {
+                                    let path = path.as_os_str().as_encoded_bytes();
+                                    [b"Wrote configuration to '", path, b"'"].concat()
+                                }
                                 Err(e) => e.to_string().into_bytes(),
                             };
                             message = Some(o.message(info, width));
@@ -152,6 +155,7 @@ fn interactive(p: &Proc, mut o: Options) -> io::Result<()> {
                         }
                         Some(Action::Nice(pid, n)) => setpriority(Scope::Process, pid, n),
                         Some(Action::Kill(pid, raw)) => signal(&raw).and_then(|n| kill(pid, n)),
+                        Some(Action::Refuse(reason)) => Err(io::Error::other(reason)),
                         Some(Action::Invalid) => Err(io::ErrorKind::InvalidInput.into()),
                     };
                     match result {
@@ -184,8 +188,7 @@ Keys: P CPU, M memory, N PID, T time, R reverse, < > change sort, q quit
   l t m change summaries, n limit tasks, = reset filters, u U filter
   k signal, r nice, d/s delay, space refresh, h help
   f fields, x sort highlight, J/j alignment, 0 hide zeros, y/b/z row styles
-  V tree, v fold, o/O filters, L locate, & next, arrows scroll, C position
-Nice values are recorded without changing scheduling weights.";
+  V tree, v fold, o/O filters, L locate, & next, arrows scroll, C position";
 
 // Breenix generate_cpuinfo on x86 reports the logical index as core id.
 // As in lscpu, decode the SMT shift from CPUID (Intel SDM 2A, leaf 0BH).

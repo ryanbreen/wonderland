@@ -5,6 +5,7 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
     let p = match bu_opt::getopt_native(
         &[
             Spec::new("file", Some('F'), Arg::Required),
+            Spec::new("nis", Some('y'), Arg::Flag),
             Spec::new("verbose", Some('v'), Arg::Flag),
             Spec::new("help", Some('h'), Arg::Flag),
             Spec::new("version", Some('V'), Arg::Flag),
@@ -16,15 +17,18 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
     };
     let mut file = None;
     let mut verbose = false;
+    // domainname alone shows a name that is not set.
+    let mut strict = name != "domainname";
     for opt in p.options {
         match opt.name {
             "file" => file = opt.value,
             "verbose" => verbose = true,
+            "nis" => strict = true,
             "help" => {
                 let help = "Read the NIS domain or set it from NAME or the first name in FILE.";
                 return bu_sys::finish(
                     name,
-                    writeln!(io::stdout(), "Usage: {name} [-v] [-F FILE | NAME]\n{help}"),
+                    writeln!(io::stdout(), "Usage: {name} [-vy] [-F FILE | NAME]\n{help}"),
                 );
             }
             "version" => return Diagnostics(name).version(version, 0),
@@ -37,8 +41,11 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
             Err(e) => {
                 let mut err = io::stderr().lock();
                 let _ = write!(err, "{name}: ");
-                let _ = err.write_all(path.as_bytes());
-                let _ = writeln!(err, ": {}", bu_diag::file_error(&e));
+                if verbose {
+                    let _ = err.write_all(path.as_bytes());
+                    let _ = write!(err, ": ");
+                }
+                let _ = writeln!(err, "{}", bu_diag::file_error(&e));
                 return ExitCode::FAILURE;
             }
         },
@@ -46,7 +53,8 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
         (None, []) => None,
         _ => return Diagnostics(name).error("expected one name or file", 1),
     };
-    bu_sys::finish(
+    let mut unset = false;
+    let code = bu_sys::finish(
         name,
         (|| {
             let mut err = io::stderr().lock();
@@ -56,7 +64,12 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
                     err.write_all(&value)?;
                     writeln!(err, "'")?
                 }
-                bu_sys::nis::set(&value)
+                bu_sys::nis::set(&value).map_err(|e| match e.kind() {
+                    io::ErrorKind::PermissionDenied => {
+                        io::Error::other("you must be root to change the domain name")
+                    }
+                    _ => e,
+                })
             } else {
                 let value = bu_sys::nis::get()?;
                 if verbose {
@@ -65,9 +78,18 @@ pub fn nis(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
                     writeln!(err, "'")?
                 }
                 let mut out = io::stdout().lock();
+                if strict && matches!(value.as_slice(), b"" | b"(none)") {
+                    unset = true;
+                    return writeln!(out, "{name}: Local domain name not set");
+                }
                 out.write_all(&value)?;
                 writeln!(out)
             }
         })(),
-    )
+    );
+    if unset {
+        ExitCode::FAILURE
+    } else {
+        code
+    }
 }

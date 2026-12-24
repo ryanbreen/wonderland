@@ -11,6 +11,7 @@ pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -
 }
 pub(super) struct Output {
     file: Option<File>,
+    name: OsString,
     stderr: bool,
     style: Style,
 }
@@ -33,6 +34,7 @@ enum Field {
 impl Output {
     pub fn new(op: &str, file: Option<&OsStr>, fmt: Option<&OsStr>) -> Result<Self> {
         let stderr = file == Some(OsStr::new("/dev/stderr"));
+        let name = file;
         let file = file
             .filter(|&name| !stderr && name != "/dev/stdout")
             .map(|name| -> io::Result<File> {
@@ -52,6 +54,7 @@ impl Output {
                     bu_diag::file_error(&e)
                 )
             })?;
+        let name = name.unwrap_or(OsStr::new(""));
         let style = if let Some(f) = fmt {
             Style::Format(compile(f)?)
         } else if op.ends_with("ls") {
@@ -61,6 +64,7 @@ impl Output {
         };
         Ok(Self {
             file,
+            name: name.to_owned(),
             style,
             stderr,
         })
@@ -71,7 +75,18 @@ impl Output {
         }
         Ok(())
     }
+    /// A file that cannot be written is named in place of the entry.
     pub fn write(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
+        let result = self.put(e, s);
+        match (&self.file, result) {
+            (Some(_), Err(err)) => {
+                s.error(Path::new(&self.name), err);
+                Ok(())
+            }
+            (_, result) => result,
+        }
+    }
+    fn put(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
         let mut stderr = io::stderr();
         let terminal = self.file.is_none() && bu_sys::isatty_fd(if self.stderr { 2 } else { 1 });
         let out: &mut dyn Write = match &mut self.file {
@@ -95,10 +110,9 @@ impl Output {
                             precision,
                         } => {
                             if *code == 'Z' {
-                                eprintln!(
-                                    "find: getfilecon failed: ‘{}’: No data available",
-                                    e.path.as_os_str().as_bytes().diagnostic()
-                                );
+                                let name = e.path.as_os_str().as_bytes().diagnostic();
+                                let text = format!("getfilecon failed: ‘{name}’: No data available");
+                                DIAG.error(text, 1);
                                 s.failed = true;
                             }
                             let mut value = value(e, s.plan, *code, *time);
@@ -189,7 +203,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                     }
                 }
                 if !escape::one(&mut text, &mut input, escape::Mode::Format)
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| bu_diag::file_error(&e))?
                 {
                     fields.push(Field::Bytes(text));
                     fields.push(Field::Flush);
@@ -216,9 +230,16 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                 } else {
                     None
                 };
-                let (&c, rest) = input.split_first().ok_or("format directive ends in ‘%’")?;
+                let (&c, rest) = input
+                    .split_first()
+                    .ok_or("error: % at end of format string")?;
                 input = rest;
                 let code = c as char;
+                if "{[(".contains(code) {
+                    return Err(format!(
+                        "error: the format directive `%{code}' is reserved for future use"
+                    ));
+                }
                 let time = if "ABCT".contains(code) {
                     let (&t, rest) = input.split_first().ok_or("missing time directive")?;
                     input = rest;

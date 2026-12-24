@@ -92,6 +92,197 @@
       "env": {
         "BTEST_ROOT": "1"
       }
+    },
+    {
+      "id": "fields",
+      "argv": [
+        "-P",
+        "db",
+        "-K",
+        "UID_MIN=2000",
+        "-K",
+        "PASS_MAX_DAYS=30",
+        "-N",
+        "-g",
+        "staff",
+        "-p",
+        "$6$salt$hash",
+        "-f",
+        "7",
+        "-e",
+        "2030-01-01",
+        "-b",
+        "/srv",
+        "-c",
+        "A B",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/group"
+      ]
+    },
+    {
+      "id": "ranges",
+      "argv": [
+        "-P",
+        "db",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "ranges",
+      "tree": [
+        "db/etc/subuid",
+        "db/etc/subgid"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "same-id",
+      "argv": [
+        "-P",
+        "db",
+        "-u",
+        "1100",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "shared-id",
+      "argv": [
+        "-P",
+        "db",
+        "-o",
+        "-u",
+        "1100",
+        "-g",
+        "staff",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "aging",
+      "argv": [
+        "-P",
+        "db",
+        "-K",
+        "PASS_MAX_DAYS=-1",
+        "-K",
+        "PASS_MIN_DAYS=abc",
+        "-K",
+        "PASS_WARN_AGE=0x10",
+        "-s",
+        "",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ]
+    },
+    {
+      "id": "bad-field",
+      "argv": [
+        "-P",
+        "db",
+        "-p",
+        "a:b",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "bad-date",
+      "argv": [
+        "-P",
+        "db",
+        "-e",
+        "soon",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "bad-name",
+      "argv": [
+        "-P",
+        "db",
+        "a@b"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "linked-home",
+      "argv": [
+        "-P",
+        "db",
+        "-m",
+        "-d",
+        "/home/demo",
+        "demo"
+      ],
+      "fixture": "linked",
+      "source": "gnu",
+      "tree": [
+        "db/etc/passwd",
+        "db/home"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      }
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory."

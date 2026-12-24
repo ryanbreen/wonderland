@@ -504,7 +504,7 @@ impl Ip<'_> {
         let details = self.opt.details;
         let cached = r.flags & CLONED != 0;
         if m.kind == DELETE {
-            row.put("deleted", Json::True);
+            row.put("deleted", true);
             row.text("Deleted ")
         }
         if details || r.kind != UNICAST {
@@ -980,12 +980,11 @@ fn metrics(row: &mut Row, attrs: &Attrs) {
             }
         } else if let Unit::Time(parts) = unit {
             let whole = n / parts;
-            let text = if n % parts == 0 {
+            row.text(if whole < 1000 {
                 format!("{whole}ms")
             } else {
-                format!("{}ms", f64::from(n) / f64::from(parts))
-            };
-            row.text(text);
+                seconds(whole)
+            });
             json.push((key, whole.into()))
         } else {
             row.text(n.to_string());
@@ -994,6 +993,22 @@ fn metrics(row: &mut Row, attrs: &Attrs) {
         row.text(" ")
     }
     row.put("metrics", Json::Array(vec![Json::Object(json)]))
+}
+
+/// Milliseconds as seconds, with six digits: printf(3)'s %g.
+fn seconds(ms: u32) -> String {
+    let value = f64::from(ms) / 1000.0;
+    let text = format!("{value:.5e}");
+    let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    // Only zeros after a point say nothing.
+    let short = |s: &str| match s.contains('.') {
+        true => s.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => s.to_string(),
+    };
+    match exponent.parse().unwrap_or(0) {
+        e @ 0..=5 => format!("{}s", short(&format!("{value:.*}", 5 - e))),
+        e => format!("{}e+{e:02}s", short(digits)),
+    }
 }
 
 /// One next hop of a multipath route.
@@ -1218,6 +1233,21 @@ fn time(word: &[u8]) -> Option<(u32, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_times_are_seconds_with_six_digits() {
+        for (ms, text) in [
+            (1000, "1s"),
+            (34464, "34.464s"),
+            (1_000_000, "1000s"),
+            (1_234_567, "1234.57s"),
+            (100_000_000, "100000s"),
+            (123_456_789, "123457s"),
+            (u32::MAX, "4.29497e+06s"),
+        ] {
+            assert_eq!(super::seconds(ms), text);
+        }
+    }
 
     #[test]
     fn times() {

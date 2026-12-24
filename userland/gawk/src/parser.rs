@@ -2,11 +2,12 @@
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
 use super::{
     cli::{Config, Lint},
-    modules, raw, ByteSlice, ByteString, Unit,
+    modules, raw, value, ByteSlice, ByteString, Unit,
 };
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -58,6 +59,9 @@ pub enum Expr {
     Tuple(Vec<Expr>),
     /// Parentheses in the source. Only a program to print has them.
     Paren(Box<Expr>),
+    /// An assignment that is a whole condition, which lint warns about when it
+    /// runs. A program to print has only the assignment.
+    Tested(Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,13 +90,32 @@ pub enum Stmt {
 
 type Parsed<T> = Result<T, String>;
 
-pub fn unescape(s: &[u8], bytes: bool) -> Vec<u8> {
-    escapes(s, false, bytes, None)
+/// The value of a command-line assignment, which has no line to name.
+pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
+    // The backslash at the end stands for nothing.
+    let odd = s.iter().rev().take_while(|&&b| b == b'\\').count() % 2;
+    escapes(&s[..s.len() - odd], Kind::Text, cfg.posix, |text| {
+        eprintln!("{}: warning: {text}", cfg.name());
+    })
 }
 
-fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -> Vec<u8> {
+/// The unknown escapes that a warning has named, of strings and of patterns.
+static NAMED: [[AtomicU64; 4]; 2] = [const { [const { AtomicU64::new(0) }; 4] }; 2];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Text,
+    Pattern,
+    /// A pattern where a character that a number names stands for itself, as
+    /// --traditional has it.
+    Literal,
+}
+
+fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
+    let (ere, literal) = (kind != Kind::Text, kind == Kind::Literal);
     let mut out = Vec::with_capacity(s.len());
     let mut chars = s.iter().copied().peekable();
+    let kind = if ere { "regexp escape" } else { "escape" };
     while let Some(c) = chars.next() {
         if c != b'\\' {
             out.push(c);
@@ -111,41 +134,50 @@ fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -
             b'r' => b'\r',
             b't' => b'\t',
             b'v' => b'\x0b',
-            b'x' | b'u' | b'0'..=b'7' => {
-                let (radix, n, mut code) = match next {
-                    b'x' => (16, 2, None),
-                    b'u' => (16, 8, None),
-                    _ => (8, 2, char::from(next).to_digit(8)),
+            b'x' if posix => next,
+            b'x' | b'0'..=b'7' => {
+                let (radix, mut code) = match next {
+                    b'x' => (16, None),
+                    _ => (8, char::from(next).to_digit(8)),
                 };
-                for _ in 0..n {
+                for _ in 0..2 {
                     let Some(d) = chars.peek().and_then(|x| char::from(*x).to_digit(radix)) else {
                         break;
                     };
                     chars.next();
                     code = Some(code.unwrap_or(0) * radix + d);
                 }
-                if let Some(v) = code {
-                    if next == b'u' {
-                        if bytes {
-                            out.push(u8::try_from(v).unwrap_or(b'?'));
-                            continue;
+                match code {
+                    Some(v) => {
+                        if literal && b"$()*+.?[\\]^{|}".contains(&(v as u8)) {
+                            out.push(b'\\');
                         }
-                        let c = char::from_u32(v).unwrap_or_else(|| {
-                            if let Some((program,line))=location {
-                                eprintln!("{}: cmd. line:{line}: warning: invalid \x60\\u' escape sequence",program.diagnostic());
-                            }
-                            '?'
-                        });
-                        out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-                        continue;
+                        v as u8
                     }
-                    v as u8
-                } else {
-                    next
+                    None => {
+                        warn("no hex digits in `\\x' escape sequence");
+                        next
+                    }
                 }
             }
+            b'/' if ere => next,
+            b'"' | b'\\' if !ere => next,
             other => {
-                if ere && other != b'/' {
+                let plain = !ere || matches!(other, b'8' | b'9');
+                let bit = 1 << (other % 64);
+                if !(ere && b"$'()*+-.<>?BSW[]^`swy{|}\\".contains(&other))
+                    && NAMED[usize::from(ere)][usize::from(other / 64)].fetch_or(bit, Relaxed) & bit
+                        == 0
+                {
+                    let shown = [other];
+                    let shown = shown.diagnostic();
+                    warn(&if plain {
+                        format!("{kind} sequence `\\{shown}' treated as plain `{shown}'")
+                    } else {
+                        format!("{kind} sequence `\\{shown}' is not a known regexp operator")
+                    });
+                }
+                if !plain {
                     out.push(b'\\')
                 }
                 other
@@ -156,11 +188,24 @@ fn escapes(s: &[u8], ere: bool, bytes: bool, location: Option<(&[u8], usize)>) -
     out
 }
 
+/// The part of a pattern that an error shows, which has the length of what
+/// the escapes in it stand for.
+pub(super) fn shown(s: &[u8], posix: bool) -> &[u8] {
+    let slashes = escapes(s, Kind::Pattern, posix, |_| {}).len();
+    let kept = s.windows(2).filter(|pair| pair == br"\/").count();
+    &s[..s.len().min(slashes + kept)]
+}
+
 // bu-regex uses POSIX bracket syntax. Quote escaped members as
 // single collating elements so even ']' and '-' retain literal meaning.
-pub(super) fn regex_pattern(s: &[u8], bytes: bool) -> Vec<u8> {
+pub(super) fn regex_pattern(s: &[u8], cfg: &Config, warn: impl Fn(&str)) -> Vec<u8> {
+    let kind = if cfg.traditional && !cfg.posix {
+        Kind::Literal
+    } else {
+        Kind::Pattern
+    };
     // Both computed patterns and slash literals get one ERE escape pass.
-    let s = escapes(s, true, bytes, None);
+    let s = escapes(s, kind, cfg.posix, warn);
     let mut out = ByteString::default();
     let mut chars = s.units().peekable();
     let mut class = false;
@@ -235,9 +280,14 @@ pub fn shared(id: &str) -> bool {
     id.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-fn number_len(s: &str) -> usize {
-    if s.starts_with("0x") || s.starts_with("0X") {
-        return 2 + s.bytes().skip(2).take_while(u8::is_ascii_hexdigit).count();
+/// The length of the number at the start of S. The original awk knows only
+/// decimal ones, and reads 0x as 0 and a name.
+fn number_len(s: &str, traditional: bool) -> usize {
+    if !traditional && (s.starts_with("0x") || s.starts_with("0X")) {
+        let digits = s.bytes().skip(2).take_while(u8::is_ascii_hexdigit).count();
+        if digits > 0 {
+            return 2 + digits;
+        }
     }
     let digits = |i| s.bytes().skip(i).take_while(u8::is_ascii_digit).count();
     let mut n = digits(0);
@@ -263,13 +313,14 @@ struct Parser<'a> {
     source_len: usize,
     traditional: bool,
     posix: bool,
-    bytes: bool,
     /// Keep what only the printed source needs.
     keep: bool,
     comments: &'a RefCell<BTreeMap<usize, usize>>,
     cfg: &'a Config,
     /// One bit for each word already warned about.
     warned: u64,
+    /// How many expressions in parentheses have been read.
+    groups: usize,
     /// The namespace, or nothing for awk.
     space_name: &'a str,
     /// The parameters of the function being read.
@@ -325,7 +376,7 @@ impl<'a> Parser<'a> {
                 .count()
         } else if b[0].is_ascii_digit() || b[0] == b'.' && b.get(1).is_some_and(u8::is_ascii_digit)
         {
-            number_len(s)
+            number_len(s, self.traditional)
         } else {
             [
                 "**=", "**", "==", "!=", "<=", ">=", "++", "--", "&&", "||", "!~", "+=", "-=",
@@ -374,19 +425,24 @@ impl<'a> Parser<'a> {
                 first = true
             } else if c == if ere { '/' } else { '"' } {
                 self.scan(&body[i + 1..]);
-                return Ok(if ere {
-                    raw(&body[..i])
-                } else {
-                    let line = self
-                        .lines_at
-                        .partition_point(|&start| start <= self.source_len - body.len());
-                    escapes(
-                        &raw(&body[..i]),
-                        false,
-                        self.bytes,
-                        Some((self.program_name, line)),
-                    )
+                let line = self
+                    .lines_at
+                    .partition_point(|&start| start <= self.source_len - body.len());
+                let text = raw(&body[..i]);
+                let kind = if ere { Kind::Pattern } else { Kind::Text };
+                let plain = escapes(&text, kind, self.posix, |text| {
+                    let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
+                    eprintln!("{name}: {place}: warning: {text}");
                 });
+                // Without these, nothing can be wrong. An escape may stand
+                // for one of the others.
+                if ere && text.iter().any(|b| b"([{\\".contains(b)) {
+                    let checked = super::pattern::Pattern::build(&text, self.cfg, false, |_| {});
+                    if let Err(e) = checked {
+                        return Err(format!("error: {e}"));
+                    }
+                }
+                return Ok(if ere { text } else { plain });
             }
         }
         Err(if ere {
@@ -458,8 +514,38 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         self.warned |= 1 << i;
+        if matches!(word, "**" | "**=") && self.cfg.lint != Lint::Old {
+            return self.warn(&format!("POSIX does not allow operator `{word}'"));
+        }
         let operator = if name(word) { "" } else { "operator " };
         self.warn(&format!("{operator}`{word}' is {text}"))
+    }
+    /// Warn about something that any kind of lint looks for.
+    fn remark(&self, text: &str) -> Parsed<()> {
+        // The program is read again for its profile.
+        if self.cfg.lint == Lint::Off || self.keep && self.cfg.profile.is_some() {
+            return Ok(());
+        }
+        self.warn(text)
+    }
+    /// Warn that a pattern among ARGS is matched with the record at once.
+    fn truth_values(&self, args: &[Expr]) {
+        // The program is read again for its profile.
+        if self.keep && self.cfg.profile.is_some() {
+            return;
+        }
+        let place = self.cfg.place(self.spot().line);
+        for (i, _) in args
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, Expr::Regex(_)))
+        {
+            eprintln!(
+                "{}: {place}: warning: regexp constant for parameter #{} yields boolean value",
+                self.program_name.diagnostic(),
+                i + 1
+            );
+        }
     }
     fn warn(&self, text: &str) -> Parsed<()> {
         if self.cfg.lint == Lint::Fatal {
@@ -524,6 +610,7 @@ impl<'a> Parser<'a> {
             "(" => {
                 self.pop();
                 let mut args = self.expr_list(")")?;
+                self.groups += usize::from(args.len() == 1);
                 match args.len() {
                     0 => Err("empty expression".into()),
                     1 if self.keep => Ok(Expr::Paren(Box::new(args.remove(0)))),
@@ -562,11 +649,22 @@ impl<'a> Parser<'a> {
                 if self.traditional {
                     return Err("indirect function calls are a gawk extension".into());
                 }
+                self.truth_values(&args);
                 Ok(Expr::Call(format!("@{id}"), args))
             }
             "@" => {
                 self.pop();
-                let pattern = Expr::Regex(self.literal(true)?);
+                let pattern = self.literal(true).map_err(|err| {
+                    if !err.starts_with("error: ") {
+                        return err;
+                    }
+                    let line = self
+                        .lines_at
+                        .partition_point(|&start| start <= self.source_len - self.rest.len());
+                    let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
+                    format!("{err}\n{name}: {place}: fatal: could not make typed regex")
+                });
+                let pattern = Expr::Regex(pattern?);
                 Ok(Expr::Unary("@".into(), Box::new(pattern)))
             }
             "BEGINFILE" | "ENDFILE" if !self.traditional => {
@@ -640,6 +738,9 @@ impl<'a> Parser<'a> {
                 }
                 if (builtin || !self.space) && self.eat("(") {
                     let args = self.expr_list(")")?;
+                    if matches!(s, "and" | "or" | "xor") && builtin && args.len() < 2 {
+                        return Err(format!("fatal: {s}: called with less than two arguments"));
+                    }
                     if builtin && !super::builtins::arity(s).contains(&args.len()) {
                         return Err(format!(
                             "{} is invalid as number of arguments for {s}",
@@ -649,10 +750,15 @@ impl<'a> Parser<'a> {
                     let id = if builtin {
                         s.into()
                     } else {
+                        self.truth_values(&args);
                         self.qualified(full)
                     };
                     Ok(Expr::Call(id, args))
                 } else if s == "length" {
+                    if self.warned & LENGTH == 0 {
+                        self.warned |= LENGTH;
+                        self.remark("call of `length' without parentheses is not portable")?;
+                    }
                     Ok(Expr::Call(s.into(), Vec::new()))
                 } else {
                     Ok(Expr::Var(self.variable(full)))
@@ -671,6 +777,7 @@ impl<'a> Parser<'a> {
                         .to_string()
                 } else if s.starts_with('0')
                     && s.len() > 1
+                    && !self.traditional
                     && s.bytes().all(|x| matches!(x, b'0'..=b'7'))
                 {
                     u128::from_str_radix(s, 8)
@@ -774,7 +881,8 @@ impl<'a> Parser<'a> {
                     if matches!(op, "&&" | "||") {
                         self.lines()
                     }
-                    let right = self.expression(
+                    let grouped = self.tok == "(";
+                    let mut right = self.expression(
                         if matches!(power, 1 | 13) {
                             power
                         } else {
@@ -782,6 +890,14 @@ impl<'a> Parser<'a> {
                         },
                         printing,
                     )?;
+                    // As in x && y = 1, where only y can be assigned to.
+                    let assigned = matches!(
+                        self.tok,
+                        "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" | "**="
+                    );
+                    if matches!(power, 3 | 4 | 6 | 8) && assigned && !grouped && lvalue(&right) {
+                        right = self.assignment(right, printing)?;
+                    }
                     let op = match op {
                         "**" => "^",
                         "**=" => "^=",
@@ -794,6 +910,21 @@ impl<'a> Parser<'a> {
         }
         self.depth -= 1;
         Ok(left)
+    }
+    /// Assign to TO, which is the right side of a comparison or a condition.
+    fn assignment(&mut self, to: Expr, printing: bool) -> Parsed<Expr> {
+        self.note(self.tok)?;
+        let op = match self.pop() {
+            "**=" => "^=",
+            op => op,
+        };
+        let value = self.expression(1, printing)?;
+        let e = Expr::Binary(op.into(), Box::new(to), Box::new(value));
+        Ok(if self.keep {
+            Expr::Paren(Box::new(e))
+        } else {
+            e
+        })
     }
     fn enter(&mut self) -> Parsed<()> {
         if self.depth >= 128 {
@@ -829,9 +960,60 @@ impl<'a> Parser<'a> {
         let line = self.lines_at.partition_point(|&start| start <= at);
         Spot { line, at }
     }
+    /// The text of a constant that a case can name. Two cases are the same if
+    /// their texts are. A whole number has all of its digits then, and another one
+    /// at most six.
+    fn constant(&self, e: &Expr) -> Option<Vec<u8>> {
+        let (sign, digits) = match e {
+            Expr::Str(s) => return Some(s.clone()),
+            Expr::Num(s) => (1., s),
+            Expr::Unary(op, e) => match (op.as_str(), &**e) {
+                ("-", Expr::Num(s)) => (-1., s),
+                ("+", Expr::Num(s)) => (1., s),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let n = sign * digits.parse::<f64>().ok()?;
+        let mut text = Vec::new();
+        if n.fract() == 0. || n.is_infinite() {
+            // With -M, a number without an exponent keeps the digits that a double
+            // cannot hold.
+            let (whole, rest) = digits.split_once('.').unwrap_or((digits, ""));
+            let exact =
+                whole.bytes().all(|b| b.is_ascii_digit()) && rest.bytes().all(|b| b == b'0');
+            if self.cfg.big && value::whole(n).is_none() && exact {
+                text.extend_from_slice(if sign < 0. { b"-" } else { b"" });
+                text.extend_from_slice(whole.trim_start_matches('0').as_bytes());
+            } else {
+                text.extend_from_slice(value::number(n).as_ref());
+            }
+            return Some(text);
+        }
+        value::float(&mut text, n, b'g', 6);
+        Some(text)
+    }
     fn condition(&mut self) -> Parsed<Expr> {
         self.need("(")?;
         let e = self.expr()?;
+        self.need(")")?;
+        Ok(e)
+    }
+    /// The condition of an if or a loop.
+    fn tested(&mut self) -> Parsed<Expr> {
+        let grouped = self.tok == "(";
+        let e = self.expr()?;
+        let assigns = matches!(&e, Expr::Binary(op, to, _)
+            if op == "=" && matches!(**to, Expr::Var(_) | Expr::Field(_)));
+        Ok(if assigns && !grouped && !self.keep {
+            Expr::Tested(Box::new(e))
+        } else {
+            e
+        })
+    }
+    fn test(&mut self) -> Parsed<Expr> {
+        self.need("(")?;
+        let e = self.tested()?;
         self.need(")")?;
         Ok(e)
     }
@@ -886,7 +1068,7 @@ impl<'a> Parser<'a> {
                 let mut no = loop {
                     let spot = self.spot();
                     self.pop();
-                    let test = self.condition()?;
+                    let test = self.test()?;
                     let mut yes = self.branch()?;
                     self.lines();
                     if self.keep && self.tok == "else" {
@@ -915,7 +1097,7 @@ impl<'a> Parser<'a> {
             }
             "while" => {
                 self.pop();
-                return Ok(Stmt::While(self.condition()?, self.body()?));
+                return Ok(Stmt::While(self.test()?, self.body()?));
             }
             "for" => {
                 self.pop();
@@ -942,7 +1124,10 @@ impl<'a> Parser<'a> {
                     return Err("invalid for loop".into());
                 }
                 self.need(";")?;
-                let test = self.before(";")?;
+                let test = match self.tok {
+                    ";" => None,
+                    _ => Some(self.tested()?),
+                };
                 self.need(";")?;
                 let step = self.before(")")?;
                 self.need(")")?;
@@ -956,13 +1141,24 @@ impl<'a> Parser<'a> {
                 self.need("{")?;
                 self.separators();
                 let mut arms = Vec::new();
+                let (first, mut seen, mut twice) = (self.rest, HashSet::new(), None);
                 while !self.eat("}") {
                     let label = if self.eat("default") {
+                        if !seen.insert(None) {
+                            twice.get_or_insert("`default' detected in switch body".into());
+                        }
                         None
                     } else {
                         self.note("case")?;
                         self.need("case")?;
-                        Some(self.expr()?)
+                        let label = self.expr()?;
+                        if let Some(value) = self.constant(&label) {
+                            if !seen.insert(Some(value.clone())) {
+                                let value = value.as_slice().diagnostic();
+                                twice.get_or_insert(format!("case values in switch body: {value}"));
+                            }
+                        }
+                        Some(label)
                     };
                     self.need(":")?;
                     self.separators();
@@ -978,6 +1174,11 @@ impl<'a> Parser<'a> {
                     }
                     arms.push((label, arm));
                 }
+                if let Some(what) = twice {
+                    // The place is that of the first case.
+                    self.rest = first;
+                    return Err(format!("error: duplicate {what}"));
+                }
                 return Ok(Stmt::Switch(x, arms));
             }
             _ => {}
@@ -988,7 +1189,7 @@ impl<'a> Parser<'a> {
                 let body = self.body()?;
                 self.lines();
                 self.need("while")?;
-                Stmt::Do(body, self.condition()?)
+                Stmt::Do(body, self.test()?)
             }
             "print" | "printf" => {
                 let formatted = self.pop() == "printf";
@@ -1063,7 +1264,14 @@ impl<'a> Parser<'a> {
                 self.pop();
                 Stmt::Continue
             }
-            _ => Stmt::Expr(self.expr()?),
+            _ => {
+                let groups = self.groups;
+                let e = self.expr()?;
+                if self.groups == groups && effectless(&e) {
+                    self.remark("statement has no effect")?;
+                }
+                Stmt::Expr(e)
+            }
         };
         if !self.end() {
             return Err("expected end of statement".into());
@@ -1143,6 +1351,7 @@ impl<'a> Parser<'a> {
                 }
                 let id = self.ident()?;
                 let known = result.functions.contains_key(&id)
+                    || self.cfg.vars.iter().any(|(name, _)| *name == id)
                     || modules::function(&self.cfg.modules, &id).is_some();
                 if known {
                     return Err(format!("error: function name `{id}' previously defined"));
@@ -1235,6 +1444,15 @@ impl<'a> Parser<'a> {
     }
 }
 
+impl Expr {
+    /// The name, if this is a variable.
+    pub fn variable(&self) -> Option<&str> {
+        match self {
+            Self::Var(name) => Some(name),
+            _ => None,
+        }
+    }
+}
 fn lvalue(e: &Expr) -> bool {
     matches!(e, Expr::Var(_) | Expr::Field(_) | Expr::Index(_, _))
 }
@@ -1254,6 +1472,45 @@ const OLD: [&str; 22] = [
     "match", "atan2", "cos", "sin", "rand", "srand", "tolower", "toupper", "**", "**=", "^", "^=",
 ];
 /// What only gawk has.
+/// The words of the language that are not functions of ours.
+pub const KEYWORDS: [&str; 36] = [
+    "BEGIN",
+    "BEGINFILE",
+    "END",
+    "ENDFILE",
+    "asort",
+    "asorti",
+    "break",
+    "case",
+    "continue",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "eval",
+    "exit",
+    "for",
+    "func",
+    "function",
+    "gensub",
+    "getline",
+    "gsub",
+    "if",
+    "in",
+    "include",
+    "load",
+    "match",
+    "namespace",
+    "next",
+    "nextfile",
+    "patsplit",
+    "print",
+    "printf",
+    "return",
+    "split",
+    "sub",
+    "switch",
+];
 pub const NEW: [&str; 27] = [
     "BEGINFILE",
     "ENDFILE",
@@ -1310,10 +1567,10 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         source_len: source.len(),
         traditional: cfg.traditional,
         posix: cfg.posix,
-        bytes: cfg.bytes,
         keep,
         cfg,
         warned: 0,
+        groups: 0,
         space_name: "",
         params: Vec::new(),
         breaks: 0,
@@ -1328,10 +1585,63 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     p.scan(source);
     let mut program = p.program().map_err(|err| complaint(cfg, &p, &err))?;
     program.comments = comments.take().into_iter().collect();
+    if !keep || cfg.profile.is_none() {
+        uncalled(cfg, &program)?;
+    }
     if !keep {
         check(cfg, &program)?;
     }
     Ok(program)
+}
+
+/// The bit for `length' among the words already warned about.
+const LENGTH: u64 = 1 << 63;
+
+/// Does a statement that is only E do nothing? The reference also finds no
+/// effect in fewer expressions than there are: it takes a concatenation, a
+/// choice, and the counts of records and fields for something that acts.
+fn effectless(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) => true,
+        Expr::Var(id) => !matches!(id.as_str(), "NF" | "NR" | "FNR"),
+        Expr::Field(e) => effectless(e),
+        Expr::Index(array, keys) => effectless(array) && keys.iter().all(effectless),
+        Expr::Tuple(items) => items.iter().all(effectless),
+        Expr::Unary(op, e) => matches!(op.as_str(), "-" | "!") && effectless(e),
+        Expr::Binary(op, a, b) => {
+            let constant = |e: &Expr| matches!(e, Expr::Num(_) | Expr::Str(_));
+            if op == " " && constant(a) && constant(b) {
+                return true;
+            }
+            let compares = matches!(op.as_str(), "==" | "!=" | "<=" | ">=");
+            (compares || op != " " && !op.ends_with('=')) && effectless(a) && effectless(b)
+        }
+        _ => false,
+    }
+}
+
+/// Warn about the functions that no call names.
+fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
+    if cfg.lint == Lint::Off {
+        return Ok(());
+    }
+    let mut called = HashSet::new();
+    visit(program, &mut |e, _| {
+        if let Expr::Call(id, _) = e {
+            called.insert(id.as_str());
+        }
+    });
+    let mut idle: Vec<_> = program.functions.keys().map(String::as_str).collect();
+    idle.retain(|id| !called.contains(id));
+    idle.sort_unstable();
+    for id in idle {
+        let text = format!("function `{id}' defined but never called directly");
+        if cfg.lint == Lint::Fatal {
+            return Err(format!("fatal: {text}"));
+        }
+        eprintln!("{}: warning: {text}", cfg.name());
+    }
+    Ok(())
 }
 
 /// Look for mistakes that only the whole program shows.
@@ -1340,8 +1650,8 @@ fn check(cfg: &Config, program: &Program) -> Parsed<()> {
     let zero = |e: &Expr| matches!(e, Expr::Num(n) if n.parse() == Ok(0.));
     let mut look = |local: &[String], e: &Expr, line| {
         let message = match e {
-            Expr::Binary(op, a, b)
-                if matches!(op.as_str(), "/" | "%") && matches!(**a, Expr::Num(_)) && zero(b) =>
+            Expr::Binary(op, _, b)
+                if matches!(op.as_str(), "/" | "%") && zero(b) =>
             {
                 let which = if op == "%" { " in `%'" } else { "" };
                 format!("error: division by zero attempted{which}")
@@ -1423,21 +1733,6 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
 pub fn visit<'a>(program: &'a Program, f: &mut dyn FnMut(&'a Expr, usize)) {
     let items = program.items();
     items.iter().for_each(|item| program.visit(item, f));
-}
-/// The variables of the program that are not local to a function.
-pub fn globals(program: &Program) -> std::collections::BTreeSet<&str> {
-    let mut names = std::collections::BTreeSet::new();
-    for item in program.items() {
-        let local = program.local(&item);
-        program.visit(&item, &mut |e, _| {
-            if let Expr::Var(id) = e {
-                if !local.contains(id) {
-                    names.insert(id.as_str());
-                }
-            }
-        });
-    }
-    names
 }
 pub enum Item<'a> {
     Rule(usize),
@@ -1536,7 +1831,9 @@ fn expressions<'a>(e: &'a Expr, line: usize, f: &mut dyn FnMut(&'a Expr, usize))
     f(e, line);
     match e {
         Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) | Expr::Var(_) => {}
-        Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) => expressions(a, line, f),
+        Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) | Expr::Tested(a) => {
+            expressions(a, line, f)
+        }
         Expr::Index(a, args) => {
             expressions(a, line, f);
             args.iter().for_each(|e| expressions(e, line, f));

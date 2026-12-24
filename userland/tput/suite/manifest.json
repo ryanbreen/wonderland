@@ -21,6 +21,24 @@
     {"id": "vt-clear", "argv": ["-T", "vt100", "clear"], "source": "gnu"},
     {"id": "raw-capability", "argv": ["-T", "xterm", {"hex": "61ff62e9"}], "source": "gnu", "env": {}},
     {"id": "screen-attributes", "argv": ["-T", "screen", "sgr0"], "source": "gnu", "env": {}},
-    {"id": "bold", "argv": ["bold"], "env": {"TERM": "xterm-256color"}, "source": "gnu"}
+    {"id": "bold", "argv": ["bold"], "env": {"TERM": "xterm-256color"}, "source": "gnu"},
+    {"id": "own-clear", "argv": ["clear"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "cannot-clear", "argv": ["clear"], "env": {"TERMINFO": ".", "TERM": "paper"}, "fixture": "terms", "source": "gnu"},
+    {"id": "flags", "argv": ["am", "hs", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "false-flag", "argv": ["xenl", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "numbers", "argv": ["it", "colors", "xmc"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "other-strings", "argv": ["kbs", "tsl", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "missing-string", "argv": ["smcup", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "several", "argv": ["cup", "1", "2", "3", "setaf", "12", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "raw-string", "argv": ["cup"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "word-parameter", "argv": ["cup", "1", "x"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "text-parameters", "argv": ["Ms", "c", "text"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "all-attributes", "argv": ["sgr", "1", "0", "0", "0", "0", "1"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "pattern", "argv": ["u8", "bold"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "extended-flag", "argv": ["Tc"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "extended-unknown", "argv": ["Tc"], "env": {"TERMINFO": ".", "TERM": "plain"}, "fixture": "terms", "source": "gnu"},
+    {"id": "no-type", "argv": ["bold"], "env": {"TERMINFO": "."}, "fixture": "terms", "source": "gnu"},
+    {"id": "lines-that-fail", "argv": ["-S"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "stop-at-unknown", "argv": ["-S"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"}
   ]
 }

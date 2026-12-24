@@ -1,0 +1,99 @@
+_F_O_O(3)                      Library Functions Manual                    _F_O_O(3)
+
+SSYYNNOOPPSSIISS
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx
+           [--aa          _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b         _c_c_c_c_c_c_c_c_c_c_c]
+           [--aa         _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b          _c_c_c_c_c_c_c_c_c_c_c]
+           [--aa          _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b         _c_c_c_c_c_c_c_c_c_c_c]
+           [--aa         _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b          _c_c_c_c_c_c_c_c_c_c_c]
+           [--aa          _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b         _c_c_c_c_c_c_c_c_c_c_c]
+           [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo (--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c)
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx
+           (--aa         _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b          _c_c_c_c_c_c_c_c_c_c_c)
+           (--aa          _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b         _c_c_c_c_c_c_c_c_c_c_c)
+           (--aa         _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b          _c_c_c_c_c_c_c_c_c_c_c)
+           (--aa          _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b         _c_c_c_c_c_c_c_c_c_c_c)
+           (--aa         _a_a_a_a_a_a_a_a_a_a          _b_b_b_b_b_b_b_b_b_b_b_b_b          _c_c_c_c_c_c_c_c_c_c_c)
+           (--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c)
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx     [--aa     _a_a_a_a_a_a_a_a_a_a    _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c]  [--aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   [--aa
+           _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c]  [--aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   [--aa
+           _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c
+           --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c  --aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c --aa _a_a_a_a_a_a_a_a_a_a
+           _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c
+       ffoooo --bb [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx   --bb   [--aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c]  --bb  [--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] --bb [--aa
+           _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   --bb    [--aa    _a_a_a_a_a_a_a_a_a_a
+           _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   --bb   [--aa   _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c] --bb [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx   [--aa    [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           [--aa                                  [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           [--aa                                  [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           [--aa                                  [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           [--aa                                  [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+           [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx     [--aa     _a_a_a_a_a_a_a_a_a_a    _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c]  [--aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   [--aa
+           _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b
+           _c_c_c_c_c_c_c_c_c_c_c]  [--aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b   _c_c_c_c_c_c_c_c_c_c_c]   [--aa
+           _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g
+           xxxxxxxxxxxxxxxxxxxxxxxxxxx  _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a
+           _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a
+           _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a
+           _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g
+
+DDEESSCCRRIIPPTTIIOONN
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx [--aa _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c]
+       [--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]  [--aa  _a_a_a_a_a_a_a_a_a_a
+       _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo (--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c)
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx  (--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c)
+       (--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c) (--aa _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c)  (--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c) (--aa _a_a_a_a_a_a_a_a_a_a
+       _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c) (--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c)
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx [--aa _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c]
+       [--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]  [--aa  _a_a_a_a_a_a_a_a_a_a
+       _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx  --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c --aa
+       _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c  --aa   _a_a_a_a_a_a_a_a_a_a   _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c  --aa  _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c  --aa  _a_a_a_a_a_a_a_a_a_a
+       _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c --aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c
+       ffoooo --bb [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx    --bb    [--aa    _a_a_a_a_a_a_a_a_a_a    _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c]  --bb  [--aa  _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c]  --bb  [--aa
+       _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] --bb [--aa  _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c]  --bb  [--aa  _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b  _c_c_c_c_c_c_c_c_c_c_c]  --bb  [--aa
+       _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]] [--aa  [--bb
+       _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b]]  [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]] [--aa [--bb
+       _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]] [--aa [--bb _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]  [--aa  [--bb
+       _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b]]
+       ffoooo [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx  [--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a  _b_b_b_b_b_b_b_b_b_b_b_b_b
+       _c_c_c_c_c_c_c_c_c_c_c]  [--aa  _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a
+       _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c] [--aa _a_a_a_a_a_a_a_a_a_a _b_b_b_b_b_b_b_b_b_b_b_b_b _c_c_c_c_c_c_c_c_c_c_c]
+       ffoooo _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g
+       xxxxxxxxxxxxxxxxxxxxxxxxxxx _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a  _b_b_b
+       _c_c_c_c  _d_d_d_d  _e_e_e_e  _f_f_f_f  _g_g_g_g _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a _b_b_b
+       _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g _a_a_a_a _b_b_b _c_c_c_c _d_d_d_d _e_e_e_e  _f_f_f_f  _g_g_g_g  _a_a_a_a  _b_b_b
+       _c_c_c_c _d_d_d_d _e_e_e_e _f_f_f_f _g_g_g_g
+
+Debian                          January 1, 2020                         _F_O_O(3)

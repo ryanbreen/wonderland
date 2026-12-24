@@ -1,0 +1,4 @@
+net.ipv4.neigh.lo.base_reachable_time_ms
+net.ipv4.neigh.lo.retrans_time_ms
+net.ipv6.neigh.lo.base_reachable_time_ms
+net.ipv6.neigh.lo.retrans_time_ms

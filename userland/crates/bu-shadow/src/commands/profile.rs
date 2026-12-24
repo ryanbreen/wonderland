@@ -20,7 +20,7 @@ fn shells(root: &Path) -> Result<Vec<Vec<u8>>> {
 }
 pub(super) fn list(root: &Path, a: &Args) -> Result<()> {
     if !a.0.operands.is_empty() || a.has("shell") {
-        return Err("incompatible options".into());
+        return Err(Kind::Combination.with("incompatible options"));
     }
     let mut out = io::stdout().lock();
     for s in shells(root)? {
@@ -71,6 +71,34 @@ fn absent_restriction_leaves_profile_read_only() {
     assert_eq!(allowed(root, 0).unwrap(), b"frwh");
 }
 
+/// Refuse a field that the record cannot hold, or that a phone number is not,
+/// and warn of bytes that are not ASCII, in the original's words.
+fn check_fields(profile: &[Vec<u8>]) -> Result<()> {
+    for (i, field) in profile.iter().enumerate() {
+        let name = shown(field);
+        let bad = |b: &u8| b.is_ascii_control() || *b == b':' || i < 4 && b",=".contains(b);
+        let wide = !field.is_ascii();
+        if field.iter().any(bad) || wide && (i == 2 || i == 3) {
+            return Err(match i {
+                0 => format!("invalid name: '{name}'"),
+                1 => format!("invalid room number: '{name}'"),
+                2 => format!("invalid work phone: '{name}'"),
+                3 => format!("invalid home phone: '{name}'"),
+                _ => format!("'{name}' contains illegal characters"),
+            }
+            .into());
+        }
+        if wide {
+            match i {
+                0 => eprintln!("chfn: name with non-ASCII characters: '{name}'"),
+                1 => eprintln!("chfn: room number with non-ASCII characters: '{name}'"),
+                _ => eprintln!("chfn: '{name}' contains non-ASCII characters"),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn change(
     root: &Path,
     db: &mut Db,
@@ -97,10 +125,16 @@ pub(super) fn change(
         if uid != 0 && (!list.contains(&row[6]) || !list.contains(&shell)) {
             return Err("restricted shell".into());
         }
-        let executable = root.join(path(&shell[1..]));
-        let m = fs::metadata(executable).map_err(ioerr)?;
-        if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
-            return Err("shell is not executable".into());
+        let warn = |why: &str| eprintln!("chsh: Warning: {} {why}", shown(&shell));
+        if !list.contains(&shell) {
+            warn("is an invalid shell");
+        }
+        match fs::metadata(root.join(path(&shell[1..]))) {
+            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {}
+            Ok(_) if uid != 0 => return Err("shell is not executable".into()),
+            Err(e) if uid != 0 => return Err(ioerr(e).into()),
+            Ok(_) => warn("is not executable"),
+            Err(_) => warn("does not exist"),
         }
         row[6] = shell;
         return Ok(());
@@ -111,9 +145,10 @@ pub(super) fn change(
         a.get("office-phone").or(a.get("work-phone")),
         a.get("home-phone"),
     ];
-    let interactive = fields.iter().all(Option::is_none);
+    let other = a.get("other");
+    let interactive = other.is_none() && fields.iter().all(Option::is_none);
     let valid = allowed(root, uid)?;
-    if valid.is_empty() {
+    if valid.is_empty() || uid != 0 && other.is_some() {
         return Err("field change restricted".into());
     }
     let mut profile: Vec<_> = row[4]
@@ -145,14 +180,13 @@ pub(super) fn change(
         } else {
             continue;
         };
-        if data
-            .iter()
-            .any(|b| b.is_ascii_control() || b":,=".contains(b))
-        {
-            return Err("invalid profile field".into());
-        }
         profile[i] = data
     }
+    if let Some(other) = other {
+        profile.truncate(4);
+        profile.push(other.to_vec());
+    }
+    check_fields(&profile)?;
     row[4] = profile.join(&b',');
     // getpwent packs these five strings, each with a trailing NUL.
     let packed: usize = [0, 1, 4, 5, 6].iter().map(|&i| row[i].len() + 1).sum();

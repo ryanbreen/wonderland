@@ -13,11 +13,12 @@ const OPTIONS: &[Spec] = &[
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("remove", Some('r'), Arg::Flag),
     Spec::new("dry-run", Some('n'), Arg::Flag),
+    Spec::short_only("ask", 'i'),
     Spec::new("spool", Some('c'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: crontab [-u USER] [-e | -l | -r | [-n] [FILE]]\nInstall a personal schedule from FILE, defaulting to stdin. -n checks syntax only.\n-e opens VISUAL or EDITOR, -l lists the table, and -r removes it.\n-c DIR operates without installed privileges on a private scratch spool.";
+const HELP:&str="Usage: crontab [-u USER] [-e | -l | [-i] -r | [-n] [FILE]]\nInstall a personal schedule from FILE, defaulting to stdin. -n checks syntax only.\n-e opens VISUAL or EDITOR, -l lists the table, and -r removes it, after a question with -i.\n-c DIR operates without installed privileges on a private scratch spool.";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -26,12 +27,16 @@ fn bad(s: &str) -> io::Error {
 #[derive(Debug)]
 enum Refusal {
     Usage(&'static str),
-    Plain(&'static str),
+    Plain(String),
+}
+fn plain(line: impl Into<String>) -> io::Error {
+    Refusal::Plain(line.into()).into()
 }
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Usage(s) | Self::Plain(s) => f.write_str(s),
+            Self::Usage(s) => f.write_str(s),
+            Self::Plain(s) => f.write_str(s),
         }
     }
 }
@@ -78,7 +83,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     writeln!(io::stderr(), "crontab: usage error: {s}\n{HELP}")
                 }
                 Some(Refusal::Plain(s)) => writeln!(io::stderr(), "{s}"),
-                None => writeln!(io::stderr(), "crontab: {e}"),
+                None => writeln!(io::stderr(), "crontab: {}", bu_diag::file_error(&e)),
             };
             ExitCode::from(1)
         }
@@ -88,6 +93,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 use bu_cron::spool::{self, denied};
 use std::{
     fs::{self, File, OpenOptions},
+    io::BufRead,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
@@ -96,6 +102,12 @@ fn allowed(uid: u32, name: &OsStr) -> io::Result<()> {
     if uid == 0 {
         return Ok(());
     }
+    let refused = || {
+        let who = name.display();
+        plain(format!(
+            "You ({who}) are not allowed to use this program (crontab)\nSee crontab(1) for more information"
+        ))
+    };
     for (path, permit) in [("/etc/cron.allow", true), ("/etc/cron.deny", false)] {
         match fs::read(path) {
             Ok(bytes) => {
@@ -106,14 +118,83 @@ fn allowed(uid: u32, name: &OsStr) -> io::Result<()> {
                 {
                     Ok(())
                 } else {
-                    Err(denied())
+                    Err(refused())
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+            // A list that cannot be read refuses everyone, as crontab(1) says.
+            Err(_) => return Err(refused()),
         }
     }
     Ok(())
+}
+/// What an installed set-user-ID or set-group-ID bit grants. The user's own files
+/// and the editor never see it.
+#[derive(Clone, Copy)]
+struct Rights {
+    uid: u32,
+    gid: u32,
+    root: bool,
+    group: Option<u32>,
+}
+impl Rights {
+    fn held() -> io::Result<Self> {
+        let (uid, euid) = bu_sys::user_ids();
+        let (gid, egid) = (bu_sys::real_gid(), bu_sys::effective_gid());
+        if uid != euid && euid != 0 {
+            return Err(denied());
+        }
+        Ok(Self {
+            uid,
+            gid,
+            root: uid != euid,
+            group: (gid != egid).then_some(egid),
+        })
+    }
+    fn change(self, root: Option<u32>, group: Option<u32>) -> io::Result<()> {
+        use bu_sys::process::{setresgid, setresuid};
+        // Root's ID changes the group's, so it is taken first and given up last.
+        let raise = root == Some(0);
+        if raise {
+            setresuid(self.uid, 0, 0)?;
+        }
+        if let Some(gid) = group {
+            setresgid(self.gid, gid, self.group.unwrap_or(gid))?;
+        }
+        if let Some(uid) = root.filter(|_| !raise) {
+            setresuid(self.uid, uid, 0)?;
+        }
+        Ok(())
+    }
+    /// Act as the caller, and keep the way back.
+    fn lower(self) -> io::Result<()> {
+        self.change(self.root.then_some(self.uid), self.group.map(|_| self.gid))?;
+        self.check(self.uid, self.gid)
+    }
+    fn raise(self) -> io::Result<()> {
+        self.change(self.root.then_some(0), self.group)
+    }
+    /// Act as the caller from now on.
+    fn give_up(self) -> io::Result<()> {
+        use bu_sys::process::{setresgid, setresuid};
+        if self.root {
+            // Refused when it was given up before. The two calls below decide.
+            let _ = setresuid(self.uid, 0, 0);
+        }
+        if self.group.is_some() {
+            setresgid(self.gid, self.gid, self.gid)?;
+        }
+        if self.root {
+            setresuid(self.uid, self.uid, self.uid)?;
+        }
+        self.check(self.uid, self.gid)
+    }
+    fn check(self, uid: u32, gid: u32) -> io::Result<()> {
+        if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != gid {
+            return Err(denied());
+        }
+        Ok(())
+    }
 }
 fn random(dir: &Path) -> io::Result<PathBuf> {
     let mut bytes = [0u8; 16];
@@ -122,7 +203,7 @@ fn random(dir: &Path) -> io::Result<PathBuf> {
     }
     Ok(dir.join(format!(".cron-{:032x}", u128::from_ne_bytes(bytes))))
 }
-fn publish(path: &Path, data: &[u8]) -> io::Result<()> {
+fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()> {
     let dir = path.parent().ok_or_else(denied)?;
     let temp = random(dir)?;
     let mut f = OpenOptions::new()
@@ -132,6 +213,10 @@ fn publish(path: &Path, data: &[u8]) -> io::Result<()> {
         .open(&temp)?;
     let result = f
         .write_all(data)
+        .and_then(|_| match owner {
+            Some((uid, gid)) => std::os::unix::fs::fchown(&f, Some(uid), Some(gid)),
+            None => Ok(()),
+        })
         .and_then(|_| f.sync_all())
         .and_then(|_| fs::rename(&temp, path));
     if result.is_err() {
@@ -139,7 +224,53 @@ fn publish(path: &Path, data: &[u8]) -> io::Result<()> {
     }
     result
 }
-fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Vec<u8>> {
+/// Report what is wrong with a table, as the reference does, from the name it was
+/// read under.
+fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
+    let Err(e) = bu_cron::parse(data) else {
+        for line in bu_cron::warnings(data) {
+            writeln!(io::stderr(), "{line}")?;
+        }
+        return Ok(());
+    };
+    let fault = e.get_ref().and_then(|e| e.downcast_ref::<bu_cron::Fault>());
+    Err(match fault {
+        Some(f) if f.reason == bu_cron::NO_NEWLINE => {
+            plain("new crontab file is missing newline before EOF, can't install.")
+        }
+        Some(f) => plain(format!(
+            "\"{}\":{}: {}\nerrors in crontab file, can't install.",
+            name.display(),
+            f.line,
+            f.reason
+        )),
+        None => e,
+    })
+}
+/// Ask until the answer starts with y or n. The end of the input is no answer.
+fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
+    let mut input = io::stdin().lock();
+    write!(io::stdout(), "{question}")?;
+    io::stdout().flush()?;
+    loop {
+        let mut line = String::new();
+        if input.read_line(&mut line)? == 0 {
+            return Ok(None);
+        }
+        match line.as_bytes()[0] {
+            b'y' | b'Y' => return Ok(Some(true)),
+            b'n' | b'N' => return Ok(Some(false)),
+            _ => write!(io::stderr(), "{again}")?,
+        }
+    }
+}
+enum Edited {
+    Same,
+    Table(Vec<u8>),
+    /// The table still has errors, and its author does not want to go on.
+    Left,
+}
+fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited> {
     // As the reference does, the editor gets its file under TMPDIR. This runs
     // with the caller's own identity, after any spool privilege is set aside.
     let tmp = std::env::var_os("TMPDIR").filter(|t| !t.is_empty());
@@ -164,18 +295,41 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Vec<u8>
             sigaction(sig, Some(&Sigaction::counted()), None)?;
         }
         *saved = Some(path.clone());
-        let mut line = editor;
-        line.push(" \"$1\"");
-        let status = Command::new("/bin/sh")
-            .arg("-c")
-            .arg(line)
-            .arg("crontab")
-            .arg(&path)
-            .status()?;
-        if !status.success() {
-            return Err(bad("editor failed"));
+        loop {
+            let mut line = editor.clone();
+            line.push(" \"$1\"");
+            let status = Command::new("/bin/sh")
+                .arg("-c")
+                .arg(line)
+                .arg("crontab")
+                .arg(&path)
+                .status()?;
+            if !status.success() {
+                let how = match status.code() {
+                    Some(n) => format!("exited with status {n}"),
+                    None => "was killed".into(),
+                };
+                return Err(bad(&format!("\"{}\" {how}", editor.display())));
+            }
+            let data = spool::read(&path, uid)?;
+            if data == old {
+                return Ok(Edited::Same);
+            }
+            writeln!(io::stderr(), "crontab: installing new crontab")?;
+            let Err(e) = checked(&data, path.as_os_str()) else {
+                return Ok(Edited::Table(data));
+            };
+            match e.get_ref().and_then(|e| e.downcast_ref::<Refusal>()) {
+                Some(Refusal::Plain(text)) => writeln!(io::stderr(), "{text}")?,
+                _ => return Err(e),
+            }
+            let question = "Do you want to retry the same edit? (y/n) ";
+            match ask(question, &format!("Enter Y or N\n{question}"))? {
+                Some(true) => continue,
+                Some(false) => return Ok(Edited::Left),
+                None => return Err(bad("the table was not installed")),
+            }
         }
-        spool::read(&path, uid)
     })();
     if saved.is_none() {
         let _ = fs::remove_file(&path);
@@ -184,37 +338,60 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Vec<u8>
     result
 }
 fn run(p: Parsed<'_>) -> io::Result<u8> {
+    let rights = Rights::held()?;
     let mut saved = None;
-    let result = manage(p, &mut saved);
+    let result = manage(p, rights, &mut saved);
     if let Some(path) = saved {
         // Never access the caller's temporary tree with the spool identity.
-        let (uid, euid) = bu_sys::user_ids();
-        if uid != euid {
-            bu_sys::process::setresuid(uid, uid, uid)?;
-        }
-        if result.is_ok() {
+        rights.give_up()?;
+        if matches!(result, Ok(Done::Yes)) {
             let _ = fs::remove_file(&path);
             if let Some(dir) = path.parent() {
                 let _ = fs::remove_dir(dir);
             }
         } else {
-            let _ = writeln!(io::stderr(), "crontab: edits saved in {}", path.display());
+            let _ = writeln!(io::stderr(), "crontab: edits left in {}", path.display());
         }
     }
-    result
+    result.map(|_| 0)
 }
-fn manage(p: Parsed<'_>, saved: &mut Option<PathBuf>) -> io::Result<u8> {
-    use bu_sys::process::setresuid;
-    let (uid, euid) = bu_sys::user_ids();
+enum Done {
+    Yes,
+    /// Nothing was installed, and the edited file stays for its author.
+    Left,
+}
+/// Debian's crontab puts three lines before an installed table and leaves them out of
+/// a listing, so that a listing can be installed again. CRONTAB_NOHEADER=N keeps them.
+fn body(data: &[u8]) -> &[u8] {
+    let marks: [&[u8]; 3] = [b"# DO NOT EDIT THIS FILE", b"# (", b"# (Cron version"];
+    let mut rest = data;
+    if std::env::var_os("CRONTAB_NOHEADER").is_some_and(|v| v == "N") {
+        return data;
+    }
+    for mark in marks {
+        if !rest.starts_with(mark) {
+            return data;
+        }
+        rest = match rest.iter().position(|c| *c == b'\n') {
+            Some(i) => &rest[i + 1..],
+            None => return data,
+        };
+    }
+    rest
+}
+fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Result<Done> {
+    let uid = rights.uid;
     let mut mode = "install";
     let mut scratch = None;
     let mut user = None;
+    let mut question = false;
     let operation = |name| matches!(name, "edit" | "list" | "remove");
     for o in p.options {
         match o.name {
             "user" if uid == 0 => user = o.value,
-            "user" => return Err(Refusal::Plain("must be privileged to use -u").into()),
+            "user" => return Err(plain("must be privileged to use -u")),
             "spool" => scratch = o.value,
+            "ask" => question = true,
             _ if mode == "install" => mode = o.name,
             name if operation(name) && operation(mode) => {
                 return Err(Refusal::Usage("only one operation permitted").into())
@@ -232,80 +409,126 @@ fn manage(p: Parsed<'_>, saved: &mut Option<PathBuf>) -> io::Result<u8> {
         return Err(bad("wrong number of files"));
     }
     bu_sys::replace_umask(0o077);
-    let privileged = uid != euid;
-    if privileged && euid != 0 {
-        return Err(denied());
-    }
-    let (path, owner) = if let Some(dir) = scratch {
+    // The account a shared spool's table belongs to, and that spool's group.
+    let mut owner = None;
+    let mut name = OsString::from("the caller");
+    let path = if let Some(dir) = scratch {
         if user.is_some() {
             return Err(denied());
         }
-        if privileged {
-            setresuid(uid, uid, uid)?
-        }
+        rights.give_up()?;
         spool::directory(Path::new(dir), uid)?;
-        (Path::new(dir).join("crontab"), uid)
+        Path::new(dir).join("crontab")
     } else if mode == "dry-run" && user.is_none() {
-        if privileged {
-            setresuid(uid, uid, uid)?
-        }
-        (PathBuf::new(), uid)
+        rights.give_up()?;
+        PathBuf::new()
     } else {
-        let (path, _) = spool::account(user, uid)?;
-        allowed(uid, path.file_name().ok_or_else(denied)?)?;
-        spool::directory(Path::new(spool::ROOT), 0)?;
-        (path, 0)
+        let found = spool::account_of(user, uid)?;
+        let Some((path, account)) = found else {
+            return Err(match user {
+                Some(user) => bad(&format!(" user `{}' unknown", user.display())),
+                None => bad("your UID isn't in the passwd file"),
+            });
+        };
+        name = path.file_name().ok_or_else(denied)?.to_owned();
+        allowed(uid, &name)?;
+        owner = spool::installed()
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {}", spool::ROOT, bu_diag::file_error(&e))))?
+            .map(|group| (account, group));
+        path
+    };
+    let read = || match owner {
+        Some((account, _)) => spool::read_personal(&path, account),
+        None => spool::read(&path, if scratch.is_some() { uid } else { 0 }),
+    };
+    let none = || format!("no crontab for {}", name.display());
+    let missing = |e: io::Error| match e.kind() {
+        io::ErrorKind::NotFound => plain(none()),
+        _ => e,
     };
     match mode {
         "remove" => {
-            fs::remove_file(path)?;
-            return Ok(0);
+            fs::symlink_metadata(&path).map_err(missing)?;
+            if question {
+                let text = format!(
+                    "crontab: really delete {}'s crontab? (y/n) ",
+                    name.display()
+                );
+                if ask(&text, "Please enter Y or N: ")? != Some(true) {
+                    return Ok(Done::Yes);
+                }
+            }
+            fs::remove_file(&path).map_err(missing)?;
+            return Ok(Done::Yes);
         }
         "list" => {
-            io::stdout().write_all(&spool::read(&path, owner)?)?;
-            return Ok(0);
+            io::stdout().write_all(body(&read().map_err(missing)?))?;
+            return Ok(Done::Yes);
         }
         _ => (),
     }
     let old = if mode == "edit" {
-        match spool::read(&path, owner) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            r => r?,
+        match read() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                writeln!(io::stderr(), "{} - using an empty one", none())?;
+                Vec::new()
+            }
+            r => body(&r?).to_vec(),
         }
     } else {
         Vec::new()
     };
-    // Only the fixed spool needs privilege. The editor exec inherits the
-    // caller's effective UID, which replaces the saved UID on exec.
-    let elevate = privileged && scratch.is_none() && mode != "dry-run";
-    if privileged && bu_sys::user_ids().1 != uid {
-        setresuid(uid, uid, if elevate { 0 } else { uid })?
-    }
-    if bu_sys::user_ids() != (uid, uid) {
-        return Err(denied());
+    // Only the installed spool needs privilege. The editor's exec inherits the
+    // caller's effective IDs, which replace the saved IDs.
+    let elevate = scratch.is_none() && mode != "dry-run";
+    if elevate {
+        rights.lower()?;
+    } else {
+        rights.give_up()?;
     }
     let data = if mode == "edit" {
-        edit(uid, &old, saved)?
-    } else if p.operands.is_empty() || p.operands[0] == "-" {
-        spool::bounded(io::stdin().lock())?
+        match edit(uid, &old, saved)? {
+            Edited::Same => {
+                writeln!(io::stderr(), "No modification made")?;
+                return Ok(Done::Yes);
+            }
+            Edited::Left => return Ok(Done::Left),
+            Edited::Table(data) => data,
+        }
     } else {
-        spool::bounded(File::open(p.operands[0])?)?
+        let file = p.operands.first().copied().unwrap_or(OsStr::new("-"));
+        let data = if file == "-" {
+            spool::bounded(io::stdin().lock())?
+        } else {
+            let open = File::open(file).and_then(spool::bounded);
+            open.map_err(|e| plain(format!("{}: {}", file.display(), bu_diag::file_error(&e))))?
+        };
+        checked(&data, file)?;
+        data
     };
-    if mode == "edit" && data == old {
-        writeln!(io::stderr(), "No modification made")?;
-        return Ok(0);
-    }
-    bu_cron::parse(&data)?;
     if mode == "dry-run" {
         writeln!(
             io::stderr(),
             "The syntax of the crontab file was successfully checked."
         )?;
-        return Ok(0);
+        return Ok(Done::Yes);
     }
     if elevate {
-        setresuid(uid, 0, 0)?
+        rights.raise()?
     }
-    publish(&path, &data)?;
-    Ok(0)
+    publish(&path, &data, owner)?;
+    Ok(Done::Yes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_listing_leaves_out_the_installer_s_lines() {
+        let head = "# DO NOT EDIT THIS FILE - edit the master and reinstall.\n# (/tmp/t installed on Thu Dec 24 01:29:02 2026)\n# (Cron version -- 3)\n";
+        let table = "# mine\n* * * * * x\n";
+        assert_eq!(body(format!("{head}{table}").as_bytes()), table.as_bytes());
+        assert_eq!(body(table.as_bytes()), table.as_bytes());
+        assert_eq!(body(b"# (x)\n"), b"# (x)\n");
+    }
 }

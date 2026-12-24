@@ -104,18 +104,6 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
         let mut fields = line.split('\t');
         let id = fields.next().unwrap();
         let declaration = (fields.next(), fields.next(), fields.next());
-        // The handoff needs its own disposable root. Its guest declaration
-        // describes an external check and cannot exempt a manifest case.
-        if let ("switch_root", "handoff", (Some("guest-unsupported"), Some(reason), None)) =
-            (suite.program.as_str(), id, declaration)
-        {
-            reason
-                .strip_prefix("guest lacks the facility (#")
-                .and_then(|s| s.strip_suffix(')'))
-                .and_then(|n| n.parse::<std::num::NonZeroU32>().ok())
-                .ok_or_else(|| format!("hosts.tsv: invalid declaration {line:?}"))?;
-            continue;
-        }
         let case = suite
             .cases
             .iter()
@@ -481,7 +469,7 @@ impl Variant<'_> {
             golden.status = "0".into();
         }
         if self.nice {
-            // The 3 nested nice captures in #3996 start at priority 0.
+            // The three nested nice captures start at priority 0.
             // getpriority(2) supplies the inherited baseline before launch.
             let delta: i32 = std::str::from_utf8(&golden.out)?
                 .strip_suffix('\n')

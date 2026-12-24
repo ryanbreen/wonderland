@@ -56,7 +56,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let paths = &parsed.operands;
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for path in paths {
                 out.write_all(directory(path.as_bytes()))?;
                 out.write_all(if zero { b"\0" } else { b"\n" })?;

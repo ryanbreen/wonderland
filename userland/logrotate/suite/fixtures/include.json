@@ -1,0 +1,68 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "rotate 1\ninclude inc\ntabooext + .no\ninclude inc2\n"
+    },
+    {
+      "path": "inc",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "inc/a",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"a\" {\n rotate 1\n}\n"
+    },
+    {
+      "path": "inc/b.dpkg-old",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"b\" {\n rotate 1\n}\n"
+    },
+    {
+      "path": "inc2",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "inc2/c.no",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"c\" {\n}\n"
+    },
+    {
+      "path": "inc2/d",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"d\" {\n}\n"
+    },
+    {
+      "path": "a",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "b",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    },
+    {
+      "path": "c",
+      "kind": "file",
+      "mode": "0600",
+      "text": "c\n"
+    },
+    {
+      "path": "d",
+      "kind": "file",
+      "mode": "0600",
+      "text": "d\n"
+    }
+  ]
+}

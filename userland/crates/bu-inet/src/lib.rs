@@ -3,12 +3,12 @@
 //! The standard address types parse RFC 4291 text and use RFC 5952 spelling
 //! for IPv6 on display. Only endpoint lookup consults a resolver.
 #![forbid(unsafe_code)]
-mod endpoint;
 pub mod echo;
+mod endpoint;
 mod race;
 pub mod socks;
 pub use endpoint::*;
-pub use race::{race, Family, HEAD_START};
+pub use race::{race, race_by, Family, HEAD_START};
 // Numeric scope IDs belong to socket endpoints. Plain addresses and CIDR
 // prefixes have no zone field, so their parsers reject a zone suffix.
 use std::fmt;
@@ -18,6 +18,37 @@ use std::str;
 /// Parse a complete dotted-decimal IPv4 or IPv6 literal.
 pub fn parse_ip(input: &[u8]) -> Option<IpAddr> {
     str::from_utf8(input).ok()?.parse().ok()
+}
+
+/// inet_aton(3): one to four parts, each decimal, octal, or hexadecimal,
+/// the last filling the remaining bytes.
+pub fn inet_aton(text: &[u8]) -> Option<Ipv4Addr> {
+    let parts: Vec<&[u8]> = text.split(|&b| b == b'.').collect();
+    if parts.len() > 4 {
+        return None;
+    }
+    let mut values = Vec::new();
+    for part in &parts {
+        let (digits, radix) = match part {
+            [b'0', b'x' | b'X', rest @ ..] => (rest, 16),
+            [b'0', rest @ ..] if !rest.is_empty() => (rest, 8),
+            _ => (*part, 10),
+        };
+        // No digits, as after a bare 0x, are no number, and a sign is no digit.
+        if !digits.first()?.is_ascii_hexdigit() {
+            return None;
+        }
+        values.push(u64::from_str_radix(str::from_utf8(digits).ok()?, radix).ok()?);
+    }
+    let (last, leading) = values.split_last()?;
+    if leading.iter().any(|&v| v > 255) || *last >= 1u64 << (8 * (4 - leading.len())) {
+        return None;
+    }
+    let mut word = *last as u32;
+    for (i, &v) in leading.iter().enumerate() {
+        word |= (v as u32) << (24 - 8 * i);
+    }
+    Some(Ipv4Addr::from(word))
 }
 
 /// Parse a numeric address and decimal port. IPv6 requires brackets.

@@ -10,6 +10,8 @@ agetty opens a terminal line, makes it the controlling terminal of a new session
 .PP
 Start it from init or another supervisor, once per line. It serves one login and ends with it. The supervisor starts it again.
 .PP
+TERM is the terminal type that login gets. Without it the type is linux on a virtual console and vt102 on any other line, whatever TERM is in agetty's own environment. On a Breenix system the console's type is breenix, and agetty's own TERM comes before it.
+.PP
 LINE and BAUD can come in either order. Several speeds are tried in turn when a BREAK arrives. A virtual console or a pseudo-terminal has no speed, so BAUD is accepted there without effect.
 .SH OPTIONS
 .TP
@@ -124,7 +126,9 @@ Show this help and exit.
 .B \-\-version
 Show version information and exit.
 .SH ISSUE TEXT
-The text is /etc/issue with the files in /etc/issue.d, or the same below /run or /usr/lib. A backslash and a letter insert a value: s, n, r, v, and m from uname, l for the line, b for its speed, d and t for the date and time, u and U for the number of users, 4 and 6 for an interface address, o and O for the domain, S for an os-release value, and e for a color.
+The text is /etc/issue with the files in /etc/issue.d, or the same below /run or /usr/lib. A backslash and a letter insert a value: s, n, r, v, and m from uname, l for the line, b for its speed, d and t for the date and time, u and U for the number of users, 4 and 6 for an interface address, o and O for the domain, S for an os-release value, and e for a color. A backslash before any other character is left out.
+.PP
+4{NAME} and 6{NAME} show the first IPv4 or IPv6 address of the interface NAME, and nothing when it has none. Without a name they show the first address of an interface that is up and is not the loopback interface. Breenix has only IPv4 addresses. S{ITEM} names the os-release item, and e{COLOR} the color.
 .SH FILES
 .TP
 .I /run/utmp, /var/log/wtmp

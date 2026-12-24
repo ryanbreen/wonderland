@@ -1,6 +1,6 @@
 //! One run of patch(1): settle the options, then change one file at a time.
 use crate::headers::{epoch, git_mode, header, hunks, relative, sections};
-use crate::write::{publish, replace, write_output};
+use crate::write::{publish, replace, same_file, writable, write_output};
 use crate::{invalid, GARBAGE};
 use bu_diff::{apply_defined, Outcome, PatchOptions, Style};
 use bu_opt::Parsed;
@@ -69,13 +69,15 @@ impl Session<'_> {
         if self.output.is_some_and(|o| o == "-") {
             Box::new(io::stderr())
         } else {
-            Box::new(io::stdout())
+            Box::new(bu_sys::Stdout)
         }
     }
     fn say(&self, parts: &[&[u8]]) -> io::Result<()> {
         let mut line = parts.concat();
         line.push(b'\n');
-        self.stream().write_all(&line)
+        self.stream()
+            .write_all(&line)
+            .map_err(|e| write_failed(bu_diag::file_error(&e)))
     }
     fn progress(&self, parts: &[&[u8]]) -> io::Result<()> {
         if self.quiet {
@@ -202,6 +204,9 @@ fn backup_name(p: &Parsed, target: &Path, plan: &bu_copy::Backup) -> io::Result<
     path.push(place);
     Ok(Some(path.into()))
 }
+fn write_failed(reason: String) -> io::Error {
+    io::Error::other(format!("write error : {reason}"))
+}
 fn make_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => fs::create_dir_all(dir),
@@ -288,10 +293,19 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     let strip = number(p, "strip", "strip count")?;
     let fuzz = number(p, "fuzz", "fuzz factor")?.unwrap_or(2);
     // Files never come out of version control, whatever these say.
-    number(p, "get", "get value")?;
-    number(p, "debug", "debug value")?;
+    number(p, "get", "get option value")?;
+    number(p, "debug", "debugging option")?;
     let control = std::env::var_os("VERSION_CONTROL");
-    let suffix = std::env::var_os("SIMPLE_BACKUP_SUFFIX");
+    for (option, what) in [
+        ("prefix", "prefix"),
+        ("basename-prefix", "basename prefix"),
+        ("suffix", "suffix"),
+    ] {
+        if raw(option).is_some_and(OsStr::is_empty) {
+            return Err(invalid(format!("backup {what} is empty")));
+        }
+    }
+    let suffix = std::env::var_os("SIMPLE_BACKUP_SUFFIX").filter(|s| !s.is_empty());
     let backup = match bu_copy::Backup::from_env(
         raw("version-control"),
         Some(
@@ -328,6 +342,20 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         std::env::set_current_dir(dir).map_err(|e| os_reason("change to directory", dir, &e))?;
     }
     let file = p.operands.first().map(PathBuf::from);
+    let output = raw("output");
+    // An output that cannot be written stops the run before anything changes.
+    let created = |name: &OsStr| {
+        let name = name.to_owned();
+        move |e: io::Error| os_reason("create file", &name, &e)
+    };
+    if let Some(path) = output.filter(|o| *o != "-") {
+        let path_ = Path::new(path);
+        let parent = path_.parent().filter(|dir| !dir.as_os_str().is_empty());
+        parent
+            .map_or(Ok(()), |dir| fs::metadata(dir).map(drop))
+            .and_then(|()| writable(path_))
+            .map_err(created(path))?;
+    }
     let input = raw("input")
         .or_else(|| p.operands.get(1).copied())
         .unwrap_or_else(|| "-".as_ref());
@@ -345,7 +373,6 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         .rev()
         .find(|o| matches!(o.name, "quiet" | "silent" | "verbose"))
         .map(|o| o.name == "verbose");
-    let output = raw("output");
     let s = Session {
         options: p,
         output,
@@ -358,9 +385,15 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     // POSIX patch deletes no file, and with -o the input stays.
     let posix = has("posix") || std::env::var_os("POSIXLY_CORRECT").is_some();
     let removes = output.is_none() && (!posix || has("remove-empty-files"));
+    // Whether a file whose patch fits imperfectly gets a backup.
+    let backs_up =
+        has("backup") || has("backup-if-mismatch") || !has("no-backup-if-mismatch") && !posix;
     let mut status = 0;
-    let mut combined = vec![];
-    let mut pending_rejects = vec![];
+    // The text for -o, once a file has been read for it.
+    let mut combined: Option<Vec<u8>> = None;
+    // The files that were left alone. If -o names one of them, it stays.
+    let mut refused_files: Vec<PathBuf> = vec![];
+    let mut pending_rejects: Vec<(PathBuf, Vec<u8>)> = vec![];
     let mut removed = vec![];
     let chunks = if has("ed") {
         vec![data.as_slice()]
@@ -378,7 +411,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         // Sections are slices of the input, in order.
         let begin = chunk.as_ptr() as usize - data.as_ptr() as usize;
         let mut delta = Cow::Borrowed(chunk);
-        let mut mode = None;
+        // The mode that the patch gives when applied forward, and in reverse.
+        let mut modes = [None; 2];
         let mut git_target = None;
         let mut file_change = None;
         let mut prefix = 0;
@@ -393,12 +427,10 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                         .split(|&c| c == b' ')
                         .next()
                         .unwrap_or_default();
-                    git_target = relative(Path::new(OsStr::from_bytes(name)), strip, false);
+                    git_target = relative(Path::new(OsStr::from_bytes(name)), strip, true);
                 }
                 if let Some((bits, reverse)) = git_mode(row)? {
-                    if reverse == has("reverse") {
-                        mode = Some(bits);
-                    }
+                    modes[usize::from(reverse)] = Some(bits);
                     if row.starts_with(b"new file mode ") || row.starts_with(b"deleted file mode ")
                     {
                         file_change = Some(reverse);
@@ -407,34 +439,15 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 prefix += row.len();
             }
             delta = Cow::Borrowed(&chunk[prefix..]);
-            if delta.is_empty() && file_change.is_none() {
-                let target = file
-                    .as_ref()
-                    .or(git_target.as_ref())
-                    .ok_or_else(|| invalid(GARBAGE))?;
-                let bits = mode.ok_or_else(|| invalid(GARBAGE))?;
-                let regular = fs::symlink_metadata(target)?.is_file();
-                if s.refuses(target, regular, read_only)? {
-                    status = 1;
-                    continue;
-                }
-                s.progress(&[
-                    if dry {
-                        b"checking file "
-                    } else {
-                        b"patching file "
-                    },
-                    &s.quoted(target),
-                ])?;
-                if !dry && output.is_none() {
-                    fs::set_permissions(target, fs::Permissions::from_mode(bits))?;
-                }
-                continue;
+            let mode = modes[usize::from(has("reverse"))];
+            if delta.is_empty() && mode.is_none() && file_change.is_none() {
+                return Err(invalid(GARBAGE));
             }
         }
-        // An empty Git creation or deletion has no file headers or hunks.
-        // Use the ordinary target checks, backup and publication path.
-        let empty_change = delta.is_empty() && file_change.is_some();
+        // A Git change of the mode alone, or an empty creation or deletion, has no
+        // file headers or hunks. Use the ordinary target checks, backup and
+        // publication path.
+        let bare = chunk.starts_with(b"diff --git ") && delta.is_empty();
         // Headers that end in a carriage return came through a transport
         // that added one to every line. Other returns belong to the text.
         let returns = {
@@ -500,7 +513,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             whole.swap(0, 1);
             heads.swap(0, 1)
         }
-        if empty_change {
+        if bare && file_change.is_some() {
             let deleting = file_change == Some(!opt.reverse);
             absent = [!deleting, deleting];
         }
@@ -517,7 +530,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                     .is_some_and(|b| b"acd".contains(b))
                 && first.first().is_some_and(u8::is_ascii_digit);
         let offsets = hunks(delta);
-        if !ed && !empty_change && offsets.is_empty() {
+        if !ed && !bare && offsets.is_empty() {
             return Err(garbage(&s));
         }
         // The text since the last hunk, up to this one.
@@ -530,7 +543,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         let leading = &data[used.min(start)..start];
         // A malformed hunk ends the run below, once the file has been named.
         used = match bu_diff::extent(delta) {
-            Ok(extent) if !ed && !empty_change => {
+            Ok(extent) if !ed && !bare => {
                 let rows = delta[..extent].iter().filter(|&&c| c == b'\n').count();
                 let rest = chunk[prefix..].split_inclusive(|&c| c == b'\n');
                 begin + prefix + rest.take(rows).map(<[u8]>::len).sum::<usize>()
@@ -539,7 +552,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         };
         let kind = if ed {
             "an ed script"
-        } else if unified || delta[skip.min(delta.len())..].starts_with(b"@@") {
+        } else if bare || unified || delta[skip.min(delta.len())..].starts_with(b"@@") {
             "a unified diff"
         } else if context {
             "a new-style context diff"
@@ -561,8 +574,14 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         let mut found = true;
         let mut target = if let Some(f) = &file {
             f.clone()
-        } else if empty_change {
-            git_target.ok_or_else(|| invalid(GARBAGE))?
+        } else if let Some(path) = git_target.as_ref().filter(|_| bare) {
+            let there = if follow {
+                path.exists()
+            } else {
+                path.exists() || path.is_symlink()
+            };
+            found = there || creating || dest_null;
+            path.clone()
         } else {
             let candidates = heads
                 .iter()
@@ -571,7 +590,9 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 .filter(|h| h.0 != Path::new("/dev/null"))
                 .filter_map(|h| relative(&h.0, strip, follow))
                 .collect::<Vec<_>>();
-            if candidates.is_empty() && (context || unified || index.is_some()) {
+            if candidates.is_empty() && (bare || context || unified || index.is_some()) {
+                let named = heads.iter().flatten();
+                refused_files.extend(named.filter_map(|h| relative(&h.0, strip, true)));
                 s.progress(&[b"Skipping patch with no usable file name."])?;
                 status = 1;
                 continue;
@@ -592,12 +613,13 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 .unwrap_or_default()
         };
         if !found {
-            let line = 1 + data[..start].iter().filter(|&&c| c == b'\n').count();
-            s.say(&[
+            let rows = |text: &[u8]| text.iter().filter(|&&c| c == b'\n').count();
+            let line = (1 + rows(&data[..start])).min(rows(&data)).max(1);
+            s.progress(&[
                 b"can't find file to patch at input line ",
                 line.to_string().as_bytes(),
             ])?;
-            s.say(&[if strip.is_some() {
+            s.progress(&[if strip.is_some() {
                 b"Perhaps you used the wrong -p or --strip option?".as_slice()
             } else {
                 b"Perhaps you should have used the -p or --strip option?"
@@ -628,6 +650,10 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             match chosen {
                 Some(path) => target = path,
                 None => {
+                    status = 1;
+                    if bare {
+                        continue;
+                    }
                     let total = offsets.len();
                     let ranges = bu_diff::apply_partial(b"", delta, opt, false)
                         .map_err(|_| invalid(GARBAGE))?
@@ -639,7 +665,6 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                     }
                     let text = format!("{total} out of {total} hunk{} ignored", plural(total));
                     s.say(&[text.as_bytes()])?;
-                    status = 1;
                     continue;
                 }
             }
@@ -669,17 +694,21 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 Err(e) => return Err(e),
             }
         }
-        if exists {
+        // With -o the file is only read.
+        if exists && output.is_none() {
             skipped = s.refuses(&target, true, read_only)?;
         }
         // A creation has an empty old range, which matches an existing
         // target too. Do not insert another copy there.
         let refused = skipped;
+        if refused {
+            refused_files.push(target.clone());
+        }
         let occupied = creating && exists && !source.is_empty();
         let mut settled = skipped;
         let mut clash = false;
         let mut unsaved = false;
-        if !skipped && !empty_change && !ed && (occupied || dest_null && !exists && !creating) {
+        if !skipped && !bare && !ed && (occupied || dest_null && !exists && !creating) {
             let (action, state) = if occupied {
                 ("create", "already exists")
             } else {
@@ -709,9 +738,9 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 }
             }
         }
-        if !ed {
+        if !ed && !bare {
             let start = &delta[offsets.first().copied().unwrap_or(0)..];
-            if !empty_change && has("unified") && !start.starts_with(b"@@ ")
+            if has("unified") && !start.starts_with(b"@@ ")
                 || has("context") && !start.starts_with(b"***************")
                 || has("normal") && !start.first().is_some_and(u8::is_ascii_digit)
             {
@@ -721,7 +750,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         if returns {
             s.progress(&[b"(Stripping trailing CRs from patch; use --binary to disable.)"])?;
         }
-        if !ed && !skipped {
+        if (!ed || bare) && !skipped {
             let verb: &[u8] = if dry { b"checking" } else { b"patching" };
             if let Some(o) = output {
                 let o = s.quoted(o);
@@ -729,18 +758,20 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             } else {
                 s.progress(&[verb, b" file ", &shown])?;
             }
-            s.detail(&[b"Using Plan A..."])?;
         }
         // The branch for ordinary hunks counts and saves the ones it refuses.
-        if skipped && (ed || empty_change) {
+        if skipped && (ed || bare) {
             status = 1;
             continue;
         }
         let mut mismatch = false;
         let mut failed = false;
-        let bytes = if empty_change {
+        // Whether the file took any of the patch.
+        let mut taken = true;
+        let bytes = if bare {
             if creating && exists {
                 s.progress(&[b"Skipping existing file ", &shown, b"."])?;
+                refused_files.push(target);
                 status = 1;
                 continue;
             }
@@ -762,6 +793,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 bu_diff::merge(&source, delta, opt.reverse, has("ignore-whitespace"), diff3)
                     .map_err(|_| invalid(GARBAGE))?;
             mismatch = merged.moved;
+            let conflict = |o: &Outcome| matches!(o, Outcome::Conflict(..));
+            taken = merged
+                .hunks
+                .iter()
+                .any(|outcomes| outcomes.is_empty() || !outcomes.iter().all(conflict));
             for (n, outcomes) in (1..).zip(&merged.hunks) {
                 let mut report = format!("Hunk #{n}");
                 let mut last = "";
@@ -827,6 +863,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 result.endings.clear();
             }
             let total = result.ranges.len();
+            taken = result.rejected.len() < total;
             let mut placements = result.applied.hunks.iter();
             for (i, range) in result.ranges.iter().enumerate() {
                 let n = i + 1;
@@ -874,12 +911,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             }
             if failed {
                 status = 1;
-                if lost && !skipped && !dry && output.is_none() {
-                    return Err(os_reason(
-                        "reopen file",
-                        target.as_os_str(),
-                        &io::ErrorKind::NotFound.into(),
-                    ));
+                if lost && !skipped && !dry && output.is_none() && backs_up {
+                    s.say(&[b"Cannot stat file ", &shown, b", skipping backup"])?;
                 }
                 if dest_null && removes && !source.is_empty() && !skipped {
                     s.say(&[
@@ -948,7 +981,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                         b" -- saving rejects to file ",
                         &s.quoted(&path),
                     ])?;
-                    pending_rejects.push((path, content));
+                    // One file takes the rejects of every patch for it.
+                    match pending_rejects.iter_mut().find(|(old, _)| *old == path) {
+                        Some((_, rejects)) => rejects.extend(content),
+                        None => pending_rejects.push((path, content)),
+                    }
                 } else {
                     s.say(&[text.as_bytes()])?;
                 }
@@ -969,21 +1006,16 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             continue;
         }
         if output.is_some() {
-            if !refused {
-                combined.extend(bytes);
+            // A file that is not there gives no text, unless the patch makes it.
+            if !refused && (exists || creating || !bytes.is_empty()) {
+                combined.get_or_insert_default().extend(bytes);
             }
             continue;
         }
         if skipped {
             continue;
         }
-        if (exists || creating && !failed)
-            && (has("backup")
-                || (mismatch || failed)
-                    && (has("backup-if-mismatch")
-                        || !has("no-backup-if-mismatch")
-                            && std::env::var_os("POSIXLY_CORRECT").is_none()))
-        {
+        if (exists || creating && !failed) && (has("backup") || (mismatch || failed) && backs_up) {
             if let Some(path) = backup_name(p, &target, &backup)? {
                 if path == target {
                     return Err(invalid("backup file is the input file"));
@@ -993,12 +1025,18 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 publish(&path, &source, exists.then_some(&target), time)?;
             }
         }
+        // The mode comes with the direction that was applied, which may not be the one
+        // asked for. One hunk is enough for it, but unlike the reference, a file that
+        // took none keeps its mode, so a refused patch cannot open a private file.
+        let mut mode =
+            modes[usize::from(opt.reverse)].filter(|_| taken && !dest_null && (exists || !failed));
         if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
+            mode = None;
             if exists {
                 fs::remove_file(&target)?;
                 removed.push(shown);
             }
-        } else if bytes != source || !exists && !failed {
+        } else if bytes != source || !exists && !failed || mode.is_some() && target.is_symlink() {
             if !exists {
                 make_parent(&target)?;
             }
@@ -1040,7 +1078,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             });
             replace(&target, &bytes, exists.then_some(&target), time)?;
         }
-        if let Some(bits) = mode.filter(|_| !failed && !dest_null) {
+        if let Some(bits) = mode {
             fs::set_permissions(&target, fs::Permissions::from_mode(bits))?;
         }
     }
@@ -1053,14 +1091,37 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             s.detail(&[b"Removing file ", &name])?;
         }
         match output {
-            Some(path) if path == "-" => bu_io::stdout(|out| out.write_all(&combined))?,
-            Some(path) => write_output(Path::new(path), &combined)?,
+            Some(path) if path == "-" => {
+                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))
+                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?
+            }
+            Some(name) => {
+                let path = Path::new(name);
+                let regular = fs::metadata(path).is_ok_and(|m| m.is_file());
+                // Nothing replaces a file whose own patch was refused, and an older
+                // output stays when there is no text for a new one.
+                if regular && refused_files.iter().any(|f| same_file(f, path)) {
+                    if combined.is_some() {
+                        let why = b", whose own patch was refused";
+                        s.say(&[b"Not writing file ", &s.quoted(name), why])?;
+                    }
+                } else if !regular || combined.is_some() {
+                    write_output(path, &combined.unwrap_or_default(), true)
+                        .map_err(created(name))?;
+                } else if status == 0 {
+                    // Every other reason has been given.
+                    let why = b", as no file was read for it";
+                    s.say(&[b"Not writing file ", &s.quoted(name), why])?;
+                    status = 1;
+                }
+            }
             None => {}
         }
         for (path, content) in pending_rejects {
             if has("reject-file") {
-                write_output(&path, &content)?;
+                write_output(&path, &content, false).map_err(created(path.as_os_str()))?;
             } else {
+                make_parent(&path)?;
                 publish(&path, &content, None, None)?;
             }
         }

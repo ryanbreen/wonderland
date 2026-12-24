@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {"path": "site", "kind": "directory"},
+    {"path": "site/sub", "kind": "directory"},
+    {"path": "site/sub/deep.html", "kind": "file", "text": "mine\n"},
+    {"path": "notes.txt", "kind": "file", "text": "mine\n"},
+    {"path": "files", "kind": "directory"},
+    {"path": "files/digits", "kind": "file", "text": "old\n"},
+    {"path": "gone", "kind": "file", "text": "0123456789\n"},
+    {"path": "f", "kind": "file", "text": "0123"},
+    {"path": "bad", "kind": "file", "text": "no://x\nhttp://127.0.0.1:29417/files/a\n://odd\nb\n"}
+  ]
+}

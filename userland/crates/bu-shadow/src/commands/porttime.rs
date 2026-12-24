@@ -115,7 +115,7 @@ pub(super) fn run(root: &Path, offline: bool) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn wave8_login_windows() {
+    fn login_windows() {
         let record = ut::Record {
             line: b"pts/0".to_vec(),
             user: b"ann".to_vec(),

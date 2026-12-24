@@ -9,9 +9,16 @@ in each ORACLE row for reproducibility. When upgrading, check the version
 banner in the image, update the reference file, rebuild both tools, and
 recapture the affected rows together.
 
-Also use Linux for platform-specific results such as errno text, syscall
-names, account lookup failures, and locale data. Reserve Homebrew for
-portable results from other packages.
+Use `--linux` for the other commands too. Its image has the packages of
+the current Debian stable, whose versions the suites follow, and
+[`docs/compatibility.md`](../../docs/compatibility.md) lists each command's.
+Build the image with
+
+    docker build -t breenix-bcapture-linux -f linux.Dockerfile .
+
+and give bcapture its full ID in `BCAPTURE_LINUX_IMAGE`. The `absent` lines of
+[`scripts/reference-projects.tsv`](../../scripts/reference-projects.tsv) name
+the commands that Debian stable does not have, and where theirs come from.
 
 In the Linux image, `process.pl` starts two named workers for the pidwait,
 killall, and pmap captures. It waits for each executable to acknowledge
@@ -44,10 +51,34 @@ and then run them, so for bash alone the scratch copy permits execution.
 psh follows POSIX where bash differs, and those cases are manual. See the
 [suite's README](../../userland/psh/suite/README.md).
 
+## One container for each run
+
+bcapture starts one container and runs all of the suite's cases in it, because a new container
+costs Docker far more processor time than most cases do. Each case still gets what a new
+container would give it (`src/cases.sh` and `src/case.sh`):
+
+- its own mount, process, IPC, host name, network, and control group namespaces, so that no
+  process, shared memory, or changed limit stays for the next case;
+- a new `/tmp`, `/work`, `/dev`, `/proc`, and `/sys`, over the image's read-only root;
+- at most 16 processes, no-new-privileges, and none of the capabilities that the container has
+  for making all this, unless the case asks for one of those listed below;
+- Docker's default filter of system calls. The container may administer, for which Docker opens
+  its filter, so each case gets a filter that closes it again.
+
+The older images of `--debian` have no tool that can load that filter, and an image for another
+architecture runs in an emulator that cannot. Their cases have the rest.
+
+A case that is still running at its limit is killed, and the error names it. The container ends
+when bcapture does, also when bcapture is killed, and Docker then removes it.
+
+Some captures need containers of their own. The cases of a private network (below) change the
+network and its kernel settings, so each of those fixtures has one, or two if it changes the
+network. A battery has one for its two runs, and one that looks up its commands' packages.
+
 ## Loopback fixtures
 
-Build the btest example `bcapture-peer` like the PTY example below, and set
-`BCAPTURE_PEER` to its absolute path. Cases with `LOOPBACK_PEER=1` run the
+Build the example `bcapture-peer` of `bu-fixture` like the PTY example below, with
+`-p bu-fixture --example bcapture-peer`, and set `BCAPTURE_PEER` to its absolute path. Cases with `LOOPBACK_PEER=1` run the
 driver inside the isolated container. It binds before launching the reference,
 checks the exchange, and joins the worker. The guest and host use the same
 fixture. The recorder writes the loopback and wildcard addresses as tokens.
@@ -56,7 +87,7 @@ Comparison expands them to their exact numeric values.
 ## Private networks
 
 ip and ss show and change the kernel's network, so their cases run in a network of
-their own. The container has no network but the one its fixture sets up, and
+their own, in a container of their own. It has no network but the one its fixture sets up, and
 NET_ADMIN and NET_RAW reach only that. Nothing touches the host's interfaces.
 
 - A fixture with a `network.sh` sets up a network that all of its cases look at.
@@ -144,34 +175,28 @@ The lzop suite was captured later, with lzop 1.04-2+b1. The suites of file,
 envsubst, gettext, and ngettext used file 1:5.46-5 and gettext-base 0.23.1-2.
 The catalogs in the last two were built with msgfmt from gettext 0.23.1-2.
 
-## Homebrew and existing captures
+## Cases and older captures
 
-Run `bcapture userland/<program>/suite` for portable cases outside coreutils.
 Use a reviewed suite with deterministic inputs. Keep help, host-specific
-diagnostics and other hand-written expectations marked `"source":"manual"`.
+diagnostics, and other hand-written expectations marked `"source":"manual"`.
 
 An `argv` entry may be a string or a byte sequence such as
 `{"hex":"ff2de9"}`. The latter supplies one argument with three bytes.
 NUL is invalid. Build both bcapture and the guest btest runner from
 this tree before using byte arguments.
 
-For `clear`, bcapture uses Homebrew ncurses and verifies its version with
-`-V`. Set `TERM` in each case to pin the terminal capabilities.
-For `bc` and `dc`, use the Homebrew `bc` formula. Both binaries are
-unprefixed. The GNU bc version banner identifies the publisher after
-the version line.
-The Homebrew backend uses the g-prefixed binary from findutils, grep,
-gnu-sed, gawk, or diffutils. Install the formula for the
-suite's binary. The Mac sandbox permits writes to the fresh fixture
-directory, a private `TMPDIR` and `/dev/null`. It denies forks and
-network access and allows execution only of the selected oracle.
-Use trusted cases with relative fixture operands. Avoid destructive
-commands. Use `--linux` for env, nice, nohup, xargs and find actions
-that invoke other programs.
+Set `TERM` in each case of `clear`, `reset`, `tput`, and `tset` to pin the
+terminal capabilities.
+Without `--linux` or `--debian`, bcapture runs Homebrew's g-prefixed binary
+from gawk and other formulas, as older captures did. The Mac sandbox permits
+writes to the fresh fixture directory, a private `TMPDIR`, and `/dev/null`. It
+denies forks and network access and allows execution only of the selected
+oracle. Use trusted cases with relative fixture operands. Avoid destructive
+commands.
 
 For older captures, `bcapture --debian userland/<program>/suite` remains available.
-Docker runs the pinned Debian bookworm-slim image with a read-only
-fixture mount and networking disabled. Each command works on a writable
+Docker runs the pinned Debian bookworm-slim image, also one container for each run. The fixture
+is mounted read-only, and networking is disabled. Each command works on a writable
 tmpfs copy with a private `/tmp`. Both backends reject diagnostics
 reporting operation denials, read-only filesystems or failed command
 launches. Write such expectations manually. Exit codes above 123 are
@@ -194,19 +219,23 @@ For a closed-stdout case the container wrapper reopens stdout read-only,
 as btest and breplay do, so the reference's writes fail with EBADF.
 Scripted PTY cases cannot close stdout.
 
-The Linux container drops Docker's default capabilities. A `BTEST_ROOT` case of su,
-runuser, sudo, visudo, login, or sulogin gets SETUID, SETGID, and
+A case has none of Docker's default capabilities. A `BTEST_ROOT` case of su,
+runuser, sudo, sudoedit, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
-name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
+name as the guest does. sudo and sudoedit also get a private `/var/tmp`, where
+sudoedit keeps its copies. The directory of a case is mounted without execute
+permission, so its editor is a script that `sh` runs. bu-harness puts a case's own
+directory in place of the container's in their messages. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
 which acct(2) needs. A `BTEST_ROOT` case of fsfreeze gets SYS_ADMIN back,
 which FIFREEZE and FITHAW need. A `BTEST_ROOT` case of unshare or nsenter gets
 SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0
-(user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets
-SETPCAP, SETUID, and SETGID. Root cases of other commands keep the dropped set. setarch's cases run without Docker's default seccomp profile,
+(user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, one of chroot gets
+SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets SETPCAP, SETUID, and
+SETGID. Root cases of other commands keep the dropped set. setarch's container and cases run without Docker's default seccomp profile,
 which refuses most personality(2) values. losetup's cases see an empty
 `/sys/block`, because the Docker host's loop devices are not the container's.
-A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
+A `BTEST_UNPRIVILEGED` case, or any case of telinit, runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
 `etc/shadow` read-only over the image's, as btest's root directory for the
@@ -227,11 +256,6 @@ mandb run as user and group 65534, because mandb as root changes the owner of wh
 writes. bu-harness puts a case's own directory in place of the container's in
 the messages of mandb and catman. manconv and zsoelim run from
 `/usr/libexec/man-db`.
-
-Use `--debian` for util-linux rev and column. For column, build a local
-image from the pinned Debian base with the bsdextrautils binary package
-installed. Set `BCAPTURE_COLUMN_IMAGE` to its full sha256 image ID when
-building bcapture. The capture records this ID and the util-linux version.
 
 All backends use bu-case's manifest and fixture code, optional
 `inputs/<id>.in`, a cleared environment with `PATH=/usr/bin:/bin`,
@@ -273,16 +297,14 @@ its portable prefix cases into capture in a temporary manifest.
 
 ## Additional binary packages
 
-For patch, build the binary-only oracle with its editor, then use --debian.
+`patch.Dockerfile` made the older captures of patch. Use `--linux` for it, whose
+image has the editor that ed scripts need.
 
-    docker build -t breenix-w2f-patch -f patch.Dockerfile .
+`dump.Dockerfile` made the older captures of the dump, conversion, and getopt
+suites, which `--linux` makes now. For the calendar, build a local image from this
+directory before using --debian. It has Fedora's util-linux package, because
+Debian's cal has a different interface.
 
-For the dump, conversion, getopt and calendar suites, build the two
-local oracle images from this directory before using --debian.
-The driver selects the image by binary name. The calendar uses
-Fedora's util-linux package because Debian's cal has a different interface.
-
-    docker build -t breenix-p2c-oracle -f dump.Dockerfile .
     docker build -t breenix-p2c-util -f cal.Dockerfile .
 
 kbd builds resizecons for x86 only, so its reference runs in an amd64 image
@@ -329,14 +351,14 @@ For an ARM64 image, from the checkout root, use
 
 ```sh
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld nice -n 15 cargo build -j 8 \
-  --manifest-path userland/Cargo.toml --locked -p btest --example bcapture-pty \
+  --manifest-path userland/Cargo.toml --locked -p bu-harness --example bcapture-pty \
   --target aarch64-unknown-linux-musl
 export BCAPTURE_PTY="$PWD/userland/target/aarch64-unknown-linux-musl/debug/examples/bcapture-pty"
 bcapture --linux userland/stty/suite
 ```
 
 The driver mounts read-only in the container and uses the same step
-parser, PTY loop and libvt as btest. The image records additional package
+parser, PTY loop, and libvt as breplay. The image records additional package
 versions in /usr/share/bcapture-versions. The image used for the stty
 captures contains the following binary packages.
 

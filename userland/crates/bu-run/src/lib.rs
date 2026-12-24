@@ -56,7 +56,8 @@ pub fn options<'a, const N: usize>(
             }
             _ => continue,
         };
-        result.unwrap_or_else(|e| fail(name, e.to_string(), 1));
+        let status = if util { 1 } else { 125 };
+        result.unwrap_or_else(|e| fail(name, bu_diag::file_error(&e), status));
         exit(0)
     }
     parsed
@@ -71,9 +72,11 @@ pub fn command(name: &str, words: &[&OsStr]) -> Command {
 }
 // flock uses sysexits (EX_UNAVAILABLE) for an unsuccessful exec.
 pub fn launch_error(name: &str, cmd: &Command, error: io::Error) -> ! {
-    let mut msg = OsString::from("failed to run command ‘");
+    let mut msg = OsString::from("failed to run command ");
+    msg.push(&*bu_quote::marks("‘"));
     msg.push(cmd.get_program());
-    msg.push(format!("’: {}", file_error(&error)));
+    msg.push(&*bu_quote::marks("’"));
+    msg.push(format!(": {}", file_error(&error)));
     fail(
         name,
         msg,

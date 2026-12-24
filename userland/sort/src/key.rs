@@ -1,5 +1,5 @@
-use std::borrow::Cow;
-use std::{cmp::Ordering, io};
+use bu_collate::{bytes, word, Decimal};
+use std::{cmp::Ordering, io, ops::Range};
 
 #[derive(Clone, Copy, Default)]
 pub struct Flags {
@@ -9,7 +9,11 @@ pub struct Flags {
     fold: bool,
     dict: bool,
     print: bool,
+    /// One bit for each letter of `LETTERS` that was given.
+    seen: u16,
 }
+/// The letters that choose how a key is compared, in the order that a message lists them.
+const LETTERS: &str = "dfghiMnRV";
 impl Flags {
     pub fn set(&mut self, c: char) -> io::Result<()> {
         match c {
@@ -18,42 +22,53 @@ impl Flags {
             'f' => self.fold = true,
             'd' => self.dict = true,
             'i' => self.print = true,
-            'n' | 'h' | 'M' | 'g' | 'V' | 'R' => {
-                if let Some(old) = self.mode {
-                    if old != c {
-                        return Err(io::Error::other(format!(
-                            "options '-{old}{c}' are incompatible"
-                        )));
-                    }
-                }
-                self.mode = Some(c)
-            }
+            // Names that are equal as versions are still told apart at random.
+            'V' if self.mode == Some('R') => {}
+            'n' | 'h' | 'M' | 'g' | 'V' | 'R' => self.mode = Some(c),
             _ => {
                 return Err(io::Error::other(format!(
                     "invalid key option {}",
                     bu_quote::locale(c.to_string())
-                )))
+                )));
             }
+        }
+        if let Some(bit) = LETTERS.find(c) {
+            self.seen |= 1 << bit;
         }
         Ok(())
     }
-    fn clean(self, s: &[u8]) -> Cow<'_, [u8]> {
-        if !self.dict && !self.print && !self.fold {
-            return Cow::Borrowed(s);
+    /// Letters that cannot apply to one key together.
+    fn validate(self) -> io::Result<()> {
+        let given = |letters: &str| {
+            let given = |c: &char| {
+                self.seen & 1 << LETTERS.find(*c).unwrap_or(0) != 0 && !(*c == 'i' && self.dict)
+            };
+            letters.chars().filter(given).collect::<String>()
+        };
+        let text = usize::from(!given("diRV").is_empty());
+        if given("ghMn").len() + text > 1 {
+            return Err(io::Error::other(format!(
+                "options '-{}' are incompatible",
+                given(LETTERS)
+            )));
         }
-        Cow::Owned(
-            s.iter()
-                .copied()
-                .filter(|b| {
-                    if self.dict {
-                        blank(*b) || b.is_ascii_alphanumeric()
-                    } else {
-                        !self.print || matches!(b, b' '..=b'~')
-                    }
-                })
-                .map(|b| if self.fold { b.to_ascii_uppercase() } else { b })
-                .collect(),
-        )
+        Ok(())
+    }
+    /// Whether a key is compared without some of its bytes, or in upper case.
+    fn cleans(self) -> bool {
+        self.dict || self.print || self.fold
+    }
+    fn clean(self, s: &[u8]) -> impl Iterator<Item = u8> + Clone + '_ {
+        s.iter()
+            .copied()
+            .filter(move |b| {
+                if self.dict {
+                    blank(*b) || b.is_ascii_alphanumeric()
+                } else {
+                    !self.print || matches!(b, b' '..=b'~')
+                }
+            })
+            .map(move |b| if self.fold { b.to_ascii_uppercase() } else { b })
     }
 }
 
@@ -71,45 +86,56 @@ struct Pos {
     column: usize,
     trim: bool,
 }
+/// Take a number from the front of `rest`. One past the largest integer means the end of the line.
+fn count(rest: &mut &str, place: &str) -> io::Result<usize> {
+    let (digits, after) = rest.split_at(rest.bytes().take_while(u8::is_ascii_digit).count());
+    if digits.is_empty() {
+        return Err(io::Error::other(format!(
+            "invalid number {place}: invalid count at start of {}",
+            bu_quote::locale(rest)
+        )));
+    }
+    *rest = after;
+    Ok(digits.parse().unwrap_or(usize::MAX - 1).min(usize::MAX - 1))
+}
+const STRAY: &str = "stray character in field spec";
+fn invalid(problem: &str, key: &str) -> io::Error {
+    io::Error::other(format!(
+        "{problem}: invalid field specification {}",
+        bu_quote::locale(key)
+    ))
+}
 impl Pos {
-    fn parse(s: &str, start: bool, flags: &mut Flags, local: &mut bool) -> io::Result<Self> {
-        let end = s
-            .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .unwrap_or(s.len());
-        let (digits, opts) = s.split_at(end);
-        let (f, c) = digits
-            .split_once('.')
-            .unwrap_or((digits, if start { "1" } else { "0" }));
-        let bad = || {
-            io::Error::other(format!(
-                "invalid field specification {}",
-                bu_quote::locale(s)
-            ))
-        };
-        if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(bad());
-        }
-        let field = f.parse::<usize>().unwrap_or(usize::MAX);
-        let column = c.parse::<usize>().map_err(|_| bad())?;
+    /// Read one end of the key from the front of `rest`.
+    fn parse(
+        key: &str,
+        rest: &mut &str,
+        start: bool,
+        flags: &mut Flags,
+        local: &mut bool,
+    ) -> io::Result<Self> {
+        *rest = rest.trim_start();
+        *rest = rest.strip_prefix('+').unwrap_or(rest);
+        let place = if start { "at field start" } else { "after ','" };
+        let field = count(rest, place)?;
         if field == 0 {
-            return Err(io::Error::other(format!(
-                "field number is zero: {}",
-                bu_quote::locale(s)
-            )));
+            return Err(invalid("field number is zero", key));
+        }
+        let mut column = usize::from(start);
+        if let Some(after) = rest.strip_prefix('.') {
+            *rest = after;
+            column = count(rest, "after '.'")?;
         }
         if start && column == 0 {
-            return Err(io::Error::other(format!(
-                "character offset is zero: {}",
-                bu_quote::locale(s)
-            )));
+            return Err(invalid("character offset is zero", key));
         }
+        let length = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (opts, after) = rest.split_at(length);
+        *rest = after;
         *local |= !opts.is_empty();
         for opt in opts.chars().filter(|&c| c != 'b') {
             if !"dfighMnRrV".contains(opt) {
-                return Err(io::Error::other(format!(
-                    "stray character in field spec: {}",
-                    bad()
-                )));
+                return Err(invalid(STRAY, key));
             }
             flags.set(opt)?
         }
@@ -119,38 +145,40 @@ impl Pos {
             trim: opts.contains('b'),
         })
     }
-    fn index(&self, s: &[u8], sep: Option<u8>, start: bool, trim: bool) -> usize {
-        let mut i = 0;
-        for field in 1..=self.field {
-            if i == s.len() {
-                break;
-            }
-            let last = field == self.field;
-            if last && self.column != 0 {
-                if trim || self.trim {
-                    i = skip(s, i)
-                }
-                return i
-                    .saturating_add(self.column - usize::from(start))
-                    .min(s.len());
-            }
-            if let Some(delim) = sep {
-                i += s[i..]
-                    .iter()
-                    .position(|&b| b == delim)
-                    .unwrap_or(s.len() - i);
-                if !last && i < s.len() {
-                    i += 1
-                }
-            } else {
-                i = skip(s, i);
-                while i < s.len() && !blank(s[i]) {
-                    i += 1
-                }
-            }
+    /// The end of the key, or its start, in the text that begins with field `first`.
+    fn index(&self, s: &[u8], first: usize, sep: Option<u8>, start: bool, trim: bool) -> usize {
+        let i = fields(s, sep, self.field - first);
+        if self.column != 0 && i < s.len() {
+            let i = if trim || self.trim { skip(s, i) } else { i };
+            let columns = self.column - usize::from(start);
+            i.saturating_add(columns).min(s.len())
+        } else {
+            i + field(&s[i..], sep)
         }
-        i
     }
+}
+/// The length of the field at the front.
+fn field(s: &[u8], sep: Option<u8>) -> usize {
+    match sep {
+        Some(sep) => s.iter().position(|&b| b == sep),
+        None => {
+            let from = skip(s, 0);
+            s[from..].iter().position(|&b| blank(b)).map(|n| from + n)
+        }
+    }
+    .unwrap_or(s.len())
+}
+/// Where the text after this many fields starts.
+fn fields(s: &[u8], sep: Option<u8>, count: usize) -> usize {
+    let mut i = 0;
+    for _ in 0..count {
+        i += field(&s[i..], sep);
+        if i == s.len() {
+            break;
+        }
+        i += usize::from(sep.is_some());
+    }
+    i
 }
 pub struct Key {
     start: Pos,
@@ -159,25 +187,33 @@ pub struct Key {
 }
 impl Key {
     pub fn parse(s: &str) -> io::Result<Self> {
-        let (a, b) = s.split_once(',').map_or((s, None), |(a, b)| (a, Some(b)));
         let mut flags = Flags::default();
         let mut local = false;
-        let start = Pos::parse(a.trim_start(), true, &mut flags, &mut local)?;
-        let end = b
-            .map(|s| Pos::parse(s.trim_start(), false, &mut flags, &mut local))
-            .transpose()?;
+        let mut rest = s;
+        let start = Pos::parse(s, &mut rest, true, &mut flags, &mut local)?;
+        let mut end = None;
+        if let Some(after) = rest.strip_prefix(',') {
+            rest = after;
+            end = Some(Pos::parse(s, &mut rest, false, &mut flags, &mut local)?);
+        }
+        if !rest.is_empty() {
+            return Err(invalid(STRAY, s));
+        }
         Ok(Self {
             start,
             end,
             flags: local.then_some(flags),
         })
     }
-    fn range(&self, s: &[u8], sep: Option<u8>, flags: Flags) -> std::ops::Range<usize> {
-        let a = self.start.index(s, sep, true, flags.blank);
-        let b = self
-            .end
-            .as_ref()
-            .map_or(s.len(), |end| end.index(s, sep, false, flags.blank));
+    fn range(&self, s: &[u8], sep: Option<u8>, flags: Flags) -> Range<usize> {
+        let first = self.start.field;
+        let from = fields(s, sep, first - 1);
+        let a = from + self.start.index(&s[from..], first, sep, true, flags.blank);
+        let b = match &self.end {
+            None => s.len(),
+            Some(end) if end.field < first => end.index(s, 1, sep, false, flags.blank),
+            Some(end) => from + end.index(&s[from..], first, sep, false, flags.blank),
+        };
         a..b.max(a)
     }
 }
@@ -192,45 +228,27 @@ pub struct Order {
     pub seed: Vec<u8>,
     pub debug: bool,
 }
-fn decimal(s: &[u8]) -> (i8, &[u8], &[u8]) {
-    let s = &s[skip(s, 0)..];
-    let unsigned = s.strip_prefix(b"-").unwrap_or(s);
-    let n = unsigned.iter().take_while(|c| c.is_ascii_digit()).count();
-    let whole = &unsigned[..n];
-    let whole = &whole[whole.iter().take_while(|&&c| c == b'0').count()..];
-    let frac = unsigned[n..].strip_prefix(b".").unwrap_or_default();
-    let frac = &frac[..frac.iter().take_while(|c| c.is_ascii_digit()).count()];
-    let frac = &frac[..frac.iter().rposition(|&c| c != b'0').map_or(0, |i| i + 1)];
-    let sign = if whole.is_empty() && frac.is_empty() {
-        0
-    } else if s.starts_with(b"-") {
-        -1
-    } else {
-        1
-    };
-    (sign, whole, frac)
+fn decimal(s: &[u8]) -> Decimal<'_> {
+    Decimal::new(&s[skip(s, 0)..])
 }
 fn numeric(a: &[u8], b: &[u8]) -> Ordering {
-    let (sa, ia, fa) = decimal(a);
-    let (sb, ib, fb) = decimal(b);
-    sa.cmp(&sb).then_with(|| {
-        let cmp = (ia.len(), ia, fa).cmp(&(ib.len(), ib, fb));
-        if sa < 0 {
-            cmp.reverse()
+    let (a, b) = (decimal(a), decimal(b));
+    a.sign.cmp(&b.sign).then_with(|| {
+        let order = a.magnitude(&b);
+        if a.sign < 0 {
+            order.reverse()
         } else {
-            cmp
+            order
         }
     })
 }
-// Conversion grammars stop at the first malformed byte. Tie-breaking
-// still compares the original, complete records.
-fn prefix(bytes: &[u8]) -> &str {
-    bytes.utf8_chunks().next().map_or("", |part| part.valid())
+/// The word at the front, and whether it holds all of the text.
+fn front(text: &[u8]) -> (u64, bool) {
+    (word(text), text.len() <= 8 && text.last() != Some(&0))
 }
-
 fn token(bytes: &[u8], mode: char) -> usize {
     if mode == 'M' {
-        return if bu_collate::month(prefix(bytes)).is_some() {
+        return if bu_collate::month(bytes).is_some() {
             3
         } else {
             0
@@ -278,15 +296,11 @@ fn token(bytes: &[u8], mode: char) -> usize {
 }
 impl Order {
     pub fn validate(&self) -> io::Result<()> {
-        for f in std::iter::once(self.flags).chain(self.keys.iter().filter_map(|k| k.flags)) {
-            if let Some(mode @ ('n' | 'g' | 'h')) = f.mode {
-                if f.dict || f.print {
-                    let flag = if f.dict { 'd' } else { 'i' };
-                    return Err(io::Error::other(format!(
-                        "options '-{flag}{mode}' are incompatible"
-                    )));
-                }
-            }
+        for key in &self.keys {
+            key.flags.unwrap_or(self.flags).validate()?;
+        }
+        if self.keys.is_empty() {
+            self.flags.validate()?;
         }
         Ok(())
     }
@@ -334,16 +348,13 @@ impl Order {
         }
     }
 
-    pub fn emit(&self, w: &mut dyn io::Write, line: &[u8], end: u8) -> io::Result<()> {
-        if !self.debug {
-            w.write_all(line)?;
-            return w.write_all(&[end]);
-        }
+    /// Write a line, and marks under its keys.
+    pub fn annotate(&self, w: &mut dyn io::Write, line: &[u8], end: u8) -> io::Result<()> {
         for &b in line {
             w.write_all(&[if b == b'\t' { b'>' } else { b }])?
         }
         w.write_all(&[end])?;
-        let mut mark = |r: std::ops::Range<usize>| -> io::Result<()> {
+        let mut mark = |r: Range<usize>| -> io::Result<()> {
             w.write_all(&vec![b' '; r.start])?;
             if r.is_empty() {
                 w.write_all(b"^ no match for key")?
@@ -352,7 +363,7 @@ impl Order {
             }
             w.write_all(&[end])
         };
-        let mut annotate = |mut span: std::ops::Range<usize>, flags: Flags| {
+        let mut annotate = |mut span: Range<usize>, flags: Flags| {
             if let Some(mode @ ('n' | 'g' | 'h' | 'M')) = flags.mode {
                 span.start = skip(&line[..span.end], span.start);
                 span.end = span.start + token(&line[span.clone()], mode);
@@ -382,61 +393,184 @@ impl Order {
                 .iter()
                 .any(|k| k.flags.is_some_and(|f| f.mode == Some('R')))
     }
+    fn hash(&self, key: impl Iterator<Item = u8>) -> u64 {
+        use std::hash::Hasher;
+        let mut hash = std::hash::DefaultHasher::new();
+        hash.write(&self.seed);
+        key.for_each(|b| hash.write_u8(b));
+        hash.finish()
+    }
+    /// Compare two keys. This takes no memory, because it can run while the
+    /// output replaces the input.
     fn compare(&self, a: &[u8], b: &[u8], f: Flags) -> Ordering {
-        let (a, b) = (f.clean(a), f.clean(b));
-        let cmp = match f.mode {
-            None => a.cmp(&b),
-            Some('n') => numeric(&a, &b),
-            Some('R') => {
-                let hash = |v: &[u8]| {
-                    let mut h = std::hash::DefaultHasher::new();
-                    std::hash::Hasher::write(&mut h, &self.seed);
-                    std::hash::Hasher::write(&mut h, v);
-                    std::hash::Hasher::finish(&h)
+        let order = match f.mode {
+            None if f.cleans() => f.clean(a).cmp(f.clean(b)),
+            None => bytes(a, b),
+            Some('n') => numeric(a, b),
+            Some('R') => self
+                .hash(f.clean(a))
+                .cmp(&self.hash(f.clean(b)))
+                .then_with(|| f.clean(a).cmp(f.clean(b))),
+            Some('V') if f.cleans() => bu_collate::version(f.clean(a), f.clean(b)),
+            Some('V') => bu_collate::version(a.iter().copied(), b.iter().copied()),
+            Some('h') => bu_collate::human_numeric(a, b, f.fold),
+            Some('g') => bu_collate::general_rank(a).cmp(&bu_collate::general_rank(b)),
+            _ => bu_collate::month(a).cmp(&bu_collate::month(b)),
+        };
+        if f.reverse {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+    /// How the first key is compared.
+    fn lead(&self) -> Flags {
+        self.keys
+            .first()
+            .and_then(|key| key.flags)
+            .unwrap_or(self.flags)
+    }
+    fn lead_range(&self, line: &[u8]) -> Range<usize> {
+        match self.keys.first() {
+            Some(key) => key.range(line, self.sep, self.lead()),
+            None if self.flags.blank => skip(line, 0)..line.len(),
+            None => 0..line.len(),
+        }
+    }
+    /// The most that `load` can add to the keys for a line of this length.
+    pub fn room(&self, line: usize) -> usize {
+        let lead = self.lead();
+        match lead.mode {
+            Some('V') => bu_collate::version_key_room(line),
+            None | Some('R') if lead.cleans() => line,
+            _ => 0,
+        }
+    }
+    /// Prepare the first key of a line. Later keys matter to few pairs of
+    /// lines, and are found when they do.
+    pub fn load(&self, line: &[u8], keys: &mut Vec<u8>) -> Lead {
+        let lead = self.lead();
+        let mut span = self.lead_range(line);
+        let text = &line[span.clone()];
+        let at = keys.len();
+        let (rank, whole) = match lead.mode {
+            Some('n') => {
+                const MOST: u64 = 1_000_000_000_000_000_000;
+                let number = decimal(text);
+                let (size, whole) = number.thousandths(15, MOST);
+                let rank = if number.sign < 0 {
+                    MOST - size
+                } else {
+                    MOST + size
                 };
-                hash(&a).cmp(&hash(&b)).then_with(|| a.cmp(&b))
+                (rank, whole)
             }
-            Some('V') => bu_collate::version_bytes(&a, &b),
-            Some(mode) => {
-                let (x, y) = (prefix(&a), prefix(&b));
-                match mode {
-                    'h' => bu_collate::human_numeric(x, y),
-                    'g' => bu_collate::general_numeric(x, y),
-                    'M' => bu_collate::month(x).cmp(&bu_collate::month(y)),
-                    _ => unreachable!(),
+            Some('h') => bu_collate::human_rank(text, lead.fold),
+            Some('g') => (bu_collate::general_rank(text), true),
+            Some('M') => (bu_collate::month(text).map_or(0, u64::from), true),
+            Some('V') => {
+                let whole = if lead.cleans() {
+                    bu_collate::version_key(lead.clean(text), keys)
+                } else {
+                    bu_collate::version_key(text.iter().copied(), keys)
+                };
+                span = at..keys.len();
+                let (rank, all) = front(&keys[at..]);
+                (rank, whole && all)
+            }
+            mode => {
+                let mut text = text;
+                if lead.cleans() {
+                    if lead.dict || lead.print {
+                        keys.extend(lead.clean(text));
+                    } else {
+                        keys.extend_from_slice(text);
+                        keys[at..].make_ascii_uppercase();
+                    }
+                    span = at..keys.len();
+                    text = &keys[at..];
+                }
+                if mode == Some('R') {
+                    (self.hash(text.iter().copied()), false)
+                } else {
+                    front(text)
                 }
             }
         };
-        if f.reverse {
-            cmp.reverse()
-        } else {
-            cmp
+        Lead {
+            rank: if lead.reverse { !rank } else { rank },
+            span,
+            whole,
         }
     }
-    pub fn cmp(&self, a: &[u8], b: &[u8]) -> Ordering {
-        let cmp = if self.keys.is_empty() {
-            let trim = |s: &[u8]| if self.flags.blank { skip(s, 0) } else { 0 };
-            self.compare(&a[trim(a)..], &b[trim(b)..], self.flags)
+    /// Whether the first key is in the bytes that `load` adds, not in the line.
+    pub fn stored(&self) -> bool {
+        self.room(1) != 0
+    }
+    /// Whether nothing but the first key can tell two lines apart.
+    pub fn settled(&self) -> bool {
+        let lead = self.lead();
+        let line = self.keys.is_empty() && lead.mode.is_none() && !lead.cleans() && !lead.blank;
+        self.keys.len() < 2 && (line || self.stable || self.unique)
+    }
+    /// Compare lines that their ranks leave equal.
+    pub fn settle(&self, a: Line, b: Line) -> Ordering {
+        let lead = self.lead();
+        let order = if a.whole && b.whole {
+            Ordering::Equal
         } else {
+            let order = match lead.mode {
+                None | Some('R' | 'V') => bytes(a.key, b.key),
+                Some(_) => Ordering::Equal,
+            };
+            let order = if lead.reverse { order.reverse() } else { order };
+            match lead.mode {
+                // The extensions, or what a rank has no room for.
+                Some(mode) if mode != 'R' && order.is_eq() => {
+                    let (x, y) = (self.lead_range(a.text), self.lead_range(b.text));
+                    self.compare(&a.text[x], &b.text[y], lead)
+                }
+                _ => order,
+            }
+        };
+        let order = order.then_with(|| {
             self.keys
                 .iter()
+                .skip(1)
                 .map(|key| {
                     let f = key.flags.unwrap_or(self.flags);
-                    self.compare(
-                        &a[key.range(a, self.sep, f)],
-                        &b[key.range(b, self.sep, f)],
-                        f,
-                    )
+                    let (x, y) = (
+                        key.range(a.text, self.sep, f),
+                        key.range(b.text, self.sep, f),
+                    );
+                    self.compare(&a.text[x], &b.text[y], f)
                 })
-                .find(|o| !o.is_eq())
+                .find(|order| !order.is_eq())
                 .unwrap_or(Ordering::Equal)
-        };
-        if self.stable || self.unique || !cmp.is_eq() {
-            cmp
+        });
+        if self.stable || self.unique || !order.is_eq() {
+            order
         } else if self.flags.reverse {
-            b.cmp(a)
+            bytes(b.text, a.text)
         } else {
-            a.cmp(b)
+            bytes(a.text, b.text)
         }
     }
+}
+/// What `Order::load` finds out about the first key of a line.
+#[derive(Clone, Default)]
+pub struct Lead {
+    /// A number that never puts two lines in the wrong order.
+    pub rank: u64,
+    /// Where the key is, in the line or in the keys.
+    pub span: Range<usize>,
+    /// Whether the rank holds all that the key compares.
+    pub whole: bool,
+}
+/// A line and its first key.
+#[derive(Clone, Copy)]
+pub struct Line<'a> {
+    pub text: &'a [u8],
+    pub key: &'a [u8],
+    pub whole: bool,
 }

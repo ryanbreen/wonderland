@@ -1,0 +1,4 @@
+
+
+
+ip link set dev e0 up 2>/dev/null || true

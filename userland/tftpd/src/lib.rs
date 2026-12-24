@@ -258,7 +258,7 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         inherited()?
     } else {
         UdpSocket::bind(address)
-            .map_err(|e| logged(66, format!("cannot listen on {address}: {e}")))?
+            .map_err(|e| logged(66, format!("cannot listen on {address}: {}", bu_diag::file_error(&e))))?
     };
     if standalone && !foreground {
         let mut child = Command::new(std::env::current_exe()?);

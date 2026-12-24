@@ -14,39 +14,41 @@ use format::Source;
 use options::Options;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{self, IsTerminal, Seek, Write};
+use std::io::{self, IsTerminal, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{self, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub struct Error(pub(crate) Vec<u8>);
+pub struct Error(pub(crate) Vec<u8>, u8);
 type Result<T> = std::result::Result<T, Error>;
+const FAILURE: u8 = 1;
+/// What the reference exits with if there is no archive to read.
+const NO_ARCHIVE: u8 = 9;
 
 impl Error {
     pub fn at(name: &[u8], message: &str) -> Self {
-        Self([name, b": ", message.as_bytes()].concat())
+        Self([name, b": ", message.as_bytes()].concat(), FAILURE)
     }
     fn file(path: &Path, e: io::Error) -> Self {
-        let msg = e.to_string();
-        Self::at(
-            path.as_os_str().as_bytes(),
-            msg.split(" (os error ").next().unwrap_or(&msg),
-        )
+        Self::at(path.as_os_str().as_bytes(), &bu_sys::errno::reason(&e))
     }
     fn context(self, path: &Path) -> Self {
-        Self([path.as_os_str().as_bytes(), b": ", &self.0].concat())
+        Self(
+            [path.as_os_str().as_bytes(), b": ", &self.0].concat(),
+            self.1,
+        )
     }
 }
 impl From<&str> for Error {
     fn from(s: &str) -> Self {
-        Self(s.as_bytes().to_vec())
+        Self(s.as_bytes().to_vec(), FAILURE)
     }
 }
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self(e.to_string().into_bytes())
+        Self(bu_sys::errno::reason(&e).into_bytes(), FAILURE)
     }
 }
 impl From<std::collections::TryReserveError> for Error {
@@ -115,8 +117,9 @@ fn publish(
     result
 }
 
-// Only the toolchain knows the E25 output layout. Keep its encoder as
-// a callback so both front ends share parsing, selection, and publication.
+// Breenix's toolchain has an archiver of its own, bar, whose output layout
+// this crate does not know. Its encoder is a callback, so ar and bar share
+// parsing, selection, and publication.
 pub type Encoder = fn(&Path, &mut Option<File>, &[Member]) -> Result<Vec<u8>>;
 
 impl Options {
@@ -151,6 +154,9 @@ impl Options {
 
     fn execute(mut self) -> Result<()> {
         let path = &self.archive;
+        if self.op == b's' {
+            indexable(path)?;
+        }
         let mut file = match File::open(path) {
             Ok(file) => Some(file),
             Err(e) if e.kind() == io::ErrorKind::NotFound && matches!(self.op, b'r' | b'q') => {
@@ -159,7 +165,14 @@ impl Options {
                 }
                 None
             }
-            Err(e) => return Err(Error::file(path, e)),
+            Err(e) => {
+                let missing = e.kind() == io::ErrorKind::NotFound;
+                let mut error = Error::file(path, e);
+                if missing && matches!(self.op, b't' | b'p' | b'x') {
+                    error.1 = NO_ARCHIVE;
+                }
+                return Err(error);
+            }
         };
         let (thin, mut members) = match &mut file {
             Some(f) => format::read(f, path).map_err(|e| e.context(path))?,
@@ -212,6 +225,73 @@ impl Options {
     }
 }
 
+/// The words that ranlib, and ar s, have for a name that holds no archive. A
+/// pipe gives no more than once, and might never end.
+fn indexable(path: &Path) -> Result<()> {
+    let name = path.as_os_str().as_bytes();
+    let text = match fs::metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => [b"'", name, b"': No such file"].concat(),
+        Ok(m) if m.is_dir() => [b"Warning: '", name, b"' is a directory"].concat(),
+        Ok(m) if !m.is_file() => [b"Warning: '", name, b"' is not an ordinary file"].concat(),
+        _ => return Ok(()),
+    };
+    Err(Error(text, FAILURE))
+}
+
+/// Rebuild the index of the archive at PATH, for ranlib. The error is what to
+/// say about it.
+pub fn reindex(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>> {
+    let options = Options {
+        op: b's',
+        index: Some(true),
+        archive: path.to_owned(),
+        actual,
+        ..Options::default()
+    };
+    options.execute().map_err(|e| e.0)
+}
+
+/// Set the date of the index that the archive at PATH has, for ranlib -t.
+pub fn touch_index(path: &Path, actual: bool) -> std::result::Result<(), Vec<u8>> {
+    let stamp = || -> Result<()> {
+        indexable(path)?;
+        let read = |e| Error::file(path, e);
+        // What is checked is what is written, even if the name changes hands.
+        let file = OpenOptions::new().read(true).write(true).open(path);
+        let mut file = file.map_err(read)?;
+        let mut header = [0; 68];
+        let mut length = 0;
+        while length < header.len() {
+            match file.read(&mut header[length..]) {
+                Ok(0) => break,
+                Ok(n) => length += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(read(e)),
+            }
+        }
+        if !matches!(&header[..8], b"!<arch>\n" | b"!<thin>\n") {
+            return Err("file format not recognized".into()).map_err(|e: Error| e.context(path));
+        }
+        if !matches!(&header[8..24], b"/               " | b"/SYM64/         ")
+            || &header[66..] != b"`\n"
+        {
+            return Err(Error::at(
+                path.as_os_str().as_bytes(),
+                "no archive map to update",
+            ));
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let time = if actual {
+            now.unwrap_or_default().as_secs()
+        } else {
+            0
+        };
+        file.seek(io::SeekFrom::Start(24)).map_err(read)?;
+        write!(file, "{time:<12}").map_err(read)
+    };
+    stamp().map_err(|e| e.0)
+}
+
 pub fn run(version: &str, args: impl IntoIterator<Item = OsString>) -> ExitCode {
     run_with(version, args, None)
 }
@@ -227,7 +307,7 @@ pub fn run_with(
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = warning(&e.0);
-            ExitCode::FAILURE
+            e.1.into()
         }
     }
 }

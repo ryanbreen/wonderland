@@ -3,8 +3,8 @@ use std::net::ToSocketAddrs;
 use std::{
     fs::File,
     io::{self, Read},
-    net::{IpAddr, SocketAddr, TcpStream, UdpSocket},
-    os::fd::AsFd,
+    net::{IpAddr, SocketAddr, SocketAddrV6, TcpStream, UdpSocket},
+    os::fd::{AsFd, BorrowedFd},
     time::Duration,
 };
 
@@ -57,18 +57,28 @@ pub fn service(name: &[u8], proto: &[u8]) -> io::Result<u16> {
     }
     Err(io::Error::other("unknown service"))
 }
-pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
-    if let Some(ip) = crate::parse_ip(host) {
-        return Ok(vec![SocketAddr::new(ip, port)]);
+/// An address in numbers. An IPv6 one can name its interface after a `%`, as
+/// link-local ones have to (RFC 4007).
+pub fn numeric(text: &[u8], port: u16) -> Option<SocketAddr> {
+    if let Some(ip) = crate::parse_ip(text) {
+        return Some(SocketAddr::new(ip, port));
     }
-    let text = std::str::from_utf8(host);
-    if host.contains(&b':') {
-        let literal = text.map_err(io::Error::other)?;
-        // Preserve the zone across connect. Named interfaces use the host resolver.
-        if let Some(a) = crate::parse_socket(format!("[{literal}]:{port}").as_bytes()) {
-            return Ok(vec![a]);
+    let at = text.iter().position(|b| *b == b'%')?;
+    let zone = &text[at + 1..];
+    let number = std::str::from_utf8(zone).ok().and_then(|z| z.parse().ok());
+    match crate::parse_ip(&text[..at])? {
+        IpAddr::V4(_) => None,
+        IpAddr::V6(ip) => {
+            let zone = number.or_else(|| bu_sys::icmp6::interface_index(zone).ok())?;
+            Some(SocketAddrV6::new(ip, port, 0, zone).into())
         }
     }
+}
+pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
+    if let Some(address) = numeric(host, port) {
+        return Ok(vec![address]);
+    }
+    let text = std::str::from_utf8(host);
     let mut addresses = Vec::new();
     if let Ok(data) = config("/etc/hosts") {
         for line in data.split(|b| *b == 10) {
@@ -99,38 +109,8 @@ pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
         Ok(addresses)
     }
 }
-/// The strerror(3) text of a socket error, without std's "(os error N)"
-/// suffix. The kinds a connection reports are named here so the guest's
-/// libc wording cannot leak into client diagnostics.
-pub fn reason(error: &io::Error) -> String {
-    use io::ErrorKind::*;
-    // EMSGSIZE, for which std has no kind.
-    let too_long = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-        90
-    } else {
-        40
-    };
-    if error.raw_os_error() == Some(too_long) {
-        return "Message too long".into();
-    }
-    match error.kind() {
-        ConnectionRefused => "Connection refused",
-        ConnectionReset => "Connection reset by peer",
-        TimedOut => "Connection timed out",
-        HostUnreachable => "No route to host",
-        NetworkUnreachable => "Network is unreachable",
-        AddrInUse => "Address already in use",
-        AddrNotAvailable => "Cannot assign requested address",
-        _ => {
-            let text = error.to_string();
-            return match text.split_once(" (os error ") {
-                Some((reason, _)) => reason.to_owned(),
-                None => text,
-            };
-        }
-    }
-    .to_owned()
-}
+pub use bu_sys::errno::reason;
+
 pub fn try_addresses<T>(
     addresses: &[SocketAddr],
     mut attempt: impl FnMut(SocketAddr) -> io::Result<T>,
@@ -183,12 +163,20 @@ pub fn ready(
     keyboard: bool,
     timeout: Option<Duration>,
 ) -> io::Result<(bool, bool)> {
+    let stdin = io::stdin();
+    ready_either(fd, keyboard.then(|| stdin.as_fd()), timeout)
+}
+/// Wait for a socket or for other input, including hangup.
+pub fn ready_either(
+    fd: &impl AsFd,
+    input: Option<BorrowedFd<'_>>,
+    timeout: Option<Duration>,
+) -> io::Result<(bool, bool)> {
     #[cfg(not(target_os = "breenix"))]
     {
-        let stdin = io::stdin();
         let (r, _, i) = bu_sys::terminal::poll_terminal(
             fd.as_fd(),
-            keyboard.then(|| stdin.as_fd()),
+            input,
             false,
             timeout.map_or(-1, |d| d.as_millis().min(i32::MAX as u128) as i32),
         )?;
@@ -202,12 +190,13 @@ pub fn ready(
             Fd,
         };
         use std::os::fd::AsRawFd;
+        let other = input.map_or(Fd::STDIN, |fd| Fd::from_raw(fd.as_raw_fd() as u64));
         let mut fds = [
             PollFd::new(Fd::from_raw(fd.as_fd().as_raw_fd() as u64), POLLIN),
-            PollFd::new(Fd::STDIN, POLLIN),
+            PollFd::new(other, POLLIN),
         ];
         poll_ns(
-            &mut fds[..1 + usize::from(keyboard)],
+            &mut fds[..1 + usize::from(input.is_some())],
             timeout.map(|d| d.as_nanos() as u64),
         )
         .map_err(|Error::Os(e)| io::Error::from_raw_os_error(e as i32))?;

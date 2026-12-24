@@ -1,4 +1,5 @@
 {prog}: you may not specify both the -i and -s options
-usage: sudo [-BbEHnPS] [-kN] [-g group] [-p prompt] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo [-BbEHnPS] [-kN] [-C num] [-g group] [-p prompt] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-u user] file ...
 usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
 usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V

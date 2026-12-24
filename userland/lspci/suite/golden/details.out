@@ -1,0 +1,50 @@
+00:00.0 Host bridge: First Vendor Host Part (rev 02)
+	Flags: bus master, fast devsel, latency 0
+
+00:01.0 PCI bridge: First Vendor Bridge Part (rev 01) (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=01, subordinate=02, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+	Capabilities: [40] Power Management version 3
+	Capabilities: [48] Express Root Port (Slot+), IntMsgNum 0
+
+00:02.0 Ethernet controller: Virtual Vendor Virtual Network (rev 01)
+	Subsystem: Virtual Vendor Device 0041
+	Flags: bus master, fast devsel, latency 0, IRQ 14
+	Memory at 80000000 (64-bit, non-prefetchable)
+	Memory at 50000100 (32-bit, non-prefetchable)
+	I/O ports at c000 [disabled]
+	Capabilities: [40] Vendor Specific Information: VirtIO: CommonCfg
+	Capabilities: [50] Vendor Specific Information: VirtIO: ISR
+	Capabilities: [60] Vendor Specific Information: VirtIO: Notify
+	Capabilities: [74] Vendor Specific Information: VirtIO: DeviceCfg
+	Capabilities: [84] MSI-X: Enable+ Count=3 Masked-
+
+00:1f.0 USB controller: First Vendor Serial Bus Part (prog-if 30 [XHCI])
+	Subsystem: Second "Quoted" Vendor [short] Board for Two
+	Flags: bus master, fast devsel, latency 0, IRQ 11
+
+00:1f.3 Serial bus controller [0c99]: First Vendor Device 0009
+	Subsystem: Second "Quoted" Vendor [short] Device 0005
+	Flags: fast devsel
+
+01:00.0 PCI bridge: Second "Quoted" Vendor [short] Switch (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=01, secondary=02, subordinate=02, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+
+01:03.0 Non-Volatile memory controller: Device 3333:0010 (rev 5a) (prog-if 02 [NVM Express])
+	Subsystem: Device 3333:0010
+	Flags: fast devsel
+
+02:00.0 VGA compatible controller: Second "Quoted" Vendor [short] Graphics Part (prog-if 00 [VGA controller])
+	Subsystem: First Vendor Special Graphics Board
+	Flags: VGA palette snoop, fast devsel
+
+02:00.1 Odd thing [ff00]: Second "Quoted" Vendor [short] Device 0012
+	Flags: fast devsel
+

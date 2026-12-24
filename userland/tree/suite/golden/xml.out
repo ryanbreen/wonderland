@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tree>
+  <directory name="p/sub">
+    <directory name="deep">
+      <file name="end.c"></file>
+    </directory>
+    <file name="keep.o"></file>
+    <file name="main.c"></file>
+    <link name="up" target=".."></link>
+    <file name="x.o"></file>
+  </directory>
+  <report>
+    <directories>3</directories>
+    <files>4</files>
+  </report>
+</tree>

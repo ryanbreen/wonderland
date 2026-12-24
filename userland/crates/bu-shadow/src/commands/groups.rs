@@ -23,7 +23,8 @@ fn checked_list(users: &Table, value: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
-    let i = lookup(&db.groups, group)?;
+    let i = index(&db.groups, group)
+        .ok_or_else(|| Kind::Missing.with(format!("group '{}' does not exist in /etc/group", shown(group))))?;
     let j = lookup(protected(db), group)?;
     let lists = a.has("administrators") || a.has("members");
     let modes = ["add", "delete", "remove-password", "restrict"]
@@ -32,7 +33,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         .count()
         + usize::from(lists);
     if modes > 1 {
-        return Err("incompatible options".into());
+        return Err(Kind::Combination.with("incompatible options"));
     }
     if uid != 0 {
         let login = &caller(db, uid)?[0];
@@ -53,7 +54,11 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         let mut current: Vec<_> = members(&secret[3]).collect();
         if a.has("delete") {
             if !current.contains(&v) {
-                return Err("not a member".into());
+                return Err(Kind::Missing.with(format!(
+                    "user '{}' is not a member of '{}'",
+                    shown(v),
+                    shown(group)
+                )));
             }
             current.retain(|m| *m != v)
         } else if !current.contains(&v) {
@@ -69,7 +74,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         secret[1] = b"!".to_vec()
     }
     if modes == 0 {
-        secret[1] = passwords::new_password()?
+        secret[1] = passwords::new_password(1)?
     }
     Ok(())
 }
@@ -109,7 +114,7 @@ pub(super) fn forward(a: &Args) -> Result<()> {
     let (group, command) = match args {
         [g] => (*g, a.get("command")),
         [g, c] if !a.has("command") => (*g, Some(c.as_bytes())),
-        _ => return Err("expected a group and optional command".into()),
+        _ => return Err(Kind::Combination.with("expected a group and optional command")),
     };
     name(group.as_bytes())?;
     if bu_sys::user_ids() == (0, 0) {
@@ -123,7 +128,7 @@ pub(super) fn forward(a: &Args) -> Result<()> {
     if login {
         cmd.arg("-");
     }
-    Err(ioerr(cmd.arg(group).exec()))
+    Err(ioerr(cmd.arg(group).exec()).into())
 }
 
 pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> Result<()> {
@@ -142,7 +147,7 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
             .find(|g| g[2] == user[3])
             .ok_or("missing primary group")?,
         [g] => &db.groups[lookup(&db.groups, name(g.as_bytes())?)?],
-        _ => return Err("expected at most one group".into()),
+        _ => return Err(Kind::Combination.with("expected at most one group")),
     };
     let gid = number(&group[2])?;
     let protected = db
@@ -155,8 +160,9 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
         || protected.is_some_and(|s| members(&s[2]).any(|m| m == user[0]));
     let hash = protected.map_or(&[][..], |s| s[1].as_slice());
     let empty = db.passwords[lookup(&db.passwords, &user[0])?][1].is_empty();
-    if uid != 0 && (!member || empty && hash.starts_with(b"$")) {
-        if !hash.starts_with(b"$") {
+    let secured = bu_crypt::is_hash(hash);
+    if uid != 0 && (!member || empty && secured) {
+        if !secured {
             return Err("group access denied".into());
         }
         passwords::verify(hash, &passwords::prompt("Password: ")?)?;
@@ -203,5 +209,5 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
     if let Some(text) = command {
         child.arg("-c").arg(OsStr::from_bytes(text));
     }
-    Err(ioerr(child.exec()))
+    Err(ioerr(child.exec()).into())
 }

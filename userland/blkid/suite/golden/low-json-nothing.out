@@ -1,0 +1,13 @@
+{
+   "label": "xlabel",
+   "uuid": "11111111-2222-3333-4444-555555555555",
+   "fssize": "247463936",
+   "fslastblock": "76800",
+   "fsblocksize": "4096",
+   "block_size": "512",
+   "type": "xfs",
+   "usage": "filesystem"
+}
+{
+
+}

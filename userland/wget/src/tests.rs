@@ -1,65 +1,38 @@
 use super::*;
-fn no_login(url: &Url) -> auth::Auth {
-    auth::Auth::new(url.clone(), None)
-}
-fn scan(walk: &mut spider::Walk, base: &Url, page: &[u8]) -> Result<()> {
+use site_tests::{html, status, wget, Site};
+/// Queue the links of a page.
+fn scan(walk: &mut spider::Walk, base: &Url, page: &[u8], rules: &[u8]) -> Result<()> {
     let mut links = links::Links::default();
     links.write_all(page)?;
     links.finish();
-    walk.follow(base, links, 0, &Options::default())
+    let barred = &mut |url: &Url| spider::blocked(rules, url.path());
+    walk.follow(base, links, 0, &Options::default(), barred)
 }
 #[test]
-fn existing_downloads() -> Result<()> {
-    use std::net::{Ipv4Addr, TcpListener};
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let base = Url::parse(format!("http://{}/index.html", listener.local_addr()?).as_bytes())?;
-    let worker = std::thread::spawn(move || -> Result<()> {
-        for response in [
-            b"HTTP/1.1 304 Not Modified\r\n\r\n".as_slice(),
-            b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ndefx\r\n0\r\n\r\n"
-        ]{
-            let (mut stream,_)=listener.accept()?;
-            stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-            let mut lines=BufReader::new((&stream).take(4096));
-            let mut line=Vec::new();
-            loop{
-                line.clear();
-                if lines.read_until(10,&mut line)?<=2{break}
-            }
-            stream.write_all(response)?;
+fn existing_downloads() {
+    const DATE: &str = "Last-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n";
+    let site = Site::new(|line, fields| match line {
+        "GET /index.html" if fields.contains("If-Modified-Since: ") => {
+            "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n".into()
         }
-        Ok(())
+        // A part that is longer than it says.
+        "GET /index.html" if fields.contains("Range: bytes=3-") => {
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-5/6\r\n\
+             Connection: close\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ndefx\r\n0\r\n\r\n"
+                .into()
+        }
+        "GET /child" => status("200 OK", DATE),
+        _ => status("404 Not Found", ""),
     });
-    let name = OsString::from(format!("wget-index-{}.html", std::process::id()));
-    let mut f = File::create_new(&name)?;
-    f.write_all(b"<a href='child'>link</a>")?;
-    let mut target = Target {
-        parent: None,
-        name: name.clone(),
-        file: Some(f),
-        modified: Some(SystemTime::now()),
-        offset: 0,
-        ..Default::default()
-    };
-    let mut walk = spider::Walk::new(base.clone(), None);
-    walk.robots = Some(Vec::new());
-    let opt = Options {
-        recursive: true,
-        timestamp: true,
-        ..Default::default()
-    };
-    let mut job = Job::new(&opt);
-    let unchanged = web::get(&mut job, &base, &mut target, &mut walk, 0);
-    target.file.as_ref().unwrap().set_len(3)?;
-    target.offset = 3;
-    let partial = web::get(&mut job, &base, &mut target, &mut walk, 0);
-    worker.join().unwrap()?;
-    let length = target.file.unwrap().metadata()?.len();
-    std::fs::remove_file(name)?;
-    unchanged?;
-    assert!(walk.queue().iter().any(|url| url.path() == b"/child"));
-    assert!(partial.is_err() && length <= 6);
-    Ok(())
+    std::fs::create_dir(site.dir()).unwrap();
+    let page = site.dir().join("index.html");
+    std::fs::write(&page, "<a href='child'>link</a>").unwrap();
+    let url = format!("http://{}/index.html", site.origin);
+    assert_eq!(wget(&["-qrN", &url]), 0);
+    assert!(site.dir().join("child").exists());
+    std::fs::write(&page, "abc").unwrap();
+    assert_ne!(wget(&["-qxct1", &url]), 0);
+    assert!(std::fs::metadata(page).unwrap().len() <= 6);
 }
 #[test]
 fn resolve_and_confine_paths() {
@@ -87,69 +60,35 @@ fn wrong_resume() {
     }
 }
 
-fn peer(responses: Vec<Vec<u8>>) -> Result<Url> {
-    use std::net::{Ipv4Addr, TcpListener};
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let url = Url::parse(format!("http://{}/index.html", listener.local_addr()?).as_bytes())?;
-    std::thread::spawn(move || -> Result<()> {
-        for response in responses {
-            let (mut stream, _) = listener.accept()?;
-            stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-            let mut reader = BufReader::new(&stream);
-            let mut line = Vec::new();
-            while reader.read_until(10, &mut line)? > 2 {
-                line.clear();
-            }
-            stream.write_all(&response)?;
-        }
-        Ok(())
-    });
-    Ok(url)
-}
-
 #[test]
-fn large_mirror() -> Result<()> {
-    let mut page = b"<a href='child'>".to_vec();
-    page.resize(5 * 1024 * 1024, b' ');
-    let url = peer(vec![[
-        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n".as_slice(),
-        &page,
-    ]
-    .concat()])?;
-    let opt = Options {
-        recursive: true,
-        mirror: true,
-        timestamp: true,
-        ..Default::default()
-    };
-    let mut walk = spider::Walk::new(url.clone(), None);
-    walk.robots = Some(vec![]);
-    let name = OsString::from(format!("large-{}.html", std::process::id()));
-    let mut file = File::create_new(&name)?;
-    file.write_all(b"previous")?;
-    let mut target = Target {
-        parent: None,
-        name: name.clone(),
-        file: Some(file),
-        modified: Some(UNIX_EPOCH),
-        offset: 0,
-        ..Default::default()
-    };
-    let result = web::get(&mut Job::new(&opt), &url, &mut target, &mut walk, 0);
-    let saved = std::fs::read(&name)?;
-    std::fs::remove_file(name)?;
-    result?;
-    assert!(saved == page);
-    assert!(walk.queue().iter().any(|u| u.path() == b"/child"));
-    Ok(())
+fn large_mirror() {
+    // A page of 5 MiB replaces an older file, and its links are found.
+    let site = Site::new(|line, _| match line {
+        "GET /index.html" => html(&("<a href=child>".to_owned() + &" ".repeat((5 << 20) - 14))),
+        "GET /child" => html("1"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    let page = site.dir().join("index.html");
+    std::fs::write(&page, "previous").unwrap();
+    File::open(&page).unwrap().set_modified(UNIX_EPOCH).unwrap();
+    assert_eq!(
+        wget(&["-qm", &format!("http://{}/index.html", site.origin)]),
+        0
+    );
+    assert_eq!(std::fs::metadata(page).unwrap().len(), 5 << 20);
+    assert_eq!(site.read("child"), "1");
 }
 
 #[test]
 fn upgrade_root() -> Result<()> {
-    let root = Url::parse(b"http://a/")?;
-    let mut walk = spider::Walk::new(root, None);
-    let base = Url::parse(b"https://a/")?;
-    scan(&mut walk, &base, b"<a href='page'>")?;
+    let mut walk = spider::Walk::new(Url::parse(b"http://a/")?);
+    scan(
+        &mut walk,
+        &Url::parse(b"https://a/")?,
+        b"<a href='page'>",
+        b"",
+    )?;
     assert!(walk
         .queue()
         .iter()
@@ -158,56 +97,41 @@ fn upgrade_root() -> Result<()> {
 }
 
 #[test]
-fn resume_complete() -> Result<()> {
-    let url = peer(vec![
-        b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */16\r\n\r\n".to_vec(),
-    ])?;
-    let opt = Options {
-        recursive: true,
-        resume: true,
-        ..Default::default()
-    };
-    let mut walk = spider::Walk::new(url.clone(), None);
-    walk.robots = Some(vec![]);
-    let name = OsString::from(format!("resume-{}.html", std::process::id()));
-    let mut file = File::create_new(&name)?;
-    file.write_all(b"<a href='child'>")?;
-    let mut target = Target {
-        parent: None,
-        name: name.clone(),
-        file: Some(file),
-        modified: None,
-        offset: 16,
-        ..Default::default()
-    };
-    let result = web::get(&mut Job::new(&opt), &url, &mut target, &mut walk, 0);
-    std::fs::remove_file(name)?;
-    result?;
-    assert!(walk.queue().iter().any(|url| url.path() == b"/child"));
-    Ok(())
+fn resume_complete() {
+    let site = Site::new(|line, _| match line {
+        "GET /index.html" => status("416 Range Not Satisfiable", "Content-Range: bytes */16\r\n"),
+        "GET /child" => html("1"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("index.html"), "<a href='child'>").unwrap();
+    assert_eq!(
+        wget(&["-qrc", &format!("http://{}/index.html", site.origin)]),
+        0
+    );
+    assert_eq!(site.read("child"), "1");
 }
 
 #[test]
-fn robots_redirect() -> Result<()> {
-    let url = peer(vec![
-        b"HTTP/1.1 302 Found\r\nLocation: /rules\r\n\r\n".to_vec(),
-        b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc".to_vec(),
-    ])?;
+fn robots_redirect() {
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=private/x><a href=open>"),
+        "GET /robots.txt" => status("302 Found", "Location: /rules\r\n"),
+        "GET /rules" => html("User-agent: *\nDisallow: /private\n"),
+        _ => html("ok"),
+    });
+    assert_eq!(wget(&["-qr", &format!("http://{}/", site.origin)]), 0);
     assert_eq!(
-        web::robots(&url, &Options::default(), &mut no_login(&url))?,
-        b"abc"
+        site.lines(),
+        ["GET /", "GET /robots.txt", "GET /rules", "GET /open"]
     );
-    Ok(())
 }
 #[test]
 fn robots_specific() -> Result<()> {
     let url = Url::parse(b"https://a/")?;
-    let mut walk = spider::Walk::new(url.clone(), None);
-    walk.robots =
-        Some(b"User-agent: *\nDisallow: /\nUser-agent: Wget\nDisallow: /private\n".to_vec());
-    for link in [b"public".as_slice(), b"private"] {
-        walk.enqueue(&url.clone().into(), link, 0, &Options::default())?;
-    }
+    let mut walk = spider::Walk::new(url.clone());
+    let rules = b"User-agent: *\nDisallow: /\nUser-agent: Wget\nDisallow: /private\n";
+    scan(&mut walk, &url, b"<a href=public><a href=private>", rules)?;
     assert_eq!(walk.queue().len(), 2);
     assert_eq!(walk.queue().last().unwrap().path(), b"/public");
     Ok(())
@@ -216,51 +140,45 @@ fn robots_specific() -> Result<()> {
 #[test]
 fn document_base() -> Result<()> {
     let url = Url::parse(b"https://a/")?;
-    let mut walk = spider::Walk::new(url.clone(), None);
-    scan(&mut walk, &url, b"<base href='/sub/'><a href='x.html'>")?;
+    let mut walk = spider::Walk::new(url.clone());
+    scan(
+        &mut walk,
+        &url,
+        b"<base href='/sub/'><a href='x.html'>",
+        b"",
+    )?;
     assert_eq!(walk.queue().len(), 2);
     assert_eq!(walk.queue().last().unwrap().path(), b"/sub/x.html");
     Ok(())
 }
 
 #[test]
-fn option_spellings() -> Result<()> {
+fn option_spellings() {
     let (opts, _) = Options::parse(
         ["-rnp", "--no-check-cert", "--output-d=file", "url"]
             .into_iter()
             .map(OsString::from),
-    )?;
+    )
+    .unwrap();
     assert!(opts.recursive && opts.no_parent && opts.security.insecure);
     assert_eq!(opts.output.as_deref(), Some(OsStr::new("file")));
     assert!(Options::parse(["--no", "url"].into_iter().map(OsString::from)).is_err());
-    Ok(())
 }
 
+/// The page of a directory first has the name that the link gave it, and moves
+/// when a file needs the directory.
 #[test]
-fn directory_redirect() -> Result<()> {
-    let url = peer(vec![
-        b"HTTP/1.1 301 Moved\r\nLocation: /docs/\r\n\r\n".to_vec(),
-        b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\npage".to_vec(),
-    ])?
-    .resolve(b"/docs")?;
-    let dir = Path::new(OsStr::from_bytes(&url.authority));
-    std::fs::create_dir(dir)?;
-    let opt = Options {
-        recursive: true,
-        ..Default::default()
-    };
-    let mut walk = spider::Walk::new(url.clone(), None);
-    let mut target = Target::new(&opt, &url, &mut walk, false)?;
-    let result = web::get(&mut Job::new(&opt), &url, &mut target, &mut walk, 0);
-    let saved = std::fs::read(dir.join("docs/index.html"));
-    let child = Target::new(&opt, &url.resolve(b"/docs/one.html")?, &mut walk, false);
-    let again = Target::new(&opt, &url, &mut walk, false);
-    std::fs::remove_dir_all(dir)?;
-    result?;
-    assert_eq!(saved?, b"page");
-    child?;
-    again?;
-    Ok(())
+fn directory_redirect() {
+    let site = Site::new(|line, _| match line {
+        "GET /docs" => status("301 Moved", "Location: /docs/\r\n"),
+        "GET /docs/" => html("<a href=one.html>"),
+        "GET /docs/one.html" => html("1"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/docs", site.origin);
+    assert_eq!(wget(&["-qr", &url]), 0);
+    assert_eq!(site.read("docs/index.html"), "<a href=one.html>");
+    assert_eq!(site.read("docs/one.html"), "1");
 }
 /// Read one request from a test peer: the head, and a body of the length
 /// it gives.
@@ -289,7 +207,7 @@ fn take_request(stream: &std::net::TcpStream) -> Result<Vec<u8>> {
     request.extend(body);
     Ok(request)
 }
-// --post-data sends a POST with the data (#4342). A 303 changes the method
+// --post-data sends a POST with the data. A 303 changes the method
 // to GET, as the wget manual describes.
 #[test]
 fn post_data_and_see_other() -> Result<()> {
@@ -320,7 +238,8 @@ fn post_data_and_see_other() -> Result<()> {
             url.into(),
         ]
         .into_iter(),
-    )?;
+    )
+    .unwrap();
     let mut job = Job::new(&opt);
     job.run(urls)?;
     let seen = worker.join().unwrap()?;
@@ -342,8 +261,8 @@ fn post_data_and_post_file_conflict() {
     let (opt, _) =
         Options::parse(words(&["--post-data=x", "--post-file", "f", "u"]).into_iter()).unwrap();
     assert_eq!(
-        opt.conflict(),
-        Some("You cannot specify both --post-data and --post-file.")
+        opt.conflict().as_deref(),
+        Some("You cannot specify both --post-data and --post-file.\n")
     );
     let (opt, _) = Options::parse(words(&["--post-f=f", "u"]).into_iter()).unwrap();
     assert_eq!(opt.post_file.as_deref(), Some(OsStr::new("f")));

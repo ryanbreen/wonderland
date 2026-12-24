@@ -14,14 +14,18 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 .B \-f, \-\-full\-name NAME
 Set the display name.
 .TP
-.B \-o, \-\-office ROOM
-Set the office (also -r).
+.B \-r, \-\-room, \-\-office ROOM
+Set the room number.
 .TP
-.B \-p, \-\-office\-phone NUMBER
-Set the work number (also -w).
+.B \-w, \-\-work\-phone, \-p, \-\-office\-phone NUMBER
+Set the work number.
 .TP
 .B \-h, \-\-home\-phone NUMBER
 Set the home number.
+.TP
+.B \-o, \-\-other TEXT
+Set the other information, the end of the profile. Only root may, and it is
+the one field that may have a comma or an equals sign.
 .TP
 .B \-V, \-\-version
 Print the program version.

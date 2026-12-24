@@ -16,6 +16,8 @@ use std::{
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod native;
+mod task;
+pub use task::{container, memory_node};
 
 /// Ticks a second in the time fields of proc_pid_stat(5) and proc_stat(5):
 /// USER_HZ on Linux and Breenix, and what the native records are written in.
@@ -24,6 +26,8 @@ pub const USER_HZ: u64 = 100;
 
 pub struct Proc {
     root: PathBuf,
+    /// The process and its thread that `thread` was asked for.
+    thread: Option<(u32, u32)>,
     /// The running macOS or FreeBSD system, read natively.
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     native: bool,
@@ -220,6 +224,16 @@ pub struct Socket {
     pub inode: Option<u64>,
     pub path: Vec<u8>,
 }
+/// A process that ends between open(2) and read(2) fails the read with ESRCH. It is as
+/// absent then as one whose directory is gone.
+fn gone(e: io::Error) -> io::Error {
+    const ENOENT: i32 = 2;
+    const ESRCH: i32 = 3;
+    match e.raw_os_error() {
+        Some(ESRCH) => io::Error::from_raw_os_error(ENOENT),
+        _ => e,
+    }
+}
 impl Proc {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
@@ -227,6 +241,35 @@ impl Proc {
             #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             native: root == Path::new("/"),
             root,
+            thread: None,
+        }
+    }
+    /// The same files, but those below the process's own directory are the thread's where
+    /// it has them: proc_pid_task(5) keeps its IDs, namespaces, and counters apart from
+    /// those of the leader. macOS and FreeBSD give only the process's.
+    pub fn thread(&self, pid: u32, tid: u32) -> Self {
+        Self {
+            #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+            native: self.native,
+            root: self.root.clone(),
+            thread: Some((pid, tid)),
+        }
+    }
+    fn path(&self, name: &Path) -> PathBuf {
+        let whole = self.procfs().join(name);
+        let Some((pid, tid)) = self.thread else {
+            return whole;
+        };
+        let Ok(rest) = name.strip_prefix(pid.to_string()) else {
+            return whole;
+        };
+        let task = self.process(pid).join(format!("task/{tid}"));
+        let own = task.join(rest);
+        // A thread that has ended does not become its leader.
+        if own.symlink_metadata().is_ok() || !task.exists() {
+            own
+        } else {
+            whole
         }
     }
     /// Whether this reads the running macOS or FreeBSD system through bu-sys
@@ -236,6 +279,19 @@ impl Proc {
         return self.native;
         #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
         false
+    }
+    /// The bytes in a page, which proc_pid_stat(5) and proc_pid_statm(5) count in.
+    /// It is 16 or 64 KiB on some Linux kernels for ARM64. Breenix has 4 KiB, and
+    /// the native records and another root's files count in the same.
+    pub fn page(&self) -> u64 {
+        #[cfg(target_os = "linux")]
+        if self.root == Path::new("/") {
+            // sysconf(3) _SC_PAGESIZE.
+            if let Ok(Some(size @ 1..)) = bu_sys::configuration::system(30) {
+                return size as u64;
+            }
+        }
+        4096
     }
     pub fn procfs(&self) -> PathBuf {
         self.root.join("proc")
@@ -250,7 +306,7 @@ impl Proc {
         if self.native {
             return native::read(name.as_ref());
         }
-        fs::read(self.procfs().join(name))
+        fs::read(self.path(name.as_ref())).map_err(gone)
     }
     /// The target of a link under the proc directory, such as `42/cwd`.
     pub fn read_link(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
@@ -258,7 +314,7 @@ impl Proc {
         if self.native {
             return native::read_link(name.as_ref());
         }
-        fs::read_link(self.procfs().join(name))
+        fs::read_link(self.path(name.as_ref()))
     }
     /// The status of the file a link under the proc directory refers to.
     pub fn metadata(&self, name: impl AsRef<Path>) -> Result<fs::Metadata> {
@@ -266,7 +322,7 @@ impl Proc {
         if self.native {
             return native::metadata(name.as_ref());
         }
-        fs::metadata(self.procfs().join(name))
+        fs::metadata(self.path(name.as_ref()))
     }
     /// The names in a directory under the proc directory, such as `42/fd`.
     pub fn entries(&self, name: impl AsRef<Path>) -> Result<Vec<OsString>> {
@@ -274,7 +330,7 @@ impl Proc {
         if self.native {
             return native::entries(name.as_ref());
         }
-        fs::read_dir(self.procfs().join(name))?
+        fs::read_dir(self.path(name.as_ref()))?
             .map(|entry| Ok(entry?.file_name()))
             .collect()
     }
@@ -621,4 +677,19 @@ pub fn write_table(
         writeln!(out)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_that_ends_while_it_is_read_is_absent() {
+        assert_eq!(
+            gone(io::Error::from_raw_os_error(3)).kind(),
+            io::ErrorKind::NotFound
+        );
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(gone(denied.into()).kind(), denied);
+    }
 }

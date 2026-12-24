@@ -1,4 +1,4 @@
-//! Breenix backend: the K16 ioctl(2) on a datagram socket. Breenix changes
+//! Breenix backend: ioctl(2) on a datagram socket. Breenix changes
 //! routes through the rtentry ioctl and has no rtnetlink.
 use libbreenix::{
     error::Error as OsError,
@@ -7,7 +7,10 @@ use libbreenix::{
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsRawFd;
 
-pub fn ioctl(request: u32, record: &mut [u8]) -> Result<()> {
+pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<()> {
+    if family == super::Family::Inet6 {
+        return Err(ErrorKind::Unsupported.into());
+    }
     let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
     // SAFETY: the record is exclusive, writable, and at least as large as the
     // structure the request names (mod.rs admits only those requests), and

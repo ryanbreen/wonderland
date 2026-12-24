@@ -22,6 +22,50 @@ pub fn system_fields() -> io::Result<[std::ffi::OsString; 6]> {
     }))
 }
 
+/// The IPv4 address and the network mask of each interface that is up, but for
+/// the loopback interface.
+#[cfg(target_os = "breenix")]
+pub fn networks() -> io::Result<Vec<(std::net::IpAddr, std::net::IpAddr)>> {
+    let on = |entry: &crate::NetworkInterface| entry.up && !entry.loopback;
+    let all = network_interfaces()?.into_iter().filter(on);
+    Ok(all.map(|entry| (entry.address, entry.mask)).collect())
+}
+
+/// The IPv4 addresses of all interfaces.
+#[cfg(target_os = "breenix")]
+pub fn network_interfaces() -> io::Result<Vec<crate::NetworkInterface>> {
+    use libbreenix::{
+        error::Error,
+        netdev::{self, InterfaceRequest},
+        types::Fd,
+    };
+    use std::os::fd::AsRawFd;
+    let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
+    let fd = Fd::from_raw(socket.as_raw_fd() as u64);
+    let os_error = |Error::Os(errno)| io::Error::from_raw_os_error(errno as i32);
+    // One row more than the kernel has addresses, to see a list that is cut.
+    let mut rows = [InterfaceRequest::new(""); 9];
+    let count = netdev::configured(fd, &mut rows).map_err(os_error)?;
+    if count >= rows.len() {
+        return Err(io::Error::other("incomplete interface list"));
+    }
+    let mut found = Vec::new();
+    for row in &mut rows[..count] {
+        let address = row.ip();
+        netdev::interface(fd, netdev::SIOCGIFFLAGS, row).map_err(os_error)?;
+        let flags = row.half();
+        netdev::interface(fd, netdev::SIOCGIFNETMASK, row).map_err(os_error)?;
+        found.push(crate::NetworkInterface {
+            name: row.name().into(),
+            up: flags & netdev::IFF_UP != 0,
+            loopback: flags & netdev::IFF_LOOPBACK != 0,
+            address: address.into(),
+            mask: row.ip().into(),
+        });
+    }
+    Ok(found)
+}
+
 /// sethostname(2) takes a counted byte string. The box libc export is a stub.
 #[cfg(target_os = "breenix")]
 pub fn set_hostname(name: &[u8]) -> io::Result<()> {

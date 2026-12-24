@@ -3,16 +3,19 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{io::Write, process::ExitCode};
 const HELP: &str = r#"Usage: rev [OPTION]... [FILE]...
-Reverse the characters on each line. Use - for standard input.
+Reverse the characters on each line of the files, or of standard input.
+  -0, --zero  Records end with a zero byte
   -h  Show usage    -V  Show release
   --help  Show usage    --version  Show release
 "#;
 const OPTIONS: &[Spec] = &[
+    Spec::new("zero", Some('0'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 use std::{
-    io::{self, BufRead},
+    fs::File,
+    io::{self, BufRead, BufReader, Read},
     os::unix::ffi::OsStrExt,
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -26,59 +29,59 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
     };
+    let mut end = '\n';
     for o in &parsed.options {
         match o.name {
+            "zero" => end = '\0',
             "help" => return diag.help(HELP, 0),
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
             _ => {}
         }
     }
-    let mut files = parsed.operands;
+    // Standard input has no name of its own, and a dash is a file like any other.
+    let mut files: Vec<_> = parsed.operands.into_iter().map(Some).collect();
     if files.is_empty() {
-        files.push(std::ffi::OsStr::new("-"))
+        files.push(None)
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
-            // rev prints the native name verbatim, including spaces.
-            let mut report = |action: &str, error: &io::Error| {
-                failed = true;
-                let mut err = io::stderr().lock();
-                let _ = write!(err, "rev: {action} ")
-                    .and_then(|()| err.write_all(file.as_bytes()))
-                    .and_then(|()| writeln!(err, ": {}", bu_diag::file_error(error)));
-            };
-            let Ok(mut input) = bu_io::input(file).inspect_err(|e| report("cannot open", e)) else {
-                continue;
-            };
-            let mut line = Vec::new();
-            let mut number = 0;
-            while let Ok(1..) = input
-                .read_until(b'\n', &mut line)
-                .inspect_err(|e| report("cannot read", e))
-            {
-                let Ok(record) = std::str::from_utf8(&line) else {
+            // Input that does not read or decode ends the whole run.
+            let refuse = |reason: &str| io::Error::other(format!("fgetwc() failed: {reason}"));
+            let input: Box<dyn Read> = match file.map(File::open) {
+                None => Box::new(bu_sys::stdin().map_err(|e| refuse(&bu_diag::file_error(&e)))?),
+                Some(Ok(input)) => Box::new(input),
+                Some(Err(error)) => {
                     failed = true;
                     let mut err = io::stderr().lock();
-                    err.write_all(b"rev: ")?;
-                    err.write_all(if file == "-" {
-                        b"stdin"
-                    } else {
-                        file.as_bytes()
-                    })?;
-                    writeln!(
-                        err,
-                        ": {number}: Invalid or incomplete multibyte or wide character"
-                    )?;
-                    break;
-                };
-                number += 1;
-                let text = record.strip_suffix('\n').unwrap_or(record);
-                for ch in text.chars().rev() {
-                    write!(out, "{ch}")?
+                    // rev prints the native name verbatim, including spaces.
+                    err.write_all(b"rev: cannot open ")?;
+                    err.write_all(file.unwrap_or_default().as_bytes())?;
+                    writeln!(err, ": {}", bu_diag::file_error(&error))?;
+                    continue;
                 }
+            };
+            let mut input = BufReader::new(input);
+            let (mut line, mut reversed) = (Vec::new(), Vec::new());
+            while input
+                .read_until(end as u8, &mut line)
+                .map_err(|e| refuse(&bu_diag::file_error(&e)))?
+                > 0
+            {
+                let record = std::str::from_utf8(&line)
+                    .map_err(|_| refuse("Invalid or incomplete multibyte or wide character"))?;
+                let text = record.strip_suffix(end).unwrap_or(record);
+                reversed.clear();
+                if text.is_ascii() {
+                    reversed.extend(text.bytes().rev())
+                } else {
+                    for ch in text.chars().rev() {
+                        reversed.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes())
+                    }
+                }
+                out.write_all(&reversed)?;
                 if text.len() != line.len() {
-                    writeln!(out)?
+                    write!(out, "{end}")?
                 }
                 line.clear()
             }

@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tomllib
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = Path(__file__).resolve()
+# Breenix runs this file through a link, and there ROOT is Breenix's checkout.
+SCRIPT = Path(os.path.abspath(__file__))
+ROOT = SCRIPT.parents[1]
 MUSL = {"arm64": "aarch64-unknown-linux-musl", "amd64": "x86_64-unknown-linux-musl"}
 
 
@@ -57,11 +58,8 @@ def check_core():
             raise ValueError(f"refusing portable core on {target}: closure includes libbreenix")
 
 
-# The replay probes, by the name breplay stages them under: the package's manifest. Breenix
-# keeps a copy of this file, and its copy loses the marked line at the cut, when
-# tools/breplay moves to Wonderland (scripts/wonderland-import.py --cut).
-PROBES = {}
-PROBES["probe"] = ROOT / "tools/breplay/Cargo.toml"  # wonderland: cut
+# The replay probes, by the name breplay stages them under: the package's manifest.
+PROBES = {"probe": ROOT / "tools/breplay/Cargo.toml"}
 
 
 def replay(package, staged, original):

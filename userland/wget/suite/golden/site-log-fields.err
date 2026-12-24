@@ -1,0 +1,22 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/old
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 
+  HTTP/1.1 302 Found
+  Location: /files/new.txt
+  Connection: close
+  Content-Length: 6
+Location: /files/new.txt [following]
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/new.txt
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 
+  HTTP/1.1 200 OK
+  Content-Type: text/plain
+  Connection: close
+  Content-Length: 8
+Length: 8 [text/plain]
+Saving to: ‘x’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘x’ saved [8/8]
+

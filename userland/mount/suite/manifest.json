@@ -85,7 +85,411 @@
         "LIBMOUNT_MTAB": "mountinfo"
       }
     },
-    {"id": "absent", "argv": ["-f", "-T", "fstab", "nowhere"], "fixture": "disk", "source": "gnu"}
+    {
+      "id": "absent",
+      "argv": [
+        "-f",
+        "-T",
+        "fstab",
+        "nowhere"
+      ],
+      "fixture": "disk",
+      "source": "gnu"
+    },
+    {
+      "id": "rbind",
+      "argv": [
+        "-R",
+        "-f",
+        "-v",
+        "from",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "rbind-options",
+      "argv": [
+        "--rbind",
+        "-o",
+        "ro",
+        "-fv",
+        "from",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "operations-conflict",
+      "argv": [
+        "-R",
+        "-B",
+        "from",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "make-private",
+      "argv": [
+        "--make-private",
+        "-f",
+        "-v",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "make-rshared",
+      "argv": [
+        "--make-rshared",
+        "-fv",
+        "none",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "make-with-bind",
+      "argv": [
+        "--bind",
+        "--make-rslave",
+        "-fv",
+        "from",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "make-alone",
+      "argv": [
+        "--make-private"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "make-many",
+      "argv": [
+        "--make-private",
+        "from",
+        "to",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "source-target",
+      "argv": [
+        "--source",
+        "tmpfs",
+        "--target",
+        "to",
+        "-t",
+        "tmpfs",
+        "-fv"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "source-operand",
+      "argv": [
+        "--source",
+        "tmpfs",
+        "-t",
+        "tmpfs",
+        "-fv",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "target-operand",
+      "argv": [
+        "--target",
+        "to",
+        "-t",
+        "tmpfs",
+        "-fv",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "target-alone",
+      "argv": [
+        "-T",
+        "fstab",
+        "--target",
+        "to",
+        "-fv"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "target-unknown",
+      "argv": [
+        "-T",
+        "fstab",
+        "--target",
+        "from"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "source-unknown",
+      "argv": [
+        "-T",
+        "fstab",
+        "--source",
+        "from"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "sources-conflict",
+      "argv": [
+        "-L",
+        "x",
+        "-U",
+        "y",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "label-unknown",
+      "argv": [
+        "-L",
+        "no such label",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "uuid-unknown",
+      "argv": [
+        "-U",
+        "12-34",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "tag-unknown",
+      "argv": [
+        "PARTLABEL=none",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "mkdir-fake",
+      "argv": [
+        "-m",
+        "-t",
+        "tmpfs",
+        "-fv",
+        "x",
+        "new/deep"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "internal",
+      "argv": [
+        "-i",
+        "-n",
+        "-t",
+        "tmpfs",
+        "-fv",
+        "x",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "fork",
+      "argv": [
+        "-a",
+        "-F",
+        "-f",
+        "-v",
+        "-T",
+        "fstab",
+        "-t",
+        "tmpfs"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "all-types",
+      "argv": [
+        "-a",
+        "-f",
+        "-v",
+        "-T",
+        "fstab",
+        "-t",
+        "notmpfs"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "all-options",
+      "argv": [
+        "-a",
+        "-f",
+        "-v",
+        "-T",
+        "fstab",
+        "-O",
+        "noexec"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "all-options-not",
+      "argv": [
+        "-a",
+        "-f",
+        "-v",
+        "-T",
+        "fstab",
+        "-O",
+        "nonoexec"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "prefix",
+      "argv": [
+        "--target-prefix",
+        "from",
+        "-t",
+        "tmpfs",
+        "-fv",
+        "x",
+        "/below/it"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "mode-bad",
+      "argv": [
+        "--options-mode",
+        "some",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "origin-bad",
+      "argv": [
+        "--options-source",
+        "some",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "origin-mtab",
+      "argv": [
+        "-T",
+        "fstab",
+        "--options-source",
+        "mtab",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "origin-force",
+      "argv": [
+        "-T",
+        "fstab",
+        "--options-source-force",
+        "-fv",
+        "tmpfs",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "origin-force-unknown",
+      "argv": [
+        "-T",
+        "fstab",
+        "--options-source-force",
+        "-fv",
+        "other",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "namespace-unknown",
+      "argv": [
+        "-N",
+        "nowhere",
+        "-t",
+        "tmpfs",
+        "x",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "operands",
+      "argv": [
+        "a",
+        "b",
+        "c"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {"id": "image", "argv": ["-fv", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-loop", "argv": ["-fv", "-o", "loop", "small", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-tmpfs", "argv": ["-fv", "-t", "tmpfs", "-o", "loop,offset=1M", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-fstab", "argv": ["-fv", "-T", "fstab", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-all", "argv": ["-afv", "-T", "fstab"], "source": "gnu", "fixture": "image"},
+    {"id": "image-bad-offset-unused", "argv": ["-fv", "-t", "tmpfs", "-o", "offset=x", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-missing-file", "argv": ["-o", "loop", "nofile", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-missing-target", "argv": ["-o", "loop,ro", "nofile", "nodir"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-directory", "argv": ["-o", "loop", "to", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-bad-device", "argv": ["-o", "loop=/dev/null", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "list-control", "argv": [], "source": "manual", "fixture": "control", "env": {"LIBMOUNT_MTAB": "mountinfo"}}
   ],
   "provenance": "Listing and single-target remount use a private proc_pid_mountinfo(5) fixture. The other cases use mount --fake. No mount calls are issued."
 }

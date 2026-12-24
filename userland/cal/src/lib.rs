@@ -310,7 +310,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return ExitCode::FAILURE;
     }
     d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_io::stdout(|out| display(p, out))),
+        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| display(p, out))),
         0,
     )
 }

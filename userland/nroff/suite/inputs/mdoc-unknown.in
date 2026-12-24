@@ -1,0 +1,13 @@
+.Dd May 1, 2026
+.Dt ODD 9 x
+.Os Lamps 1.2
+.Sh NAME
+.Nm odd
+.Nd an odd page
+.Sh TEXT
+.Bx 4.3 Reno
+.Fx 14.1
+.Nx 9
+.Ox 7.5
+.Ux
+.At v7

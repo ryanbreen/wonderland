@@ -1,4 +1,5 @@
 use super::*;
+use crate::Authorities;
 
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -23,9 +24,17 @@ fn tlv(tag: u8, contents: &[&[u8]]) -> Vec<u8> {
 }
 
 fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
+    let extension = if ca {
+        bytes("300f0603551d130101ff040530030101ff")
+    } else {
+        bytes("300c0603551d1104053003820142")
+    };
+    made(key, &extension, b"301201000000Z", signature)
+}
+fn made(key: &[u8], extension: &[u8], end: &[u8], signature: &[u8]) -> Vec<u8> {
     let algorithm = bytes("300a06082a8648ce3d040302");
     let name = bytes("300c310a300806035504030c0141");
-    let validity = tlv(48, &[b"\x17\r201201000000Z", b"\x17\r301201000000Z"]);
+    let validity = tlv(48, &[b"\x17\r201201000000Z", &tlv(23, &[end])]);
     let spki = tlv(
         48,
         &[
@@ -37,12 +46,7 @@ fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
             &tlv(3, &[&[0], key]),
         ],
     );
-    let extension = if ca {
-        bytes("300f0603551d130101ff040530030101ff")
-    } else {
-        bytes("300c0603551d1104053003820142")
-    };
-    let extensions = tlv(0xa3, &[&tlv(48, &[&extension])]);
+    let extensions = tlv(0xa3, &[&tlv(48, &[extension])]);
     let tbs = tlv(
         48,
         &[
@@ -65,7 +69,7 @@ fn check(chain: &[Vec<u8>], scheme: u16, message: &[u8], signature: &[u8]) -> io
         message,
         signature,
     };
-    verify(chain, b"B", Judge::Anyone, &proof)
+    proven(chain, &proof)
 }
 
 /// The signature that an elliptic curve key makes, checked against the
@@ -141,21 +145,6 @@ fn p384_rfc6979() {
 }
 
 #[test]
-fn wildcard_is_one_complete_label() {
-    let suffix = [b"A".as_slice(), b"B"].join(&b'.');
-    let pattern = [b"*.".as_slice(), &suffix].concat();
-    assert!(matches_dns(
-        &pattern,
-        &[b"x.".as_slice(), &suffix.to_ascii_lowercase()].concat()
-    ));
-    assert!(!matches_dns(&pattern, &suffix));
-    assert!(!matches_dns(
-        &pattern,
-        &[b"x.y.".as_slice(), &suffix].concat()
-    ));
-}
-
-#[test]
 fn issuer_key_and_name_and_validity_are_required() {
     let key=bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
     // Synthetic CA with public point G, d = k = 1 for this test only.
@@ -166,13 +155,126 @@ fn issuer_key_and_name_and_validity_are_required() {
     let leaf = Certificate::parse(&raw).unwrap();
     assert!(leaf.matches(b"B"));
     assert!(!leaf.matches(b"A"));
+    let chain = [raw.clone()];
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
-    assert!(path(&leaf, &[], &roots, now));
-    assert!(!path(&leaf, &[], &roots, leaf.end + 1));
-    assert!(!path(&leaf, &roots, &[], now));
-    assert!(!path(&leaf, &[], &[certificate(&key, true, &sig)], now));
-    assert!(!path(&leaf, &[], &[certificate(&ca, false, &sig)], now));
+    let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
+        path::judge(chain, roots, None, now, false, false, true).map(|path| path.len())
+    };
+    assert_eq!(judge(&chain, &roots, now), Ok(2));
+    assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
+    assert_eq!(judge(&chain, &roots, leaf.start - 1), Err(9));
+    // Issuer and subject have the same name here.
+    assert_eq!(judge(&chain, &[], now), Err(18));
+    let sent = [raw.clone(), roots[0].clone()];
+    assert!(judge(&sent, &[], now).is_err());
+    assert_eq!(judge(&sent, &chain, now), Ok(1));
+    let other = certificate(&key, true, &sig);
+    assert_eq!(judge(&chain, &[other], now), Err(7));
+    let server = certificate(&ca, false, &sig);
+    assert_eq!(judge(&chain, &[server], now), Err(79));
+}
+
+/// The names in subjectAltName for a caller that leaves them to this crate.
+#[test]
+fn names_have_to_be_whole() {
+    let key = bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    let with = |names: &[u8]| {
+        let list = tlv(4, &[&tlv(48, &[names])]);
+        let extension = tlv(48, &[&bytes("0603551d11"), &list]);
+        made(&key, &extension, b"301201000000Z", &[0])
+    };
+    let fine = with(b"\x82\x05*.A.B");
+    // Something that ends too early follows the name.
+    let cut = with(b"\x82\x05*.A.B\x82\x09C");
+    for (raw, host, want) in [
+        (&fine, &b"x.a.b"[..], true),
+        (&fine, b"x.a.b.", true),
+        (&fine, b"x_y.a.b", false),
+        (&cut, b"x.a.b", false),
+    ] {
+        let leaf = Certificate::parse(raw).unwrap();
+        assert!(leaf.naming(host).fits());
+        assert_eq!(leaf.matches(host), want);
+    }
+}
+
+/// What `strict` changes, and where the reason goes with `Judge::Noted`.
+#[test]
+fn a_strict_judge() {
+    use crate::Fault::Untrusted;
+    use Reason::{Name, Path};
+    let key = bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
+    // As in the test above, the authority made the signature of `leaf` alone.
+    let ca=bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    let sig=bytes("304402206b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296022070e9703f4dd810cdebf8cb7f81623b92167846afc8cbce906e81c0fd0a4747e4");
+    let (years, over) = (b"301201000000Z", b"211201000000Z");
+    let san = bytes("300c0603551d1104053003820142");
+    let leaf = [certificate(&key, false, &sig)];
+    let old = [made(&key, &san, over, &sig)];
+    // Its key only takes secrets, and signs nothing.
+    let usage = bytes("300b0603551d0f040403020520");
+    let sealer = [made(&key, &[san.clone(), usage].concat(), years, &sig)];
+    let root = [certificate(&ca, true, &sig)];
+    let ended = bytes("300f0603551d130101ff040530030101ff");
+    let ended = [made(&ca, &ended, over, &sig)];
+    let none = [];
+    for (chain, roots, host, lax, strict) in [
+        (&leaf, &root[..], b"B", None, None),
+        (&leaf, &none, b"C", Some(Path(18)), Some(Name)),
+        (&leaf, &root, b"C", Some(Name), Some(Name)),
+        (&old, &none, b"B", Some(Path(18)), Some(Path(10))),
+        // The certificate of a server vouches for itself, or is no authority.
+        (&leaf, &leaf, b"B", None, Some(Path(79))),
+        (&sealer, &sealer, b"B", None, Some(Path(26))),
+        (&leaf, &ended, b"B", Some(Path(10)), Some(Path(20))),
+    ] {
+        // The secret of the last one is enough where the server signs nothing.
+        let quiet = strict.filter(|want| *want != Path(26));
+        let quiet = quiet.or(strict.and(Some(Path(79))));
+        for (strict, signs, want) in [
+            (false, true, lax),
+            (true, true, strict),
+            (true, false, quiet),
+        ] {
+            let settings = crate::Settings {
+                strict,
+                ..Default::default()
+            };
+            let roots = Authorities::new(roots.to_vec());
+            let judge = Judge::Roots(&roots, None);
+            let found = trusted(chain, host, &settings, signs, judge);
+            let found = found.map_err(|e| crate::Fault::of(&e));
+            let found = found.map_or_else(|fault| fault, |_| None);
+            assert_eq!(found, want.map(Untrusted), "{strict}");
+            let doubt = Cell::new(None);
+            trusted(chain, host, &settings, signs, Judge::Noted(&judge, &doubt)).unwrap();
+            assert_eq!(doubt.get(), want, "{strict}");
+        }
+    }
+}
+
+/// A caller that looks at the name itself takes a common name too, so the system
+/// has to see a certificate that has nothing else.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_sees_a_common_name() {
+    let key = bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+    // The one is for A by its common name alone, and the other for B.
+    let chains = [true, false].map(|ca| [certificate(&key, ca, &[0])]);
+    let settings = crate::Settings {
+        unnamed: true,
+        ..Default::default()
+    };
+    for (chain, host) in chains.iter().zip([b"A", b"B"]) {
+        assert!(naming(chain, host).fits());
+        let error = trusted(chain, host, &settings, true, Judge::System(None)).unwrap_err();
+        let fault = crate::Fault::of(&error);
+        assert!(matches!(
+            fault,
+            Some(crate::Fault::Untrusted(Reason::Path(_)))
+        ));
+    }
 }
 
 // The RSA key of RFC 7520 section 3.4.
@@ -266,5 +368,176 @@ fn rsa_signatures_rfc7520() {
         assert_eq!(own == signature, scheme == 0x401);
         message[0] ^= 1;
         assert!(!key.verifies(algorithm, &message, &signature));
+    }
+}
+/// With 1 the secret would go out as it is, and no real key has an even one.
+#[test]
+fn exponents_that_hide_nothing() {
+    let modulus = tlv(2, &[&[0], &bytes(MODULUS)]);
+    for (exponent, want) in [
+        (&[1][..], false),
+        (&[2], false),
+        (&[3], true),
+        (&[1, 0, 0], false),
+    ] {
+        let public = tlv(48, &[&modulus, &tlv(2, &[exponent])]);
+        let chain = [certificate(&public, false, &[0])];
+        assert_eq!(rsa_key(&chain).is_some(), want, "{exponent:?}");
+    }
+}
+
+/// tests/data/generate.sh made the chain and the lists, and tells what each
+/// has.
+#[test]
+fn lists_that_revoke() {
+    let text = include_str!("../../tests/data/revoked.pem");
+    let mut chain = Vec::new();
+    import(text.as_bytes(), false, &mut chain);
+    let root = [chain.pop().unwrap()];
+    let lists: Vec<&str> = text.split_inclusive("-----END X509 CRL-----\n").collect();
+    let judge = |names: &[usize], root: &[Vec<u8>]| {
+        let text: String = names.iter().map(|at| lists[*at]).collect();
+        let lists = Revocations::read(text.as_bytes()).unwrap();
+        let now = 1_800_000_000;
+        path::judge(&chain, root, Some(&lists), now, false, false, true).map(|_| ())
+    };
+    for (names, verdict) in [
+        (&[0, 1][..], Ok(())),
+        (&[1, 0], Ok(())),
+        // Each certificate below the root needs a list.
+        (&[0], Err(3)),
+        (&[1], Err(3)),
+        (&[0, 2], Err(23)),
+        (&[3, 1], Err(23)),
+        (&[0, 4], Err(12)),
+        (&[0, 5], Err(44)),
+    ] {
+        assert_eq!(judge(names, &root), verdict, "{names:?}");
+    }
+    // Trust in the authority below alone does not reach the root. With the root,
+    // it does, and so does trust in the server.
+    let ([server, middle], [root]) = (&chain[..], &root) else {
+        panic!("not two certificates");
+    };
+    let judge =
+        |names, own: &[&Vec<u8>]| judge(names, &own.iter().copied().cloned().collect::<Vec<_>>());
+    assert_eq!(judge(&[0, 1], &[middle]), Err(2));
+    assert_eq!(judge(&[0, 1], &[server]), Err(20));
+    for own in [
+        &[middle, root][..],
+        &[root, middle],
+        &[server, middle, root],
+        &[server, root],
+    ] {
+        assert_eq!(judge(&[0, 1], own), Ok(()));
+        assert_eq!(judge(&[0], own), Err(3));
+        assert_eq!(judge(&[3, 1], own), Err(23));
+    }
+    // Issuers follow the certificate that they signed, and a stranger comes last.
+    let other = certificate(&[4; 65], true, &[0]);
+    for mut mixed in [
+        [server, root, middle, &other],
+        [server, &other, middle, root],
+        [server, middle, &other, root],
+    ]
+    .map(|own| own.map(Vec::clone))
+    {
+        line_up(&mut mixed);
+        assert!(mixed.iter().eq([server, middle, root, &other]));
+    }
+    assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
+    // In the other way, what matters is only whether a list has a certificate.
+    for (names, verdict) in [
+        (&[1][..], Ok(())),
+        (&[0, 4], Ok(())),
+        (&[2], Err(23)),
+        (&[1, 3], Err(23)),
+    ] {
+        let text: String = names.iter().map(|at| lists[*at]).collect();
+        let lists = Revocations::read(text.as_bytes()).unwrap();
+        let root = std::slice::from_ref(root);
+        let found = path::judge(&chain, root, Some(&lists), 1_800_000_000, false, true, true);
+        assert_eq!(found.map(|_| ()), verdict, "{names:?}");
+    }
+}
+
+/// Two authorities signed the one below them. As in OpenSSL, the first of the
+/// trusted that fits decides, even if its list is out of date.
+#[test]
+fn crossed_authorities() {
+    let text = include_str!("../../tests/data/chain.pem").to_owned();
+    let text = text + include_str!("../../tests/data/crossed.pem");
+    let mut all = Vec::new();
+    import(text.as_bytes(), false, &mut all);
+    let [server, middle, root, crossed, other] = &all[..] else {
+        panic!("not five certificates");
+    };
+    let lists = Revocations::read(text.as_bytes()).unwrap();
+    for (trusted, lists, verdict) in [
+        ([middle, crossed, root, other], Some(&lists), Ok(())),
+        ([crossed, middle, root, other], Some(&lists), Err(12)),
+        ([crossed, middle, root, other], None, Ok(())),
+    ] {
+        let chain = [server, middle].map(Vec::clone);
+        let trusted = trusted.map(Vec::clone);
+        let now = 1_800_000_000;
+        let found = path::judge(&chain, &trusted, lists, now, false, false, true);
+        assert_eq!(found.map(|_| ()), verdict);
+    }
+}
+
+/// tests/data/generate.sh made these with openssl(1ssl), which signed each
+/// certificate with its own key.
+#[test]
+fn keys_of_every_kind() {
+    let text = include_str!("../../tests/data/keys.pem");
+    let every: Vec<&str> = text
+        .split_inclusive("-----END PRIVATE KEY-----\n")
+        .collect();
+    let schemes: [(&[u16], &[u16]); 7] = [
+        (&[0x807], &[0x807]),
+        (&[0x808], &[0x808]),
+        (&[0x603], &[0x303, 0x403, 0x503, 0x603]),
+        (&[0x81a], &[0x303, 0x403, 0x503, 0x603]),
+        (
+            &[0x804, 0x805, 0x806],
+            &[0x301, 0x401, 0x501, 0x601, 0x804, 0x805, 0x806],
+        ),
+        (&[0x809, 0x80a, 0x80b], &[0x809, 0x80a, 0x80b]),
+        (&[0x80a], &[0x80a]),
+    ];
+    assert_eq!(every.len(), schemes.len());
+    for (at, (text, schemes)) in every.iter().zip(schemes).enumerate() {
+        let own = crate::Identity::read(text.as_bytes(), text.as_bytes()).unwrap();
+        let cert = Certificate::parse(&own.chain[0]).unwrap();
+        assert!(cert.signed_by(&cert), "{at}");
+        // The fifth signed itself with SHA-224.
+        let strict = Certificate {
+            strict: true,
+            ..Certificate::parse(&own.chain[0]).unwrap()
+        };
+        assert_eq!(strict.signed_by(&cert), at != 4, "{at}");
+        for (modern, want) in [(true, schemes.0), (false, schemes.1)] {
+            let mut found = Vec::new();
+            for scheme in crate::hello::SCHEMES {
+                if own.scheme(&scheme.to_be_bytes(), modern).is_none() {
+                    continue;
+                }
+                found.push(scheme);
+                let signature = own.sign(scheme, b"text").unwrap();
+                for (message, fine) in [(b"text", true), (b"next", false)] {
+                    let proof = Proof {
+                        modern,
+                        scheme,
+                        message,
+                        signature: &signature,
+                    };
+                    let proven = proven(&own.chain, &proof).is_ok();
+                    assert_eq!(proven, fine, "{at} {scheme:x}");
+                }
+            }
+            found.sort();
+            assert_eq!(found, want, "{at}");
+        }
     }
 }

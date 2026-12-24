@@ -2,7 +2,7 @@
   "format": 1,
   "program": "accton",
   "binary": "accton",
-  "provenance": "accton(8), acct(2), acct(5), and Breenix's K55.",
+  "provenance": "accton(8), acct(2), and acct(5).",
   "cases": [
     {"id":"on","argv":["on"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
     {"id":"file","argv":["acct.log"],"source":"gnu","fixture":"log","env":{"BTEST_ROOT":"1"}},

@@ -1,0 +1,6 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  https://127.0.0.1:29433/
+Loaded CA certificate 'ca.pem'
+Loaded CRL file 'list.pem'
+Connecting to 127.0.0.1:29433... connected.
+ERROR: The certificate of ‘127.0.0.1’ is not trusted.
+ERROR: The certificate of ‘127.0.0.1’ has been revoked.

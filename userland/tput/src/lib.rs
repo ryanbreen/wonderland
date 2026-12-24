@@ -1,9 +1,7 @@
 #![forbid(unsafe_code)]
-mod database;
-mod expand;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use database::Database;
+use bu_terminfo::{expand, parameters, unpadded, Capability, Entry, Parameter};
 use std::{
     env,
     io::{self, BufRead, Write},
@@ -12,13 +10,13 @@ use std::{
 
 const HELP: &str = "Usage: tput [-xv] [-T TYPE] CAPABILITY [PARAMETER ...]
        tput [-xv] [-T TYPE] -S
-Query a terminal or emit control bytes. Examples include clear, cols,
-lines, colors, setaf N, setab N, bold, sgr0, cup ROW COL, longname,
-init and reset.
+Query a terminal or emit control bytes. Each capability of terminfo(5) has a
+name, such as cols, colors, bold, sgr0, setaf N, or cup ROW COL. Others are
+clear, init, reset, and longname. A true or false one gives the status.
   -S      Read one request per line
   -T TYPE Override TERM and ignore LINES and COLUMNS
   -x      Retain scrollback when clearing
-  -v      Warn about unavailable capabilities
+  -v      Accepted, and has no effect
   -V, --version  Print the release
   --help  Print usage
 ";
@@ -30,173 +28,116 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
 ];
-// Consume terminfo delay markers on the console without emitting pad bytes.
-fn emit(out: &mut impl Write, mut bytes: &[u8]) -> io::Result<()> {
-    while let Some(start) = bytes.windows(2).position(|pair| pair == b"$<") {
-        out.write_all(&bytes[..start])?;
-        bytes = &bytes[start + 2..];
-        let mut n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-        if bytes.get(n) == Some(&b'.') && bytes.get(n + 1).is_some_and(u8::is_ascii_digit) {
-            n += 2;
-        }
-        if n > 0 {
-            if bytes.get(n) == Some(&b'*') {
-                n += 1;
-            }
-            if bytes.get(n) == Some(&b'/') {
-                n += 1;
-            }
-            if bytes.get(n) == Some(&b'>') {
-                bytes = &bytes[n + 1..];
-                continue;
-            }
-        }
-        out.write_all(b"$<")?;
-    }
-    out.write_all(bytes)
-}
 
 struct Terminal {
-    db: Option<Database>,
-    native: Option<reset::Entry>,
+    entry: Entry,
     explicit: bool,
     keep: bool,
-    dumb: bool,
-    term: String,
+}
+/// A number as strtol(3) reads it with base 0, in the width of an int.
+fn number(word: &[u8]) -> Option<i32> {
+    let text = std::str::from_utf8(word).ok()?.trim_ascii_start();
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (digits, radix) = match digits.as_bytes() {
+        [b'0', b'x' | b'X', _, ..] => (&digits[2..], 16),
+        [b'0', _, ..] => (&digits[1..], 8),
+        _ => (digits, 10),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    // A long that is too large is the largest one.
+    let n = i64::from_str_radix(digits, radix).unwrap_or(i64::MAX);
+    Some(if negative { n.wrapping_neg() } else { n } as i32)
 }
 impl Terminal {
-    fn number(&self, index: usize) -> Option<u16> {
-        if let Some(db) = &self.db {
-            return db.number(index);
-        }
-        let entry = self.native.as_ref()?;
-        match index {
-            0 => Some(80),
-            2 if !self.dumb => Some(entry.rows),
-            13 if entry.colors > 0 => Some(entry.colors),
-            _ => None,
-        }
-    }
-    fn size(&self, width: bool) -> Option<u16> {
-        let key = if width { "COLUMNS" } else { "LINES" };
+    fn size(&self, width: bool) -> Option<i32> {
         let from_env = if self.explicit {
             None
         } else {
-            env::var(key).ok().and_then(|v| v.parse::<u16>().ok())
+            let value = env::var(if width { "COLUMNS" } else { "LINES" });
+            value.ok().and_then(|v| v.parse().ok())
         };
         from_env
             .filter(|v| *v > 0)
             .or_else(|| {
                 reset::dimensions()
-                    .map(|(w, h)| if width { w } else { h })
+                    .map(|(w, h)| i32::from(if width { w } else { h }))
                     .filter(|v| *v > 0)
             })
-            .or_else(|| self.number(if width { 0 } else { 2 }))
+            .or_else(|| self.entry.number(if width { "cols" } else { "lines" }))
     }
+    /// Returns the status of the first request that fails, which ends the line.
     fn request(&self, words: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
-        let mut words = words.iter().copied();
-        while let Some(code) = words.next() {
-            let Ok(code) = std::str::from_utf8(code) else {
-                let _ = io::stderr().lock().write_all(
-                    &[
-                        b"tput: unknown terminfo capability '".as_slice(),
-                        code,
-                        b"'\n",
-                    ]
-                    .concat(),
-                );
-                return Ok(4);
-            };
-            match code {
-                "cols" | "lines" | "colors" => {
-                    let number = if code == "colors" {
-                        self.number(13)
-                    } else {
-                        self.size(code == "cols")
-                    };
-                    writeln!(out, "{}", number.map(i32::from).unwrap_or(-1))?;
+        let mut words = words;
+        while let [code, rest @ ..] = words {
+            words = rest;
+            match *code {
+                b"cols" | b"lines" => {
+                    let number = self.size(*code == b"cols");
+                    writeln!(out, "{}", number.unwrap_or(-1))?;
+                    continue;
                 }
-                "longname" => {
-                    let name = match &self.db {
-                        Some(db) => db.name(),
-                        None => self.native.as_ref().unwrap().name.as_bytes(),
-                    };
-                    out.write_all(name)?;
+                b"longname" => {
+                    out.write_all(self.entry.description())?;
+                    continue;
                 }
-                "init" | "reset" => {
-                    let reset = code == "reset";
-                    let mut sequence = Vec::new();
-                    let bytes = if let Some(db) = &self.db {
-                        for i in 0..3 {
-                            let restore = if reset { db.string(122 + i) } else { None };
-                            if let Some(part) = restore.or_else(|| db.string(48 + i)) {
-                                sequence.extend_from_slice(part)
-                            }
-                        }
-                        Some(sequence.as_slice())
-                    } else if reset {
-                        None
-                    } else {
-                        Some(self.native.as_ref().unwrap().init)
-                    };
+                b"init" | b"reset" => {
+                    let reset = *code == b"reset";
                     if let Err((status, message)) = reset::initialize(reset) {
                         eprintln!("tput: {message}");
                         return Ok(status);
                     }
-                    emit(out, bytes.unwrap_or(reset::RIS))?;
+                    out.write_all(&self.entry.initialization(reset))?;
+                    continue;
                 }
-                "am" => {}
-                _ => {
-                    let Some((index, count, default)) =
-                        bu_screen::capability(code, clear::sequence(self.keep))
-                    else {
-                        eprintln!("tput: unknown terminfo capability '{code}'");
+                b"clear" => {
+                    let Some(bytes) = self.entry.clear(self.keep) else {
+                        return Ok(2);
+                    };
+                    out.write_all(&bytes)?;
+                    continue;
+                }
+                _ => (),
+            }
+            match self.entry.capability(code) {
+                Some(Capability::Flag(true)) => (),
+                Some(Capability::Flag(false) | Capability::Text(None)) => return Ok(1),
+                Some(Capability::Number(n)) => writeln!(out, "{}", n.unwrap_or(-1))?,
+                Some(Capability::Text(Some(template))) if words.is_empty() => {
+                    out.write_all(&unpadded(template))?
+                }
+                Some(Capability::Text(Some(template))) => {
+                    let mut given = Vec::new();
+                    let mut texts = 0;
+                    for (at, text) in parameters(template).into_iter().flatten().enumerate() {
+                        let word = words.get(at).copied().unwrap_or_default();
+                        given.push(if text {
+                            texts = at + 1;
+                            Parameter::Text(word.to_vec())
+                        } else {
+                            Parameter::Number(number(word).unwrap_or(0))
+                        });
+                    }
+                    let Some(bytes) = expand(&unpadded(template), &given) else {
+                        let _ = io::stderr().lock().write_all(
+                            &[b"tput: cannot expand '", *code, b"'\n"].concat(),
+                        );
                         return Ok(4);
                     };
-                    let mut args = [0; 2];
-                    for arg in &mut args[..count] {
-                        let Some(word) = words.next() else {
-                            break;
-                        };
-                        let Some(value) = std::str::from_utf8(word).ok().and_then(|s| {
-                            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))
-                            {
-                                i32::from_str_radix(hex, 16).ok()
-                            } else if s.starts_with('0') {
-                                i32::from_str_radix(s, 8).ok()
-                            } else {
-                                s.parse().ok()
-                            }
-                        }) else {
-                            eprintln!("tput: {code} requires numeric parameters");
-                            return Ok(2);
-                        };
-                        *arg = value;
-                    }
-                    let template = if let Some(db) = &self.db {
-                        let Some(bytes) = db.string(index) else {
-                            return Ok(1);
-                        };
-                        bytes
-                    } else {
-                        let Some(bytes) = bu_screen::template(&self.term, code, default) else {
-                            return Ok(1);
-                        };
-                        bytes
-                    };
-                    if count == 0 {
-                        emit(out, template)?;
-                        if code == "clear" && !self.keep {
-                            if let Some(e3) = self.db.as_ref().and_then(Database::scrollback) {
-                                emit(out, e3)?;
-                            }
-                        }
-                    } else if let Some(bytes) = expand::expand(template, args) {
-                        emit(out, &bytes)?
-                    } else {
-                        eprintln!("tput: cannot expand '{code}'");
-                        return Ok(4);
-                    }
+                    out.write_all(&bytes)?;
+                    // Every number after the name belongs to it.
+                    let numbers = words.iter().take_while(|word| number(word).is_some());
+                    let taken = numbers.count().max(texts).min(words.len());
+                    words = &words[taken..];
+                }
+                None => {
+                    let text = [b"tput: unknown terminfo capability '", *code, b"'\n"];
+                    let _ = io::stderr().lock().write_all(&text.concat());
+                    return Ok(4);
                 }
             }
         }
@@ -209,7 +150,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let p = match bu_opt::parse(OPTIONS, &args, true) {
+    let p = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 2),
     };
@@ -221,9 +162,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.report_version(env!("CARGO_PKG_VERSION"), 0);
     }
     let script = has("script");
-    if script != p.operands.is_empty() {
-        return diag.usage("specify capabilities or use -S", 2);
-    }
     let name = p
         .options
         .iter()
@@ -235,39 +173,35 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if name.is_empty() {
         return diag.error("No value for $TERM and no -T specified", 2);
     }
-    let Some(name) = name.to_str() else {
-        let _ = io::stderr().lock().write_all(
-            &[
-                b"tput: unknown terminal \"".as_slice(),
-                name.as_encoded_bytes(),
-                b"\"\n",
-            ]
-            .concat(),
-        );
-        return 3.into();
+    if !script && p.operands.is_empty() {
+        return diag.usage("name a capability, or use -S", 2);
+    }
+    let entry = match Entry::load(&name) {
+        Ok(entry) => entry,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let text = [b"tput: unknown terminal \"", name.as_encoded_bytes(), b"\"\n"];
+            let _ = io::stderr().lock().write_all(&text.concat());
+            return 3.into();
+        }
+        Err(e) => return diag.error(bu_diag::file_error(&e), 3),
     };
     let terminal = Terminal {
-        db: Database::load(name),
-        native: reset::entry(name),
+        entry,
         explicit: has("terminal"),
         keep: has("keep"),
-        dumb: name == "dumb",
-        term: name.to_owned(),
     };
-    if terminal.db.is_none() && terminal.native.is_none() {
-        return diag.error(format!("unknown terminal \"{name}\""), 3);
-    }
-    let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let mut status = 0u8;
+    let result = bu_diag::stdout(|out| {
         let mut run = |words: &[&[u8]]| -> io::Result<bool> {
             let code = terminal.request(words, out)?;
-            if code == 1 && has("verbose") {
-                eprintln!("tput: capability unavailable for {name}")
-            }
-            if code != 0 {
-                status = if script { 4 } else { code }
-            }
-            Ok(code != 4)
+            // With -S, each line that fails adds one to 4, and an unknown name
+            // ends the run.
+            status = match code {
+                0 => status,
+                1..=3 if script => status.max(4).saturating_add(1),
+                code => code,
+            };
+            Ok(code < 4)
         };
         if script {
             for line in io::stdin().lock().split(b'\n') {

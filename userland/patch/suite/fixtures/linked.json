@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "path": "f",
+      "kind": "file",
+      "mode": "644",
+      "text": "text\n"
+    },
+    {
+      "path": "l",
+      "kind": "symlink",
+      "target": "f"
+    }
+  ]
+}

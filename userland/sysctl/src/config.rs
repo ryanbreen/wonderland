@@ -1,9 +1,9 @@
 //! sysctl.conf(5) line syntax and sysctl(8) system file precedence.
-use super::{diagnostic, Settings};
+use super::{diagnostic, Assignment, Settings, PROC};
 use bu_regex::Regex;
 use std::{
-    collections::BTreeMap,
-    ffi::OsStr,
+    collections::{BTreeMap, HashSet},
+    ffi::{OsStr, OsString},
     fs,
     io::{self, BufRead, BufReader},
     os::unix::ffi::OsStrExt,
@@ -21,68 +21,160 @@ const DIRS: [&str; 5] = [
 const LOCAL: &str = "etc/sysctl.conf";
 
 impl Settings<'_> {
+    /// The setting a line asks for. Comments and blank lines ask for none,
+    /// and nor does one that can't be read, which is reported.
     pub(super) fn assignment(
-        &mut self,
+        &self,
         line: &[u8],
         source: &[u8],
         number: usize,
-    ) -> io::Result<bool> {
+    ) -> Option<Assignment> {
         let line = line.trim_ascii();
         if number != 0 && matches!(line.first(), None | Some(b'#' | b';')) {
-            return Ok(true);
+            return None;
         }
         let optional = line.starts_with(b"-");
         let line = line.strip_prefix(b"-").unwrap_or(line);
         let mut parts = line.splitn(2, |&c| c == b'=');
         let key = parts.next().unwrap_or_default().trim_ascii();
-        let Some(value) = parts.next().filter(|_| !key.is_empty()) else {
+        let value = parts.next();
+        if key.is_empty() || value.is_none() && !(optional && number != 0) {
             diagnostic(&[
                 source,
                 format!("({number}): invalid syntax, continuing...").as_bytes(),
             ]);
-            // A syntax warning in a file doesn't stop subsequent lines.
-            return Ok(number != 0);
-        };
-        self.access(key, Some(value.trim_ascii()), optional)
+            return None;
+        }
+        Some(Assignment {
+            key: key.to_vec(),
+            value: value.map(|value| value.trim_ascii().to_vec()),
+            optional,
+        })
     }
 
-    fn lines(&mut self, path: &Path, input: impl BufRead) -> io::Result<bool> {
-        let mut ok = true;
+    fn lines(
+        &self,
+        path: &Path,
+        input: impl BufRead,
+        wanted: &mut Vec<Assignment>,
+    ) -> io::Result<()> {
         for (i, line) in input.split(b'\n').enumerate() {
-            ok &= self.assignment(&line?, path.as_os_str().as_bytes(), i + 1)?;
+            wanted.extend(self.assignment(&line?, path.as_os_str().as_bytes(), i + 1));
+        }
+        Ok(())
+    }
+
+    /// Add what one file asks for to WANTED. False when it can't be read, which
+    /// is reported, and stops no other file.
+    fn file(&self, path: &Path, wanted: &mut Vec<Assignment>) -> bool {
+        let failed = |what: &[u8], e: io::Error| {
+            let name = path.as_os_str().as_bytes();
+            let why = bu_diag::file_error(&e);
+            diagnostic(&[what, b" \"", name, b"\": ", why.as_bytes()]);
+        };
+        let read = if path == Path::new("-") {
+            self.lines(path, io::stdin().lock(), wanted)
+        } else {
+            match fs::File::open(path) {
+                Ok(file) => self.lines(path, BufReader::new(file), wanted),
+                Err(e) => {
+                    failed(b"cannot open", e);
+                    return false;
+                }
+            }
+        };
+        read.map_err(|e| failed(b"cannot read", e)).is_ok()
+    }
+
+    /// Make the settings of all files. A key with a pattern stands for every
+    /// key that matches and that no line names by itself.
+    fn apply(&mut self, wanted: &[Assignment]) -> io::Result<bool> {
+        // What this kernel has not got is skipped without a word. Without
+        // /proc/sys that would be everything.
+        let whole = self.system || wanted.iter().any(|wanted| is_pattern(&wanted.key));
+        if whole && !wanted.is_empty() {
+            match fs::read_dir(self.root.join(PROC)).map(|mut names| names.next()) {
+                Ok(Some(_)) => (),
+                Ok(None) => {
+                    diagnostic(&[b"/proc/sys has no keys"]);
+                    return Ok(false);
+                }
+                Err(e) => {
+                    let why = super::reason(&e);
+                    diagnostic(&[b"cannot open directory /proc/sys: ", why.as_bytes()]);
+                    return Ok(false);
+                }
+            }
+        }
+        let keys = wanted.iter().map(|wanted| super::relative(&wanted.key));
+        let named: HashSet<_> = keys.filter(|key| !is_pattern(key)).collect();
+        let mut ok = true;
+        for wanted in wanted.iter().filter(|wanted| wanted.value.is_some()) {
+            let key = super::relative(&wanted.key);
+            if !is_pattern(&key) {
+                ok &= self.set(wanted)?;
+                continue;
+            }
+            for key in self.matching(&key) {
+                if !named.contains(&key) {
+                    ok &= self.set(&Assignment {
+                        key,
+                        ..wanted.clone()
+                    })?;
+                }
+            }
         }
         Ok(ok)
     }
 
-    fn file(&mut self, path: &Path) -> io::Result<bool> {
-        if path == Path::new("-") {
-            return self.lines(path, io::stdin().lock());
-        }
-        match fs::File::open(path) {
-            Ok(file) => self.lines(path, BufReader::new(file)),
-            Err(e) => {
-                diagnostic(&[
-                    b"cannot open \"",
-                    path.as_os_str().as_bytes(),
-                    b"\": ",
-                    bu_diag::file_error(&e).as_bytes(),
-                ]);
-                Ok(false)
+    /// The keys that a pattern matches, part by part as glob(7) describes, in
+    /// the order of their names. Without a match there is nothing to set.
+    fn matching(&self, pattern: &[u8]) -> Vec<Vec<u8>> {
+        let mut found = vec![Vec::new()];
+        for part in pattern.split(|&b| b == b'/') {
+            let join = |before: &Vec<u8>, name: &[u8]| {
+                let slash: &[u8] = if before.is_empty() { b"" } else { b"/" };
+                [before, slash, name].concat()
+            };
+            if !is_pattern(part) {
+                found = found.iter().map(|before| join(before, part)).collect();
+                continue;
             }
+            let Some(re) = glob(part) else {
+                return Vec::new();
+            };
+            let mut next = Vec::new();
+            for before in &found {
+                let directory = self.root.join(PROC).join(OsStr::from_bytes(before));
+                let entries = fs::read_dir(directory).into_iter().flatten().flatten();
+                let names = entries.map(|entry| entry.file_name());
+                let fits = |name: &OsString| {
+                    let name = name.as_bytes();
+                    name.starts_with(b".") == part.starts_with(b".")
+                        && re.is_match_bytes(name).unwrap_or(false)
+                };
+                let mut names: Vec<_> = names.filter(fits).collect();
+                names.sort();
+                next.extend(names.iter().map(|name| join(before, name.as_bytes())));
+            }
+            found = next;
         }
+        found.retain(|key| self.find(key).is_ok());
+        found
     }
 
     pub(super) fn load(&mut self, files: &[&OsStr]) -> io::Result<bool> {
-        if files.is_empty() {
-            return self.file(&self.root.join(LOCAL));
-        }
+        let mut wanted = Vec::new();
         let mut ok = true;
+        if files.is_empty() {
+            ok = self.file(&self.root.join(LOCAL), &mut wanted);
+        }
         for file in files {
             for path in expand(Path::new(file))? {
-                ok &= self.file(&path)?;
+                ok &= self.file(&path, &mut wanted);
             }
         }
-        Ok(ok)
+        Ok(self.apply(&wanted)? && ok)
     }
 
     pub(super) fn system(&mut self) -> io::Result<bool> {
@@ -103,6 +195,7 @@ impl Settings<'_> {
             }
         }
         let local = self.root.join(LOCAL);
+        let mut wanted = Vec::new();
         let mut ok = true;
         for path in selected
             .into_values()
@@ -113,10 +206,40 @@ impl Settings<'_> {
                 self.out.write_all(path.as_os_str().as_bytes())?;
                 self.out.write_all(b" ...\n")?;
             }
-            ok &= self.file(&path)?;
+            ok &= self.file(&path, &mut wanted);
         }
-        Ok(ok)
+
+        Ok(self.apply(&wanted)? && ok)
     }
+}
+
+fn is_pattern(key: &[u8]) -> bool {
+    key.iter().any(|b| b"*?[".contains(b))
+}
+
+/// One part of a pattern as a regular expression, unless it is malformed.
+fn glob(part: &[u8]) -> Option<Regex> {
+    let mut pattern = b"^".to_vec();
+    let mut rest = part;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match b {
+            b'*' => pattern.extend_from_slice(b".*"),
+            b'?' => pattern.push(b'.'),
+            b'[' => {
+                let not = usize::from(matches!(rest.first(), Some(b'!' | b'^')));
+                // A bracket right after the start stands for itself.
+                let end = rest.iter().skip(not + 1).position(|&b| b == b']')? + not + 1;
+                pattern.extend_from_slice(if not == 1 { b"[^" } else { b"[" });
+                pattern.extend_from_slice(&rest[not..=end]);
+                rest = &rest[end + 1..];
+            }
+            _ if b.is_ascii_punctuation() && b != b'_' => pattern.extend_from_slice(&[b'\\', b]),
+            _ => pattern.push(b),
+        }
+    }
+    pattern.push(b'$');
+    Regex::new_bytes(&pattern, Default::default()).ok()
 }
 
 // Accept a literal path first. sysctl(8) permits a filename expression,

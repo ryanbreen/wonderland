@@ -33,6 +33,10 @@
       ],
       "source": "manual",
       "fixture": "cve-2014-8485-section-table"
-    }
+    },
+    {"id": "dash-file", "argv": ["-", "text"], "fixture": "dash-file", "source": "gnu"},
+    {"id": "file-dash", "argv": ["text", "-"], "fixture": "file-dash", "source": "gnu"},
+    {"id": "missing", "argv": ["missing", "text"], "fixture": "missing", "source": "gnu"},
+    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"}
   ]
 }

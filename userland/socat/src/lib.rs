@@ -1,179 +1,377 @@
 //! Relay between two addresses. See socat(1), OPTIONS and ADDRESS TYPES.
 #![forbid(unsafe_code)]
 mod address;
-use address::{Cleanup, Endpoint, Family};
+mod channel;
+mod lex;
+mod log;
+mod options;
+mod program;
+mod relay;
+mod socket;
+mod terminal;
+use address::{path, Cleanup, Use};
+use bu_sys::{
+    accounts::session::{wait_ready, Ready},
+    handlers::caught,
+    shell::{self, Fork},
+    signal::{sigaction, Sigaction, Signal, SignalSet, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1},
+};
+use log::*;
+use options::{integer, seconds, Options};
+use relay::Settings;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::{
-        fd::{AsFd, AsRawFd},
-        unix::ffi::OsStrExt,
+        fd::BorrowedFd,
+        unix::ffi::{OsStrExt, OsStringExt},
     },
     path::Path,
     process::ExitCode,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
 const HELP: &str = "Usage: socat [OPTIONS] ADDRESS ADDRESS
-Relay bytes both ways. Use -u for left to right or -U for right to left.
--b N limits block size. -t SEC bounds the final reply. -T SEC bounds idle time.
--r FILE and -R FILE record each direction. -v and -x trace text and hex.
-Select a default network family with -4, -6, or -0.
-Addresses: STDIO (-), STDIN, STDOUT, STDERR, OPEN:path, CREATE:path,
-TCP:host:port, TCP-LISTEN:port, UDP:host:port, UDP-LISTEN:port,
-UNIX-CONNECT:path, UNIX-LISTEN:path, and PTY. List modifiers with -hh.";
+Relay bytes both ways between two addresses.
+-u, -U          only from left to right, or only from right to left
+-b SIZE         transfer at most this many bytes at a time (8192)
+-t SECONDS      after one end has finished, wait this long for the other (0.5)
+-T SECONDS      stop after this long without data
+-4, -6, -0      prefer IPv4, IPv6, or neither
+-v, -x          show the data on standard error, as text, in hexadecimal, or both
+-r FILE, -R FILE  also write the data from left to right, or from right to left
+-d...           show warnings, notices (-d -d), information, and debugging
+-ls, -lf FILE, -ly, -lm  log to standard error, a file, or the system log
+-lp NAME, -lu, -lh  log with this name, with microseconds, or with the host
+-L FILE, -W FILE  hold a lock file, and fail or wait if there is one
 
-fn usage() -> io::Error {
-    io::Error::other(HELP)
-}
-fn path(bytes: &[u8]) -> &Path {
-    Path::new(OsStr::from_bytes(bytes))
-}
-fn text(bytes: &[u8]) -> io::Result<&str> {
-    std::str::from_utf8(bytes).map_err(io::Error::other)
-}
-fn number(bytes: &[u8]) -> io::Result<usize> {
-    text(bytes)?.parse().map_err(io::Error::other)
-}
-fn seconds(bytes: &[u8]) -> io::Result<Duration> {
-    Duration::try_from_secs_f64(text(bytes)?.parse().map_err(io::Error::other)?)
-        .map_err(io::Error::other)
-}
+--statistics    log how much was transferred
+-V, -h, -hh     show the version, this help, or also the address options
 
-struct Settings {
-    active: [bool; 2],
-    dumps: [Option<File>; 2],
-    block: usize,
-    idle: Option<Duration>,
-    grace: Duration,
-    verbose: bool,
-    hex: bool,
-    stats: bool,
-    debug: u8,
+An ADDRESS is TYPE:PARAMETER...,OPTION[=VALUE]... Two of them joined with !!
+are read and written separately. A number is FD, and a path is GOPEN.
+Address types:";
+
+/// The version of the original that programs see in SOCAT_VERSION.
+const COMPARED: &str = "1.8.0.3";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Family {
+    V4,
+    V6,
+    Any,
 }
 
-impl Settings {
-    fn report(&self, log: &mut dyn Write, dir: usize, chunk: &[u8]) -> io::Result<()> {
-        if self.verbose || self.hex {
-            log.write_all(if dir == 0 { b"> " } else { b"< " })?;
-            if self.hex {
-                for b in chunk {
-                    write!(log, "{b:02x} ")?
-                }
+/// Hold back the signals that socat catches. Returns the old mask.
+fn hold_signals() -> io::Result<SignalSet> {
+    let mut set = SignalSet::default();
+    for signal in [
+        Signal::HUP,
+        Signal::INT,
+        Signal::QUIT,
+        Signal::TERM,
+        Signal::USR1,
+    ] {
+        set.insert(signal);
+    }
+    set.block()
+}
+
+/// The signal that has asked socat to stop, if one has.
+fn stopping() -> Option<i32> {
+    [SIGTERM, SIGQUIT, SIGHUP, SIGINT]
+        .into_iter()
+        .find(|&signal| caught(signal) != 0)
+}
+
+/// Do something that can wait without end, such as opening a FIFO. It holds up
+/// only a thread, so that a signal stops socat also when it came just before
+/// the wait, which it then cannot interrupt.
+fn waited<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let (send, receive) = mpsc::channel();
+    let thread = std::thread::Builder::new().spawn(move || {
+        let _ = send.send(work());
+    })?;
+    loop {
+        match receive.recv_timeout(Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) if stopping().is_none() => {}
+            Err(e) => return Err(io::Error::other(e)),
+            Ok(result) => {
+                // A later fork needs a process with one thread.
+                let _ = thread.join();
+                return result;
             }
-            if self.verbose {
-                for b in chunk {
-                    if b.is_ascii_graphic() || b.is_ascii_whitespace() {
-                        log.write_all(&[*b])?
-                    } else {
-                        write!(log, "\\x{b:02x}")?
-                    }
+        }
+    }
+}
+
+struct Context {
+    log: Log,
+    family: Family,
+
+    cleanups: Vec<Cleanup>,
+    /// The process that the user started, and the one that has this transfer.
+    main_id: u32,
+    own_id: u32,
+    children: Vec<i32>,
+    programs: program::Programs,
+    variables: Vec<(String, OsString)>,
+    guarded: bool,
+    last_attempt: bool,
+}
+impl Context {
+    fn new() -> Self {
+        let id = std::process::id();
+        Self {
+            log: Log::new(),
+            family: Family::V4,
+
+            cleanups: Vec::new(),
+            main_id: id,
+            own_id: id,
+            children: Vec::new(),
+            programs: Default::default(),
+            variables: Vec::new(),
+            guarded: false,
+            last_attempt: true,
+        }
+    }
+    /// From here on a signal ends the wait it comes in, so that socat can
+    /// clean up. Before this it ends the process.
+    fn guard(&mut self) -> Result<()> {
+        if !std::mem::replace(&mut self.guarded, true) {
+            for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1] {
+                let mut old = Sigaction::default();
+                sigaction(signal, None, Some(&mut old))?;
+                // nohup keeps its effect. A shell that ignores SIGINT for a
+                // background job does not, as with the original.
+                if signal != SIGHUP || old.handler != bu_sys::signal::SIG_IGN {
+                    sigaction(signal, Some(&Sigaction::counted()), None)?;
                 }
-            }
-            if !self.verbose || !chunk.ends_with(b"\n") {
-                writeln!(log)?
             }
         }
         Ok(())
     }
-
-    fn relay(&mut self, mut ends: [Endpoint; 2], log: &mut dyn Write) -> io::Result<()> {
-        let mut buf = vec![0; self.block];
-        let mut end: Option<Instant> = None;
-        let mut counts = [(0u64, 0u64); 2];
+    /// Undo guard for a process that is about to become another program. The
+    /// signals are held back, and MASK is how it was before. One that came
+    /// earlier still ends the process, so that none is lost on the way.
+    fn release(&mut self, mask: SignalSet) -> Result<()> {
+        if std::mem::take(&mut self.guarded) {
+            for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1] {
+                let mut old = Sigaction::default();
+                sigaction(signal, None, Some(&mut old))?;
+                if old.handler != bu_sys::signal::SIG_IGN {
+                    sigaction(signal, Some(&Sigaction::default_action()), None)?;
+                }
+            }
+        }
+        self.check()?;
+        Ok(mask.restore()?)
+    }
+    /// How often SIGUSR1 has asked for statistics.
+    fn asked(&self) -> u32 {
+        caught(SIGUSR1)
+    }
+    /// Fails after a signal that stops socat.
+    fn check(&mut self) -> Result<()> {
+        let Some(signal) = stopping() else {
+            return Ok(());
+        };
+        let level = match signal {
+            SIGTERM => Warning,
+            SIGQUIT => Error,
+            _ => Notice,
+        };
+        self.log.say(level, format!("exiting on signal {signal}"));
+        Err(Failure {
+            text: Vec::new(),
+            status: 128 + signal as u8,
+        })
+    }
+    fn pause(&mut self, time: Duration) -> Result<()> {
+        let end = Instant::now() + time;
         loop {
-            let mut fds = Vec::with_capacity(2);
-            for (i, side) in ends.iter().enumerate() {
-                if self.active[i] {
-                    fds.push(side.input.as_fd())
-                }
+            self.check()?;
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
             }
-            if fds.is_empty() {
-                break;
-            }
-            // A reply may arrive after sending EOF. Bound the whole reply
-            // interval independently of the inactivity timer.
-            let wait = match end {
-                Some(t) => Some(
-                    self.grace
-                        .saturating_sub(t.elapsed())
-                        .min(self.idle.unwrap_or(Duration::MAX)),
-                ),
-                None => self.idle,
-            };
-            if end.is_some() && wait == Some(Duration::ZERO) {
-                break;
-            }
-            let timeout = wait.map_or(-1, |d| {
-                d.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32
-            });
-            let ready = bu_sys::terminal::poll_inputs(&fds, timeout)?;
-            if !ready.iter().any(|b| *b) {
-                break;
-            }
-            let mut events = ready.into_iter();
-            for (i, (blocks, bytes)) in counts.iter_mut().enumerate() {
-                if !self.active[i] || !events.next().unwrap_or(false) {
-                    continue;
+            let _ = wait_ready(&mut [], Some(left.min(Duration::from_secs(1))));
+        }
+    }
+    /// Wait for input, until LIMIT if there is one. Children that end in the
+    /// meantime are collected.
+    fn readable(&mut self, fd: BorrowedFd<'_>, limit: Option<Instant>) -> Result<bool> {
+        loop {
+            self.check()?;
+            self.collect();
+            let mut wait = Duration::from_secs(1);
+            if let Some(limit) = limit {
+                let left = limit.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Ok(false);
                 }
-                let source = &mut ends[i];
-                let max = source.remaining.unwrap_or(self.block).min(self.block);
-                let n = source.input.read(&mut buf[..max])?;
-                if let Some(left) = &mut source.remaining {
-                    *left -= n
+                wait = wait.min(left);
+            }
+            let mut fds = [Ready::new(fd, true, false)];
+            match wait_ready(&mut fds, Some(wait)) {
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e.into()),
+                _ if fds[0].ready => return Ok(true),
+                _ => {}
+            }
+        }
+    }
+    fn collect(&mut self) {
+        self.children
+            .retain(|&id| matches!(shell::wait(id, false, false), Ok(None)));
+    }
+    /// Wait until max-children lets another connection in.
+    fn wait_for_room(&mut self, o: &Options) -> Result<()> {
+        self.collect();
+        let Some(most) = o.number("max-children") else {
+            return Ok(());
+        };
+        loop {
+            self.collect();
+            if (self.children.len() as i64) < most.max(1) {
+                return Ok(());
+            }
+            self.pause(Duration::from_millis(20))?;
+        }
+    }
+    /// Start a process for a connection. True in the new one. When the system
+    /// has no room for one, the connection is lost, but not the service.
+    fn fork_for(&mut self, _: &Options) -> Result<bool> {
+        match shell::fork() {
+            Ok(Fork::Child) => {
+                self.in_child();
+                self.own_id = std::process::id();
+                Ok(true)
+            }
+            Ok(Fork::Parent(id)) => {
+                self.log
+                    .say(Notice, format!("forked off child process {id}"));
+                self.children.push(id);
+                Ok(false)
+            }
+            Err(e) => {
+                let text = format!("fork(): {}", bu_inet::reason(&e));
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+                ) {
+                    return Err(fail(text));
                 }
-                let eof = n == 0 || source.remaining == Some(0);
-                let target = &mut ends[1 - i];
-                if n > 0 {
-                    *blocks += 1;
-                    *bytes += n as u64;
-                    let chunk = &buf[..n];
-                    self.report(log, i, chunk)?;
-                    if let Some(f) = &mut self.dumps[i] {
-                        f.write_all(chunk)?
-                    }
-                    target.output.write_all(chunk)?;
-                    if self.debug >= 4 {
-                        writeln!(log, "transferred {n} bytes")?
-                    }
+                self.log.say(Warning, text);
+                self.pause(Duration::from_millis(100))?;
+                Ok(false)
+            }
+        }
+    }
+    /// What the first process made stays its own.
+    fn in_child(&mut self) {
+        self.cleanups.clear();
+        self.children.clear();
+        self.programs = Default::default();
+    }
+    /// Set a variable for the programs, whose name gets the prefix.
+    fn set(&mut self, name: &str, value: OsString) {
+        self.variables.retain(|(n, _)| n != name);
+        self.variables.push((name.to_owned(), value));
+    }
+    fn variables(&self) -> Vec<(OsString, OsString)> {
+        let own = [
+            ("PID", self.own_id.to_string().into()),
+            ("PPID", self.main_id.to_string().into()),
+            ("VERSION", COMPARED.into()),
+        ];
+        let own = own.into_iter().map(|(n, v)| (n.to_owned(), v));
+        own.chain(self.variables.iter().cloned())
+            .map(|(name, value)| {
+                let mut full = self.log.name.to_ascii_uppercase();
+                full.push(b'_');
+                full.extend(name.bytes());
+                (OsString::from_vec(full), value)
+            })
+            .collect()
+    }
+    /// Hold a lock file until the end.
+    fn lock(&mut self, file: &Path, wait: bool) -> Result<()> {
+        loop {
+            match File::create_new(file) {
+                Ok(mut lock) => {
+                    self.cleanups.push(Cleanup::new(file)?);
+                    self.guard()?;
+                    writeln!(lock, "{}", std::process::id())?;
+                    return Ok(());
                 }
-                if eof {
-                    self.active[i] = false;
-                    target.shutdown()?;
-                    end = Some(Instant::now());
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && wait => {
+                    self.pause(Duration::from_millis(100))?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err(fail(format!(
+                        "could not obtain lock \"{}\"",
+                        file.display()
+                    )));
+                }
+                Err(e) => {
+                    return Err(fail(format!(
+                        "open(\"{}\"): {}",
+                        file.display(),
+                        bu_inet::reason(&e)
+                    )));
                 }
             }
         }
-        if self.stats || self.debug >= 3 {
-            for (dir, (blocks, bytes)) in [">", "<"].into_iter().zip(counts) {
-                writeln!(log, "{dir} {blocks} blocks, {bytes} bytes")?;
-            }
+    }
+    fn clean(&mut self) {
+        self.programs.stop_all(&mut self.log);
+        for entry in self.cleanups.drain(..) {
+            entry.remove();
         }
-        Ok(())
     }
 }
 
-fn run(
-    argv: impl Iterator<Item = OsString>,
-    log: &mut Box<dyn Write>,
-    prefix: &mut OsString,
-) -> io::Result<()> {
+fn facility(name: &[u8]) -> Result<u8> {
+    let name = if name.is_empty() { b"daemon" } else { name };
+    bu_syslog::priority(&[name, b".debug"].concat())
+        .map(|p| p & !7)
+        .ok_or_else(|| fail(format!("unknown syslog facility \"{}\"", show(name))))
+}
+
+fn append(name: &[u8]) -> Result<File> {
+    File::options()
+        .append(true)
+        .create(true)
+        .open(path(name))
+        .map_err(|e| fail(format!("open(\"{}\"): {}", show(name), bu_inet::reason(&e))))
+}
+
+fn run(ctx: &mut Context, argv: impl Iterator<Item = OsString>) -> Result<()> {
     let mut s = Settings {
-        active: [true; 2],
         dumps: [None, None],
         block: 8192,
         idle: None,
         grace: Duration::from_millis(500),
-        verbose: false,
+        text: false,
         hex: false,
-        stats: false,
-        debug: 0,
+        statistics: false,
     };
-    let mut addresses = Vec::new();
-    let mut family = Family::V4;
-    let mut fds = false;
+    let mut active = [true; 2];
+    let mut addresses: Vec<OsString> = Vec::new();
+    let mut descriptors = false;
     let mut lock = None;
+    let mut level = 0;
+    let unknown = |a: &[u8]| {
+        fail(format!(
+            "unknown option \"{}\"; use option \"-h\" for help",
+            show(a)
+        ))
+    };
     let mut args = argv.skip(1);
     while let Some(arg) = args.next() {
         let a = arg.as_bytes();
@@ -181,125 +379,198 @@ fn run(
             addresses.extend(args);
             break;
         }
-        if !a.starts_with(b"-") || a == b"-" || a.starts_with(b"-,") {
+        if !a.starts_with(b"-")
+            || matches!(a, b"-")
+            || a.starts_with(b"-,")
+            || a.starts_with(b"-!!")
+        {
             addresses.push(arg);
             addresses.extend(args);
             break;
         }
         match a {
             b"-V" | b"--version" => {
-                return writeln!(
+                return Ok(writeln!(
                     io::stdout(),
-                    "{}\nTCP UDP UNIX PTY FILE",
+                    "{}\nTCP UDP UNIX PTY FILE EXEC SOCKS PROXY",
                     bu_diag::version_line("socat", env!("CARGO_PKG_VERSION"))
-                )
+                )?);
             }
             b"-h" | b"-?" | b"-hh" | b"-??" | b"-hhh" | b"-???" | b"--help" => {
-                writeln!(io::stdout(), "{HELP}")?;
-                if (3..=4).contains(&a.len()) {
-                    writeln!(io::stdout(),"Address modifiers: append, bind, connect-timeout, creat, echo, link, mode, nodelay, raw, rawer, readbytes, reuseaddr, trunc, and unlink-close.")?
+                let mut out = format!("{HELP}\n");
+                for line in address::TYPES {
+                    out.push_str(&format!("  {line}\n"));
                 }
-                return Ok(());
+                if (3..=4).contains(&a.len()) {
+                    out.push_str("Address options, each with its other names:\n");
+                    for names in options::names() {
+                        out.push_str(&format!("  {names}\n"));
+                    }
+                    out.push_str("  b0 to b4000000 (a baud rate)\n");
+                }
+                return Ok(io::stdout().write_all(out.as_bytes())?);
             }
-            b"-u" if s.active[0] => s.active[1] = false,
-            b"-U" if s.active[1] => s.active[0] = false,
-            b"-4" => family = Family::V4,
-            b"-6" => family = Family::V6,
-            b"-0" => family = Family::Any,
-            b"-d" => s.debug = (s.debug + 1).min(4),
-            b"-d0" => s.debug = 0,
-            b"-d1" => s.debug = 1,
-            b"-dd" | b"-d2" => s.debug = 2,
-            b"-ddd" | b"-d3" => s.debug = 3,
-            b"-dddd" | b"-d4" => s.debug = 4,
-            b"-D" => fds = true,
-            b"-ls" => *log = Box::new(io::stderr()),
-            b"-v" => s.verbose = true,
+            b"-u" => active = [true, false],
+            b"-U" => active = [false, true],
+            b"-4" => ctx.family = Family::V4,
+            b"-6" => ctx.family = Family::V6,
+            b"-0" => ctx.family = Family::Any,
+
+            b"-D" => descriptors = true,
+            b"-ls" => ctx.log.target = Target::Stderr,
+            b"-lu" => ctx.log.micros = true,
+            b"-lh" => {
+                ctx.log.host = Some(
+                    std::env::var_os("HOSTNAME")
+                        .map(OsStringExt::into_vec)
+                        .unwrap_or_else(host_name),
+                );
+            }
+            b"-v" => s.text = true,
             b"-x" => s.hex = true,
-            b"-S" | b"--statistics" => s.stats = true,
+            b"-S" | b"--statistics" => s.statistics = true,
+            _ if a.starts_with(b"-d") => {
+                level = match &a[2..] {
+                    b"0" => -1,
+                    [n @ b'1'..=b'4'] => i32::from(n - b'0'),
+                    more if more.iter().all(|&b| b == b'd') => level.max(0) + 1 + more.len() as i32,
+                    _ => return Err(unknown(a)),
+                };
+            }
+            _ if a.starts_with(b"-ly") => {
+                ctx.log.target = Target::Syslog(facility(&a[3..])?);
+            }
+            _ if a.starts_with(b"-lm") => ctx.log.later = Some(facility(&a[3..])?),
             _ => {
                 let n = if a.starts_with(b"-l") { 3 } else { 2 };
-                let flag = a.get(..n).ok_or_else(usage)?;
+                let flag = a.get(..n).ok_or_else(|| unknown(a))?;
+                if !matches!(
+                    flag,
+                    b"-b" | b"-t" | b"-T" | b"-r" | b"-R" | b"-lf" | b"-lp" | b"-L" | b"-W"
+                ) {
+                    return Err(unknown(a));
+                }
                 let value = if a.len() > n {
-                    OsStr::from_bytes(&a[n..]).to_owned()
+                    a[n..].to_vec()
                 } else {
-                    args.next().ok_or_else(usage)?
+                    args.next()
+                        .ok_or_else(|| {
+                            fail(format!("option \"{}\" requires an argument", show(flag)))
+                        })?
+                        .into_vec()
                 };
-                let bytes = value.as_bytes();
+                let bad =
+                    |what: &str| fail(format!("parseopts(): {what} of option \"{}\"", show(flag)));
                 match flag {
                     b"-b" => {
-                        s.block = number(bytes)?;
+                        s.block = integer(&value)
+                            .and_then(|n| usize::try_from(n).ok())
+                            .ok_or_else(|| bad("missing numerical value"))?;
                         if !(1..=16 * 1024 * 1024).contains(&s.block) {
-                            return Err(io::Error::other("invalid block size"));
+                            return Err(fail("the block size is not from 1 to 16777216"));
                         }
                     }
-                    b"-t" => s.grace = seconds(bytes)?,
+                    b"-t" => {
+                        s.grace = seconds(&value).ok_or_else(|| bad("invalid time"))?;
+                    }
                     b"-T" => {
-                        s.idle = if text(bytes)?.parse::<f64>().map_err(io::Error::other)? < 0.0 {
-                            None
-                        } else {
-                            Some(seconds(bytes)?)
-                        }
+                        // A negative time is no limit.
+                        s.idle = match value.strip_prefix(b"-") {
+                            Some(rest) if seconds(rest).is_some() => None,
+                            _ => Some(seconds(&value).ok_or_else(|| bad("invalid time"))?),
+                        };
                     }
-                    b"-r" | b"-R" => {
-                        s.dumps[usize::from(flag == b"-R")] =
-                            Some(address::output(path(bytes), true, true, false, None)?)
-                    }
-                    b"-lf" => {
-                        *log = Box::new(address::output(path(bytes), true, false, true, None)?)
-                    }
-                    b"-lp" => *prefix = value,
-                    b"-L" => {
-                        File::create_new(path(bytes))?;
-                        lock = Some(Cleanup::new(path(bytes))?);
-                    }
-                    _ => return Err(usage()),
+                    b"-r" => s.dumps[0] = Some(append(&value)?),
+                    b"-R" => s.dumps[1] = Some(append(&value)?),
+                    b"-lf" => ctx.log.target = Target::File(append(&value)?),
+                    b"-lp" => ctx.log.name = value,
+                    _ => lock = Some((value, flag == b"-W")),
                 }
             }
         }
+        ctx.log.threshold = match level {
+            -1 => Error,
+            0 | 1 => Warning,
+            2 => Notice,
+            3 => Info,
+            _ => Debug,
+        };
     }
-    if addresses.len() != 2 {
-        return Err(usage());
+    let [left, right] = &addresses[..] else {
+        return Err(fail(format!(
+            "exactly 2 addresses required (there are {}); use option \"-h\" for help",
+            addresses.len()
+        )));
+    };
+    if s.statistics {
+        ctx.log.say(Warning, "statistics are experimental");
     }
-    let mut silent = io::sink();
-    let notice: &mut dyn Write = if s.debug > 0 { log } else { &mut silent };
-    let left = address::open(
-        addresses[0].as_bytes(),
-        family,
-        s.active[0],
-        s.active[1],
-        notice,
-    )?;
-    let right = address::open(
-        addresses[1].as_bytes(),
-        family,
-        s.active[1],
-        s.active[0],
-        notice,
-    )?;
-    if fds || s.debug > 0 {
-        writeln!(
-            log,
-            "starting transfer between descriptors {} and {}",
-            left.input.as_raw_fd(),
-            right.input.as_raw_fd()
-        )?
+    if let Some((file, wait)) = lock {
+        ctx.lock(path(&file), wait)?;
     }
-    let result = s.relay([left, right], log);
-    drop(lock);
-    result
+    let ways = [
+        Use {
+            reading: active[0],
+            writing: active[1],
+        },
+        Use {
+            reading: active[1],
+            writing: active[0],
+        },
+    ];
+    let left = address::open(ctx, left.as_bytes(), ways[0])?;
+    if let Some(program) = address::replacement(right.as_bytes())? {
+        return Err(program::replace_socat(ctx, &program, left));
+    }
+    let right = address::open(ctx, right.as_bytes(), ways[1])?;
+    if descriptors || ctx.log.threshold <= Notice {
+        let numbers = |end: &channel::End| {
+            use std::os::fd::AsRawFd;
+            let reader = end.reader.as_ref().map(|r| r.way.fd().as_raw_fd());
+            let writer = end.writer.as_ref().and_then(|w| w.way.as_ref());
+            let writer = writer.map(|w| w.fd().as_raw_fd());
+            let (one, two) = (reader.or(writer), writer.or(reader));
+            format!("[{},{}]", one.unwrap_or(-1), two.unwrap_or(-1))
+        };
+        let text = format!(
+            "starting data transfer loop with FDs {} and {}",
+            numbers(&left),
+            numbers(&right)
+        );
+        if descriptors {
+            ctx.log.always(Notice, text);
+        } else {
+            ctx.log.say(Notice, text);
+        }
+    }
+    relay::transfer(ctx, &mut s, left, right)?;
+    ctx.log.say(Notice, "exiting with status 0");
+    Ok(())
+}
+
+fn host_name() -> Vec<u8> {
+    // The node name, as uname -n shows it.
+    bu_sys::system_fields().map_or_else(|_| Vec::new(), |fields| fields[1].as_bytes().to_vec())
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let mut log: Box<dyn Write> = Box::new(io::stderr());
-    let mut prefix = OsString::from("socat");
-    match run(argv, &mut log, &mut prefix) {
+    let mut ctx = Context::new();
+    // A signal that stops socat also fails what it interrupts.
+    let result = run(&mut ctx, argv).map_err(|e| {
+        let stopped = (!e.text.is_empty()).then(|| ctx.check().err()).flatten();
+        stopped.unwrap_or(e)
+    });
+    ctx.clean();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            let _ = log
-                .write_all(prefix.as_bytes())
-                .and_then(|_| writeln!(log, ": {e}"));
-            ExitCode::FAILURE
+        Err(failure) => {
+            if !failure.text.is_empty() {
+                ctx.log.say(Error, &failure.text);
+            }
+            if failure.status != 0 {
+                ctx.log.say(Notice, format!("exit({})", failure.status));
+            }
+            ExitCode::from(failure.status)
         }
     }
 }

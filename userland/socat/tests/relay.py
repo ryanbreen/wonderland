@@ -2,13 +2,61 @@
 
 import os
 from pathlib import Path
+import re
+import select
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
-SOCAT = Path(__file__).resolve().parents[2] / "target/debug/socat"
+# SOCAT can name another one, such as the original.
+SOCAT = os.environ.get("SOCAT") or Path(__file__).resolve().parents[2] / "target/debug/socat"
+HOST = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+
+
+def free_port(kind=socket.SOCK_STREAM):
+    with socket.socket(socket.AF_INET, kind) as sock:
+        sock.bind((HOST, 0))
+        return sock.getsockname()[1]
+
+
+def ask(sock, data):
+    """Send, half close, and read everything that comes back."""
+    with sock:
+        sock.settimeout(5)
+        sock.sendall(data)
+        sock.shutdown(socket.SHUT_WR)
+        with sock.makefile("rb") as incoming:
+            return incoming.read()
+
+
+def connect(family, address):
+    """Connect as soon as the child listens."""
+    limit = time.monotonic() + 5
+    while True:
+        sock = socket.socket(family)
+        try:
+            sock.connect(address)
+            return sock
+        except (ConnectionRefusedError, FileNotFoundError):
+            sock.close()
+            if time.monotonic() > limit:
+                raise
+            time.sleep(0.02)
+
+
+def run(*args, data=b""):
+    got = subprocess.run([SOCAT, *args], input=data, capture_output=True, timeout=10)
+    # Each line starts with a date, a time, the name, and a process number.
+    lines = [
+        re.sub(rb"^\S+ \S+ \S+\[\d+\] ", b"", line).decode()
+        for line in got.stderr.splitlines()
+    ]
+    return got.returncode, got.stdout, lines
 
 
 def listener(family, address):
@@ -20,6 +68,337 @@ def listener(family, address):
 
 
 class Relay(unittest.TestCase):
+    def server(self, *args):
+        """A child that runs until a signal ends it."""
+        proc = subprocess.Popen(
+            [SOCAT, *args], stdin=subprocess.DEVNULL, stderr=subprocess.PIPE
+        )
+
+        def end():
+            proc.terminate()
+            proc.communicate(timeout=5)
+
+        self.addCleanup(end)
+        return proc
+
+    def test_fork_serves_clients_at_once(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            path = work + "/socket"
+            proc = self.server(f"UNIX-LISTEN:{path},fork,mode=600", "EXEC:cat")
+            with connect(socket.AF_UNIX, path) as first:
+                # The first client is still there while the second one is served.
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+                self.assertEqual(ask(connect(socket.AF_UNIX, path), b"two"), b"two")
+                self.assertEqual(ask(first, b"one"), b"one")
+            proc.terminate()
+            self.assertIn(b"exiting on signal 15", proc.communicate(timeout=5)[1])
+            self.assertEqual(proc.returncode, 128 + signal.SIGTERM)
+            self.assertFalse(os.path.exists(path))
+
+    def test_a_program_learns_its_peer(self):
+        port = free_port()
+        self.server(
+            f"TCP4-LISTEN:{port},bind={HOST},reuseaddr,fork",
+            "SYSTEM:read line; echo $SOCAT_PEERADDR $SOCAT_SOCKPORT $line",
+        )
+        got = ask(connect(socket.AF_INET, (HOST, port)), b"hello\n")
+        self.assertEqual(got, f"{HOST} {port} hello\n".encode())
+
+    def test_range_turns_a_client_away(self):
+        port = free_port()
+        self.server(f"TCP4-LISTEN:{port},bind={HOST},range=192.0.2.0/24,fork", "EXEC:cat")
+        with connect(socket.AF_INET, (HOST, port)) as sock:
+            sock.settimeout(5)
+            self.assertEqual(sock.recv(1), b"")
+
+    def test_udp_answers_each_packet(self):
+        port = free_port(socket.SOCK_DGRAM)
+        self.server(f"UDP4-RECVFROM:{port},bind={HOST},fork", "SYSTEM:read a; echo got $a")
+        for word in (b"one", b"two"):
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect((HOST, port))
+                sock.settimeout(0.2)
+                for attempt in range(25):
+                    try:
+                        sock.send(word + b"\n")
+                        self.assertEqual(sock.recv(99), b"got " + word + b"\n")
+                        break
+                    except (ConnectionRefusedError, TimeoutError):
+                        time.sleep(0.02)
+                else:
+                    self.fail("no answer")
+
+    def test_a_program_on_a_terminal(self):
+        code, out, lines = run(
+            "-t5", "-", "SYSTEM:test -t 0 && test -t 1 && echo terminal; read a,pty,rawer",
+            data=b"\n",
+        )
+        self.assertEqual((code, out, lines), (0, b"terminal\n", []))
+
+    def test_proxy(self):
+        with listener(socket.AF_INET, (HOST, 0)) as proxy:
+            port = proxy.getsockname()[1]
+            proc = subprocess.Popen(
+                [SOCAT, "-t5", "-", f"PROXY:{HOST}:example.test:99,proxyport={port}"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            )
+            with proxy.accept()[0] as peer:
+                peer.settimeout(5)
+                asked = b""
+                while not asked.endswith(b"\r\n\r\n"):
+                    asked += peer.recv(99)
+                self.assertEqual(asked.split(b"\r\n")[0], b"CONNECT example.test:99 HTTP/1.0")
+                peer.sendall(b"HTTP/1.0 200 Yes\r\n\r\nreply")
+                peer.shutdown(socket.SHUT_WR)
+                self.assertEqual(proc.communicate(b"", timeout=5)[0], b"reply")
+            self.assertEqual(proc.returncode, 0)
+
+    def test_failures(self):
+        port = free_port()
+        for args, code, line in (
+            (["-", "NOSUCH:1"], 1, 'E unknown device/address "NOSUCH"'),
+            (["-", "OPEN:absent/file"], 1, 'No such file or directory'),
+            (["-", f"TCP4:{HOST}:{port}"], 1, "Connection refused"),
+            (["-u", "EXEC:false", "-"], 1, "exited with status 1"),
+            (["-u", "SYSTEM:exit 3,nofork", "-"], 1, "nofork"),
+        ):
+            with self.subTest(args=args):
+                got = run(*args)
+                self.assertEqual((got[0], got[1]), (code, b""), got)
+                self.assertTrue(any(line in text for text in got[2]), got)
+
+    def test_files_are_not_overwritten_by_mistake(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            file = Path(work) / "archive"
+            file.write_bytes(b"keep")
+            for args in (
+                ["-u", f"CREATE:{file}", "-"],
+                ["-u", f"OPEN:{file},wronly,trunc,unlink-early", "-"],
+                ["-u", "-", f"PIPE:{file}"],
+                ["-", f"PIPE:{file}"],
+            ):
+                with self.subTest(args=args):
+                    self.assertEqual(run(*args, data=b"new")[:2], (1, b""))
+                    self.assertEqual(file.read_bytes(), b"keep")
+
+    @unittest.skipUnless(sys.platform == "linux", "needs a file that fails with EIO")
+    def test_a_failed_read_is_not_the_end(self):
+        # No page of memory is at 0, which read(2) reports as EIO.
+        got = run("-u", "OPEN:/proc/self/mem", "-")
+        self.assertEqual(got[:2], (1, b""), got)
+
+    def test_a_program_that_writes_before_it_reads(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script = Path(work) / "both.py"
+            script.write_text(
+                "import sys\n"
+                "sys.stdout.buffer.write(bytes(1000000))\n"
+                "sys.stdout.flush()\n"
+                "print(len(sys.stdin.buffer.read()), file=sys.stderr)\n"
+            )
+            for how in ("", ",pipes"):
+                with self.subTest(how=how):
+                    got = subprocess.run(
+                        [SOCAT, "-t5", "-", f"EXEC:{sys.executable} {script}{how}"],
+                        input=bytes(1000000), capture_output=True, timeout=20,
+                    )
+                    self.assertEqual((got.stdout, got.stderr), (bytes(1000000), b"1000000\n"))
+
+    def test_a_slow_proxy_is_not_given_up(self):
+        # connect-timeout limits the connection, but not the proxy's own work.
+        with listener(socket.AF_INET, (HOST, 0)) as proxy:
+            port = proxy.getsockname()[1]
+            for address, answers in (
+                (f"PROXY:{HOST}:{HOST}:99,proxyport={port}", [b"HTTP/1.0 200 Yes\r\n\r\n"]),
+                (f"SOCKS4:{HOST}:{HOST}:99,socksport={port}", [b"\x00\x5a" + bytes(6)]),
+            ):
+                with self.subTest(address=address):
+                    proc = subprocess.Popen(
+                        [SOCAT, "-t5", "-", address + ",connect-timeout=0.3"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    )
+                    with proxy.accept()[0] as peer:
+                        peer.settimeout(5)
+                        for answer in answers:
+                            self.assertTrue(peer.recv(999))
+                            time.sleep(0.6)
+                            peer.sendall(answer)
+                        peer.sendall(b"reply")
+                        peer.shutdown(socket.SHUT_WR)
+                        self.assertEqual(proc.communicate(timeout=5)[0], b"reply")
+                    self.assertEqual(proc.returncode, 0)
+
+    def test_programs_do_not_outlive_socat(self):
+        # A program that only takes data has a second for its work, whatever -t
+        # says, and any other the time of -t. Then a TERM signal ends it.
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script, log = Path(work) / "worker", Path(work) / "log"
+            script.write_text(
+                "#!/bin/sh\ntrap 'echo stopped >>\"$2\"; exit' TERM\n"
+                "cat >/dev/null\nn=0\n"
+                'while [ $n -lt "$1" ]; do sleep 0.1; n=$((n+1)); done\n'
+                'echo done >>"$2"\n'
+            )
+            script.chmod(0o700)
+            quick, slow = f"EXEC:{script} 4 {log}", f"EXEC:{script} 60 {log}"
+            for args, wanted in (
+                (["-t0.1", "-u", "-", quick], "done"),
+                (["-t0.1", "-u", "-", slow], "stopped"),
+                (["-t0.1", "-", f"EXEC:sleep 60!!{quick}"], "done"),
+                (["-t0.1", "-", f"EXEC:sleep 60!!{slow}"], "stopped"),
+                (["-t0.1", "-", slow], "stopped"),
+                (["-t3", "-", quick], "done"),
+            ):
+                with self.subTest(args=args):
+                    log.unlink(missing_ok=True)
+                    self.assertEqual(run("-d0", *args, data=b"x")[:2], (0, b""))
+                    limit = time.monotonic() + 5
+                    while not (log.exists() and log.read_text()):
+                        self.assertLess(time.monotonic(), limit)
+                        time.sleep(0.02)
+                    self.assertEqual(log.read_text().split(), [wanted])
+
+    def test_a_signal_or_a_failure_stops_the_programs(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script, log = Path(work) / "worker", Path(work) / "log"
+            script.write_text(
+                f"#!/bin/sh\ntrap 'echo stopped >{log}; exit' TERM\necho x\n"
+                "while :; do sleep 0.1; done\n"
+            )
+            script.chmod(0o700)
+            for broken in (False, True):
+                with self.subTest(broken=broken):
+                    log.unlink(missing_ok=True)
+                    reader, writer = os.pipe()
+                    if broken:
+                        os.close(reader)
+                    proc = subprocess.Popen(
+                        [SOCAT, "-d0", "-u", f"EXEC:{script}", "-"],
+                        stdout=writer, stderr=subprocess.DEVNULL,
+                    )
+                    os.close(writer)
+                    if not broken:
+                        self.assertEqual(os.read(reader, 9), b"x\n")
+                        proc.terminate()
+                    wanted = 1 if broken else 128 + signal.SIGTERM
+                    self.assertEqual(proc.wait(timeout=5), wanted)
+                    if not broken:
+                        os.close(reader)
+                    limit = time.monotonic() + 5
+                    while not (log.exists() and log.read_text()):
+                        self.assertLess(time.monotonic(), limit)
+                        time.sleep(0.02)
+
+    def test_no_program_is_left_while_an_address_opens(self):
+        with tempfile.TemporaryDirectory(dir=".") as work, listener(
+            socket.AF_INET, (HOST, 0)
+        ) as silent:
+            fifo = f"{work}/fifo"
+            os.mkfifo(fifo)
+            proxy = f"PROXY:{HOST}:target.test:9,proxyport={silent.getsockname()[1]}"
+            # Without a pause, the signal comes at about the time when the
+            # wait starts, and it must not be lost on either side of that.
+            for args, pause in (
+                (["EXEC:sleep 60", proxy], 0.2),
+                (["EXEC:sleep 60", f"OPEN:{fifo}"], 0.2),
+                *[(["EXEC:sleep 60", f"OPEN:{fifo}"], 0)] * 20,
+                (["-u", "EXEC:sleep 60", f"EXEC:{work}/missing,nofork"], None),
+                (["-u", "EXEC:sleep 60", f"SHELL:x,nofork,shell={work}/missing"], None),
+            ):
+                stopped = pause is not None
+                with self.subTest(args=args, pause=pause):
+                    # Every process that is left holds the pipe open.
+                    alive, inherited = os.pipe()
+                    proc = subprocess.Popen(
+                        [SOCAT, "-d", "-d", *args], pass_fds=[inherited],
+                        stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    )
+                    os.close(inherited)
+                    try:
+                        if stopped:
+                            # The program has started, and the wait comes next.
+                            while b"forked off child" not in proc.stderr.readline():
+                                self.assertIsNone(proc.poll())
+                            time.sleep(pause)
+                            proc.terminate()
+                        proc.communicate(timeout=5)
+                        self.assertEqual(
+                            proc.returncode, 128 + signal.SIGTERM if stopped else 1
+                        )
+                        self.assertTrue(select.select([alive], [], [], 5)[0])
+                    finally:
+                        os.close(alive)
+
+    def test_the_end_of_a_program_ends_the_transfer(self):
+        # The other program sends nothing, so no write can fail.
+        for status, wanted in ((0, 0), (3, 1)):
+            with self.subTest(status=status):
+                start = time.monotonic()
+                got = run("-t0.2", "-u", "EXEC:sleep 60", f"SYSTEM:exit {status}")
+                self.assertEqual(got[:2], (wanted, b""), got)
+                self.assertLess(time.monotonic() - start, 5)
+
+    def test_programs_get_their_directory_and_descriptors(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            got = run("-u", f"SYSTEM:pwd,chdir={os.path.relpath(work)}", "-")
+            self.assertEqual(got[:2], (0, os.path.realpath(work).encode() + b"\n"), got)
+        for number in range(3, 10):
+            with self.subTest(number=number):
+                got = run("-", f"SYSTEM:cat <&{number},fdin={number}", data=b"in")
+                self.assertEqual(got, (0, b"in", []))
+                got = run("-u", f"SYSTEM:echo out >&{number},fdout={number}", "-")
+                self.assertEqual(got, (0, b"out\n", []))
+
+    def test_a_forking_client_keeps_its_limit(self):
+        with listener(socket.AF_INET, (HOST, 0)) as server:
+            port = server.getsockname()[1]
+            self.server(f"TCP4:{HOST}:{port},fork,max-children=2,interval=0.05", "EXEC:cat")
+            peers = [server.accept()[0] for _ in range(2)]
+            server.settimeout(0.4)
+            with self.assertRaises(TimeoutError):
+                server.accept()
+            # The place of a client that has gone is free again.
+            peers.pop().close()
+            server.settimeout(5)
+            peers.append(server.accept()[0])
+            for peer in peers:
+                peer.close()
+
+    def test_options_that_turn_packets_away(self):
+        port = free_port(socket.SOCK_DGRAM)
+        for args in (
+            ["-0", "-u", f"UDP-LISTEN:{port},ipv6only=1", "-"],
+            ["-u", f"UDP4-RECV:{port},lowport", "-"],
+        ):
+            with self.subTest(args=args):
+                proc = subprocess.Popen(
+                    [SOCAT, "-T1", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                )
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    for _ in range(5):
+                        time.sleep(0.1)
+                        try:
+                            sock.sendto(b"x", (HOST, port))
+                        except ConnectionRefusedError:
+                            pass
+                proc.terminate()
+                self.assertEqual(proc.communicate(timeout=5)[0], b"")
+
+    def test_a_datagram_client_tries_again_with_its_name(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            path, own = work + "/server", work + "/own"
+            proc = subprocess.Popen(
+                [SOCAT, "-u", "-", f"UNIX-SENDTO:{path},bind={own},retry=50,interval=0.05"],
+                stdin=subprocess.PIPE,
+            )
+            time.sleep(0.3)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+                sock.bind(path)
+                sock.settimeout(5)
+                proc.communicate(b"hi", timeout=5)
+                self.assertEqual(sock.recvfrom(9), (b"hi", own))
+            self.assertEqual((proc.returncode, os.path.exists(own)), (0, False))
+
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)
         self.addCleanup(proc.wait, timeout=5)
@@ -28,13 +407,12 @@ class Relay(unittest.TestCase):
     def test_reply_after_half_close(self):
         with tempfile.TemporaryDirectory(dir=".") as work:
             path = os.fsencode(work) + b"/socket\xc3\xbf"
-            host = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
             with listener(socket.AF_UNIX, path) as local, listener(
-                socket.AF_INET, (host, 0)
+                socket.AF_INET, (HOST, 0)
             ) as tcp:
                 proc = self.child(
                     "-t3", "-b2", b"UNIX-CONNECT:" + path,
-                    f"TCP4:{host}:{tcp.getsockname()[1]}",
+                    f"TCP4:{HOST}:{tcp.getsockname()[1]}",
                 )
                 with local.accept()[0] as left, tcp.accept()[0] as right:
                     left.settimeout(5)

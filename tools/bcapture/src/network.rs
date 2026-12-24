@@ -4,10 +4,11 @@
 //!
 //! The golden is the reference's output. The workspace's own command runs in
 //! the same network, or for a change in a second one like it, and must agree:
-//! in its output, and after a change in the state the reference then shows.
+//! in its output, and after a change in the state that ip(8) then shows.
 //! What the kernel told it becomes the fixture's `kernel` file, so that the
 //! case replays on every host. See bu-netcfg's README.
-use super::{container, cross, scratch_tree, tokens, Oracle, Result};
+use super::container::docker_run;
+use super::{cross, scratch_tree, tokens, Oracle, Result};
 use bu_case::json::Json;
 use bu_case::{Case, Fixture, Goldens, Suite, MAX_OUTPUT};
 use std::collections::{BTreeMap, HashMap};
@@ -143,7 +144,9 @@ impl Bench<'_> {
         }
         let driver = dir.path().join("network.pl");
         fs::write(&driver, include_bytes!("network.pl"))?;
-        let mut cmd = container(false);
+        // A container of its own: the case changes its network, or looks at one that a script set up.
+        let mut cmd = docker_run(16);
+        cmd.args(["--tmpfs=/tmp", "--tmpfs=/work:size=64m"]);
         // Both capabilities reach only the container's own network, which
         // has no way out.
         cmd.args([
@@ -387,6 +390,8 @@ fn tables(at: &Path, listed: &mut Entries) -> Result<()> {
             .is_some_and(|p| p.starts_with(|c: char| c.is_ascii_digit()))
     };
     let processes = listed.keys().any(|p| numbered(p));
+    // A command that shows the command line reads another file too.
+    let lines = listed.keys().any(|p| numbered(p) && p.ends_with("/cmdline"));
     listed.retain(|path, _| !numbered(path));
     for (path, fields) in listed.iter_mut() {
         let Some(name) = path.strip_prefix("proc/net/") else {
@@ -400,9 +405,13 @@ fn tables(at: &Path, listed: &mut Entries) -> Result<()> {
     if !processes {
         return Ok(());
     }
-    // A line for each: FD=INODE..., a zero byte, and its stat file.
+    // A line for each: FD=INODE..., its command line in hexadecimal, and its
+    // stat file, with a zero byte between them.
     for line in String::from_utf8(read(at.join("holders"))?)?.lines() {
-        let (sockets, stat) = line.split_once('\0').ok_or("invalid process record")?;
+        let fields: Vec<_> = line.splitn(3, '\0').collect();
+        let [sockets, words, stat] = fields[..] else {
+            return Err("invalid process record".into());
+        };
         let root = format!("proc/{}", stat.split(' ').next().unwrap_or_default());
         let mut add = |path: String, kind: &str, more| {
             let fields = entry(&path, kind, more);
@@ -415,6 +424,10 @@ fn tables(at: &Path, listed: &mut Entries) -> Result<()> {
             "file",
             Some(("text", format!("{stat}\n"))),
         );
+        if lines {
+            let file = format!("{root}/cmdline");
+            add(file, "file", Some(("hex", words.into())))
+        }
         for socket in sockets.split(' ') {
             let (fd, inode) = socket.split_once('=').ok_or("invalid process record")?;
             add(
@@ -446,7 +459,7 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::create_dir(dir.path().join("tables")).unwrap();
         fs::write(dir.path().join("tables/raw"), "new\n").unwrap();
-        fs::write(dir.path().join("holders"), "3=77 5=78\08 (perl) S 1\n").unwrap();
+        fs::write(dir.path().join("holders"), "3=77 5=78\07065\08 (perl) S 1\n").unwrap();
         let mut listed = Entries::new();
         for (path, kind) in [
             ("proc", "directory"),
@@ -461,5 +474,10 @@ mod tests {
         Fixture::parse(&text).unwrap();
         assert!(!listed.contains_key("proc/4") && text.contains("\"target\":\"socket:[78]\""));
         assert!(text.contains("\"text\":\"new\\n\"") && text.contains("8 (perl) S 1\\n"));
+        assert!(!listed.contains_key("proc/8/cmdline"));
+        // The fixture that lists a command line gets the new ones.
+        listed.insert("proc/4/cmdline".into(), entry("proc/4/cmdline", "file", None));
+        tables(dir.path(), &mut listed).unwrap();
+        assert!(write(&listed).contains("\"hex\":\"7065\""));
     }
 }

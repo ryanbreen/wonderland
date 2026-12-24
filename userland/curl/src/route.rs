@@ -1,8 +1,9 @@
 //! Where a request connects: the server, a stand-in for it, or proxies on the
 //! way. Also which protocols a transfer may use.
+use super::door::{self, Door, Ways};
 use super::*;
 use bu_http::{
-    auth::{basic_field, Gate, Login},
+    auth::basic_field,
     url::{Scheme, Url},
 };
 use std::{net::IpAddr, os::unix::ffi::OsStrExt};
@@ -14,13 +15,15 @@ pub(crate) enum Way {
     Socks4 { names: bool },
     Socks5 { names: bool },
 }
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Proxy {
     pub(crate) way: Way,
     pub(crate) host: Vec<u8>,
     pub(crate) port: u16,
     /// USER:PASSWORD.
     pub(crate) login: Option<Vec<u8>>,
+    /// It takes TLS first.
+    pub(crate) secure: bool,
     /// It speaks HTTP/1.0.
     pub(crate) old: bool,
     /// The login waits until the proxy asks for it, as Basic would show it.
@@ -33,22 +36,20 @@ impl Proxy {
         login.map(basic_field)
     }
     /// The login that waits.
-    pub(crate) fn gate(&self) -> Option<Gate> {
+    pub(crate) fn door(&self, opts: &Options) -> Option<Door> {
         let login = self.login.as_deref().filter(|_| self.waits)?;
-        let (user, password) = split(login, b':');
-        Some(Gate::new(Login {
-            user: user.to_vec(),
-            password: password.to_vec(),
-        }))
+        Some(Door::proxy(opts, door::read(login)))
     }
 }
 
 /// The proxies on the way to a server, and whether the HTTP one passes the
 /// connection on without reading it.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Path {
     pub(crate) proxies: Vec<Proxy>,
     pub(crate) tunneled: bool,
+    /// The place of --alt-svc that stands for the server.
+    pub(crate) instead: Option<(Vec<u8>, u16)>,
 }
 impl Path {
     /// The HTTP proxy that gets the whole request.
@@ -76,6 +77,14 @@ const PROXIES: [(&str, Way); 6] = [
 /// The proxies for a URL: those of the options, or of the environment, unless
 /// a list exempts it.
 pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
+    route(opts, url, (url.scheme == Scheme::Ftp).then_some("ftp"))
+}
+/// The proxies for a protocol other than HTTP. An HTTP proxy passes the
+/// connection on, except that it can read what it is to do for ftp.
+pub(crate) fn through(opts: &Options, url: &Url, name: &str) -> Result<Path> {
+    route(opts, url, Some(name))
+}
+fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
     // Whoever listens on a Unix socket stands for the proxies too.
     if opts.has("unix-socket") || opts.has("abstract-unix-socket") {
         return Ok(Path::default());
@@ -86,14 +95,14 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         Some((opts.get(name)?.to_vec(), way))
     });
     let first = opts.get("preproxy").filter(|raw| !raw.is_empty());
-    let own = given.is_some() || first.is_some();
-    if url.scheme == Scheme::Ftp && !own {
-        return Ok(Path::default());
-    }
     // A web server's CGI program gets a request's Proxy field as HTTP_PROXY,
     // so only the small spelling counts for http.
     let last = given.or_else(|| {
+        let own = format!("{}_proxy", name.unwrap_or_default());
         let raw = match url.scheme {
+            _ if name.is_some() => {
+                variable(&[&own, &own.to_ascii_uppercase(), "all_proxy", "ALL_PROXY"])
+            }
             Scheme::Https => variable(&["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]),
             _ => variable(&["http_proxy", "all_proxy", "ALL_PROXY"]),
         };
@@ -108,9 +117,6 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
     if exempt.is_some_and(|list| matches(&list, &url.host)) {
         return Ok(Path::default());
     }
-    if url.scheme == Scheme::Ftp {
-        return Err((1, "FTP and TFTP through a proxy are unsupported"));
-    }
     let mut proxies = Vec::new();
     if let Some(raw) = first {
         let proxy = proxy(raw, Way::Http, None)?;
@@ -123,12 +129,19 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         let login = opts.get("proxy-user").map(<[u8]>::to_vec);
         let mut last = proxy(&raw, way, login)?;
         last.old = opts.last(&PROXIES.map(|(name, _)| name)) == Some("proxy1.0");
-        last.waits = opts.has("proxy-digest") || opts.has("proxy-anyauth");
+        last.waits = Ways::proxy(opts).only() != Some(door::Way::Basic);
         proxies.push(last);
     }
+    // A proxy that reads an address of FTP could not go to another place.
+    let reads = match name {
+        Some("ftp") => chosen(opts, url)?.is_none(),
+        Some(_) => false,
+        None => url.scheme != Scheme::Https,
+    };
     Ok(Path {
         proxies,
-        tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel"),
+        tunneled: !reads || opts.has("proxytunnel"),
+        instead: None,
     })
 }
 
@@ -138,12 +151,11 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
     let scheme = mark.map(|at| raw[..at].to_ascii_lowercase());
     let way = match scheme.as_deref() {
         None => way,
-        Some(b"http") => Way::Http,
+        Some(b"http" | b"https") => Way::Http,
         Some(b"socks4") => Way::Socks4 { names: false },
         Some(b"socks4a") => Way::Socks4 { names: true },
         Some(b"socks" | b"socks5") => Way::Socks5 { names: false },
         Some(b"socks5h") => Way::Socks5 { names: true },
-        Some(b"https") => return Err((7, "HTTPS proxies are unsupported")),
         Some(_) => {
             let shown = String::from_utf8_lossy(raw);
             return Err(message(
@@ -152,12 +164,15 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
             ));
         }
     };
+    let secure = scheme.as_deref() == Some(b"https");
     let rest = mark.map_or(raw, |at| &raw[at + 3..]);
-    let proxy = Url::parse(&[b"http://", rest].concat());
+    let proxy = Url::parse(&address::plain(&[b"http://", rest].concat()));
     let proxy = proxy.map_err(|_| (5, "Could not resolve proxy: invalid name"))?;
     let after = proxy.authority.rsplit(|b| *b == b']').next();
     let port = if after.unwrap_or_default().contains(&b':') {
         proxy.port
+    } else if secure {
+        443
     } else {
         1080
     };
@@ -171,6 +186,7 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
         host: proxy.host,
         port,
         login: login.or(own),
+        secure,
         old: false,
         waits: false,
     })
@@ -217,10 +233,14 @@ fn matches(list: &[u8], host: &[u8]) -> bool {
         })
 }
 
-/// The host and the port to connect to without a proxy. The first
-/// --connect-to that matches HOST1:PORT1 gives them, and an empty part
-/// matches or keeps anything.
+/// The host and the port to connect to without a proxy.
 pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
+    let own = || (url.host.clone(), url.port);
+    Ok(chosen(opts, url)?.unwrap_or_else(own))
+}
+/// The host and the port of the first --connect-to that matches HOST1:PORT1. An
+/// empty part matches or keeps anything.
+pub(crate) fn chosen(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, u16)>> {
     const BAD: Error = (2, "option --connect-to: is badly used here");
     for value in opts.all("connect-to") {
         let mut rest = value;
@@ -249,15 +269,20 @@ pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
         };
         if (from.is_empty() || from == url.host) && number(&port)? == url.port {
             let host = if to.is_empty() { url.host.clone() } else { to };
-            return Ok((host, number(&new)?));
+            return Ok(Some((host, number(&new)?)));
         }
     }
-    Ok((url.host.clone(), url.port))
+    Ok(None)
 }
 
-/// The protocols that a list such as "=https" or "-all,http" leaves.
-fn listed(list: &[u8], name: &str) -> bool {
-    let mut allowed = true;
+/// The protocols that a redirect can lead to without --proto-redir. Whoever
+/// writes one is not the user, and most of the others can tell a server on the
+/// network of the user to do something.
+pub(crate) const REDIRECTS: [&str; 4] = ["ftp", "ftps", "http", "https"];
+
+/// The protocols that a list such as "=https" or "-all,http" leaves of those
+/// that are `allowed` without it.
+pub(crate) fn listed(list: &[u8], name: &str, mut allowed: bool) -> bool {
     for entry in list.split(|b| *b == b',') {
         let entry = entry.trim_ascii();
         let (sign, word) = match entry.split_first() {
@@ -274,8 +299,8 @@ fn listed(list: &[u8], name: &str) -> bool {
     allowed
 }
 pub(crate) fn permitted(opts: &Options, name: &str, redirect: bool) -> Result<()> {
-    let fits = |key| opts.get(key).is_none_or(|list| listed(list, name));
-    if fits("proto") && (!redirect || fits("proto-redir")) {
+    let fits = |key, usual| listed(opts.get(key).unwrap_or_default(), name, usual);
+    if fits("proto", true) && (!redirect || fits("proto-redir", REDIRECTS.contains(&name))) {
         return Ok(());
     }
     let place = if redirect { " (in redirect)" } else { "" };
@@ -311,8 +336,8 @@ fn protocols() {
         ("=bogus", false, false),
         ("ftp", true, true),
     ] {
-        assert_eq!(listed(list.as_bytes(), "http"), http, "{list}");
-        assert_eq!(listed(list.as_bytes(), "https"), https, "{list}");
+        assert_eq!(listed(list.as_bytes(), "http", true), http, "{list}");
+        assert_eq!(listed(list.as_bytes(), "https", true), https, "{list}");
     }
 }
 #[test]
@@ -343,5 +368,31 @@ fn proxies() {
         assert_eq!(proxy.login.as_deref(), login.map(str::as_bytes));
     }
     assert!(proxy(b"socks9://h", Way::Http, None).is_err());
-    assert!(proxy(b"https://h", Way::Http, None).is_err());
+    for (raw, port) in [("https://h", 443), ("HTTPS://h:1", 1)] {
+        let proxy = proxy(raw.as_bytes(), Way::Http, None).ok().unwrap();
+        assert!(proxy.secure && proxy.way == Way::Http && proxy.port == port);
+    }
+}
+#[test]
+fn a_proxy_can_read_an_address_of_ftp() {
+    let path = |args: &[&str], url: &str, name: &str| {
+        let Ok(url) = Url::parse(url.as_bytes()) else {
+            panic!("{url}")
+        };
+        let opts = super::options::sample(&[&["-x", "h"], args].concat());
+        let Ok(path) = through(&opts, &url, name) else {
+            panic!("{args:?}")
+        };
+        path.reader().is_some()
+    };
+    let to = "a.test:21:b.test:21";
+    for (args, name, reads) in [
+        (&[][..], "ftp", true),
+        (&["-p"], "ftp", false),
+        (&["--connect-to", to], "ftp", false),
+        (&[], "ftps", false),
+        (&[], "smtp", false),
+    ] {
+        assert_eq!(path(args, "ftp://a.test/f", name), reads, "{args:?} {name}");
+    }
 }

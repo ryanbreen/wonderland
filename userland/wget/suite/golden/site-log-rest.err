@@ -1,0 +1,11 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/digits
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 206 Partial Content
+Length: 10, 6 remaining
+Saving to: ‘digits’
+
+     0K
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘digits’ saved [10/10]
+

@@ -45,8 +45,7 @@ Run a shell as USER, or as root when no USER is given.
   -h, --help                   show this help and exit
   -V, --version                show version information and exit
 
-ARGUMENTs go to the shell. A caller other than root needs USER's password,
-and only members of group wheel may become root.
+ARGUMENTs go to the shell. A caller other than root needs USER's password.
 ";
 const RUNUSER_HELP: &str = "\
 Usage: runuser [OPTION]... -u USER [--] COMMAND [ARGUMENT]...
@@ -207,6 +206,9 @@ impl Caller {
             Session::Same
         };
         Ok(Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: self.name,
             account,
             umask: if request.login {
@@ -315,12 +317,6 @@ impl Caller {
             }
             return self.accept(&caller, &tty, request, status);
         }
-        let wheel = session::account_by_uid(root(), self.uid)
-            .is_some_and(|a| a.groups.contains(&session::WHEEL_GROUP));
-        if !wheel && found.as_ref().is_ok_and(|s| s.entry.account.uid == 0) {
-            refuse("not-wheel", false);
-            return Err(self.fail(&[b"only members of group wheel may become root"]));
-        }
         let terminal = File::options()
             .read(true)
             .write(true)
@@ -330,7 +326,7 @@ impl Caller {
                 self.fail(&[b"no terminal for the password: ", reason.as_bytes()])
             })?;
         let input = Input::new(terminal.as_fd(), None, &ENDING);
-        let error = |e: std::io::Error| self.fail(&[e.to_string().as_bytes()]);
+        let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let stopped = |stop: Stop| match stop {
             Stop::Signal(sig) => input::die(sig),
             Stop::Failed(why) => self.fail(&[why.as_bytes()]),
@@ -421,7 +417,7 @@ impl Caller {
     ) -> Env {
         if request.login {
             let listed = value(parsed, "whitelist-environment").unwrap_or_default();
-            let mut env = launch::login_env(account, config, None, |key| {
+            let mut env = launch::login_env(account, config, launch::SU_ROOT_PATH, None, |key| {
                 key == "COLORTERM"
                     || key == "NO_COLOR"
                     || listed
@@ -442,7 +438,7 @@ impl Caller {
             env.insert("SHELL".into(), shell.to_owned());
         }
         // runuser(1) leaves these two alone when the target is root. su(1) does
-        // too, but Breenix's su names root (docs/users/login.md).
+        // too, but this su names root.
         if account.uid != 0 || self.name == "su" {
             for key in ["USER", "LOGNAME"] {
                 env.insert(key.into(), OsString::from(&account.name));
@@ -450,7 +446,7 @@ impl Caller {
         }
         // A root shell does not search directories its caller chose.
         let configured = config
-            .path(launch::path_items(account))
+            .path(&launch::path_items(account, launch::SU_ROOT_PATH))
             .filter(|_| config.yes("ALWAYS_SET_PATH", false));
         let fixed =
             (account.uid == 0 && !request.direct).then_some(session::SECURE_PATH.as_bytes());
@@ -461,25 +457,38 @@ impl Caller {
     }
 }
 
-/// The account rules for a caller who typed a password. A failure takes the
-/// time of one password check and gets the same answer.
+/// Why `check` refuses a hash that this system cannot check. The caller of su
+/// or login gets the usual answer, and the log has this.
+pub const FOREIGN: &str = "password hash not supported";
+
+/// The account rules for a caller who typed a password. A refusal takes the
+/// time of one check by each of the two that make them, whatever the reason,
+/// and so does not tell which names exist.
 pub fn check(found: Result<Status, String>, secret: &Secret) -> Result<Status, String> {
-    let status = match found {
-        Ok(status) if !status.entry.password_locked() => status,
-        other => {
-            decoy(&secret.0);
-            other?;
-            return Err("password".into());
-        }
-    };
-    let matches = status.entry.secret_matches(&secret.0);
+    let mut by = None;
+    let answer = found.and_then(|status| {
+        let checked = status.entry.check(&secret.0);
+        by = checked.by;
+        judge(status, checked)
+    });
+    if answer.is_err() {
+        decoy(&secret.0, by);
+    }
+    answer
+}
+
+fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
+    if checked.by.is_none() {
+        let why = if status.entry.foreign_hash() { FOREIGN } else { "password" };
+        return Err(why.into());
+    }
     if status.expired {
         return Err("account expired".into());
     }
     if !status.shell_listed {
         return Err("login shell not listed in /etc/shells".into());
     }
-    if !matches {
+    if !checked.matches {
         return Err("password".into());
     }
     if status.age == PasswordAge::Inactive {

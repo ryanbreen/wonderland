@@ -1,13 +1,282 @@
 .TH START-STOP-DAEMON 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-start-stop-daemon \- start or stop a matching service
+start-stop-daemon \- start, stop, or look for the processes of a service
 .SH SYNOPSIS
-.B start-stop-daemon \-S|\-K [OPTIONS] [\-\- ARG ...]
+.B start-stop-daemon
+.BR \-S | \-K | \-T
+.I MATCH...
+.RI [ OPTION... ]
+.RB [ \-\-
+.IR ARGUMENT... ]
 .SH DESCRIPTION
-\-S starts a service when no process matches. \-K sends TERM to matching processes. Match all specified conditions with \-x EXECUTABLE, \-n NAME, \-p PIDFILE, and \-u USER. A PID file can outlive its process. Include another selector when possible.
+.B \-S
+runs a program unless a process matches,
+.B \-K
+sends a signal to the processes that match, and
+.B \-T
+tells with its exit status whether there are any.
+.SH COMMANDS
+.TP
+.BR \-S ", " \-\-start
+Start the program of
+.BR \-\-startas ,
+or else that of
+.BR \-\-exec ,
+with the
+.IR ARGUMENT s.
+Without
+.B \-\-background
+it takes the place of
+.BR start-stop-daemon ,
+and its exit status is the program's own.
+.TP
+.BR \-K ", " \-\-stop
+Send TERM, or the signal of
+.BR \-\-signal .
+.TP
+.BR \-T ", " \-\-status
+Say nothing, and tell the state with the exit status.
+.TP
+.BR \-H ", " \-\-help ", " \-V ", " \-\-version
+Show the help or the version.
+.SH MATCHING
+At least one of these is needed, and a process has to satisfy each one given.
+.B start-stop-daemon
+never matches itself.
+.TP
+.BI \-\-pid " PID"
+The process of this number.
+.TP
+.BI \-\-ppid " PID"
+Children of this process.
+.TP
+.BR \-p ", " \-\-pidfile " \fIFILE\fR"
+The process whose number
+.I FILE
+starts with. A PID file can outlive its process, and the number can then belong to
+another one, so give a second condition where you can. A
+.I FILE
+that every user can write is refused. When it is the only condition, so is one that
+another user than root owns, and so is a symbolic link.
+.TP
+.BR \-x ", " \-\-exec " \fIPROGRAM\fR"
+Processes that run this file. A script's processes run its interpreter. After an
+upgrade has replaced the file, processes of the old one still match. A process in
+another mount namespace, such as a container's, matches only if it runs the same
+file, and not a file of the same name.
+.TP
+.BR \-n ", " \-\-name " \fINAME\fR"
+Processes of this name, which Linux and Breenix cut to 15 characters.
+.TP
+.BR \-u ", " \-\-user " \fIUSER\fR"
+Processes with this effective user, by name or number.
+.SH OPTIONS FOR STARTING
+.TP
+.BR \-a ", " \-\-startas " \fIPROGRAM\fR"
+Start this program. It needs its path: PATH is not searched.
+.TP
+.BR \-c ", " \-\-chuid " \fIUSER\fR[\fB:\fIGROUP\fR]"
+Run as
+.IR USER ,
+with
+.I GROUP
+or the user's own group, the other groups that list the user, and HOME set. All of
+them are looked up before
+.BR \-\-chroot .
+.TP
+.BR \-g ", " \-\-group " \fIGROUP\fR"
+Run as this group. Without
+.B \-\-chuid
+the other groups stay as they are.
+.TP
+.BR \-r ", " \-\-chroot " \fIDIR\fR"
+Make
+.I DIR
+the root directory. The PID file is written before that.
+.TP
+.BR \-d ", " \-\-chdir " \fIDIR\fR"
+Run in
+.IR DIR ,
+and not in the root directory.
+.TP
+.BR \-k ", " \-\-umask " \fIMASK\fR"
+Set the file mode mask. As in C,
+.I MASK
+is octal if it starts with 0, and decimal otherwise.
+.TP
+.BR \-N ", " \-\-nicelevel " \fIN\fR"
+Add
+.I N
+to the nice value.
+.TP
+.BR \-P ", " \-\-procsched " \fIPOLICY\fR[\fB:\fIPRIORITY\fR]"
+Set the scheduling policy:
+.BR other ,
+or
+.B fifo
+or
+.B rr
+with a priority from 1 to 99.
+.TP
+.BR \-I ", " \-\-iosched " \fICLASS\fR[\fB:\fIPRIORITY\fR]"
+Set the input and output class:
+.BR idle ,
+or
+.B best-effort
+or
+.B real-time
+with a priority from 0 to 7. It is 4 unless given.
+.TP
+.BR \-b ", " \-\-background
+Run the program in a session of its own, and return at once. Its standard files are
+.IR /dev/null ,
+and every other open file is closed.
+.TP
+.BR \-C ", " \-\-no\-close
+With
+.BR \-\-background ,
+leave all files open, the standard ones included.
+.TP
+.BR \-O ", " \-\-output " \fIFILE\fR"
+With
+.BR \-\-background ,
+append standard output and standard error to
+.IR FILE ,
+an absolute path. A symbolic link of another user than root or the caller is
+refused.
+.TP
+.BR \-m ", " \-\-make\-pidfile
+Write the number of the process to the file of
+.BR \-\-pidfile .
+.TP
+.B \-\-notify\-await
+With
+.BR \-\-background ,
+wait until the program writes READY=1 to the socket that NOTIFY_SOCKET names, as
+.BR sd_notify (3)
+describes. EXTEND_TIMEOUT_USEC sets a new time to wait, and ERRNO ends the wait
+with a failure. The socket is in a new directory in /run, or else in TMPDIR or /tmp.
+With
+.B \-\-chroot
+these are below the new root directory. If the socket cannot be made, the program is
+not started, and
+.B \-\-make\-pidfile
+writes nothing.
+.TP
+.BI \-\-notify\-timeout " SECONDS"
+Wait this long, and not 60 seconds.
+.SH OPTIONS FOR STOPPING
+.TP
+.BR \-s ", " \-\-signal " \fISIGNAL\fR"
+Send this signal, given by number or by a name such as HUP. These names are known:
+ABRT, ALRM, CHLD, CONT, FPE, HUP, ILL, INT, KILL, PIPE, QUIT, SEGV, STOP, TERM,
+TSTP, TTIN, TTOU, USR1, and USR2.
+.TP
+.BR \-R ", " \-\-retry " \fISCHEDULE\fR"
+See whether the processes end, and go on if they do not.
+.I SCHEDULE
+is a list of two or more steps with slashes between them. A step is a signal name,
+a signal number after a hyphen, a number of seconds to wait for the processes to
+end, or
+.BR forever ,
+which repeats the steps that follow it. Seconds alone stand for
+.IR SIGNAL / SECONDS /KILL/ SECONDS .
+.TP
+.B \-\-remove\-pidfile
+Remove the file of
+.B \-\-pidfile
+afterward, unless processes would not end or could not be signaled.
+.SH OTHER OPTIONS
+.TP
+.BR \-t ", " \-\-test
+Say what would be done, and do nothing.
+.TP
+.BR \-o ", " \-\-oknodo
+Exit with 0, and not with 1, when there was nothing to do.
+.TP
+.BR \-q ", " \-\-quiet
+Leave out the notices.
+.TP
+.BR \-v ", " \-\-verbose
+Name the processes that were signaled, and on a terminal the steps of a start.
+.SH EXIT STATUS
+.TP
+.B 0
+Done. With
+.B \-T
+a process matches.
+.TP
+.B 1
+Nothing to do: a process matched
+.BR \-S ,
+or none matched
+.BR \-K .
+With
+.B \-T
+none matches, and the PID file is there.
+.TP
+.B 2
+A failure, a process that could not be signaled, or with
+.B \-\-retry
+processes that would not end.
+.TP
+.B 3
+A wrong command line. With
+.B \-T
+none matches.
+.TP
+.B 4
+With
+.BR \-T ,
+the state is not known.
 .PP
-\-a PROGRAM replaces the start executable. \-b detaches the child. \-m records its PID. \-\-remove\-pidfile removes the file after stopping. \-q suppresses notices, \-o accepts no action, and \-t previews.
+With
+.BR \-\-background ,
+a program that cannot be started leaves the status 0, as the original does. Use
+.B \-\-notify\-await
+where the program supports it, or ask with
+.B \-T
+afterward.
+.SH EXAMPLES
+.nf
+start-stop-daemon \-S \-b \-m \-p /run/food.pid \-c food \-x /usr/sbin/food \-\- \-\-port 7
+start-stop-daemon \-K \-R TERM/30/KILL/5 \-p /run/food.pid \-x /usr/sbin/food
+.fi
+.SH DIFFERENCES
+Where the original would do harm, this program does not. A PID file whose number is
+0, negative, or too large names no process, where the original signals a group of
+processes or an unrelated one. If the PID file cannot be written, the program is
+not started, where the original starts it and reports a failure. A PID file with
+several names is not written.
+.B \-\-remove\-pidfile
+leaves
+.I /dev/null
+alone.
 .PP
-Exit status is zero for success, one for no action, and three for errors.
-A stop that finds nothing names the process name, else the executable, else the PID
-file, else the user, unless \-q is given. A stop with no selector is a usage error.
+A process that has ended counts as gone, though its parent has not asked how it
+ended. The original finds it, does not start the program again, and says that it
+refused to die.
+.PP
+When a process cannot be signaled, the status is 2, and the PID file stays. The
+original says that no process was found, exits with 1, or with 0 after
+.BR \-\-oknodo ,
+and removes the file.
+.PP
+The original follows a PID file or a file of
+.B \-\-output
+that is a link of the service's own user, who can point it at any process or file.
+It takes a container's process for one of the host when both programs have the same
+path. It looks up the groups of
+.B \-\-chuid
+below the directory of
+.BR \-\-chroot ,
+where the service may write them, and leaves the socket of
+.B \-\-notify\-await
+outside, where the program cannot reach it.
+.SH LIMITS
+.B \-P
+and
+.B \-I
+fail on macOS and FreeBSD, which have other interfaces.
+.SH SEE ALSO
+kill(1), pidof(8), pkill(1), and setsid(1)

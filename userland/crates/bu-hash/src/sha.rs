@@ -1,5 +1,6 @@
 //! FIPS 180-4 §§5–6. SHA-224 and SHA-384 use distinct initial states
 //! with the SHA-256 and SHA-512 compression functions respectively.
+mod sha1;
 mod sha256;
 mod sha512;
 
@@ -83,11 +84,21 @@ impl Sha {
         }
     }
 
-    fn compress(&mut self) {
-        match &mut self.state {
-            State::One(h) => sha1(h, &self.block[..64]),
-            State::Narrow(h) => sha256::compress(h, self.block.first_chunk().unwrap()),
-            State::Wide(h) => sha512::compress(h, &self.block),
+    /// The words of the state as bytes.
+    fn words(&self) -> Vec<u8> {
+        match &self.state {
+            State::One(h) => h.iter().copied().flat_map(u32::to_be_bytes).collect(),
+            State::Narrow(h) => h.iter().copied().flat_map(u32::to_be_bytes).collect(),
+            State::Wide(h) => h.iter().copied().flat_map(u64::to_be_bytes).collect(),
+        }
+    }
+
+    /// Run the whole blocks of `blocks`.
+    fn compress(state: &mut State, blocks: &[u8]) {
+        match state {
+            State::One(h) => sha1::compress(h, blocks),
+            State::Narrow(h) => sha256::compress(h, blocks),
+            State::Wide(h) => sha512::compress(h, blocks),
         }
     }
 }
@@ -95,18 +106,20 @@ impl Sha {
 impl crate::Digest for Sha {
     fn update(&mut self, mut data: &[u8]) {
         let width = self.width();
-        let mut used = self.bytes as usize % width;
+        let used = self.bytes as usize % width;
         self.bytes += data.len() as u128;
-        while !data.is_empty() {
+        if used > 0 {
             let n = data.len().min(width - used);
             self.block[used..used + n].copy_from_slice(&data[..n]);
-            data = &data[n..];
-            used += n;
-            if used == width {
-                self.compress();
-                used = 0;
+            if used + n < width {
+                return;
             }
+            Self::compress(&mut self.state, &self.block[..width]);
+            data = &data[n..];
         }
+        let (blocks, rest) = data.split_at(data.len() / width * width);
+        Self::compress(&mut self.state, blocks);
+        self.block[..rest.len()].copy_from_slice(rest);
     }
     fn finish(mut self: Box<Self>) -> Vec<u8> {
         let width = self.width();
@@ -115,47 +128,94 @@ impl crate::Digest for Sha {
         self.block[used] = 0x80;
         self.block[used + 1..width].fill(0);
         if used >= width - suffix {
-            self.compress();
+            Self::compress(&mut self.state, &self.block[..width]);
             self.block[..width - suffix].fill(0);
         }
         let bits = (self.bytes * 8).to_be_bytes();
         self.block[width - suffix..width].copy_from_slice(&bits[16 - suffix..]);
-        self.compress();
-        let mut out: Vec<u8> = match &self.state {
-            State::One(h) => h.iter().copied().flat_map(u32::to_be_bytes).collect(),
-            State::Narrow(h) => h.iter().copied().flat_map(u32::to_be_bytes).collect(),
-            State::Wide(h) => h.iter().copied().flat_map(u64::to_be_bytes).collect(),
-        };
+        Self::compress(&mut self.state, &self.block[..width]);
+        let mut out = self.words();
         out.truncate(self.output);
         out
     }
 }
 
-fn sha1(h: &mut [u32; 5], block: &[u8]) {
-    let mut w = [0u32; 80];
-    for (word, chunk) in w.iter_mut().zip(block.chunks_exact(4)) {
-        *word = u32::from_be_bytes(chunk.try_into().unwrap());
+/// All ones if a is less than b, both of which are far below 2^63.
+fn below(a: usize, b: usize) -> u64 {
+    std::hint::black_box(((a as u64).wrapping_sub(b as u64) >> 63).wrapping_neg())
+}
+/// The hash of `prefix`, of SHA-1 (160 bits), SHA-256, or SHA-384, and then of only
+/// the first `size` bytes of `data`. The time depends on how much there is of the
+/// two, and not on `size`.
+pub fn hidden(bits: usize, prefix: &[&[u8]], data: &[u8], size: usize) -> Vec<u8> {
+    let mut own = Sha::new(bits);
+    for part in prefix {
+        crate::Digest::update(&mut own, part);
     }
-    for i in 16..80 {
-        w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+    let (width, suffix) = (own.width(), own.width() / 8);
+    let used = own.bytes as usize % width;
+    let text = [&own.block[..used], data].concat();
+    let end = used + size;
+    // The block that ends with the length (section 5.1).
+    let last = (end + suffix) >> width.trailing_zeros();
+    let length = ((own.bytes + size as u128) * 8).to_be_bytes();
+    let mut out = vec![0; own.output];
+    for at in 0..(text.len() + suffix) / width + 1 {
+        let is_last = !(below(at, last) | below(last, at)) as u8;
+        let mut block = [0; 128];
+        for (i, byte) in block[..width].iter_mut().enumerate() {
+            let place = at * width + i;
+            let inside = below(place, end) as u8;
+            let mark = !inside & below(place, end + 1) as u8;
+            *byte = text.get(place).unwrap_or(&0) & inside | 0x80 & mark;
+            if i >= width - suffix {
+                *byte |= length[16 - (width - i)] & is_last;
+            }
+        }
+        Sha::compress(&mut own.state, &block[..width]);
+        for (byte, own) in out.iter_mut().zip(own.words()) {
+            *byte |= own & is_last;
+        }
     }
-    let [mut a, mut b, mut c, mut d, mut e] = *h;
-    for (i, word) in w.into_iter().enumerate() {
-        let (f, k) = match i {
-            0..=19 => ((b & c) ^ (!b & d), 0x5a827999),
-            20..=39 => (b ^ c ^ d, 0x6ed9eba1),
-            40..=59 => ((b & c) ^ (b & d) ^ (c & d), 0x8f1bbcdc),
-            _ => (b ^ c ^ d, 0xca62c1d6),
-        };
-        let next = a
-            .rotate_left(5)
-            .wrapping_add(f)
-            .wrapping_add(e)
-            .wrapping_add(k)
-            .wrapping_add(word);
-        (a, b, c, d, e) = (next, a, b.rotate_left(30), c, d);
+    out
+}
+#[test]
+fn a_hidden_end() {
+    let data: Vec<u8> = (0..=255).collect();
+    let name = |bits| if bits == 160 { "sha1" } else { "sha2" };
+    for bits in [160, 256, 384] {
+        for prefix in [0, 1, 63, 64, 77, 128] {
+            for size in (0..=256).step_by(5).chain([111, 112, 256]) {
+                let length = Some(bits).filter(|bits| *bits != 160);
+                let mut plain = crate::new(name(bits), length).unwrap();
+                plain.update(&data[..prefix]);
+                plain.update(&data[..size]);
+                let (first, rest) = data[..prefix].split_at(prefix / 2);
+                let own = hidden(bits, &[first, rest], &data, size);
+                assert_eq!(own, plain.finish(), "{bits} {prefix} {size}");
+            }
+        }
     }
-    for (s, v) in h.iter_mut().zip([a, b, c, d, e]) {
-        *s = s.wrapping_add(v);
+}
+
+/// The instructions and the portable code give the same states.
+#[cfg(test)]
+fn both_ways<S: Copy + PartialEq + std::fmt::Debug>(
+    one: fn(&mut S, &[u8]),
+    other: fn(&mut S, &[u8]),
+    initial: S,
+) {
+    let mut x = 1u32;
+    let text: Vec<u8> = std::iter::repeat_with(|| {
+        x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+        (x >> 24) as u8
+    })
+    .take(1280)
+    .collect();
+    for blocks in [0, 1, 2, 5, 10] {
+        let (mut a, mut b) = (initial, initial);
+        one(&mut a, &text[..128 * blocks]);
+        other(&mut b, &text[..128 * blocks]);
+        assert_eq!(a, b, "{blocks}");
     }
 }

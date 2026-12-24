@@ -1,0 +1,12 @@
+/usr/../usr
+   [W] non-canonical target path (real: /usr)
+   [ ] target exists
+   [ ] VFS options: ro
+   [ ] FS options: vers=4.2
+   [ ] do not check server:/x source (pseudo/net)
+   [ ] do not check server:/x FS type (pseudo/net)
+/usr/bin
+   [ ] target exists
+   [ ] VFS options: ro
+   [E] unsupported source tag: NAME=x
+   [ ] do not check NAME=x FS type (pseudo/net)

@@ -1,0 +1,7 @@
+connection 1, request 1
+GET /other?b=c HTTP/1.1
+Host: {loopback}:29433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-date, Signature=e3ffc0d3b1955ec5f33fa3918a9ef328180688149568b7b92f0019fe5654d0d7
+Accept: */*
+X-Amz-Date: 20250102T030405Z
+

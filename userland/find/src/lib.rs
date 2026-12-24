@@ -45,6 +45,7 @@ unless an output, execution or deletion action is present.
  --help displays this summary and --version prints the version.
 ";
 type Result<T> = std::result::Result<T, String>;
+const DAY: i128 = 86_400_000_000_000;
 struct Plan {
     walk: bu_walk::Options,
     min: usize,
@@ -83,7 +84,7 @@ impl State<'_> {
         self.origin.as_ref().map_err(|err| {
             err.raw_os_error()
                 .map(io::Error::from_raw_os_error)
-                .unwrap_or_else(|| io::Error::new(err.kind(), err.to_string()))
+                .unwrap_or_else(|| io::Error::new(err.kind(), bu_diag::file_error(&err)))
         })
     }
 
@@ -330,7 +331,8 @@ enum Expr {
     Same(u64, u64),
     Newer(char, Timestamp),
     Age(char, Number, i128, i128),
-    Used(Number),
+    /// The sign of the count, and the time that it stands for.
+    Used(char, i128),
     Prune,
     Quit,
     Delete,
@@ -437,10 +439,19 @@ impl Expr {
             Self::Age(k, n, base, unit) => {
                 stamp(m, *k).is_some_and(|a| n.test((*base - nanos(a)).div_euclid(*unit)))
             }
-            Self::Used(n) => {
-                let diff = i128::from(m.atime()) - i128::from(m.ctime());
-                diff >= 0 && n.test((diff + 86399) / 86400)
-            }
+            // A file that was read as it was changed counts in the first day.
+            &mut Self::Used(sign, time) => match (stamp(m, 'a'), stamp(m, 'c')) {
+                (Some(read), Some(changed)) => {
+                    let used = nanos(read) - nanos(changed);
+                    used >= 0
+                        && match sign {
+                            '+' => used > time,
+                            '-' => used < time,
+                            _ => (time - DAY..time).contains(&used),
+                        }
+                }
+                _ => false,
+            },
             Self::Prune => {
                 s.prune = true;
                 true
@@ -471,10 +482,8 @@ impl Expr {
                         } else {
                             bu_diag::file_error(&err)
                         };
-                        eprintln!(
-                            "find: cannot delete ‘{}’: {message}",
-                            e.path.as_os_str().as_bytes().diagnostic()
-                        );
+                        let name = e.path.as_os_str().as_bytes().diagnostic();
+                        DIAG.error(format!("cannot delete ‘{name}’: {message}"), 1);
                         s.failed = true;
                         false
                     }
@@ -639,12 +648,15 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     let mut stream = match &plan.files {
         Some(file) => match bu_io::input(file) {
             Ok(input) => Some(input),
+            Err(e) if file == "-" => {
+                let reason = bu_diag::file_error(&e);
+                DIAG.error(format!("‘(standard input)’: read error: {reason}"), 1);
+                return Ok(false);
+            }
             Err(e) => {
-                eprintln!(
-                    "find: cannot open ‘{}’ for reading: {}",
-                    file.as_bytes().diagnostic(),
-                    bu_diag::file_error(&e)
-                );
+                let name = file.as_bytes().diagnostic();
+                let reason = bu_diag::file_error(&e);
+                DIAG.error(format!("cannot open ‘{name}’ for reading: {reason}"), 1);
                 return Ok(false);
             }
         },
@@ -653,25 +665,28 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     let mut record = 0;
     loop {
         let path = if let Some(input) = &mut stream {
+            let label = match plan.files.as_deref().unwrap() {
+                file if file == "-" => OsStr::new("(standard input)"),
+                file => file,
+            };
+            let label = label.as_bytes().diagnostic();
             let mut bytes = Vec::new();
-            if input.read_until(0, &mut bytes)? == 0 {
-                break;
+            match input.read_until(0, &mut bytes) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) => {
+                    let reason = bu_diag::file_error(&e);
+                    DIAG.error(format!("‘{label}’: read error: {reason}"), 1);
+                    s.failed = true;
+                    break;
+                }
             }
             record += 1;
             if bytes.last() == Some(&0) {
                 bytes.pop();
             }
             if bytes.is_empty() {
-                let file = plan.files.as_deref().unwrap();
-                let label = if file == "-" {
-                    OsStr::new("(standard input)")
-                } else {
-                    file
-                };
-                eprintln!(
-                    "find: ‘{}’:{record}: invalid zero-length file name",
-                    label.as_bytes().diagnostic()
-                );
+                DIAG.error(format!("‘{label}’:{record}: invalid zero-length file name"), 1);
                 s.failed = true;
                 continue;
             }
@@ -840,8 +855,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             dir: children.as_ref().ok().map(|(_, dir)| dir.clone()),
                         });
                         stack.push(Step::Leave);
-                        let (mut names, _) = children?;
-                        names.sort_unstable();
+                        // In the order of the file system, as the reference has it.
+                        let (names, _) = children?;
                         stack.extend(names.into_iter().rev().map(|name| Step::Enter(name.into())));
                     } else {
                         ancestors.remove(&id);
@@ -879,9 +894,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(e) => return DIAG.error(e, 1),
     };
     let mut success = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         success = search(&plan, &mut expr, out)?;
         Ok(())
     });
+    if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
+        DIAG.error(format!("‘standard output’: {reason}"), 1);
+    }
     DIAG.finish(result, u8::from(!success))
 }

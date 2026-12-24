@@ -1,16 +1,19 @@
 //! HTTP/3: connections over QUIC, and their race with those over TCP.
 use super::*;
-use crate::connect::{self, Connection, Credentials, Place, Speech};
+use crate::connect::{self, Connection, Place, Speech};
+use crate::origin::{self, Origin};
 use crate::report::Report;
 use crate::route::Way;
-use crate::trace;
 use crate::transfer::{transport, TIME};
+use crate::{shown, tls, trace};
 use bu_http::url::{Scheme, Url};
 use bu_http3::Exchange;
 use bu_quic::Endpoint;
 use bu_tls::quic::{Client, Settled};
+use bu_tls::{Fault, Settings, Trust};
+use std::cell::Cell;
 use std::io::ErrorKind::{ConnectionRefused, Interrupted, WouldBlock};
-use std::net::{SocketAddr, TcpStream, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
 use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -18,11 +21,21 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Why there is no connection, and whether that is because of the time.
+/// Why there is no connection.
 #[derive(Clone, Copy)]
-struct Failed(Error, bool);
-/// A connection that is ready for HTTP/3.
-type Met = Endpoint<Probe, Settled>;
+struct Failed {
+    error: Error,
+    /// The time was up.
+    late: bool,
+    /// What is wrong with the certificate, as a number of verify(1ssl).
+    verdict: u8,
+}
+/// A connection that is ready for HTTP/3, and what the server showed.
+struct Met {
+    end: Endpoint<Probe, Settled>,
+    verdict: u8,
+    certificates: Vec<Vec<u8>>,
+}
 
 /// The error of a connection over TCP that came too late.
 #[derive(Debug)]
@@ -90,91 +103,173 @@ impl bu_quic::Wire for Wire {
 }
 pub(crate) type Three = Exchange<Wire>;
 
-/// Whether a request goes to HTTP/3, and if so, the reason why that has to
-/// fail, if there is one. An error is for a request that wants nothing else.
-pub(crate) fn fits(
-    opts: &Options,
-    url: &Url,
-    place: &Place,
-    speech: Speech,
-) -> Result<Option<Option<Error>>> {
+/// Whether a request goes to HTTP/3. If not, there can be a reason, which the
+/// user hears when nothing else works either.
+pub(crate) enum Fit {
+    Try,
+    No(Option<&'static str>),
+}
+/// An error is for a request that wants HTTP/3 and nothing else.
+pub(crate) fn fits(opts: &Options, url: &Url, place: &Place, speech: Speech) -> Result<Fit> {
     let only = speech == Speech::OnlyThree;
     if !only && speech != Speech::Three || opts.lacks("alpn") {
-        return Ok(None);
+        return Ok(Fit::No(None));
     }
-    let other = |error: Error| if only { Err(error) } else { Ok(None) };
     if url.scheme != Scheme::Https {
-        return other((3, "HTTP/3 requested for non-HTTPS URL"));
+        return match only {
+            true => Err((3, "HTTP/3 requested for non-HTTPS URL")),
+            false => Ok(Fit::No(None)),
+        };
     }
     if let Some(proxy) = place.path.proxies.last() {
-        let error = match proxy.way {
-            Way::Http => (3, "HTTP/3 is not supported over an HTTP proxy"),
-            _ => (3, "HTTP/3 is not supported over a SOCKS proxy"),
+        let text = match proxy.way {
+            Way::Http => "HTTP/3 is not supported over an HTTP proxy",
+            _ => "HTTP/3 is not supported over a SOCKS proxy",
         };
-        trace::info(error.1);
-        return other(error);
+        trace::info(text);
+        return match only {
+            true => Err((3, text)),
+            false => Ok(Fit::No(Some(text))),
+        };
     }
-    if opts.last(&["unix-socket", "abstract-unix-socket"]).is_some() {
-        return other((96, "QUIC connection error"));
+    if opts
+        .last(&["unix-socket", "abstract-unix-socket"])
+        .is_some()
+    {
+        return match only {
+            true => Err((96, "QUIC connection error")),
+            false => Ok(Fit::No(None)),
+        };
     }
-    let old = matches!(opts.get("tls-max"), Some(b"1.0" | b"1.1" | b"1.2"));
-    let error = (35, "QUIC needs at least TLS version 1.3");
-    match old {
-        true if only => Err(error),
-        true => Ok(Some(Some(error))),
-        false => Ok(Some(None)),
-    }
+    Ok(Fit::Try)
 }
 
 /// Where to connect to, and how.
 pub(crate) struct Goal<'a> {
     pub(crate) opts: &'a Options,
-    /// The name in the certificate, and the one in messages.
-    pub(crate) host: &'a [u8],
+    pub(crate) peer: tls::Peer<'a>,
+    /// The name of the server for messages.
     pub(crate) name: &'a [u8],
     pub(crate) port: u16,
     pub(crate) addresses: &'a [SocketAddr],
-    /// Whether the server is the one of the user.
-    pub(crate) own: bool,
     pub(crate) end: Instant,
-}
-struct Plan<'a> {
-    goal: &'a Goal<'a>,
-    credentials: Credentials,
-    start: Instant,
-    /// Another connection was faster.
-    stop: &'a AtomicBool,
 }
 /// The head start of an address, and of QUIC, which has a quarter of it.
 fn pause(opts: &Options) -> Duration {
     Duration::from_millis(opts.number("happy-eyeballs-timeout-ms").unwrap_or(200))
 }
+/// What the reference calls the errors of a connection that did not begin.
+fn title(code: u8) -> &'static str {
+    match code {
+        28 => "Timeout was reached",
+        35 => "SSL connect error",
+        45 => "Failed binding local connection end",
+        58 => "Problem with the local SSL certificate",
+        59 => "Could not use specified SSL cipher",
+        60 => "SSL peer certificate or SSH remote key was not OK",
+        77 => "Problem with the SSL CA cert (path? access rights?)",
+        82 => "Failed to load CRL file (path? access rights?, format?)",
+        90 => "SSL public key does not match pinned public key",
+        91 => "SSL server certificate status verification FAILED",
+        _ => NOWHERE,
+    }
+}
+const NOWHERE: &str = "Could not connect to server";
 
+/// The errors of the addresses so far.
+#[derive(Default)]
+struct Missed {
+    /// The first of them, which the user hears.
+    text: Option<&'static str>,
+    /// The status of the last address of the same kind as the first one, which
+    /// counts.
+    code: Option<u8>,
+    verdict: u8,
+}
+struct Plan<'a> {
+    goal: &'a Goal<'a>,
+    origin: Origin,
+    start: Instant,
+    /// Another connection was faster.
+    stop: &'a AtomicBool,
+}
 impl Plan<'_> {
+    fn new<'a>(goal: &'a Goal<'a>, stop: &'a AtomicBool) -> Result<Plan<'a>> {
+        Ok(Plan {
+            goal,
+            origin: Origin::read(goal.opts, false)?,
+            start: Instant::now(),
+            stop,
+        })
+    }
     /// Connect to the first address that answers.
     fn meet(&self) -> std::result::Result<Met, Failed> {
         // Between two connections, no look at one may take long.
         const SHORT: Duration = Duration::from_millis(2);
         const LONG: Duration = Duration::from_millis(10);
-        let pause = pause(self.goal.opts);
-        let mut addresses = self.goal.addresses.iter();
-        let mut tries: Vec<(SocketAddr, Endpoint<Probe, Client>)> = Vec::new();
+        let Goal {
+            opts,
+            ref peer,
+            addresses,
+            end,
+            ..
+        } = *self.goal;
+        let mut missed = Missed::default();
+        let unread = Cell::new(None);
+        let find = |_| {
+            let grounds = tls::grounds(opts, peer.side, || ());
+            grounds.map_err(|error| {
+                unread.set(Some(error));
+                io::Error::other(error.1)
+            })
+        };
+        // Only a server that a try can reach needs the certificate of the user.
+        let terms = std::cell::OnceCell::new();
+        let pause = pause(opts);
+        let mut left = addresses.iter();
+        let mut tries: Vec<(&SocketAddr, Endpoint<Probe, Client>)> = Vec::new();
         let mut due = self.start;
-        let mut first = None;
         loop {
             let now = Instant::now();
-            if self.stop.load(Relaxed) || now >= self.goal.end {
-                for (_, mut other) in tries {
-                    other.close(0, false);
-                }
-                return Err(Failed(first.unwrap_or(TIME), true));
+            if self.stop.load(Relaxed) || now >= end {
+                quit(tries);
+                return Err(Failed {
+                    error: missed.text.map_or(TIME, |text| (28, text)),
+                    late: true,
+                    verdict: missed.verdict.max(1),
+                });
             }
             if tries.is_empty() || now >= due {
-                if let Some(address) = addresses.next() {
+                if let Some(address) = left.next() {
                     trace::info(&format!("  Trying {address}..."));
-                    match self.begin(address) {
-                        Ok(new) => tries.push((*address, new)),
-                        Err(error) => self.missed(address, error, &mut first),
+                    let terms = match terms.get() {
+                        Some(terms) => Ok(terms),
+                        None => tls::Terms::read(opts, peer).and_then(|new| match new.modern() {
+                            true => Ok(terms.get_or_init(|| new)),
+                            false => Err((35, "QUIC needs at least TLS version 1.3")),
+                        }),
+                    };
+                    let new = terms.map_err(|error| (error, true)).and_then(|terms| {
+                        let settings = Settings {
+                            trust: Trust::Later(&find),
+                            protocols: peer.protocols,
+                            // TLS 1.3 has no use for a password.
+                            login: None,
+                            ..terms.settings(opts, peer.side)
+                        };
+                        let new = self.begin(address, settings);
+                        new.map_err(|error| match unread.take() {
+                            // The user knows this one already.
+                            Some(error) => (error, false),
+                            None => (reason(error).1, true),
+                        })
+                    });
+                    match new {
+                        Ok(Some(new)) => tries.push((address, new)),
+                        Ok(None) => {
+                            missed.code.get_or_insert(7);
+                        }
+                        Err((error, tell)) => self.miss(address, (1, error), tell, &mut missed),
                     }
                     due = Instant::now() + pause;
                     continue;
@@ -183,100 +278,137 @@ impl Plan<'_> {
             if tries.is_empty() {
                 let (shown, port) = (String::from_utf8_lossy(self.goal.name), self.goal.port);
                 let spent = self.start.elapsed().as_millis();
+                let code = missed.code.unwrap_or(7);
+                let title = title(code);
                 trace::info(&format!(
-                    "Failed to connect to {shown} port {port} after {spent} ms: \
-                     Could not connect to server"
+                    "Failed to connect to {shown} port {port} after {spent} ms: {title}"
                 ));
-                let error = first.unwrap_or((7, "Could not connect to server"));
-                return Err(Failed(error, false));
+                return Err(Failed {
+                    error: (code, missed.text.unwrap_or(title)),
+                    late: false,
+                    verdict: missed.verdict.max(1),
+                });
             }
             let alone = tries.len() == 1;
             let wait = if alone { LONG } else { SHORT };
-            let wait = wait.min(self.goal.end.saturating_duration_since(now));
+            let wait = wait.min(end.saturating_duration_since(now));
             let mut at = 0;
             while at < tries.len() {
                 let (address, own) = &mut tries[at];
-                match own.pump(wait) {
-                    Ok(()) if own.connection.complete() => {
-                        let (_, mut own) = tries.swap_remove(at);
-                        for (_, mut other) in tries {
-                            other.close(0, false);
-                        }
-                        let key = own.tls.public_key();
-                        if let Err(error) = connect::pinned(self.goal.opts, key) {
-                            trace::info(error.1);
-                            own.close(bu_http3::code::NO_ERROR, true);
-                            return Err(Failed(error, false));
-                        }
-                        return Ok(own.with(|wire| wire, Client::settled));
+                let address = *address;
+                let wrong = match own.pump(wait) {
+                    Err(error) => reason(error),
+                    Ok(()) if !own.connection.complete() => {
+                        at += 1;
+                        continue;
                     }
-                    Ok(()) => at += 1,
-                    Err(error) => {
-                        let address = *address;
-                        tries.remove(at);
-                        let answered = bu_tls::Fault::of(&error).is_some();
-                        self.missed(&address, error, &mut first);
-                        if answered {
-                            // The server is there, and no other address of it
-                            // has another certificate.
-                            return Err(Failed(first.unwrap_or(TIME), false));
+                    Ok(()) => {
+                        let met = own.tls.met();
+                        let good = met.map(|met| {
+                            let (verdict, good) = tls::check(opts, peer.side, peer.server.0, met);
+                            (verdict, good.map(|()| met.certificates().to_vec()))
+                        });
+                        let good = good.unwrap_or((1, Err((35, title(35)))));
+                        match good {
+                            (verdict, Err(error)) => {
+                                own.close(bu_http3::code::NO_ERROR, true);
+                                (verdict, error)
+                            }
+                            (verdict, Ok(certificates)) => {
+                                let (_, own) = tries.swap_remove(at);
+                                quit(tries);
+                                return Ok(Met {
+                                    end: own.with(|wire| wire, Client::settled),
+                                    verdict,
+                                    certificates,
+                                });
+                            }
                         }
                     }
-                }
+                };
+                tries.remove(at);
+                self.miss(address, wrong, true, &mut missed);
+                // The next address need not wait any longer.
+                due = now;
             }
         }
     }
-    fn begin(&self, address: &SocketAddr) -> io::Result<Endpoint<Probe, Client<'_>>> {
-        let any = if address.is_ipv4() { "0.0.0.0" } else { "::" };
-        let any = any.parse().map_err(io::Error::other)?;
-        let ports = self.goal.opts.get("local-port").and_then(options::ports);
-        let (first, last) = ports.unwrap_or((0, 0));
-        let mut ports = first..=last;
-        let socket = loop {
-            let port = ports.next().ok_or(io::ErrorKind::AddrInUse)?;
-            match UdpSocket::bind(SocketAddr::new(any, port)) {
-                Err(e) if e.kind() == io::ErrorKind::AddrInUse => {}
-                socket => break socket?,
-            }
+    /// Start a connection to an address, or None if it did not get that far.
+    fn begin<'a>(
+        &self,
+        address: &SocketAddr,
+        settings: Settings<'a>,
+    ) -> io::Result<Option<Endpoint<Probe, Client<'a>>>>
+    where
+        Self: 'a,
+    {
+        let socket = match self.origin.packets(*address) {
+            // None of the addresses to start from is of its kind.
+            Err(error) if error.kind() == ConnectionRefused => return Ok(None),
+            socket => socket?,
         };
+        self.origin.tell(*address, socket.local_addr().ok());
         socket.connect(address)?;
         socket.set_nonblocking(true)?;
         // Only speedups, so a system without them is no reason to stop.
         const ROOM: i32 = 4 << 20;
         let _ = bu_sys::udp::room(&socket, ROOM);
-        if bu_sys::udp::whole(&socket, address.is_ipv6()).is_err() {
-            trace::info("cannot send whole datagrams");
-        }
-        let now = Instant::now();
-        let connection = bu_quic::Connection::start(now)?;
-        let parameters = connection.parameters();
-        let settings = self.credentials.settings(self.goal.opts, &[bu_http3::NAME]);
-        let (tls, events) = Client::start(self.goal.host, settings, &parameters)?;
-        Ok(Endpoint::new(Probe(socket), tls, connection, events))
+        let _ = bu_sys::udp::whole(&socket, address.is_ipv6());
+        let connection = bu_quic::Connection::start(Instant::now())?;
+        let host = self.goal.peer.server.0;
+        let (tls, events) = Client::start(host, settings, &connection.parameters())?;
+        Ok(Some(Endpoint::new(Probe(socket), tls, connection, events)))
     }
-    /// Tell that an address did not answer. The first error of all is the one
-    /// that counts.
-    fn missed(&self, address: &SocketAddr, error: io::Error, first: &mut Option<Error>) {
-        let new = Self::failure(error);
-        trace::info(new.1);
+    /// Tell that an address did not answer as it should.
+    fn miss(
+        &self,
+        address: &SocketAddr,
+        (verdict, error): (u8, Error),
+        tell: bool,
+        missed: &mut Missed,
+    ) {
+        if tell {
+            trace::info(error.1);
+        }
         let (ip, port) = (address.ip(), address.port());
-        if new.0 != 60 {
-            trace::info(&format!(
-                "QUIC connect to {ip} port {port} failed: Could not connect to server"
-            ));
+        if error.0 != 45 {
+            let title = title(error.0);
+            trace::info(&format!("QUIC connect to {ip} port {port} failed: {title}"));
         }
-        first.get_or_insert(new);
+        missed.text.get_or_insert(error.1);
+        missed.verdict = verdict;
+        let first = self.goal.addresses[0].is_ipv4();
+        if first == address.is_ipv4() || missed.code.is_none() {
+            missed.code = Some(error.0);
+        }
     }
-    fn failure(error: io::Error) -> Error {
-        if error.kind() == ConnectionRefused {
-            // The number is the one that OpenSSL gives to this error on Linux.
-            return (7, "error:8000006F:system library::Connection refused");
-        }
-        if bu_quic::Fault::of(&error).is_some() {
-            return message(7, format!("QUIC: {error}"));
-        }
-        connect::distrust(error)
+}
+/// End the connections that lost.
+fn quit(tries: Vec<(&SocketAddr, Endpoint<Probe, Client>)>) {
+    for (_, mut other) in tries {
+        other.close(0, false);
     }
+}
+/// Why a connection did not begin, with a number for the certificate.
+fn reason(error: io::Error) -> (u8, Error) {
+    if let Some(error) = origin::unbound(&error) {
+        return (1, error);
+    }
+    if let Some(Fault::Untrusted(reason)) = Fault::of(&error) {
+        return tls::untrusted(reason);
+    }
+    if error.kind() == ConnectionRefused {
+        // The number is the one that OpenSSL gives to this error on Linux.
+        return (1, (7, "error:8000006F:system library::Connection refused"));
+    }
+    if let Some(error) = shown::failed(&error) {
+        return (1, error);
+    }
+    if bu_quic::Fault::of(&error).is_some() {
+        return (1, message(7, format!("QUIC: {error}")));
+    }
+    let text = super::reason(&error);
+    (1, message(7, text.to_string()))
 }
 
 /// The error of an exchange, if QUIC or HTTP/3 is behind it.
@@ -288,26 +420,20 @@ pub(crate) fn failure(error: &io::Error) -> Option<Error> {
 
 /// What won the race: a connection over QUIC, or what `tcp` made.
 pub(crate) enum Won<T> {
-    Quic(Box<Three>, Connection),
+    Quic(Box<(Three, Connection)>),
     Tcp(T),
 }
 /// Connect over QUIC, and unless `only` that will do, over TCP too when that
-/// does not answer at once. `sure` is the reason why QUIC has to fail.
+/// does not answer at once.
 pub(crate) fn race<T>(
     goal: &Goal,
-    speech: Speech,
-    sure: Option<Error>,
+    only: bool,
     info: &mut Report,
     tcp: impl FnOnce(&mut Report) -> Result<T>,
 ) -> Result<Won<T>> {
-    let opts = goal.opts;
     let stop = AtomicBool::new(false);
-    let plan = Plan {
-        goal,
-        credentials: Credentials::read(opts, goal.own)?,
-        start: Instant::now(),
-        stop: &stop,
-    };
+    let plan = Plan::new(goal, &stop)?;
+    info.heard = false;
     let before = (info.connect, info.secure, info.connects);
     let won = |met: Met, info: &mut Report| {
         // What a slower connection did is not a part of this one.
@@ -316,23 +442,22 @@ pub(crate) fn race<T>(
         info.connect += spent;
         info.secure += spent;
         info.connects += 1;
-        info.unverified = opts.has("insecure");
-        trace::info(match opts.has("insecure") {
-            true => "SSL certificate verification failed, continuing anyway.",
-            false => "SSL certificate verified.",
-        });
-        let kept = met.wire.0.try_clone().map_err(transport)?;
+        info.verdicts.0 = met.verdict;
+        info.certificates = met.certificates;
+        let kept = met.end.wire.0.try_clone().map_err(transport)?;
         let kept = Connection::udp(kept, Some(goal.end));
-        let met = met.with(|_| Wire(kept.clone()), |tls| tls);
-        let three = Exchange::new(met).map_err(connect::failure)?;
-        Ok(Won::Quic(Box::new(three), kept))
+        let end = met.end.with(|_| Wire(kept.clone()), |tls| tls);
+        let three = Exchange::new(end).map_err(connect::failure)?;
+        Ok(Won::Quic(Box::new((three, kept))))
     };
-    if speech == Speech::OnlyThree {
+    if only {
         return match plan.meet() {
             Ok(met) => won(met, info),
-            Err(Failed(error, late)) => {
-                info.refused = error.0 == 7;
-                Err(if late { (28, error.1) } else { error })
+            Err(failed) => {
+                info.refused = failed.error.0 == 7;
+                info.verdicts.0 = failed.verdict;
+                info.heard = !failed.late;
+                Err(failed.error)
             }
         };
     }
@@ -340,52 +465,54 @@ pub(crate) fn race<T>(
     let at = trace::here();
     thread::scope(|scope| {
         let (send, results) = channel::<std::result::Result<Met, Failed>>();
-        let mut earlier = sure;
-        if sure.is_none() {
-            let done = &done;
-            let plan = &plan;
-            scope.spawn(move || {
-                trace::join(at);
-                let met = plan.meet();
-                done.store(met.is_ok(), Relaxed);
-                // Without a receiver, TCP won.
-                let _ = send.send(met);
-            });
-            match results.recv_timeout(pause(opts) / 4) {
-                Ok(Ok(met)) => return won(met, info),
-                Ok(Err(Failed(error, _))) => earlier = Some(error),
-                Err(_) => {}
-            }
-        }
-        info.rival = earlier.is_none().then(|| done.clone());
+        let (own, plan) = (done.clone(), &plan);
+        scope.spawn(move || {
+            trace::join(at);
+            let met = plan.meet();
+            own.store(met.is_ok(), Relaxed);
+            // Without a receiver, TCP won.
+            let _ = send.send(met);
+        });
+        let first = results.recv_timeout(pause(goal.opts) / 4);
+        let earlier = match first {
+            Ok(Ok(met)) => return won(met, info),
+            Ok(Err(failed)) => Some(failed),
+            Err(_) => None,
+        };
+        info.rival = earlier.is_none().then_some(done);
         let result = tcp(info);
         info.rival = None;
         let error = match result {
             Ok(connection) => {
                 stop.store(true, Relaxed);
                 if let Ok(Ok(mut late)) = results.recv() {
-                    late.close(bu_http3::code::NO_ERROR, true);
+                    late.end.close(bu_http3::code::NO_ERROR, true);
                 }
                 return Ok(Won::Tcp(connection));
             }
             Err(error) => error,
         };
+        trace::info(error.1);
+        info.heard = true;
         if let Some(first) = earlier {
-            return Err((error.0, first.1));
+            return Err((error.0, first.error.1));
         }
         match results.recv() {
             Ok(Ok(met)) => won(met, info),
-            Ok(Err(Failed(last, late))) => Err((if late { 28 } else { last.0 }, error.1)),
+            Ok(Err(last)) => {
+                let code = if last.late { 28 } else { last.error.0 };
+                Err((code, error.1))
+            }
             Err(_) => Err(error),
         }
     })
 }
 /// Connect over TCP, unless a rival is faster.
-pub(crate) fn against(
+pub(crate) fn against<T: Send + 'static>(
     rival: Option<&Arc<AtomicBool>>,
     addresses: &[SocketAddr],
-    connect: impl FnOnce(&[SocketAddr]) -> io::Result<TcpStream> + Send + 'static,
-) -> io::Result<TcpStream> {
+    connect: impl FnOnce(&[SocketAddr]) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
     const LOOK: Duration = Duration::from_millis(5);
     let Some(rival) = rival else {
         return connect(addresses);

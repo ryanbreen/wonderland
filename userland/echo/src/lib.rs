@@ -47,7 +47,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for (i, word) in words.enumerate() {
                 if i > 0 {
                     out.write_all(b" ")?

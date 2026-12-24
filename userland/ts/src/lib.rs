@@ -44,7 +44,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(status) => ExitCode::from(status),
         // The reference names the stream without the program (case closed-stdout).
         Err(e) if e.get_ref().is_some_and(|x| x.is::<Flush>()) => {
-            let _ = writeln!(io::stderr(), "{e}");
+            let _ = writeln!(io::stderr(), "{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
         Err(e) => diag.error(e, 1),

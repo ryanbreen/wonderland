@@ -1,4 +1,4 @@
-//! dmesg(1), syslog(2) and the Breenix K6 device contract.
+//! dmesg(1) through syslog(2), or through the records of /dev/kmsg.
 #![forbid(unsafe_code)]
 mod options;
 mod output;
@@ -31,7 +31,26 @@ fn read_error(e: io::Error) -> OsString {
     format!("read kernel buffer failed: {}", bu_diag::file_error(&e)).into()
 }
 
-fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
+/// Open the log's device at the record that the options ask for first.
+fn device(o: &Options) -> io::Result<fs::File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(if o.follow == Follow::Off {
+            bu_sys::OpenFlags::NONBLOCK as i32
+        } else {
+            0
+        })
+        .open("/dev/kmsg")?;
+    klog::position(file.as_fd(), o.follow == Follow::New)?;
+    Ok(file)
+}
+
+fn records(
+    o: &Options,
+    log: Option<fs::File>,
+    clock: Clock,
+    mut out: impl Write,
+) -> io::Result<()> {
     let mut output = Output::new(o, clock, &mut out);
     if let Some(path) = o.file {
         let data = fs::read(path)?;
@@ -46,8 +65,22 @@ fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
                 output.record(r)?;
             }
         }
-    } else if o.syslog || o.clear {
-        // K6 stream() can start mid-record. Request one preceding byte
+    } else if let Some(mut file) = log {
+        // A /dev/kmsg record on Breenix: 1024 payload bytes, up to four bytes per escape,
+        // plus space for the decimal priority, sequence, time, and flags.
+        let mut buf = [0; 4 * 1024 + 64];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => output.record(parse_device(&buf[..n])?)?,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && o.follow == Follow::Off => break,
+                // The kernel advances the cursor past overwritten records on EPIPE.
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    } else {
+        // A read can start in the middle of a record. Request one preceding byte
         // so a full buffer also reveals the first complete record boundary.
         let bytes = klog::snapshot(o.clear, o.size.map(|n| n + 1))?;
         let data = if o.size.is_some_and(|n| bytes.len() > n) {
@@ -60,29 +93,6 @@ fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
         }
         for r in record::classic(data) {
             output.record(r)?;
-        }
-    } else {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(if o.follow == Follow::Off {
-                bu_sys::OpenFlags::NONBLOCK as i32
-            } else {
-                0
-            })
-            .open("/dev/kmsg")?;
-        klog::position(file.as_fd(), o.follow == Follow::New)?;
-        // K6 records.rs: 1024 payload bytes, up to four bytes per escape,
-        // plus space for the decimal priority, sequence, time and flags.
-        let mut buf = [0; 4 * 1024 + 64];
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => output.record(parse_device(&buf[..n])?)?,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock && o.follow == Follow::Off => break,
-                // K6 advances the cursor past overwritten records on EPIPE.
-                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => continue,
-                Err(e) => return Err(e),
-            }
         }
     }
     output.finish()
@@ -120,7 +130,7 @@ fn page(data: &[u8]) -> io::Result<()> {
 }
 
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
-    bu_sys::default_sigpipe().map_err(|e| format!("SIGPIPE: {e}"))?;
+    bu_sys::default_sigpipe().map_err(|e| format!("SIGPIPE: {}", bu_diag::file_error(&e)))?;
     let args: Vec<_> = argv.skip(1).collect();
     let Some(o) = Options::parse(&args, io::stdout().is_terminal())? else {
         return Ok(());
@@ -129,15 +139,24 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         return klog::control(action)
             .map_err(|e| format!("klogctl failed: {}", bu_diag::file_error(&e)).into());
     }
+    // Without a device, or without one that this user may read, the log comes
+    // from syslog(2), as in a container.
+    let mut log = None;
+    if o.file.is_none() && !o.syslog && !o.clear {
+        log = device(&o).ok();
+        if log.is_none() {
+            o.classic()?;
+        }
+    }
     let clock = Clock::new(&o)?;
     if o.pager && io::stdin().is_terminal() {
         let mut data = Vec::new();
-        records(&o, clock, &mut data).map_err(read_error)?;
-        return page(&data).map_err(|e| format!("pager: {e}").into());
+        records(&o, log, clock, &mut data).map_err(read_error)?;
+        return page(&data).map_err(|e| format!("pager: {}", bu_diag::file_error(&e)).into());
     }
-    records(&o, clock, bu_diag::FilterOutput).map_err(|e| {
+    records(&o, log, clock, bu_diag::FilterOutput).map_err(|e| {
         if bu_diag::is_write_error(&e) {
-            e.to_string().into()
+            bu_diag::file_error(&e).into()
         } else if let Some(path) = o.file {
             error_value(
                 "cannot open ",

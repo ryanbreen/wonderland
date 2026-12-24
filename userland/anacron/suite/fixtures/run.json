@@ -9,7 +9,7 @@
       "path": "tab",
       "kind": "file",
       "mode": "0600",
-      "text": "X=chosen\n1000000 5 job1 echo \"$X\" > result\n1 0 other echo wrong >> result\n"
+      "text": "X=chosen\n1000000 5 job1 echo \"$X\" > \"$HOME/result\"\n1 0 other echo wrong >> \"$HOME/result\"\n"
     },
     {
       "path": "spool/job1",

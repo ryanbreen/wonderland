@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
+use bu_choice::{choose, Choices};
 use bu_copy::{
-    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse,
+    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse, Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
@@ -13,7 +14,20 @@ use std::{
     process::ExitCode,
 };
 
-const COMMON: [Spec; 10] = [
+const SPARSE: Choices = &[&["never"], &["auto"], &["always"]];
+const REFLINK: Choices = &[&["auto"], &["always"], &["never"]];
+const UPDATE: Choices = &[&["all"], &["none"], &["none-fail"], &["older"]];
+const PRESERVE: Choices = &[
+    &["mode"],
+    &["timestamps"],
+    &["ownership"],
+    &["links"],
+    &["context"],
+    &["xattr"],
+    &["all"],
+];
+const COMMON: [Spec; 11] = [
+    Spec::new("debug", None, Arg::Flag),
     Spec::new("backup", None, Arg::Optional),
     Spec::short_only("b", 'b'),
     Spec::new("suffix", Some('S'), Arg::Required),
@@ -88,33 +102,57 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
                 ])
             }
             bu_copy::Action::CrossDevice => "copied ",
+            bu_copy::Action::Removed => {
+                return reports.line(format_args!("removed {}", quote(dst)));
+            }
+            bu_copy::Action::Method { zeros } => {
+                let detection = if zeros { "zeros" } else { "no" };
+                return reports.line(format_args!(
+                    "copy offload: no, reflink: no, sparse detection: {detection}"
+                ));
+            }
         };
         reports.line(format_args!(
             "{prefix}{} -> {}{suffix}",
             quote(src),
             quote(dst)
         ));
-        if action == bu_copy::Action::CrossDevice {
-            reports.line(format_args!("removed {}", quote(src)))
-        }
     })
 }
-fn preserve(p: &mut Preserve, list: &str, enable: bool) -> Result<(), String> {
+fn preserve(
+    opts: &mut Options,
+    context: &mut bool,
+    list: &str,
+    enable: bool,
+) -> Result<(), String> {
+    let p = &mut opts.preserve;
+    let option = if enable {
+        "--preserve"
+    } else {
+        "--no-preserve"
+    };
     for part in list.split(',') {
-        match part {
-            "mode" => p.mode = enable,
+        match choose(option, part, PRESERVE)? {
+            "mode" => (p.mode, opts.default_mode) = (enable, !enable),
             "ownership" => p.ownership = enable,
             "timestamps" => p.timestamps = enable,
             "links" => p.links = enable,
-            "all" => {
+            "xattr" if enable => p.xattr = Xattr::Require,
+            "xattr" => p.xattr = Xattr::No,
+            "context" => *context = enable,
+            _ => {
+                let xattr = p.xattr;
                 *p = if enable {
                     Preserve::ALL
                 } else {
                     Preserve::default()
+                };
+                // -a stays quiet, and an explicit "xattr" still fails.
+                if enable && xattr != Xattr::No {
+                    p.xattr = xattr;
                 }
+                opts.default_mode = !enable;
             }
-            "xattr" | "context" if !enable => (),
-            _ => return Err(format!("invalid argument '{part}' for '--preserve'")),
         }
     }
     Ok(())
@@ -125,6 +163,8 @@ struct Install {
     directory: bool,
     leading: bool,
     mode: Option<u32>,
+    /// What the same option asks of a directory.
+    made: Option<chown::Made>,
     owner: Option<u32>,
     group: Option<u32>,
 }
@@ -136,6 +176,7 @@ impl Install {
         if path.as_os_str().is_empty() {
             return Ok(());
         }
+        let old = path.is_dir();
         let mut missing = Vec::new();
         for p in path.ancestors() {
             if p.as_os_str().is_empty() || p.is_dir() {
@@ -151,7 +192,8 @@ impl Install {
                 })
             }
             if p != path || !self.directory {
-                fs::set_permissions(p, fs::Permissions::from_mode(0o755))?
+                let inherited = unix::MetadataExt::mode(&fs::metadata(p)?) & 0o2000;
+                fs::set_permissions(p, fs::Permissions::from_mode(0o755 | inherited))?
             }
         }
         if self.directory {
@@ -159,7 +201,13 @@ impl Install {
                 unix::chown(path, self.owner, self.group)
                     .map_err(|e| io::Error::new(e.kind(), OwnershipError(e)))?
             }
-            fs::set_permissions(path, fs::Permissions::from_mode(self.bits()))?;
+            let now = unix::MetadataExt::mode(&fs::metadata(path)?) & 0o7777;
+            let bits = match self.made {
+                Some(made) if old => made.again(now),
+                Some(made) => made.full(now),
+                None => 0o755,
+            };
+            fs::set_permissions(path, fs::Permissions::from_mode(bits))?;
         }
         Ok(())
     }
@@ -176,6 +224,16 @@ fn ownership(e: &io::Error) -> Option<&io::Error> {
     e.get_ref()?.downcast_ref::<OwnershipError>().map(|e| &e.0)
 }
 
+/// The last part of a name, if it is `.` or `..`.
+fn dots(name: &std::ffi::OsStr) -> Option<&'static str> {
+    let mut parts = name.as_encoded_bytes().rsplit(|&b| b == b'/');
+    match parts.find(|part| !part.is_empty()) {
+        Some(b".") => Some("."),
+        Some(b"..") => Some(".."),
+        _ => None,
+    }
+}
+
 fn help(name: &str) -> String {
     let extra = match name {
         "cp" => {
@@ -187,7 +245,7 @@ fn help(name: &str) -> String {
   --copy-contents  Read special files when copying trees
   -H -L -P  Follow argument links, all links or no links
   -d  Keep symbolic and hard links
-  -p, --preserve[=LIST]  Keep mode, ownership and timestamps by default
+  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;\n                      LIST can also name links, xattr, or all
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
@@ -225,6 +283,7 @@ fn help(name: &str) -> String {
   -t, --target-directory=DIR  Put all outputs in DIR
   -T, --no-target-directory  Use DEST literally
   -v, --verbose  Report completed operations
+  --debug  Also report how files are copied
   -Z, --context[=LABEL]  Request security labeling (unavailable)
   --help  Show usage
   --version  Show release\n"
@@ -274,6 +333,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     let mut install = Install::default();
     let (mut verbose, mut parents, mut literal, mut backup, mut strip, mut fail_skip) =
         (false, false, false, false, false, false);
+    let mut context = false;
     let (mut control, mut suffix, mut target, mut follow) = (None, None, None, None);
     for o in parsed.options {
         let val = match o.name {
@@ -302,7 +362,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "archive" => {
                 opts.recursive = true;
                 follow = Some(Follow::Physical);
+                let required = opts.preserve.xattr == Xattr::Require;
                 opts.preserve = Preserve::ALL;
+                opts.preserve.xattr = if required {
+                    Xattr::Require
+                } else {
+                    Xattr::Quiet
+                };
                 opts.default_mode = false;
             }
             "recursive" | "r" => opts.recursive = true,
@@ -315,16 +381,12 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             "p" | "preserve" | "no-preserve" => {
                 if let Err(e) = preserve(
-                    &mut opts.preserve,
+                    &mut opts,
+                    &mut context,
                     val.unwrap_or("mode,ownership,timestamps"),
                     o.name != "no-preserve",
                 ) {
-                    return d.error(e, 1);
-                }
-                if o.name == "no-preserve" {
-                    opts.default_mode |= s.split(',').any(|part| matches!(part, "mode" | "all"));
-                } else if opts.preserve.mode {
-                    opts.default_mode = false;
+                    return d.usage(e, 1);
                 }
             }
             "parents" => parents = true,
@@ -349,17 +411,16 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             "strip-trailing-slashes" => strip = true,
             "sparse" => {
-                opts.sparse = match s {
-                    "always" => Sparse::Always,
-                    "never" => Sparse::Never,
-                    "auto" => Sparse::Auto,
-                    _ => return d.error(format!("invalid argument '{s}' for '--sparse'"), 1),
+                opts.sparse = match choose("--sparse", s, SPARSE) {
+                    Ok("always") => Sparse::Always,
+                    Ok("never") => Sparse::Never,
+                    Ok(_) => Sparse::Auto,
+                    Err(e) => return d.usage(e, 1),
                 }
             }
-            "reflink" => match val.unwrap_or("always") {
-                "auto" | "never" => (),
-                "always" => return d.error("failed to clone: Operation not supported", 1),
-                _ => return d.error(format!("invalid argument '{s}' for '--reflink'"), 1),
+            "reflink" => match choose("--reflink", val.unwrap_or("always"), REFLINK) {
+                Ok(when) => opts.clone = when == "always",
+                Err(e) => return d.usage(e, 1),
             },
             "force" => {
                 opts.force = true;
@@ -369,16 +430,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             "interactive" => opts.overwrite = Overwrite::Interactive,
             "no-clobber" => opts.overwrite = Overwrite::NoClobber,
-            "u" | "update" => match val.unwrap_or("older") {
-                "older" => opts.update = true,
-                "all" => opts.update = false,
-                "none" | "none-fail" => {
+            "u" | "update" => match choose("--update", val.unwrap_or("older"), UPDATE) {
+                Ok("older") => opts.update = true,
+                Ok("all") => opts.update = false,
+                Ok(when) => {
                     opts.overwrite = Overwrite::NoClobber;
-                    fail_skip = s == "none-fail"
+                    fail_skip = when == "none-fail"
                 }
-                _ => return d.error(format!("invalid argument '{s}' for '--update'"), 1),
+                Err(e) => return d.usage(e, 1),
             },
             "verbose" => verbose = true,
+            "debug" => (verbose, opts.debug) = (true, true),
             "no-target-directory" => literal = true,
             "target-directory" => {
                 if target.replace(Path::new(o.value.unwrap())).is_some() {
@@ -397,8 +459,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "one-file-system" => opts.one_file_system = true,
             "no-copy" => opts.rename_only = true,
             "mode" => match chown::mode(s, 0, false, 0) {
-                Some(n) => install.mode = Some(n),
-                None => return d.error(format!("invalid mode '{s}'"), 1),
+                Some(n) => {
+                    install.mode = Some(n);
+                    install.made = chown::Made::new(s, 0, 0)
+                }
+                None => return d.error(format!("invalid mode {}", bu_quote::locale(s)), 1),
             },
             "owner" => match chown::user(o.value.unwrap()) {
                 Some((n, _)) => install.owner = Some(n),
@@ -425,13 +490,20 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "Z" | "context" => {
                 if o.value.is_some() {
                     d.error(
-                        "warning: ignoring --context; it requires an SELinux/SMACK-enabled kernel",
+                        "warning: ignoring --context; it requires an SELinux-enabled kernel",
                         0,
                     );
                 }
             }
             _ => unreachable!(),
         }
+    }
+    if opts.clone && opts.sparse != Sparse::Auto {
+        return d.usage("--reflink can be used only with --sparse=auto", 1);
+    }
+    if context {
+        let text = "cannot preserve security context without an SELinux-enabled kernel";
+        return d.error(text, 1);
     }
     let mut files = parsed.operands;
     if files.is_empty() {
@@ -477,8 +549,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     if backup {
         if opts.overwrite == Overwrite::NoClobber {
-            return d.error(
-                "options --backup and --no-clobber are mutually exclusive",
+            return d.usage(
+                "--backup is mutually exclusive with -n or --update=none-fail",
                 1,
             );
         }
@@ -497,7 +569,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     });
     if target.is_some() && literal {
         return d.error(
-            "cannot combine --target-directory and --no-target-directory",
+            "cannot combine --target-directory (-t) and --no-target-directory (-T)",
             1,
         );
     }
@@ -514,12 +586,35 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
     }
     let directory = !literal && dest.is_dir();
-    if !directory && (target.is_some() || files.len() > 1 || parents) {
-        return d.error(format!("target {} is not a directory", quote(dest)), 1);
+    if literal && files.len() > 1 {
+        // With three names, it was taken for the destination.
+        let extra = files.get(2).map_or(dest.as_os_str(), |name| name);
+        return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
+    }
+    if !directory && (target.is_some() || files.len() > 1) {
+        let what = match target {
+            Some(_) if installing => "failed to access",
+            Some(_) => "target directory",
+            None => "target",
+        };
+        let reason = match fs::metadata(dest) {
+            Ok(_) => io::ErrorKind::NotADirectory.into(),
+            Err(e) => e,
+        };
+        let reason = file_error(&reason);
+        return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
+    }
+    if !directory && parents {
+        return d.usage("with --parents, the destination must be a directory", 1);
     }
     opts.parents = parents;
+    opts.named = !directory;
+    opts.warn = Some(if moving {
+        |text| _ = Diagnostics("mv").error(text, 0)
+    } else {
+        |text| _ = Diagnostics("cp").error(text, 0)
+    });
     let default_move = moving && opts.overwrite == Overwrite::Replace;
-    let operation = opts.operation;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;
     for f in files {
@@ -534,14 +629,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             dest.to_owned()
         } else if parents {
             dest.join(src.strip_prefix("/").unwrap_or(src))
-        } else if name == "cp"
-            && f.as_encoded_bytes()
-                .rsplit(|&b| b == b'/')
-                .find(|s| !s.is_empty())
-                == Some(b".")
-        {
-            // Path::file_name normalizes away a final dot.
-            dest.to_owned()
+        } else if let Some(dots) = dots(f).filter(|_| !installing) {
+            // Path::file_name normalizes away a final dot. The contents of
+            // `..` go to the destination itself too.
+            dest.join(if moving { dots } else { "." })
         } else {
             dest.join(src.file_name().unwrap_or(std::ffi::OsStr::new(".")))
         };
@@ -583,6 +674,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         });
         match result {
             Ok(_) if declined => status = ExitCode::FAILURE,
+            Ok(bu_copy::Outcome::Repeated { directory }) => {
+                let kind = if directory { "directory" } else { "file" };
+                let name = quote(src);
+                d.error(
+                    format!("warning: source {kind} {name} specified more than once"),
+                    0,
+                );
+            }
             Ok(bu_copy::Outcome::Skipped) if fail_skip => {
                 status = d.error(format!("not replacing {}", quote(&dst)), 1)
             }
@@ -593,45 +692,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     _ if NAMES_OWNERSHIP && ownership(&e).is_some() => {
                         format!("cannot change ownership of {}: {reason}", quote(&dst))
                     }
-                    "source and destination are the same file" | "same directory" => {
-                        format!("{} and {} are the same file", quote(src), quote(&dst))
-                    }
-                    _ if !moving
-                        && dst.as_os_str().as_encoded_bytes().ends_with(b"/")
-                        && src.is_file()
-                        && !dst.exists() =>
-                    {
-                        format!(
-                            "cannot create regular file {}: Not a directory",
-                            quote(&dst)
-                        )
-                    }
-                    _ if e.kind() == io::ErrorKind::AlreadyExists
-                        && e.get_ref().is_none()
-                        && matches!(operation, Operation::HardLink | Operation::SymbolicLink) =>
-                    {
-                        let kind = if operation == Operation::HardLink {
-                            "hard"
-                        } else {
-                            "symbolic"
-                        };
-                        format!(
-                            "cannot create {kind} link {} to {}: File exists",
-                            quote(&dst),
-                            quote(src)
-                        )
-                    }
+                    _ if bu_copy::message(&e).is_some() => reason,
                     _ if e.kind() == io::ErrorKind::IsADirectory
                         && e.get_ref().is_none()
                         && src.is_dir() =>
                     {
                         let prefix = if installing { "" } else { "-r not specified; " };
                         format!("{prefix}omitting directory {}", quote(src))
-                    }
-                    _ if e.kind() == io::ErrorKind::NotFound
-                        && fs::symlink_metadata(src).is_err() =>
-                    {
-                        format!("cannot stat {}: {reason}", quote(src))
                     }
                     _ if e.raw_os_error().is_some() || ownership(&e).is_some() => format!(
                         "cannot {} {} to {}: {reason}",

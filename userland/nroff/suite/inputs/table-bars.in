@@ -1,0 +1,193 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH ea05c
+.TS
+center tab(@);
+l | cb |.
+xxxxx@b
+.TE
+.SH ea05
+.TS
+tab(@);
+l | cb |.
+xxxxx@b
+.TE
+.SH ea06c
+.TS
+center tab(@);
+l | cb |.
+xxxxxx@b
+.TE
+.SH ea06
+.TS
+tab(@);
+l | cb |.
+xxxxxx@b
+.TE
+.SH eb05c
+.TS
+center tab(@);
+l | c |.
+xxxxx@b
+.TE
+.SH eb05
+.TS
+tab(@);
+l | c |.
+xxxxx@b
+.TE
+.SH eb06c
+.TS
+center tab(@);
+l | c |.
+xxxxxx@b
+.TE
+.SH eb06
+.TS
+tab(@);
+l | c |.
+xxxxxx@b
+.TE
+.SH ec05c
+.TS
+center tab(@);
+l l |.
+xxxxx@b
+.TE
+.SH ec05
+.TS
+tab(@);
+l l |.
+xxxxx@b
+.TE
+.SH ec06c
+.TS
+center tab(@);
+l l |.
+xxxxxx@b
+.TE
+.SH ec06
+.TS
+tab(@);
+l l |.
+xxxxxx@b
+.TE
+.SH ed05c
+.TS
+center tab(@);
+l | l l |.
+xxxxx@b
+.TE
+.SH ed05
+.TS
+tab(@);
+l | l l |.
+xxxxx@b
+.TE
+.SH ed06c
+.TS
+center tab(@);
+l | l l |.
+xxxxxx@b
+.TE
+.SH ed06
+.TS
+tab(@);
+l | l l |.
+xxxxxx@b
+.TE
+.SH ee05c
+.TS
+center tab(@);
+l l | l |.
+xxxxx@b
+.TE
+.SH ee05
+.TS
+tab(@);
+l l | l |.
+xxxxx@b
+.TE
+.SH ee06c
+.TS
+center tab(@);
+l l | l |.
+xxxxxx@b
+.TE
+.SH ee06
+.TS
+tab(@);
+l l | l |.
+xxxxxx@b
+.TE
+.SH ef05c
+.TS
+center tab(@);
+| l | l |.
+xxxxx@b
+.TE
+.SH ef05
+.TS
+tab(@);
+| l | l |.
+xxxxx@b
+.TE
+.SH ef06c
+.TS
+center tab(@);
+| l | l |.
+xxxxxx@b
+.TE
+.SH ef06
+.TS
+tab(@);
+| l | l |.
+xxxxxx@b
+.TE
+.SH eg05c
+.TS
+center tab(@);
+l || l |.
+xxxxx@b
+.TE
+.SH eg05
+.TS
+tab(@);
+l || l |.
+xxxxx@b
+.TE
+.SH eg06c
+.TS
+center tab(@);
+l || l |.
+xxxxxx@b
+.TE
+.SH eg06
+.TS
+tab(@);
+l || l |.
+xxxxxx@b
+.TE
+.SH eh05c
+.TS
+center tab(@);
+l | l ||.
+xxxxx@b
+.TE
+.SH eh05
+.TS
+tab(@);
+l | l ||.
+xxxxx@b
+.TE
+.SH eh06c
+.TS
+center tab(@);
+l | l ||.
+xxxxxx@b
+.TE
+.SH eh06
+.TS
+tab(@);
+l | l ||.
+xxxxxx@b
+.TE

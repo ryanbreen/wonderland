@@ -2,7 +2,7 @@
   "format": 1,
   "program": "adjtimex",
   "binary": "adjtimex",
-  "provenance": "Daily and full -q -o -f -t. Debian adjtimex 1.29 has a different display switch (-p) and rejects -q. bcapture --linux supplies the common diagnostics. Manual cases exercise Breenix clock state under the privileged ARM64 development VM fixture.",
+  "provenance": "The daily options are -q -o -f -t. Debian's adjtimex 1.29 has another option for the report, -p, and rejects -q. The diagnostics that both share were captured from it. The manual cases read and change the clock of a Breenix machine, as root.",
   "cases": [
     {"id":"missing","argv":["-t"],"source":"gnu","env":{"BTEST_ROOT":"1"}},
     {"id":"bytes","argv":[{"hex":"2dff"}],"source":"gnu","env":{"BTEST_ROOT":"1"}},

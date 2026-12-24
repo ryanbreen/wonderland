@@ -1,0 +1,2 @@
+{prog}: cannot mix --continue-at with --data
+{prog}: (2) Failed initialization

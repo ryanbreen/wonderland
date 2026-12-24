@@ -25,38 +25,61 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 use std::io::{BufRead, Read};
-fn parse_ranges(list: &str, mode: &str) -> Result<Vec<(usize, usize)>, String> {
-    if list.is_empty() && mode == "fields" {
-        return Err("fields are numbered from 1".into());
-    }
-    let number = |s: &str| match s.parse::<usize>() {
-        Ok(0) => Err(if mode == "fields" {
-            "fields are numbered from 1"
-        } else {
-            "byte/character positions are numbered from 1"
-        }
-        .to_owned()),
-        Ok(n) => Ok(n),
-        Err(_) if mode == "fields" => Err(format!("invalid field value ‘{s}’")),
-        Err(_) => Err(format!("invalid range: ‘{s}’")),
+/// Read LIST: positions and ranges between commas and blanks. An error names the text from the byte that cannot be read.
+fn parse_ranges(list: &str, fields: bool) -> Result<Vec<(usize, usize)>, String> {
+    let (value, range, number) = if fields {
+        ("field value", "invalid field range", "field number")
+    } else {
+        (
+            "byte/character position",
+            "invalid byte or character range",
+            "byte/character offset",
+        )
+    };
+    let zero = if fields {
+        "fields are numbered from 1"
+    } else {
+        "byte/character positions are numbered from 1"
+    };
+    // The largest number is kept for a range without an end.
+    let read = |digits: &str| match digits.parse::<usize>() {
+        Ok(n) if n < usize::MAX => Ok(n),
+        _ => Err(format!("{number} ‘{digits}’ is too large")),
     };
     let mut ranges = Vec::new();
+    let mut start = 0;
     for part in list.split([',', ' ', '\t']) {
-        let (lo, hi) = match part.split_once('-') {
-            Some(("", "")) => return Err("invalid range with no endpoint: -".into()),
-            Some((a, b)) => (
-                if a.is_empty() { 1 } else { number(a)? },
-                if b.is_empty() { usize::MAX } else { number(b)? },
-            ),
-            None => {
-                let n = number(part)?;
-                (n, n)
+        let (mut low, mut dash, mut from) = (None, false, 0);
+        for (at, byte) in part.bytes().enumerate() {
+            match byte {
+                b'0'..=b'9' => {}
+                b'-' if dash => return Err(range.into()),
+                b'-' => {
+                    low = (at > 0).then(|| read(&part[..at])).transpose()?;
+                    if low == Some(0) {
+                        return Err(zero.into());
+                    }
+                    (dash, from) = (true, at + 1);
+                }
+                _ => return Err(format!("invalid {value} ‘{}’", &list[start + at..])),
             }
-        };
-        if hi < lo {
-            return Err("invalid decreasing range".into());
         }
-        ranges.push((lo, hi))
+        start += part.len() + 1;
+        let last = &part[from..];
+        ranges.push(match (dash, last.is_empty()) {
+            (true, true) => match low {
+                Some(low) => (low, usize::MAX),
+                None => return Err("invalid range with no endpoint: -".into()),
+            },
+            (true, false) => match (low.unwrap_or(1), read(last)?) {
+                (low, high) if high < low => return Err("invalid decreasing range".into()),
+                found => found,
+            },
+            (false, _) => match if last.is_empty() { 0 } else { read(last)? } {
+                0 => return Err(zero.into()),
+                n => (n, n),
+            },
+        });
     }
     ranges.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::new();
@@ -68,6 +91,60 @@ fn parse_ranges(list: &str, mode: &str) -> Result<Vec<(usize, usize)>, String> {
         }
     }
     Ok(merged)
+}
+/// The positions that sorted ranges leave out.
+fn complement(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut gaps = Vec::new();
+    let mut next = 1;
+    for &(low, high) in ranges {
+        if low > next {
+            gaps.push((next, low - 1));
+        }
+        if high == usize::MAX {
+            return gaps;
+        }
+        next = high + 1;
+    }
+    gaps.push((next, usize::MAX));
+    gaps
+}
+/// Write the fields of a row that holds at least one delimiter.
+fn fields(
+    out: &mut impl Write,
+    row: &[u8],
+    ranges: &[(usize, usize)],
+    delim: u8,
+    sep: &[u8],
+) -> std::io::Result<()> {
+    let mut rest = row;
+    let mut number = 1;
+    let mut printed = false;
+    for &(low, high) in ranges {
+        loop {
+            // The last range often runs to the end and changes nothing.
+            if number >= low && high == usize::MAX && sep == [delim] {
+                if printed {
+                    out.write_all(sep)?
+                }
+                return out.write_all(rest);
+            }
+            let end = rest.iter().position(|&b| b == delim);
+            if number >= low {
+                if printed {
+                    out.write_all(sep)?
+                }
+                out.write_all(&rest[..end.unwrap_or(rest.len())])?;
+                printed = true;
+            }
+            let Some(end) = end else { return Ok(()) };
+            rest = &rest[end + 1..];
+            number += 1;
+            if number > high {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("cut");
@@ -94,19 +171,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     let (mut mode, mut delim, mut outsep, mut term) = ("", None, None, b'\n');
     let (mut invert, mut only) = (false, false);
-    let mut ranges = Vec::new();
+    let mut list = String::new();
     for o in parsed.options {
-        let s = o.value.and_then(|v| v.to_str()).unwrap_or("");
         match o.name {
             "fields" | "characters" | "bytes" => {
                 if !mode.is_empty() {
                     return diag.usage("only one list may be specified", 1);
                 }
                 mode = o.name;
-                ranges = match parse_ranges(s, mode) {
-                    Ok(v) => v,
-                    Err(e) => return diag.usage(e, 1),
-                }
+                list = o.value.unwrap().to_string_lossy().into_owned();
             }
             "delimiter" => {
                 if o.value.unwrap().len() > 1 {
@@ -146,14 +219,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             1,
         );
     }
+    let ranges = match parse_ranges(&list, mode == "fields") {
+        Ok(ranges) => ranges,
+        Err(e) => return diag.usage(e, 1),
+    };
     let delim = delim.unwrap_or(b"\t");
     let sep = outsep.unwrap_or(if mode == "fields" { delim } else { b"" });
-    let selected = |n: usize| {
-        let i = ranges.partition_point(|&(_, end)| end < n);
-        (ranges.get(i).is_some_and(|&(start, _)| start <= n)) ^ invert
-    };
+    let ranges = if invert { complement(&ranges) } else { ranges };
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let Some(mut input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;
@@ -174,7 +248,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if row.last() == Some(&term) {
                     row.pop();
                 }
-                let mut printed = false;
                 if mode == "fields" {
                     if !row.contains(&delim[0]) {
                         if only {
@@ -182,36 +255,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         out.write_all(&row)?
                     } else {
-                        let fields = row.split(|&b| b == delim[0]);
-                        for (i, field) in fields.enumerate() {
-                            if selected(i + 1) {
-                                if printed {
-                                    out.write_all(sep)?
-                                }
-                                out.write_all(field)?;
-                                printed = true
-                            }
-                        }
+                        fields(out, &row, &ranges, delim[0], sep)?
                     }
                 } else {
-                    let mut previous = false;
-                    for (pos, byte) in row.iter().enumerate() {
-                        let index = pos + 1;
-                        let take = selected(index);
-                        if take {
-                            if printed
-                                && (!previous
-                                    || (!invert
-                                        && ranges
-                                            .binary_search_by_key(&index, |&(start, _)| start)
-                                            .is_ok()))
-                            {
-                                out.write_all(sep)?
-                            }
-                            out.write_all(std::slice::from_ref(byte))?;
-                            printed = true
+                    for (i, &(low, high)) in ranges.iter().enumerate() {
+                        if low > row.len() {
+                            break;
                         }
-                        previous = take;
+                        if i != 0 {
+                            out.write_all(sep)?
+                        }
+                        out.write_all(&row[low - 1..high.min(row.len())])?
                     }
                 }
                 out.write_all(&[term])?

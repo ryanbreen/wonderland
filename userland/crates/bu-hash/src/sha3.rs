@@ -43,6 +43,81 @@ impl crate::Digest for Sha3 {
     }
 }
 
+/// SHAKE128 and SHAKE256 (FIPS 202 section 6.2), which give any number of bytes.
+pub struct Shake {
+    state: Sha3,
+    /// Whether the input has ended.
+    ended: bool,
+}
+impl Shake {
+    /// `bits` is 128 or 256.
+    pub fn new(bits: usize) -> Self {
+        Self {
+            state: Sha3::new(bits / 8),
+            ended: false,
+        }
+    }
+    /// The bytes that follow this input.
+    pub fn of(bits: usize, input: &[u8]) -> Self {
+        let mut own = Self::new(bits);
+        own.update(input);
+        own
+    }
+    /// Feed the next bytes, which has to happen before the first are read.
+    pub fn update(&mut self, data: &[u8]) {
+        assert!(!self.ended, "the input of SHAKE has ended");
+        crate::Digest::update(&mut self.state, data);
+    }
+    /// Read the next bytes.
+    pub fn read(&mut self, out: &mut [u8]) {
+        let state = &mut self.state;
+        if !self.ended {
+            state.xor(state.used, 0x1f);
+            state.xor(state.rate - 1, 0x80);
+            state.used = state.rate;
+            self.ended = true;
+        }
+        for byte in out {
+            if state.used == state.rate {
+                permute(&mut state.lanes);
+                state.used = 0;
+            }
+            *byte = (state.lanes[state.used / 8] >> (8 * (state.used % 8))) as u8;
+            state.used += 1;
+        }
+    }
+}
+
+#[test]
+fn shake_of_fips_202() {
+    // No input at all, as openssl dgst(1ssl) has it.
+    let read = |bits, size: usize| {
+        let mut out = vec![0; size];
+        let (first, rest) = out.split_at_mut(3);
+        let mut own = Shake::new(bits);
+        own.read(first);
+        own.read(rest);
+        out
+    };
+    let text = |raw: &[u8]| raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert_eq!(
+        text(&read(128, 32)),
+        "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"
+    );
+    assert_eq!(
+        text(&read(256, 32)),
+        "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762f"
+    );
+    // Past the 168 bytes of a block.
+    let long = read(128, 200);
+    let mut own = Shake::new(128);
+    let mut bytes = [0];
+    for want in long {
+        own.read(&mut bytes);
+        assert_eq!(bytes[0], want);
+    }
+}
+
 fn permute(a: &mut [u64; 25]) {
     const RHO: [u32; 25] = [
         0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56,

@@ -3,8 +3,9 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
     env,
+    ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -38,12 +39,48 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
+/// The arguments without their mistaken options, each of which is reported and left out.
+fn known(argv: impl Iterator<Item = OsString>) -> Vec<OsString> {
+    let accept = |arg: &OsStr| match bu_opt::getopt_long(OPTIONS, &[arg.to_owned()]) {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("which: {e}");
+            false
+        }
+    };
+    let mut args = Vec::new();
+    let mut argv = argv;
+    while let Some(arg) = argv.next() {
+        let bytes = arg.as_bytes();
+        if bytes == b"--" {
+            args.push(arg);
+            args.extend(argv);
+            break;
+        }
+        if bytes.starts_with(b"--") {
+            if accept(&arg) {
+                args.push(arg);
+            }
+        } else if bytes.len() > 1 && bytes[0] == b'-' {
+            for letter in &bytes[1..] {
+                let one = OsString::from_vec(vec![b'-', *letter]);
+                if accept(&one) {
+                    args.push(one);
+                }
+            }
+        } else {
+            args.push(arg);
+        }
+    }
+    args
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("which");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
-    let args: Vec<_> = argv.skip(1).collect();
+    let args = known(argv.skip(1));
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
@@ -69,7 +106,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     if parsed.operands.is_empty() {
-        return diag.usage("missing command", 1);
+        return diag.usage("missing command", 255);
     }
     let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
     let home = env::var_os("HOME")
@@ -77,7 +114,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .filter(|p| p.is_absolute());
     let abbreviate = has("show-tilde") && bu_sys::user_ids().0 != 0;
     let mut failures = 0u8;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for arg in parsed.operands {
             let direct = arg.as_bytes().contains(&b'/');
             let mut found = false;

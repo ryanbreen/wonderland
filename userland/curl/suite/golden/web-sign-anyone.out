@@ -1,0 +1,5 @@
+connection 1, request 1
+GET /a HTTP/1.1
+Host: {loopback}:29433
+Accept: */*
+

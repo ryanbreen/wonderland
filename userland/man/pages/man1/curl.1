@@ -6,8 +6,10 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, tftp, file, ipfs, and ipns. A URL without one uses
-HTTP, or FTP when its host starts with ftp.
+schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
+ws, wss, dict, gopher, gophers, telnet, file, ipfs, and ipns. A URL without one uses
+HTTP, or DICT, FTP, IMAP, POP3, or SMTP when the first name of its host is dict, ftp, imap,
+pop3, or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -99,7 +101,10 @@ Request just the headers with HEAD.
 Change the method word. This also applies on redirects.
 .TP
 .B \-\-request\-target TARGET
-Send this instead of the path and the query, as in * with OPTIONS.
+Send this instead of the path and the query, as in * with OPTIONS. A whole URL
+also names the server over HTTP/2, and the signature of
+.B \-\-aws\-sigv4
+covers the target that goes out, not the one in the URL.
 .TP
 .B \-\-path\-as\-is
 Send /./ and /../ in the path as they are, instead of resolving them first.
@@ -111,7 +116,8 @@ sign, add it as it is.
 .B \-H, \-\-header FIELD
 Add a header or replace a default. Use a name followed by a colon
 to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file.
-The client controls body framing.
+A body whose length is not known goes out in chunks, unless there is a Transfer\-Encoding
+field here: one with chunked in it always gives chunks, and any other never does.
 .TP
 .B \-d, \-\-data DATA, \-\-data\-ascii DATA
 Send form data with POST. Join repeated parts with an ampersand.
@@ -128,13 +134,18 @@ A space becomes a plus sign. Use name@file to read the value from a file.
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
 a file, or <FILE to take the value from one. Separate several attached files
-with commas, and use a dash for standard input. Put content with a comma or a
+with commas, and use a dash for standard input. The first dash gets all of that,
+and a later one, even after
+.BR \-\-next ,
+gets nothing, as in the original curl. Put content with a comma or a
 semicolon in double quotes. Any of these can follow: ;type=MEDIA/TYPE,
 ;filename=NAME, ;headers="FIELD: VALUE", and ;encoder=NAME for binary, 8bit,
 7bit, base64, or quoted\-printable. The fields between =( and =) form one part
 of their own, whose type is multipart/mixed unless ;type= says otherwise. The
 second option sends its value as it is, so use it for text that you did not
-write.
+write. When a Content\-Type field of
+.B \-H
+names another type than multipart/form\-data, the parts are attachments and not fields of a form.
 .TP
 .B \-\-form\-escape
 Escape quotation marks in the names of a form with backslashes, not as %22.
@@ -151,7 +162,11 @@ A URL that ends in a slash gets the name of the file.
 The name can be a pattern, as in {one,two}. A dot sends standard input too.
 .TP
 .B \-\-crlf
-End each line of an upload with a carriage return and a line feed.
+End each line of an upload with a carriage return and a line feed. This counts for the data of
+.B \-d
+and
+.B \-F
+too, and it means nothing to telnet. Over HTTP/1.1, such a body goes out in chunks.
 .TP
 .B \-\-expect100\-timeout SECONDS
 Wait this long (default 1) for the server to agree to a body before sending it.
@@ -161,7 +176,9 @@ A body of more than a megabyte asks first, and so does one with an
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
 follows the redirects. Over FTP, a range that ends beyond the file gives what
-there is, and one that starts beyond it ends with status 36.
+there is, and one that starts beyond it ends with status 36. A listing has no start to choose, as
+in the original: A\-B gives as many bytes as that range holds, \-N gives N, and A\- gives everything,
+each time from the first byte on.
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
@@ -176,7 +193,11 @@ sends and keeps none.
 Keep the cookies that replies set, and write them to FILE at the end. A dash
 selects standard output. A cookie returns only to the host or domain and the path it is for, and a
 Secure one only over HTTPS or to this machine. No site can set a cookie for a common shared suffix such as co.uk, but
-there is no full list of those.
+there is no full list of those. Like the files of
+.B \-\-hsts
+and
+.BR \-\-alt\-svc ,
+FILE stays as it is when nothing asked a web server.
 .TP
 .B \-j, \-\-junk\-session\-cookies
 Leave out the cookies in the file of
@@ -189,16 +210,24 @@ one in FILE. A file that is missing or empty asks for everything. These take a
 single URL. The tag goes to the file once the transfer has succeeded, and that of
 an HTTP error does not.
 .TP
-.B \-\-compressed, \-\-tr\-encoding
-Ask for a gzip or deflate body, and decompress it. The second asks for a
-transfer coding instead.
+.B \-\-compressed
+Ask for a body in deflate, gzip, br (brotli), or zstd, and decompress it. A server
+can apply up to four codings, one over another, and their names can stand in
+several fields. Anything else ends with status 61. A zstd frame or a brotli stream
+can ask for a window of 128 or 16 MiB, and that is the most memory it takes, twice
+over for brotli.
+.TP
+.B \-\-tr\-encoding
+Ask for a transfer coding, and undo it. Without this option, a reply that has
+one other than chunked ends with status 61.
 .TP
 .B \-\-raw
 Write the body as it arrives, with its chunks and its compression.
 .TP
 .B \-\-ignore\-content\-length
 Read until the server closes the connection, whatever length it names. A reply
-that never has a body, as with status 204 or 304, ends at once.
+that never has a body, as with status 204 or 304, ends at once. Over FTP, do not ask for the size
+of the file.
 .TP
 .B \-\-max\-filesize SIZE
 End with status 63 before or while fetching anything larger, over any protocol.
@@ -207,7 +236,8 @@ The suffixes k, m, and g stand for powers of 1024.
 .TP
 .B \-z, \-\-time-cond DATE|FILE
 Fetch only what changed after the date, or after the file did. With a dash in
-front, fetch only what did not. Dates are in GMT, as in "1 Jan 2026 12:00:00".
+front, fetch only what did not. With an equals sign in front, ask the server with a
+Last\-Modified field. A plus sign means nothing. Dates are in GMT, as in "1 Jan 2026 12:00:00".
 Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
@@ -219,13 +249,24 @@ Send braces and brackets in the URL as they are.
 .TP
 .B \-L, \-\-location, \-\-max\-redirs N
 Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
-or 303 drops the POST body. An upload goes again, except after a 303.
+or 303 drops the POST body. An upload goes again, except after a 303. Requests
+that a login needs count as redirects here. A redirect can lead to an FTP server
+too, but to other protocols only if
+.B \-\-proto\-redir
+names them. Outside HTTP, the server gets the login of its own URL, never that of
+.BR \-u ,
+the token of
+.BR \-\-oauth2\-bearer ,
+or the certificate of
+.BR \-\-cert .
 .TP
 .B \-\-post301, \-\-post302, \-\-post303
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, and tftp, at all or after a redirect.
+Allow only some of the schemes above, at all or after a redirect. Without the
+options, a redirect can lead to http, https, ftp, and ftps. An unknown name counts for
+nothing.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
@@ -245,20 +286,56 @@ Choose a connection address without changing the origin. Commas separate
 several addresses. A * stands for any host without an entry of its own, and - in
 front with no address takes an earlier entry for the same host or * back.
 .TP
+.B \-\-alt\-svc FILE
+Follow the servers that say in an Alt\-Svc header where else they give the same replies
+(RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for
+this run only. The next https request for that server then goes to the first place that
+speaks HTTP/2 or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
+for the server that the URL names. If the connection there fails, so does the transfer. A match of
+.B \-\-connect\-to
+comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
+.TP
+.B \-\-doh\-url URL
+Ask the web server at this https URL for the addresses of names (RFC 8484), and not the
+system. The address of that server itself comes from the system, or from
+.BR \-\-resolve .
+The name localhost, and any name that ends in .localhost, always stands for this machine, and no
+server is asked. An empty URL turns this off. \-\-cacert, \-\-capath, \-\-crlfile,
+\-\-interface, \-\-resolve, and the variables for proxies count for that server too, and
+.B \-k
+does not. If the server gives no address, the transfer ends with status 6, and
+.B \-v
+says why.
+.TP
+.B \-\-doh\-insecure, \-\-doh\-cert\-status
+Skip the check of that server's certificate, which lets anyone in between send you
+to another machine, or ask the server to prove that the certificate still counts.
+.TP
 .B \-\-connect-to HOST1:PORT1:HOST2:PORT2
 For requests to the first host and port, connect to the second instead. The
 URL, the certificate check, and the headers keep the first. An empty part
 matches anything, or changes nothing.
 .TP
 .B \-x, \-\-proxy [SCHEME://][USER:PASSWORD@]HOST[:PORT], \-\-proxy1.0 HOST[:PORT]
-Send requests through a proxy, on port 1080 unless the argument says otherwise.
-SCHEME is http (the default), socks4, socks4a, socks5, or socks5h. HTTPS goes
-through a CONNECT tunnel of an HTTP proxy, so the proxy sees only the name of
-the server. The second option asks for that tunnel with HTTP/1.0. FTP and TFTP
-cannot use a proxy, and TLS to a proxy is unsupported.
+Send requests through a proxy, on port 1080 unless the argument says otherwise,
+or 443 for an HTTPS proxy. SCHEME is http (the default), https for TLS to the
+proxy, socks4, socks4a, socks5, or socks5h. HTTPS goes through a CONNECT tunnel
+of an HTTP proxy, so the proxy sees only the name of the server. The second
+option asks for that tunnel with HTTP/1.0.
 .IP
-Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY,
-all_proxy, and ALL_PROXY name the proxy. An empty argument turns them off.
+An HTTP proxy reads an ftp:// URL too, and answers in HTTP: it gets the login of the URL and the
+method that an http:// URL would have, with no cookies, and none of its redirects count. With
+.B \-p
+or a match of
+.BR \-\-connect\-to ,
+and for ftps, the commands and the data go through tunnels instead. So they do with a SOCKS proxy.
+With
+.BR \-P ,
+the server still connects to this machine past any proxy. TFTP can use no proxy.
+.IP
+Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY, ftp_proxy, FTP_PROXY,
+and so on for the other protocols, and then all_proxy and ALL_PROXY name the proxy. An empty argument
+turns them off.
 .TP
 .B \-p, \-\-proxytunnel, \-\-suppress\-connect\-headers
 Use a tunnel for HTTP too, or leave the reply that opened a tunnel out of what
@@ -271,26 +348,56 @@ write.
 .B \-U, \-\-proxy\-user USER:PASSWORD
 Log in to the proxy.
 .TP
-.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-anyauth
-Send that login with Basic at once (the default), wait for a Digest challenge, or
-answer either challenge with a preference for Digest.
+.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-ntlm, \-\-proxy\-anyauth
+Send that login with Basic at once (the default), wait for a Digest challenge, start
+with NTLM at once, or take the best of what the proxy offers, as for a server
+below. One of these counts, and
+.BR \-\-proxy\-anyauth ,
+.BR \-\-proxy\-ntlm ,
+and
+.B \-\-proxy\-digest
+come first, in this order.
 .TP
 .B \-\-proxy\-header FIELD
-Add a header for the proxy alone. A Proxy-Authorization field from
+Add a header for the proxy alone, but not for one that reads an ftp:// URL. A Proxy-Authorization field from
 .B \-H
 reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .TP
+.B \-\-proxy\-http2
+Speak HTTP/2 with an HTTPS proxy that agrees to it. When the proxy then asks for
+HTTP/1.1 after all, the request goes there again that way. When it says so to the
+request for a tunnel, the transfer ends with status 56, as in the original curl.
+.TP
+.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-crlfile FILE, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
+Do for the TLS to a proxy what the options without proxy\- in their names do for
+the server. Of the other options about TLS, only
+.BR \-\-capath " and " \-\-crlfile
+reach a proxy that has none of its own, and the variables that name authorities
+do not.
+.TP
+.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD
+Show this certificate to a proxy that asks for one, as the options without proxy\-
+do for a server.
+.TP
+.B \-\-proxy\-tlsuser NAME, \-\-proxy\-tlspassword PASSWORD, \-\-proxy\-tlsauthtype SRP
+Log in to an HTTPS proxy during the handshake, as the options without proxy\- do
+at a server.
+.TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
-ADDRESS, as the client.
+ADDRESS, as the client. This counts for every protocol over TCP, and for the data connections of
+FTP too.
 .TP
-.B \-\-socks4, \-\-socks4a, \-\-socks5, \-\-socks5\-hostname [USER:PASSWORD@]HOST[:PORT], \-\-socks5\-basic
+.B \-\-socks4, \-\-socks4a, \-\-socks5, \-\-socks5\-hostname [USER:PASSWORD@]HOST[:PORT], \-\-socks5\-basic, \-\-socks5\-gssapi
 Send requests through a SOCKS proxy, as
 .B \-x
 does with a scheme. With the second and the fourth, the proxy looks up the name
-of the server, so that this machine asks no name server about it. The last
-insists on a login with a name and a password, which a proxy sees in clear text.
-GSSAPI is unsupported. A proxy that refuses the login or the connection ends the
+of the server, so that this machine asks no name server about it.
+.B \-\-socks5\-basic
+is the usual login with a name and a password, which a proxy that asks for one sees in clear text.
+With
+.B \-\-socks5\-gssapi
+instead, the proxy gets no password, but this curl cannot log in with GSSAPI. A proxy that refuses the login or the connection ends the
 transfer with status 97.
 .TP
 .B \-\-preproxy [SCHEME://]HOST[:PORT]
@@ -308,7 +415,14 @@ such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. Thi
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively.
+Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
+mail, the setup lasts until the server knows the user. With FTP over TLS, the
+handshake on each data connection then has as much time once more. A TFTP server has that time
+to answer the request, which goes out again now and then. A handshake
+that waits for data to send ahead with
+.B \-\-tls\-earlydata
+has only the limit of
+.BR \-m .
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
 Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
@@ -316,7 +430,9 @@ for SECONDS (default 30).
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
-stand for powers of 1024. TFTP has no limit.
+stand for powers of 1024. TFTP has no limit. With
+.BR \-\-tls\-earlydata ,
+the bytes of the first second go out at once.
 .TP
 .B \-\-rate N/UNIT
 Start at most N transfers for each s, m, h, or d. A number can stand before the
@@ -357,12 +473,65 @@ FILE. The last option permits a missing file. A readable file without a match su
 A redirect to another server looks that one up, and sends no login if it is not
 there.
 .TP
-.B \-\-basic, \-\-digest, \-\-anyauth
-Send Basic immediately (the default), wait for Digest, or answer either
-challenge with a preference for Digest. Basic needs HTTPS for privacy.
+.B \-\-basic, \-\-digest, \-\-ntlm, \-\-anyauth
+Send Basic immediately (the default), wait for Digest, start with NTLM
+immediately, or take the best of what the server offers. Digest comes first,
+then NTLM, and then Basic. Several of these options together also wait for the
+offer, and choose among themselves. Basic needs HTTPS for privacy.
 The login of
 .B \-u
 or of the URL applies only to the original scheme, host, and port.
+.IP
+NTLM is for old servers of Windows. The user can be
+.IR DOMAIN\eUSER .
+It takes two more requests on the same connection, and the first of them leaves
+out the body of a POST or PUT. When the server takes that one as it is, the
+request goes out again with its body. The connection then belongs to that user, so
+other logins get their own. After
+.BR \-\-proxy\-ntlm ,
+only transfers that let the proxy use NTLM share it, and mail never does.
+.IP
+.B Warning:
+a server that needs no login takes that first request for the whole one, as it
+does with the original curl. A PUT then leaves an empty file until the second
+request brings the content. If the second one fails, the file stays empty, and
+with an If\-Match field it does fail, as the first one changed the file. A POST
+without data arrives twice. Use
+.B \-\-anyauth
+where a server may not ask for the login.
+.IP
+Names and passwords can have letters beyond ASCII.
+NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
+poorly: whoever records the exchange can try passwords against it.
+.TP
+.B \-\-aws\-sigv4 MAKER[:MAKER2[:REGION[:SERVICE]]]
+Sign the request in place of a login, with version 4 of Amazon's signatures.
+.B \-u
+gives the access key and the secret key. An empty value stands for aws:amz, and
+MAKER2, which names the fields, is MAKER unless it is given. A host such as
+.I SERVICE.REGION.example.com
+gives the parts that are missing.
+.IP
+The signature covers the method, the path, the query, the host, the fields of
+.BR \-H ,
+and the body of
+.BR \-d .
+What
+.B \-T
+or
+.B \-F
+sends stays out of it. The request tells the service s3 so, and other services
+refuse it. An X\-Amz\-Date field of your own sets the time, and an
+X\-Amz\-Content\-Sha256 field the digest of the body. For a temporary key, give
+the X\-Amz\-Security\-Token field.
+The path, the query, and the host are those of the URL, whatever
+.B \-\-request\-target
+says, so a service refuses a request with another target, as it does with the
+original curl.
+.B \-\-path\-as\-is
+does not go with a signature.
+Credentials apply only to the original scheme, host, and port. A redirect to
+another host gets a login only from .netrc, for that host.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only.
@@ -378,20 +547,35 @@ stay with the first server.
 .SH TLS
 HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
 certificate of the server must name the host of the URL and lead to an authority
-that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
+that this machine trusts. These are the authorities in
+/etc/ssl/certs/ca\-certificates.crt, and those in the files of /etc/ssl/certs that
+.B \-\-capath
+would take. Without the first file, Linux trusts no one and curl ends with status
+77, and other systems trust every authority in the directory. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply.
+apply, except that signatures with SHA\-224 count, that key encipherment or key
+agreement is always enough as the use of a key, and that a certificate whose
+subjectAltName has no DNS name or address can name the host in the last common name
+of its subject. The system on macOS takes no such name, so there it needs
+.B \-\-cacert
+or
+.BR \-\-capath .
 .PP
 Without the options below, the variable CURL_CA_BUNDLE can name a file of
 authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
-file and SSL_CERT_DIR a directory. One that names no usable file ends the
-transfer with status 77.
+file and SSL_CERT_DIR a directory. They count as the two options below. A file
+without a certificate ends the transfer with status 77.
 .TP
 .B \-\-cacert FILE, \-\-capath DIR
-Trust the certificate authorities in FILE or in the files of DIR, and no
-others. The names of the files in DIR do not matter.
+Trust the certificates in FILE, or in the files of DIR whose names are a hash of
+eight digits, a period, and a number, as c_rehash(1ssl) names them. DIR can be
+several directories with colons between them. As with the original curl in Debian,
+FILE stands in for /etc/ssl/certs/ca\-certificates.crt alone and DIR for /etc/ssl/certs
+alone, so the other one of the two still counts. To trust no other authorities,
+give both options. On macOS only what they name counts. The certificate of a server
+can be in FILE too, and then needs no authority.
 .TP
 .B \-\-dump\-ca\-embed
 Print nothing, as this curl has no authorities built in.
@@ -399,14 +583,30 @@ Print nothing, as this curl has no authorities built in.
 .B \-E, \-\-cert FILE, \-\-key FILE
 Show the certificate in the first file to a server that asks for one, with the
 intermediate ones that follow it there, and prove it with the private key in the
-second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
-bits, or EC on P-256 or P-384. A key with a password is unsupported, so what follows a colon in the name
-of the certificate is dropped. Put a backslash before a colon of the name. Only
+second. One file can hold both. Keys can be RSA of 2048 to 8192 bits, for PSS
+alone too, or EC on P-256, P-384, P-521, or a brainpool curve of 256, 384, or
+512 bits, or Ed25519 or Ed448. A password for the key can follow the name of the
+certificate and a colon. Put a backslash before a colon of the name itself. Only
 the scheme, host, and port of the URL see the certificate, and no server that a
 redirect leads to does.
 .TP
+.B \-\-pass PASSWORD
+The password for the private key, unless a later
+.B \-\-cert
+has one. Without either, ask for it on the terminal, or on standard error and
+read it from standard input when there is none. Transfers at the same time ask
+one after another. A key in PEM can be locked in the way of PKCS #8, with
+PBKDF2 or scrypt, or in the older way, with fields that start with DEK-Info. The
+cipher is AES or Triple DES in CBC mode. A key in DER can have no password.
+.TP
 .B \-\-cert\-type TYPE, \-\-key\-type TYPE
-PEM (the default) or DER.
+PEM (the default) or DER. A certificate can also be in a file of type P12, which
+is PKCS #12, with its key and perhaps a password, and then
+.B \-\-key
+does not count. Its other certificates go along, each issuer after the
+certificate that it signed. As with the original curl in Debian, files locked with RC2 or RC4 do not open. The types
+ENG and PROV, and names that start with pkcs11:, end with status 58, as there are
+no engines, providers, or tokens.
 .TP
 .B \-\-pinnedpubkey PIN
 Go on only if the public key of the server is this one, and end with status 90
@@ -417,20 +617,91 @@ SHA-256 digest of the key in DER. Separate several digests with semicolons.
 .TP
 .B \-\-ciphers LIST, \-\-tls13\-ciphers LIST
 Offer only these suites for TLS 1.2, or for TLS 1.3. The names are those of
-OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256. Colons,
-commas, or spaces separate them. An unknown name beside a known one changes
-nothing, and a list with no known name ends with status 59. ALL, DEFAULT, HIGH,
-and the like stand for all the suites, and no other word for a group of suites is
-known.
+OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256, or of the
+RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name beside a
+known one changes nothing, and a list that leaves no suite ends with status 59.
+.IP
+In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS;
+the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is
+SRP without a certificate; the ciphers AES,
+AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
+suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had
+them. A plus joins words that all have to fit. An exclamation mark in front keeps
+the suites out, a minus takes them out for now, and a plus moves them to the end.
+DEFAULT can come first, for what curl offers without the option. @STRENGTH puts
+the longest keys first, and @SECLEVEL=1 allows RSA keys and Diffie-Hellman fields
+from 1024 bits on, which are weak, where 2048 is the least otherwise. @SECLEVEL=0
+does no more than that, and 3 to 5 are not there.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
-Offer only these groups, from X25519, P-256, and P-384, or only these signature
-algorithms, as in ECDSA+SHA256 and rsa_pss_rsae_sha256. Colons separate them. An
-unknown name ends with status 59.
+Offer only these groups for the exchange of keys, or only these signature
+algorithms, the preferred ones first. Colons separate them, and no name depends
+on case. An unknown name ends with status 59, unless it follows a question mark.
+.IP
+The groups are X25519, X448, P-256, P-384, P-521, ffdhe2048, ffdhe3072,
+ffdhe4096, ffdhe6144, ffdhe8192, brainpoolP256r1tls13, brainpoolP384r1tls13,
+brainpoolP512r1tls13, MLKEM512, MLKEM768, MLKEM1024, X25519MLKEM768,
+SecP256r1MLKEM768, and SecP384r1MLKEM1024. TLS 1.2 has the first five, and
+without any of them only the suites that need no curve can work there. DEFAULT
+stands for what curl offers without the option, which is X25519MLKEM768, X25519,
+P-256, X448, P-384, P-521, ffdhe2048, and ffdhe3072. The first message has a key
+for the first group, or for each one that follows an asterisk. A minus takes a
+group away again.
+.IP
+The signature algorithms have the names of RFC 8446, as in ecdsa_secp256r1_sha256,
+ed25519, and rsa_pss_rsae_sha256, or those of a key and a hash, as in
+ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. None with SHA-1 is safe enough to
+offer, and there is no support for DSA and ML-DSA.
+.TP
+.B \-\-tlsuser NAME, \-\-tlspassword PASSWORD, \-\-tlsauthtype SRP
+Log in with this name and this password during the handshake (TLS-SRP, RFC 5054).
+The server sees the name in clear text, as does anyone on the way, but no one sees
+the password, and a server that does not know it cannot go on. SRP is the one type
+there is, and the other two options need no
+.BR \-\-tlsauthtype .
+Only TLS 1.2 has this login. A server that speaks TLS 1.3 never looks at it, so add
+.B \-\-tls\-max 1.2
+to insist on it. All suites for TLS 1.2 are then those with SRP, unless
+.B \-\-ciphers
+names others. The login goes to the first server only, and not to one that it
+redirects to.
+The name and the password go in as the bytes that were typed, as with the original
+curl, and not in the one form that RFC 5054 asks for. So an accented letter has to be
+written as it was when the server learned the password.
+.IP
+A server can have no certificate with this. The password is then the one thing that
+vouches for it, which only
+.B \-k
+accepts, and
+.B \-\-pinnedpubkey
+and
+.B \-\-cert\-status
+have nothing to look at. A server that picks a group of numbers outside of RFC 5054
+ends the transfer. Suites with a DSA certificate have no support.
 .TP
 .B \-\-cert\-status
-Require proof from the authority that the certificate still counts. This curl
-cannot read such a proof, so an HTTPS transfer ends with status 91.
+Ask the server for proof from its authority that the certificate still counts
+(OCSP, as RFC 6066 has a server pass it on), and end with status 91 when there is
+none, when it is too old, or when it says otherwise. The server has to send the
+certificate of its authority too. With
+.B \-k
+no proof is good enough. It does not reach a proxy.
+.TP
+.B \-\-crlfile FILE
+Refuse the certificates that a list in FILE revokes. FILE holds lists in PEM, one
+from each authority between the server and the root, which must be there and be
+current. It takes the whole way there, even when
+.B \-\-cacert
+names a certificate on it. If several authorities signed the one below them, the
+first certificate that fits decides, and those of
+.B \-\-cacert
+come before those that the server sends. There is no second try with another
+when its list is too old, so put the one with current lists first. If two lists from one authority differ, a certificate that either
+revokes does not count. Lists of changes and lists for some reasons only have no
+support. A file without a list ends the transfer with status 82.
+On macOS, name the authorities with
+.B \-\-cacert
+as well.
 .TP
 .B \-\-hsts FILE
 Use HTTPS for the hosts that FILE lists, and add those whose replies ask for that
@@ -451,6 +722,25 @@ Do not offer HTTP versions in TLS, which leaves HTTP/1.1.
 .TP
 .B \-k, \-\-insecure
 Skip peer certificate checks. This permits impersonation.
+.TP
+.B \-\-no\-sessionid
+Start every connection anew. Without this, a connection takes up the TLS session of
+an earlier one to the same server with the same options, which spares the
+certificates. Sessions end with the run of curl.
+.TP
+.B \-\-tls\-earlydata
+Send the start of a request along with the first message of TLS, which saves a
+round trip. This takes a session of TLS 1.3 from an earlier transfer with this
+option, a server that allows it, and an agreement on HTTP by ALPN, and it is not for
+connections through a proxy. The request and its body go ahead, up to 16384 bytes
+over HTTP/2, 65536 over HTTP/1.1, or what the server allows. If the server refuses them, they go out again after the
+handshake.
+.sp
+Someone on the way can send such a request to the server once more. So use this only
+where doing it twice does no harm.
+.sp
+%{tls_earlydata} of \-w is the number of bytes that the server took, or below 0 the
+number that it refused.
 .SH FTP
 .TP
 .B \-l, \-\-list\-only
@@ -460,7 +750,9 @@ List only the names in a directory.
 Add an upload to the end of the file on the server.
 .TP
 .B \-B, \-\-use\-ascii
-Transfer text, with the line ends of this machine. This works for TFTP too.
+Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for
+mail, this is
+.BR \-\-crlf .
 .TP
 .B \-Q, \-\-quote COMMAND
 Send COMMAND before the transfer. After a dash, send it afterward. After a plus
@@ -475,22 +767,239 @@ Make the directories of an upload that the server does not have.
 .TP
 .B \-P, \-\-ftp\-port ADDRESS, \-\-ftp\-pasv
 Let the server connect to ADDRESS of this machine for the data, or to the address
-of the control connection for a dash. The second option goes back to connecting
-to the server.
+of the control connection for a dash. ADDRESS can be an IP address, a name, or an interface. After
+it, :N\-M gives a range of ports to choose from, and an IPv6 address needs brackets then. As in the
+original, one port alone counts for nothing. An address that this machine does not have goes to the
+server as it is, which helps behind a router. Status 6 is for a name that is unknown, and 2 for a range without a free
+port. The second option goes back to connecting to the server.
 .TP
-.B \-\-disable\-epsv, \-\-disable\-eprt, \-\-ftp\-skip\-pasv\-ip, \-\-ftp\-pret
-Do not use EPSV, or EPRT. Connect to the address of the server, whatever address
-its PASV reply names, which is what this curl does without the option too. Send
-PRET before PASV.
+.B \-\-disable\-epsv, \-\-disable\-eprt, \-\-no\-ftp\-skip\-pasv\-ip, \-\-ftp\-skip\-pasv\-ip, \-\-ftp\-pret
+Do not use EPSV, or EPRT. Connect to the address that the PASV reply names, which lets the
+server choose any machine, or else to the server itself, as usual. Send
+PRET before PASV. When the port in the reply to EPSV cannot be reached, PASV gets its turn.
 .TP
 .B \-\-ftp\-account TEXT, \-\-ftp\-alternative\-to\-user COMMAND
 Answer a request for an account, or send COMMAND when the server refuses the name
 of the user.
 .TP
 .B \-\-ssl, \-\-ssl\-reqd, \-\-ftp\-ssl\-control, \-\-ftp\-ssl\-ccc, \-\-ftp\-ssl\-ccc\-mode MODE
-FTP over TLS is unsupported, so the second and the third end an FTP transfer with
-status 64 before any login. The first goes on without TLS. None of them matters
-for HTTPS.
+Ask the server of an ftp:// URL for TLS before the login. With the first, the
+transfer goes on without TLS when the server refuses, so anyone in between can
+read the password. The second ends with status 64 then. Both protect the data as
+well, and the third only the commands and the login. An ftps:// URL has TLS from the start,
+on port 990 unless it names one, for the commands and for the data. None of this counts for an ftp:// URL
+that an HTTP proxy reads, as in the original: the login goes to that proxy, and what follows is up to it.
+.sp
+The connections for data take up the TLS session of the commands, as many servers
+demand, so \-\-no\-sessionid can keep a transfer from working.
+.sp
+The last two go back to clear commands after the login, which helps a firewall
+that has to follow them. MODE tells who ends TLS first: the server (passive, the
+default) or this side (active). The original curl 8.14.1 fails after that. This
+one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
+waits, for as long as \-m lets it.
+.sp
+\-\-ssl, \-\-ssl\-reqd, and \-\-ftp\-ssl\-control count for mail too.
+.TP
+.B \-\-krb LEVEL
+Log in with GSSAPI alone. The command cannot do that, so it ends with status 8 before it sends a
+password, and as the original does when the server refuses.
+.SH MAIL
+A URL of smtp or smtps names the server that takes a mail, and its path is the
+name that this machine gives itself there. Without a path that is the name of
+the host, or that of the file of
+.BR \-T ,
+which the server then sees. The ports are 25 and 465, and smtps starts with TLS.
+.TP
+.B \-\-mail\-from ADDRESS
+The sender, which the server tells when it cannot deliver the mail.
+.TP
+.B \-\-mail\-rcpt ADDRESS
+Someone to send the mail to. Give the option once for each. The addresses can
+stand in angle brackets.
+.TP
+.B \-\-mail\-rcpt\-allowfails
+Send the mail as long as the server takes one of the recipients.
+.TP
+.B \-\-mail\-auth ADDRESS
+Who wrote the mail, for a server that trusts the user of
+.BR \-u .
+.PP
+The mail is the file of
+.BR \-T ,
+headers and all, or the parts of
+.BR \-F
+with the headers of
+.BR \-H .
+A server wants lines to end with CR LF, which
+.B \-\-crlf
+takes care of. Without a mail, the command asks the server about each
+.B \-\-mail\-rcpt
+with VRFY, or for HELP when there is none.
+.B \-X
+gives another command.
+.PP
+.B \-\-ssl\-reqd
+secures the connection of a smtp URL with STARTTLS before it sends anything
+else, and ends with status 64 when the server cannot.
+.B \-\-ssl
+goes on without TLS then.
+.B \-\-ftp\-ssl\-control
+is like
+.B \-\-ssl\-reqd
+here, but
+.B \-\-ssl
+overrides it, before or after it. A server that says more than its go-ahead
+before TLS starts ends the transfer. A later mail with the same login can go over
+a connection that has TLS, even if it does not ask for TLS.
+.PP
+With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5, NTLM,
+PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with
+.BR \-\-oauth2\-bearer .
+.BR \-\-digest ,
+.BR \-\-ntlm ,
+and
+.B \-\-basic
+with one of them leave only DIGEST\-MD5, NTLM, or PLAIN and LOGIN.
+EXTERNAL needs a URL or an option that asks for it, and no password. PLAIN and
+LOGIN show the password to anyone on the way when there is no TLS.
+.TP
+.B \-\-login\-options AUTH=NAME
+Use only this mechanism, or any for AUTH=*. A URL can say so too, as in
+smtp://user;AUTH=PLAIN@host.
+.TP
+.B \-\-sasl\-ir
+Start the login in the first command instead of waiting for the server to ask.
+.TP
+.B \-\-service\-name NAME
+Ask for the login to this service in DIGEST\-MD5 (default smtp, imap, or pop).
+.TP
+.B \-\-sasl\-authzid NAME
+Act as another user, which PLAIN can ask for.
+.SH MAILBOXES
+IMAP and POP3 read the mail that a server keeps for a user, on the ports 143 and 110.
+The schemes imaps and pop3s start with TLS, on the ports 993 and 995. The options about
+TLS and logins that MAIL names work here too. Without SASL, IMAP has a login of its
+own, which AUTH=+LOGIN asks for. POP3 has two: AUTH=+APOP, which hides the password, and
+AUTH=+LOGIN, with USER and PASS. An IMAP server that forbids its login before TLS
+gets no password.
+.TP
+.B imap://HOST/MAILBOX;UID=N
+Write one message. MAILINDEX=N counts from the first message of the mailbox instead,
+SECTION=NAME after it (;SECTION=1.2 or ;SECTION=HEADER) takes a part of the message, and
+PARTIAL=START.LENGTH a few bytes. MAILBOX;UIDVALIDITY=N fails with status 78 if the
+server has given out new numbers since.
+.TP
+.B imap://HOST/MAILBOX?WORDS
+Search, as in ?SUBJECT%20Hello or ?UNSEEN. The answer is a line of numbers.
+.TP
+.B imap://HOST/MAILBOX
+List what is below MAILBOX, or every mailbox without a name. A name with a special
+character needs percent signs.
+.B \-X
+sends another command to that mailbox, or without one to the server, and writes the lines of the reply.
+.TP
+.BR "\-T FILE" " imap://HOST/MAILBOX"
+Add FILE to the mailbox as a message. The server has to know its length first, so
+this takes no standard input that is not a file. The parts of
+.B \-F
+work too.
+.TP
+.B \-\-upload\-flags LIST
+Mark the new message. Commas separate answered, deleted, draft, flagged, and seen, and a
+minus sign takes one back. Without the option, the message is seen.
+.TP
+.B pop3://HOST/N
+Write the message with the number N, or list the numbers and sizes of all of them
+without N. With
+.BR \-l ,
+ask only for the size of that message. With
+.BR \-X ,
+send another command, such as UIDL or "TOP 1 0", with N behind it if there is one.
+.B \-I
+writes no body.
+.PP
+.B \-Q
+does nothing here. Quoted lines of a POP3 message come out as they were before
+the server quoted them.
+.SH WEBSOCKET
+A URL of ws or wss asks a web server for a WebSocket, on the ports 80 and 443, and
+the text of each message goes to the output until the server ends the connection. The
+request has the login and the fields of any other over HTTP/1.1, but no cookies and no
+wish for compression. Redirects do not count, and neither does a request for a
+password: any reply but 101 ends with status 22. The command answers pings and sends
+no message. The text of a pong and of a close frame, which starts with a number of
+two bytes, is a part of the output, as in the original.
+.BR \-i ,
+.BR \-O ,
+and
+.B \-w
+work as usual, except that
+.B \-i
+shows no header. Use
+.B \-D
+for it. %{size_download} counts the frames as they came, with their heads. A mistake in
+a frame ends with status 56.
+.SH DICTIONARIES, GOPHER, AND TELNET
+All that these servers send is the output, until they end the connection.
+.TP
+.B dict://HOST/d:WORD:DATABASE
+Look a word up in a database of a server on port 2628. The words define and lookup do the same as
+d. Without DATABASE, the first one that has the word answers.
+.TP
+.B dict://HOST/m:WORD:DATABASE:STRATEGY
+List the words that match, as in dict://HOST/m:curl::prefix. The words match and find do the same
+as m.
+.TP
+.B dict://HOST/COMMAND
+Send another command, with a colon for each space in it, as in /show:db.
+.TP
+.B gopher://HOST/T/PATH
+Get a document of a server on port 70. T is one character for the type of the document, such as 0
+for text and 1 for a menu, and the server does not see it. A search has its words after %09 or a question mark. The scheme gophers
+is the same with TLS from the start.
+.B \-D
+writes the line that goes out.
+.TP
+.B telnet://HOST:PORT
+Send standard input, or the file of
+.BR \-T ,
+to a server, which is on port 23 without PORT, and write what it says. The end of the input does
+not end the connection. Only the server or
+.B \-m
+does. A path means nothing.
+.TP
+.B \-t, \-\-telnet\-option NAME=VALUE
+Tell a telnet server something if it asks for it: TTYPE=NAME is the type of a terminal,
+XDISPLOC=NAME an X display, NEW_ENV=NAME,VALUE a variable, and WS=80x24 the size of a window.
+BINARY=0 refuses the exchange of bytes with eight bits. The option can repeat. The name of
+.B \-u
+is the variable USER, which can have no control character, and nothing sends the password. An unknown name ends with status 48, and a
+wrong value with status 49. A value with a character that is not ASCII does not count, as in the
+original.
+.PP
+No proxy can read these protocols, so an HTTP proxy makes a tunnel for them.
+.B \-\-limit\-rate
+and
+.B \-\-speed\-limit
+do nothing for telnet, as in the original.
+.SH HOSTS
+A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the locale is, and DNS gets
+the name in its ASCII form (RFC 3492). The case of the letters does not count, but nothing composes
+them, so an accented letter has to be one character. Escapes such as %41 stand for their characters. An
+IPv4 address can have fewer than four numbers, which can be octal or hexadecimal, so 127.1 and
+0x7f000001 are 127.0.0.1. The request, a proxy, and
+.B \-w
+get the usual form.
+.SH FILES OF THIS COMPUTER
+.TP
+.B file:///PATH, file://localhost/PATH, file://127.0.0.1/PATH, file:/PATH
+Read a file, or write it with
+.BR \-T .
+Another host, a port, or a user in such a URL ends with status 3. A directory gives the names in
+it, except for those that start with a dot. The parts . and .. of the path go away first, unless
+.B \-\-path\-as\-is
+keeps them.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -511,28 +1020,46 @@ With
 .BR \-O ,
 use the name that the server gives in Content-Disposition, without any
 directory. A file that already has that name stays, and the transfer fails.
-This does not combine with
-.BR \-C .
+This does not combine with \-C and a dash. With \-C and an offset, a server that gives a name ends
+the transfer with status 23.
 .TP
 .B \-\-output-dir DIR
 Put the files of
 .B \-o
 and
 .B \-O
-in DIR.
+in DIR, even one whose name starts with a slash.
 .TP
 .B \-R, \-\-remote-time
 Give the file the modification time that the server reports.
 .TP
 .B \-\-no\-clobber, \-\-skip\-existing
 Leave an existing file alone, and write to its name with .1 or the next free
-number after it, or do not fetch the URL at all.
+number after it, or do not fetch the URL at all. In the second case,
+.B \-w
+still writes its text.
 .TP
 .B \-\-remove\-on\-error
 Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
-Make files with these permissions, in octal (default 0644).
+Give a file that \-T makes at a file:// URL these permissions, in octal (default 0644), without
+those that the umask takes away. With 000, nobody but the superuser can open it, where the original
+takes that for the default and lets everyone read it. The files of \-o and \-O have the usual ones.
+.TP
+.B \-\-libcurl FILE
+Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
+output for a dash. It has a setting for each option, and the text of the original curl for the
+same command line, except that the user agent names this curl, the lists of protocols
+hold those of this one, a character that is not ASCII stands as %XX in a URL that the command adds something to, and
+its transfers come out right in the cases that LIMITS names. FILE also holds
+the passwords of the command line. With
+.B \-\-next
+there is one program for all, and the last of several such options counts. The program transfers one
+URL after the other, also with
+.BR \-\-parallel .
+If FILE cannot be written, the command
+warns, and its status stays the same.
 .TP
 .B \-\-xattr
 Note the URL, the type, and the referring URL in extended attributes of the file.
@@ -547,14 +1074,24 @@ Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
-length as the local file succeeds without appending. With a dash, a local file
+length as the local file succeeds without appending, and so does a complete response of exactly
+OFFSET bytes. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
+Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
+command leaves OFFSET bytes of that out, and ends with status 36 when there are not so
+many, as with a source that is empty. The original curl appends all of it, so the file gets its start twice. The offset
+means nothing to telnet and to a WebSocket, whose output goes to the end of the file.
+A file that starts with the headers of
+.B \-i
+does not tell where to resume, so a dash with both ends with status 36 and leaves that file alone.
+The original counts the headers as a part of the source, and spoils the file.
 Combining this option with \-r is unsupported.
 .TP
 .B \-i, \-\-include
 Include response headers. With \-L, both \-i and \-I print redirect
 headers immediately on standard output. For named files, they hold
-up to 3200 KiB per transfer until the final response.
+up to 3200 KiB per transfer until the final response, or until the first byte
+from a server of another protocol. The original empties the file before that.
 .TP
 .B \-D, \-\-dump-header FILE
 Write each response's headers in arrival order across redirects and
@@ -577,8 +1114,12 @@ how far it is, once a second. The others show a bar instead of the table.
 .TP
 .B \-v, \-\-verbose
 Tell on standard error what happens. An asterisk starts a note, > a line that
-goes out, < one that arrives, and { or } the size of data. Logins show, so take
-care where you post it.
+goes out, < one that arrives, and { or } the size of data. The notes tell each
+step of TLS, what the two sides agree on, and whose certificate the server has.
+Logins show, so take care where you post it. Control characters in the names of a
+certificate show as \e and two hexadecimal digits, as \e0A for a new line. So they
+do in errors and in %{certs}. The original writes them as they are, which lets a
+server add notes of its own, such as that a certificate is good.
 .TP
 .B \-\-trace FILE, \-\-trace\-ascii FILE
 Write that and every byte to FILE, with hexadecimal digits or without. A dash
@@ -618,30 +1159,83 @@ scheme, user, password, options, host, port, path, query, fragment, or zoneid.
 %{conn_id}, %{xfer_id}, %{local_ip}, %{local_port}, %{remote_ip}, %{remote_port},
 %{proxy_used}, %{ssl_verify_result}, %{proxy_ssl_verify_result},
 %{tls_earlydata}, %{certs}, %{ftp_entry_path}, and %{filename_effective} give the
-rest. This curl does not collect certificates, so %{num_certs} is 0 and %{certs}
-is empty.
+rest. %{num_certs} counts the certificates that came with the last new
+connection, and %{certs} describes each, before the certificate in PEM. The two
+about verification are numbers of
+verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
 .IP
 %{json} is an object with all of these, and %{header_json} one with the header
 fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
 %output{>>FILE} choose where the text after them goes, and
 %{onerror} leaves out what follows after a success.
+.SH CONNECTIONS
+.TP
+.B \-\-interface NAME
+Start each connection at this interface, such as eth0, or at this address of the
+machine, which can also be a name for it. if!NAME takes only an interface, host!NAME
+only an address or a name for one, and ifhost!NAME!HOST starts at HOST and
+goes out over the interface NAME. Status 45 says that this cannot be done. On Linux, a
+connection stays on the interface. Elsewhere it starts at the interface's address, and
+the system chooses the way.
+.TP
+.B \-\-ip\-tos VALUE, \-\-vlan\-priority N
+Mark the packets of the connection, for a network that treats some of them better. The
+first sets the byte for the type of service, to a number up to 255 or to one of CS0 to
+CS7, AF11 to AF43, EF, VOICE\-ADMIT, LE, ECT0, ECT1, CE, LOWDELAY, THROUGHPUT, RELIABILITY, MINCOST,
+and LOWCOST. The second sets the priority from 0 to 7 on Linux, and nothing on other systems.
+.TP
+.B \-\-keepalive\-time N, \-\-keepalive\-cnt N, \-\-no\-keepalive
+The system probes a connection on which nothing has moved for N seconds, 60 unless
+given, and again after as many. After 9 probes without an answer, or as many as the
+second option says, the connection ends. The third turns the probes off.
+.TP
+.B \-\-tcp\-fastopen
+Send the first data with the packet that opens the connection, once the server has
+allowed that before. This works on Linux, and other systems open the connection as usual.
+A server that refuses such a connection gives status 56. An FTP or SMTP server without
+TLS speaks first, so a connection to one opens as usual, where the original curl waits for
+the server until its time is over.
+.TP
+.B \-\-mptcp
+Let the connection use several paths at once, with a server that can. Without support
+in the system, the connection fails with status 7.
+.PP
+These options are about new connections. A later transfer after
+.B \-\-next
+goes over a connection that is open already, whatever these options say, as in the
+original.
+.TP
+.B \-\-tftp\-blksize N
+Ask a TFTP server for blocks of N bytes, from 8 to 65464. Without this option, or with a
+smaller N, that is 512. A server can choose smaller ones, or 512 when it knows no options.
+.TP
+.B \-\-tftp\-no\-options
+Ask for the file alone, for a server that fails on requests with options.
 .SH EXIT STATUS
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
-option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 22 for HTTP failure with
+option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 45 for the start at an interface, 7 for connection, 8 for a reply that makes no
+sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
-35 for a failed start of TLS, 52 for an empty reply, 56 for a refused proxy
+35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
-verification, 61 for an unknown compression, 63 for a file that is too large, 64
-for FTP over TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
+verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
+for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
+Compressed data that end too early give status 18, though the body has the length
+that the server named. The original curl reports success, and what is missing
+goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
+original stops after the first one with status 23. Decompressed gzip and deflate data go out in
+parts of 128 KiB, so a stream of events shows late, even with \-N.
+.PP
 Up to five connections stay open for later requests. One that holds bytes past
 the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, interim replies of
 up to 64 KiB together, and no server
-push. Over HTTP/1.1, the whole body of a request goes out before its reply is
-read.
+push. Over HTTP/1.1, a reply with status 300 or higher ends a body that is still on
+its way, and the connection with it. After any other reply, the rest of the body goes
+out first.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
@@ -655,16 +1249,101 @@ server says that it did not take it. No option turns this off. A run of curl wit
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
-HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, DNS over HTTPS, HTTPS proxies, FTP
-over TLS, private keys with a password, and certificate revocation lists have no
-support. The options below say so and end with status 2, as the original curl
+A login to a mail server cannot use GSSAPI. SCRAM is not there either, as
+in Debian's build of the original. The command refuses an address with a control
+character in it, and a line of the server that is longer than 64 KiB. It takes the
+words of a server in small letters too, and it waits two minutes for each reply.
+.PP
+The command refuses a control character in the user name or the password for a mailbox.
+It takes nothing from inside a message for a reply of the server. A POP3 message that the server
+does not end gives status 18, where the original curl reports success. With
+.B \-\-crlf
+an IMAP server gets the length of what it will read, where the original
+names the length of the file and leaves the server waiting or with a cut message.
+A mailbox connection serves another transfer only with the same options about the login, such as
+.B \-\-digest
+or
+.BR \-\-login\-options ,
+and so does one for SMTP, where the original also takes one that another kind of login opened.
+After a command of
+.B \-X
+that can open or close a mailbox, the next transfer opens its own again, where the original
+sends its command to the wrong one. News about the flags of a message does not end the wait for
+the message that the URL names, as it does in the original.
+.PP
+A WebSocket that ends within a frame or a message gives status 18, where the original curl
+reports success. A ping that arrives in parts gets an answer with all of its text, and
+none of that goes to the output. Like the original, the command does not check
+Sec\-WebSocket\-Accept. It answers a close frame with one of its own and ends the transfer,
+where the original says nothing and waits for the server to end the connection.
+.PP
+The command refuses the end of a line in a gopher URL, which has no place there. The original curl
+sends it, so a URL from somewhere else could give commands to a server of another protocol on
+your network. A telnet server that asks for a type of terminal or a display that no
+.B \-t
+names gets no answer, where the original curl crashes. A command right after a
+carriage return counts, and is not a part of the output. In the parameters of an option,
+.B \-v
+shows a dot for each control character.
+.PP
+The original has more protocols: ldap, ldaps, mqtt, rtmp, rtsp, scp, sftp, smb, and smbs. A URL
+with one of them ends with status 1.
+.PP
+.B \-\-interface
+refuses a value with an empty name, such as "host!", with status 2. The original
+ignores it and connects from anywhere. A name with addresses of both families, such as localhost, works with a
+server of either one, where the original tries only the first. The option also counts
+for the server of
+.BR \-\-doh\-url ,
+and
+.B \-\-local\-port
+counts together with an interface. Outside Linux, the address of ifhost!NAME!HOST has to be one of that
+interface, or the transfer ends with status 45. A transfer after
+.B \-\-next
+with another value starts a connection of its own.
+.PP
+An answer of the server of
+.B \-\-doh\-url
+counts only for the name in the question and for the aliases that lead on from it. The original also
+takes the address of any other name in the answer. With
+.B \-4
+or
+.BR \-6 ,
+only that kind of address is asked for.
+.PP
+The program of
+.B \-\-libcurl
+holds every text in whole, where the original cuts one after 2,000 bytes and still names the full
+length of the data, so that its program sends whatever lies behind them in memory. Ours also calls
+curl_easy_reset() before a transfer that lacks a setting of an earlier one, which would otherwise count
+again, such as the data of a POST. With
+.BR \-\-parallel ,
+the original writes a program that transfers nothing.
+.PP
+For
+.BR \-\-alt\-svc ,
+the command follows each place that a header names, and the original stops after the first one that
+has a parameter. The word clear removes the places of a server, which it does not in the original. A place for HTTP/3
+stays in the file, but no request goes there. A host or a port that cannot be one does not count, and
+the time that a cache has held a reply counts against its places. With
+.BR \-k ,
+the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last
+file counts, as in the original.
+.PP
+HTTP/3 and logins with Negotiate or Kerberos have no support. The options
+below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-aws\-sigv4, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ntlm, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-http3, \-\-http3\-only, \-\-negotiate
 Unsupported.
 .TP
-.B \-\-proxy\-crlfile, \-\-proxy\-http2, \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
+Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose
+a name server, use
+.B \-\-doh\-url
+or the system's configuration.
+.TP
+.B \-\-proxy\-negotiate
 Unsupported.
 .TP
 .B \-\-engine NAME
@@ -674,27 +1353,26 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-no\-sessionid, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
+.B \-\-ca\-native, \-\-false\-start, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME
 Change nothing.
 .TP
-.B \-\-proxy\-ca\-native, \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-cert FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-ciphers LIST, \-\-proxy\-insecure, \-\-proxy\-key FILE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tls13\-ciphers LIST, \-\-proxy\-tlsv1
+.B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
-.B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
+.B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
-.PP
-With
-.BR \-v ,
-the steps of TLS and the certificate of the server stay out of what this curl
-tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
-and RFC 9113.
+RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
+RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
+RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC
+4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

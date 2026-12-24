@@ -1,0 +1,17 @@
+help
+stat
+ls -z
+ls a b
+ncheck -c
+icheck
+dump -p note
+sif
+sif -l
+ssv
+ssv -l
+stats -z
+rm note
+stat <0>
+testb 79 2
+sif note mode 0
+ssv uuid clear

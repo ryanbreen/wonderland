@@ -1,30 +1,84 @@
 .TH MKE2FS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mke2fs \- create a classic ext2 image
+mke2fs \- create a classic ext2 file system
 .SH SYNOPSIS
 .B mke2fs [OPTIONS] IMAGE [SIZE]
 .SH DESCRIPTION
-Create an ext2 filesystem in a regular file.
+Create an ext2 filesystem on a block device or in an image file. An image that
+does not exist is made when SIZE is given, and one that is too short grows. SIZE
+counts blocks of 1 KiB, or of the size that \-b gives, unless it ends in s for
+sectors, k, m, or g.
+.PP
+An image that is mounted, used for swapping, or claimed by another program is
+refused before anything is written. Its old contents are lost.
+.PP
+Up to 3 MiB, blocks have 1 KiB and there is an inode for every 8 KiB. Up to
+512 MiB there is one for every 4 KiB. Larger file systems have blocks of 4 KiB
+and an inode for every 16 KiB.
+.SH OPTIONS
 .TP
 .B \-t ext2
 Select the filesystem type
 .TP
+.B \-b BYTES
+Use blocks of 1024, 2048, or 4096 bytes
+.TP
+.B \-c
+Read every block first, and stop when one is bad
+.TP
+.B \-e ACTION
+On an error, have the kernel continue, remount\-ro, or panic
+.TP
+.B \-F
+Do not ask before replacing what is there. The question is asked only on a terminal, and names the kind of file system or partition table that was found. Other contents, such as text, are replaced without a question. This does not allow formatting an image that is in use
+.TP
+.B \-I 128
+Set the inode size, which can only be 128
+.TP
+.B \-i BYTES
+Make one inode for this many bytes, from 1024 to 67108864
+.TP
 .B \-L LABEL
 Store up to 16 bytes of the volume name
+.TP
+.B \-M DIR
+Record DIR as the last mount point
 .TP
 .B \-m PERCENT
 Reserve this share of blocks (default 5)
 .TP
-.B \-b BYTES
-Use blocks of 1024, 2048, or 4096 bytes
-.TP
 .B \-N COUNT
 Request this many inodes, rounded up by group
+.TP
+.B \-n
+Show the layout without writing. IMAGE must exist, as for the reference
+.TP
+.B \-o SYSTEM
+Record linux, hurd, masix, freebsd, or lites as the creator
 .TP
 .B \-q
 Suppress progress output
 .TP
+.B \-T LIST
+Name usage types, separated by commas: default, small, floppy, big, huge, news, largefile, or largefile4. They set the block size and the bytes for each inode
+.TP
+.B \-U UUID
+Use this UUID, or random, time, or clear. A time UUID is a random one, which does not reveal a hardware address
+.TP
+.B \-v
+Show more of the layout
+.TP
 .B \-\-help
 Show this guide
+.TP
+.B \-V, \-\-version
+Show the version
 .SH LIMITS
-The image must be a regular file of at most 4 GiB with up to 262144 inodes. The size defaults to the file length. A numeric size counts KiB unless a block size was specified. Formatting replaces filesystem metadata. The format has no journal or extents.
+File systems are limited to 4 GiB and 262144 inodes, so a larger device needs a
+SIZE. Inodes have 128 bytes, and hold no dates after January 2038. Every group
+keeps a copy of the superblock. There is no journal, no extents, and no other
+feature, so ext3 and ext4 are refused, and so are \-C, \-d, \-D, \-E, \-g, \-G,
+\-j, \-J, \-l, \-O, \-r, \-S, and \-z. /etc/mke2fs.conf is not read. \-c refuses a
+device with bad blocks, where the reference sets them aside.
+.SH SEE ALSO
+e2fsck(1), dumpe2fs(8), tune2fs(8)

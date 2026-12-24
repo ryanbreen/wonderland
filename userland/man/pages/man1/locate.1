@@ -4,6 +4,9 @@ locate \- find indexed names by substring, shell pattern, or regular expression
 .SH SYNOPSIS
 .B locate
 [OPTION]... PATTERN...
+.br
+.B locate
+\-S [OPTION]... [PATTERN]...
 .SH DESCRIPTION
 Read LOCATE02 files from LOCATE_PATH or /var/cache/locate/locatedb.
 Ordinary patterns can match anywhere. A shell wildcard pattern must
@@ -26,11 +29,24 @@ Stop after N results.
 .B \-r, \-\-regex
 Treat patterns as regular expressions.
 .TP
+.B \-\-regextype TYPE
+Read regular expressions in the syntax TYPE: findutils\-default, ed, emacs,
+gnu\-awk, grep, posix\-awk, awk, posix\-basic, posix\-egrep, egrep,
+posix\-extended, posix\-minimal\-basic, or sed. The first is the default, and
+is the same as emacs.
+.TP
 .B \-e, \-\-existing
 Require the path to exist now.
 .TP
 .B \-E, \-\-non\-existing
 Require the path to be absent.
+.TP
+.B \-L, \-\-follow
+With \-e or \-E, a symbolic link exists if what it points to does. This is the
+default.
+.TP
+.B \-P, \-H, \-\-nofollow
+With \-e or \-E, test the link itself.
 .TP
 .B \-b, \-\-basename
 Search only the last path component.
@@ -46,3 +62,22 @@ Require every pattern to match.
 .TP
 .B \-p, \-\-print
 Print paths even when counting.
+.TP
+.B \-S, \-\-statistics
+Say when each database was written and how large it is, and count its names,
+their bytes, and those with whitespace, with a newline, or with a byte above 127.
+With patterns, count only the names that match. Names are printed too under
+\-p. The exit status is 0 even when nothing matches.
+.TP
+.B \-\-max\-database\-age DAYS
+Warn about a database that is older than DAYS, which is 8 by default. A number
+below 0 turns the warning off.
+.TP
+.B \-m, \-\-mmap, \-s, \-\-stdio
+Accepted for other versions of locate. They change nothing, as in GNU locate.
+.SH LIMITS
+Only the LOCATE02 format is read. The older format of locate and that of slocate
+are refused.
+.PP
+When one of several databases cannot be opened, the rest are still searched, and
+the exit status is 1. GNU locate stops there and reports success.

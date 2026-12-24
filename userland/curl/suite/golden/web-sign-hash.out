@@ -1,0 +1,11 @@
+connection 1, request 1
+POST / HTTP/1.1
+Host: {loopback}:29433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=88706e79d252e1b4cccb287c9ea827965150ab41efc06f49549b1df8c430fe10
+Accept: */*
+X-Amz-Date: 20250102T030405Z
+X-Amz-Content-Sha256: UNSIGNED-PAYLOAD
+Content-Length: 3
+Content-Type: application/x-www-form-urlencoded
+
+a=b

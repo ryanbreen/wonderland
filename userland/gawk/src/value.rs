@@ -1,0 +1,834 @@
+//! Scalars and numbers. A string keeps whether it came from input, because
+//! comparing a numeric input field differs from comparing a quoted literal.
+//! Short strings are stored in place; longer ones share their bytes, so a
+//! field of a record or a copy of a variable costs no allocation.
+use super::{syntax, table::Table};
+use std::{
+    cell::RefCell,
+    cmp::Ordering,
+    io::Write,
+    ops::{Deref, Range},
+    rc::Rc,
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
+};
+
+pub(super) type Array = Rc<RefCell<Table>>;
+
+/// The longest string a value holds in place.
+pub(super) const SHORT: usize = 21;
+
+#[derive(Clone, Debug, Default)]
+pub(super) enum Value {
+    #[default]
+    Unset,
+    Num(f64),
+    Short {
+        input: bool,
+        len: u8,
+        data: [u8; SHORT],
+    },
+    Long {
+        input: bool,
+        start: u32,
+        len: u32,
+        buf: Rc<Vec<u8>>,
+    },
+    Whole {
+        input: bool,
+        buf: Rc<[u8]>,
+    },
+    // A string of 4 GiB or more fills its buffer.
+    Huge {
+        input: bool,
+        buf: Rc<Vec<u8>>,
+    },
+    Big(Rc<str>),
+    Arr(Array),
+    // An untyped variable passed to a function. The variable and the
+    // parameter share the cell, so an array made through either one is
+    // seen through both. A scalar assignment replaces only one of them.
+    Pending(Rc<RefCell<Option<Array>>>),
+}
+use Value::*;
+
+const _: () = assert!(std::mem::size_of::<Value>() == 24);
+
+impl From<bool> for Value {
+    fn from(b: bool) -> Self {
+        Num(if b { 1. } else { 0. })
+    }
+}
+
+impl Value {
+    pub(super) fn text(s: &[u8]) -> Self {
+        Self::string(s, false)
+    }
+    pub(super) fn input(s: &[u8]) -> Self {
+        Self::string(s, true)
+    }
+    #[inline]
+    fn string(s: &[u8], input: bool) -> Self {
+        if s.len() <= SHORT {
+            let mut data = [0; SHORT];
+            data[..s.len()].copy_from_slice(s);
+            return Short {
+                input,
+                len: s.len() as u8,
+                data,
+            };
+        }
+        Whole {
+            input,
+            buf: s.into(),
+        }
+    }
+    /// All of BUF.
+    pub(super) fn shared(buf: &Rc<Vec<u8>>, input: bool) -> Self {
+        if buf.len() <= SHORT {
+            return Self::string(buf, input);
+        }
+        match u32::try_from(buf.len()) {
+            Ok(len) => Long {
+                input,
+                start: 0,
+                len,
+                buf: buf.clone(),
+            },
+            Err(_) => Huge {
+                input,
+                buf: buf.clone(),
+            },
+        }
+    }
+    /// Part of BUF.
+    #[inline]
+    pub(super) fn slice(buf: &Rc<Vec<u8>>, range: Range<usize>, input: bool) -> Self {
+        let size = range.len();
+        if size <= SHORT {
+            // A copy of fixed size is a few instructions. What follows the
+            // string in DATA is never read.
+            if let Some(chunk) = buf
+                .get(range.start..)
+                .and_then(<[u8]>::first_chunk::<SHORT>)
+            {
+                return Short {
+                    input,
+                    len: size as u8,
+                    data: *chunk,
+                };
+            }
+            return Self::string(&buf[range], input);
+        }
+        match (u32::try_from(range.start), u32::try_from(size)) {
+            (Ok(start), Ok(len)) => Long {
+                input,
+                start,
+                len,
+                buf: buf.clone(),
+            },
+            _ => Self::string(&buf[range], input),
+        }
+    }
+    /// A part of TEXT, which is the text of this value.
+    pub(super) fn part(&self, text: &[u8], range: Range<usize>, input: bool) -> Self {
+        if range.len() > SHORT {
+            match self {
+                Long { start, buf, .. } => {
+                    let start = *start as usize;
+                    return Self::slice(buf, start + range.start..start + range.end, input);
+                }
+                Huge { buf, .. } => return Self::slice(buf, range, input),
+                _ => {}
+            }
+        }
+        Self::string(&text[range], input)
+    }
+    /// The value to keep in a variable or an array. A copy leaves the buffer
+    /// to the next record, and a short piece must not hold on to a much
+    /// longer one.
+    #[inline]
+    pub(super) fn kept(self) -> Self {
+        if let Long {
+            input, len, buf, ..
+        } = &self
+        {
+            let len = *len as usize;
+            if len <= 4096 || buf.capacity() > 2 * len {
+                return Self::string(self.bytes().unwrap_or_default(), *input);
+            }
+        }
+        self
+    }
+    /// The memory outside of the value that its string takes. Values that
+    /// share a buffer share its size.
+    #[inline]
+    pub(super) fn held(&self) -> usize {
+        match self {
+            Long { buf, .. } | Huge { buf, .. } => buf.capacity() / Rc::strong_count(buf),
+            Whole { buf, .. } => buf.len() / Rc::strong_count(buf),
+            Big(s) => s.len() / Rc::strong_count(s),
+            _ => 0,
+        }
+    }
+    /// The bytes of a string.
+    #[inline]
+    pub(super) fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Short { len, data, .. } => Some(&data[..usize::from(*len)]),
+            Long {
+                start, len, buf, ..
+            } => Some(&buf[*start as usize..][..*len as usize]),
+            Whole { buf, .. } => Some(buf),
+            Huge { buf, .. } => Some(buf),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub(super) fn is_input(&self) -> bool {
+        matches!(
+            self,
+            Short { input: true, .. }
+                | Long { input: true, .. }
+                | Whole { input: true, .. }
+                | Huge { input: true, .. }
+        )
+    }
+    pub(super) fn array(&self) -> Option<Array> {
+        match self {
+            Arr(a) => Some(a.clone()),
+            Pending(cell) => cell.borrow().clone(),
+            _ => None,
+        }
+    }
+    pub(super) fn is_unset(&self) -> bool {
+        match self {
+            Unset => true,
+            Pending(cell) => cell.borrow().is_none(),
+            _ => false,
+        }
+    }
+    #[inline]
+    pub(super) fn num(&self) -> f64 {
+        match self {
+            Num(n) => *n,
+            Big(s) => prefix(s.as_bytes()),
+            _ => self.bytes().map_or(0., prefix),
+        }
+    }
+    /// The number this value compares as, unless it compares as a string.
+    #[inline]
+    pub(super) fn numeric(&self) -> Option<f64> {
+        match self {
+            Num(n) => Some(*n),
+            Unset | Pending(_) => Some(0.),
+            Big(s) => Some(prefix(s.as_bytes())),
+            _ if self.is_input() => looks_numeric(self.bytes()?),
+            _ => None,
+        }
+    }
+    #[inline]
+    pub(super) fn truth(&self) -> bool {
+        match self {
+            Num(n) => *n != 0.,
+            _ => match self.numeric() {
+                Some(n) => n != 0.,
+                None => self.bytes().is_some_and(|s| !s.is_empty()),
+            },
+        }
+    }
+    /// The text without regard to CONVFMT: a fraction has all its digits.
+    pub(super) fn plain(&self) -> Text<'_> {
+        match self {
+            Num(n) => number(*n),
+            Big(s) => Text::Ref(s.as_bytes()),
+            _ => Text::Ref(self.bytes().unwrap_or_default()),
+        }
+    }
+    pub(super) fn cmp_value(&self, b: &Self) -> Ordering {
+        if let (Some(x), Some(y)) = (self.numeric(), b.numeric()) {
+            if matches!(self, Big(_)) || matches!(b, Big(_)) {
+                if let (Ok(x), Ok(y)) = (
+                    syntax(&self.plain()).parse::<bu_num::Number>(),
+                    syntax(&b.plain()).parse::<bu_num::Number>(),
+                ) {
+                    return x.cmp(&y);
+                }
+            }
+            x.partial_cmp(&y).unwrap_or(Ordering::Equal)
+        } else {
+            self.plain().cmp(&b.plain())
+        }
+    }
+}
+
+/// Text borrowed from a value, or written for a number.
+pub(super) enum Text<'a> {
+    Ref(&'a [u8]),
+    Digits([u8; 20], u8),
+    Own(Vec<u8>),
+}
+impl Deref for Text<'_> {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Ref(s) => s,
+            Self::Digits(s, start) => &s[usize::from(*start)..],
+            Self::Own(s) => s,
+        }
+    }
+}
+impl Text<'_> {
+    pub(super) fn into_value(self) -> Value {
+        match self {
+            Self::Own(s) => Value::text(&s),
+            _ => Value::text(&self),
+        }
+    }
+}
+
+/// Integers below 2^53 are exact, and so is every digit written for them.
+pub(super) const EXACT: f64 = (1u64 << 53) as f64;
+
+#[inline]
+pub(super) fn integer(n: i64) -> Text<'static> {
+    let mut data = [0; 20];
+    let mut i = data.len();
+    let mut rest = n.unsigned_abs();
+    loop {
+        i -= 1;
+        data[i] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if n < 0 {
+        i -= 1;
+        data[i] = b'-';
+    }
+    Text::Digits(data, i as u8)
+}
+
+/// A whole number that an i64 and a double both hold exactly.
+#[inline]
+pub(super) fn whole(n: f64) -> Option<i64> {
+    let i = n as i64;
+    (i as f64 == n && n.abs() < EXACT).then_some(i)
+}
+
+pub(super) fn number(n: f64) -> Text<'static> {
+    if let Some(i) = whole(n) {
+        return integer(i);
+    }
+    Text::Own(if n.is_nan() {
+        if n.is_sign_negative() {
+            b"-nan"
+        } else {
+            b"+nan"
+        }
+        .to_vec()
+    } else if n.is_infinite() {
+        format!("{n:+}").into_bytes()
+    } else if n.abs() >= EXACT {
+        // Shortest round-trip decimal can change the low integer digits.
+        format!("{n:.0}").into_bytes()
+    } else {
+        n.to_string().into_bytes()
+    })
+}
+
+/// Append %e, %f, or %g of a finite number to OUT.
+#[inline]
+pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
+    let start = out.len();
+    let _ = match kind {
+        b'f' => write!(out, "{n:.precision$}"),
+        b'e' => write!(out, "{n:.precision$e}"),
+        _ => write!(out, "{n:.*e}", precision.max(1) - 1),
+    };
+    if kind != b'f' {
+        layout(out, start, kind, precision, false);
+    }
+}
+
+/// Append %e or %g of the decimal number S, in which no digit is lost.
+pub(super) fn decimal_float(
+    out: &mut Vec<u8>,
+    s: &str,
+    kind: u8,
+    precision: usize,
+    alternate: bool,
+) {
+    let start = out.len();
+    let size = match kind {
+        b'e' => precision + 1,
+        _ => precision.max(1),
+    };
+    let (sign, s) = s.split_at(usize::from(s.starts_with('-')));
+    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
+    let mut digits = [whole.as_bytes(), fraction.as_bytes()].concat();
+    let zeros = digits.iter().take_while(|&&d| d == b'0').count();
+    digits.drain(..zeros);
+    let mut exponent = if digits.is_empty() {
+        0
+    } else {
+        whole.len() as i64 - zeros as i64 - 1
+    };
+    // A tie goes to the even digit.
+    let up = digits.get(size..).is_some_and(|rest| match rest {
+        [b'5', tail @ ..] => digits[size - 1] % 2 == 1 || tail.iter().any(|&d| d != b'0'),
+        [first, ..] => *first > b'5',
+        [] => false,
+    });
+    digits.resize(size, b'0');
+    if up {
+        match digits.iter().rposition(|&d| d != b'9') {
+            Some(i) => {
+                digits[i] += 1;
+                digits[i + 1..].fill(b'0');
+            }
+            None => {
+                digits.fill(b'0');
+                digits[0] = b'1';
+                exponent += 1;
+            }
+        }
+    }
+    out.extend_from_slice(sign.as_bytes());
+    out.push(digits[0]);
+    if size > 1 {
+        out.push(b'.');
+        out.extend_from_slice(&digits[1..]);
+    }
+    let _ = write!(out, "e{exponent}");
+    layout(out, start, kind, precision, alternate);
+}
+
+/// Turn the d.ddde+x at START into what %e or %g gives. ALTERNATE is the
+/// flag #, which keeps the point and the zeros.
+fn layout(out: &mut Vec<u8>, start: usize, kind: u8, precision: usize, alternate: bool) {
+    let Some(e) = out[start..].iter().rposition(|&b| b == b'e') else {
+        return;
+    };
+    let e = start + e;
+    let mut exponent = 0i32;
+    for &b in &out[e + 1..] {
+        if b != b'-' {
+            exponent = exponent * 10 + i32::from(b - b'0');
+        }
+    }
+    if out.get(e + 1) == Some(&b'-') {
+        exponent = -exponent;
+    }
+    out.truncate(e);
+    let precision = precision.max(1) as i32;
+    if kind == b'g' {
+        let digits = start + usize::from(out[start] == b'-');
+        if (-4..precision).contains(&exponent) {
+            // Move the point of d.ddd to its place.
+            if out.len() > digits + 1 {
+                out.remove(digits + 1);
+            }
+            if exponent < 0 {
+                let zeros = [b"0.", &b"000"[..(-exponent - 1) as usize]].concat();
+                out.splice(digits..digits, zeros);
+            } else {
+                let point = digits + exponent as usize + 1;
+                if point < out.len() {
+                    out.insert(point, b'.');
+                }
+            }
+        }
+        if !alternate && out[digits..].contains(&b'.') {
+            while out.last() == Some(&b'0') {
+                out.pop();
+            }
+            if out.last() == Some(&b'.') {
+                out.pop();
+            }
+        }
+    }
+    if alternate && !out[start..].contains(&b'.') {
+        out.push(b'.');
+    }
+    if kind == b'g' && (-4..precision).contains(&exponent) {
+        return;
+    }
+    let _ = write!(out, "e{exponent:+03}");
+}
+
+fn signed_special(s: &[u8]) -> Option<f64> {
+    let [sign @ (b'+' | b'-'), name @ ..] = s else {
+        return None;
+    };
+    let n = if name.eq_ignore_ascii_case(b"inf") {
+        f64::INFINITY
+    } else if name.eq_ignore_ascii_case(b"nan") {
+        f64::NAN
+    } else {
+        return None;
+    };
+    Some(if *sign == b'-' { -n } else { n })
+}
+
+const TENS: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// Which numbers a string can spell.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Numbers {
+    Decimal,
+    /// Octal and hexadecimal ones too, with --non-decimal-data.
+    NonDecimal,
+    /// Those of strtod, with --posix.
+    Posix,
+}
+/// The choice for every string there is.
+static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
+
+pub(super) fn read_numbers_as(numbers: Numbers) {
+    NUMBERS.store(numbers as u8, Relaxed);
+}
+
+/// The hexadecimal number, infinity, or NaN that strtod finds at the start of
+/// S, and its length.
+fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
+    let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let signed = |n: f64| if s[0] == b'-' { -n } else { n };
+    let rest = &s[sign..];
+    let starts = |word: &[u8]| {
+        rest.get(..word.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(word))
+    };
+    if starts(b"inf") {
+        let len = if starts(b"infinity") { 8 } else { 3 };
+        return Some((signed(f64::INFINITY), sign + len));
+    }
+    if starts(b"nan") {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let tail = rest[3..].strip_prefix(b"(").and_then(|tail| {
+            let n = tail.iter().take_while(|b| word(b)).count();
+            (tail.get(n) == Some(&b')')).then_some(n + 2)
+        });
+        return Some((signed(f64::NAN), sign + 3 + tail.unwrap_or(0)));
+    }
+    if !starts(b"0x") {
+        return None;
+    }
+    let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
+    // The first digits, the power of two they are to be multiplied by, and
+    // whether a digit after them is not zero.
+    let (mut n, mut power, mut more) = (0u64, 0i64, false);
+    let (mut i, mut digits) = (2, 0);
+    let mut point = false;
+    loop {
+        if let Some(d) = digit(i) {
+            if n >> 60 == 0 {
+                n = n << 4 | u64::from(d);
+            } else {
+                more |= d != 0;
+                power += 4;
+            }
+            digits += 1;
+            power -= 4 * i64::from(point);
+        } else if !point && rest.get(i) == Some(&b'.') {
+            point = true;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    if matches!(rest.get(i), Some(b'p' | b'P')) {
+        let down = rest.get(i + 1) == Some(&b'-');
+        let from = i + 1 + usize::from(matches!(rest.get(i + 1), Some(b'+' | b'-')));
+        let len = rest[from.min(rest.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if len > 0 {
+            i = from + len;
+            let n = rest[from..i].iter().fold(0i64, |n, d| {
+                n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
+            });
+            power = power.saturating_add(if down { -n } else { n });
+        }
+    }
+    Some((signed(scaled(n | u64::from(more), power)), sign + i))
+}
+
+/// N times two to POWER, rounded once, half to even. The last bit of a number of
+/// more than 60 bits may stand for smaller ones.
+fn scaled(n: u64, power: i64) -> f64 {
+    let bits = i64::from(u64::BITS - n.leading_zeros());
+    // Where the highest bit ends up.
+    let top = power.saturating_add(bits - 1);
+    if n == 0 || top < -1075 {
+        return 0.;
+    }
+    if top > 1023 {
+        return f64::INFINITY;
+    }
+    // A double has 53 bits, and fewer below 2^-1022.
+    let drop = (bits - 53).max(-1074 - power).max(0);
+    let whole = 1u128 << drop;
+    let (kept, rest) = (u128::from(n) / whole, u128::from(n) % whole);
+    let up = 2 * rest > whole || 2 * rest == whole && kept & 1 == 1;
+    let (n, power) = ((kept + u128::from(up)) as f64, (power + drop) as i32);
+    // powi divides by a power of two for a negative one, which 2^1074 is too
+    // large for. Each step is exact.
+    if power < -1000 {
+        n * 2f64.powi(power + 100) * 2f64.powi(-100)
+    } else {
+        n * 2f64.powi(power)
+    }
+}
+
+/// The number at the start of S and its length, when it is one that the
+/// language reads only by an option.
+pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
+    match NUMBERS.load(Relaxed) {
+        n if n == Numbers::Decimal as u8 => return None,
+        n if n == Numbers::Posix as u8 => return strtod_only(s),
+        _ => {}
+    }
+    let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let (base, from) = match &s[sign..] {
+        [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => (16, sign + 2),
+        // With a sign, a number that begins with 0 is decimal.
+        [b'0', b'0'..=b'7', ..] if sign == 0 => (8, 1),
+        _ => return None,
+    };
+    let (mut n, mut i) = (0., from);
+    while let Some(d) = s.get(i).and_then(|&b| char::from(b).to_digit(base)) {
+        n = n * f64::from(base) + f64::from(d);
+        i += 1;
+    }
+    if base == 8 && matches!(s.get(i), Some(b'8' | b'9' | b'.' | b'e' | b'E')) {
+        return None;
+    }
+    Some((if s[0] == b'-' { -n } else { n }, i))
+}
+
+/// The number at the start of S and its length, zero when no digit begins
+/// it. No blanks are skipped.
+fn decimal(s: &[u8]) -> (f64, usize) {
+    if let Some(found) = non_decimal(s) {
+        return found;
+    }
+    let negative = s.first() == Some(&b'-');
+    let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let (mut mantissa, mut digits, mut places) = (0u64, 0usize, 0i32);
+    let mut significant = 0usize;
+    let mut eat = |i: &mut usize| {
+        let from = *i;
+        while let Some(d) = s.get(*i).map(|b| b.wrapping_sub(b'0')).filter(|&d| d < 10) {
+            if significant < 19 {
+                mantissa = mantissa * 10 + u64::from(d);
+            }
+            significant += usize::from(significant > 0 || d != 0);
+            *i += 1;
+        }
+        *i - from
+    };
+    digits += eat(&mut i);
+    if s.get(i) == Some(&b'.') {
+        i += 1;
+        let n = eat(&mut i);
+        digits += n;
+        places = i32::try_from(n).unwrap_or(i32::MAX);
+    }
+    if digits == 0 {
+        return (0., 0);
+    }
+    let mut exponent = 0i32;
+    if matches!(s.get(i), Some(b'e' | b'E')) {
+        let mut j = i + 1;
+        let down = s.get(j) == Some(&b'-');
+        j += usize::from(matches!(s.get(j), Some(b'+' | b'-')));
+        if s.get(j).is_some_and(u8::is_ascii_digit) {
+            while let Some(d) = s.get(j).filter(|b| b.is_ascii_digit()) {
+                exponent = exponent
+                    .saturating_mul(10)
+                    .saturating_add(i32::from(d - b'0'));
+                j += 1;
+            }
+            i = j;
+            if down {
+                exponent = -exponent;
+            }
+        }
+    }
+    // Both the digits and the power of ten are exact, so one operation
+    // rounds correctly. Everything else takes the general conversion.
+    let scale = exponent.saturating_sub(places);
+    if significant <= 19 && mantissa <= 1 << 53 && scale.unsigned_abs() <= 22 {
+        let m = mantissa as f64;
+        let ten = TENS[scale.unsigned_abs() as usize];
+        let n = if scale < 0 { m / ten } else { m * ten };
+        return (if negative { -n } else { n }, i);
+    }
+    let n = std::str::from_utf8(&s[..i])
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.);
+    (n, i)
+}
+
+/// The number at the start of S, or 0.
+pub(super) fn prefix(s: &[u8]) -> f64 {
+    let s = s.trim_ascii_start();
+    let (n, len) = decimal(s);
+    if len == 0 && matches!(s.first(), Some(b'+' | b'-')) {
+        return signed_special(s.trim_ascii_end()).unwrap_or(0.);
+    }
+    n
+}
+
+/// The number S spells, when it spells one and nothing else.
+pub(super) fn looks_numeric(s: &[u8]) -> Option<f64> {
+    let first = *s.first()?;
+    if first > b'9' && NUMBERS.load(Relaxed) != Numbers::Posix as u8 {
+        return None;
+    }
+    let s = if first <= b' ' || *s.last()? <= b' ' {
+        s.trim_ascii()
+    } else {
+        s
+    };
+    let (n, len) = decimal(s);
+    if len == 0 {
+        return signed_special(s);
+    }
+    (len == s.len()).then_some(n)
+}
+
+#[test]
+fn numbers_read_and_write_as_the_library_does() {
+    for s in [
+        "0",
+        "1",
+        "-1",
+        "12.50",
+        ".5",
+        "5.",
+        "1e3",
+        "1e-3",
+        "1.5e+10",
+        "123456789012345678",
+        "1234567890123456789012",
+        "0.1",
+        "0.000001234",
+        "1e22",
+        "1e23",
+        "9007199254740993",
+        "1e308",
+        "1e400",
+        "-0",
+        "00012",
+        "4.35",
+        "2.675",
+        "1e-400",
+        "0.30000000000000004",
+    ] {
+        let expected: f64 = s.parse().unwrap();
+        assert_eq!(looks_numeric(s.as_bytes()), Some(expected), "{s}");
+        assert_eq!(prefix(format!(" {s}x").as_bytes()), expected, "{s}");
+    }
+    for s in [
+        "", " ", ".", "+", "-", "e5", "1x", "x1", "1 2", "+x", "inf", "nan", "1e", "0x1",
+    ] {
+        assert_eq!(looks_numeric(s.as_bytes()), None, "{s}");
+    }
+    assert_eq!(looks_numeric(b" +5 \n"), Some(5.));
+    assert_eq!(prefix(b"1e+x"), 1.);
+    assert_eq!(looks_numeric(b"-inf"), Some(f64::NEG_INFINITY));
+    let text = |n: f64| String::from_utf8(number(n).to_vec()).unwrap();
+    assert_eq!(text(-0.), "0");
+    assert_eq!(text(-9007199254740991.), "-9007199254740991");
+    assert_eq!(text(1e18), "1000000000000000000");
+}
+
+#[test]
+fn floats_match_the_general_formatter() {
+    for n in [
+        0.0,
+        1.0,
+        1.5,
+        0.1,
+        1.0 / 3.0,
+        123456.0,
+        1234567.0,
+        999999.5,
+        0.0001,
+        0.00001234,
+        1e100,
+        1e-100,
+        99999.95,
+        1e6,
+        0.5,
+        2.5,
+        12345.678,
+    ] {
+        for kind in ['e', 'f', 'g'] {
+            for precision in [0, 1, 2, 6, 10, 17] {
+                let expected =
+                    bu_fmt::number(&format!("%.{precision}{kind}"), &n.to_string()).unwrap();
+                let mut out = b"x".to_vec();
+                float(&mut out, n, kind as u8, precision);
+                assert_eq!(String::from_utf8(out).unwrap(), format!("x{expected}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn decimal_text_rounds_and_lays_out_as_a_double_does() {
+    for s in [
+        "0",
+        "1",
+        "-1.5",
+        "0.1",
+        "123456",
+        "1234567",
+        "999999.5",
+        "0.0001",
+        "0.00001234",
+        "99999.75",
+        "0.5",
+        "2.5",
+        "-12345.678",
+        "100",
+        "1000000",
+    ] {
+        for kind in ['e', 'g'] {
+            for flag in ["", "#"] {
+                // A double is not always the decimal it was read from, which
+                // shows past fifteen digits, and in a tie.
+                for precision in [0, 1, 2, 6, 10] {
+                    let layout = format!("%{flag}.{precision}{kind}");
+                    let expected = bu_fmt::number(&layout, s).unwrap();
+                    let mut out = Vec::new();
+                    decimal_float(&mut out, s, kind as u8, precision, !flag.is_empty());
+                    assert_eq!(String::from_utf8(out).unwrap(), expected, "{layout} {s}");
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    decimal_float(&mut out, &"9".repeat(400), b'e', 2, false);
+    out.push(b' ');
+    decimal_float(
+        &mut out,
+        &format!("0.{}25", "0".repeat(399)),
+        b'g',
+        1,
+        false,
+    );
+    assert_eq!(out, b"1.00e+400 2e-400");
+}

@@ -10,7 +10,7 @@
         "-f",
         "policy"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "whole"
     },
     {
@@ -29,7 +29,7 @@
         "-cq",
         "policy"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "wrong"
     },
     {
@@ -39,7 +39,7 @@
         "-f",
         "-"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "check-stdin-error",
@@ -47,7 +47,7 @@
         "-c",
         "-"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "check-includes",
@@ -56,7 +56,7 @@
         "-f",
         "policy"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "includes"
     },
     {
@@ -66,7 +66,7 @@
         "-f",
         "policy"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "loop"
     },
     {
@@ -78,7 +78,7 @@
           "hex": "70ff"
         }
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "bytes"
     },
     {
@@ -88,7 +88,7 @@
         "-f",
         "nothing"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "check-perms",
@@ -98,7 +98,7 @@
         "-f",
         "policy"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "whole"
     },
     {
@@ -233,7 +233,34 @@
         "-V"
       ],
       "source": "manual"
-    }
+    },
+    {
+      "id": "check-marks-the-word",
+      "argv": [
+        "-c",
+        "policy"
+      ],
+      "fixture": "check-marks-the-word",
+      "source": "gnu"
+    },
+    {
+      "id": "check-missing-include",
+      "argv": [
+        "-c",
+        "policy"
+      ],
+      "fixture": "check-missing-include",
+      "source": "gnu"
+    },
+    {
+      "id": "check-quiet-missing",
+      "argv": [
+        "-cq",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {"id": "check-unused-alias", "argv": ["-c", "-f", "-"], "source": "gnu"}
   ],
-  "provenance": "visudo(8) and sudoers(5). The host runner starts no script from a case directory, so the edit cases run in the guest, and visudo/tests/edit.rs covers hosts. The edit of the installed policy needs root. sudo/tests/policy.py covers it."
+  "provenance": "visudo(8) and sudoers(5). The policy of check-names-each-error has forms that only Wonderland's visudo refuses, and its messages for the other mistakes are the original's. The host runner starts no script from a case directory, so the edit cases run in the guest, and visudo/tests/edit.rs covers hosts. The edit of the installed policy needs root. sudo/tests/policy.py covers it."
 }

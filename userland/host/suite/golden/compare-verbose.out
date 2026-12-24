@@ -1,0 +1,28 @@
+Trying "zone.test"
+Received 91 bytes from {loopback}#29461 in {time} ms
+Trying "zone.test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;zone.test.			IN	SOA
+
+;; ANSWER SECTION:
+zone.test.		3600	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+
+Received 90 bytes from {loopback}#29461 in {time} ms
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;zone.test.			IN	SOA
+
+;; ANSWER SECTION:
+zone.test.		3600	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+
+Received 90 bytes from {loopback}#29461 in {time} ms

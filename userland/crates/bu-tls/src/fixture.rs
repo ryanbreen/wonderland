@@ -1,12 +1,16 @@
-//! Loopback-only test peer for btest, bcapture, and breplay. The identity is
+//! Loopback-only test peer for bcapture, breplay, and Breenix's own runner,
+//! btest. The identity is
 //! deliberately public and self-signed. Never put this in a trust store.
-pub mod quic;
-
+use super::exchange::{Secrets, X25519};
 use super::hello::*;
 use super::*;
-use std::net::TcpStream;
+use std::{net::TcpStream, sync::Mutex, time::Instant};
 
-fn bytes(hex: &str) -> Vec<u8> {
+pub mod quic;
+mod staple;
+pub use staple::Staple;
+
+pub(super) fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
@@ -27,6 +31,7 @@ fn der(tag: u8, fields: &[&[u8]]) -> Vec<u8> {
     out
 }
 const GX: &str = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296";
+const GY: &str = "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
 // The fixture's P-256 public point is the generator itself. With the
 // public test scalars d=k=1, r=Gx and s=(digest+r) mod n (FIPS 186-5).
 fn proof(input: &[u8]) -> Vec<u8> {
@@ -53,19 +58,48 @@ fn proof(input: &[u8]) -> Vec<u8> {
     }
     der(48, &[&der(2, &[&r]), &der(2, &[&s])])
 }
-/// A certificate for the loopback host, signed with its own key.
+/// A certificate for the loopback host.
 pub fn identity() -> Vec<u8> {
+    let address = std::net::Ipv4Addr::LOCALHOST.octets();
+    made(
+        &bytes("300c310a300806035504030c0154"),
+        &[&der(0x82, &[b"localhost"]), &der(0x87, &[&address])],
+    )
+}
+/// The host whose certificate has names that try to add lines to the output of
+/// a client, and that certificate.
+const FORGER: &[u8] = b"forger.test";
+fn forged() -> Vec<u8> {
+    let part = |oid: &str, text: &[u8]| {
+        let pair = [&bytes(oid)[..], &der(12, &[text])];
+        der(49, &[&der(48, &pair)])
+    };
+    let name = [
+        part("060355040a", b"a\n*  SSL certificate verify ok."),
+        part("0603550403", b"b\x1b[1m\r'\x7f\xc2\x9b"),
+    ];
+    made(
+        &der(48, &[&name.concat()]),
+        &[&der(0x81, &[b"c\nSubject:CN = forger.test"])],
+    )
+}
+/// The host whose certificate has an issuer, and a key only for key agreement, and
+/// both certificates. tests/data/generate.sh made them.
+const CHAIN: &[u8] = b"chain.test";
+fn chain() -> Vec<u8> {
+    let text = include_bytes!("../tests/data/chain.pem");
+    let end = b"-----END CERTIFICATE-----\n";
+    let ends = text.windows(end.len()).enumerate();
+    let mut ends = ends.filter(|(_, part)| part == end);
+    let second = ends.nth(1).map_or(0, |(at, _)| at + end.len());
+    text[..second].to_vec()
+}
+/// A certificate with one name for subject and issuer, and more names, signed
+/// with its own key.
+fn made(name: &[u8], names: &[&[u8]]) -> Vec<u8> {
     let alg = bytes("300a06082a8648ce3d040302");
-    let name = bytes("300c310a300806035504030c0154");
     let dates = der(48, &[b"\x17\r200101000000Z", b"\x17\r491231235959Z"]);
-    let pubkey = der(
-        3,
-        &[
-            &[0, 4],
-            &bytes(GX),
-            &bytes("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"),
-        ],
-    );
+    let pubkey = der(3, &[&[0, 4], &bytes(GX), &bytes(GY)]);
     let spki = der(
         48,
         &[
@@ -73,15 +107,9 @@ pub fn identity() -> Vec<u8> {
             &pubkey,
         ],
     );
-    // A CA certificate for localhost and the loopback address, so a client can
-    // name it with --cacert (RFC 5280 sections 4.2.1.6 and 4.2.1.9).
-    let names = der(
-        48,
-        &[
-            &der(0x82, &[b"localhost"]),
-            &der(0x87, &[&std::net::Ipv4Addr::LOCALHOST.octets()]),
-        ],
-    );
+    // A CA certificate, so a client can name it with --cacert (RFC 5280 sections
+    // 4.2.1.6 and 4.2.1.9).
+    let names = der(48, names);
     let extensions = der(
         48,
         &[
@@ -97,9 +125,9 @@ pub fn identity() -> Vec<u8> {
         &[
             &bytes("a003020102020101"),
             &alg,
-            &name,
+            name,
             &dates,
-            &name,
+            name,
             &spki,
             &der(0xa3, &[&extensions]),
         ],
@@ -117,6 +145,18 @@ pub fn key() -> Vec<u8> {
     )
 }
 
+/// A certificate like `identity`, with an RSA key, for the clients of TLS 1.2 that
+/// want one. tests/data/generate.sh made it.
+fn rsa() -> io::Result<Identity> {
+    let text = include_bytes!("../tests/data/site.pem");
+    Identity::read(text, text).map_err(io::Error::other)
+}
+
+/// The login that a server knows. It answers to the name TRAP with a group that
+/// no client should take.
+pub const LOGIN: (&[u8], &[u8]) = (b"user", b"secret");
+const TRAP: &[u8] = b"trap";
+
 /// What a fixture server chooses.
 #[derive(Clone, Copy)]
 pub struct Site<'a> {
@@ -130,9 +170,36 @@ pub struct Site<'a> {
     /// The only group to accept, or the first one that has a share.
     pub(crate) group: Option<u16>,
     pub(crate) suite: Option<u16>,
-    pub(crate) extended: bool,
+    /// Know the extended master secret, and the HMAC over what is encrypted.
+    pub extended: bool,
     pub(crate) ending: Option<[u8; 8]>,
     pub(crate) identity: Option<&'a Identity>,
+    /// Let clients take their sessions up again.
+    pub keep: Option<&'a Keep>,
+    /// The bytes that a client may send ahead of such a handshake, and whether
+    /// the server keeps to that.
+    pub early: u32,
+    pub takes: bool,
+    /// What to say about the certificate to a client that asks.
+    pub staple: Option<Staple>,
+}
+/// What a server remembers of its connections.
+#[derive(Default)]
+pub struct Keep(Mutex<Vec<Session>>);
+impl Keep {
+    /// Remember a session, whose name `make` gets.
+    fn add(&self, make: impl FnOnce(Vec<u8>) -> io::Result<Session>) -> io::Result<()> {
+        let mut list = self.0.lock().unwrap();
+        let mut name = vec![9; 32];
+        name[0] = list.len() as u8;
+        list.push(make(name)?);
+        Ok(())
+    }
+    fn find(&self, version: Version, name: &[u8]) -> Option<Session> {
+        let list = self.0.lock().unwrap();
+        let mut own = list.iter().filter(|s| s.version == version);
+        own.find(|s| s.name == name).cloned()
+    }
 }
 impl Default for Site<'_> {
     fn default() -> Self {
@@ -146,6 +213,10 @@ impl Default for Site<'_> {
             extended: true,
             ending: None,
             identity: None,
+            keep: None,
+            early: 0,
+            takes: true,
+            staple: None,
         }
     }
 }
@@ -157,11 +228,26 @@ struct Offer {
     suites: Vec<u8>,
     modern: bool,
     extended: bool,
+    /// The host that it asks for, with what is before the name (RFC 6066).
+    host: Vec<u8>,
+    /// The name for a login.
+    name: Option<Vec<u8>>,
+    /// Whether it knows the points of curves.
+    points: bool,
+    /// Whether it wants the HMAC of CBC over what is encrypted.
+    outside: bool,
     protocols: Vec<Vec<u8>>,
     schemes: Vec<u8>,
+    groups: Vec<u16>,
     shares: Vec<(u16, Vec<u8>)>,
     cookie: Vec<u8>,
+    /// The name of the ticket, and whether data follows.
+    ticket: Option<Vec<u8>>,
+    early: bool,
+    /// The transport parameters of QUIC.
     parameters: Vec<u8>,
+    /// Whether the client wants the status of the certificate.
+    status: bool,
     /// The whole message except for a cookie extension and the key shares.
     rest: Vec<u8>,
 }
@@ -178,10 +264,16 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
     while !ext.is_empty() {
         let kind = number(&mut ext, 2)?;
         let mut val = vector(&mut ext, 2)?;
-        if !matches!(kind, 44 | 51) {
+        if !matches!(kind, 41 | 42 | 44 | 51) {
             offer.rest.extend(extension(kind as u16, val));
         }
         match kind {
+            0 => offer.host = val.to_vec(),
+            10 => {
+                let groups = codes(&mut val)?.chunks_exact(2);
+                offer.groups = groups.map(|g| u16::from_be_bytes([g[0], g[1]])).collect();
+            }
+            5 => offer.status = val.starts_with(&[1]),
             13 => offer.schemes = codes(&mut val)?.to_vec(),
             16 => {
                 let mut list = vector(&mut val, 2)?;
@@ -189,7 +281,15 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                     offer.protocols.push(vector(&mut list, 1)?.to_vec());
                 }
             }
+            11 => offer.points = true,
+            12 => offer.name = Some(vector(&mut val, 1)?.to_vec()),
+            22 => offer.outside = true,
             23 => offer.extended = true,
+            41 => {
+                let mut list = vector(&mut val, 2)?;
+                offer.ticket = Some(vector(&mut list, 2)?.to_vec());
+            }
+            42 => offer.early = true,
             43 => {
                 let mut versions = vector(&mut val, 1)?.chunks_exact(2);
                 offer.modern = versions.any(|v| v == [3, 4]);
@@ -230,14 +330,39 @@ fn hello(random: &[u8], session: &[u8], suite: Suite, ext: &[u8]) -> Vec<u8> {
     hello.extend(sized(2, ext));
     message(2, &hello)
 }
+/// The signatures that it takes from a client.
+fn schemes() -> Vec<u8> {
+    SCHEMES.iter().flat_map(|own| own.to_be_bytes()).collect()
+}
+/// The CertificateStatus of RFC 6066 section 8.
+fn staple(site: &Site, client: &Offer) -> Option<Vec<u8>> {
+    let staple = site.staple.filter(|_| client.status)?;
+    Some([vec![1], sized(3, &staple.answer())].concat())
+}
 fn alpn(protocol: &Option<Vec<u8>>) -> Vec<u8> {
     let list = |name: &Vec<u8>| extension(16, &sized(2, &sized(1, name)));
     protocol.as_ref().map(list).unwrap_or_default()
 }
 
+/// A stream that tells whether this host has its other end, which is all that
+/// the fixture talks to.
+pub trait Local: Read + Write {
+    fn local(&self) -> io::Result<bool>;
+}
+impl Local for TcpStream {
+    fn local(&self) -> io::Result<bool> {
+        Ok(self.peer_addr()?.ip().is_loopback())
+    }
+}
+impl<S: Local> Local for Server<S> {
+    fn local(&self) -> io::Result<bool> {
+        self.stream.local()
+    }
+}
+
 /// The server's end of a connection.
-pub struct Server {
-    stream: TcpStream,
+pub struct Server<S = TcpStream> {
+    stream: S,
     tx: Traffic,
     rx: Traffic,
     pending: io::Cursor<Vec<u8>>,
@@ -247,12 +372,16 @@ pub struct Server {
     pub protocol: Option<Vec<u8>>,
     /// Whether the client showed a certificate and proved that it has the key.
     pub known: bool,
+    /// Whether the client took up an earlier session, and how many bytes it sent
+    /// ahead of the handshake that the server took.
+    pub resumed: bool,
+    pub ahead: usize,
 }
-impl Server {
-    /// Write a record for each part, all at once.
+impl<S: Read + Write> Server<S> {
+    /// Write a record for each part, or more for a long one, all at once.
     pub fn write_records(&mut self, parts: &[&[u8]]) -> io::Result<()> {
         let mut out = Vec::new();
-        for part in parts {
+        for part in parts.iter().flat_map(|part| part.chunks(16384)) {
             self.tx.send(&mut out, 23, part)?;
         }
         self.stream.write_all(&out)
@@ -262,7 +391,7 @@ impl Server {
         self.tx.send(&mut self.stream, 21, &[1, 0])
     }
 }
-impl Read for Server {
+impl<S: Read + Write> Read for Server<S> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         while !self.closed && self.pending.position() as usize == self.pending.get_ref().len() {
             match self.rx.recv(&mut self.stream, false)? {
@@ -275,7 +404,7 @@ impl Read for Server {
         self.pending.read(out)
     }
 }
-impl Write for Server {
+impl<S: Read + Write> Write for Server<S> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let n = data.len().min(16384);
         self.tx.send(&mut self.stream, 23, &data[..n])?;
@@ -286,8 +415,12 @@ impl Write for Server {
     }
 }
 
-/// Read the client's proof that it has the key of its certificate.
+/// Read the client's proof that it has the key of its certificate. The issuers
+/// that it shows stand in the order of RFC 5246 section 7.4.2.
 fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Result<()> {
+    let mut line = chain.to_vec();
+    cert::line_up(&mut line);
+    ensure(line == chain)?;
     let mut body = body;
     let scheme = number(&mut body, 2)? as u16;
     let proof = cert::Proof {
@@ -297,22 +430,28 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
         signature: vector(&mut body, 2)?,
     };
     ensure(body.is_empty())?;
-    cert::verify(chain, b"client", cert::Judge::Anyone, &proof)
+    cert::proven(chain, &proof)
 }
 
 /// Answer one handshake.
-pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
-    ensure(stream.peer_addr()?.ip().is_loopback())?;
-    let own = Identity::read(&identity(), &key()).map_err(io::Error::other)?;
-    let own = site.identity.unwrap_or(&own);
+pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
+    ensure(stream.local()?)?;
     let mut hs = Handshake::default();
     hs.log = hs.next(&mut stream, None, 1)?;
     let mut client = offer(&hs.log[4..])?;
+    let own = match &client.host[..] {
+        host if host.ends_with(FORGER) => forged(),
+        host if host.ends_with(CHAIN) => chain(),
+        _ => identity(),
+    };
+    let own = Identity::read(&own, &key()).map_err(io::Error::other)?;
+    let own = site.identity.unwrap_or(&own);
     ensure(client.cookie.is_empty())?;
     if site.newest == Version::Tls12 || !client.modern {
         return accept_older(stream, site, own, hs, client);
     }
     let suite = client.suite(site, [AES].into_iter().chain(MODERN))?;
+    let mut ahead = client.early;
     let version = extension(43, &[3, 4]);
     let missing = |group: &u16| client.shares.iter().all(|(g, _)| g != group);
     let group = site.group.filter(missing);
@@ -328,56 +467,116 @@ pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
         let retry = hello(&RETRY, &client.session, suite, &ext);
         plain(&mut stream, &retry)?;
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+        // Early data comes before the answer, and no longer counts.
+        while std::mem::take(&mut ahead) {
+            let (header, data) = frame(&mut stream, |_| ())?;
+            match header[0] {
+                20 | 23 => ahead = true,
+                _ => hs.pending.extend(data),
+            }
+        }
         let again = hs.next(&mut stream, None, 1)?;
         let first = client;
+        ensure(first.ticket.is_some() || !first.early)?;
         client = offer(&again[4..])?;
         // Nothing else may be new (section 4.1.2).
         ensure(client.cookie == cookie && client.rest == first.rest)?;
+        ensure(!client.early)?;
         ensure(client.shares == first.shares || group.is_some() && client.shares.len() == 1)?;
         hs.log = retried(suite.bits, &hs.log, &retry, &again);
     }
-    let retried = site.cookie.is_some().then_some(P256);
+    let kept = client.ticket.as_ref().zip(site.keep);
+    let kept = kept.and_then(|(name, keep)| keep.find(Version::Tls13, name));
+    let kept = kept.filter(|kept| kept.suite == suite);
+    if let Some(kept) = &kept {
+        // The binder comes last, and stands for all that is before it.
+        let mut own = hs.log.clone();
+        session::bind(&mut own, &[], suite.bits, &kept.secret);
+        ensure(ct_eq(&own, &hs.log))?;
+    }
     let choice = |group: &u16| client.shares.iter().find(|(g, _)| g == group);
-    let share = [site.group, retried, Some(X25519)];
+    let share = [site.group, Some(X25519)];
     let share = share.iter().flatten().find_map(choice);
-    let (group, peer) = share.ok_or_else(|| invalid("fixture requires X25519"))?;
-    let secrets = Secrets::new()?;
+    let share = share.or(client.shares.first());
+    let (group, peer) = share.ok_or_else(|| invalid("no key share"))?;
+    let (half, shared) = exchange::answer(*group, peer)?;
     let mut ext = version;
-    ext.extend(extension(51, &extension(*group, &secrets.public(*group))));
-    let shared = secrets.shared(*group, peer)?;
+    ext.extend(extension(51, &extension(*group, &half)));
+    if kept.is_some() {
+        ext.extend(extension(41, &[0, 0]));
+    }
+    let taken = ahead && site.takes && kept.is_some() && client.early;
+    let early = kept.as_ref().filter(|_| taken).map(|kept| {
+        let secret = session::early(suite.bits, &kept.secret);
+        Traffic::new(suite, derive(suite.bits, &secret, b"c e traffic", &hs.log))
+    });
     let reply = hello(&random::<32>()?, &client.session, suite, &ext);
     plain(&mut stream, &reply)?;
     hs.log.extend(reply);
-    let mut keys = Schedule::new(suite, &shared, &hs.log);
+    let secret = kept.as_ref().map(|kept| &kept.secret[..]);
+    let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
     let start = hs.log.len();
     let protocol = client.protocol(site);
-    hs.log.extend(message(8, &sized(2, &alpn(&protocol))));
-    if site.asks {
-        let schemes = extension(13, &sized(2, &SCHEMES));
+    let mut ext = alpn(&protocol);
+    if taken {
+        ext.extend(extension(42, &[]));
+    }
+    hs.log.extend(message(8, &sized(2, &ext)));
+    let resumed = kept.is_some();
+    if site.asks && !resumed {
+        let schemes = extension(13, &sized(2, &schemes()));
         hs.log
             .extend(message(13, &[vec![0], sized(2, &schemes)].concat()));
     }
-    let mut chain = Vec::new();
-    for raw in &own.chain {
-        chain.extend(sized(3, raw));
-        chain.extend([0, 0]);
+    if !resumed {
+        let mut chain = Vec::new();
+        for raw in &own.chain {
+            let staple = staple(site, &client).filter(|_| chain.is_empty());
+            let staple = staple.map(|staple| extension(5, &staple));
+            chain.extend(sized(3, raw));
+            chain.extend(sized(2, &staple.unwrap_or_default()));
+        }
+        hs.log
+            .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
+        let scheme = own.scheme(&client.schemes, true);
+        let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+        let signature = own.sign(scheme, &signed("server", suite.bits, &hs.log))?;
+        hs.log.extend(message(15, &extension(scheme, &signature)));
     }
-    hs.log
-        .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
-    let scheme = own.scheme(&client.schemes, true);
-    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
-    let signature = own.sign(scheme, &signed("server", suite.bits, &hs.log))?;
-    hs.log.extend(message(15, &extension(scheme, &signature)));
     hs.log.extend(message(20, &keys.server.finished(&hs.log)));
     // Exercise reassembly across a record boundary inside Certificate.
     keys.server
         .send(&mut stream, 22, &hs.log[start..start + 32])?;
     keys.server.send(&mut stream, 22, &hs.log[start + 32..])?;
-    let (rx, tx) = keys.application(&hs.log);
+    let (rx, mut tx) = keys.application(&hs.log);
+    let mut data = Vec::new();
+    if let Some(mut early) = early {
+        loop {
+            match early.recv(&mut stream, true)? {
+                (23, part) => data.extend(part),
+                (22, end) if end == [5, 0, 0, 0] => break hs.log.extend(end),
+                _ => return Err(invalid("unexpected early record")),
+            }
+        }
+    } else if ahead {
+        // Pass over what these keys do not open (section 4.2.10).
+        loop {
+            let (header, body) = frame(&mut stream, |_| ())?;
+            let raw = [&header[..], &body].concat();
+            let secret = keys.client.secret.clone().unwrap_or_default();
+            if header[0] == 23
+                && Traffic::new(suite, secret)
+                    .recv(&mut &raw[..], true)
+                    .is_ok()
+            {
+                break hs.pending = keys.client.recv(&mut &raw[..], true)?.1;
+            }
+        }
+    }
     let mut proven = false;
-    if site.asks {
+    if site.asks && !resumed {
         let cert = hs.next(&mut stream, Some(&mut keys.client), 11)?;
-        let chain = certificates(&cert[4..])?;
+        let Shown { chain, .. } = Shown::modern(&cert[4..], false)?;
         hs.log.extend(cert);
         if !chain.is_empty() {
             let verify = hs.next(&mut stream, Some(&mut keys.client), 15)?;
@@ -389,12 +588,31 @@ pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
     }
     let finish = hs.next(&mut stream, Some(&mut keys.client), 20)?;
     ensure(ct_eq(&finish[4..], &keys.client.finished(&hs.log)))?;
+    hs.log.extend(finish);
+    if let Some(keep) = site.keep {
+        let secret = keys.resumption(&hs.log);
+        let bits = suite.bits;
+        keep.add(|name| {
+            let mut ticket = vec![0, 0, 1, 0, 9, 8, 7, 6];
+            ticket.extend(sized(1, &name[..2]));
+            ticket.extend(sized(2, &name));
+            let early = extension(42, &site.early.to_be_bytes());
+            ticket.extend(sized(2, if site.early > 0 { &early } else { &[] }));
+            tx.send(&mut stream, 22, &message(4, &ticket))?;
+            let make = |nonce: &[u8]| label(bits, &secret, b"resumption", nonce, bits / 8);
+            let base = blank(Version::Tls13, suite);
+            let session = Session::ticket(&ticket, make, &base)?;
+            session.ok_or_else(|| invalid("a ticket without life"))
+        })?;
+    }
     Ok(Server {
         stream,
         tx,
         rx,
-        pending: io::Cursor::default(),
+        ahead: data.len(),
+        pending: io::Cursor::new(data),
         closed: false,
+        resumed,
         group: *group,
         version: Version::Tls13,
         protocol,
@@ -402,19 +620,62 @@ pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
     })
 }
 
-fn accept_older(
-    mut stream: TcpStream,
+/// A session that a server lets a client keep.
+pub fn session() -> Session {
+    blank(Version::Tls12, OLDER[0])
+}
+pub(crate) fn blank(version: Version, suite: Suite) -> Session {
+    Session {
+        version,
+        suite,
+        group: X25519,
+        secret: Vec::new(),
+        name: Vec::new(),
+        mask: 0,
+        life: std::time::Duration::from_secs(300),
+        since: Instant::now(),
+        early: 0,
+        extended: true,
+        protocol: None,
+        chain: Vec::new(),
+    }
+}
+
+/// The suite for a certificate, and the scheme to sign with.
+fn older_suite(site: &Site, own: &Identity, client: &Offer) -> io::Result<(Suite, u16)> {
+    let scheme = own.scheme(&client.schemes, false);
+    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+    let curved = cert::curved(scheme);
+    let mut fits = OLDER.to_vec();
+    fits.retain(|suite| {
+        let login = matches!(suite.by, By::Password | By::PasswordRsa);
+        (suite.by == By::Ecdsa) == curved && (client.name.is_some() || !login)
+    });
+    Ok((client.suite(site, fits)?, scheme))
+}
+fn accept_older<S: Local>(
+    mut stream: S,
     site: &Site,
     own: &Identity,
     mut hs: Handshake,
     client: Offer,
-) -> io::Result<Server> {
+) -> io::Result<Server<S>> {
     hs.older = true;
-    let scheme = own.scheme(&client.schemes, false);
-    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
-    let curve = matches!(scheme, 0x403 | 0x503);
-    let fits = OLDER.into_iter().filter(|(_, ecdsa)| *ecdsa == curve);
-    let suite = client.suite(site, fits.map(|(suite, _)| suite))?;
+    let spare = rsa()?;
+    let mut own = own;
+    let mut choice = older_suite(site, own, &client);
+    if choice.is_err() && site.identity.is_none() {
+        own = &spare;
+        choice = older_suite(site, own, &client);
+    }
+    let (suite, scheme) = choice?;
+    let login = matches!(suite.by, By::Password | By::PasswordRsa);
+    let name = client.name.as_deref().filter(|_| login).unwrap_or(LOGIN.0);
+    if name != LOGIN.0 && name != TRAP {
+        // unknown_psk_identity (RFC 5054 section 2.5.1.3)
+        stream.write_all(&[21, 3, 3, 0, 2, 2, 115])?;
+        return Err(invalid("unknown name"));
+    }
     let protocol = client.protocol(site);
     let extended = site.extended && client.extended;
     let mut random = random::<32>()?;
@@ -422,26 +683,112 @@ fn accept_older(
         random[24..].copy_from_slice(&ending);
     }
     let mut ext = extension(0xff01, &[0]);
-    ext.extend(extension(11, &[1, 0]));
+    if client.points {
+        ext.extend(extension(11, &[1, 0]));
+    }
+    // A site without the one lacks the other too.
+    let outside = site.extended && client.outside && suite.mac > 0;
+    if outside {
+        ext.extend(extension(22, &[]));
+    }
     if extended {
         ext.extend(extension(23, &[]));
     }
     ext.extend(alpn(&protocol));
     let start = hs.log.len();
-    hs.log.extend(hello(&random, &[], suite, &ext));
+    let kept = site.keep;
+    let kept = kept.and_then(|keep| keep.find(Version::Tls12, &client.session));
+    if let Some(kept) = kept.filter(|kept| kept.suite == suite && kept.extended == extended) {
+        hs.log.extend(hello(&random, &kept.name, suite, &ext));
+        plain(&mut stream, &hs.log[start..])?;
+        let randoms = [&random[..], &client.random].concat();
+        let (mut rx, mut tx) = Traffic::older(suite, &kept.secret, &randoms, outside);
+        let own = older::finished(suite.bits, &kept.secret, "server", &hs.log);
+        stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+        let own = message(20, &own);
+        tx.send(&mut stream, 22, &own)?;
+        hs.log.extend(own);
+        let (header, data) = frame(&mut stream, |_| ())?;
+        ensure(header[0] == 20 && data == [1])?;
+        let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
+        let want = older::finished(suite.bits, &kept.secret, "client", &hs.log);
+        ensure(ct_eq(&finish[4..], &want))?;
+        return Ok(Server {
+            stream,
+            tx,
+            rx,
+            pending: io::Cursor::default(),
+            closed: false,
+            resumed: true,
+            ahead: 0,
+            group: 0,
+            version: Version::Tls12,
+            protocol,
+            known: false,
+        });
+    }
+    let mut session = Vec::new();
+    if let Some(keep) = site.keep {
+        keep.add(|name| {
+            session.clone_from(&name);
+            let base = blank(Version::Tls12, suite);
+            Ok(Session {
+                name,
+                extended,
+                ..base
+            })
+        })?;
+    }
+    let staple = staple(site, &client);
+    if staple.is_some() {
+        ext.extend(extension(5, &[]));
+    }
+    hs.log.extend(hello(&random, &session, suite, &ext));
     let chain: Vec<u8> = own.chain.iter().flat_map(|raw| sized(3, raw)).collect();
-    hs.log.extend(message(11, &sized(3, &chain)));
-    let secrets = Secrets::new()?;
-    let group = site.group.unwrap_or(X25519);
-    let mut exchange = vec![3];
-    exchange.extend(group.to_be_bytes());
-    exchange.extend(sized(1, &secrets.public(group)));
-    let text = [&client.random[..], &random, &exchange].concat();
-    exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
-    hs.log.extend(message(12, &exchange));
-    if site.asks {
+    if suite.by != By::Password {
+        hs.log.extend(message(11, &sized(3, &chain)));
+    }
+    if let Some(staple) = staple.filter(|_| suite.by != By::Password) {
+        hs.log.extend(message(22, &staple));
+    }
+    let first = client.groups.first().copied();
+    let first = first.filter(|_| !client.groups.contains(&X25519));
+    let mut group = site.group.or(first).unwrap_or(X25519);
+    let secrets = Secrets::new(&[group])?;
+    let field = dh::Secret::named(2048)?;
+    let mut prime = bytes(srp::Host::SMALL);
+    let secret = super::random()?;
+    let host = login.then(|| srp::Host::new(&prime, LOGIN, secret));
+    let mut exchange = match (suite.by, &host) {
+        (_, Some(host)) => {
+            if name == TRAP {
+                prime[127] ^= 2;
+            }
+            let group = [sized(2, &prime), sized(2, &[2])].concat();
+            [group, sized(1, &srp::Host::SALT), sized(2, &host.public)].concat()
+        }
+        (By::Field, _) => {
+            let [modulus, base] = field.field();
+            [modulus, base, &field.public()]
+                .map(|own| sized(2, own))
+                .concat()
+        }
+        _ => {
+            let own = sized(1, &secrets.public(group)?);
+            [&[3], &group.to_be_bytes()[..], &own].concat()
+        }
+    };
+    if suite.by != By::Rsa {
+        let text = [&client.random[..], &random, &exchange].concat();
+        if suite.by != By::Password {
+            exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+        }
+        hs.log.extend(message(12, &exchange));
+    }
+    let asks = site.asks && suite.by != By::Password;
+    if asks {
         let mut ask = vec![2, 64, 1];
-        ask.extend(sized(2, &SCHEMES));
+        ask.extend(sized(2, &schemes()));
         ask.extend([0, 0]);
         hs.log.extend(message(13, &ask));
     }
@@ -449,15 +796,26 @@ fn accept_older(
     plain(&mut stream, &hs.log[start..])?;
 
     let mut chain = Vec::new();
-    if site.asks {
+    if asks {
         let cert = hs.next(&mut stream, None, 11)?;
-        chain = super::chain(&cert[4..], false)?;
+        chain = Shown::read(&cert[4..], false, false)?.chain;
         hs.log.extend(cert);
     }
     let exchange = hs.next(&mut stream, None, 16)?;
     let mut body = &exchange[4..];
-    let shared = secrets.shared(group, vector(&mut body, 1)?)?;
-    ensure(body.is_empty())?;
+    let shared = match (suite.by, &host) {
+        (_, Some(host)) => host.shared(&prime, vector(&mut body, 2)?),
+        (By::Rsa, _) => own.opened(vector(&mut body, 2)?),
+        (By::Field, _) => field.shared(vector(&mut body, 2)?).map(premaster::bare),
+        _ => Some(secrets.shared(group, vector(&mut body, 1)?)?),
+    };
+    let shared = shared.ok_or_else(|| invalid("no secret from the client"))?;
+    ensure(
+        body.is_empty() && (suite.by != By::Rsa || shared.len() == 48 && shared[..2] == [3, 3]),
+    )?;
+    if login || matches!(suite.by, By::Rsa | By::Field) {
+        group = 0;
+    }
     hs.log.extend(&exchange);
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
@@ -468,14 +826,19 @@ fn accept_older(
         hs.log.extend(verify);
     }
     let randoms = [&random[..], &client.random].concat();
-    let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms);
-    let (header, data) = frame(&mut stream)?;
+    let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms, outside);
+    let (header, data) = frame(&mut stream, |_| ())?;
     ensure(header[0] == 20 && data == [1])?;
     let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
     let want = older::finished(bits, &master, "client", &hs.log);
     ensure(ct_eq(&finish[4..], &want))?;
     hs.log.extend(finish);
     stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+    if let Some(keep) = site.keep {
+        let mut list = keep.0.lock().unwrap();
+        let mut own = list.iter_mut().filter(|own| own.name == session);
+        own.next().unwrap().secret.clone_from(&master);
+    }
     let finish = older::finished(bits, &master, "server", &hs.log);
     tx.send(&mut stream, 22, &message(20, &finish))?;
     Ok(Server {
@@ -484,6 +847,8 @@ fn accept_older(
         rx,
         pending: io::Cursor::default(),
         closed: false,
+        resumed: false,
+        ahead: 0,
         group,
         version: Version::Tls12,
         protocol,
@@ -523,8 +888,12 @@ fn answer(mut server: Server) -> io::Result<u16> {
 
 #[cfg(test)]
 mod tests {
+    use super::exchange::{P256, P384};
     use super::*;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::{
+        net::{Ipv4Addr, TcpListener},
+        sync::Arc,
+    };
 
     /// Fetch the answer of a site. Returns what the client agreed to, and
     /// the server's end of it.
@@ -555,12 +924,13 @@ mod tests {
     #[test]
     fn a_server_can_ask_again() {
         // The longer cookie pushes the second ClientHello past one record,
-        // and the last group has no share until the server asks for it.
+        // and the last groups have no share until the server asks for one.
         for (cookie, group, want) in [
-            (Some(32), None, P256),
-            (Some(20_000), None, P256),
+            (Some(32), None, X25519),
+            (Some(20_000), None, X25519),
             (Some(32), Some(P384), P384),
             (None, Some(P384), P384),
+            (None, Some(P256), P256),
         ] {
             let site = Site {
                 cookie,
@@ -577,7 +947,8 @@ mod tests {
     fn every_suite_in_both_versions() {
         let rsa = cert::tests::rsa_identity();
         let modern = MODERN.map(|suite| (suite.id, Version::Tls13, false));
-        let older = OLDER.map(|(suite, curve)| (suite.id, Version::Tls12, !curve));
+        let known = |by| !matches!(by, By::Ecdsa | By::Password);
+        let older = OLDER.map(|suite| (suite.id, Version::Tls12, known(suite.by)));
         for (id, version, rsa_key) in modern.into_iter().chain(older) {
             for extended in [true, false] {
                 let site = Site {
@@ -592,6 +963,7 @@ mod tests {
                 let settings = Settings {
                     protocols: &[b"three", b"two"],
                     identity: rsa_key.then_some(&rsa),
+                    login: Some(LOGIN),
                     ..Settings::default()
                 };
                 let (got, protocol, _, known) = fetch(site, settings).unwrap();
@@ -599,6 +971,106 @@ mod tests {
                 assert_eq!(known, extended && rsa_key, "{id:x}");
             }
         }
+    }
+
+    /// What `Settings::extended` and `Settings::outside` ask for has to be there,
+    /// but not in a version or a suite that is safe without it.
+    #[test]
+    fn older_servers_lack_what_the_user_asks_for() {
+        for (id, version, extended, outside, wrong) in [
+            (0xc02b, Version::Tls12, true, false, Some(Fault::Extended)),
+            (0xc02b, Version::Tls12, false, true, None),
+            (0xc009, Version::Tls12, true, true, Some(Fault::Outside)),
+            (0xc009, Version::Tls12, false, false, None),
+            (0x1301, Version::Tls13, true, true, None),
+        ] {
+            for has in [true, false] {
+                let site = Site {
+                    newest: version,
+                    suite: Some(id),
+                    extended: has,
+                    ..Site::default()
+                };
+                let settings = Settings {
+                    extended,
+                    outside,
+                    ..Settings::default()
+                };
+                let found = fetch(site, settings).err();
+                let found = found.and_then(|error| Fault::of(&error));
+                let wrong = wrong.filter(|_| !has);
+                assert_eq!(found, wrong, "{id:x} {extended} {outside} {has}");
+            }
+        }
+    }
+
+    /// Without a usable group, TLS 1.2 is left with the exchanges that have none.
+    #[test]
+    fn no_group_at_all() {
+        let rsa = cert::tests::rsa_identity();
+        let site = Site {
+            identity: Some(&rsa),
+            ..Site::default()
+        };
+        let older = Settings {
+            groups: &[0],
+            newest: Version::Tls12,
+            ..Settings::default()
+        };
+        for (suite, works) in [(0x2f, true), (0x33, true), (0xc013, false)] {
+            let site = Site {
+                suite: Some(suite),
+                ..site
+            };
+            assert_eq!(fetch(site, older).is_ok(), works, "{suite:x}");
+        }
+        let newest = Version::Tls13;
+        assert!(fetch(site, Settings { newest, ..older }).is_err());
+    }
+
+    /// A login needs the right name and password, in a known group. Without one,
+    /// a server cannot choose a suite that has no certificate.
+    #[test]
+    fn logins() {
+        let site = Site {
+            newest: Version::Tls12,
+            ..Site::default()
+        };
+        let suites = &[0xc020];
+        for (login, want) in [
+            (Some(LOGIN), None),
+            (Some((LOGIN.0, &b"other"[..])), Some(20)),
+            (Some((b"nobody", LOGIN.1)), Some(115)),
+            (Some((TRAP, LOGIN.1)), Some(71)),
+            (None, Some(80)),
+        ] {
+            let settings = Settings {
+                login,
+                suites,
+                ..Settings::default()
+            };
+            let got = fetch(site, settings).err();
+            assert_eq!(got.is_some(), want.is_some(), "{want:?} {got:?}");
+        }
+        // A server that chooses it anyway.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let mut hs = Handshake::default();
+            hs.next(&mut stream, None, 1).unwrap();
+            let suite = *OLDER.iter().find(|suite| suite.id == 0xc020).unwrap();
+            let own = hello(&[7; 32], &[], suite, &extension(0xff01, &[0]));
+            plain(&mut stream, &own).unwrap();
+            // The alert: illegal parameter.
+            assert_eq!(frame(&mut stream, |_| ()).unwrap().1, [2, 47]);
+        });
+        let settings = Settings {
+            trust: Trust::Anyone,
+            ..Settings::default()
+        };
+        assert!(Client::connect(socket, b"127.0.0.1", &settings).is_err());
+        worker.join().unwrap();
     }
 
     /// A client keeps to its lists, whatever the server would like.
@@ -623,7 +1095,14 @@ mod tests {
                 Version::Tls13 => ([0x1302], 0x1301),
                 Version::Tls12 => ([0xc02c], 0xc02b),
             };
-            let agreed = fetch(site(version, None, Some(P384)), only(&id, &[P384], &[]));
+            let curve = Identity::read(&identity(), &key()).unwrap();
+            let site = |newest, suite, group| Site {
+                identity: Some(&curve),
+                ..site(newest, suite, group)
+            };
+            // The certificate of the fixture has a key on P-256.
+            let groups = [P384, P256];
+            let agreed = fetch(site(version, None, Some(P384)), only(&id, &groups, &[]));
             assert_eq!(agreed.unwrap().2, P384);
             assert!(fetch(site(version, Some(other), None), only(&id, &[], &[])).is_err());
             assert!(fetch(site(version, None, None), only(&id, &[], &[0x403])).is_ok());
@@ -690,7 +1169,7 @@ mod tests {
                 quiet
             };
             if newest == Version::Tls13 {
-                let ticket = message(4, &[0; 13]);
+                let ticket = message(4, &[0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 1, 7, 0, 0]);
                 server.tx.send(&mut server.stream, 22, &ticket).unwrap();
                 assert!(quiet(&mut client));
             }
@@ -753,6 +1232,154 @@ mod tests {
             };
             assert!(fetch(site, known).is_err());
             assert!(fetch(site, only_older).is_ok());
+        }
+    }
+
+    /// Notes the messages and the alerts of a connection.
+    #[derive(Default)]
+    struct Heard(std::sync::Mutex<Vec<(bool, u8)>>);
+    impl Watch for Heard {
+        fn piece(&self, out: bool, _: Version, piece: Piece, data: &[u8]) {
+            let kind = match piece {
+                Piece::Message => data[0],
+                Piece::Alert => 100 + data[1],
+                Piece::Change => 200,
+                Piece::Header | Piece::Kind => return,
+            };
+            self.0.lock().unwrap().push((out, kind));
+        }
+    }
+    #[test]
+    fn steps_are_told() {
+        let run = |newest| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let site = Site {
+                newest,
+                ..Site::default()
+            };
+            let settings = Settings {
+                watch: Some(&watch),
+                ..Settings::default()
+            };
+            fetch(site, settings).unwrap();
+            let told = std::mem::take(&mut *heard.0.lock().unwrap());
+            let side = |own: bool| {
+                let told = told.iter().filter(move |(out, _)| *out == own);
+                told.map(|(_, kind)| *kind).collect::<Vec<_>>()
+            };
+            (side(true), side(false))
+        };
+        // The numbers of RFC 8446 section 4, and of RFC 5246 section 7.4. A
+        // server with TLS 1.2 does not have its change of keys told.
+        let (out, back) = run(Version::Tls13);
+        assert_eq!(out, [1, 200, 20]);
+        assert_eq!(back[..5], [2, 8, 11, 15, 20]);
+        let (out, back) = run(Version::Tls12);
+        assert_eq!(out, [1, 16, 200, 20]);
+        assert_eq!(back[..5], [2, 11, 12, 14, 20]);
+    }
+
+    /// Keeps what the server lets a client take up again.
+    #[derive(Default)]
+    struct Held(std::sync::Mutex<Option<Session>>);
+    impl Watch for Held {
+        fn session(&self, session: Session) {
+            *self.0.lock().unwrap() = Some(session);
+        }
+    }
+    #[test]
+    fn sessions_go_on() {
+        let request = b"GET /secure HTTP/1.1\r\n\r\n";
+        let keep = Keep::default();
+        // Each connection takes up the session of the one before it.
+        let run = |site: Site, held: &Arc<Held>, last: Option<&Session>, early| {
+            let watch: Arc<dyn Watch> = held.clone();
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let server = accept(listener.accept().unwrap().0, &site).unwrap();
+                    answer(server).unwrap();
+                });
+                let settings = Settings {
+                    trust: Trust::Anyone,
+                    session: last,
+                    watch: Some(&watch),
+                    early,
+                    ..Settings::default()
+                };
+                let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+                // No session counts before the caller accepts the server.
+                assert!(last.is_some() || held.0.lock().unwrap().is_none());
+                client.keep();
+                let ahead = early.filter(|_| last.is_some_and(|l| l.early > 0 && l.fresh()));
+                assert_eq!(client.ahead(), ahead.map_or(0, <[u8]>::len));
+                client.write_all(&request[client.early()..]).unwrap();
+                let mut response = Vec::new();
+                client.read_to_end(&mut response).unwrap();
+                assert!(response.ends_with(b"tls\n"));
+                assert_eq!(client.certificates(), [identity()]);
+                (client.resumed(), client.early())
+            })
+        };
+        let modern = Site {
+            keep: Some(&keep),
+            early: 1000,
+            ..Site::default()
+        };
+        let older = Site {
+            newest: Version::Tls12,
+            ..modern
+        };
+        let short = Site {
+            extended: false,
+            ..older
+        };
+        let again = Site {
+            cookie: Some(9),
+            ..modern
+        };
+        let refuses = Site {
+            takes: false,
+            ..modern
+        };
+        let early = Some(&request[..]);
+        let all = request.len();
+        for (site, early, taken) in [
+            (modern, None, 0),
+            (modern, early, all),
+            (refuses, early, 0),
+            (again, early, 0),
+            (again, None, 0),
+            (older, None, 0),
+            (short, early, 0),
+        ] {
+            let held = Arc::new(Held::default());
+            assert_eq!(run(site, &held, None, None), (false, 0));
+            let first = held.0.lock().unwrap().take().unwrap();
+            assert_eq!(
+                first.early(),
+                if site.newest == Version::Tls13 {
+                    1000
+                } else {
+                    0
+                }
+            );
+            assert_eq!(run(site, &held, Some(&first), early), (true, taken));
+            // A server that knows nothing of it does the whole handshake.
+            let fresh = Keep::default();
+            let forgets = Site {
+                keep: Some(&fresh),
+                ..site
+            };
+            assert_eq!(run(forgets, &held, Some(&first), early), (false, 0));
+            // Nothing goes ahead with a session that got too old.
+            let old = Session {
+                life: std::time::Duration::ZERO,
+                ..first
+            };
+            assert_eq!(run(site, &held, Some(&old), early), (false, 0));
         }
     }
 }

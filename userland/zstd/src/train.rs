@@ -84,7 +84,7 @@ pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
         return Err(failed("Parameter is out of bound"));
     }
     let samples: Vec<&[u8]> = samples.iter().map(|s| &s[..]).collect();
-    let made = train(&samples, t).map_err(|e| failed(&e.to_string()))?;
+    let made = train(&samples, t).map_err(|e| failed(&bu_diag::file_error(&e)))?;
     let made = made.ok_or_else(|| failed("the segments are larger than the dictionary"))?;
     if t.k.is_none() || t.d.is_none() {
         say(&format!(
@@ -134,7 +134,10 @@ fn place(name: &OsStr, data: &[u8], samples: &[(u64, u64)]) -> io::Result<bool> 
             path = fs::canonicalize(name)?;
             mode = Some(m.mode() & 0o777);
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        // A link that leads to no file yet stays, and its target is made.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            path = crate::landing(&path);
+        }
         Err(e) => return Err(e),
     }
     let temp = path.with_file_name(format!(".zstd-{}", std::process::id()));

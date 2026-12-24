@@ -843,6 +843,35 @@
         "a"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "leading-repetition", "argv": ["-En", "*a|(+b|^{1}c)[(*]"], "source": "gnu"},
+    {"id": "obsolete-offsets", "argv": ["-ub", "b"], "source": "gnu"},
+    {"id": "perl-group", "argv": ["-P", "(a"], "source": "gnu"},
+    {"id": "perl-class", "argv": ["-P", "[z-a]"], "source": "gnu"},
+    {"id": "extra-close", "argv": ["a\\)"], "source": "gnu"},
+    {"id": "reversed-interval", "argv": ["-nE", "^{3,2}b$"], "source": "gnu"},
+    {"id": "oversized-interval", "argv": ["-E", "^{40000}b$"], "source": "gnu"},
+    {"id": "oversized-repeat", "argv": ["-E", "a{40000}"], "source": "gnu"},
+    {"id": "anchored-plus", "argv": ["-n", "^\\+b"], "source": "gnu"},
+    {"id": "blank-counts", "argv": ["-n", "-m", " 1", "-A", "\t+1", "a"], "source": "gnu"},
+    {"id": "fixed-set", "argv": ["-nF", "-e", "a.b*", "-e", "^x", "-e", "[y]"], "source": "gnu"},
+    {"id": "anchored-lines", "argv": ["-vn", "^#"], "source": "gnu"},
+    {"id": "word-lines", "argv": ["-nw", "the"], "source": "gnu"},
+    {"id": "count-ends", "argv": ["-c", "x$"], "source": "gnu"},
+    {"id": "stacked-intervals", "argv": ["-Eno", "-e", "a{1,2}?", "-e", "abc", "-e", "b{2}?c"], "source": "gnu"},
+    {"id": "invert-first", "argv": ["-Evq", "([a-z]+)\\1!"], "source": "gnu"},
+    {"id": "invert-first-name", "argv": ["-Evl", "([a-z]+)\\1!"], "source": "gnu"},
+    {"id": "perl-comment", "argv": ["-oP", "a(?#c)+b"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-octal", "argv": ["-oP", "\\141\\o{142}[\\143]"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-code-point", "argv": ["-oP", "\\N{U+61}\\N"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-control", "argv": ["-cP", "a\\cAb"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-utf", "argv": ["-oP", "(*UTF8)é."], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-case-escape", "argv": ["-P", "\\Lab"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-many-groups", "argv": ["-oP", "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "perl-property", "argv": ["-P", "\\p{L}"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "perl-recursion", "argv": ["-P", "\\((?R)?\\)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "perl-condition", "argv": ["-P", "(a)?(?(1)b|c)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "perl-branch-reset", "argv": ["-P", "(?|(a)|(b))"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "perl-verb", "argv": ["-P", "a(*SKIP)(*FAIL)|b"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

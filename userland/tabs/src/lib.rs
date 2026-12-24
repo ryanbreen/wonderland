@@ -15,7 +15,7 @@ Use +N for relative stops. Inspect with -d and suppress changes with -n.";
 struct Failure(Vec<u8>);
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Self {
-        Self(format!("tabs: {e}\n").into_bytes())
+        Self(format!("tabs: {}\n", bu_diag::file_error(&e)).into_bytes())
     }
 }
 fn invalid() -> Failure {

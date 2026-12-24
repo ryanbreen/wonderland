@@ -1,7 +1,7 @@
 //! The record that `log` writes.
 
-/// One authentication-log record (`docs/users/design.md`, section 3,
-/// "Logging"): `<ISO time> <program>[pid] user= target= tty= result= cmd=`.
+/// One authentication-log record: `<ISO time> <program>[pid] user= target= tty=
+/// result= cmd=`.
 pub struct Record<'a> {
     pub program: &'a str,
     /// The account acting: the real user's name, or its uid.

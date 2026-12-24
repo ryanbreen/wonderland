@@ -1,18 +1,30 @@
 //! top(1) §3a. Keep numbers unscaled for sorting. Each process owns one
 //! lazily populated set of expensive records, shared by its threads and windows.
+//! What a thread can have of its own is read for each thread.
 use super::{number, window, Window};
 use bu_proc::{Fields, Proc, Stat};
 use std::{cell::OnceCell, collections::BTreeMap, rc::Rc};
 
 pub(super) struct Process {
-    pub pid: u32,
-    pub args: Vec<Vec<u8>>,
+    shared: Rc<Shared>,
+    /// Where to read what the thread has of its own.
+    thread: Option<Proc>,
     user: Vec<u8>,
     status: Fields,
+    io: OnceCell<Fields>,
+}
+impl std::ops::Deref for Process {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+pub(super) struct Shared {
+    pub pid: u32,
+    pub args: Vec<Vec<u8>>,
     pages: Vec<u64>,
     env: OnceCell<Vec<Vec<u8>>>,
     exe: OnceCell<Vec<u8>>,
-    io: OnceCell<Fields>,
     maps: OnceCell<BTreeMap<&'static str, u64>>,
 }
 fn value(fields: &Fields, key: &[u8], n: usize) -> Option<u64> {
@@ -25,8 +37,15 @@ fn value(fields: &Fields, key: &[u8], n: usize) -> Option<u64> {
     )
 }
 impl Process {
-    pub fn read(p: &Proc, pid: u32, users: &mut BTreeMap<u32, Vec<u8>>) -> Self {
-        let status = p.status(pid).unwrap_or_default();
+    pub fn read(
+        p: &Proc,
+        shared: &Rc<Shared>,
+        tid: Option<u32>,
+        users: &mut BTreeMap<u32, Vec<u8>>,
+    ) -> Self {
+        let pid = shared.pid;
+        let thread = tid.map(|tid| p.thread(pid, tid));
+        let status = thread.as_ref().unwrap_or(p).status(pid).unwrap_or_default();
         let user = value(&status, b"Uid", 1)
             .map(|n| {
                 let id = n as u32;
@@ -36,6 +55,28 @@ impl Process {
                     .clone()
             })
             .unwrap_or_else(|| b"?".to_vec());
+        Self {
+            shared: shared.clone(),
+            thread,
+            user,
+            status,
+            io: OnceCell::new(),
+        }
+    }
+    /// `p`, with the thread's own files in place of its process's.
+    pub fn own<'a>(&'a self, p: &'a Proc) -> &'a Proc {
+        self.thread.as_ref().unwrap_or(p)
+    }
+    pub fn matches(&self, w: &Window) -> bool {
+        w.filter.as_ref().is_none_or(|f| {
+            (0..4)
+                .any(|i| (f.any || i == 1) && value(&self.status, b"Uid", i) == Some(f.uid.into()))
+                != f.invert
+        })
+    }
+}
+impl Shared {
+    pub fn read(p: &Proc, pid: u32) -> Self {
         let pages = p
             .read(format!("{pid}/statm"))
             .unwrap_or_default()
@@ -45,22 +86,12 @@ impl Process {
             .collect();
         Self {
             pid,
-            user,
-            status,
             pages,
             args: p.cmdline(pid).unwrap_or_default(),
             env: OnceCell::new(),
             exe: OnceCell::new(),
-            io: OnceCell::new(),
             maps: OnceCell::new(),
         }
-    }
-    pub fn matches(&self, w: &Window) -> bool {
-        w.filter.as_ref().is_none_or(|f| {
-            (0..4)
-                .any(|i| (f.any || i == 1) && value(&self.status, b"Uid", i) == Some(f.uid.into()))
-                != f.invert
-        })
     }
     // proc_pid_smaps(5). Breenix maps::report emits Anonymous as the whole
     // mapping's Rss for anonymous VMAs. Split those by the maps p/s flag.
@@ -107,10 +138,12 @@ impl Process {
         }
         sums
     }
+}
+impl Process {
     fn counter(&self, p: &Proc, name: &str) -> Option<u64> {
         let get = |key: &[u8], i| value(&self.status, key, i);
-        // proc_pid_statm(5) page counts, 4 KiB on both Breenix targets.
-        let pages = |i: usize| self.pages.get(i)?.checked_mul(4);
+        // proc_pid_statm(5) counts pages.
+        let pages = |i: usize| Some(self.pages.get(i)?.checked_mul(p.page())? / 1024);
         let total = |key: &str| self.maps.get_or_init(|| self.totals(p)).get(key).copied();
         match name {
             "UID" => get(b"Uid", 1),
@@ -135,7 +168,8 @@ impl Process {
                     _ => b"syscw",
                 };
                 let io = self.io.get_or_init(|| {
-                    p.read(format!("{}/io", self.pid))
+                    self.own(p)
+                        .read(format!("{}/io", self.pid))
                         .unwrap_or_default()
                         .split(|&b| b == b'\n')
                         .filter_map(|line| {
@@ -190,6 +224,23 @@ impl Process {
                 .collect::<Vec<_>>()
                 .join(&b','),
             "ENVIRON" => self.environ(p).join(&b' '),
+            "CGROUPS" => self
+                .own(p)
+                .control_groups(self.pid)
+                .unwrap_or_default()
+                .join(&b','),
+            "CGNAME" => self
+                .own(p)
+                .control_groups(self.pid)
+                .ok()
+                .and_then(|mut groups| groups.pop())
+                .unwrap_or_default(),
+            "LXC" => self
+                .own(p)
+                .control_groups(self.pid)
+                .ok()
+                .and_then(|groups| Some(bu_proc::container(groups.last()?)?.to_vec()))
+                .unwrap_or_default(),
             "EXE" => self
                 .exe
                 .get_or_init(|| {
@@ -227,7 +278,15 @@ impl Row {
     pub fn value(&self, p: &Proc, w: &Window, name: &str) -> Value {
         use Value::*;
         let stat = |i| self.stat.field(i).map_or(Missing, Number);
-        let rss = self.stat.field(24).map(|n| n.max(0) * 4);
+        // Linux keeps the count of proc_pid_stat(5) in batches for each processor.
+        // The one in proc_pid_status(5) is exact.
+        let rss = value(&self.process.status, b"VmRSS", 0)
+            .map(i128::from)
+            .or_else(|| {
+                self.stat
+                    .field(24)
+                    .map(|n| n.max(0) * i128::from(p.page()) / 1024)
+            });
         let process = &self.process;
         match name {
             "PID" => stat(1),
@@ -249,6 +308,27 @@ impl Row {
             "TGID" => Number(process.pid.into()),
             "vMn" => Number(self.faults[0].into()),
             "vMj" => Number(self.faults[1].into()),
+            "WCHAN" => {
+                let task = (self.stat.pid != process.pid).then_some(self.stat.pid);
+                Text(p.wait_channel(process.pid, task))
+            }
+            "NU" => self
+                .stat
+                .field(39)
+                .filter(|_| !p.native())
+                .map_or(Missing, |cpu| Number(bu_proc::memory_node(cpu))),
+            "OOMa" => p
+                .integer(process.pid, "oom_score_adj")
+                .map_or(Missing, Number),
+            "OOMs" => p.integer(process.pid, "oom_score").map_or(Missing, Number),
+            "AGID" => p
+                .autogroup(process.pid)
+                .map_or(Missing, |(id, _)| Number(id)),
+            "AGNI" => p.autogroup(process.pid).map_or(Missing, |(_, n)| Number(n)),
+            "LOGID" => process
+                .own(p)
+                .login_user(process.pid)
+                .map_or(Missing, |id| Number(id.into())),
             "nDRT" => Number(0), // top(1) §3a: obsolete, always zero.
             "S" => Number(self.stat.state.into()),
             "TIME" | "TIME+" => Number(
@@ -279,6 +359,10 @@ impl Row {
             } else {
                 self.stat.comm.clone()
             }),
+            name if name.starts_with("ns") => process
+                .own(p)
+                .namespace(process.pid, &name[2..].to_ascii_lowercase())
+                .map_or(Missing, |id| Number(id.into())),
             name if window::text(name) => Text(process.bytes(p, name)),
             _ => process
                 .counter(p, name)
@@ -357,7 +441,7 @@ impl Value {
                 }
                 "%MEM" => format!("{:.1}", super::frame::percent(n as u64, total)),
                 // top(1) §5e. Use six cells for bytes and four for counts
-                // to match the procps 4.0.4 examples on #3895.
+                // as procps 4.0.4 does.
                 "ioR" | "ioW" => super::frame::scaled(n as u64, width, 0, "kmgtpe", 1),
                 name if window::counter(name) => {
                     super::frame::scaled(n as u64, width.min(4), 0, "kmgtpe", 0)

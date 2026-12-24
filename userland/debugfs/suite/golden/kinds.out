@@ -1,0 +1,155 @@
+debugfs: stat big
+Inode: 12   Type: regular    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User: 70000   Group: 100000   Project:     0   Size: 14500
+File ACL: 0
+Links: 1   Blockcount: 32
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0-11):26-37, (IND):38, (12-14):39-41
+TOTAL: 16
+
+debugfs: stat note
+Inode: 17   Type: regular    Mode:  04755   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 6
+File ACL: 0
+Links: 2   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+ mtime: 0x368d8ca5:00000000 -- Sat Jan  2 03:04:05 1999
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):43
+TOTAL: 1
+
+debugfs: stat /docs
+Inode: 14   Type: directory    Mode:  0755   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 1024
+File ACL: 0
+Links: 3   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):42
+TOTAL: 1
+
+debugfs: stat link
+Inode: 21   Type: symlink    Mode:  0777   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 4
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Fast link dest: "note"
+debugfs: stat long
+Inode: 22   Type: symlink    Mode:  0777   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 66
+File ACL: 0
+Links: 1   Blockcount: 2
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(0):48
+TOTAL: 1
+
+debugfs: stat pipe
+Inode: 23   Type: FIFO    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 0
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+
+debugfs: stat disk
+Inode: 13   Type: block special    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 0
+File ACL: 0
+Links: 1   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Device major/minor number: 08:17 (hex 08:11)
+debugfs: stat holes
+Inode: 20   Type: regular    Mode:  0644   Flags: 0x0
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 20003
+File ACL: 0
+Links: 1   Blockcount: 4
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2cf905:00000000 -- Thu Dec 24 10:50:45 2026
+ atime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+ mtime: 0x66829a40:00000000 -- Mon Jul  1 12:00:00 2024
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+BLOCKS:
+(IND):46, (19):47
+TOTAL: 2
+
+debugfs: stat <1>
+Inode: 1   Type: bad type    Mode:  0000   Flags: 0x0
+Generation: 0    Version: 0x00000000
+User:     0   Group:     0   Size: 0
+File ACL: 0
+Links: 0   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ctime: 0x6553f100 -- Tue Nov 14 22:13:20 2023
+atime: 0x6553f100 -- Tue Nov 14 22:13:20 2023
+mtime: 0x6553f100 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 0
+BLOCKS:
+
+debugfs: stat <32>
+Inode: 32   Type: bad type    Mode:  0000   Flags: 0x0
+Generation: 0    Version: 0x00000000
+User:     0   Group:     0   Size: 0
+File ACL: 0
+Links: 0   Blockcount: 0
+Fragment:  Address: 0    Number: 0    Size: 0
+ctime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+atime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+mtime: 0x00000000 -- Thu Jan  1 00:00:00 1970
+Size of extra inode fields: 0
+BLOCKS:
+
+debugfs: cat long
+/a/target/that/is/too/long/to/fit/in/the/inode/itself/of/this/linkdebugfs: blocks big
+26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 
+debugfs: blocks holes
+46 47 
+debugfs: blocks long
+48 
+debugfs: blocks docs
+42 

@@ -6,6 +6,9 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-crc = { path = "../bu-crc" }
+bu-mount = { path = "../bu-mount" }
+bu-sys = { path = "../bu-sys" }
 bu-uuid = { path = "../bu-uuid" }
 
 [lints]

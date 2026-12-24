@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_proc::Proc;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     ffi::{OsStr, OsString},
     fs,
@@ -213,7 +213,6 @@ impl Args {
             ..Self::default()
         };
         let (allowed, required, optional): (&[u8], &[u8], &[u8]) = match name {
-            "iostat" => (b"cdhkmGstUxyzfpgH", b"fg", b"p"),
             "pidstat" => (b"dHhIlRrstUuvwCGp", b"CGp", b"U"),
             "sadc" | "sa1" => (b"CDFfLS", b"CS", b""),
             "sadf" => (b"CdJjpxUTPse", b"P", b"se"),
@@ -248,11 +247,6 @@ impl Args {
                     continue;
                 }
             }
-            if options && b == b"+f" && name == "iostat" {
-                o.values
-                    .insert(b'+', iter.next().ok_or_else(bad)?.as_bytes().to_vec());
-                continue;
-            }
             if options && b == b"--" {
                 exporting = false;
                 options = name == "sadf";
@@ -268,8 +262,7 @@ impl Args {
                 }
                 match b {
                     b"--boot" | b"--sleep" | b"--rotate" if name == "sa1" => o.flags.push(b[2]),
-                    b"--pretty" if name == "iostat" => o.flags.push(b'Y'),
-                    b"--human" if matches!(name, "iostat" | "pidstat") => o.flags.push(b'X'),
+                    b"--human" if name == "pidstat" => o.flags.push(b'X'),
                     _ => return Err(bad()),
                 }
                 continue;
@@ -370,14 +363,16 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
         return ExitCode::SUCCESS;
     }
     let mut out = io::stdout().lock();
-    let result = Args::parse(name, args)
-        .and_then(|o| match name {
-            "iostat" => disk::run(&o, &mut out),
+    let result = if name == "iostat" {
+        disk::run(args, &mut out)
+    } else {
+        Args::parse(name, args).and_then(|o| match name {
             "pidstat" => task::run(&o, &mut out),
             "sa1" | "sadc" => history::collect(name, &o, &mut out),
             _ => report::run(name, &o, &mut out),
         })
-        .and_then(|_| out.flush());
+    }
+    .and_then(|_| out.flush());
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -387,7 +382,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
             {
                 return f.print();
             }
-            eprintln!("{name}: {e}");
+            eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(if e.kind() == io::ErrorKind::NotFound {
                 2
             } else {

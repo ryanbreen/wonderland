@@ -1,0 +1,35 @@
+# The order of types and abbreviations, and which changes a file keeps.
+Rule R 1950 1952 - Apr 1 0:00 1:00 S
+Rule R 1950 1952 - Oct 1 0:00 0 -
+Rule Q 1950 1952 - Apr 1 0:00 1:00 S
+Rule Q 1950 1952 - Jul 1 0:00 2:00 M
+Rule Q 1950 1952 - Oct 1 0:00 0 -
+Rule W 1950 only - Apr 1 0:00 1:00 S
+Rule U 1981 max - Mar lastSun 1:00u 1:00 S
+Rule U 1996 max - Oct lastSun 1:00u 0 -
+Rule U 1981 1995 - Sep lastSun 1:00u 0 -
+Rule X 1990 max - Apr Sun>=2 3:00u 1:00 S
+Rule X 1990 max - Sep Sun>=2 3:00u 0 -
+Zone Same 1:00 - CET 1900
+ 1:00 - CET 1910
+ 1:00 - CET 1920
+ 2:00 - EET
+Zone First 1:00 Q CE%sT
+Zone Later 0:30 - LMT 1890
+ 1:00 R CE%sT 1950 May
+ 1:00 Q CE%sT 1951 Mar
+ 2:00 Q EE%sT 1952 May
+ 1:00 Q CE%sT
+Zone Summer 1:00 W CE%sT 1951
+ 1:00 1:00 CEST 1953
+ 2:00 - EET
+Zone Suffix 0:20 - LMT 1900
+ -10:00 U AH%sT 1990
+ -10:00 - HST
+Zone Shift/Day -4:00 X CE%sT
+Zone Short 1:00 - AB
+Zone Marked 0:30 - LMT 1890
+ 0:00 R W%sT 1996
+ 0:00 U W%sT
+Link Marked Alias/Old
+Link Shift/Day Alias/New

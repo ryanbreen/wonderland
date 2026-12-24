@@ -6,8 +6,7 @@ refusal on a non-console for the query, a setting, -L, -D, and -v.
 What setleds does on a console was observed by running the reference in the
 same image with its console requests answered by a stand-in console, a
 preloaded library that answers KDGKBLED, KDSKBLED, KDGETLED, and KDSETLED
-from given values and records each request and its record, as Breenix's
-docs/console/requests-capture.txt describes for kbd's other commands. The
+from given values and records each request and its record. The
 host tests in `src/tests.rs` hold what it recorded:
 
 - the reports, their labels, and their columns, for no mode, -F, -D, and -L;
@@ -22,9 +21,9 @@ host tests in `src/tests.rs` hold what it recorded:
 The stand-in console cannot run under btest or breplay, so those cases are
 host tests only.
 
-Breenix serves KDGETLED and KDSETLED (K56) but not KDGKBLED or KDSKBLED.
+Breenix serves KDGETLED and KDSETLED but not KDGKBLED or KDSKBLED.
 There, -L works and the other forms report "Breenix does not provide
-KDGKBLED yet"; bu-sys lifts that once the kernel answers the request.
+KDGKBLED yet".
 
 Usage text, which bcapture does not record, and the version line, which is
 Wonderland's own, are host tests in `tests/cli.rs`, with the command lines

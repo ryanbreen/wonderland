@@ -8,51 +8,10 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
-/// Variables that change what a program loads or runs. They come from the
-/// caller only where the rule lets the caller name them.
-const DELETE: &[&[u8]] = &[
-    b"LD_*",
-    b"DYLD_*",
-    b"LDR_*",
-    b"_RLD*",
-    b"LIBPATH",
-    b"SHLIB_PATH",
-    b"IFS",
-    b"CDPATH",
-    b"ENV",
-    b"BASH_ENV",
-    b"BASHOPTS",
-    b"SHELLOPTS",
-    b"PS4",
-    b"GLOBIGNORE",
-    b"LOCALDOMAIN",
-    b"RES_OPTIONS",
-    b"HOSTALIASES",
-    b"NLSPATH",
-    b"PATH_LOCALE",
-    b"TERMCAP",
-    b"TERMINFO",
-    b"TERMINFO_DIRS",
-    b"TERMPATH",
-    b"PERL*",
-    b"PYTHON*",
-    b"RUBY*",
-    b"ZDOTDIR",
-    b"*=()*",
-];
-/// Variables that programs use in formats and file names.
-const CHECK: &[&[u8]] = &[
-    b"COLORTERM",
-    b"LANG",
-    b"LANGUAGE",
-    b"LC_*",
-    b"LINGUAS",
-    b"TERM",
-];
 const PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// Whether a variable of the caller's has a harmless value.
-fn safe(name: &[u8], value: &[u8]) -> bool {
+fn safe(defaults: &Defaults, name: &[u8], value: &[u8]) -> bool {
     if name == b"TZ" {
         let path = value.strip_prefix(b":").unwrap_or(value);
         let parent = path.split(|&b| b == b'/').any(|part| part == b"..");
@@ -61,7 +20,7 @@ fn safe(name: &[u8], value: &[u8]) -> bool {
             && value.iter().all(u8::is_ascii_graphic)
             && value.len() < 4096;
     }
-    let named = listed(CHECK.iter().copied(), name, b"");
+    let named = listed(defaults.env_check.iter().map(Vec::as_slice), name, b"");
     !named
         || !value
             .iter()
@@ -110,7 +69,7 @@ pub fn build(
     let reset = login || (defaults.env_reset && !request.preserve);
     let inherited: Env = inherited.collect();
     let keeps = |name: &[u8], value: &[u8]| {
-        defaults.keeps(name, value) && safe(name, value) && !listed([&b"LD_*"[..]], name, b"")
+        defaults.keeps(name, value) && safe(defaults, name, value) && !listed([&b"LD_*"[..]], name, b"")
     };
 
     let mut env: Env = inherited
@@ -120,9 +79,9 @@ pub fn build(
             if reset {
                 return keeps(name, value);
             }
-            !listed(DELETE.iter().copied(), name, b"")
+            !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b"")
                 && !value.starts_with(b"()")
-                && safe(name, value)
+                && safe(defaults, name, value)
         })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
@@ -136,7 +95,10 @@ pub fn build(
             })
     };
     let mut put = |name: &str, value: &str| env.insert(name.into(), value.into());
-    if request.set_home || (reset && !kept(&["HOME"])) {
+    let set_home = request.set_home
+        || defaults.always_set_home
+        || defaults.set_home && request.shell == Some(Shell::Caller);
+    if set_home || (reset && !kept(&["HOME"])) {
         put("HOME", &target.home);
     }
     if !kept(&["LOGNAME", "USER"]) {
@@ -237,7 +199,7 @@ mod tests {
     }
     fn run(args: &[&str], free: bool, edit: impl FnOnce(&mut Defaults)) -> Result<String, String> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let request = request::parse(&args).unwrap();
+        let request = request::parse(&args, false).unwrap();
         let mut defaults = Defaults {
             secure_path: Some(b"/secure".to_vec()),
             ..Defaults::default()

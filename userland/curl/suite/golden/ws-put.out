@@ -1,0 +1,12 @@
+PUT /log HTTP/1.1
+Host: {loopback}:29476
+User-Agent: t
+Accept: */*
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: (16 bytes)
+Content-Length: 50
+
+From: ann@a.test\r\nSubject: dots\r\n\r\n.one\r\n..\r\nend\r\n
+PUT 50

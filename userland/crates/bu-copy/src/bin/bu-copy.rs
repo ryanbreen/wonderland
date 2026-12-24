@@ -74,7 +74,9 @@ fn follow() -> io::Result<()> {
     assert_eq!(fs::metadata("installed")?.mode() & 0o7777, 0o755);
     assert!(!Path::new("installed").is_symlink());
     assert!(copy(Options::recursive(), "tree", "root/nested").is_err());
-    assert!(!Path::new("tree/nested").exists());
+    // The copy leaves itself out, as the reference's does.
+    assert!(Path::new("tree/nested/file").exists());
+    assert!(!Path::new("tree/nested/nested").exists());
     Ok(())
 }
 
@@ -233,7 +235,7 @@ fn repeated(links: bool) -> io::Result<()> {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         return Ok(());
     }
-    eprintln!("bu-copy: {error}");
+    eprintln!("bu-copy: {}", bu_diag::file_error(&error));
     std::process::exit(1)
 }
 

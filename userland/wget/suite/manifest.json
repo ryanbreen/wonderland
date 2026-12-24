@@ -10,7 +10,7 @@
         "-q",
         "-N",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430362f70617274"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430362f70617274"
         }
       ],
       "fixture": "partial",
@@ -29,7 +29,7 @@
         "-O",
         "-",
         {
-          "hex": "6674703a2f2f3132372e302e302e313a34393430372f726177"
+          "hex": "6674703a2f2f3132372e302e302e313a32393430372f726177"
         }
       ],
       "source": "gnu",
@@ -44,7 +44,7 @@
         "-O",
         "-",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430312f6279746573"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430312f6279746573"
         }
       ],
       "source": "gnu",
@@ -59,7 +59,7 @@
         "-S",
         "--spider",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430322f676f6e65"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430322f676f6e65"
         }
       ],
       "source": "gnu",
@@ -93,7 +93,7 @@
         "-O",
         "combined",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430342f6469722f"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430342f6469722f"
         }
       ],
       "tree": [
@@ -112,7 +112,7 @@
         "-O",
         "-",
         {
-          "hex": "68747470733a2f2f3132372e302e302e313a34393430352f736563757265"
+          "hex": "68747470733a2f2f3132372e302e302e313a32393430352f736563757265"
         }
       ],
       "source": "gnu",
@@ -129,7 +129,7 @@
         "--user=u",
         "--password=p",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430392f6c6f636b6564"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430392f6c6f636b6564"
         }
       ],
       "source": "gnu",
@@ -145,7 +145,7 @@
         "-O",
         "-",
         {
-          "hex": "68747470733a2f2f3132372e302e302e313a34393431302f736563757265"
+          "hex": "68747470733a2f2f3132372e302e302e313a32393431302f736563757265"
         }
       ],
       "source": "manual",
@@ -158,7 +158,7 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432312f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432312f6e6f7465"
         }
       ],
       "source": "manual",
@@ -177,7 +177,7 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432322f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432322f6e6f7465"
         }
       ],
       "source": "manual",
@@ -195,7 +195,7 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432332f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432332f6e6f7465"
         }
       ],
       "source": "manual",
@@ -213,7 +213,7 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432342f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432342f6e6f7465"
         }
       ],
       "source": "manual",
@@ -233,7 +233,7 @@
         "--user=u",
         "--password=p",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432352f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432352f6e6f7465"
         }
       ],
       "source": "manual",
@@ -251,10 +251,10 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432362f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432362f6e6f7465"
         }
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2016-4971-redirect-ftp",
       "env": {
         "LOOPBACK_PEER": "1"
@@ -271,7 +271,7 @@
         "-q",
         "-S",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432372f6e6f7465"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432372f6e6f7465"
         }
       ],
       "source": "manual",
@@ -291,7 +291,7 @@
         "-O",
         "saved",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393432382f6120485454502f312e310d0a582d41646465643a2062"
+          "hex": "687474703a2f2f3132372e302e302e313a32393432382f6120485454502f312e310d0a582d41646465643a2062"
         }
       ],
       "source": "manual",
@@ -309,7 +309,7 @@
       "argv": [
         "-q",
         {
-          "hex": "687474703a2f2f6c6f63616c686f73743a313b61403132372e302e302e313a34393432392f6e6f7465"
+          "hex": "687474703a2f2f6c6f63616c686f73743a313b61403132372e302e302e313a32393432392f6e6f7465"
         }
       ],
       "source": "manual",
@@ -327,7 +327,7 @@
       "argv": [
         "-q",
         {
-          "hex": "6c6f63616c686f73743a31403132372e302e302e313a34393433302f6e6f7465"
+          "hex": "6c6f63616c686f73743a31403132372e302e302e313a32393433302f6e6f7465"
         }
       ],
       "source": "manual",
@@ -347,7 +347,7 @@
           "hex": "687474703a2f2f6c6f63616c686f73740d0a582d41646465643a20622f"
         }
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "recursive",
@@ -358,7 +358,7 @@
         "-O",
         "combined",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430342f6469722f"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430342f6469722f"
         }
       ],
       "tree": [
@@ -376,7 +376,7 @@
         "-S",
         "--spider",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393338362f68657265"
+          "hex": "687474703a2f2f3132372e302e302e313a32393338362f68657265"
         }
       ],
       "source": "gnu",
@@ -392,7 +392,7 @@
         "-",
         "--http-user=u",
         "--http-password=p",
-        "http://127.0.0.1:49417/auth"
+        "http://127.0.0.1:29417/auth"
       ],
       "source": "gnu",
       "env": {
@@ -408,7 +408,7 @@
         "--auth-no-challenge",
         "--user=u",
         "--password=p",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -427,7 +427,7 @@
         "agent/1",
         "--referer=http://from/",
         "--no-cache",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -441,7 +441,7 @@
         "-O",
         "-",
         "--post-file=body",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -457,7 +457,7 @@
         "-",
         "--method=PUT",
         "--body-file=body",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -473,7 +473,7 @@
         "-",
         "--method=PATCH",
         "--body-data=x=1",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -488,7 +488,7 @@
         "-Q",
         "1",
         "-nH",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -509,7 +509,7 @@
         "--cut-dirs=1",
         "-P",
         "got",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -529,7 +529,7 @@
         "got",
         "-A",
         "*.png,txt",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -550,7 +550,7 @@
         "got",
         "-R",
         "png,*.css",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -572,7 +572,7 @@
         "/site",
         "-X",
         "/site/sub",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -596,7 +596,7 @@
         "got",
         "-A",
         "far.html",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -617,7 +617,7 @@
         "-nH",
         "-P",
         "got",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -639,7 +639,7 @@
         "-nH",
         "-P",
         "got",
-        "http://127.0.0.1:49417/site/"
+        "http://127.0.0.1:29417/site/"
       ],
       "source": "gnu",
       "env": {
@@ -673,7 +673,7 @@
       "argv": [
         "-q",
         "--content-disposition",
-        "http://127.0.0.1:49417/named"
+        "http://127.0.0.1:29417/named"
       ],
       "source": "gnu",
       "env": {
@@ -690,7 +690,7 @@
         "-q",
         "--trust-server-names",
         "--max-redirect=1",
-        "http://127.0.0.1:49417/old"
+        "http://127.0.0.1:29417/old"
       ],
       "source": "gnu",
       "env": {
@@ -708,7 +708,7 @@
         "-o",
         "log",
         "-4",
-        "http://127.0.0.1:49417/files/a.txt"
+        "http://127.0.0.1:29417/files/a.txt"
       ],
       "source": "gnu",
       "env": {
@@ -732,7 +732,7 @@
         "9",
         "--connect-timeout=5",
         "--read-timeout=5",
-        "http://127.0.0.1:49417/flaky"
+        "http://127.0.0.1:29417/flaky"
       ],
       "source": "gnu",
       "env": {
@@ -749,8 +749,8 @@
         "--limit-rate=100k",
         "-O",
         "-",
-        "http://127.0.0.1:49417/files/a",
-        "http://127.0.0.1:49417/files/b"
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/files/b"
       ],
       "source": "gnu",
       "env": {
@@ -765,7 +765,7 @@
         "-",
         "--save-cookies=jar",
         "--keep-session-cookies",
-        "http://127.0.0.1:49417/login"
+        "http://127.0.0.1:29417/login"
       ],
       "source": "gnu",
       "env": {
@@ -779,7 +779,7 @@
         "-O",
         "-",
         "--load-cookies=jar",
-        "http://127.0.0.1:49417/echo"
+        "http://127.0.0.1:29417/echo"
       ],
       "source": "gnu",
       "env": {
@@ -794,7 +794,7 @@
         "-O",
         "-",
         "--compression=auto",
-        "http://127.0.0.1:49417/packed"
+        "http://127.0.0.1:29417/packed"
       ],
       "source": "gnu",
       "env": {
@@ -809,7 +809,7 @@
         "--waitretry=0",
         "-O",
         "-",
-        "http://127.0.0.1:49417/cut"
+        "http://127.0.0.1:29417/cut"
       ],
       "source": "gnu",
       "env": {
@@ -824,7 +824,7 @@
         "--waitretry=0",
         "-O",
         "-",
-        "http://127.0.0.1:49417/cut-whole"
+        "http://127.0.0.1:29417/cut-whole"
       ],
       "source": "gnu",
       "env": {
@@ -838,7 +838,7 @@
         "-O",
         "-",
         "--ca-certificate=ca.pem",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -852,8 +852,8 @@
         "-q",
         "-O",
         "-",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -866,7 +866,7 @@
         "-q",
         "-O",
         "-",
-        "http://127.0.0.1:49433/hop"
+        "http://127.0.0.1:29433/hop"
       ],
       "source": "gnu",
       "env": {
@@ -879,8 +879,8 @@
         "-q",
         "-O",
         "-",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -896,8 +896,8 @@
         "-t",
         "1",
         "--post-data=abc",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -913,8 +913,8 @@
         "-t",
         "2",
         "--post-data=abc",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -927,8 +927,8 @@
         "-q",
         "-O",
         "-",
-        "http://127.0.0.1:49433/extra",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/extra",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -942,8 +942,8 @@
         "--no-check-certificate",
         "-O",
         "-",
-        "https://127.0.0.1:49433/extra",
-        "https://127.0.0.1:49433/b"
+        "https://127.0.0.1:29433/extra",
+        "https://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -957,8 +957,8 @@
         "-O",
         "-",
         "--post-data=abc",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -972,8 +972,8 @@
         "-O",
         "-",
         "--no-http-keep-alive",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -988,7 +988,7 @@
         "-",
         "--no-check-certificate",
         "--secure-protocol=TLSv1_3",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1003,7 +1003,7 @@
         "-",
         "--no-check-certificate",
         "--secure-protocol=TLSv1_2",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -1020,7 +1020,7 @@
         "-t",
         "1",
         "--secure-protocol=TLSv1_3",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -1035,7 +1035,7 @@
         "-",
         "--no-check-certificate",
         "--certificate=both.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1052,7 +1052,7 @@
         "--no-check-certificate",
         "--certificate=cert.pem",
         "--private-key=key.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1071,7 +1071,7 @@
         "--certificate-type=DER",
         "--private-key=key.der",
         "--private-key-type=DER",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1087,7 +1087,7 @@
         "-",
         "--no-check-certificate",
         "--certificate=both.pem",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -1102,7 +1102,7 @@
         "-O",
         "-",
         "--prefer-family=IPv4",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1116,7 +1116,7 @@
         "-t",
         "1",
         "-6",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "source": "gnu"
     },
@@ -1127,13 +1127,2378 @@
         "-O",
         "-",
         "--ca-directory=certs",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
       },
       "fixture": "authorities"
+    },
+    {
+      "id": "site-log",
+      "argv": [
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/files/b"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "b"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-brief",
+      "argv": [
+        "-nv",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/old"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "old"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-missing",
+      "argv": [
+        "-nv",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "gone"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-lost",
+      "argv": [
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-fields",
+      "argv": [
+        "-S",
+        "-O",
+        "x",
+        "http://127.0.0.1:29417/old"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-output",
+      "argv": [
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-spider",
+      "argv": [
+        "--spider",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-walk",
+      "argv": [
+        "-r",
+        "-l1",
+        "-nH",
+        "-k",
+        "-K",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/index.html.orig",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-spider-walk",
+      "argv": [
+        "--spider",
+        "-r",
+        "-l1",
+        "-nH",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-append",
+      "argv": [
+        "-a",
+        "-",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-into",
+      "argv": [
+        "-nv",
+        "-o",
+        "-",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-again",
+      "argv": [
+        "-t",
+        "5",
+        "--waitretry=0",
+        "--retry-on-http-error=503",
+        "http://127.0.0.1:29417/flaky"
+      ],
+      "source": "gnu",
+      "tree": [
+        "flaky"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-cut",
+      "argv": [
+        "--waitretry=0",
+        "http://127.0.0.1:29417/cut"
+      ],
+      "source": "gnu",
+      "tree": [
+        "cut"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-rest",
+      "argv": [
+        "-c",
+        "http://127.0.0.1:29417/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-dated",
+      "argv": [
+        "-N",
+        "--no-if-modified-since",
+        "http://127.0.0.1:29417/dated"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "dated"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-kept",
+      "argv": [
+        "-nc",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-kept-about",
+      "argv": [
+        "-nv",
+        "-r",
+        "-nH",
+        "-nc",
+        "http://127.0.0.1:29417/about"
+      ],
+      "source": "gnu",
+      "fixture": "about",
+      "tree": [
+        "about"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-login",
+      "argv": [
+        "--user=ann",
+        "--password=secret",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/auth"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-bits",
+      "argv": [
+        "--report-speed=bits",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-dots",
+      "argv": [
+        "-v",
+        "--progress=dot:mega",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-log-bar",
+      "argv": [
+        "-q",
+        "--show-progress",
+        "--progress=bar:force:noscroll",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "refused-again",
+      "argv": [
+        "-t",
+        "2",
+        "--waitretry=0",
+        "--retry-connrefused",
+        "http://127.0.0.1:29380/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "background",
+      "argv": [
+        "-b",
+        "-i",
+        "empty"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-startup",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "fixture": "startup",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-config",
+      "argv": [
+        "-q",
+        "--config=other",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "fixture": "startup",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-execute",
+      "argv": [
+        "-q",
+        "-e",
+        "header = X-Given: here",
+        "--execute=user_agent=agent/2",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-startup",
+      "argv": [
+        "--config=broken",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "fixture": "startup"
+    },
+    {
+      "id": "site-saved-fields",
+      "argv": [
+        "-q",
+        "--save-headers",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/fields"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start",
+      "argv": [
+        "-q",
+        "--start-pos=4",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/digits"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-error-body",
+      "argv": [
+        "-q",
+        "--content-on-error",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "tree": [
+        "gone"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ignored-length",
+      "argv": [
+        "-q",
+        "--ignore-length",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/wrong-length"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-no-cookies",
+      "argv": [
+        "-q",
+        "--no-cookies",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/login"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-no-netrc",
+      "argv": [
+        "-q",
+        "--no-netrc",
+        "--auth-no-challenge",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "fixture": "startup",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-no-stamp",
+      "argv": [
+        "-q",
+        "--no-use-server-timestamps",
+        "--xattr",
+        "http://127.0.0.1:29417/dated"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dated"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-backups",
+      "argv": [
+        "-q",
+        "--backups=2",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits",
+        "digits.1",
+        "digits.2"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-unlink",
+      "argv": [
+        "-q",
+        "--unlink",
+        "-r",
+        "-nH",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "fixture": "linked",
+      "tree": [
+        "files",
+        "files/a",
+        "kept"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-names",
+      "argv": [
+        "-q",
+        "--restrict-file-names=windows,lowercase",
+        "http://127.0.0.1:29417/files/B:c%3Fd"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b+c@d"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-names-ascii",
+      "argv": [
+        "-q",
+        "--restrict-file-names=ascii,nocontrol",
+        "http://127.0.0.1:29417/files/caf%C3%A9"
+      ],
+      "source": "gnu",
+      "tree": [
+        {
+          "hex": "636166254333254139"
+        }
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-default-page",
+      "argv": [
+        "-q",
+        "--default-page=home.html",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "home.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-folders",
+      "argv": [
+        "-q",
+        "-x",
+        "--protocol-directories",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "http",
+        "http/127.0.0.1:29417",
+        "http/127.0.0.1:29417/files",
+        "http/127.0.0.1:29417/files/a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-languages",
+      "argv": [
+        "-q",
+        "--no-iri",
+        "--local-encoding=UTF-8",
+        "--remote-encoding=ISO-8859-1",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-lookups",
+      "argv": [
+        "-q",
+        "--no-dns-cache",
+        "--dns-timeout=5",
+        "--retry-on-host-error",
+        "--random-file=none",
+        "--https-only",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/files/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-list-page",
+      "argv": [
+        "-q",
+        "-F",
+        "-B",
+        "http://127.0.0.1:29417/files/",
+        "-i",
+        "links.html",
+        "--strict-comments"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "a",
+        "b",
+        "c"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-list-comments",
+      "argv": [
+        "-q",
+        "--force-html",
+        "--base=http://127.0.0.1:29417/files/",
+        "-i",
+        "links.html"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "a",
+        "b",
+        "c"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-no-proxy",
+      "argv": [
+        "-q",
+        "--no-proxy",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "http_proxy": "http://127.0.0.1:29380",
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy",
+      "argv": [
+        "-q",
+        "--proxy-user=u",
+        "--proxy-password=p",
+        "-O",
+        "-",
+        "http://locked.test/"
+      ],
+      "source": "gnu",
+      "env": {
+        "http_proxy": "http://127.0.0.1:29417",
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-tags",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--follow-tags=img,link",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-other-tags",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--ignore-tags=img,link",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-pattern",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--accept-regex=notes|page",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-pattern-pcre",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--regex-type=pcre",
+        "--reject-regex=\\.(?:png|css)$",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-any-case",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-A",
+        "NOTES*,*.PNG",
+        "--ignore-case",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-relative",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-L",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-deleted",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--delete-after",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-names-converted",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--convert-file-only",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-rejected-log",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-A",
+        "*.txt",
+        "--rejected-log=log",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "log",
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-other-hosts",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-H",
+        "--exclude-domains=localhost",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site",
+        "site/index.html",
+        "site/notes.txt",
+        "site/page?n=1&m=2",
+        "site/pic.png",
+        "site/style.css",
+        "site/sub",
+        "site/sub/deep.html",
+        "other",
+        "other/top.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-log",
+      "argv": [
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-log-folder",
+      "argv": [
+        "-nv",
+        "ftp://127.0.0.1:29435/dir/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "index.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-fields",
+      "argv": [
+        "-S",
+        "--ftp-user=ann",
+        "--ftp-password=secret",
+        "-O",
+        "-",
+        "ftp://127.0.0.1:29435/dir/b.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-walk",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "--no-remove-listing",
+        "--preserve-permissions",
+        "--retr-symlinks",
+        "ftp://127.0.0.1:29435/dir/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dir",
+        "dir/.listing",
+        "dir/b.txt",
+        "dir/sub",
+        "dir/sub/.listing",
+        "dir/sub/c"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-pattern",
+      "argv": [
+        "-q",
+        "ftp://127.0.0.1:29435/dir/*.txt"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-literal",
+      "argv": [
+        "-q",
+        "--no-glob",
+        "ftp://127.0.0.1:29435/dir/b.txt"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-active",
+      "argv": [
+        "-q",
+        "--no-passive-ftp",
+        "-O",
+        "-",
+        "ftp://127.0.0.1:29435/lines"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-followed",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nd",
+        "--follow-ftp",
+        "-F",
+        "-i",
+        "ftp.html"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "a",
+        "lines"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-hsts",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--hsts-file=known",
+        "-O",
+        "-",
+        "http://localhost:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "hsts",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-no-hsts",
+      "argv": [
+        "-q",
+        "--no-hsts",
+        "--hsts-file=known",
+        "-O",
+        "-",
+        "http://localhost:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "hsts",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ask-password",
+      "argv": [
+        "--user=ann",
+        "--ask-password",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/auth",
+        "http://127.0.0.1:29417/auth"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-askpass",
+      "argv": [
+        "-q",
+        "--use-askpass=echo",
+        "--auth-no-challenge",
+        "-O",
+        "-",
+        "http://ann@127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-archive",
+      "argv": [
+        "--warc-file=w",
+        "--warc-cdx",
+        "--warc-header=operator: ann",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/old"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "old"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-archive-missing",
+      "argv": [
+        "--warc-file=w",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-archive-parts",
+      "argv": [
+        "--warc-file=w",
+        "--warc-max-size=1",
+        "--no-warc-compression",
+        "--no-warc-digests",
+        "--no-warc-keep-log",
+        "--warc-tempdir=.",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/files/b"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "b"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-archive-known",
+      "argv": [
+        "--warc-file=w",
+        "--warc-dedup=known.cdx",
+        "http://127.0.0.1:29417/files/a",
+        "http://127.0.0.1:29417/files/b"
+      ],
+      "source": "gnu",
+      "fixture": "archive",
+      "tree": [
+        "a",
+        "b"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-archive",
+      "argv": [
+        "-nv",
+        "--warc-file=w",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-pinned",
+      "argv": [
+        "--no-check-certificate",
+        "--pinnedpubkey=sha256//AAAA;sha256//XNJS+wzokyQ2+vjM0QQJgbie5K1rn+niorfnGqyyfNM=",
+        "-O",
+        "-",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-other-key",
+      "argv": [
+        "--no-check-certificate",
+        "--pinnedpubkey=sha256//YNJS+wzokyQ2+vjM0QQJgbie5K1rn+niorfnGqyyfNM=",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ciphers",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--ciphers=SECURE128:-VERS-ALL:+VERS-TLS1.2",
+        "-O",
+        "-",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-forced",
+      "argv": [
+        "--no-check-certificate",
+        "-q",
+        "--ciphers=NORMAL:-VERS-ALL:+VERS-TLS1.2:-CIPHER-ALL:+AES-128-CBC:%FORCE_ETM:%FORCE_SESSION_HASH",
+        "-O",
+        "-",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-bare-outside",
+      "argv": [
+        "--no-check-certificate",
+        "-nv",
+        "--ciphers=NORMAL:-VERS-ALL:+VERS-TLS1.2:-CIPHER-ALL:+AES-128-CBC:%FORCE_ETM",
+        "-O",
+        "-",
+        "https://127.0.0.1:29441/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-bare-secret",
+      "argv": [
+        "--no-check-certificate",
+        "-nv",
+        "--ciphers=NORMAL:-VERS-ALL:+VERS-TLS1.2:%FORCE_SESSION_HASH",
+        "-O",
+        "-",
+        "https://127.0.0.1:29441/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-bare",
+      "argv": [
+        "--no-check-certificate",
+        "-q",
+        "--ciphers=NORMAL:-VERS-ALL:+VERS-TLS1.2:%FORCE_ETM",
+        "-O",
+        "-",
+        "https://127.0.0.1:29441/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-untrusted",
+      "argv": [
+        "-nv",
+        "--ca-certificate=junk.pem",
+        "--ca-directory=empty",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "untrusted",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-untrusted-gone",
+      "argv": [
+        "-nv",
+        "--ca-certificate=gone.pem",
+        "--ca-directory=gone",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "untrusted",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-unlink-output",
+      "argv": [
+        "-c",
+        "--unlink",
+        "-O",
+        "files/a",
+        "http://127.0.0.1:29417/digits"
+      ],
+      "source": "gnu",
+      "fixture": "linked",
+      "tree": [
+        "files",
+        "files/a",
+        "kept"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-spider-list",
+      "argv": [
+        "--spider",
+        "-r",
+        "-l1",
+        "-nH",
+        "-i",
+        "http://127.0.0.1:29417/site/sub/deep.html"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "site",
+        "site/sub",
+        "site/sub/deep.html",
+        "site/sub/deep.html.tmp.tmp"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-spider-text-list",
+      "argv": [
+        "--spider",
+        "-i",
+        "http://127.0.0.1:29417/site/notes.txt"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "notes.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-rest-list",
+      "argv": [
+        "-c",
+        "-i",
+        "http://127.0.0.1:29417/files/b",
+        "-O",
+        "x"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-rest-list-part",
+      "argv": [
+        "-c",
+        "-i",
+        "http://127.0.0.1:29417/digits",
+        "-O",
+        "f"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "f"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-start-list",
+      "argv": [
+        "--start-pos=4",
+        "-i",
+        "http://127.0.0.1:29417/files/http://127.0.0.1:29417/files/b"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b",
+        "b.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-output",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:29417/files/b",
+        "-O",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-login",
+      "argv": [
+        "-q",
+        "-i",
+        "http://ann:secret@127.0.0.1:29417/files//auth"
+      ],
+      "source": "gnu",
+      "tree": [
+        "auth",
+        "auth.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-list-bad",
+      "argv": [
+        "-nv",
+        "-B",
+        "http://127.0.0.1:29417/files/",
+        "-i",
+        "bad"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "a",
+        "b",
+        "odd"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-missing",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-nowhere",
+      "argv": [
+        "-nv",
+        "-i",
+        "http://a:x/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-mixed-errors",
+      "argv": [
+        "-nv",
+        "http://a:x/",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-deleted-number",
+      "argv": [
+        "--delete-after",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits",
+        "digits.1",
+        "digits.2"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-backups-dated",
+      "argv": [
+        "-q",
+        "-N",
+        "--no-if-modified-since",
+        "--backups=2",
+        "http://127.0.0.1:29417/dated"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "dated",
+        "dated.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-backups-tree",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "--backups=2",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "files",
+        "files/digits",
+        "files/digits.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-error-kept",
+      "argv": [
+        "-q",
+        "-c",
+        "--content-on-error",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "gone"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-output",
+      "argv": [
+        "-q",
+        "--start-pos=4",
+        "-O",
+        "f",
+        "http://127.0.0.1:29417/digits"
+      ],
+      "source": "gnu",
+      "fixture": "kept",
+      "tree": [
+        "f"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-untyped",
+      "argv": [
+        "-q",
+        "-r",
+        "-l1",
+        "-nH",
+        "-E",
+        "http://127.0.0.1:29417/untyped"
+      ],
+      "source": "gnu",
+      "tree": [
+        "untyped",
+        "untyped.html",
+        "files"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-whole",
+      "argv": [
+        "-q",
+        "--start-pos=4",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/files/0123456789"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-past",
+      "argv": [
+        "--start-pos=20",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-untyped",
+      "argv": [
+        "-i",
+        "http://127.0.0.1:29417/untyped"
+      ],
+      "source": "gnu",
+      "tree": [
+        "untyped",
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-list",
+      "argv": [
+        "-i",
+        "ftp://127.0.0.1:29435/a",
+        "-O",
+        "x"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-list-output",
+      "argv": [
+        "-i",
+        "ftp://127.0.0.1:29435/a",
+        "-O",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-unlink-closed",
+      "argv": [
+        "-c",
+        "--unlink",
+        "-O",
+        "closed/a",
+        "http://127.0.0.1:29417/files/0123456789"
+      ],
+      "source": "gnu",
+      "fixture": "mine",
+      "tree": [
+        "closed",
+        "closed/a",
+        "kept"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-unlink-number",
+      "argv": [
+        "--unlink",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits",
+        "digits.1",
+        "digits.2"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-spider-output",
+      "argv": [
+        "-q",
+        "--spider",
+        "-r",
+        "-O",
+        "mine.html",
+        "-i",
+        "http://127.0.0.1:29417/site/sub/deep.html"
+      ],
+      "source": "gnu",
+      "fixture": "mine",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-start-error",
+      "argv": [
+        "--start-pos=20",
+        "--content-on-error",
+        "http://127.0.0.1:29417/gone"
+      ],
+      "source": "gnu",
+      "tree": [
+        "gone"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-deleted-backups",
+      "argv": [
+        "--delete-after",
+        "--backups=1",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "fixture": "mine",
+      "tree": [
+        "a.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-deleted-list",
+      "argv": [
+        "--delete-after",
+        "-B",
+        "ftp://127.0.0.1:29435/",
+        "-i",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-hsts-nowhere",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--hsts-file=no/known",
+        "-O",
+        "-",
+        "https://localhost:29433/hsts"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-hsts-end",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "--hsts-file=known",
+        "-O",
+        "-",
+        "https://localhost:29433/hsts-end"
+      ],
+      "source": "gnu",
+      "fixture": "hosts",
+      "tree": [
+        "known"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "lacks-dns-servers",
+      "argv": [
+        "--dns-servers=127.0.0.1",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-dns-address",
+      "argv": [
+        "--bind-dns-address=127.0.0.1",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-V"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "-h"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "ftp-over-log",
+      "argv": [
+        "--no-check-certificate",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-untrusted",
+      "argv": [
+        "-nv",
+        "--ca-directory=empty",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "fixture": "untrusted",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-authority",
+      "argv": [
+        "-nv",
+        "--ca-certificate=ca.pem",
+        "-O",
+        "-",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "fixture": "authority",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-revoked",
+      "argv": [
+        "-nv",
+        "--ca-certificate=ca.pem",
+        "--crl-file=list.pem",
+        "-O",
+        "-",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "fixture": "revoked",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-clear",
+      "argv": [
+        "-S",
+        "--no-check-certificate",
+        "--ftps-clear-data-connection",
+        "-O",
+        "-",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-alone",
+      "argv": [
+        "-nv",
+        "--no-check-certificate",
+        "--tries=1",
+        "--no-ftps-resume-ssl",
+        "-O",
+        "-",
+        "ftps://127.0.0.1:29437/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-over-walk",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "--no-check-certificate",
+        "ftps://127.0.0.1:29437/dir/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dir",
+        "dir/b.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-log",
+      "argv": [
+        "--ftps-implicit",
+        "--no-check-certificate",
+        "ftps://127.0.0.1:29445/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-none",
+      "argv": [
+        "ftps://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-fallback",
+      "argv": [
+        "--ftps-fallback-to-ftp",
+        "-O",
+        "-",
+        "ftps://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-modes",
+      "argv": [
+        "-nv",
+        "--preserve-permissions",
+        "ftp://127.0.0.1:29435/dir/b.txt"
+      ],
+      "source": "gnu",
+      "tree": [
+        "b.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "ftp-bound",
+      "argv": [
+        "-nv",
+        "--bind-address=127.0.0.1",
+        "-O",
+        "-",
+        "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-bound",
+      "argv": [
+        "-nv",
+        "--bind-address=127.0.0.1",
+        "-O",
+        "-",
+        "http://127.0.0.1:29433/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-revoked",
+      "argv": [
+        "--ca-certificate=ca.pem",
+        "--crl-file=list.pem",
+        "-O",
+        "-",
+        "https://127.0.0.1:29433/"
+      ],
+      "source": "gnu",
+      "fixture": "revoked",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-list-missing",
+      "argv": [
+        "--crl-file=none.pem",
+        "-O",
+        "-",
+        "https://127.0.0.1:29433/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-host-letters",
+      "argv": [
+        "-nv",
+        "-O",
+        "-",
+        {
+          "hex": "687474703a2f2f42c3bc636865722e746573742f6563686f2fc3a9"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "http_proxy": "http://127.0.0.1:29417",
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-host-encoded",
+      "argv": [
+        "-nv",
+        "-O",
+        "-",
+        "--local-encoding=ISO-8859-1",
+        {
+          "hex": "687474703a2f2f62fc636865722e746573742f6563686f2fe9"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "http_proxy": "http://127.0.0.1:29417",
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-encoded",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "--local-encoding=ISO-8859-1",
+        "-i",
+        {
+          "hex": "687474703a2f2f3132372e302e302e313a32393431372f6563686f2fe9"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-letters",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "http://127.0.0.1:29417/letters"
+      ],
+      "source": "gnu",
+      "tree": [
+        "letters",
+        "files",
+        "files/café"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-empty-post",
+      "argv": [
+        "-q",
+        "--post-data=",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-parent-off",
+      "argv": [
+        "-q",
+        "-r",
+        "-nH",
+        "--parent=off",
+        "http://127.0.0.1:29417/site/sub/deep.html"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-backups-folder",
+      "argv": [
+        "--backups=1",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "tree": [
+        "digits",
+        "digits/kept"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "spider-walk-output",
+      "argv": [
+        "--spider",
+        "-r",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -1,0 +1,329 @@
+"""What useradd, adduser, usermod, and userdel do outside /etc, which only root
+can see.
+
+Run as root in a throwaway container that has the LINUX_IMMUTABLE and SYS_ADMIN
+capabilities, with the directory of the standalone binaries as the first argument.
+"""
+import fcntl
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+bins = Path(sys.argv[1]).resolve()
+assert os.geteuid() == 0, "this needs root"
+
+
+def ids(path):
+    status = os.lstat(path)
+    return status.st_uid, status.st_gid
+
+
+def immutable(path, on):
+    """Set or clear the flag that chattr(1) calls i."""
+    get, change, flag = 0x80086601, 0x40086602, 0x10
+    with path.open("rb") as file:
+        flags, = struct.unpack("i4x", fcntl.ioctl(file, get, bytes(8)))
+        fcntl.ioctl(file, change, struct.pack("i4x", flags | flag if on else flags & ~flag))
+
+
+# Swap a directory of the home for a link to another place, over and over.
+SWAP = """
+import os
+while True:
+    for old, new in (("inner", "aside"), ("link", "inner"), ("inner", "link"), ("aside", "inner")):
+        try:
+            os.rename(old, new)
+        except OSError:
+            pass
+"""
+
+with tempfile.TemporaryDirectory(dir="/") as temp:
+    root = Path(temp)
+    root.chmod(0o755)
+
+    def put(name, data, owner=(0, 0), mode=0o644):
+        path = root / name
+        for part in reversed(path.parents):
+            if not part.exists():
+                part.mkdir()
+                part.chmod(0o755)
+        path.write_bytes(data)
+        os.chown(path, *owner)
+        path.chmod(mode)
+        return path
+
+    def run(tool, *args, status=0, says=b""):
+        result = subprocess.run([bins / tool, "-R", root, *args], capture_output=True, check=False,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+        assert result.returncode == status, (tool, args, result)
+        assert says in result.stderr, (tool, args, result)
+
+    put("etc/passwd", b"root:x:0:0::/root:/bin/sh\n")
+    put("etc/shadow", b"root:*:1::::::\n", mode=0o600)
+    put("etc/group", b"root:x:0:\nmail:x:8:\ncrew:x:1500:\n")
+    put("etc/gshadow", b"root:*::\nmail:*::\ncrew:!::\n", mode=0o600)
+    put("etc/subuid", b"# kept\nother:100000:65536\n")
+    put("etc/subgid", b"")
+    put("etc/default/useradd", b"CREATE_MAIL_SPOOL=yes\n")
+    put("bin/sh", b"", mode=0o755)
+    (root / "var/mail").mkdir(parents=True)
+    os.chown(root / "var/mail", 0, 8)
+    (root / "var/mail").chmod(0o2775)
+    failures = put("var/log/faillog", b"\1" * 32 * 1003)
+
+    # A skeleton of files, a link of its own, and a link into itself.
+    put("skel/dir/file", b"text")
+    os.symlink("dir/file", root / "skel/near")
+    os.symlink("/skel/dir", root / "skel/far")
+    run("useradd", "-m", "-k", "/skel", "-b", "/srv/people", "-u", "1000", "u")
+    home = root / "srv/people/u"
+    assert (home / "dir/file").read_bytes() == b"text"
+    assert os.readlink(home / "near") == "dir/file"
+    assert os.readlink(home / "far") == "/srv/people/u/dir"
+    assert ids(home / "far") == ids(home) == (1000, 1000)
+    assert ids(home.parent) == (0, 0) and home.stat().st_mode & 0o777 == 0o700
+    mailbox = root / "var/mail/u"
+    assert ids(mailbox) == (1000, 8) and mailbox.stat().st_mode & 0o777 == 0o660
+    assert (root / "etc/subuid").read_bytes() == b"# kept\nother:100000:65536\nu:165536:65536\n"
+    assert (root / "etc/subgid").read_bytes() == b"u:100000:65536\n"
+    entry = 32 * 1000
+    assert failures.read_bytes() == b"\1" * entry + bytes(32) + b"\1" * 64
+    run("useradd", "-l", "-u", "1001", "keeps")
+    assert failures.read_bytes().count(0) == 32
+
+    # New IDs reach the files of the old ones, and nothing through a link.
+    outside = put("outside", b"", owner=(1000, 1000))
+    os.symlink(outside, home / "out")
+    os.symlink(root / "etc/shadow", home / "dir/shadow")
+    os.lchown(home / "dir/shadow", 1000, 1000)
+    foreign = put("srv/people/u/dir/foreign", b"", owner=(0, 1000))
+    run("usermod", "-u", "1700", "-g", "crew", "u")
+    for path in (home, home / "dir", home / "dir/file", home / "dir/shadow"):
+        assert ids(path) == (1700, 1500), path
+    assert ids(foreign) == (0, 1500) and ids(outside) == (1000, 1000)
+    assert ids(root / "etc/shadow") == (0, 0) and ids(mailbox) == (1700, 8)
+    assert home.stat().st_mode & 0o777 == 0o700
+    # A home that is not the user's stays as it is.
+    os.chown(home, 1234, 1500)
+    run("usermod", "-u", "1701", "u")
+    assert ids(home / "dir") == (1700, 1500) and ids(home) == (1234, 1500)
+    os.chown(home, 1701, 1500)
+
+    run("usermod", "-l", "v", "u")
+    assert not mailbox.exists() and (root / "var/mail/v").exists()
+    (root / "etc/subuid").write_bytes(b"other:100000:65536\nv:165536:65536")
+    run("usermod", "-V", "165540-165549", "-v", "300000-300009", "v")
+    split = b"other:100000:65536\nv:165536:4\nv:165550:65522\nv:300000:10\n"
+    assert (root / "etc/subuid").read_bytes() == split
+    run("userdel", "-r", "v")
+    assert (root / "etc/subuid").read_bytes() == b"other:100000:65536\n"
+    assert not home.exists() and not (root / "var/mail/v").exists()
+
+    # A mailbox name that somebody else took is not given away.
+    os.symlink(root / "etc/shadow", root / "var/mail/w")
+    run("useradd", "-u", "1002", "w")
+    run("usermod", "-u", "1003", "w", says=b"mailbox did not change")
+    assert ids(root / "etc/shadow") == (0, 0)
+
+    # A file that cannot change is named, the others change, and the account has
+    # its new IDs.
+    run("useradd", "-m", "-k", "/skel", "-u", "1100", "x")
+    home = root / "home/x"
+    immutable(home / "dir/file", True)
+    try:
+        run("usermod", "-u", "1101", "x", status=12, says=b"/home/x/dir/file: ")
+    finally:
+        immutable(home / "dir/file", False)
+    assert ids(home / "dir/file") == (1100, 1100)
+    for path in (home, home / "dir", home / "far", home / "near"):
+        assert ids(path) == (1101, 1100), path
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert b"\nx:x:1101:1100:" in (root / "etc/passwd").read_bytes()
+
+    # A process of the user cannot lead the change to files outside the home.
+    prey = put("prey/file", b"", owner=(0, 1500))
+    os.symlink(prey.parent, home / "link")
+    os.lchown(home / "link", 1101, 1100)
+    (home / "inner").mkdir()
+    for path in (home / "inner", *(put(f"home/x/inner/{name}", b"") for name in ("file", "more"))):
+        os.chown(path, 1101, 1100)
+    for part in (root, root / "home"):
+        assert part.stat().st_mode & 0o7777 == 0o755
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=1101, group=1100, extra_groups=(), cwd=home) as swap:
+        for _ in range(40):
+            run("usermod", "-g", "crew", "x")
+            os.chown(prey, 0, 1500)
+            run("usermod", "-g", "x", "x")
+            assert ids(prey) == (0, 1500) and swap.poll() is None
+        swap.kill()
+
+    # A home below a link of root is as good as another.
+    (root / "srv/homes").mkdir()
+    os.symlink("/srv/homes", root / "linked")
+    run("useradd", "-m", "-k", "/skel", "-b", "/linked", "-u", "1300", "l")
+    home = root / "srv/homes/l"
+    assert (home / "dir/file").read_bytes() == b"text"
+    run("usermod", "-u", "1301", "-g", "crew", "l")
+    for path in (home, home / "dir", home / "dir/file", home / "near"):
+        assert ids(path) == (1301, 1500), path
+    # So is one below a directory of the user, or one that all can write.
+    for number, (owner, mode) in enumerate(((1301, 0o755), (0, 0o777)), 1302):
+        os.chown(home.parent, owner, 0)
+        home.parent.chmod(mode)
+        run("usermod", "-u", str(number), "l")
+        assert ids(home / "dir/file") == ids(home) == (number, 1500)
+    os.chown(home.parent, 0, 0)
+    home.parent.chmod(0o755)
+    # The original changes nothing in a home that is a link itself, and says so.
+    os.symlink("l", home.parent / "link")
+    run("usermod", "-d", "/linked/link", "l")
+    run("usermod", "-u", "1310", "l", status=12, says=b"/srv/homes/link: not a directory")
+    assert ids(home) == (1303, 1500)
+    run("usermod", "-u", "1303", "-d", "/linked/l", "l")
+
+    # The user of the directory above cannot put another place in that of the home.
+    space = root / "space"
+    (space / "inner").mkdir(parents=True)
+    os.symlink(prey.parent, space / "link")
+    for path in (prey.parent, space, space / "inner"):
+        os.chown(path, 1303, 1500)
+    run("usermod", "-d", "/space/inner", "l")
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=1303, group=1500, extra_groups=(), cwd=space) as swap:
+        for _ in range(40):
+            for group in ("x", "crew"):
+                done = subprocess.run([bins / "usermod", "-R", root, "-g", group, "l"], capture_output=True, check=False)
+                assert done.returncode in (0, 12), done
+            assert ids(prey) == (0, 1500) and swap.poll() is None
+        swap.kill()
+    run("usermod", "-d", "/linked/l", "-g", "crew", "l")
+
+    # userdel -r and deluser --remove-home leave what is somebody else's by a
+    # bind mount, whose names say nothing. The account and its mailbox stay too.
+    run("useradd", "-u", "1400", "-d", "/other", "other")
+    (home / "deep/er").mkdir(parents=True)
+    (home / "deep/er/precious").touch()
+    (root / "other").mkdir()
+    (root / "other/precious").touch()
+    for source, target in ((home, "other"), (home / "deep/er", "other"), (root / "other", "srv/homes/l/deep/er")):
+        subprocess.run(["mount", "--bind", source, root / target], check=True)
+        try:
+            run("userdel", "-r", "l", status=1, says=b"shared home")
+            run("deluser", "--remove-home", "l", status=82, says=b"another user has a home")
+        finally:
+            subprocess.run(["umount", root / target], check=True)
+        assert (home / "deep/er/precious").exists() and (root / "other/precious").exists()
+        assert (root / "var/mail/l").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+    # A home that is a mount point itself is emptied, and stays, as in the original.
+    subprocess.run(["mount", "--bind", home, home], check=True)
+    try:
+        run("userdel", "-r", "l", status=12, says=b"error removing directory")
+    finally:
+        subprocess.run(["umount", home], check=True)
+    assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
+
+    # The root directory is never removed, but no account stays for it, neither one
+    # that has it as its home nor one with a home of its own beside such an account.
+    # An empty home is none. What userdel says and its status are the original's.
+    accounts = root / "etc/passwd"
+
+    def gone(user):
+        return not any(line.startswith(user + b":") for line in accounts.read_bytes().splitlines())
+
+    os.symlink("/", root / "top")
+    run("useradd", "-u", "1401", "-d", "/", "slash")
+    run("useradd", "-u", "1402", "empty")
+    run("usermod", "-d", "", "empty")
+    for tool, option, status in (("userdel", "-r", 12), ("deluser", "--remove-home", 82)):
+        run("useradd", "-m", "-u", "1403", "plain")
+        run(tool, option, "plain")
+        assert gone(b"plain") and not (root / "home/plain").exists() and not (root / "var/mail/plain").exists()
+        for home in (b"/", b"//", b"/home/..", b"/top", b""):
+            run("useradd", "-u", "1404", "svc")
+            accounts.write_bytes(accounts.read_bytes().replace(b":/home/svc:", b":%s:" % home))
+            if home:
+                run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
+            else:
+                run(tool, option, "svc", says=b"svc home directory (%s/) not found" % bytes(root))
+            assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
+
+    # A mailbox that is a link goes, and what it leads to stays. If that is not the
+    # user's, the link stays with userdel, as in the original. A link that leads to
+    # nothing is no mailbox.
+    box = root / "var/mail/linked"
+    for tool, option in (("userdel", "-r"), ("deluser", "--remove-home")):
+        for owner, name in ((1405, "letters"), (0, "letters"), (1405, "folder"), (0, "nothing")):
+            run("useradd", "-m", "-u", "1405", "linked")
+            box.unlink()
+            os.symlink(f"/{name}", box)
+            if name == "folder":
+                (root / name).mkdir(exist_ok=True)
+                os.chown(root / name, owner, 0)
+            elif name == "letters":
+                put(name, b"mail", owner=(owner, 0))
+            stays = tool == "userdel" and name == "letters" and owner == 0
+            says = b"not owned by linked" if stays else b"mail spool" if name == "nothing" else b""
+            run(tool, option, "linked", status=12 if stays else 0, says=says)
+            assert os.path.lexists(box) == (stays or name == "nothing"), (tool, owner, name)
+            assert gone(b"linked") and not (root / "home/linked").exists()
+            assert name == "nothing" or (root / name).exists()
+            box.unlink(missing_ok=True)
+
+    # Neither goes a home or a mailbox of another user, and nothing but a directory
+    # as a home. The account goes all the same, also when others share such a home.
+    # Of a link, deluser takes the link. What userdel says and its status are the
+    # original's.
+    run("useradd", "-u", "1407", "-d", "/srv/taken", "neighbor")
+    box, home = root / "var/mail/taken", root / "srv/taken"
+    not_owned = b"/srv/taken not owned by taken, not removing"
+    no_directory = b"error removing directory %s/srv/taken" % bytes(root)
+    for tool, option, status in (("userdel", "-r", 12), ("deluser", "--remove-home", 82)):
+        for kind, owner, says in (("directory", 1407, not_owned), ("directory", 0, not_owned), ("file", 1407, not_owned),
+                                  ("file", 1406, no_directory), ("link", 1406, no_directory), ("link", 1407, not_owned)):
+            run("useradd", "-u", "1406", "-d", "/srv/taken", "taken")
+            file = put("srv/letters/mail", b"mail", owner=(owner, 0))
+            os.chown(file.parent, owner, 0)
+            if kind == "directory":
+                home.mkdir()
+                (home / "file").touch()
+                os.chown(home, owner, 0)
+            elif kind == "file":
+                put("srv/taken", b"text", owner=(owner, 0))
+            else:
+                home.symlink_to("letters")
+            os.chown(box, owner, 0)
+            unlinks = tool == "deluser" and kind == "link"
+            if unlinks:
+                run("usermod", "-d", "/srv/other", "neighbor")
+            run(tool, option, "taken", status=0 if unlinks and owner == 1406 else status, says=b"" if unlinks else says)
+            assert gone(b"taken") and file.exists() and box.exists() == (owner != 1406), (tool, kind, owner)
+            assert os.path.lexists(home) != unlinks and (kind != "directory" or (home / "file").exists())
+            run("usermod", "-d", "/srv/taken", "neighbor")
+            box.unlink(missing_ok=True)
+            if kind == "directory":
+                (home / "file").unlink()
+                home.rmdir()
+            else:
+                home.unlink(missing_ok=True)
+    # A mailbox with a second name loses this one.
+    run("useradd", "-u", "1406", "taken")
+    os.link(box, root / "srv/copy")
+    run("userdel", "-r", "taken", says=b"home directory")
+    assert not box.exists() and (root / "srv/copy").exists()
+
+    # The options for the group exclude each other for a system user too.
+    for group in ("--gid", "--ingroup"):
+        run("adduser", "--system", "--group", group, "8", "svc", status=53, says=b"mutually exclusive")
+    # adduser that gets no password leaves nothing behind.
+    failures.write_bytes(b"\1" * 32 * 1300)
+    before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=1)
+    assert not (root / "var/mail/y").exists() and not (root / "srv/people/y").exists()
+    assert failures.read_bytes().count(0) == 0
+    assert before == {name: (root / "etc" / name).read_bytes() for name in before}
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "--disabled-password", "y")
+    assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/people/y")[0] == 1200
+    assert failures.read_bytes().count(0) == 32
+print("ok")

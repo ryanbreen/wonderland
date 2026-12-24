@@ -1,4 +1,5 @@
-//! A required ASCII prefix can only start on a unit boundary. Keep the
+//! The encoding of a character can only start on a unit boundary, so bytes
+//! find a required prefix. Folding is for ASCII alone. Keep the
 //! comparison bounded even for long literals with many near matches.
 use super::{Inst, Prog, Unit};
 use bu_bytes::ByteSlice;
@@ -52,8 +53,8 @@ impl Prefix {
                 Inst::Save(_) | Inst::Clear(..) => {}
                 Inst::Jmp(to) if to as usize == pc + 1 => {}
                 Inst::Assert(_) => complete = false,
-                Inst::Rune(Unit::Scalar(c)) if c.is_ascii() && bytes.len() < 32 => {
-                    bytes.push(c as u8);
+                Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {
+                    bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
                 Inst::Match => break,
                 _ => {
@@ -207,4 +208,53 @@ pub(super) fn scan(
         // failed verification, so the first success is still leftmost.
         i = (i + 8).min(count - 8);
     }
+}
+
+/// The last place of B in S.
+pub(super) fn find_last_byte(s: &[u8], b: u8) -> Option<usize> {
+    let mut end = s.len();
+    while let Some(word) = s[..end].last_chunk::<8>() {
+        let hits = zeros(u64::from_le_bytes(*word) ^ splat(b));
+        if hits != 0 {
+            return Some(end - 1 - hits.leading_zeros() as usize / 8);
+        }
+        end -= word.len();
+    }
+    s[..end].iter().rposition(|&x| x == b)
+}
+
+#[test]
+fn bytes_are_found_from_both_ends() {
+    for len in 0..80 {
+        for (i, j) in (0..len).flat_map(|i| (i..len).map(move |j| (i, j))) {
+            let mut text = vec![b'\n' + 1; len];
+            assert_eq!(find_last_byte(&text, b'\n'), None);
+            text[i] = b'\n';
+            text[j] = b'\n';
+            assert_eq!(find_byte(&text, b'\n'), Some(i));
+            assert_eq!(find_last_byte(&text, b'\n'), Some(j));
+        }
+    }
+}
+
+/// The place of B in S. Whole blocks are compared at a time.
+pub fn find_byte(s: &[u8], b: u8) -> Option<usize> {
+    let mut at = 0;
+    for block in s.chunks_exact(32) {
+        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
+            break;
+        }
+        at += block.len();
+    }
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    while let Some(word) = s[at..].first_chunk::<8>() {
+        // The lowest byte that is zero is also the lowest that borrows.
+        let diff = u64::from_le_bytes(*word) ^ (ONES * u64::from(b));
+        let hits = diff.wrapping_sub(ONES) & !diff & (ONES << 7);
+        if hits != 0 {
+            return Some(at + hits.trailing_zeros() as usize / 8);
+        }
+        at += word.len();
+    }
+    s[at..].iter().position(|&x| x == b).map(|i| at + i)
 }

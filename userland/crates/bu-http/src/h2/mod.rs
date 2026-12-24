@@ -6,9 +6,10 @@ pub mod hpack;
 #[cfg(test)]
 mod tests;
 
-use crate::{fields, Pace};
+use crate::{Pace, Response};
 use hpack::Decoder;
 use std::{
+    borrow::Cow,
     cell::Cell,
     fmt,
     io::{self, BufReader, Read, Write},
@@ -36,7 +37,7 @@ pub const SETTINGS: u8 = 4;
 const PUSH_PROMISE: u8 = 5;
 const PING: u8 = 6;
 const GOAWAY: u8 = 7;
-const WINDOW_UPDATE: u8 = 8;
+pub const WINDOW_UPDATE: u8 = 8;
 const CONTINUATION: u8 = 9;
 
 /// The flag that ends a stream, and the same bit as an acknowledgment.
@@ -44,6 +45,9 @@ pub const END: u8 = 1;
 pub const END_HEADERS: u8 = 4;
 const PADDED: u8 = 8;
 const PRIORITIZED: u8 = 32;
+
+/// What is wrong with a server whose first bytes are no HTTP/2.
+pub const FOREIGN: &str = "the server did not start with its settings";
 
 /// Why an exchange failed. It is inside the `io::Error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +221,77 @@ fn opening() -> Vec<u8> {
     out
 }
 
+/// The scheme, the server, and the path with the query of a request's target. A
+/// target for a proxy has them all, and other ones are a path alone.
+pub fn parts(target: &[u8]) -> (Option<[&[u8]; 2]>, Cow<'_, [u8]>) {
+    let mark = target.windows(3).position(|part| part == b"://");
+    let whole = mark.filter(|at| target[..*at].iter().all(u8::is_ascii_alphanumeric));
+    let Some(at) = whole else {
+        return (None, target.into());
+    };
+    let rest = crate::url::split(&target[at + 3..], b'#').0;
+    let end = rest.iter().position(|b| b"/?".contains(b));
+    let (server, path) = rest.split_at(end.unwrap_or(rest.len()));
+    // A path is never empty (RFC 9113 section 8.3.1).
+    let path = match path.first() {
+        Some(b'/') => path.into(),
+        _ => [b"/", path].concat().into(),
+    };
+    (Some([&target[..at], server]), path)
+}
+
+/// Whether a field is about one connection of HTTP/1.1, so a request over HTTP/2
+/// goes without it (section 8.2.2). The name is in small letters.
+pub fn stays(name: &[u8], value: &[u8]) -> bool {
+    match name {
+        b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding" | b"upgrade"
+        | b"http2-settings" => true,
+        b"te" => value != b"trailers",
+        _ => false,
+    }
+}
+
+/// The fields of HTTP/2 for a request with the header of HTTP/1.1. A request for
+/// a tunnel has only the server's name (section 8.5).
+pub fn fields(request: &[u8], secure: bool) -> Option<Vec<hpack::Field>> {
+    let mut lines = request.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_end);
+    let mut words = lines.next()?.split(|b| *b == b' ');
+    let (verb, target) = (words.next()?, words.next()?);
+    let mut others = Vec::new();
+    let mut host = None;
+    for line in lines.take_while(|line| !line.is_empty()) {
+        let (name, value) = crate::url::split(line, b':');
+        let (name, value) = (name.to_ascii_lowercase(), value.trim_ascii());
+        if name == b"host" {
+            host = Some(value);
+        } else if !stays(&name, value) {
+            others.push((name, value.to_vec()));
+        }
+    }
+    let own = |name: &str, value: &[u8]| (name.as_bytes().to_vec(), value.to_vec());
+    let mut all = vec![own(":method", verb)];
+    if verb == b"CONNECT" {
+        all.push(own(":authority", target));
+    } else {
+        let (place, path) = parts(target);
+        let scheme: &[u8] = if secure { b"https" } else { b"http" };
+        all.push(own(":scheme", place.map_or(scheme, |[scheme, _]| scheme)));
+        // The server of a target goes before Host (RFC 9112 section 3.2.2).
+        let server = place.map(|[_, server]| server).or(host);
+        all.extend(server.map(|server| own(":authority", server)));
+        all.push(own(":path", &path));
+    }
+    all.extend(others);
+    Some(all)
+}
+fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
+    let mut block = Vec::new();
+    for (name, value) in fields(request, secure)? {
+        hpack::encode(&mut block, &name, &value);
+    }
+    Some(block)
+}
+
 /// When a read of a stream that reads and writes at once has nothing to give.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Wait {
@@ -272,6 +347,8 @@ pub struct Exchange<S: Read> {
     rest: Option<Rest>,
     /// The reply has no body, whatever length it gives.
     bare: bool,
+    /// The request is for a tunnel, so success has no length.
+    tunnel: bool,
     /// The bytes that content-length still promises.
     expected: Option<u64>,
     idle: usize,
@@ -300,10 +377,7 @@ impl<S: Read + Write> Exchange<S> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let bad = || io::Error::from(io::ErrorKind::InvalidInput);
-        let mut block = Vec::new();
-        for (name, value) in fields::request(request, secure).ok_or_else(bad)? {
-            hpack::encode(&mut block, &name, &value);
-        }
+        let block = translate(request, secure).ok_or_else(bad)?;
         let mut out = if self.id == 0 { opening() } else { Vec::new() };
         // The numbers of a client are odd.
         self.id = (self.id + 1) | 1;
@@ -317,6 +391,7 @@ impl<S: Read + Write> Exchange<S> {
         self.idle = 0;
         headers(&mut out, self.id, &block, !body);
         self.bare = request.starts_with(b"HEAD ");
+        self.tunnel = request.starts_with(b"CONNECT ");
         self.sent = !body;
         self.push(&out)
     }
@@ -349,6 +424,7 @@ impl<S: Read + Write> Exchange<S> {
             replied: false,
             rest: None,
             bare: head,
+            tunnel: false,
             expected: None,
             idle: 0,
             out: Vec::new(),
@@ -443,7 +519,12 @@ impl<S: Read + Write> Exchange<S> {
                 [high, middle, low, ..] => u32::from_be_bytes([0, high, middle, low]) as usize,
                 _ => 0,
             };
-            ensure(size <= FRAME, "frame too large")?;
+            let reason = if self.settled {
+                "frame too large"
+            } else {
+                FOREIGN
+            };
+            ensure(size <= FRAME, reason)?;
             let whole = if self.raw.len() < 9 { 9 } else { 9 + size };
             let left = whole - self.raw.len();
             if left == 0 {
@@ -486,10 +567,7 @@ impl<S: Read + Write> Exchange<S> {
     fn receive(&mut self, next: &Frame) -> io::Result<()> {
         let first = std::mem::replace(&mut self.settled, true);
         let settles = next.kind == SETTINGS && next.flags & END == 0;
-        ensure(
-            first || settles,
-            "the server did not start with its settings",
-        )?;
+        ensure(first || settles, FOREIGN)?;
         self.idle += 1;
         ensure(self.idle <= IDLE, "too many frames without a reply")?;
         // An earlier stream has ended, and what still comes for it means
@@ -629,11 +707,11 @@ impl<S: Read + Write> Exchange<S> {
         ensure(!self.ended, "a header out of place")?;
         if self.replied {
             // A trailer has nothing that a client here needs.
-            ensure(ended && fields::trailer(fields), "invalid trailer")?;
+            ensure(ended && crate::fields::trailer(fields), "invalid trailer")?;
             return self.end(true);
         }
         let bad = "invalid header";
-        let head = fields::reply(&mut self.out, "2", fields);
+        let head = crate::fields::reply(&mut self.out, "2", fields);
         let head = head.ok_or(Fault::Protocol(bad))?;
         if head.interim() {
             // No one reads these while the body goes out.
@@ -643,7 +721,7 @@ impl<S: Read + Write> Exchange<S> {
         self.idle = 0;
         self.replied = true;
         self.bare |= head.bare();
-        if !self.bare {
+        if !(self.bare || self.tunnel && head.status.starts_with(b"2")) {
             self.expected = head.length;
         }
         self.end(ended)
@@ -683,5 +761,61 @@ impl<S: Read + Write> Read for Exchange<S> {
         let n = (&self.out[self.at..]).read(buf)?;
         self.at += n;
         Ok(n)
+    }
+}
+
+/// A tunnel through a proxy that speaks HTTP/2: the two sides of one stream
+/// (section 8.5).
+pub struct Tunnel<S: Read> {
+    input: BufReader<Exchange<S>>,
+    /// Why no more can go out. A server can reply before it has all, so what
+    /// arrived is still there to read, and the error comes after it.
+    lost: Option<io::Error>,
+}
+impl<S: Read + Write> Tunnel<S> {
+    /// Ask for a tunnel with a CONNECT request of HTTP/1.1. The header of the
+    /// reply goes to `head`, and the tunnel is open if its status is a success.
+    pub fn open(stream: S, request: &[u8], head: &mut Vec<u8>) -> io::Result<(Self, Response)> {
+        let mut exchange = Exchange::new(stream, Rc::default());
+        exchange.ask(request, true, true)?;
+        let mut input = BufReader::new(exchange);
+        let reply = Response::read_two(&mut input, true, head)?;
+        Ok((Self { input, lost: None }, reply))
+    }
+    fn pass(&mut self, data: &[u8]) -> io::Result<usize> {
+        let exchange = self.input.get_mut();
+        while !data.is_empty() && !exchange.ended && exchange.room() == 0 {
+            exchange.step(false)?;
+        }
+        if exchange.ended {
+            return Ok(data.len());
+        }
+        exchange.part(data)
+    }
+}
+impl<S: Read + Write> Read for Tunnel<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let exchange = self.input.get_ref();
+        let empty = self.input.buffer().is_empty() && exchange.at == exchange.out.len();
+        match self.lost.take_if(|_| empty) {
+            Some(error) => Err(error),
+            None => self.input.read(buf),
+        }
+    }
+}
+impl<S: Read + Write> Write for Tunnel<S> {
+    /// Bytes that the other side does not take any more go nowhere, and the
+    /// next read tells why.
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.lost.is_some() {
+            return Ok(data.len());
+        }
+        self.pass(data).or_else(|error| {
+            self.lost = Some(error);
+            Ok(data.len())
+        })
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

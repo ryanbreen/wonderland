@@ -1,0 +1,3 @@
+{prog}: cmd. line:1: warning: escape sequence `\q' treated as plain `q'
+{prog}: cmd. line:1: warning: regexp escape sequence `\q' is not a known regexp operator
+{prog}: cmd. line:1: warning: escape sequence `\u' treated as plain `u'

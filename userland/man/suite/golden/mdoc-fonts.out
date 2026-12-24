@@ -1,0 +1,97 @@
+[4mLAMP[24m(8)                  System Manager's Manual                [4mLAMP[24m(8)
+
+[1mNAME[0m
+       lamp, lampd — tend the lamps of a lighthouse
+
+[1mSYNOPSIS[0m
+       [1mlamp [22m[[1m-dv[22m] [[1m-c [4m[22mfile[24m] [[1m-i [4m[22mseconds[24m | [1mnever[22m] [4mlamp[24m [4m...[0m
+       [1mlampd -f[0m
+
+[1mDESCRIPTION[0m
+       The  [1mlamp  [22mcommand  lights each [4mlamp[24m and keeps it lit.  It reads
+       [4m/etc/lamp.conf[24m, described in [4mlamp.conf[24m(5),  and  then  the  file
+       that [1m-c [22mnames.
+
+       The options are as follows:
+
+       [1m-c [4m[22mfile[24m     Read [4mfile[24m after the usual one.
+
+       [1m-d[22m, [1m--debug[0m
+                   Stay  in  the  foreground, and write what happens to
+                   standard error.
+
+       [1m-i [4m[22mseconds[24m | [1mnever[0m
+                   Look at the lamps again after so many [4mseconds[24m.  With
+                   [1mnever[22m, look once.
+
+       [1m-v          [22mSay more.
+
+   [1mColors[0m
+       The colors are:
+             [1m•   [22mwhite, which every lighthouse has
+             [1m•   [22mred, for the [4mport[24m side
+             [1m•   [22mgreen, for the [1mstarboard [22mside
+
+       A lamp goes through these steps:
+
+       1.   It is dark.
+
+       2.   It warms up, for as long as [4mlamp_warmup[24m says.
+
+       3.   It shines.
+
+       The settings and their units:
+
+             [1mSetting        Unit       Default[0m
+             [4mlamp_warmup[24m    seconds    30
+             [4mlamp_power[24m     candela    1200
+
+[1mENVIRONMENT[0m
+       LAMP_CONF        Another file instead of [4m/etc/lamp.conf[24m.
+
+[1mFILES[0m
+       [4m/etc/lamp.conf[24m     The settings.
+
+       [4m/var/run/lamp.pid[24m  The process that tends the lamps.
+
+[1mEXIT STATUS[0m
+       The [1mlamp [22mand [1mlampd [22mutilities exit 0 on success, and >0 if an er‐
+       ror occurs.
+
+[1mEXAMPLES[0m
+       Light two lamps, and look at them every minute:
+
+             $ lamp -i 60 north south
+             north: lit
+             south: lit
+
+       Do it once:
+             [1mlamp -i never north[0m
+
+[1mDIAGNOSTICS[0m
+       [1mlamp %s: no oil  [22mThe lamp has run dry.
+
+       [1mlamp %s: too much wind  [22mClose the window.
+
+[1mSEE ALSO[0m
+       [4mkill[24m(1), [4mlamp.conf[24m(5)
+
+       A. Keeper and B. Keeper, “Notes on Light”, [4mThe[24m [4mLighthouse[24m  [4mBook[24m,
+       2, pp. 10-14, 1901.
+
+[1mSTANDARDS[0m
+       The exit status is that of IEEE Std 1003.1-2008 (“POSIX.1”).
+
+[1mHISTORY[0m
+       A [1mlamp [22mcommand appeared in 4.4BSD.
+
+[1mAUTHORS[0m
+       A. Keeper <[4mkeeper@example.org[24m>
+
+[1mBUGS[0m
+       It cannot tell the sun from a lamp (see “Colors”).
+
+[1mCAVEATS[0m
+       Never ‘look into’ the light.
+
+Debian                      December 1, 2026                    [4mLAMP[24m(8)

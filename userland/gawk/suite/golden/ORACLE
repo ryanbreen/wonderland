@@ -1,87 +1,174 @@
-records	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-files	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-functions	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-strings	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-regex	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-fpat	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-match	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-switch	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-types	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-getline	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-redirect	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-calendar	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-include	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
+records	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+functions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+strings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+fpat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+match	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+switch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+types	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+getline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+redirect	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+calendar	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+include	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
 csv	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-big	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-posix	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-program	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-0	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-1	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-2	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-3	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-4	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-5	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-6	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-seed417-7	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-traditional	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-bytes	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-sandbox	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-load	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-lint	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-interval	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-option	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-precision	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-latin-input	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-escaped-bytes	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-word-edges	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-escape	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-text-escape	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-bad-name	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-bad-lib	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-word	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-arg	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-name	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-byte-input	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-order	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-record-format	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-field-sub	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-numeric-fields	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-paragraph	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-numeric-char	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-case-map	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-width	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-random-seed	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-special	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-posix-hex	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-invalid-unicode	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-begin-next	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-indirect	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
-shell	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a gawk	gawk 1:5.2.1-2+b2
-non-decimal	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-pretty-print	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-profile	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-dump	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-exec	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-indifferent	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-sandbox-reads	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-template	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-module	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-module-need	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-lint-old	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-inplace	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-inplace-suffix	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-syntax	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-undefined	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-divide	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-names	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-begin-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-inplace-order	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-inplace-posix	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-load-traditional	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-profile-wins	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-module-fail	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-mark	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-indirect-pattern	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-namespace-local	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-namespace-print	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
-identifiers	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+big	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+program	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-0	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-2	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-4	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-5	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+seed417-7	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+traditional	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+sandbox	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+load	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+interval	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+precision	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+latin-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escaped-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+word-edges	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-escape	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+text-escape	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bad-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bad-lib	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-arg	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+byte-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+record-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+field-sub	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numeric-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+paragraph	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numeric-char	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-map	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+random-seed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+special	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+posix-hex	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+invalid-unicode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+begin-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+indirect	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+cve-2023-4156-argument-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+huge-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+operand-order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+field-edits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+non-decimal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+pretty-print	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+profile	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+dump	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+exec	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+indifferent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+sandbox-reads	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+template	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+module	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+module-need	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+inplace	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+inplace-suffix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+syntax	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+undefined	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+divide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+begin-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+inplace-order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+inplace-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+load-traditional	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+profile-wins	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+module-fail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+mark	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+indirect-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+namespace-local	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+namespace-print	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+identifiers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+tables	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+pattern-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+default-order	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+non-decimal-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-printf	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+stray-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escape-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escape-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escape-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+char-width	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+char-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+edges-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+count-invalid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-literal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-class	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-collate	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-bounds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-open	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-paren	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-separator	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+regex-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+few-values	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+few-widths	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+few-positions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+position-zero	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+position-mixed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+position-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+null-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+null-append	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+null-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+null-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bits-shift	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bits-compl	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bits-few	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+gensub-count	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+exp-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+name-builtin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+name-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+name-function	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+name-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+load-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+sandbox-system	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numbers-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numbers-posix-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+numbers-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+hex-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+gmt-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+few-sizes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escaped-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+escaped-group-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+hex-fraction-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+infinity-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+positions-old	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+stacked-intervals	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-no-effect	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-conditions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-conditions-fatal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-conditions-variable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-no-effect-fatal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-length	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-not-called	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-not-called-fatal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+lint-power	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+assign-right	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+assign-right-pretty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+assign-right-sum	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+assign-right-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+default-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+special-parameter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+added-parameter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+output-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+subscript-pair	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+exit-keeps-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+output-stays-open	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+operand-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+answer-from-stdin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-large	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-large-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-twice-bignum	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+case-large-bignum	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2

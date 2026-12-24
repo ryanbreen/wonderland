@@ -1,41 +1,59 @@
 //! Who the user is for a server: -u, the .netrc file, or the URL.
-use super::{split, Error, Options, Result, BAD};
-use bu_http::{
-    auth::{Auth, Login},
-    url::Url,
-};
+use super::{split, transfer::held, Error, Options, Result, BAD};
+use bu_http::{auth::Login, url::Url};
 use std::{
     ffi::OsStr,
     fs::File,
     io::{self, BufRead, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::PathBuf,
+    sync::Mutex,
 };
 
-/// Ask for a password without showing it, on the terminal if there is one.
+/// Only one transfer at a time asks the user something. Otherwise the end of one
+/// answer would show what the user types for the next.
+static ASKS: Mutex<()> = Mutex::new(());
+
+/// Ask for the password of someone at a server or a proxy.
 pub(crate) fn password(whose: &str, user: &[u8]) -> io::Result<Vec<u8>> {
+    let _turn = held(&ASKS);
     let user = String::from_utf8_lossy(user);
-    let ask = format!("Enter {whose} password for user '{user}':");
-    io::stderr().write_all(ask.as_bytes())?;
-    let mut text = Vec::new();
-    match File::open("/dev/tty") {
-        Ok(tty) => {
-            let saved = bu_sys::terminal_attributes(tty.as_fd())?;
-            let mut hidden = saved;
-            hidden.c_lflag &= !bu_sys::screen::ECHO;
-            bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSAFLUSH, &hidden)?;
-            let read = io::BufReader::new(&tty).read_until(b'\n', &mut text);
-            bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSANOW, &saved)?;
-            read?;
-        }
-        Err(_) => {
-            io::stdin().lock().read_until(b'\n', &mut text)?;
-        }
-    }
-    io::stderr().write_all(b"\n")?;
+    let mut text = hidden(&format!("Enter {whose} password for user '{user}':"), false)?;
     if text.last() == Some(&b'\n') {
         text.pop();
     }
+    Ok(text)
+}
+/// The password of a private key, which the terminal itself asks for, wherever
+/// the messages go. Input that ends before its line does is asked for once more.
+pub(crate) fn phrase() -> Option<Vec<u8>> {
+    let _turn = held(&ASKS);
+    let mut lines = (0..2).map_while(|_| hidden("Enter PEM pass phrase:", true).ok());
+    lines.find_map(|text| Some(text.strip_suffix(b"\n")?.to_vec()))
+}
+/// Read a line without showing it, from the terminal if there is one. `there` asks
+/// for it there too, and not with the messages.
+fn hidden(ask: &str, there: bool) -> io::Result<Vec<u8>> {
+    let Ok(tty) = File::options().read(true).write(there).open("/dev/tty") else {
+        return answer(ask, &mut io::stderr(), &mut io::stdin().lock());
+    };
+    let saved = bu_sys::terminal_attributes(tty.as_fd())?;
+    let mut hidden = saved;
+    hidden.c_lflag &= !bu_sys::screen::ECHO;
+    bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSAFLUSH, &hidden)?;
+    let mut input = io::BufReader::new(&tty);
+    let text = match there {
+        true => answer(ask, &mut &tty, &mut input),
+        false => answer(ask, &mut io::stderr(), &mut input),
+    };
+    bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSANOW, &saved)?;
+    text
+}
+fn answer(ask: &str, out: &mut impl Write, input: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    out.write_all(ask.as_bytes())?;
+    let mut text = Vec::new();
+    input.read_until(b'\n', &mut text)?;
+    out.write_all(b"\n")?;
     Ok(text)
 }
 
@@ -45,6 +63,10 @@ pub(crate) fn find(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>
         let (user, secret) = split(user, b':');
         return Ok(Some((user.to_vec(), secret.to_vec())));
     }
+    unasked(opts, url)
+}
+/// The same without -u: what the URL or the .netrc file has.
+fn unasked(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let own = url.login.as_deref().map(|login| {
         let decode = bu_http::url::decode;
         let (user, secret) = split(login, b':');
@@ -57,6 +79,10 @@ pub(crate) fn find(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>
 }
 /// What the .netrc file has for a server, if the options ask for the file.
 fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    Ok(asked(opts)?.and_then(|text| credentials(&text, &url.host)))
+}
+/// The .netrc file, if the options ask for it.
+pub(crate) fn asked(opts: &Options) -> Result<Option<Vec<u8>>> {
     let optional = opts.has("netrc-optional");
     let named = opts.get("netrc-file");
     if !optional && !opts.has("netrc") && named.is_none() {
@@ -65,7 +91,7 @@ fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let path = named.map(|p| PathBuf::from(OsStr::from_bytes(p)));
     let path = path.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".netrc")));
     match path.and_then(|path| std::fs::read(path).ok()) {
-        Some(text) => Ok(credentials(&text, &url.host)),
+        Some(text) => Ok(Some(text)),
         None if optional => Ok(None),
         None => Err((26, ".netrc error: no such file")),
     }
@@ -85,20 +111,43 @@ pub(crate) fn beyond(opts: &Options, url: &Url) -> Result<Option<Login>> {
     }
     Ok(None)
 }
+/// The same for a server of another protocol, where a URL can have a login.
+pub(crate) fn other(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    match opts.has("location-trusted") {
+        true => find(opts, url),
+        false => unasked(opts, url),
+    }
+}
+/// The login of `other` for HTTP.
+pub(crate) fn strange(opts: &Options, url: &Url) -> Result<Option<Login>> {
+    made(other(opts, url)?)
+}
+/// A login as a URL has it.
+pub(crate) fn written(login: &Login) -> Vec<u8> {
+    let coded = |text: &[u8]| {
+        let mut out = Vec::new();
+        for &byte in text {
+            match byte {
+                b'-' | b'.' | b'_' | b'~' => out.push(byte),
+                _ if byte.is_ascii_alphanumeric() => out.push(byte),
+                _ => out.extend(format!("%{byte:02x}").bytes()),
+            }
+        }
+        out
+    };
+    let mut out = coded(&login.user);
+    if !login.password.is_empty() {
+        out.push(b':');
+        out.extend(coded(&login.password));
+    }
+    out
+}
 fn made(found: Option<(Vec<u8>, Vec<u8>)>) -> Result<Option<Login>> {
     let Some((user, secret)) = found else {
         return Ok(None);
     };
     let text = |bytes: &[u8]| Some(OsStr::from_bytes(bytes).to_owned());
     Login::new(None, text(&user).as_ref(), text(&secret).as_ref()).map_err(|_| BAD)
-}
-/// A login for one origin.
-pub(crate) fn auth(opts: &Options, url: &Url, login: Option<Login>) -> Result<Auth> {
-    let mut auth = Auth::new(url.clone(), login);
-    if !opts.has("digest") && !opts.has("anyauth") {
-        auth.start_basic().map_err(|_| BAD)?;
-    }
-    Ok(auth)
 }
 
 /// Ask for the passwords that the options leave out.

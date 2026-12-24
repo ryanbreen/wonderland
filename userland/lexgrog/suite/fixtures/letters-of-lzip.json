@@ -1,0 +1,4 @@
+{"entries": [
+  {"path": "one", "kind": "file", "text": "LZIP(1)  User Commands  LZIP(1)\n\nNAME\n       lzip - keeps a file small\n\nDESCRIPTION\n       Text.\n"},
+  {"path": "two", "kind": "file", "text": "BZh9(1)  User Commands  BZh9(1)\n\nNAME\n       bzh9 - keeps a file small\n\nDESCRIPTION\n       Text.\n"}
+]}

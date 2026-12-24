@@ -1,0 +1,10 @@
+Opening WARC file ‘w.warc.gz’.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/gone
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 404 Not Found
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ERROR 404: Not Found.
+

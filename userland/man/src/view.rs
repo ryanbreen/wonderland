@@ -1,0 +1,228 @@
+//! Turning a page's source into text for a terminal, a file, or a pager.
+use crate::find::Page;
+use bu_man::{encoding, soelim::Expander};
+use bu_roff::{Device, Settings};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    slice,
+};
+
+/// Where the output's characters come from: an nroff device, and another
+/// character set to turn its text into.
+#[derive(Clone, Debug, Default)]
+pub struct Encoding {
+    pub device: Device,
+    pub convert: Option<String>,
+}
+
+impl Encoding {
+    /// `-E`: a device, or a character set as iconv(1) knows it.
+    pub fn named(name: &str) -> Option<Self> {
+        let device = match name.to_ascii_lowercase().as_str() {
+            "utf8" | "utf-8" => Device::Utf8,
+            "latin1" | "iso-8859-1" => Device::Latin1,
+            "ascii" | "us-ascii" | "ansi_x3.4-1968" => Device::Ascii,
+            _ => {
+                bu_locale::charset::Charset::parse(encoding::base(name))?;
+                return Some(Self {
+                    device: Device::Utf8,
+                    convert: Some(name.to_owned()),
+                });
+            }
+        };
+        Some(Self {
+            device,
+            convert: None,
+        })
+    }
+
+    /// What less(1) calls it, in LESSCHARSET.
+    pub fn less(&self) -> &'static str {
+        let named = self.convert.as_deref().map(str::to_ascii_lowercase);
+        match (self.device, named.as_deref()) {
+            (_, Some("koi8-r")) => "koi8-r",
+            (Device::Latin1, _) => "latin1",
+            (_, Some(name)) if name.starts_with("iso-8859") => "iso8859",
+            _ => "utf-8",
+        }
+    }
+
+    /// The locale's character set.
+    pub fn of_locale() -> Self {
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .find(|v| !v.is_empty())
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        locale
+            .split_once('.')
+            .and_then(|(_, set)| Self::named(set.split('@').next().unwrap_or_default()))
+            .unwrap_or(Self {
+                device: Device::Ascii,
+                convert: None,
+            })
+    }
+}
+
+pub struct Format {
+    /// Columns to a line.
+    pub width: usize,
+    pub encoding: Encoding,
+    pub hyphenate: bool,
+    pub justify: bool,
+    /// Leave out bold and underlined text and links.
+    pub plain: bool,
+    /// Report what the formatter finds wrong with a page.
+    pub warnings: bool,
+}
+
+/// Why a page cannot be shown.
+#[derive(Debug)]
+pub enum Trouble {
+    Read(io::Error),
+    Page(&'static str),
+}
+
+/// The rest of a `.so` request. roff(7) also takes `'` for the dot, and blanks
+/// before and after the name.
+fn so_request(line: &[u8]) -> Option<&[u8]> {
+    let line = line.strip_prefix(b".").or(line.strip_prefix(b"'"))?;
+    let rest = line.trim_ascii_start().strip_prefix(b"so")?;
+    (rest.is_empty() || rest[0].is_ascii_whitespace()).then_some(rest)
+}
+
+/// Put the pages that `.so` names in place of it. A page that is another name
+/// for one, such as umask(1) for builtin(1), holds nothing else.
+fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Trouble> {
+    let mut found = false;
+    let lines: Vec<_> = text
+        .split(|&b| b == b'\n')
+        .map(|line| match so_request(line) {
+            Some(rest) => {
+                found = true;
+                [b".so", rest].concat()
+            }
+            None => line.to_vec(),
+        })
+        .collect();
+    if !found {
+        return Ok(text);
+    }
+    let expander = Expander {
+        command: "man",
+        // A file that was given itself has names that work where it was given.
+        here: page.extension.is_empty(),
+        hierarchies: [slice::from_ref(&page.root), roots].concat(),
+        root: Some(page.root.clone()),
+    };
+    let mut out = Vec::new();
+    match expander.expand(page.file.as_os_str(), &lines.join(&b'\n'), &mut out) {
+        Ok(()) => Ok(out),
+        Err(bu_man::soelim::TooDeep) => Err(Trouble::Page("too many nested .so requests")),
+    }
+}
+
+/// A page's source with the pages it includes, from what its file has. They
+/// come from its own hierarchy, or else from the others in `roots`.
+pub fn source(
+    found: &Page,
+    text: io::Result<Vec<u8>>,
+    roots: &[PathBuf],
+) -> Result<Vec<u8>, Trouble> {
+    include(found, text.map_err(Trouble::Read)?, roots)
+}
+
+/// The program that a page asks for with a first line such as `'\" te`, if
+/// it is not one that the formatter does the work of. The page then has text
+/// that is only its source.
+pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
+    let line = source.split(|&b| b == b'\n').next()?;
+    let line = line.strip_prefix(b"'\\\" ")?;
+    // An editor's settings, such as `-*- coding: UTF-8 -*-`, are no request.
+    let settings = line.windows(3).position(|mark| mark == b"-*-");
+    let mut words = line[..settings.unwrap_or(line.len())].split(u8::is_ascii_whitespace);
+    let letters = words.find(|word| !word.is_empty())?;
+    letters.iter().find_map(|letter| match letter {
+        b'e' => Some("eqn"),
+        b'g' => Some("grap"),
+        b'p' => Some("pic"),
+        b'r' => Some("refer"),
+        b'v' => Some("vgrind"),
+        _ => None,
+    })
+}
+
+/// The formatted text.
+pub fn format(source: &[u8], how: &Format) -> Result<Vec<u8>, Trouble> {
+    let width = format!("{}n", how.width);
+    let mut settings = Settings {
+        device: how.encoding.device,
+        plain: how.plain,
+        // As nroff(1) has it, for pagers that color overstruck text.
+        overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+        man: true,
+        mandoc: true,
+        tables: true,
+        registers: vec![("LL".into(), width.clone()), ("LT".into(), width)],
+        ..Settings::default()
+    };
+    if !how.hyphenate {
+        settings.registers.push(("HY".into(), "0".into()));
+    }
+    if !how.justify {
+        settings.strings.push(("AD".into(), "l".into()));
+    }
+    // The formatter has the page from man, and its messages say so.
+    let document = (
+        "<standard input>".into(),
+        encoding::detect(source, "ISO-8859-1"),
+    );
+    let mut problems: Box<dyn Write> = if how.warnings {
+        Box::new(io::stderr().lock())
+    } else {
+        Box::new(io::sink())
+    };
+    let (text, complete) = bu_roff::nroff(&settings, &[document], &mut problems);
+    if !complete {
+        return Err(Trouble::Page("the formatter stopped before its end"));
+    }
+    if text.trim_ascii().is_empty() {
+        return Err(Trouble::Page("this page has no text to show"));
+    }
+    match &how.encoding.convert {
+        None => Ok(text),
+        Some(set) => encoding::convert(
+            &text,
+            &["UTF-8"],
+            set,
+            encoding::Missing::Approximate,
+            |_| (),
+        )
+        .map_err(|_| Trouble::Page("its text cannot be converted to that character set")),
+    }
+}
+
+/// Leave one blank line of each run of them, as the reference does.
+pub fn squeeze(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut blank = false;
+    for line in text.split_inclusive(|&b| b == b'\n') {
+        let empty = line.trim_ascii().is_empty();
+        if !(empty && blank) {
+            out.extend_from_slice(line);
+        }
+        blank = empty;
+    }
+    out
+}
+
+/// Whether a path names a file that is not a directory.
+pub fn local(file: &Path) -> io::Result<()> {
+    if fs::metadata(file)?.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
+    }
+    Ok(())
+}

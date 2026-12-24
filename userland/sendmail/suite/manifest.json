@@ -14,7 +14,7 @@
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1",
-        "SMTPPORT": "49366"
+        "SMTPPORT": "29366"
       }
     },
     {
@@ -28,7 +28,7 @@
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1",
-        "SMTPPORT": "49367"
+        "SMTPPORT": "29367"
       }
     },
     {
@@ -41,7 +41,7 @@
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1",
-        "SMTPPORT": "49368"
+        "SMTPPORT": "29368"
       }
     },
     {
@@ -49,6 +49,42 @@
       "argv": [
         "-f"
       ],
+      "source": "gnu"
+    },
+    {
+      "id": "cron",
+      "argv": [
+        "-FCronDaemon",
+        "-i",
+        "-B8BITMIME",
+        "-oem",
+        "-f",
+        "return@example.invalid",
+        "one@example.invalid",
+        "gone@example.invalid"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "SMTPPORT": "29455"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "cron-quiet",
+      "argv": [
+        "-oi",
+        "-oeq",
+        "-F",
+        "A, B",
+        "-r",
+        "return@example.invalid",
+        "one@example.invalid",
+        "gone@example.invalid"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "SMTPPORT": "29455"
+      },
       "source": "gnu"
     }
   ]

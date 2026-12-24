@@ -1,0 +1,2 @@
+{prog}: need one of --start or --stop or --status
+Try '{prog} --help' for more information.

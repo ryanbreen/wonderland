@@ -6,6 +6,8 @@ wc \- count lines, words, characters and bytes
 .SH DESCRIPTION
 Read files or standard input. With no selectors print newline, word and
 byte counts. A final line without a newline adds no newline to the count.
+When reading fails, what was read before the failure is counted and shown,
+and the exit status is 1.
 .SH OPTIONS
 .TP
 .B \-l, \-w, \-c, \-m, \-L

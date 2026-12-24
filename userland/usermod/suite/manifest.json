@@ -27,7 +27,10 @@
         "db/etc/shadow",
         "db/etc/group",
         "db/etc/gshadow"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "unlock",
@@ -41,7 +44,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/shadow"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "unknown",
@@ -53,7 +59,154 @@
         "nobody"
       ],
       "fixture": "accounts",
-      "source": "gnu"
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "fields",
+      "argv": [
+        "-P",
+        "db",
+        "-u",
+        "1500",
+        "-g",
+        "staff",
+        "-f",
+        "5",
+        "-e",
+        "2030-01-01",
+        "-c",
+        "A B",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow",
+        "db/etc/group"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "remove-group",
+      "argv": [
+        "-P",
+        "db",
+        "-r",
+        "-G",
+        "staff,wheel",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/group",
+        "db/etc/gshadow"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "ranges",
+      "argv": [
+        "-P",
+        "db",
+        "-V",
+        "100010-100019",
+        "-v",
+        "300000-300009",
+        "-w",
+        "5-9",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "ranges",
+      "tree": [
+        "db/etc/subuid",
+        "db/etc/subgid"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "same-id",
+      "argv": [
+        "-P",
+        "db",
+        "-u",
+        "1100",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "no-change",
+      "argv": [
+        "-P",
+        "db",
+        "-s",
+        "/bin/sh",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "bad-range",
+      "argv": [
+        "-P",
+        "db",
+        "-v",
+        "9-5",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "ranges",
+      "tree": [
+        "db/etc/subuid"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "password",
+      "argv": [
+        "-P",
+        "db",
+        "-p",
+        "$6$salt$hash",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "db/etc/shadow"
+      ]
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory. The absolute prefix in stderr is reduced to the fixture path."

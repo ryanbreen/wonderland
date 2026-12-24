@@ -1,0 +1,17 @@
+debugfs 1.47.2 (1-Jan-2025)
+Usage: stat FILE
+ls: invalid option -- 'z'
+Usage: ls [-cdlpr] [DIRECTORY]
+Usage: ls [-cdlpr] [DIRECTORY]
+Usage: ncheck [-c] INODE...
+Usage: icheck BLOCK...
+Usage: dump [-p] FILE DEST
+Usage: sif FILE FIELD VALUE, or sif -l to list the fields
+Usage: ssv FIELD VALUE, or ssv -l to list the fields
+stats: invalid option -- 'z'
+Usage: stats [-h]
+{prog}: the request rm is not supported
+<0>: File not found by ext2_lookup 
+testb: Invalid block number 80
+sif: cannot set the field mode
+ssv: cannot set the field uuid

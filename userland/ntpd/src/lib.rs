@@ -24,7 +24,8 @@ Set the system clock from configured unicast NTPv4 servers.
   -g, --panicgate     permit an offset over 1000 seconds on the first update
   -n, --nofork        run in the foreground
   -c, --configfile    read FILE instead of /etc/ntp.conf
-      --help          show this usage
+  -h, --help          show this usage
+  -V, --version       show the version
 Use server ADDRESS or pool NAME, optionally followed by iburst or port NUMBER.
 Other ntp.conf words that have no effect here give a warning.
 Use trusted sources only. Replies are unauthenticated.";
@@ -265,7 +266,7 @@ fn denied(call: &str, e: io::Error) -> io::Error {
     if e.raw_os_error() == Some(bu_sys::errno::EPERM) {
         io::Error::other(format!("{call}: operation not permitted"))
     } else {
-        io::Error::other(format!("{call}: {e}"))
+        io::Error::other(format!("{call}: {}", bu_diag::file_error(&e)))
     }
 }
 
@@ -280,7 +281,7 @@ fn correct(c: Correction, saved: &mut Option<Instant>) -> io::Result<()> {
     // Each step reaches the RTC; while slewing, it is written once in eleven minutes.
     if step || saved.is_none_or(|at| at.elapsed() >= RTC_INTERVAL) {
         if let Err(e) = rtc::write(std::path::Path::new(RTC)) {
-            let _ = writeln!(io::stderr(), "ntpd: {RTC}: {e}");
+            let _ = writeln!(io::stderr(), "ntpd: {RTC}: {}", bu_diag::file_error(&e));
         }
         *saved = Some(Instant::now());
     }
@@ -321,7 +322,7 @@ fn synchronize(config: Config, quit: bool, gate: bool) -> io::Result<()> {
                 if dhcp && peers.iter().all(|p| p.disabled) {
                     peers.clear();
                 }
-                let _ = bu_syslog::local(100, b"ntpd", e.to_string().as_bytes());
+                let _ = bu_syslog::local(100, b"ntpd", bu_diag::file_error(&e).as_bytes());
             }
         }
         // An iburst goes to the first servers polled.
@@ -338,8 +339,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Spec::new("quit", Some('q'), Arg::Flag),
             Spec::new("panicgate", Some('g'), Arg::Flag),
             Spec::new("nofork", Some('n'), Arg::Flag),
-            Spec::new("help", None, Arg::Flag),
-            Spec::new("version", None, Arg::Flag),
+            Spec::new("help", Some('h'), Arg::Flag),
+            Spec::new("version", Some('V'), Arg::Flag),
         ],
         &args,
     );

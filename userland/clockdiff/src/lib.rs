@@ -64,7 +64,12 @@ fn run(p: Parsed<'_>, three: bool) -> io::Result<u8> {
         match fmt.as_encoded_bytes() {
             b"iso" => iso = true,
             b"ctime" => iso = false,
-            _ => return Err(io::Error::other("expected time format ctime or iso")),
+            _ => {
+                return Err(io::Error::other(format!(
+                    "invalid time-format argument: {}",
+                    fmt.display()
+                )))
+            }
         }
     }
     let [dest] = p.operands.as_slice() else {
@@ -78,7 +83,13 @@ fn run(p: Parsed<'_>, three: bool) -> io::Result<u8> {
     } else {
         0
     };
-    let sample @ (offset, delta, _) = bu_inet::echo::timestamp::measure(ip, terms)?;
+    let sample @ (offset, delta, _) =
+        bu_inet::echo::timestamp::measure(ip, terms).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied => {
+                io::Error::other(format!("socket: {}", bu_diag::file_error(&e)))
+            }
+            _ => e,
+        })?;
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(io::Error::other)?

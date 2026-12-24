@@ -2,26 +2,170 @@
 .SH NAME
 ifup \- configure network interfaces
 .SH SYNOPSIS
-.B ifup [\-anv] [\-i FILE] [\-\-state\-dir=DIR] [IFACE[=LOGICAL] ...]
+.B ifup
+[\fIoption\fR]...
+.B \-a
+.br
+.B ifup
+[\fIoption\fR]... \fIinterface\fR[\fB=\fIlogical\fR]...
 .SH DESCRIPTION
-Read /etc/network/interfaces or the file selected by \-i.
-With \-a, bring up auto interfaces in declaration order.
-Use \-v for a trace and \-n or \-\-no\-act to print planned commands without
-changing interfaces, state files, or running hooks.
+Configure network interfaces as
+.IR /etc/network/interfaces ,
+described in
+.BR interfaces (5),
+says.
+Each
+.I interface
+is the name of a device, and
+.I logical
+is the name of the stanzas to use for it.
+Without
+.IR logical ,
+a mapping of the file chooses the stanzas, or they have the name of the
+device.
+All stanzas of that name are used, in the order of the file.
 .PP
-Supported inet methods are manual, static, loopback, and dhcp.
-Static stanzas accept address with a prefix or netmask, gateway, metric,
-and mtu. DHCP control works only on Breenix.
-The default state directory is /run/network. Use \-\-force to override
-the recorded state and \-\-no\-loopback to suppress implicit loopback setup.
-Includes and mappings are unsupported. Configuration and state each
-accept up to 4096 nonempty lines.
+An
+.I interface
+with a slash is a pattern, as interfaces(5) describes.
+It stands for each device that matches it.
+.PP
+An interface that is already configured is left alone, with a message.
+A VLAN such as eth0.5 first brings up the interface that it is on, if the
+file has a stanza for that one and
+.B \-X
+does not leave it out.
+The part of such a name after the dot is a number, so br.prod is no VLAN; for
+the partitions of an InfiniBand device, it can be hexadecimal. The name of such a
+device starts with ib, or the system says that it is one.
+.PP
+On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running,
+starts no other one, and records an interface that is not complete as not
+configured.
+A second signal ends the wait too.
+When nobody reads what ifup prints, it goes on, so the record stays right.
+.PP
+When a command fails, ifup stops with that interface, records that it is not
+configured, and goes on with the next one.
+.SH OPTIONS
+.TP
+.BR \-a ", " \-\-all
+All interfaces on "auto" lines, in the order of the file.
+.TP
+.BI \-\-allow " CLASS"
+Only interfaces on "allow-CLASS" lines; the others are skipped without a
+message.
+With
+.BR \-a ,
+these lines take the place of the "auto" lines.
+.TP
+.BR \-i ", " \-\-interfaces " \fIFILE\fR"
+Read
+.I FILE
+in place of
+.IR /etc/network/interfaces .
+.TP
+.BI \-\-state\-dir " DIR"
+Record in
+.I DIR
+what is configured, in place of
+.IR /run/network .
+The directory is made if only its last part is missing.
+.TP
+.BR \-X ", " \-\-exclude " \fIPATTERN\fR"
+Leave out the interfaces whose names match
+.IR PATTERN ,
+a pattern of the shell.
+The option can be given several times.
+.TP
+.BR \-n ", " \-\-no\-act
+Print the commands and run none of them.
+The scripts of mappings run all the same, because the rest depends on them.
+Nothing is written to the state directory.
+.TP
+.BR \-v ", " \-\-verbose
+Print each command, to standard error, before it runs.
+.TP
+.BR \-o ", " \-\-option " \fINAME\fB=\fIVALUE\fR"
+Use
+.I VALUE
+for the option
+.I NAME
+in every stanza, in place of the file's value.
+For up, down, and the other options with commands, add a command instead.
+.TP
+.B \-\-no\-mappings
+Do not use the mappings.
+.TP
+.B \-\-no\-scripts
+Do not run the programs in the directories
+.IR /etc/network/if\-*.d .
+.TP
+.B \-\-no\-loopback
+Do not define the interface lo when no stanza has the loopback method.
+.TP
+.BR \-f ", " \-\-force
+Configure the interface also when it is configured already.
+.TP
+.B \-\-ignore\-errors
+Go on after a command that fails.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH FILES
+.TP
+.I /etc/network/interfaces
+The configuration.
+.TP
+.IR /etc/network/if\-pre\-up.d ", " /etc/network/if\-up.d
+Programs that
+.BR run\-parts (8)
+runs for each stanza, before the interface comes up and after it.
+With
+.BR \-a ,
+they also run once before all interfaces and once after them, with the
+interface name "\-\-all".
+.TP
+.IR /run/network/ifstate. INTERFACE
+The logical name of a configured interface.
+The file is locked while ifup or ifdown works on the interface.
+.TP
+.I /run/network/ifstate
+A line for each configured interface.
+.SH EXIT STATUS
+.TP
+.B 0
+Every interface was configured, had been configured before, or was mapped to
+a name that the file does not have.
+.TP
+.B 1
+An interface failed or has no stanza, a signal left something out, the file has
+an error, or the arguments are wrong.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+Each file is limited to 1 MiB, and all files together to 65,536 lines.
+Interface names consist of letters, digits, and the characters
+_ . : \- + @ , %, because they become part of commands for the shell; bytes
+that are not ASCII are accepted too.
+The methods that interfaces(5) lists as not supported end with a message.
+The programs ifquery(8) and wpa_supplicant(8) have no counterpart here.
+.PP
+The original takes a name such as br.prod for a VLAN too, and ifdown then
+deletes that device.
+After a signal, it can leave an interface recorded as configured when the
+programs of if\-up.d did not run, with
+.BR \-\-ignore\-errors ,
+or after a second signal.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
-live read or change there fails with "network configuration is not
-supported on this host".
+On Linux, the commands of the methods run in
+.IR /bin/sh ,
+and need ip(8), sysctl(8), and, for some methods, others that interfaces(5)
+names.
+On Breenix, the addresses, routes, and leases of IPv4 are set with the
+kernel's own requests, and DHCP is a service of the kernel.
+Other systems can only use
+.BR \-n .
 .SH SEE ALSO
-interfaces(5), ip(8)
+interfaces(5), ifdown(8), ip(8), run\-parts(8)

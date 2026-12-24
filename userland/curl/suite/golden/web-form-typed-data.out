@@ -1,0 +1,20 @@
+connection 1, request 1
+POST /a HTTP/1.1
+Host: {loopback}:29433
+Accept: */*
+Content-Length: 168
+Content-Type: multipart/form-data; boundary=------------------------{random:22}
+
+--------------------------{random:22}
+Content-Disposition: form-data; name="a"; filename="-"
+
+typed
+
+--------------------------{random:22}--
+connection 1, request 2
+POST /b HTTP/1.1
+Host: {loopback}:29433
+Accept: */*
+Content-Length: 0
+Content-Type: application/x-www-form-urlencoded
+

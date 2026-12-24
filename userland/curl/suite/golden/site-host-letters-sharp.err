@@ -1,0 +1,19 @@
+* Added *:29416:127.0.0.1 to DNS cache
+* RESOLVE *:29416 using wildcard
+* Hostname xn--strae-oqa.test was found in DNS cache
+*   Trying 127.0.0.1:29416...
+* Connected to straße.test (127.0.0.1) port 29416
+* using HTTP/1.x
+> GET /files/one HTTP/1.1
+> Host: xn--strae-oqa.test:29416
+> User-Agent: t
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 4
+< 
+{ [4 bytes data]
+* shutting down connection #0

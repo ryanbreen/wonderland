@@ -154,7 +154,7 @@ impl Inventory {
                 }
             }
         }
-        if matches!(program, "dig" | "host") {
+        if program == "dig" {
             for word in &case.argv {
                 match word.as_bytes() {
                     b"+short" => {
@@ -167,13 +167,16 @@ impl Inventory {
                 }
             }
         }
-        if program == "nslookup"
-            && case
-                .argv
-                .iter()
-                .any(|s| s.as_bytes().starts_with(b"-type="))
-        {
-            found.insert("-type");
+        // nslookup's words have one dash, and an equals sign before a value.
+        if program == "nslookup" {
+            for word in &case.argv {
+                let name = word.as_bytes().split(|b| *b == b'=').next().unwrap_or(b"");
+                found.extend(self.spellings.get(name).map(|option| option.name));
+            }
+            if case.argv.iter().any(|word| word == "-") {
+                found.insert("@commands");
+            }
+            return found;
         }
         if program == "telnet" && case.argv.len() == 2 {
             found.insert("@host-port");
@@ -260,11 +263,20 @@ impl Inventory {
                 // accton(8) and ctrlaltdel(8) take one keyword operand.
                 "@on" | "@off" if program == "accton" => plain && case.argv == [&form[1..]],
                 "@hard" | "@soft" if program == "ctrlaltdel" => plain && case.argv == [&form[1..]],
-                "@up" | "@down" if program == "ifconfig" => {
-                    plain && case.argv.len() > 1 && case.argv[1..].iter().any(|w| w == &form[1..])
-                }
                 "@address-netmask" if program == "ifconfig" => {
                     plain && case.argv.len() == 4 && case.argv[2] == "netmask"
+                }
+                // These are refused, so a case that names one shows no more.
+                "@irq" | "@io_addr" | "@mem_start" | "@media" | "@tunnel"
+                    if program == "ifconfig" =>
+                {
+                    false
+                }
+                _ if program == "ifconfig" && form.starts_with('@') => {
+                    plain && case.argv.iter().skip(1).any(|w| w == &form[1..])
+                }
+                _ if program == "route" && form.starts_with('@') => {
+                    case.argv.iter().any(|w| w == &form[1..])
                 }
                 // ss(8): a state filter names a state or a group after state.
                 "@state" if program == "ss" => case
@@ -351,6 +363,11 @@ impl Inventory {
             // The fixture root selects input data and is outside the tag inventory.
             if program == "findfs" && word == b"--sysroot" {
                 args.next();
+                continue;
+            }
+            // Words of a route, not clusters of options.
+            if program == "route" && matches!(word, b"-net" | b"-host") {
+                found.extend(self.spellings.get(word).map(|option| option.name));
                 continue;
             }
             if program == "find" && matches!(word, b"-exec" | b"-execdir" | b"-ok" | b"-okdir") {
@@ -629,6 +646,20 @@ impl Inventory {
                 || matches!(
                     (program, case.id.as_str()),
                     ("comm", "strict") | ("patch", "forward") | ("ip", "force")
+                )
+                // The download fails, and what it does before that is up to the
+                // option: another try, the body of an error, or no address. The
+                // reference is built without the last two, and says so.
+                || matches!(
+                    (program, case.id.as_str()),
+                    (
+                        "wget",
+                        "refused-again"
+                            | "site-error-body"
+                            | "only-ipv6"
+                            | "lacks-dns-servers"
+                            | "lacks-dns-address"
+                    )
                 )
                 || status.trim() == "1"
                     && matches!(

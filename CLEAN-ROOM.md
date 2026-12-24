@@ -8,7 +8,11 @@ attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## The rule
 
-The clean-room rule is the one Breenix publishes in its research skill,
+Nobody reads the source of any program that Wonderland stands in for, in any version
+and from any project: not GNU Coreutils, tar, grep, Bash, or curl, and not any other
+package in the [tables of the README](README.md#every-command).
+
+The rest of the rule is the one Breenix publishes in its research skill,
 [`.claude/skills/os-research/SKILL.md`](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/.claude/skills/os-research/SKILL.md),
 which Breenix's
 [AGENTS.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/AGENTS.md)
@@ -17,7 +21,7 @@ and
 link from the line "Follow the clean-room OS research rule". The links are to those
 files at the commit above.
 
-The rule forbids reading, fetching, quoting, copying, or adapting implementation
+It also forbids reading, fetching, quoting, copying, or adapting implementation
 source from another operating system, a copyleft emulator, or another C library, and
 names Linux, BSD, illumos, QEMU, glibc, musl, newlib, and bionic among them. It treats
 BusyBox as a black box too, tells the reader to skip mirrors, vendored copies, and
@@ -55,9 +59,10 @@ A reference program is used as a black box: it is run, and its output is recorde
   `dump.Dockerfile`, `resizecons.Dockerfile`, `hugetop.Dockerfile`, and
   `getino.Dockerfile` pin their base images by digest; `cal.Dockerfile` names
   `fedora:43` by tag.
-  `tools/bcapture/README.md` builds the local image tags that some rows name from
-  `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, `resizecons.Dockerfile`,
-  `hugetop.Dockerfile`, and `getino.Dockerfile`.
+  `tools/bcapture/README.md` builds the local images from `cal.Dockerfile`,
+  `resizecons.Dockerfile`, `hugetop.Dockerfile`, and `getino.Dockerfile`.
+  `patch.Dockerfile` and `dump.Dockerfile` made captures that Debian 13's have
+  replaced, so no row names their images now.
   `userland/COREUTILS-REFERENCE` names the coreutils release the coreutils captures
   use.
 - **The suites** are each command's cases, in `userland/COMMAND/suite/manifest.json`,
@@ -74,28 +79,26 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,778 cases. bcapture records the 7,856 marked
-`"source":"gnu"`, and the 922 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 11,649 cases. bcapture records the 10,631 marked
+`"source":"gnu"`, and the 1,018 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 8,239 rows, for 561 commands.
+The ORACLE files hold 11,106 rows, for 573 commands.
 
-- 8,124 rows name a pinned reference program:
-  - 7,566 by a container image's SHA-256 ID (`sha256:...`);
-  - 218 by a base image's digest (`debian@sha256:...`);
-  - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
-    `breenix-w2f-patch`);
-  - 243 by a Homebrew package.
+- 10,991 rows name a pinned reference program:
+  - 10,981 by a container image's SHA-256 ID (`sha256:...`);
+  - 9 by a local image tag (`breenix-p2c-util`);
+  - 1 by a Homebrew package.
 
-  327 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 7,797 name the reference without a note.
+  403 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 10,588 name the reference without a note.
 - 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 14 of 8,239 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+- 14 of 11,106 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
   `zip`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-574 of 8,778 cases have no ORACLE row (574 of the 922 marked `manual`).
+578 of 11,649 cases have no ORACLE row (578 of the 1,018 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

@@ -27,6 +27,7 @@ Output
  -v, --trace FILE, --trace-ascii FILE
                  show what goes on, with every byte in FILE
  -w FORMAT       print transfer information such as %{http_code}
+ --libcurl FILE  write a C program that does the same as this command
 Requests
  -L, -f          follow redirects or fail on HTTP errors
  -I, -i, -D FILE request headers only, include headers, or save them
@@ -43,10 +44,16 @@ Requests
                  write; a URL ending in / gets the file's name
  -l, -Q COMMAND  list only the names in an FTP directory, or send a command
  -r A-B          fetch only bytes A to B
+ --mail-from ADDRESS, --mail-rcpt ADDRESS
+                 send the file of -T as a mail to an smtp URL
+ --upload-flags LIST
+                 mark the mail that -T adds to a mailbox at an imap URL
+ -t NAME=VALUE   tell a telnet server something, as in TTYPE=vt100
 Credentials and TLS
  -u USER:PASS    send credentials only to the original origin
  -n, --netrc     read the initial login from .netrc
  --digest        require a Digest challenge before sending credentials
+ --ntlm          log in with NTLM
  --oauth2-bearer TOKEN
                  send a bearer token
  --cacert FILE   trust the certificate authorities in FILE (--capath DIR)
@@ -54,6 +61,8 @@ Credentials and TLS
                  show the server a certificate, and prove it with the key
  -k              skip certificate checks (unsafe)
  --hsts FILE     remember which hosts want HTTPS
+ --alt-svc FILE  remember where else a server gives its replies
+ --ssl-reqd      demand TLS from an FTP server (--ssl only asks for it)
 Connections
  --proto LIST    allow only the listed protocols, as in =https
  -x HOST:PORT    use an HTTP proxy (--noproxy LIST names exceptions)
@@ -61,6 +70,9 @@ Connections
                  use a SOCKS proxy (also --socks4, --socks4a, --socks5)
  --unix-socket FILE
                  connect to a socket in the file system
+ --interface NAME, --doh-url URL
+                 start at this interface or address, or look up names
+                 with DNS over HTTPS
  -4, -6          use only IPv4, or only IPv6
  --http1.1, --http2
                  speak this version of HTTP
@@ -76,8 +88,8 @@ Connections
  -g, -N          keep braces in the URL, or do not buffer output
 ";
 const VERSION: &str = "
-Protocols: file ftp http https ipfs ipns tftp
-Features: HSTS HTTP2 IPv6 Largefile libz SSL UnixSockets
+Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns pop3 pop3s smtp smtps telnet tftp ws wss
+Features: alt-svc brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

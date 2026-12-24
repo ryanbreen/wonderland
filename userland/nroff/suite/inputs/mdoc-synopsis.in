@@ -1,0 +1,30 @@
+.Dd May 1, 2006
+.Dt W 3
+.Os
+.Sh NAME
+.Nm abcd
+.Nd x
+.Sh SYNOPSIS
+.Nm
+.Fl a
+.Bd -ragged
+text
+.Ed
+more
+.Nm
+.Fl b
+.Bd -literal -offset indent
+text
+.Nm
+text
+.Ed
+more
+.Cd aa
+.Bd -literal -offset indent
+text
+.Nm
+text
+.Ed
+more
+.Sh NEXT
+a

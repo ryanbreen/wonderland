@@ -1,0 +1,14 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+* RCVD DO BINARY
+* SENT WONT BINARY
+* RCVD WILL BINARY
+* SENT DONT BINARY
+* RCVD DO TIMING MARK
+* SENT WONT TIMING MARK
+* SENT WILL SUPPRESS GO AHEAD
+* SENT DO SUPPRESS GO AHEAD
+{ [31 bytes data]
+* Recv failure: Connection reset by peer
+* shutting down connection #0
+{prog}: (56) Recv failure: Connection reset by peer

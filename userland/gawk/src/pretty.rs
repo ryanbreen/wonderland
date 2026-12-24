@@ -1,8 +1,17 @@
 //! The program written out again, for -o, and with counts for -p. GNU Awk
 //! User's Guide, section 12.5.
-use super::{cli::Config, parser::Item, report::quoted, *};
+use super::{
+    builtins,
+    cli::Config,
+    modules,
+    parser::{self, Expr, Item, Pattern, Program, Stmt},
+    raw,
+    report::quoted,
+    syntax,
+};
+use std::collections::HashMap;
 
-type Counts = HashMap<(usize, usize), u64>;
+pub(super) type Counts = HashMap<(usize, usize), u64>;
 
 /// What the last line was, which says if a comment can follow it.
 #[derive(PartialEq)]
@@ -192,6 +201,7 @@ impl Names {
             Expr::Field(e) => format!("${}", self.text(e)),
             Expr::Index(e, args) => format!("{}[{}]", self.text(e), self.list(args)),
             Expr::Paren(e) => format!("({})", self.text(e)),
+            Expr::Tested(e) => self.text(e),
             Expr::Tuple(args) => format!("({})", self.list(args)),
             Expr::Call(name, args) => {
                 let more = match (name.as_str(), args.len()) {

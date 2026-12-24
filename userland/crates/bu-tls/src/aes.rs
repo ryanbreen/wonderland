@@ -1,4 +1,4 @@
-//! AES block encryption with 128-bit and 256-bit keys (FIPS 197), bitsliced and constant-time.
+//! AES with keys of 128, 192, and 256 bits (FIPS 197), bitsliced and constant-time.
 //!
 //! A byte-oriented AES looks up its S-box by state and key bytes, so which
 //! cache lines it touches depends on secrets. Here memory is indexed only
@@ -22,6 +22,10 @@
 //! block owns 16 bits, each column owns 4 of them and the row is the bit's
 //! position within its group of 4.
 //!
+//! All of that is for processors without instructions for AES. `bu_sys::aes` has
+//! the others.
+use bu_sys::aes::Keys;
+
 /// Eight bit-planes of four blocks.
 type Planes = [u64; 8];
 
@@ -267,6 +271,23 @@ fn add_round_key(planes: &mut Planes, round_key: &Planes) {
     }
 }
 
+/// The inverse of the affine map of the S-box (FIPS 197, Section 5.3.2).
+fn unmap(planes: &mut Planes) {
+    let y = *planes;
+    for (i, plane) in planes.iter_mut().enumerate() {
+        *plane = y[(i + 2) % 8] ^ y[(i + 5) % 8] ^ y[(i + 7) % 8];
+    }
+    planes[0] = !planes[0];
+    planes[2] = !planes[2];
+}
+/// InvSubBytes. The S-box is an inversion and then a map, so to undo the map
+/// before and after the S-box leaves the inversion that its inverse needs.
+fn unsub_bytes(planes: &mut Planes) {
+    unmap(planes);
+    sub_bytes(planes);
+    unmap(planes);
+}
+
 /// Apply the S-box to each byte of a key-schedule word.
 pub fn sub_word(word: u32) -> u32 {
     let mut bytes = [0u8; 64];
@@ -276,24 +297,26 @@ pub fn sub_word(word: u32) -> u32 {
     u32::from_le_bytes(unpack(&planes)[..4].try_into().unwrap())
 }
 
-/// FIPS 197 Section 5.2 for Nk key words, giving `ROUNDS + 1` round keys.
-fn expand_key<const NK: usize, const KEYS: usize>(key: &[u8]) -> [[u8; 16]; KEYS] {
-    let total = 4 * KEYS;
+/// FIPS 197 Section 5.2 for a key of 16, 24, or 32 bytes.
+fn expanded(key: &[u8]) -> Vec<[u8; 16]> {
+    let nk = key.len() / 4;
+    assert!(matches!(key.len(), 16 | 24 | 32));
+    let total = 4 * (nk + 7);
     let mut words = [0u32; 60];
     for (word, chunk) in words.iter_mut().zip(key.chunks_exact(4)) {
         *word = u32::from_le_bytes(chunk.try_into().unwrap());
     }
-    for i in NK..total {
+    for i in nk..total {
         let mut temp = words[i - 1];
-        if i % NK == 0 {
+        if i % nk == 0 {
             // RotWord moves byte 0 to byte 3; bytes are little-endian here.
-            temp = sub_word(temp.rotate_right(8)) ^ RCON[i / NK] as u32;
-        } else if NK > 6 && i % NK == 4 {
+            temp = sub_word(temp.rotate_right(8)) ^ RCON[i / nk] as u32;
+        } else if nk > 6 && i % nk == 4 {
             temp = sub_word(temp);
         }
-        words[i] = words[i - NK] ^ temp;
+        words[i] = words[i - nk] ^ temp;
     }
-    let mut round_keys = [[0u8; 16]; KEYS];
+    let mut round_keys = vec![[0u8; 16]; nk + 7];
     for (round, round_key) in round_keys.iter_mut().enumerate() {
         for (column, chunk) in round_key.chunks_exact_mut(4).enumerate() {
             chunk.copy_from_slice(&words[4 * round + column].to_le_bytes());
@@ -303,16 +326,15 @@ fn expand_key<const NK: usize, const KEYS: usize>(key: &[u8]) -> [[u8; 16]; KEYS
 }
 
 /// Each round key repeated in the four block positions.
-fn round_key_planes<const KEYS: usize>(round_keys: &[[u8; 16]; KEYS]) -> [Planes; KEYS] {
-    let mut planes = [[0u64; 8]; KEYS];
-    for (planes, round_key) in planes.iter_mut().zip(round_keys) {
+fn round_key_planes(round_keys: &[[u8; 16]]) -> Vec<Planes> {
+    let planes = round_keys.iter().map(|round_key| {
         let mut bytes = [0u8; 64];
         for block in bytes.chunks_exact_mut(16) {
             block.copy_from_slice(round_key);
         }
-        *planes = pack(&bytes);
-    }
-    planes
+        pack(&bytes)
+    });
+    planes.collect()
 }
 
 /// Encrypt four blocks in place with the given round keys.
@@ -332,123 +354,102 @@ fn encrypt4(round_keys: &[Planes], blocks: &mut [u8; 64]) {
     *blocks = unpack(&state);
 }
 
-/// Encrypt any number of blocks, four at a time.
-fn encrypt_many(round_keys: &[Planes], blocks: &mut [[u8; 16]]) {
+/// Decrypt four blocks in place, with the steps of `encrypt4` undone. ShiftRows
+/// and MixColumns each come back to the start when done four times, so three
+/// more of them undo one.
+fn decrypt4(round_keys: &[Planes], blocks: &mut [u8; 64]) {
+    let mut state = pack(blocks);
+    for (round, round_key) in round_keys.iter().enumerate().rev() {
+        add_round_key(&mut state, round_key);
+        if round == 0 {
+            break;
+        }
+        if round < round_keys.len() - 1 {
+            (0..3).for_each(|_| mix_columns(&mut state));
+        }
+        (0..3).for_each(|_| shift_rows(&mut state));
+        unsub_bytes(&mut state);
+    }
+    *blocks = unpack(&state);
+}
+
+/// Work on any number of blocks, four at a time.
+fn many(four: fn(&[Planes], &mut [u8; 64]), round_keys: &[Planes], blocks: &mut [[u8; 16]]) {
     for group in blocks.chunks_mut(4) {
         let mut bytes = [0u8; 64];
         for (slot, block) in bytes.chunks_exact_mut(16).zip(group.iter()) {
             slot.copy_from_slice(block);
         }
-        encrypt4(round_keys, &mut bytes);
+        four(round_keys, &mut bytes);
         for (block, slot) in group.iter_mut().zip(bytes.chunks_exact(16)) {
             block.copy_from_slice(slot);
         }
     }
 }
 
-/// AES block cipher (encryption only; CTR and GCM need no inverse cipher).
-pub struct Aes {
-    round_keys: Vec<Planes>,
+/// The AES block cipher.
+pub enum Aes {
+    /// With the processor's instructions.
+    Own(Keys),
+    Plain(Vec<Planes>),
 }
 
 impl Aes {
-    /// AES-128 for a key of 16 bytes, and AES-256 for one of 32.
+    /// AES-128, AES-192, or AES-256, for a key of 16, 24, or 32 bytes.
     pub fn new(key: &[u8]) -> Self {
-        let round_keys = match key.len() {
-            16 => round_key_planes(&expand_key::<4, 11>(key)).to_vec(),
-            32 => round_key_planes(&expand_key::<8, 15>(key)).to_vec(),
-            _ => unreachable!("the suite sets the length of the key"),
-        };
-        Self { round_keys }
+        Keys::new(expanded(key)).map_or_else(|| Self::plain(key), Self::Own)
+    }
+    /// The same, without instructions that a processor may lack.
+    pub fn plain(key: &[u8]) -> Self {
+        Self::Plain(round_key_planes(&expanded(key)))
+    }
+    /// The keys for the processor's instructions, if it has them.
+    pub fn own(&self) -> Option<&Keys> {
+        match self {
+            Self::Own(keys) => Some(keys),
+            Self::Plain(_) => None,
+        }
     }
 
     /// Encrypt a single 16-byte block in place.
     pub fn encrypt_block(&self, block: &mut [u8; 16]) {
-        encrypt_many(&self.round_keys, core::slice::from_mut(block));
+        self.encrypt_blocks(core::slice::from_mut(block));
     }
 
-    /// Encrypt several independent blocks in place, four per pass.
+    /// Encrypt several independent blocks in place.
     pub fn encrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
-        encrypt_many(&self.round_keys, blocks);
-    }
-}
-
-/// The low half of a product of two polynomials over GF(2).
-///
-/// An integer product is the same but for its carries. With three zeros after
-/// each bit that counts, no sum of bits here reaches past them.
-fn product(a: u64, b: u64) -> u64 {
-    const EACH: u64 = 0x1111_1111_1111_1111;
-    let parts = |n: u64| -> [u64; 4] { std::array::from_fn(|i| n & EACH << i) };
-    let (a, b) = (parts(a), parts(b));
-    let part = |i: usize| {
-        let sum = (0..4).fold(0, |sum, j| sum ^ a[j].wrapping_mul(b[(4 + i - j) % 4]));
-        sum & EACH << i
-    };
-    part(0) | part(1) | part(2) | part(3)
-}
-/// Both halves of such a product, the high one first. The bits of the high half
-/// are the low ones of the product of the reversed numbers.
-fn product_whole(a: u64, b: u64) -> (u64, u64) {
-    let high = product(a.reverse_bits(), b.reverse_bits());
-    (high.reverse_bits() >> 1, product(a, b))
-}
-
-/// Multiply two elements of GF(2^128) as SP 800-38D section 6.3 has them: the
-/// first bit is the coefficient of 1. The time does not depend on the values.
-fn multiply(a: u128, b: u128) -> u128 {
-    let halves = |n: u128| ((n >> 64) as u64, n as u64);
-    let ((a1, a0), (b1, b0)) = (halves(a), halves(b));
-    // Three products for four, as Karatsuba has it.
-    let whole = |(high, low): (u64, u64)| u128::from(high) << 64 | u128::from(low);
-    let (top, bottom) = (whole(product_whole(a1, b1)), whole(product_whole(a0, b0)));
-    let middle = whole(product_whole(a1 ^ a0, b1 ^ b0)) ^ top ^ bottom;
-    let (high, low) = (top ^ middle >> 64, bottom ^ middle << 64);
-    // The product has 255 bits, and the first one belongs at the top.
-    let (high, low) = (high << 1 | low >> 127, low << 1);
-    // x^128 is 1 + x + x^2 + x^7, for the low half and for what that moves past
-    // its end.
-    let low = low ^ low << 127 ^ low << 126 ^ low << 121;
-    high ^ low ^ low >> 1 ^ low >> 2 ^ low >> 7
-}
-
-/// GHASH over associated data and ciphertext (SP 800-38D section 6.4), each with
-/// zeros up to a whole block, and then their lengths in bits.
-pub fn ghash(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16] {
-    let h = u128::from_be_bytes(*h);
-    let mut sum = 0;
-    for chunk in aad.chunks(16).chain(ciphertext.chunks(16)) {
-        let mut block = [0; 16];
-        block[..chunk.len()].copy_from_slice(chunk);
-        sum = multiply(sum ^ u128::from_be_bytes(block), h);
-    }
-    let bits = |data: &[u8]| 8 * data.len() as u128;
-    multiply(sum ^ bits(aad) << 64 ^ bits(ciphertext), h).to_be_bytes()
-}
-
-/// Against the definition, one bit after another.
-#[test]
-fn products_are_right() {
-    let slow = |mut a: u128, mut b: u128| {
-        let mut sum = 0;
-        for _ in 0..128 {
-            sum ^= if a >> 127 == 1 { b } else { 0 };
-            a <<= 1;
-            b = b >> 1 ^ if b & 1 == 1 { 0xe1 << 120 } else { 0 };
+        match self {
+            Self::Own(keys) => keys.encrypt(blocks),
+            Self::Plain(planes) => many(encrypt4, planes, blocks),
         }
-        sum
-    };
-    let mut seed = 1u128;
-    let mut next = || {
-        const STEP: u128 = 0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645;
-        seed = seed.wrapping_mul(STEP).wrapping_add(1);
-        seed ^ seed >> 64
-    };
-    for _ in 0..500 {
-        let (a, b) = (next(), next());
-        assert_eq!(multiply(a, b), slow(a, b));
     }
-    for (a, b) in [(u128::MAX, u128::MAX), (1, 1), (1 << 127, 3), (0, 5)] {
-        assert_eq!(multiply(a, b), slow(a, b));
+
+    /// Decrypt several independent blocks in place.
+    pub fn decrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
+        match self {
+            Self::Own(keys) => keys.decrypt(blocks),
+            Self::Plain(planes) => many(decrypt4, planes, blocks),
+        }
+    }
+}
+
+/// FIPS 197 appendix C, both ways, with and without the processor's instructions,
+/// and for more blocks than one pass has.
+#[test]
+fn published_vectors() {
+    let key: [u8; 32] = std::array::from_fn(|i| i as u8);
+    let plain: [u8; 16] = std::array::from_fn(|i| 17 * i as u8);
+    for (size, secret) in [
+        (16, 0x69c4_e0d8_6a7b_0430_d8cd_b780_70b4_c55au128),
+        (24, 0xdda9_7ca4_864c_dfe0_6eaf_70a0_ec0d_7191),
+        (32, 0x8ea2_b7ca_5167_45bf_eafc_4990_4b49_6089),
+    ] {
+        for aes in [Aes::new(&key[..size]), Aes::plain(&key[..size])] {
+            let mut blocks = [plain; 9];
+            aes.encrypt_blocks(&mut blocks);
+            assert_eq!(blocks, [secret.to_be_bytes(); 9]);
+            aes.decrypt_blocks(&mut blocks);
+            assert_eq!(blocks, [plain; 9]);
+        }
     }
 }

@@ -123,6 +123,28 @@
       ],
       "source": "gnu",
       "fixture": "files"
+    },
+    {
+      "id": "search-path",
+      "argv": [
+        "m/man1/ref.1"
+      ],
+      "source": "gnu",
+      "fixture": "hierarchy",
+      "env": {
+        "MANPATH": "m"
+      }
+    },
+    {
+      "id": "link-plain",
+      "argv": [
+        "m/man3/otter.3.gz"
+      ],
+      "source": "gnu",
+      "fixture": "hierarchy",
+      "env": {
+        "MANPATH": "m"
+      }
     }
   ]
 }

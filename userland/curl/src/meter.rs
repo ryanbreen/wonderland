@@ -3,6 +3,7 @@
 use super::console;
 use std::{
     cell::RefCell,
+    io,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -190,13 +191,14 @@ impl State {
         let speed = |bytes: u64| (bytes as f64 / seconds) as u64;
         let (down, up) = (speed(self.down.now), speed(self.up.now));
         let share = |flow: &Flow| match flow.total {
-            Some(total) if total > 0 => flow.now.min(total) * 100 / total,
+            // A mail can need more bytes than its file has.
+            Some(total) if total > 0 => flow.now.saturating_mul(100) / total,
             _ => 0,
         };
         let expected = |flow: &Flow| flow.total.filter(|n| *n > 0).unwrap_or(flow.now);
         let total = expected(&self.down) + expected(&self.up);
         let whole = if total > 0 {
-            self.bytes().min(total) * 100 / total
+            self.bytes().saturating_mul(100) / total
         } else {
             0
         };
@@ -447,6 +449,18 @@ pub(crate) fn upload(total: Option<u64>) {
 }
 pub(crate) fn got(bytes: usize) {
     tell(|meter| meter.got(bytes), |crowd| crowd.down += bytes as u64);
+}
+/// Takes a body that has no other use. The meter of one transfer counts it all
+/// the same, and the line of -Z does not.
+pub(crate) struct Unseen;
+impl io::Write for Unseen {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        tell(|meter| meter.got(data.len()), |_| ());
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 pub(crate) fn sent(bytes: usize) {
     tell(|meter| meter.sent(bytes), |crowd| crowd.up += bytes as u64);

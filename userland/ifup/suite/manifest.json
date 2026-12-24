@@ -80,6 +80,491 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "stanzas",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "six",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "e1",
+        "e2"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "other-methods",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "e5",
+        "e6"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "vlan",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "e0.5",
+        "e0:1"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "lone"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "quiet"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "class",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "--allow=hotplug",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "class-named",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--allow",
+        "hotplug",
+        "child",
+        "e2"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "exclude",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "-a",
+        "--exclude=e?",
+        "-X",
+        "lo"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "overrides",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "-o",
+        "mtu=1500",
+        "-o",
+        "mtu=1600",
+        "-o",
+        "address=203.0.113.9/28",
+        "-o",
+        "up=echo z",
+        "--no-scripts",
+        "child"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "logical",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "spare=quiet",
+        "spare=none"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "left-out",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "e4",
+        "e7",
+        "e3"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "ignore-errors",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--ignore-errors",
+        "lone",
+        "child"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "wrong-file",
+      "argv": [
+        "--state-dir=.",
+        "-n",
+        "-i",
+        "wrong",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "no-file",
+      "argv": [
+        "--state-dir=.",
+        "-n",
+        "-i",
+        "nosuch",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "maps",
+      "argv": [
+        "--state-dir=.",
+        "-nv",
+        "-i",
+        "maps",
+        "g0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "no-maps",
+      "argv": [
+        "--state-dir=.",
+        "-n",
+        "--no-mappings",
+        "-i",
+        "maps",
+        "e0",
+        "f0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "rename",
+      "argv": [
+        "--state-dir=.",
+        "-nv",
+        "-i",
+        "names",
+        "e0",
+        "e1"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "rename-none",
+      "argv": [
+        "--state-dir=.",
+        "-nv",
+        "-i",
+        "names",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "option-unknown",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--bogus",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "option-short",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nZ",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "option-value",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "-o",
+        "mtu",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "option-argument",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--allow"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "nothing",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "all-and-name",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-na",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "stanzas",
+      "env": {
+        "BU_NETCFG_ROOT": ".",
+        "NAME": "named"
+      }
+    },
+    {
+      "id": "vlan-six",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-nv",
+        "--no-scripts",
+        "e0.6",
+        "e0.7"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vlan-exclude",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--no-scripts",
+        "--no-loopback",
+        "--allow=auto",
+        "-X",
+        "e0.5",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "vlan-exclude-parent",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--no-scripts",
+        "--no-loopback",
+        "-a",
+        "-X",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

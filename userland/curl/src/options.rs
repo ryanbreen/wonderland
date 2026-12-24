@@ -21,7 +21,7 @@ pub(crate) type Text = &'static [u8];
 pub(crate) struct Given {
     pub(crate) name: &'static str,
     pub(crate) value: Option<Text>,
-    on: bool,
+    pub(crate) on: bool,
 }
 
 /// The options of one set of transfers, in their order.
@@ -30,6 +30,8 @@ pub(crate) struct Options {
     list: Vec<Given>,
     /// What -d, --json, and their relatives send.
     pub(crate) data: Option<Vec<u8>>,
+    /// The standard input that a -F asks for, as only one can have it.
+    pub(crate) typed: Option<Vec<u8>>,
     /// The lines of -H and of --proxy-header, with those of files.
     pub(crate) headers: Vec<Vec<u8>>,
     pub(crate) proxy_headers: Vec<Vec<u8>>,
@@ -39,6 +41,28 @@ pub(crate) struct Options {
     pub(crate) format: Option<Vec<u8>>,
 }
 impl Options {
+    /// The options alone, for what outlives the step that has them.
+    pub(crate) fn copy(&self) -> Self {
+        Self {
+            list: self.list.clone(),
+            ..Self::default()
+        }
+    }
+    /// These options alone, for a request that is not the user's.
+    pub(crate) fn only(list: impl Iterator<Item = Given>) -> Self {
+        Self {
+            list: list.collect(),
+            ..Self::default()
+        }
+    }
+    /// Turn a switch on.
+    pub(crate) fn switch(&mut self, name: &'static str) {
+        self.list.push(Given {
+            name,
+            value: None,
+            on: true,
+        });
+    }
     /// Whether a switch is on. Its last use counts.
     pub(crate) fn has(&self, key: &str) -> bool {
         self.find(key).is_some_and(|given| given.on)
@@ -141,6 +165,7 @@ enum Fault {
     Bare,
     Improper,
     Negative,
+    Large,
     Misused,
     Blank,
     Fixed,
@@ -157,6 +182,7 @@ impl Fault {
             Self::Bare => (2, "requires parameter"),
             Self::Improper => (2, "expected a proper numerical parameter"),
             Self::Negative => (2, "expected a positive numerical parameter"),
+            Self::Large => (2, "too large number"),
             Self::Misused => (2, "is badly used here"),
             Self::Blank => (2, "blank argument where content is expected"),
             Self::Fixed => (2, "the given option cannot be reversed with a --no- prefix"),
@@ -419,6 +445,10 @@ impl Parser {
         }
         if table::GONE.contains(&name) {
             gone(name);
+            if name == "krb" {
+                // Only --libcurl tells of it.
+                self.keep(rule, Some(value), true);
+            }
             return Ok(());
         }
         const RESUME: &str = "--continue-at is mutually exclusive with";
@@ -478,6 +508,9 @@ impl Parser {
                     opts.proxy_headers.extend(lines);
                 }
             }
+            "tlsauthtype" | "proxy-tlsauthtype" if value != b"SRP" => {
+                return Err(Fault::Lacking);
+            }
             "engine" if value == b"list" => {
                 super::help::show(name, None);
                 return Err(Fault::Shown);
@@ -495,6 +528,9 @@ impl Parser {
             "form" | "form-string" if !value.contains(&b'=') => {
                 console::warn("Illegally formatted input field");
                 return Err(Fault::Misused);
+            }
+            "form" if self.now.opts.typed.is_none() && super::form::typed(value) => {
+                self.now.opts.typed = Some(read(b"-").map_err(|_| Fault::Unread)?);
             }
             "continue-at" => {
                 if value != b"-" {
@@ -542,11 +578,26 @@ impl Parser {
             "create-file-mode" => {
                 let text = std::str::from_utf8(value).ok();
                 let mode = text.and_then(|t| u32::from_str_radix(t, 8).ok());
-                mode.filter(|mode| *mode <= 0o777).ok_or(Fault::Improper)?;
+                if mode.ok_or(Fault::Improper)? > 0o777 {
+                    return Err(Fault::Large);
+                }
             }
             "local-port" => {
                 ports(value).ok_or(Fault::Misused)?;
             }
+            "interface" => {
+                super::origin::named(value).ok_or(Fault::Misused)?;
+            }
+            "ip-tos" => {
+                if value.strip_prefix(b"-").and_then(number).is_some() {
+                    return Err(Fault::Negative);
+                }
+                match super::origin::service(value).ok_or(Fault::Improper)? {
+                    0..=255 => {}
+                    _ => return Err(Fault::Large),
+                }
+            }
+            "vlan-priority" if number(value).is_some_and(|n| n > 7) => return Err(Fault::Large),
             "tls-max"
                 if !b"default 1.0 1.1 1.2 1.3"
                     .split(|b| *b == b' ')
@@ -560,21 +611,20 @@ impl Parser {
                     let word = word.strip_prefix(b"-").unwrap_or(word);
                     let word = word.strip_prefix(b"=").unwrap_or(word);
                     let word = word.strip_prefix(b"+").unwrap_or(word);
-                    let known = super::address::SCHEMES.iter().any(|known| {
-                        word.eq_ignore_ascii_case(known.as_bytes())
-                            || word.eq_ignore_ascii_case(b"all")
-                    });
-                    if !known {
+                    let known = super::address::known(&word.to_ascii_lowercase());
+                    if known.is_none() && !word.eq_ignore_ascii_case(b"all") {
                         let word = shown(word);
                         console::warn(&format!("unrecognized protocol '{word}'"));
                     }
                 }
             }
             "proto-default" => {
-                let known = super::address::SCHEMES;
-                if !known.iter().any(|known| known.as_bytes() == value) {
+                if super::address::known(value).is_none() {
                     return Err(Fault::Protocol);
                 }
+            }
+            "upload-flags" if super::imap::flags(value).is_none() => {
+                return Err(Fault::Unknown);
             }
             "hostpubmd5" if value.len() != 32 => return Err(Fault::Misused),
             "delegation" if !matches!(value, b"none" | b"policy" | b"always") => {

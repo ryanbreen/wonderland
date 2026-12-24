@@ -6,25 +6,114 @@ debugfs \- inspect and edit classic ext2 images
 .SH DESCRIPTION
 Read requests from the terminal, from FILE with \-f (a dash means
 standard input), or from one argument with \-R. Double quotes group
-spaces in a request. Start in the root directory. A file can be named
-by path or by an inode number inside angle brackets.
+spaces in a request, and two of them inside a group stand for one. In
+a FILE, lines that begin with # are comments, and quit does not stop
+what follows it. Start in the root directory. A file can be named
+by path or by an inode number inside angle brackets. Numbers may be
+decimal, hexadecimal after 0x, or octal after 0.
+.SH REQUESTS
+.TP
+.B ls [\-cdlpr] [DIRECTORY]
+List a directory. An entry shows its inode number, and its length in
+parentheses. \-l shows modes, owners, sizes, and times. \-p separates the
+fields with slashes. \-d also shows names that were removed and not yet
+overwritten, between angle brackets. \-c and \-r are accepted, and change
+nothing here: classic images hold neither the checksums that \-c verifies
+nor the encrypted names that \-r shows.
+.TP
+.B cd DIRECTORY, pwd
+Enter a directory, and show where the session is.
+.TP
+.B stat FILE
+Show an inode with its times, device number, or blocks.
+.TP
+.B blocks FILE
+List the blocks a file uses, blocks of pointers included.
+.TP
+.B bmap FILE NUMBER
+Show where a block of a file is stored, counted from 0. A hole is 0.
+.TP
+.B imap FILE
+Show where an inode is stored.
+.TP
+.B icheck BLOCK...
+Find the inodes that use blocks.
+.TP
+.B ncheck [\-c] INODE...
+Find the names of inodes. With \-c, mark a name whose directory entry
+gives a type that the inode does not have.
+.TP
+.B testb BLOCK [COUNT], testi FILE
+Tell whether blocks or an inode are marked in use.
+.TP
+.B cat FILE, dump [\-p] FILE DEST
+Write a file to standard output, or copy it to a regular file. With \-p
+the copy keeps its mode, owner, and times. When the owner cannot be
+changed, the copy does not keep its set-user-ID and set-group-ID bits.
+.TP
+.B stats [\-h]
+Show the superblock, and without \-h the groups.
+.TP
+.B help, quit
+List the requests, or end the session.
 .PP
-Use ls or ls \-p to list a directory, cd to enter one, and pwd to see
-the current directory. Use stat, blocks, cat, or dump FILE DEST to
-inspect an inode, find its blocks, read data, or copy it to a regular
-file. Single-indirect addressing is the largest supported mapping.
-Use stats to inspect filesystem parameters, testb to inspect a block
-bit, and testi to inspect an inode bit. End the session with quit.
+The longer names of the original, such as show_inode_info, are accepted
+too.
 .SH EDITING
-Use \-w only with an offline regular image. Use \-z LOG to save the
-original blocks to a new undo file. Edits are staged until exit.
-The set_super_value request accepts volume_name, last_mounted,
-mnt_count, and max_mnt_count. The set_inode_field request takes a file,
-a field (uid, gid, links_count, or generation), and a decimal value.
+The image may be a file or a block device. \-w refuses one that is mounted or in
+use, where the reference writes to it. Use \-z LOG to save the
+original blocks to a new undo file.
+Edits are staged until exit. Requests that follow an edit in the same
+session see it.
+.TP
+.B set_super_value FIELD VALUE (ssv)
+Set volume_name, last_mounted, mnt_count, or max_mnt_count.
+.TP
+.B set_inode_field FILE FIELD VALUE (sif)
+Set uid, gid, links_count, or generation.
+.PP
+With \-l in place of the operands, both list their fields.
+A value that does not fit its field is refused.
 These edits bypass consistency checks. Keep an independent backup.
 .PP
 Use \-b to check the block size. Catastrophic mode (\-c) prohibits
-writes. Classic images have no metadata checksums to disable with \-n.
+writes, also together with \-w, where the original goes on to write.
+Classic images have no metadata checksums to disable with \-n.
 Use \-V to display version information.
+.SH EXIT STATUS
+1 when the image cannot be opened, where the original reports the failure
+and returns 0. Otherwise the number of requests given with \-R or \-f that
+do not exist, and 0 when there are none. A request that fails does not
+change the status.
+.SH LIMITS
+Images are classic ext2 only: no extents, journal, or metadata checksums.
+The requests of the original that are missing are refused by name:
+.PP
+Changing files and directories: write, rm, unlink, kill_file, undel, ln,
+symlink, mkdir, rmdir, mknod, expand_dir, copy_inode, clri, modify_inode,
+fallocate, and punch.
+.PP
+Changing metadata: freei, seti, freeb, setb, zap_block, set_block_group,
+features, dirty, set_current_time, set_mmp_value, and init_filesys.
+.PP
+Showing: lsdel, dump_extents, filefrag, freefrag, find_free_block,
+find_free_inode, dirsearch, dx_hash, htree_dump, inode_dump, block_dump,
+dump_unused, dump_mmp, list_quota, get_quota, logdump, orphan_inodes,
+supported_features, and show_debugfs_params.
+.PP
+Extended attributes (ea_list, ea_get, ea_set, and ea_rm), journals
+(journal_open, journal_write, journal_run, and journal_close), extents
+(extent_open), and the session itself: open, close, chroot, lcd, and rdump.
+.PP
+dump reads the whole file before it writes, and leaves an older DEST as it was
+when the map of the blocks of FILE is damaged. The original empties DEST, and
+writes what it can. On a terminal, ls, ncheck, and pwd spell out control
+characters in names.
+.PP
+The other fields that the original can set are refused, and so are the
+options \-s, \-i, \-d, and \-D. bmap does not change a mapping, and has no \-a.
+stat shows the block that holds extended attributes, and not the
+attributes. An undo file holds at most one block of keys: 63 changed
+blocks when the block size is 1024 bytes.
 .SH SEE ALSO
 e2undo(8), dumpe2fs(8)

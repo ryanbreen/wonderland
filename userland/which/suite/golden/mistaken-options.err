@@ -1,0 +1,3 @@
+{prog}: invalid option -- 'Z'
+{prog}: unrecognized option '--foo'
+{prog}: option '--all' doesn't allow an argument

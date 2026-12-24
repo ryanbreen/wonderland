@@ -2,12 +2,12 @@
 .SH NAME
 findfs \- locate a filesystem by label or UUID
 .SH SYNOPSIS
-.B findfs [\-\-sysroot DIR] UUID=value | LABEL=value
+.B findfs [\-\-sysroot DIR] UUID=value | LABEL=value | DEVICE
 .SH DESCRIPTION
-Print the first matching device path.
+Print the first matching device path. An operand without an equals sign is a device name already and is printed as it is.
 Search in /proc/partitions order. An alternate root uses its own
 proc/partitions and dev directories and may contain regular images.
-Device reads require kernel support (KI-2).
+The devices themselves are read, which takes root on most systems.
 The table limit is 1 MiB or 4096 devices. Labels are compared byte for byte.
 .SH OPTIONS
 .TP
@@ -19,3 +19,7 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH EXIT STATUS
+0 for a device, 1 if none matches, and 2 for wrong usage.
+.SH LIMITS
+PARTUUID and PARTLABEL are not looked up. A device that the caller cannot read does not match.

@@ -1,4 +1,4 @@
-"""Run with a built Breenix tar. No system archiver is invoked."""
+"""Run with the path of our built tar. No system archiver is invoked."""
 import os
 from pathlib import Path
 import subprocess

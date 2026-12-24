@@ -261,7 +261,7 @@ impl<W: Wire> Exchange<W> {
         if !self.idle() {
             return Err(bad());
         }
-        let fields = fields::request(request, true).ok_or_else(bad)?;
+        let fields = bu_http::h2::fields(request, true).ok_or_else(bad)?;
         self.id = loop {
             if let Some(id) = self.end.connection.open_stream(true) {
                 break id;

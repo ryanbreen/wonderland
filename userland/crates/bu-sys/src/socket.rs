@@ -1,0 +1,210 @@
+//! Sockets that need an option, a local address, or a queue length before
+//! they connect or listen, for socat and nc. The standard library sets these
+//! only on a socket that is already in use. It takes over from here: its
+//! streams and listeners are made from the descriptor.
+use crate::tcp::{Address, IPV6};
+use std::{
+    ffi::c_void,
+    io,
+    net::{SocketAddr, TcpStream},
+    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    time::Duration,
+};
+
+// SAFETY: the signatures follow socket(2), bind(2), connect(2), listen(2),
+// and setsockopt(2), with an address passed as bytes.
+unsafe extern "C" {
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
+    fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
+    fn connect(fd: i32, addr: *const u8, len: u32) -> i32;
+    fn listen(fd: i32, backlog: i32) -> i32;
+    fn setsockopt(fd: i32, level: i32, option: i32, value: *const c_void, len: u32) -> i32;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Stream = 1,
+    Datagram = 2,
+}
+
+/// Socket options that differ in number between systems.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setting {
+    ReuseAddress,
+    ReusePort,
+    KeepAlive,
+    Broadcast,
+    SendBuffer,
+    ReceiveBuffer,
+    TypeOfService,
+    TimeToLive,
+    TrafficClass,
+    HopLimit,
+    OnlySix,
+    SegmentSize,
+    NoDelay,
+    KeepIdle,
+    KeepInterval,
+    KeepCount,
+    Debug,
+    /// Send only to a host on a network of this machine.
+    SkipRouting,
+    /// The least time to live of a packet that the socket takes.
+    LeastTimeToLive,
+    LeastHopLimit,
+    /// Hold back the first packet of a connection until there are data for it.
+    FastOpen,
+    /// The priority of packets in the system, from which a VLAN takes its own.
+    Priority,
+}
+impl Setting {
+    /// The level and the option.
+    fn numbers(self) -> Option<(i32, i32)> {
+        let linux = cfg!(any(target_os = "linux", target_os = "breenix"));
+        let general = |here: i32, there: i32| Some(if linux { (1, here) } else { (0xffff, there) });
+        let pick =
+            |level: i32, here: i32, there: i32| Some((level, if linux { here } else { there }));
+        match self {
+            Self::ReuseAddress => general(2, 4),
+            Self::ReusePort => general(15, 0x200),
+            Self::KeepAlive => general(9, 8),
+            Self::Broadcast => general(6, 0x20),
+            Self::SendBuffer => general(7, 0x1001),
+            Self::ReceiveBuffer => general(8, 0x1002),
+            Self::TypeOfService => pick(0, 1, 3),
+            Self::TimeToLive => pick(0, 2, 4),
+            Self::TrafficClass => pick(41, 67, if cfg!(target_os = "macos") { 36 } else { 61 }),
+            Self::HopLimit => pick(41, 16, 4),
+            Self::OnlySix => pick(41, 26, 27),
+            Self::NoDelay => Some((6, 1)),
+            Self::SegmentSize => Some((6, 2)),
+            Self::KeepIdle if linux => Some((6, 4)),
+            Self::KeepInterval if linux => Some((6, 5)),
+            Self::KeepCount if linux => Some((6, 6)),
+            Self::KeepIdle if cfg!(target_os = "macos") => Some((6, 0x10)),
+            Self::KeepInterval if cfg!(target_os = "macos") => Some((6, 0x101)),
+            Self::KeepCount if cfg!(target_os = "macos") => Some((6, 0x102)),
+            Self::Debug => general(1, 1),
+            Self::SkipRouting => general(5, 0x10),
+            Self::LeastTimeToLive if linux => Some((0, 21)),
+            Self::LeastTimeToLive if cfg!(target_os = "freebsd") => Some((0, 66)),
+            Self::LeastHopLimit if linux => Some((41, 73)),
+            Self::FastOpen if linux => Some((6, 30)),
+            Self::Priority if linux => Some((1, 12)),
+            _ => None,
+        }
+    }
+}
+
+/// A new socket for the family of ADDRESS. A program run later does not get
+/// it.
+pub fn create(address: SocketAddr, kind: Kind) -> io::Result<OwnedFd> {
+    create_for(address, kind as i32, 0)
+}
+/// A new stream socket that can use several paths at once (RFC 8684), where the
+/// system has them.
+pub fn create_multipath(address: SocketAddr) -> io::Result<OwnedFd> {
+    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    create_for(address, Kind::Stream as i32, 262)
+}
+fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<OwnedFd> {
+    let family = if address.is_ipv4() {
+        2
+    } else {
+        i32::from(IPV6)
+    };
+    // SAFETY: socket takes scalar arguments and returns a new descriptor.
+    let fd = unsafe { socket(family, kind, protocol) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor is new, so nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    crate::launch::inherit(fd.as_raw_fd(), true)?;
+    Ok(fd)
+}
+
+/// Set an option that takes an integer.
+pub fn set(fd: BorrowedFd<'_>, setting: Setting, value: i32) -> io::Result<()> {
+    let (level, option) = setting.numbers().ok_or(io::ErrorKind::Unsupported)?;
+    set_bytes(fd, level, option, &value.to_ne_bytes())
+}
+
+/// Set an option by its numbers, which the caller takes from the system's own
+/// headers, to a value of any length.
+pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> io::Result<()> {
+    let len = u32::try_from(value.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the kernel reads the live value, within the length given.
+    checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
+}
+
+/// Send and receive only through the interface NAME: SO_BINDTODEVICE.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn set_interface(fd: BorrowedFd<'_>, name: &[u8]) -> io::Result<()> {
+    set_bytes(fd, 1, 25, name)
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn set_interface(_: BorrowedFd<'_>, _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+fn length(address: SocketAddr) -> u32 {
+    if address.is_ipv4() {
+        16
+    } else {
+        28
+    }
+}
+
+pub fn set_local(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<()> {
+    let bytes = Address::of(address);
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
+    checked(unsafe { bind(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) })
+}
+
+/// Wait for connections, with at most BACKLOG of them not yet accepted.
+pub fn set_listening(fd: BorrowedFd<'_>, backlog: i32) -> io::Result<()> {
+    // SAFETY: listen takes a live descriptor and an integer.
+    checked(unsafe { listen(fd.as_raw_fd(), backlog) })
+}
+
+/// Connect, waiting no longer than TIMEOUT for a stream.
+pub fn set_remote(
+    fd: BorrowedFd<'_>,
+    address: SocketAddr,
+    timeout: Option<Duration>,
+) -> io::Result<()> {
+    let bytes = Address::of(address);
+    // Std's blocking mode and pending error work on any socket.
+    let stream = TcpStream::from(fd.try_clone_to_owned()?);
+    stream.set_nonblocking(timeout.is_some())?;
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
+    let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
+    if let (Err(error), Some(limit)) = (&result, timeout) {
+        let pending = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+            115
+        } else {
+            36
+        };
+        if error.raw_os_error() == Some(pending) {
+            crate::tcp::wait(&stream, limit)?;
+            if let Some(error) = stream.take_error()? {
+                return Err(error);
+            }
+            return stream.set_nonblocking(false);
+        }
+    }
+    result?;
+    stream.set_nonblocking(false)
+}
+
+fn checked(result: i32) -> io::Result<()> {
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}

@@ -2,7 +2,7 @@
   "format": 1,
   "program": "ntpd",
   "binary": "ntpd",
-  "provenance": "The unprivileged peer supplies a valid NTPv4 response outside the panic threshold. Without -g the client refuses it. With -g the kernel must deny clock_settime. The alternate port and diagnostics are specific to this client. The ignored case starts from a configuration written for a full server.",
+  "provenance": "The unprivileged peer supplies a valid NTPv4 response outside the panic threshold. Without -g the client refuses it. With -g the kernel must deny clock_settime. The alternate port and diagnostics are specific to this client. The ignored case starts from a configuration written for a full server. No case is recorded by bcapture. golden/ORACLE says what the reference did with the same reply, and where this client differs.",
   "cases": [
     {
       "id": "clock",

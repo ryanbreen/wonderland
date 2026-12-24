@@ -1,0 +1,9 @@
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|diff --git a/f b/f
+|old mode 100644
+|new mode 100755
+--------------------------
+patching file f
+done

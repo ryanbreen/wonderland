@@ -1,6 +1,7 @@
 .TH IP 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-ip \- show and change addresses, links, routes, neighbours, and rules
+ip \- show and change addresses, links, routes, neighbours, rules, and network
+namespaces
 .SH SYNOPSIS
 .B ip
 [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
@@ -8,8 +9,10 @@ ip \- show and change addresses, links, routes, neighbours, and rules
 .B ip
 [\-force] \-batch FILE
 .SH DESCRIPTION
-OBJECT is address, link, route, neigh, or rule. It and its command may be cut
-short, as in "ip a" and "ip r s". Without a command, ip shows the object.
+OBJECT is address, link, route, neigh, rule, or netns. It and its command may be
+cut short, as in "ip a" and "ip r s". Without a command, ip shows the object. A
+device may be named with a label, as in eth0:1, which stands for eth0. link show
+alone refuses that.
 .SH OPTIONS
 Each option may start with one dash or two.
 .TP
@@ -62,10 +65,18 @@ Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
 .BI "\-b, \-batch " FILE
 Run a command from each line of FILE, or of standard input for \-. A line may
 end in a backslash to continue, and # starts a comment. A command that fails
-ends the run.
+ends the run. The options before the object belong before \-b, not in a line.
 .TP
 .B \-force
 Go on after a command of a batch fails. The exit status is still 1.
+.TP
+.BI "\-n, \-netns " NAME
+Work in the network namespace NAME, with its files of /etc/netns/NAME. This has
+the effect of "ip netns exec NAME ip" without another process.
+.TP
+.BR \-a ", " \-all
+Let netns delete and netns exec work on every namespace that has a name. Other
+commands ignore it.
 .TP
 .BR \-V ", " \-Version
 Print the version.
@@ -91,27 +102,112 @@ Delete an address.
 Delete every address that show would list.
 .SH LINKS
 .TP
-.B link show \fR[[dev] IFACE | group GROUP] [up] [master DEVICE | nomaster] [type KIND]
-List links.
+.B link show \fR[[dev] IFACE | group GROUP] [up] [master DEVICE | nomaster] [vrf VRF] [type KIND]
+List links. With \-d, each comes with the settings of its kind. KIND_slave, such
+as bond_slave, selects the ports of that kind.
 .TP
 .B link set \fR[dev] IFACE [SETTING]...
 SETTING is up, down, name NAME, alias TEXT, address LLADDR,
 broadcast LLADDR, mtu N, txqueuelen N, group GROUP, master DEVICE, nomaster,
-netns PID, netns NAME, addrgenmode MODE, mode default or dormant, state STATE,
-or one of these with on or off: arp, dynamic, multicast, allmulticast, promisc,
-trailers, carrier, and protodown. The offload limits are gso_max_size,
-gso_max_segs, gro_max_size, gso_ipv4_max_size, and gro_ipv4_max_size.
+vrf VRF, netns PID, netns NAME, link\-netns NAME, link\-netnsid NUMBER,
+addrgenmode MODE, mode default or dormant, state STATE, parentdev DEVICE,
+protodown_reason N on or off, or one of these with on or off: arp, dynamic,
+multicast, allmulticast, promisc, trailers, carrier, and protodown. The offload
+limits are gso_max_size, gso_max_segs, gro_max_size, gso_ipv4_max_size, and
+gro_ipv4_max_size. index N gives the link another number in the namespace that
+netns moves it to. The first letters are enough for address, addrgenmode, alias,
+broadcast, dynamic, master, nomaster, numrxqueues, numtxqueues, txqueuelen, and
+type.
+.TP
+.B link set \fR[dev] IFACE [SETTING]... \fBtype KIND \fR[ARGUMENT]...
+Change the settings of a kind of link. KIND is the kind that the link has, or,
+for one that is a port of a bridge or bond, bridge_slave or bond_slave.
 .TP
 .B link add \fR[link DEVICE] [name] NAME [SETTING]... [index N] [numtxqueues N] [numrxqueues N] \fBtype KIND \fR[ARGUMENT]...
-Add a virtual link. For vlan, the arguments are id N, protocol 802.1Q or
-802.1ad, and the flags of the link. For veth, peer takes the settings of the
-other end. Other kinds take no arguments.
+Add a virtual link. bond, bridge, dummy, ifb, ipvlan, ipvtap, macvlan, macvtap,
+nlmon, veth, vlan, and vxlan are kinds of link, and KINDS OF LINK has their
+arguments.
 .TP
-.B link delete \fR{[dev] IFACE | group GROUP} [type KIND]
-Delete a link, or a group of links.
+.B link delete \fR{[dev] IFACE | group GROUP} [type KIND [ARGUMENT]...]
+Delete a link, or a group of links. The arguments are read and change nothing.
+.TP
+.B link help \fR[KIND]
+Print the usage, or the arguments of a kind of link.
 .TP
 .B link property add\fR|\fBdel dev IFACE \fR[altname NAME]...
 Give a link other names, or take them away.
+.SH KINDS OF LINK
+A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
+ones that it cannot use.
+.TP
+.B bridge
+Times are in hundredths of a second: forward_delay, hello_time, max_age,
+ageing_time, mcast_last_member_interval, mcast_membership_interval,
+mcast_querier_interval, mcast_query_interval, mcast_query_response_interval, and
+mcast_startup_query_interval. The other numbers are stp_state, priority,
+vlan_filtering, vlan_default_pvid, vlan_stats_enabled, vlan_stats_per_port,
+fdb_max_learned, mcast_snooping, mcast_router, mcast_query_use_ifaddr,
+mcast_querier, mcast_hash_elasticity, mcast_hash_max, mcast_last_member_count,
+mcast_startup_query_count, mcast_stats_enabled, mcast_igmp_version,
+mcast_mld_version, nf_call_iptables, nf_call_ip6tables, and nf_call_arptables.
+The switches are no_linklocal_learn, mcast_vlan_snooping, and mst_enabled.
+vlan_protocol is 802.1Q or 802.1ad, group_fwd_mask is a mask, group_address is a
+hardware address, and fdb_flush forgets the addresses that the bridge learned.
+.TP
+.B bridge_slave
+The numbers are state, priority, cost, mcast_router, and backup_nhid. The
+switches are hairpin, guard, root_block, fastleave, learning, flood, proxy_arp,
+proxy_arp_wifi, mcast_fast_leave, mcast_flood, bcast_flood, mcast_to_unicast,
+neigh_suppress, neigh_vlan_suppress, vlan_tunnel, isolated, locked, and mab.
+group_fwd_mask is a mask, backup_port IFACE and nobackup_port choose the port
+that stands in for this one, and fdb_flush forgets its addresses.
+.TP
+.B bond
+mode is balance\-rr, active\-backup, balance\-xor, broadcast, 802.3ad,
+balance\-tlb, or balance\-alb. The numbers are miimon, updelay, downdelay,
+peer_notify_delay, use_carrier, arp_interval, arp_missed_max, resend_igmp,
+num_grat_arp, num_unsol_na, all_slaves_active, min_links, lp_interval,
+packets_per_slave, ad_actor_sys_prio, ad_user_port_key, and tlb_dynamic_lb.
+arp_ip_target and ns_ip6_target are up to 16 addresses with commas between them.
+arp_validate is none, active, backup, all, filter, filter_active, or
+filter_backup, and arp_all_targets is any or all. active_slave,
+clear_active_slave, and primary choose the port, primary_reselect is always,
+better, or failure, and fail_over_mac is none, active, or follow.
+xmit_hash_policy is layer2, layer3+4, layer2+3, encap2+3, encap3+4, or
+vlan+srcmac. For 802.3ad, lacp_active and coupled_control are on or off,
+lacp_rate is slow or fast, ad_select is stable, bandwidth, or count, and
+ad_actor_system is a hardware address.
+.TP
+.B bond_slave
+queue_id and prio are numbers.
+.TP
+.B ipvlan\fR, \fBipvtap
+mode is l2, l3, or l3s. bridge, private, and vepa say how the links of one
+device reach each other.
+.TP
+.B macvlan\fR, \fBmacvtap
+mode is private, vepa, bridge, passthru, or source. flag is nopromisc, nodst, or
+null. bcqueuelen and bclim are numbers. For the source mode, macaddr add LLADDR,
+macaddr del LLADDR, macaddr set [LLADDR]..., and macaddr flush change the
+addresses that the link takes.
+.TP
+.B veth
+peer [name] NAME [SETTING]... is the other end.
+.TP
+.B vlan
+id is the number of the VLAN, and protocol is 802.1Q or 802.1ad. The switches are
+reorder_hdr, gvrp, mvrp, loose_binding, and bridge_binding. ingress\-qos\-map and
+egress\-qos\-map take FROM:TO pairs.
+.TP
+.B vxlan
+id is the number of the network, or external leaves it to each packet. remote,
+group, and local are addresses, dev is the device under the link, and dstport N
+and srcport FIRST LAST are ports. ttl is a number, auto, or inherit. tos is a
+number, a name, or inherit. df is set, unset, or inherit. flowlabel and
+reserved_bits are numbers. ageing is in seconds, or none, and maxaddress is a
+number, or unlimited. gbp and gpe name the extensions. learning, proxy, rsc,
+l2miss, l3miss, udpcsum, udp6zerocsumtx, udp6zerocsumrx, remcsumtx, remcsumrx,
+localbypass, and vnifilter turn a part on, and off with no before the word.
 .SH ROUTES
 .TP
 .B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS]
@@ -171,30 +267,95 @@ uidrange N\-N, tun_id N, or l3mdev.
 .TP
 .B rule flush \fR[SELECTOR]...
 Delete the rules that rule show would list, except the one of priority 0.
+.SH NETWORK NAMESPACES
+A network namespace has links, addresses, routes, and sockets of its own. Its
+name is a file in /run/netns that is bound to it, and keeps it when no process
+is in it. A name has at most 255 bytes, with no slash.
+.TP
+.B netns list
+List the names in order, with the number by which this namespace knows each one
+that has a number.
+.TP
+.B netns add NAME
+Make a namespace, and name it. Its only link is lo, which is down, beside the
+ones that the kernel gives every namespace.
+.TP
+.B netns attach NAME PID
+Name the namespace that a process is in.
+.TP
+.B netns set NAME \fR{NUMBER | auto}
+Give a namespace a number, or let the kernel choose one.
+.TP
+.B netns delete NAME
+Take the name away. The namespace ends with its last process, socket, and name.
+.TP
+.B netns identify \fR[PID]
+Print the name of the namespace that a process is in, or else an empty line.
+Without a PID, the process is ip itself.
+.TP
+.B netns pids NAME
+Print the processes that are in a namespace.
+.TP
+.B netns exec NAME COMMAND \fR[ARGUMENT]...
+Run a command in a namespace. It takes the place of ip, so the exit status is
+the command's. The command sees that namespace's devices in /sys. Each file of
+/etc/netns/NAME is bound over the file of that name in /etc, which must exist.
+Only the command sees these mounts. In a batch, ip goes on when the command
+ends.
+.TP
+.B ip \-all netns exec COMMAND \fR[ARGUMENT]...
+Run a command in each namespace that has a name, one after another, with a
+heading before each. The exit status is 0, unless a signal ends a command. That
+also ends the run, with status 1.
+.TP
+.B netns list\-id \fR[target\-nsid NUMBER] [nsid NUMBER]
+List the numbers of namespaces, or one of them. With target\-nsid, list the
+numbers that the namespace of that number gives, each with the one it has here.
 .SH EXIT STATUS
 0 on success, 1 for a wrong value or a failed command, 2 when the kernel
-refuses, and 255 for a word that ip doesn't know.
+refuses, and 255 for a word or a namespace that ip doesn't know.
 .SH FILES
 The names of tables, protocols, scopes, groups, and realms come from
-/etc/iproute2 or /usr/share/iproute2.
+/etc/iproute2 or /usr/share/iproute2. /run/netns holds the names of namespaces,
+and /etc/netns/NAME the files that stand in for those in /etc.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+A batch that runs with \-n in a namespace that has files in /etc/netns cannot
+add or attach a name, because no other process would see it.
 .PP
-These parts of ip are left out: the other objects, such as netns, tunnel,
-monitor, and nexthop; \-n, \-M, \-D, and \-a; the vrf and novrf words;
-save, restore, and showdump; vf, xdp, encap, nhid, ttl\-propagate, and
-extern_valid. Of the settings that a kind of link has, \-d shows
-those of a vlan, and only the name of any other kind.
+These parts of ip are left out: the other objects, such as tunnel, monitor, and
+nexthop; netns monitor; \-M and \-D; the vrf words of neighbours and
+routes; save, restore, and showdump; vf, xdp, encap, nhid,
+ttl\-propagate, and extern_valid.
+.PP
+ip makes no tunnels: amt, bareudp, erspan, geneve, gre, gretap, gtp, ip6erspan,
+ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel
+is asked. can, dsa, hsr, ipoib, macsec, netdevsim, netkit, pfcp, rmnet, team,
+virt_wifi, vrf, vxcan, wwan, and xfrm links take no arguments here, and one is
+refused by name. \-d shows only the name of these kinds, and not their settings.
+.SH DIFFERENCES
+Where the original program does something else, ip is stricter or says more:
+.IP \(bu 2
+More than 16 addresses for a bond are an error. The original leaves out the
+rest and says nothing.
+.IP \(bu 2
+A setting after the name in link delete is an error, and the original ignores it.
+.IP \(bu 2
+protodown_reason 31 is listed like the others. The original leaves it out.
+.IP \(bu 2
+With \-j, links that a filter leaves out are not in the list. The original has
+an empty object, {}, for some of them.
 .SH HOSTS
 On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5)
 tables and interface requests. It shows addresses, links, neighbours, and IPv4
 routes of the main table, sets a link up or down or its MTU, adds and deletes
 IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other
 change, route get, and rule fail with "RTNETLINK answers: Operation not
-supported" and status 2. Those tables don't hold queue disciplines, address
+supported" and status 2. It has no network namespaces either: netns lists none,
+and refuses to make one. Those tables don't hold queue disciplines, address
 lifetimes, or how sure the kernel is of a neighbour, so ip infers them.
 .PP
 macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".
 .SH SEE ALSO
-ifconfig(8), route(8), arp(8), ss(8), netdevice(7), rtnetlink(7)
+ifconfig(8), route(8), arp(8), ss(8), nsenter(1), unshare(1), netdevice(7),
+rtnetlink(7)

@@ -1,0 +1,13 @@
+sif /note uid 7
+stat /note
+sif <17> gid 70000
+ls -l
+ls -l docs
+sif docs/hard links_count 0x3
+sif /note generation 012
+stat note
+ssv volume_name "a name"
+ssv last_mounted /mnt
+ssv max_mnt_count -5
+ssv mnt_count 16
+stats -h

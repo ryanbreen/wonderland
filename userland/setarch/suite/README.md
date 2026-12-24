@@ -24,8 +24,7 @@ breplay needs the same setting: run the suite's container with
 
 The goldens are Linux's answers. Breenix refuses ADDR_COMPAT_LAYOUT,
 ADDR_LIMIT_3GB, ADDR_LIMIT_32BIT, READ_IMPLIES_EXEC, MMAP_PAGE_ZERO,
-FDPIC_FUNCPTRS, and STICKY_TIMEOUTS with EINVAL (Breenix PR #4413), so on the
-guest `compat-layout`, `limit-3gb`, `limit-32bit`, `read-implies-exec`,
+FDPIC_FUNCPTRS, and STICKY_TIMEOUTS with EINVAL, so there `compat-layout`, `limit-3gb`, `limit-32bit`, `read-implies-exec`,
 `all-flags`, and `verbose-all` report that refusal instead.
 
 macOS and FreeBSD have no personality(2); there setarch reports ENOSYS, so

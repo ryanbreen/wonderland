@@ -42,7 +42,7 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
                 cwd = true;
                 out.write_all(b"250 Changed\r\n")?;
             }
-            b"CWD archive" if port == 49364 => {
+            b"CWD archive" if port == 29364 => {
                 cwd = true;
                 out.write_all(b"250 Changed\r\n")?;
             }
@@ -51,7 +51,7 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
                 out.write_all(b"200 OK\r\n")?;
             }
             b"PASV" | b"EPSV" if cwd && count < 6 => {
-                let p = 49369 + count as u16;
+                let p = 29369 + count as u16;
                 data = Some(TcpListener::bind((Ipv4Addr::LOCALHOST, p))?);
                 if cmd == b"EPSV" {
                     write!(out, "229 Passive (|||{p}|)\r\n")?;
@@ -62,8 +62,8 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
             }
             b"QUIT" => {
                 check(match port {
-                    49363 => count == 6,
-                    49364 => cwd,
+                    29363 => count == 6,
+                    29364 => cwd,
                     _ => true,
                 })?;
                 return out.write_all(b"221 Goodbye\r\n");
@@ -156,7 +156,7 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
     }
     recipients.sort();
     let mut expected = vec![b"rcpt to:<one@example.invalid>".to_vec()];
-    if port == 49366 {
+    if port == 29366 {
         expected.insert(0, b"rcpt to:<hidden@example.invalid>".to_vec());
         expected.push(b"rcpt to:<two@example.invalid>".to_vec());
     }
@@ -175,11 +175,71 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
         subject |= header == b"Subject: test";
     }
     check(subject && read(&mut input)? == b"..text")?;
-    if port != 49368 {
+    if port != 29368 {
         check(read(&mut input)? == b".." && read(&mut input)? == b"after")?;
     }
     check(read(&mut input)? == b".")?;
     input.get_mut().write_all(b"250 Accepted\r\n")?;
     check(read(&mut input)? == b"QUIT")?;
     input.get_mut().write_all(b"221 Bye\r\n")
+}
+
+/// sendmail cron and cron-quiet: a relay that takes one recipient and refuses the
+/// other. The first must still get the message, and only then does the sender get
+/// a report, which names the other and what the relay said.
+pub(super) fn smtp_refusal(stream: TcpStream, report: bool) -> io::Result<()> {
+    let mut input = BufReader::new(stream);
+    input.get_mut().write_all(b"220 ready\r\n")?;
+    let mut messages = Vec::new();
+    let mut envelope = Vec::new();
+    loop {
+        let cmd = read(&mut input)?.to_ascii_lowercase();
+        let mut reply: &[u8] = b"250 OK\r\n";
+        match cmd.as_slice() {
+            b"quit" => {
+                input.get_mut().write_all(b"221 Bye\r\n")?;
+                break;
+            }
+            b"rset" => envelope.clear(),
+            b"rcpt to:<gone@example.invalid>" => reply = b"550 5.1.1 No such user\r\n",
+            b"data" => {
+                input.get_mut().write_all(b"354 Continue\r\n")?;
+                let mut text = Vec::new();
+                for _ in 0..256 {
+                    let line = read(&mut input)?;
+                    if line == b"." {
+                        break;
+                    }
+                    text.extend_from_slice(&line);
+                    text.push(b'\n');
+                }
+                messages.push((std::mem::take(&mut envelope), text));
+            }
+            _ if cmd.starts_with(b"ehlo ") => {}
+            _ => {
+                envelope.extend_from_slice(&cmd);
+                envelope.push(b'\n');
+            }
+        }
+        input.get_mut().write_all(reply)?;
+    }
+    let has = |text: &[u8], part: &[u8]| text.windows(part.len()).any(|w| w == part);
+    check(messages.len() == 1 + usize::from(report))?;
+    let (envelope, text) = &messages[0];
+    check(
+        envelope == b"mail from:<return@example.invalid>\nrcpt to:<one@example.invalid>\n"
+            && has(text, b"Subject: Cron\n")
+            && has(text, b"\nDate: ") | text.starts_with(b"Date: ")
+            && has(text, b"\noutput\n..\nafter\n"),
+    )?;
+    if let Some((envelope, text)) = messages.get(1) {
+        check(
+            envelope == b"mail from:<>\nrcpt to:<return@example.invalid>\n"
+                && has(text, b"\nAuto-Submitted: auto-")
+                && has(text, b"gone@example.invalid\n")
+                && has(text, b"550 5.1.1 No such user\n")
+                && has(text, b"\nSubject: Cron\n"),
+        )?;
+    }
+    Ok(())
 }

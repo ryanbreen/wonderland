@@ -1,0 +1,506 @@
+//! Name servers and plain questions to them, for host and nslookup. dig has
+//! questions of its own and shares the servers.
+use crate::{
+    talk::{self, place, say, Stream},
+    text,
+    wire::{self, Message, Record, NS},
+};
+use std::{
+    hash::{BuildHasher, RandomState},
+    io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone)]
+pub struct Server {
+    pub address: SocketAddr,
+    /// The name it was given by, or its address.
+    pub name: String,
+}
+impl From<SocketAddr> for Server {
+    fn from(address: SocketAddr) -> Self {
+        let name = talk::address(address);
+        Self { address, name }
+    }
+}
+impl Server {
+    /// The address with this port. All else of it stays, also the interface
+    /// that a link-local one is behind.
+    pub fn at(&self, port: u16) -> SocketAddr {
+        let mut to = self.address;
+        to.set_port(port);
+        to
+    }
+}
+/// Which kinds of addresses may be asked.
+#[derive(Clone, Copy)]
+pub struct Family {
+    pub v4: bool,
+    pub v6: bool,
+}
+impl Family {
+    pub const ANY: Self = Self { v4: true, v6: true };
+    pub fn allows(self, ip: IpAddr) -> bool {
+        if ip.is_ipv4() {
+            self.v4
+        } else {
+            self.v6
+        }
+    }
+    /// A server's addresses, of the families that may be asked, or why there
+    /// is none. An IPv4 one can stand alone, for `acceptable` to tell about.
+    pub fn resolve(self, name: &[u8], port: u16) -> Result<Vec<Server>, Vec<u8>> {
+        let text = String::from_utf8_lossy(name);
+        let bad = |why| [b"couldn't get address for '", name, b"': ", why].concat();
+        let fits = |b: &u8| b.is_ascii_alphanumeric() || b".-_:%".contains(b) || !b.is_ascii();
+        if matches!(name, [] | [b'-', ..]) || !name.iter().all(fits) {
+            return Err(bad(b"not found"));
+        }
+        // The root has no address, and no resolver needs to say so.
+        if name == b"." {
+            return Err(bad(b"failure"));
+        }
+        // This host has its name in the hosts file, with no final dot.
+        let host = if name == b"localhost." {
+            b"localhost"
+        } else {
+            name
+        };
+        let mut found = bu_inet::endpoints(host, port).map_err(|_| bad(b"failure"))?;
+        found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port));
+        let mut servers: Vec<Server> = Vec::new();
+        for address in found {
+            let left_out = address.is_ipv6() && !self.v6;
+            if !left_out && !servers.iter().any(|s| s.address == address) {
+                servers.push(Server {
+                    address,
+                    name: text.clone().into_owned(),
+                })
+            }
+        }
+        if servers.is_empty() {
+            return Err(bad(b"address family not supported"));
+        }
+        let six = servers.iter().any(|s| s.address.is_ipv6());
+        if six && !self.v4 {
+            servers.retain(|s| s.address.is_ipv6());
+        }
+        Ok(servers)
+    }
+    /// Leave out the servers of a family that is not to be asked, and say so
+    /// when none is left.
+    pub fn acceptable(self, servers: &mut Vec<Server>) {
+        servers.retain(|s| {
+            let ip = s.address.ip();
+            let fits = self.allows(ip);
+            if ip.is_ipv4() && !fits {
+                say(&format!(";; Skipping mapped address '::ffff:{ip}'\n"));
+            }
+            fits
+        });
+        if servers.is_empty() {
+            say(";; No acceptable nameservers\n");
+        }
+    }
+    /// The addresses of the servers that NS records name, of the families that
+    /// may be asked. The addresses that come with the records save a question.
+    /// When none has one, the error says so.
+    pub fn delegated<'a>(
+        self,
+        m: &Message,
+        records: impl Iterator<Item = &'a Record>,
+        port: u16,
+    ) -> Result<Vec<Server>, String> {
+        let mut servers = Vec::new();
+        let mut last = None;
+        for r in records.filter(|r| r.ty == NS).take(16) {
+            let name = wire::name_text(&r.data);
+            let shown = wire::undotted(&name);
+            let glue = m.sections[2]
+                .iter()
+                .filter(|a| a.name.eq_ignore_ascii_case(&r.data));
+            let glue = glue.filter_map(|a| {
+                bu_inet::socket_from_octets(&a.data, [0; 2])
+                    .filter(|s| matches!(a.ty, 1 | 28) && self.allows(s.ip()))
+            });
+            let before = servers.len();
+            servers.extend(glue.take(16).map(|address| Server {
+                address,
+                name: shown.into(),
+            }));
+            if servers.len() > before {
+                continue;
+            }
+            // Only an address loses the final dot: a name stays absolute.
+            let literal = bu_inet::parse_ip(shown.as_bytes()).is_some();
+            let ask = if literal { shown } else { &name };
+            let found = self.resolve(ask.as_bytes(), port).unwrap_or_default();
+            let found = found
+                .into_iter()
+                .filter(|s| literal || self.allows(s.address.ip()));
+            servers.extend(found.take(16).map(|s| Server {
+                name: shown.into(),
+                ..s
+            }));
+            if servers.len() == before {
+                say(&format!("couldn't get address for '{shown}': failure\n"));
+                last.get_or_insert(shown.to_owned());
+            }
+        }
+        match last.filter(|_| servers.is_empty()) {
+            Some(name) => Err(format!("couldn't get address for '{name}': no more")),
+            None => {
+                if !servers.is_empty() {
+                    self.acceptable(&mut servers);
+                }
+                Ok(servers)
+            }
+        }
+    }
+}
+
+/// How long to wait for a reply.
+#[derive(Clone, Copy)]
+pub enum Wait {
+    /// 5 seconds, or 10 over TCP.
+    Usual,
+    Seconds(u64),
+    Forever,
+}
+/// How host and nslookup ask.
+#[derive(Clone)]
+pub struct Rules {
+    pub port: u16,
+    pub class: u16,
+    pub tcp: bool,
+    pub recurse: bool,
+    pub tries: u32,
+    pub wait: Wait,
+    /// Whether a SERVFAIL reply counts, though another server could be asked.
+    pub fail: bool,
+    /// Whether to tell about SERVFAIL replies and truncated ones.
+    pub comments: bool,
+    /// Whether to name each question.
+    pub trying: bool,
+}
+pub struct Reply {
+    pub message: Message,
+    pub server: Server,
+    pub elapsed: Duration,
+    pub size: usize,
+    /// Where the rest of a transfer comes from.
+    pub rest: Option<Stream>,
+}
+/// Where an attempt stopped: before anything was sent, or after.
+enum Failure {
+    Setup(io::Error),
+    Talk(io::Error),
+}
+impl Rules {
+    pub fn new(port: u16, tries: u32) -> Self {
+        Self {
+            port,
+            class: 1,
+            tcp: false,
+            recurse: true,
+            tries,
+            wait: Wait::Usual,
+            fail: false,
+            comments: false,
+            trying: false,
+        }
+    }
+    fn query(&self, name: &[u8], ty: u16) -> Vec<u8> {
+        let id = RandomState::new().hash_one((name, ty)) as u16;
+        // A transfer comes from the server's own zone.
+        let recurse = self.recurse && ty != wire::AXFR;
+        crate::question(id, name, ty, self.class, recurse)
+    }
+    fn exchange(
+        &self,
+        q: &[u8],
+        to: SocketAddr,
+        tcp: bool,
+    ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
+        let limit = match self.wait {
+            Wait::Usual => Some(Duration::from_secs(if tcp { 10 } else { 5 })),
+            Wait::Seconds(n) => Some(Duration::from_secs(n.max(1))),
+            Wait::Forever => None,
+        };
+        if !tcp {
+            let socket = bu_inet::udp(to, limit).map_err(Failure::Setup)?;
+            socket.connect(to).map_err(Failure::Setup)?;
+            socket.send(q).map_err(Failure::Talk)?;
+            let id = u16::from_be_bytes([q[0], q[1]]);
+            let bytes = talk::receive(&socket, id, limit).map_err(Failure::Talk)?;
+            return Ok((bytes, None));
+        }
+        let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
+        s.send(q).map_err(Failure::Talk)?;
+        let bytes = s.message().map_err(Failure::Talk)?;
+        Ok((bytes, Some(s)))
+    }
+    /// Ask the servers in turn, and show what goes wrong on the way. `text`
+    /// is the name as the user gave it. Without a reply, all is told.
+    pub fn ask(&self, servers: &[Server], name: &[u8], text: &str, ty: u16) -> Option<Reply> {
+        let trying = || {
+            if self.trying {
+                let name = wire::name_text(name);
+                say(&format!("Trying \"{}\"\n", wire::undotted(&name)));
+            }
+        };
+        trying();
+        let last = servers.len().saturating_sub(1);
+        let mut tries = self.tries;
+        for (at, server) in servers.iter().enumerate() {
+            let to = server.at(self.port);
+            let mut tcp = self.tcp || ty == wire::AXFR;
+            // The tries are for all the servers, and each gets at least one.
+            let mut again = true;
+            while again {
+                tries = tries.saturating_sub(1);
+                again = tries > 0;
+                let start = Instant::now();
+                let (bytes, rest) = match self.exchange(&self.query(name, ty), to, tcp) {
+                    Ok(got) => got,
+                    Err(Failure::Setup(e)) => {
+                        say(&talk::unreachable(to, tcp, text, &e));
+                        if again || at == last {
+                            say(";; no servers could be reached\n");
+                            if !again {
+                                return None;
+                            }
+                        }
+                        continue;
+                    }
+                    Err(Failure::Talk(e)) => {
+                        say(&talk::trouble(to, &e));
+                        continue;
+                    }
+                };
+                let message = Message::read(&bytes);
+                // A reply that stops inside a record is bad even when it says that
+                // it is cut short: unlike dig, the originals do not ask over TCP then.
+                if let Some(why) = message.broken {
+                    say(&text::packet(&bytes, why));
+                    return None;
+                }
+                if message.flags & 0x200 != 0 && !tcp {
+                    if self.comments {
+                        say(";; Truncated, retrying in TCP mode.\n");
+                    }
+                    trying();
+                    tcp = true;
+                    (tries, again) = (tries + 1, true);
+                    continue;
+                }
+                if message.rcode() == 2 && !self.fail {
+                    let next = at < last;
+                    if self.comments {
+                        let ip = talk::address(to);
+                        let next = if next { ", trying next server" } else { "" };
+                        say(&format!(";; Got SERVFAIL reply from {ip}{next}\n"));
+                    }
+                    if next {
+                        break;
+                    }
+                }
+                return Some(Reply {
+                    message,
+                    server: Server {
+                        address: to,
+                        name: server.name.clone(),
+                    },
+                    elapsed: start.elapsed(),
+                    size: bytes.len(),
+                    rest,
+                });
+            }
+        }
+        say(";; no servers could be reached\n");
+        None
+    }
+    /// Ask for one name after another until one exists, and give the last
+    /// question's place with its reply. A name that does not exist is passed
+    /// over, and `passed` hears about it.
+    pub fn search(
+        &self,
+        servers: &[Server],
+        names: &[Name],
+        ty: u16,
+        mut passed: impl FnMut(&Reply, &Name),
+    ) -> Option<(Reply, usize)> {
+        let given = &names.last()?.text;
+        for (at, name) in names.iter().enumerate() {
+            let reply = self.ask(servers, &name.wire, given, ty)?;
+            if reply.message.rcode() != 3 || at + 1 == names.len() {
+                return Some((reply, at));
+            }
+            passed(&reply, name);
+        }
+        None
+    }
+}
+/// A name to ask for: its labels, and what to call it.
+pub struct Name {
+    pub wire: wire::Name,
+    pub text: String,
+}
+/// Whether a name has so few dots that the search list is for it.
+pub fn few_dots(name: &[u8], ndots: usize) -> bool {
+    name.iter().filter(|b| **b == b'.').count() < ndots
+}
+/// Whether a name is whole, with a dot at its end, so that nothing in the
+/// search list makes another one of it.
+pub fn absolute(name: &[u8]) -> bool {
+    let after = |origin| wire::name(name, origin).ok();
+    after(&[0]) == after(b"\x01x\0")
+}
+/// The names that one stands for. One with enough dots stands alone, and
+/// another goes through the search list first.
+pub fn names(name: &[u8], ndots: usize, search: &[Vec<u8>]) -> Result<Vec<Name>, Vec<u8>> {
+    let text = String::from_utf8_lossy(name).into_owned();
+    let legal = |why: &str| format!("'{text}' is not a legal name ({why})").into_bytes();
+    let whole = wire::name(name, &[0]).map_err(legal)?;
+    let mut names = Vec::new();
+    if few_dots(name, ndots) && !absolute(name) {
+        for origin in search {
+            let origin = wire::name(origin, &[0]).map_err(legal)?;
+            let wire = wire::name(name, &origin).map_err(legal)?;
+            let text = wire::undotted(&wire::name_text(&wire)).to_owned();
+            names.push(Name { wire, text });
+        }
+    }
+    names.push(Name { wire: whole, text });
+    Ok(names)
+}
+/// The name that the answer ends at when `name` is an alias.
+pub fn follow(m: &Message, name: &[u8]) -> Option<wire::Name> {
+    let mut at = name;
+    for r in &m.sections[0] {
+        if r.ty == wire::CNAME && r.name.eq_ignore_ascii_case(at) {
+            at = &r.data;
+        }
+    }
+    (at != name).then(|| at.to_vec())
+}
+/// The messages of a transfer as they come. `each` shows one, and the result
+/// tells whether the zone was whole, with the last one's size and the time that
+/// all took.
+pub fn transfer(mut reply: Reply, mut each: impl FnMut(&Reply)) -> (bool, Reply) {
+    let start = Instant::now() - reply.elapsed;
+    let mut end = talk::End::default();
+    let whole = loop {
+        let m = &reply.message;
+        let over = m.sections[0].iter().any(|r| end.record(None, r));
+        let fine = m.rcode() == 0 && end.serial.is_some();
+        each(&reply);
+        if !fine {
+            say("; Transfer failed.\n");
+            break false;
+        }
+        if over {
+            break true;
+        }
+        let next = match &mut reply.rest {
+            Some(s) => s.message(),
+            None => Err(io::ErrorKind::UnexpectedEof.into()),
+        };
+        match next {
+            Ok(bytes) => {
+                reply.size = bytes.len();
+                reply.message = Message::read(&bytes);
+                if let Some(why) = reply.message.broken {
+                    say(&text::packet(&bytes, why));
+                    break false;
+                }
+            }
+            Err(e) => {
+                say(&talk::trouble(reply.server.address, &e));
+                break false;
+            }
+        }
+    };
+    reply.elapsed = start.elapsed();
+    (whole, reply)
+}
+/// The resolver's servers, or this host when it has none.
+pub fn resolver(config: &crate::Resolver, port: u16, family: Family) -> Vec<Server> {
+    let local: [IpAddr; 2] = [Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()];
+    match &config.servers[..] {
+        [] => {
+            let asked = local.into_iter().filter(|ip| family.allows(*ip));
+            asked.map(|ip| SocketAddr::new(ip, port).into()).collect()
+        }
+        found => found.iter().map(|&address| address.into()).collect(),
+    }
+}
+/// Where a reply came from and how long it took, as host -v says it.
+pub fn received(reply: &Reply) -> String {
+    format!(
+        "Received {} bytes from {} in {} ms\n",
+        reply.size,
+        place(reply.server.address),
+        reply.elapsed.as_millis()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::SOA;
+
+    #[test]
+    fn the_search_list_is_for_names_without_a_dot_at_their_end() {
+        let search = [b"one.test".to_vec(), b"two.test".to_vec()];
+        let asked = |name: &[u8], ndots| {
+            let names = names(name, ndots, &search).unwrap();
+            let names = names.iter().map(|n| wire::name_text(&n.wire));
+            names.collect::<Vec<_>>()
+        };
+        let all = ["a.b.one.test.", "a.b.two.test.", "a.b."];
+        assert_eq!(asked(b"a.b", 5), all);
+        assert_eq!(asked(b"a.b", 1), ["a.b."]);
+        assert_eq!(asked(b"a.b.", 5), ["a.b."]);
+        assert_eq!(asked(b".", 5), ["."]);
+        // This dot belongs to the label.
+        assert_eq!(asked(b"a\\.", 5).len(), 3);
+    }
+    #[test]
+    fn another_port_keeps_the_interface() {
+        let server = Server::from(bu_inet::numeric(b"fe80::1%3", 53).unwrap());
+        assert_eq!(server.name, "fe80::1%3");
+        assert_eq!(place(server.at(5353)), "fe80::1%3#5353");
+        assert_eq!(server.at(53), server.address);
+    }
+
+    #[test]
+    fn a_zone_that_stops_early_is_not_whole() {
+        let record = |ty, data: &[u8]| Record {
+            name: b"\x04zone\0".to_vec(),
+            ty,
+            class: 1,
+            ttl: 60,
+            data: data.into(),
+        };
+        let soa = || record(SOA, &[&[0, 0][..], &[1; 20]].concat());
+        for (records, whole) in [
+            (vec![soa(), record(1, &[192, 0, 2, 1]), soa()], true),
+            (vec![soa(), record(1, &[192, 0, 2, 1])], false),
+            (vec![record(1, &[192, 0, 2, 1])], false),
+        ] {
+            let reply = Reply {
+                message: Message {
+                    sections: [records, Vec::new(), Vec::new()],
+                    ..Message::default()
+                },
+                server: SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 53).into(),
+                elapsed: Duration::ZERO,
+                size: 0,
+                rest: None,
+            };
+            assert_eq!(transfer(reply, |_| {}).0, whole);
+        }
+    }
+}

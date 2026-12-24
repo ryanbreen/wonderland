@@ -1,0 +1,11 @@
+NAME      TYPE
+sda1      part
+sda2      part
+sdb1      part
+sdb2      part
+nvme0n1p1 part
+
+Summary:
+               5 n
+               5 SIZE
+            4096 start

@@ -1,6 +1,7 @@
 //! Command semantics and suffixes: bzip2 1.0.8 manual, §§2.3–2.5.
 //! https://sourceware.org/bzip2/manual/manual.html
 #![forbid(unsafe_code)]
+mod stop;
 mod verbose;
 
 use bu_bzip2::{decode, decode_small, encode, DecodeError, Meter};
@@ -231,6 +232,14 @@ impl Options {
             .map(|_| false)
             .map_err(DecodeError::Io)
         };
+        if stop::stopped() {
+            eprintln!();
+            self.message(&[b"Control-C or similar caught, quitting."]);
+            if let Some(target) = target.filter(|_| !self.quiet) {
+                self.message(&[b"Deleting output file ", target, b", if it exists."]);
+            }
+            return Status::FileError;
+        }
         match result {
             Ok(tail) => {
                 if tail && !self.quiet && !(self.force && self.mode == Mode::Decompress) {
@@ -247,7 +256,19 @@ impl Options {
                 Status::Success
             }
             Err(DecodeError::Io(e)) => {
-                self.message(&[name, b": ", file_error(&e).as_bytes()]);
+                let target = target.unwrap_or(b"(stdout)");
+                eprintln!();
+                self.message(&[
+                    b"I/O or other error, bailing out.  Possible reason follows.\nbzip2: ",
+                    file_error(&e).as_bytes(),
+                    b"\n\tInput file = ",
+                    name,
+                    b", output file = ",
+                    target,
+                ]);
+                if target != b"(stdout)" {
+                    self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                }
                 Status::FileError
             }
             Err(DecodeError::Randomised) => {
@@ -323,8 +344,11 @@ impl Options {
             Ok(f) => f,
             Err(e) => return self.open_error(name, e),
         };
+        if self.stdout {
+            return self.stream(Some(name), None, input, bu_sys::Stdout);
+        }
         if !replace {
-            return self.stream(Some(name), None, input, io::stdout().lock());
+            return self.file_stream(name, None, &input, io::sink());
         }
         let Some(dest) = self.output(path) else {
             return Status::FileError;
@@ -344,7 +368,7 @@ impl Options {
                 return Status::FileError;
             }
         };
-        let status = self.stream(Some(name), Some(target), &input, &out);
+        let status = self.file_stream(name, Some(target), &input, &out);
         if status != Status::Success {
             return status;
         }
@@ -374,6 +398,21 @@ impl Options {
             }
         }
         status
+    }
+
+    /// The same as `stream` for a file, where a signal ends the conversion with a
+    /// message. With -c, and without a file, the signal ends the program.
+    fn file_stream(
+        &mut self,
+        name: &[u8],
+        target: Option<&[u8]>,
+        input: &File,
+        out: impl Write,
+    ) -> Status {
+        match stop::Stoppable::new(input) {
+            Ok(input) => self.stream(Some(name), target, input, out),
+            Err(e) => self.open_error(name, e),
+        }
     }
 
     fn create_error(&self, target: &[u8], e: io::Error) -> Status {
@@ -514,13 +553,14 @@ impl Options {
                 return 1;
             }
             return self
-                .stream(None, None, io::stdin().lock(), io::stdout().lock())
+                .stream(None, None, io::stdin().lock(), bu_sys::Stdout)
                 .code();
         }
         let mut status = Status::Success;
         for (i, file) in files.iter().enumerate() {
             status = status.max(self.file(Path::new(file)));
-            if status == Status::Fatal {
+            let stopped = stop::stopped();
+            if status == Status::Fatal || stopped {
                 let remaining = files.len() - i - 1;
                 if remaining != 0 && !self.quiet {
                     self.message(&[b"WARNING: some files have not been processed:"]);
@@ -529,6 +569,9 @@ impl Options {
                         files.len()
                     )
                     .as_bytes()]);
+                }
+                if stopped {
+                    return 1;
                 }
                 break;
             }
@@ -612,10 +655,6 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
-    let limit = env::var_os("BTEST_STEP_LIMIT")
-        .as_deref()
-        .and_then(OsStr::to_str)
-        .and_then(|s| s.parse().ok());
     let mut opts = Options {
         name,
         version,
@@ -632,14 +671,11 @@ pub fn run_with_args(
         keep: false,
         small: false,
         level: 9,
-        meter: limit.map(Meter::limited).unwrap_or_default(),
+        meter: Meter::default(),
     };
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {
         eprintln!("\n{RECOVERY}");
-    }
-    if limit.is_some() {
-        eprintln!("BTEST_STEPS={}", opts.meter.steps);
     }
     status.into()
 }

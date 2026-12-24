@@ -1,6 +1,6 @@
 connection 1, request 1
 GET /a HTTP/1.1
-Host: {loopback}:49433
+Host: {loopback}:29433
 Accept: */*
 Connection: Upgrade, HTTP2-Settings
 Upgrade: h2c
@@ -11,7 +11,7 @@ connection 1, request 2
 GET /b HTTP/2
 :method: GET
 :scheme: http
-:authority: {loopback}:49433
+:authority: {loopback}:29433
 :path: /b
 accept: */*
 

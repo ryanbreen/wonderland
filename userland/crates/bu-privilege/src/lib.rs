@@ -73,8 +73,10 @@ mod database {
             identity::group_id(name.as_bytes())
         }
         fn groups(&self, user: &User) -> io::Result<Vec<u32>> {
-            let account = identity::user_by_uid(user.uid).ok_or(io::ErrorKind::NotFound)?;
-            account.group_list()
+            // Two accounts can share a number, and groups list names.
+            let named = identity::user_by_name(user.name.as_bytes()).filter(|found| found.uid == user.uid);
+            let account = named.or_else(|| identity::user_by_uid(user.uid));
+            account.ok_or(io::ErrorKind::NotFound)?.group_list()
         }
     }
 }

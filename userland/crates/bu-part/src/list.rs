@@ -2,7 +2,9 @@
 //! its extended partition's chain of extended boot records, and GPT (UEFI
 //! 2.10 chapter 5, through [`crate::Table::load`]). Logical partitions are
 //! numbered from 5 in chain order, each starting at its record's sector plus
-//! the record's relative start, as partx(8) lists them.
+//! the record's relative start, as partx(8) lists them. Unlike fdisk(8), it
+//! takes every partition of a record and of a second extended partition, and
+//! follows a chain only as long as it goes forward.
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
@@ -45,7 +47,9 @@ pub struct Listing {
 
 fn sector(f: &mut File, size: u64, number: u64) -> io::Result<Vec<u8>> {
     let mut b = vec![0; size as usize];
-    f.seek(SeekFrom::Start(number.checked_mul(size).ok_or_else(invalid)?))?;
+    f.seek(SeekFrom::Start(
+        number.checked_mul(size).ok_or_else(invalid)?,
+    ))?;
     f.read_exact(&mut b)?;
     Ok(b)
 }
@@ -58,9 +62,18 @@ fn long(b: &[u8], at: usize) -> u64 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap()).into()
 }
 
+fn extended(kind: u8) -> bool {
+    matches!(kind, 0x05 | 0x0f | 0x85)
+}
+
 /// The table on `f`, `sectors` long in sectors of `size` bytes, or None when
 /// it carries no MBR signature. `only` restricts the scheme, as partx -t does.
-pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::Result<Option<Listing>> {
+pub fn read(
+    f: &mut File,
+    size: u64,
+    sectors: u64,
+    only: Option<Scheme>,
+) -> io::Result<Option<Listing>> {
     if sectors < 2 {
         return Ok(None);
     }
@@ -75,6 +88,16 @@ pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::
         }
         f.seek(SeekFrom::Start(0))?;
         let table = crate::Table::load(f)?.ok_or_else(invalid)?;
+        if table.hidden {
+            return Err(io::Error::other("the first header of the GPT is damaged"));
+        }
+        // The protective entry of a GPT that is gone stands for no partition.
+        if !table.gpt {
+            return Ok(Some(Listing {
+                scheme: Scheme::Gpt,
+                entries: Vec::new(),
+            }));
+        }
         let entries = table
             .parts()
             .map(|(number, p)| Entry {
@@ -102,15 +125,19 @@ pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::
         sectors,
         kind: format!("{kind:#x}"),
         // A zero disk signature gives no UUID, as the reference prints it.
-        uuid: if signature == 0 { String::new() } else { format!("{signature:08x}-{number:02x}") },
+        uuid: if signature == 0 {
+            String::new()
+        } else {
+            format!("{signature:08x}-{number:02x}")
+        },
         name: String::new(),
         flags: boot.into(),
     };
     let mut entries = Vec::new();
-    let mut extended = None;
+    let mut outer = Vec::new();
     for (i, e) in mbr[446..510].chunks_exact(16).enumerate() {
         let (kind, start, count) = (e[4], long(e, 8), long(e, 12));
-        if kind == 0 || count == 0 {
+        if count == 0 {
             continue;
         }
         // The reference lists primary partitions wherever they lie, even past
@@ -119,38 +146,38 @@ pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::
             return Err(invalid());
         }
         entries.push(entry(i as u32 + 1, start, count, kind, e[0]));
-        if matches!(kind, 0x05 | 0x0f | 0x85) && extended.is_none() {
-            extended = Some((start, count));
+        if extended(kind) {
+            outer.push((start, start + count));
         }
     }
-    if let Some((base, count)) = extended {
+    let mut number = 5;
+    for (base, end) in outer {
         // Each record holds a logical partition relative to itself and a link
         // to the next record relative to the extended partition's start.
         let mut at = base;
-        let mut seen = 0;
-        while seen < 256 {
-            let ebr = sector(f, size, at)?;
-            if ebr[510..512] != [0x55, 0xaa] {
+        while at < sectors.min(end) && number < 256 {
+            let record = sector(f, size, at)?;
+            if record[510..512] != [0x55, 0xaa] {
                 break;
             }
-            let (data, link) = (&ebr[446..462], &ebr[462..478]);
-            if data[4] != 0 && long(data, 12) != 0 {
-                let start = at + long(data, 8);
-                let length = long(data, 12);
-                if start + length > base + count {
-                    return Err(invalid());
+            let used = record[446..510].chunks_exact(16);
+            let used = used.filter(|e| long(e, 12) != 0);
+            let mut link = None;
+            for e in used {
+                if extended(e[4]) {
+                    link = link.or(Some(base + long(e, 8)));
+                    continue;
                 }
-                entries.push(entry(5 + seen, start, length, data[4], data[0]));
+                let (start, count) = (at + long(e, 8), long(e, 12));
+                if start + count <= end {
+                    entries.push(entry(number, start, count, e[4], e[0]));
+                    number += 1;
+                }
             }
-            seen += 1;
-            if link[4] == 0 || long(link, 12) == 0 {
-                break;
+            match link {
+                Some(next) if next > at => at = next,
+                _ => break,
             }
-            let next = base + long(link, 8);
-            if next <= at || next >= base + count {
-                return Err(invalid());
-            }
-            at = next;
         }
     }
     Ok(Some(Listing {
@@ -184,11 +211,11 @@ pub fn split_partition(path: &[u8]) -> Option<(Vec<u8>, u32)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
-    fn image(name: &str, sectors: u64, write: impl FnOnce(&mut File)) -> File {
+    pub(crate) fn image(name: &str, sectors: u64, write: impl FnOnce(&mut File)) -> File {
         let path = std::env::temp_dir().join(format!("bu-part-{name}-{}", std::process::id()));
         let mut f = std::fs::OpenOptions::new()
             .read(true)
@@ -203,12 +230,12 @@ mod tests {
         f
     }
 
-    fn put(f: &mut File, sector: u64, at: usize, bytes: &[u8]) {
+    pub(crate) fn put(f: &mut File, sector: u64, at: usize, bytes: &[u8]) {
         f.seek(SeekFrom::Start(sector * 512 + at as u64)).unwrap();
         f.write_all(bytes).unwrap();
     }
 
-    fn slot(boot: u8, kind: u8, start: u32, count: u32) -> Vec<u8> {
+    pub(crate) fn slot(boot: u8, kind: u8, start: u32, count: u32) -> Vec<u8> {
         let mut e = vec![0; 16];
         e[0] = boot;
         e[4] = kind;
@@ -236,7 +263,15 @@ mod tests {
         let found: Vec<_> = listing
             .entries
             .iter()
-            .map(|e| (e.number, e.start, e.sectors, e.kind.as_str(), e.uuid.as_str()))
+            .map(|e| {
+                (
+                    e.number,
+                    e.start,
+                    e.sectors,
+                    e.kind.as_str(),
+                    e.uuid.as_str(),
+                )
+            })
             .collect();
         assert_eq!(
             found,
@@ -247,7 +282,45 @@ mod tests {
                 (6, 13312, 4000, "0x82", "deadbeef-06"),
             ]
         );
-        assert!(read(&mut f, 512, 32768, Some(Scheme::Gpt)).unwrap().is_none());
+        assert!(read(&mut f, 512, 32768, Some(Scheme::Gpt))
+            .unwrap()
+            .is_none());
+    }
+
+    // What partx -s of util-linux 2.41.5 lists: every partition of a record,
+    // no number for an empty one, and nothing after a link that goes back.
+    #[test]
+    fn odd_chains_are_listed_as_the_reference_does() {
+        let starts = |name: &str, records: &[(u64, &[Vec<u8>])]| -> Vec<_> {
+            let mut f = image(name, 131072, |f| {
+                put(f, 0, 446, &slot(0, 0x0f, 22528, 80000));
+                put(f, 0, 510, &[0x55, 0xaa]);
+                for &(at, entries) in records {
+                    put(f, at, 446, &entries.concat());
+                    put(f, at, 510, &[0x55, 0xaa]);
+                }
+            });
+            let listing = read(&mut f, 512, 131072, None).unwrap().unwrap();
+            let logical = listing.entries.iter().skip(1);
+            logical.map(|e| (e.number, e.start)).collect()
+        };
+        let two = [
+            slot(0, 0x83, 2048, 2048),
+            slot(0, 0x83, 8192, 2048),
+            slot(0, 5, 20480, 8192),
+        ];
+        let back = [slot(0, 0x82, 2048, 4096), slot(0, 5, 10240, 8192)];
+        assert_eq!(
+            starts("two", &[(22528, &two), (43008, &back), (32768, &two)]),
+            [(5, 24576), (6, 30720), (7, 45056)]
+        );
+        let empty = [slot(0, 0x83, 2048, 0), slot(0, 5, 20480, 8192)];
+        let long = [slot(0, 0x83, 2048, 100000)];
+        assert_eq!(
+            starts("empty", &[(22528, &empty), (43008, &back[..1])]),
+            [(5, 45056)]
+        );
+        assert_eq!(starts("long", &[(22528, &long)]), []);
     }
 
     #[test]
@@ -259,13 +332,19 @@ mod tests {
             put(f, 0, 510, &[0x55, 0xaa]);
         });
         let listing = read(&mut f, 512, 4096, None).unwrap().unwrap();
-        let spans: Vec<_> = listing.entries.iter().map(|e| (e.start, e.sectors, e.uuid.as_str())).collect();
+        let spans: Vec<_> = listing
+            .entries
+            .iter()
+            .map(|e| (e.start, e.sectors, e.uuid.as_str()))
+            .collect();
         assert_eq!(spans, [(2048, 4096, ""), (5000, 100, "")]);
     }
 
     #[test]
     fn partition_names_split_from_their_disk() {
-        let split = |s: &str| split_partition(s.as_bytes()).map(|(d, n)| (String::from_utf8(d).unwrap(), n));
+        let split = |s: &str| {
+            split_partition(s.as_bytes()).map(|(d, n)| (String::from_utf8(d).unwrap(), n))
+        };
         assert_eq!(split("/dev/sda3"), Some(("/dev/sda".into(), 3)));
         assert_eq!(split("/dev/disk0p2"), Some(("/dev/disk0".into(), 2)));
         assert_eq!(split("/dev/nvme0n1p12"), Some(("/dev/nvme0n1".into(), 12)));

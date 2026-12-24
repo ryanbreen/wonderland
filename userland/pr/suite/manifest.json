@@ -115,6 +115,27 @@
     {"id": "sep-narrow", "argv": ["-t", "-3", "-s:", "-w", "4", "long"], "source": "gnu", "fixture": "separators"},
     {"id": "indent-columns", "argv": ["-t", "-2", "-o", "5", "-w", "40", "long"], "source": "gnu", "fixture": "separators"},
     {"id": "page-width-wins", "argv": ["-t", "-3", "-W", "30", "-w", "20", "long"], "source": "gnu", "fixture": "separators"},
-    {"id": "blank-runs", "argv": ["-t", "-2", "-w", "40", "spaces"], "source": "gnu", "fixture": "separators"}
+    {"id": "blank-runs", "argv": ["-t", "-2", "-w", "40", "spaces"], "source": "gnu", "fixture": "separators"},
+    {"id": "control-chars", "argv": ["-t", "-c"], "source": "gnu"},
+    {"id": "control-chars-cut", "argv": ["-t", "-c", "-W", "7"], "source": "gnu"},
+    {"id": "control-chars-octal", "argv": ["-t", "-c", "-v"], "source": "gnu"},
+    {"id": "string", "argv": ["-t", "-2", "-S<=>"], "source": "gnu"},
+    {"id": "string-empty", "argv": ["-t", "-3", "-S"], "source": "gnu"},
+    {"id": "string-tab", "argv": ["-t", "-2", "-S\t"], "source": "gnu"},
+    {"id": "string-join", "argv": ["-t", "-3", "-J", "--sep-string=<=>"], "source": "gnu"},
+    {"id": "string-over-char", "argv": ["-t", "-2", "-S: ", "-s,", "-w", "20"], "source": "gnu"},
+    {"id": "string-merge", "argv": ["-t", "-m", "-n", "-S | ", "-w", "30", "n", "m"], "fixture": "string-merge", "source": "gnu"},
+    {"id": "plus", "argv": ["+2", "-t", "-l3"], "source": "gnu"},
+    {"id": "plus-range", "argv": ["+1:2", "-t", "-l3"], "source": "gnu"},
+    {"id": "plus-end", "argv": ["-", "-t", "-l3", "+4"], "source": "gnu"},
+    {"id": "plus-file", "argv": ["-t", "--", "+2"], "fixture": "plus-file", "source": "gnu"},
+    {"id": "plus-twice", "argv": ["-t", "+1", "+2"], "fixture": "plus-twice", "source": "gnu"},
+    {"id": "plus-word", "argv": ["+x"], "source": "gnu"},
+    {"id": "plus-suffix", "argv": ["+2:3x"], "source": "gnu"},
+    {"id": "plus-large", "argv": ["+18446744073709551616"], "source": "gnu"},
+    {"id": "pages-word", "argv": ["--pages=2:"], "source": "gnu"},
+    {"id": "pages-order", "argv": ["--pages=2:1"], "source": "gnu"},
+    {"id": "digit-among-letters", "argv": ["-t2d"], "source": "gnu"},
+    {"id": "double-odd", "argv": ["-d", "-l13", "-hx", "-DDATE"], "source": "gnu"}
   ]
 }

@@ -4,7 +4,7 @@ newgrp \- Start a shell with the selected group. A dash requests a login environ
 .SH SYNOPSIS
 .B newgrp [-] [GROUP]
 .SH DESCRIPTION
-With no group, return to the primary group. Nonmembers must supply a valid group password. Login mode resets the environment and enters the home directory.
+With no group, return to the primary group. Nonmembers must supply a valid group password. passwd(5) says which hashes the builds check. Login mode resets the environment and enters the home directory.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
@@ -13,5 +13,8 @@ Execute TEXT with /bin/sh.
 .TP
 .B \-h, \-\-help
 Show usage.
+.TP
+.B \-V, \-\-version
+Print the program version.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

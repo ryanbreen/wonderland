@@ -273,7 +273,7 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
     }) {
         Ok(status) => ExitCode::from(status),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "{e}");
+            let _ = writeln!(io::stderr(), "{}", bu_diag::file_error(&e));
             if let Some(Fail(status, _)) = e.get_ref().and_then(|r| r.downcast_ref::<Fail>()) {
                 ExitCode::from(*status)
             } else if check && e.kind() == io::ErrorKind::InvalidInput {
@@ -317,12 +317,28 @@ fn encode(arg: &OsStr) -> Result<[u8; 11]> {
         bytes = &bytes[c.map_or(1, char::len_utf8)..];
         i += 1;
     }
-    if label[0] == 0xe5
-        || label
-            .iter()
-            .any(|c| *c < 32 || b"\"*+,./:;<=>?[\\]|".contains(c))
-    {
+    if label[0] == 0xe5 {
         return Err(Error::other("invalid character in label"));
+    }
+    if label.iter().any(u8::is_ascii_lowercase) {
+        writeln!(
+            io::stderr(),
+            "fatlabel: warning - lowercase labels might not work properly on some systems"
+        )?
+    }
+    let refuse = |why: &str| Err(fail(1, format!("fatlabel: labels {why}")));
+    if label.iter().any(|c| *c < 32) {
+        return refuse("with characters below 0x20 are not allowed");
+    }
+    if label.iter().any(|c| b"\"*+,./:;<=>?[\\]|".contains(c)) {
+        return refuse("with characters *?.,;:/\\|+=<>[]\" are not allowed");
+    }
+    // An empty label is how the label is removed, which has an option.
+    if label == [b' '; 11] {
+        return refuse("can't be empty or white space only");
+    }
+    if label[0] == b' ' {
+        return refuse("can't start with a space character");
     }
     Ok(label)
 }
@@ -441,9 +457,9 @@ fn label(version_line: &str, args: &[OsString], out: &mut impl Write) -> Result<
             }
             return Ok(());
         }
-        let mut name = encode(value.unwrap_or_default())?;
-        if name == [32; 11] || name == *b"NO NAME    " {
-            name = *b"NO NAME    ";
+        const NONE: &[u8; 11] = b"NO NAME    ";
+        let name = value.map_or(Ok(*NONE), encode)?;
+        if name == *NONE {
             if let Some((pos, mut e)) = current {
                 e[0] = 229;
                 e[11] = 0;
@@ -457,12 +473,6 @@ fn label(version_line: &str, args: &[OsString], out: &mut impl Write) -> Result<
                     vec![0; 32],
                 ),
             };
-            if name.iter().any(u8::is_ascii_lowercase) {
-                writeln!(
-                    io::stderr(),
-                    "fatlabel: Warning: lowercase labels might not work properly on some systems"
-                )?
-            }
             entry[..11].copy_from_slice(&name);
             entry[11] = 8;
             stamp(&mut entry)?;

@@ -8,7 +8,7 @@ use std::{
 const HELP: &str = r#"Usage: column [OPTION]... [FILE]...
 Arrange input down columns or build a table.
   -c, --output-width=N  Set grid width    -x, --fillrows  Fill across
-  -S, --use-spaces=N  Pad grid cells with spaces in steps of N
+  -S, --use-spaces=N  Put at least N spaces between grid cells
   -t, --table  Align fields    -s, --separator=CHARS  Split at each character
   -o, --output-separator=TEXT  Separate fields in output
   -N, --table-columns=LIST  Name fields    -d, --table-noheadings  Hide titles
@@ -43,6 +43,8 @@ const OPTIONS: &[Spec] = &[
 
 use bu_case::json::Json;
 use std::io::BufRead;
+/// What separates the fields of a table without -s.
+const BLANKS: [char; 2] = [' ', '\t'];
 fn cells(s: &str) -> usize {
     s.chars()
         .map(|c| bu_locale::wcwidth(c).max(0) as usize)
@@ -58,10 +60,13 @@ fn grid(
     if lines.is_empty() {
         return Ok(());
     }
-    let unit = step.unwrap_or(8);
     let max = lines.iter().map(|s| cells(s)).max().unwrap_or(0);
-    let stride = (max / unit + 1).saturating_mul(unit);
-    let cols = (width / stride).clamp(1, lines.len());
+    // Tab stops need their gap after the last cell of a row too.
+    let (stride, room) = match step {
+        Some(gap) => (max.saturating_add(gap), width.saturating_add(gap)),
+        None => ((max / 8 + 1) * 8, width),
+    };
+    let cols = (room / stride.max(1)).clamp(1, lines.len());
     let rows = lines.len().div_ceil(cols);
     for row in 0..rows {
         for col in 0..cols {
@@ -86,6 +91,15 @@ fn grid(
         writeln!(out)?
     }
     Ok(())
+}
+/// A count, or what follows the message that refuses it.
+fn number(s: &str) -> Result<usize, &'static str> {
+    let text = s.trim_ascii_start();
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("");
+    }
+    text.parse().map_err(|_| ": Numerical result out of range")
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("column");
@@ -123,10 +137,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         (false, false, false, true, false);
     let (mut sep, mut glue, mut name) = (None, b"  ".as_slice(), "table");
     let mut names = Vec::new();
+    let (mut titled, mut needs_table) = (false, false);
     let (mut right, mut hidden, mut order) = ("", "", "");
     let (mut step, mut limit) = (None, usize::MAX);
     for o in parsed.options {
         let s = o.value.and_then(|v| v.to_str()).unwrap_or("");
+        needs_table |= matches!(o.name, "table-columns" | "table-name");
         match o.name {
             "table" => table = true,
             "fillrows" => across = true,
@@ -136,22 +152,34 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "keep-empty-lines" => keep = true,
             "input-separator" | "separator" => {
                 let Some(chars) = o.value.unwrap().to_str() else {
-                    return diag.error("failed to use input separator: Invalid or incomplete multibyte or wide character",1);
+                    return diag.error("failed to parse input separator: Invalid or incomplete multibyte or wide character",1);
                 };
                 sep = Some(chars);
             }
             "output-separator" => glue = o.value.unwrap().as_encoded_bytes(),
-            "table-columns" => names = s.split(',').map(str::to_owned).collect(),
+            "table-columns" => {
+                titled = true;
+                let given = s.split(',').filter(|s| !s.is_empty());
+                names = given.map(str::to_owned).collect();
+            }
             "table-name" => name = s,
             "table-right" => right = s,
             "table-hide" => hidden = s,
             "table-order" => order = s,
             "output-width" | "use-spaces" | "table-columns-limit" => {
-                let Ok(n) = s.parse::<usize>() else {
-                    return diag.error(format!("invalid number: '{s}'"), 1);
+                let what = match o.name {
+                    "output-width" => "columns",
+                    "use-spaces" => "spaces",
+                    _ => "columns limit",
                 };
-                if n == 0 && o.name != "output-width" {
-                    return diag.error("invalid column count", 1);
+                let n = match number(s) {
+                    Ok(n) => n,
+                    Err(reason) => {
+                        return diag.error(format!("invalid {what} argument: '{s}'{reason}"), 1)
+                    }
+                };
+                if n == 0 && o.name == "table-columns-limit" {
+                    return diag.error("columns limit must be greater than zero", 1);
                 }
                 match o.name {
                     "output-width" => width = n,
@@ -162,15 +190,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    if !table && !json && !names.is_empty() {
+    let shaped = needs_table || !right.is_empty() || !hidden.is_empty() || !order.is_empty();
+    if !table && !json && shaped {
         return diag.error("option --table required for all --table-*", 1);
     }
-    if json && names.is_empty() {
-        return diag.error("option --json requires --table-columns", 1);
+    if json && !titled {
+        return diag.error(
+            "option --table-columns or --table-column required for --json",
+            1,
+        );
     }
     let mut lines = Vec::new();
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let input = match bu_io::input(file) {
                 Ok(f) => f,
@@ -185,16 +217,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             };
             for raw in input.split(b'\n') {
                 use std::fmt::Write as _;
-                let raw = raw?;
+                let raw = raw.map_err(|e| {
+                    io::Error::other(format!("read failed: {}", bu_diag::file_error(&e)))
+                })?;
                 let mut line = String::with_capacity(raw.len());
-                for chunk in raw.strip_suffix(b"\r").unwrap_or(&raw).utf8_chunks() {
+                for chunk in raw.utf8_chunks() {
                     line.push_str(chunk.valid());
                     for byte in chunk.invalid() {
                         write!(line, "\\x{byte:02x}").unwrap();
                     }
                 }
-                if keep || !line.trim().is_empty() {
+                if !line.trim().is_empty() {
                     lines.push(line)
+                } else if keep {
+                    lines.push(String::new())
                 }
             }
         }
@@ -211,14 +247,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if let Some(chars) = sep {
                     line.splitn(limit, |c| chars.contains(c)).collect()
                 } else {
-                    let mut rest = line.trim_start();
+                    let mut rest = line.trim_start_matches(BLANKS);
                     let mut cols = Vec::new();
                     while !rest.is_empty() && cols.len() + 1 < limit {
-                        let Some((value, tail)) = rest.split_once(char::is_whitespace) else {
+                        let Some((value, tail)) = rest.split_once(BLANKS) else {
                             break;
                         };
                         cols.push(value);
-                        rest = tail.trim_start()
+                        rest = tail.trim_start_matches(BLANKS)
                     }
                     if !rest.is_empty() {
                         cols.push(rest)
@@ -227,6 +263,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             })
             .collect();
+        if json {
+            if let Some(i) = rows.iter().position(|row| row.len() > names.len()) {
+                return Err(io::Error::other(format!(
+                    "line {}: for JSON the name of the column {} is required",
+                    i + 2,
+                    names.len() + 1
+                )));
+            }
+        }
         let count = rows
             .iter()
             .map(Vec::len)
@@ -234,47 +279,55 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .unwrap_or(0)
             .max(names.len());
         names.resize(count, String::new());
-        if json {
-            if let Some(i) = names.iter().position(String::is_empty) {
-                return Err(io::Error::other(format!(
-                    "line {}: for JSON the name of the column {} is required",
-                    rows.len() + 1,
-                    i + 1
-                )));
-            }
-        }
-        let resolve = |s: &str| -> io::Result<Vec<usize>> {
+        // An order takes no ranges, and no dash for the columns without a name.
+        let resolve = |s: &str, order: bool| -> io::Result<Vec<usize>> {
             let mut cols = Vec::new();
             for field in s.split(',').filter(|s| !s.is_empty()) {
-                if field == "-" {
-                    cols.extend((0..count).filter(|&i| names[i].is_empty()));
-                    continue;
-                }
-                if s == hidden && field.parse::<usize>().is_ok_and(|n| n > count) {
-                    continue;
-                }
-                let i = match field {
-                    "0" => count.checked_sub(1),
-                    _ => names
-                        .iter()
-                        .position(|s| s == field)
-                        .or_else(|| field.parse::<usize>().ok()?.checked_sub(1)),
-                }
-                .filter(|&i| i < count)
-                .ok_or_else(|| io::Error::other(format!("unknown column: {field}")))?;
-                if !cols.contains(&i) {
-                    cols.push(i)
+                let undefined = || io::Error::other(format!("undefined column name '{field}'"));
+                // A number counts from 1, or from the last column when negative.
+                let number = |s: &str| {
+                    s.bytes().all(|b| b.is_ascii_digit()).then_some(())?;
+                    s.parse::<usize>().ok()
+                };
+                let range = field
+                    .split_once('-')
+                    .and_then(|(from, to)| Some((number(from)?, number(to)?)));
+                let found = if field == "-" && !order {
+                    (0..count).filter(|&i| names[i].is_empty()).collect()
+                } else if let Some(back) = field.strip_prefix('-').and_then(number) {
+                    count
+                        .checked_sub(back)
+                        .into_iter()
+                        .filter(|&i| i < count)
+                        .collect()
+                } else if let Some((from, to)) = range.filter(|_| !order) {
+                    (from.saturating_sub(1)..to.min(count)).collect()
+                } else {
+                    let i = match number(field) {
+                        Some(n) => n.checked_sub(1).filter(|&i| i < count),
+                        None => names.iter().position(|s| s == field),
+                    };
+                    vec![i.ok_or_else(undefined)?]
+                };
+                for i in found {
+                    if !cols.contains(&i) {
+                        cols.push(i)
+                    }
                 }
             }
             Ok(cols)
         };
-        let align = if right == "0" {
-            (0..count).collect()
-        } else {
-            resolve(right)?
+        // A list that is 0 alone stands for every column.
+        let every = |s: &str| {
+            if s == "0" {
+                Ok((0..count).collect())
+            } else {
+                resolve(s, false)
+            }
         };
-        let hide = resolve(hidden)?;
-        let mut cols = resolve(order)?;
+        let align = every(right)?;
+        let hide = every(hidden)?;
+        let mut cols = resolve(order, true)?;
         for i in 0..count {
             if !cols.contains(&i) {
                 cols.push(i)
@@ -308,7 +361,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         let titles: Vec<_> = names.iter().map(String::as_str).collect();
         let mut widths = vec![0; count];
-        let header = (headings && names.iter().any(|s| !s.is_empty())).then_some(&titles);
+        let header = (headings && titled).then_some(&titles);
         for row in header.into_iter().chain(&rows) {
             for (i, value) in row.iter().enumerate() {
                 widths[i] = widths[i].max(cells(value))
@@ -322,6 +375,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
                 let s = row.get(i).copied().unwrap_or("");
                 let pad = widths[i] - cells(s);
+                if j + 1 == visible && s.is_empty() {
+                    break;
+                }
                 if align.contains(&i) {
                     bu_io::pad(out, b' ', pad)?;
                     write!(out, "{s}")?

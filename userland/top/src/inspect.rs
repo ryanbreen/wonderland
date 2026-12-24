@@ -260,9 +260,22 @@ impl Options {
                 })
                 .unwrap_or_default(),
             ),
-            1 => ("Capabilities", Vec::new()),
-            7 => ("Control groups", Vec::new()),
-            _ => ("Namespaces", Vec::new()),
+            7 => (
+                "Control groups",
+                proc.and_then(|r| r.own(p).control_groups(r.pid).ok())
+                    .unwrap_or_default(),
+            ),
+            _ => (
+                "Namespaces",
+                proc.map(|r| {
+                    ["cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"]
+                        .into_iter()
+                        .filter_map(|name| Some((name, r.own(p).namespace(r.pid, name)?)))
+                        .map(|(name, id)| format!("{name}:[{id}]").into_bytes())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            ),
         };
         if data.is_empty() {
             return vec![clip(format!("{title}: -").as_bytes(), width)];

@@ -218,7 +218,9 @@ class Core:
                     suite.missing_modes.add(match[1])
         # Only the refused switch is a tested refusal, even in a cluster.
         declared = {
-            "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z"},
+            "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z",
+                    "refuse-c": "-c", "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u",
+                    "refuse-w": "-W", "refuse-warnings": "--warnings"},
             "which": {"aliases": "-i"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},
@@ -467,7 +469,6 @@ def load(path, core):
         "commit": checked(manifest, "commit", COMMIT),
         "issues": known_issues(base / "known-issues.json", manifest["commit"]),
         "acid": load_acid(base / manifest.get("shell_acid", "shell-acid")),
-        "mirror": checked(manifest, "mirror", COMMIT, optional=True),
         "runs": [load_run(r, base, core) for r in manifest.get("runs", [])],
         "speed": [s for r in manifest.get("speed", []) for s in load_speed(r, base, seen)],
         "artifacts": [load_artifacts(r, base, core) for r in manifest.get("artifacts", [])],
@@ -669,8 +670,6 @@ def criteria(data, core):
     commits = {r.commit for r in runs} | {s["commit"] for s in data["speed"]} | {a["commit"] for a in data["artifacts"]}
     if commits - {data["commit"]}:
         gaps.append("Evidence from other commits: " + ", ".join(c[:12] for c in sorted(commits - {data["commit"]})))
-    if data["mirror"] is None:
-        gaps.append("The public repository's commit")
     files = {a["target"]: set(a["files"]) for a in data["artifacts"]}
     for run in runs:
         used = {"bu"} if run.form == "bu" else set(core.commands)
@@ -948,8 +947,7 @@ def render_html(data, sections):
            '<meta name="viewport" content="width=device-width, initial-scale=1">'
            f"<title>Wonderland release evidence</title><style>{STYLE}</style></head><body>",
            f"<h1>Wonderland release evidence</h1><p><strong>{headline(sections)}</strong></p>",
-           f'<p>Breenix commit <span class="hash">{data["commit"]}</span><br>Public repository commit '
-           f'<span class="hash">{data["mirror"] or "not recorded"}</span></p>']
+           f'<p>Commit <span class="hash">{data["commit"]}</span></p>']
     for table in sections:
         out.append(f"<h2>{table.title}</h2>")
         if table.note:
@@ -968,8 +966,7 @@ def render_html(data, sections):
 
 def render_markdown(data, sections):
     out = ["# Wonderland release evidence", f"**{headline(sections)}**",
-           f"Breenix commit `{data['commit']}`. Public repository commit "
-           + (f"`{data['mirror']}`." if data["mirror"] else "not recorded.")]
+           f"Commit `{data['commit']}`."]
     for table in sections:
         if not table.summary:
             continue

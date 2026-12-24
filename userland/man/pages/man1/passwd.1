@@ -4,15 +4,22 @@ passwd \- Change a password or inspect its status
 .SH SYNOPSIS
 .B passwd [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must verify their existing password. Administrative updates require root. New passwords contain 8 to 1024 bytes.
+Ordinary callers must verify their existing password. Administrative updates require root. An ordinary user's new password has 8 to 1024 bytes. Root may set any password of 1 to 1024 bytes.
+.PP
+The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
+.PP
+The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
+.PP
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+.PP
+Without LOGIN, passwd sets the password of the caller, or shows the caller's entry with \-S. The options that change another field need LOGIN, and passwd ends with status 2 without it.
 .SH OPTIONS
 .TP
 .B \-l, \-\-lock
 Disable password authentication.
 .TP
 .B \-u, \-\-unlock
-Remove one password lock.
+Remove one password lock. A lock without a password behind it stays, and the exit status is 3.
 .TP
 .B \-d, \-\-delete
 Clear the stored password.
@@ -39,7 +46,7 @@ Set the grace period.
 Set the warning interval.
 .TP
 .B \-q, \-\-quiet
-Omit the success message.
+Omit the message after a change of the other fields.
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.
@@ -49,6 +56,27 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH EXIT STATUS
+.TP
+.B 2
+The options or operands do not go together.
+.TP
+.B 3
+The lock has no password behind it.
+.TP
+.B 5
+The account files are in use.
+.TP
+.B 6
+An option is not known, or its value is wrong.
+.TP
+.B 10
+The password was not changed.
+.SH LIMITS
+\-k (\-\-keep\-tokens), \-r (\-\-repository), and \-s (\-\-stdin) of the original
+are missing, and are refused as unknown options. A password already comes from
+standard input when that is not a terminal. The options \-l, \-u, and \-d of one
+run exclude each other here.
 .SH FILES
 .TP
 .I /var/log/auth.log

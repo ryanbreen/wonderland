@@ -6,7 +6,7 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
-bu-accounts = { path = "../bu-accounts" }
+bu-sys = { path = "../bu-sys" }
 bu-walk = { path = "../bu-walk" }
 
 [lints]

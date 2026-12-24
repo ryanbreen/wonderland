@@ -1,6 +1,8 @@
 //! Display units for file utilities. Callers supply the environment and apply
 //! explicit options last. The fixed locale has no thousands separator.
 #![forbid(unsafe_code)]
+use std::ffi::OsStr;
+
 pub use bu_fmt::{BlockSize, Scale};
 
 /// Parse a --block-size operand. Preserve a bare unit as a display label.
@@ -56,6 +58,45 @@ pub fn parse(spec: &str) -> Option<BlockSize> {
         "k" => "K",
         "kiB" => "KiB",
         other => other,
+    })
+}
+
+/// Parse the size that `option` was given. The error is the whole message.
+/// GNU has no blocks of 512 bytes (b), R, or Q here, and no size of 2^64 or more.
+pub fn size(option: &str, value: &OsStr) -> Result<BlockSize, String> {
+    let text = value.to_str().unwrap_or("?");
+    let shown = value.to_string_lossy();
+    let count = text.trim_start_matches(['\'', ' ', '+']);
+    let hexadecimal = count.strip_prefix("0x").or(count.strip_prefix("0X"));
+    // A number that starts with 0 is octal or, after 0x, hexadecimal.
+    let (number, radix) = match hexadecimal {
+        Some(number) => (number, 16),
+        None if count.starts_with('0') => (count, 8),
+        None => (count, 10),
+    };
+    let unit = number.trim_start_matches(|c: char| c.is_digit(radix));
+    let digits = &number[..number.len() - unit.len()];
+    let known = !unit.starts_with(['b', 'R', 'Q']);
+    let parsed = parse(text).filter(|_| known);
+    let large =
+        |size: &BlockSize| matches!(size, BlockSize::Fixed(n, _) if n.get() > u64::MAX.into());
+    match parsed {
+        Some(size) if !large(&size) => return Ok(size),
+        Some(_) => return Err(format!("{option} argument '{shown}' too large")),
+        None => {}
+    }
+    let nothing = match digits {
+        "" => !text
+            .trim_start_matches('\'')
+            .starts_with(|c: char| "EGKMPTYZ".contains(c.to_ascii_uppercase())),
+        _ => !digits.contains(|c| c != '0'),
+    };
+    Err(if nothing {
+        format!("invalid {option} argument '{shown}'")
+    } else if unit.is_empty() {
+        format!("{option} argument '{shown}' too large")
+    } else {
+        format!("invalid suffix in {option} argument '{shown}'")
     })
 }
 

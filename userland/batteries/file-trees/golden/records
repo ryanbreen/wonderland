@@ -1914,6 +1914,152 @@ stderr 0
 
 end
 step 159
+line 31
+cp lists/names.txt out/note.txt
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 9a58d403930911662a27724c5370a928ff573fe82ff6d0b11d6a2db5d90c277e out/note.txt
+end
+step 160
+line 42
+setfattr -n user.note -v kept out/note.txt
+status 0
+stdout 0
+
+stderr 0
+
+end
+step 161
+line 34
+cp -a out/note.txt out/archive.txt
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 9a58d403930911662a27724c5370a928ff573fe82ff6d0b11d6a2db5d90c277e out/archive.txt
+end
+step 162
+line 37
+getfattr -n user.note out/archive.txt
+status 0
+stdout 42
+# file: out/archive.txt
+user.note="kept"
+
+
+stderr 0
+
+end
+step 163
+line 29
+cp out/note.txt out/plain.txt
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 9a58d403930911662a27724c5370a928ff573fe82ff6d0b11d6a2db5d90c277e out/plain.txt
+end
+step 164
+line 35
+getfattr -n user.note out/plain.txt
+status 1
+stdout 0
+
+stderr 44
+out/plain.txt: user.note: No such attribute
+
+end
+step 165
+line 46
+cp --preserve=xattr out/note.txt out/plain.txt
+status 0
+stdout 0
+
+stderr 0
+
+end
+step 166
+line 35
+getfattr -n user.note out/plain.txt
+status 0
+stdout 40
+# file: out/plain.txt
+user.note="kept"
+
+
+stderr 0
+
+end
+step 167
+line 32
+mv out/archive.txt out/moved.txt
+status 0
+stdout 0
+
+stderr 0
+
+gone out/archive.txt
+file 0644 9a58d403930911662a27724c5370a928ff573fe82ff6d0b11d6a2db5d90c277e out/moved.txt
+end
+step 168
+line 35
+getfattr -n user.note out/moved.txt
+status 0
+stdout 40
+# file: out/moved.txt
+user.note="kept"
+
+
+stderr 0
+
+end
+step 169
+line 43
+rm out/note.txt out/plain.txt out/moved.txt
+status 0
+stdout 0
+
+stderr 0
+
+gone out/moved.txt
+gone out/note.txt
+gone out/plain.txt
+end
+step 170
+line 16
+mkfifo out/queue
+status 0
+stdout 0
+
+stderr 0
+
+file 0644 special out/queue
+end
+step 171
+line 35
+yes n | head -n 1 | rm -i out/queue
+status 0
+stdout 0
+
+stderr 29
+rm: remove fifo 'out/queue'? 
+end
+step 172
+line 12
+rm out/queue
+status 0
+stdout 0
+
+stderr 0
+
+gone out/queue
+end
+step 173
 line 44
 touch -d '2026-03-01 09:00:00' . site public
 status 0
@@ -1922,7 +2068,7 @@ stdout 0
 stderr 0
 
 end
-step 160
+step 174
 line 50
 touch -d '2025-12-01 09:00:00' backup pictures out
 status 0
@@ -1931,7 +2077,7 @@ stdout 0
 stderr 0
 
 end
-step 161
+step 175
 line 52
 find . -maxdepth 1 -type d -newer site/README | sort
 status 0

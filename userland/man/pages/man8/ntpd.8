@@ -49,6 +49,12 @@ Stay in the foreground.
 .BR \-q ", " \-\-quit
 Synchronize once in the foreground. Exit with an error if no suitable
 source replies in the initial poll.
+.TP
+.BR \-h ", " \-\-help
+Show the usage.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
 .SH CONFIGURATION
 Use one
 .B server
@@ -141,6 +147,16 @@ The restrict flags ignore, noserve, and notrust, which also cover replies.
 It asks to leave the clock alone.
 .PP
 An unknown word is an error too.
+.SH EXIT STATUS
+0 when \-q has set the clock. 1 when no usable source replied, when fewer than
+.B minsane
+replied, when a correction is too large, when the system refuses to set the
+clock, or for a wrong option or file. The original's ntpd \-q exits 0 also when
+it found no server, and when the system refused to set the clock.
+.SH LIMITS
+This is a client alone: it answers no other host, and ntpq has nothing to ask.
+It has only the options above. The original's others, such as \-4, \-6, \-f,
+\-l, \-p, \-u, and \-x, are refused.
 .SH REFERENCES
 RFC 5905, sections 6, 7, 8, and 11, and appendix A.5.5.
 .SH SEE ALSO

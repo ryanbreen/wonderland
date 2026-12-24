@@ -91,25 +91,31 @@
     {
       "id": "security",
       "argv": [
-        "-Z"
+        "-Z",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "groups",
       "argv": [
         "-o",
-        "cgroup"
+        "pid,cgroup,cgname,lxc,unit,slice",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "namespace",
       "argv": [
         "-o",
-        "pidns"
+        "cgroupns,ipcns,mntns,netns,pidns,timens,userns,utsns",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "threads",
@@ -300,6 +306,121 @@
       ],
       "source": "gnu",
       "stdout_prefix_bytes": 10
-    }
+    },
+    {
+      "id": "security-format",
+      "argv": [
+        "-M",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "security-long",
+      "argv": [
+        "--context",
+        "-l",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "kernel-columns",
+      "argv": [
+        "-o",
+        "f,wchan:20,oom,oomadj,luid,numa,ag_id,ag_nice",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threads-long",
+      "argv": [
+        "-L",
+        "-l",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threads-full",
+      "argv": [
+        "-L",
+        "-f",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "widths",
+      "argv": [
+        "-o",
+        "tty,cls,rops,wops,start,lstart,rss,sz,user:3",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-column",
+      "argv": [
+        "-o",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-sort",
+      "argv": [
+        "--sort",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-option",
+      "argv": [
+        "--nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-user",
+      "argv": [
+        "-u",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "y-alone",
+      "argv": [
+        "-y"
+      ],
+      "source": "gnu"
+    },
+    {"id": "threads-every", "argv": ["-ljcPM", "-L", "-p", "99999999"], "source": "gnu"},
+    {"id": "threads-jobs", "argv": ["j", "-L", "-p", "99999999"], "source": "gnu"},
+    {"id": "user-jobs", "argv": ["u", "-j", "-p", "99999999"], "source": "gnu"},
+    {"id": "bsd-scheduler", "argv": ["l", "-c", "-p", "99999999"], "source": "gnu"},
+    {"id": "full-bsd", "argv": ["-fP", "p", "99999999"], "source": "gnu"},
+    {"id": "format-conflict", "argv": ["l", "u"], "source": "gnu"},
+    {"id": "format-listed", "argv": ["-l", "-o", "pid"], "source": "gnu"},
+    {"id": "modifier-listed", "argv": ["-j", "-o", "pid"], "source": "gnu"},
+    {"id": "threads-both", "argv": ["-L", "-T"], "source": "gnu"},
+    {"id": "threads-mixed", "argv": ["m", "H"], "source": "gnu"},
+    {"id": "list-and-more", "argv": ["L", "u"], "source": "gnu"},
+    {"id": "unknown-capabilities", "argv": ["-o", "pcap"], "source": "gnu"},
+    {"id": "unknown-container", "argv": ["-eo", "pid,docker"], "source": "gnu"},
+    {"id": "unfilled", "argv": ["-o", "machine,seat,alarm,tmout", "-p", "99999999"], "source": "gnu"},
+    {"id": "info-exclusive", "argv": ["-e", "--info"], "source": "gnu"},
+    {"id": "wrapped-mask", "argv": ["-o", "pid,blocked,args", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "12"}},
+    {"id": "wide-mask", "argv": ["-o", "pid,blocked:20,ppid", "-p", "99999999"], "source": "gnu"},
+    {"id": "masks-fit", "argv": ["-o", "pending,blocked,user", "-p", "99999999"], "source": "gnu", "env": {"COLUMNS": "41"}}
   ]
 }

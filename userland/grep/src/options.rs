@@ -37,6 +37,7 @@ pub const TABLE: &[Spec] = &[
     Spec::new("label", None, Required),
     Spec::new("line-number", Some('n'), Flag),
     Spec::new("initial-tab", Some('T'), Flag),
+    Spec::new("unix-byte-offsets", Some('u'), Flag),
     Spec::new("null", Some('Z'), Flag),
     Spec::new("null-data", Some('z'), Flag),
     Spec::new("after-context", Some('A'), Required),
@@ -216,13 +217,25 @@ impl Options {
                     })
                 })
             };
+            // A number may follow blanks and a sign.
+            let count = || {
+                let blank = |b: &u8| matches!(b, b' ' | b'\t'..=b'\r');
+                let v = &v[v.iter().take_while(|b| blank(b)).count()..];
+                match v {
+                    [b'-', digits @ ..] => Some((true, decimal(digits)?)),
+                    [b'+', digits @ ..] | digits => Some((false, decimal(digits)?)),
+                }
+            };
             let n = || {
-                decimal(v.strip_prefix(b"+").unwrap_or(v)).ok_or_else(|| {
-                    format!(
-                        "{}: invalid context length argument",
-                        raw.as_bytes().diagnostic()
-                    )
-                })
+                count()
+                    .filter(|n| !n.0 || n.1 == 0)
+                    .map(|n| n.1)
+                    .ok_or_else(|| {
+                        format!(
+                            "{}: invalid context length argument",
+                            raw.as_bytes().diagnostic()
+                        )
+                    })
             };
             match opt.name {
                 "extended-regexp" | "basic-regexp" | "fixed-strings" | "perl-regexp" => {
@@ -255,15 +268,8 @@ impl Options {
                 "files-without-match" => o.list = Some(false),
                 "files-with-matches" => o.list = Some(true),
                 "max-count" => {
-                    o.max = if let Some(digits) = v.strip_prefix(b"-") {
-                        decimal(digits).ok_or("invalid max count")?;
-                        None
-                    } else {
-                        Some(
-                            decimal(v.strip_prefix(b"+").unwrap_or(v))
-                                .ok_or("invalid max count")?,
-                        )
-                    }
+                    let (negative, n) = count().ok_or("invalid max count")?;
+                    o.max = (!negative || n == 0).then_some(n)
                 }
                 "only-matching" => o.only = true,
                 "quiet" | "silent" => o.quiet = true,
@@ -274,6 +280,9 @@ impl Options {
                 "label" => o.label = raw.to_owned(),
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
+                "unix-byte-offsets" => {
+                    eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
+                }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,
                 "before-context" => before = Some(n()?),

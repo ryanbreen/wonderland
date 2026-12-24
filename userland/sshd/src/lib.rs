@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 mod config;
+#[cfg(any(target_os = "breenix", test))]
+mod door;
 mod keys;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
@@ -31,11 +33,13 @@ Logins use public keys only, from each account's ~/.ssh/authorized_keys.
   -e           write the log to standard error (it always goes there)
   -f CONFIG    read CONFIG instead of /etc/ssh/sshd_config
   -h HOST_KEY  read the host key from HOST_KEY (an Ed25519 key)
-  -p PORT      listen on PORT instead of the configured port (22)
+  -p PORT      listen on PORT instead of the configured ports (22)
   -t           check the configuration and host keys, then exit
   -V           show the version and exit
       --help     show this help and exit
       --version  show the version and exit
+
+Only Breenix can serve connections. Elsewhere, use -t.
 ";
 
 /// How a run ends: the status, after any diagnostic went to standard error.
@@ -83,7 +87,8 @@ fn print(text: &[u8]) -> ExitCode {
     match out.write_all(text).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            report(&[format!("sshd: write error: {error}").as_bytes()], 1);
+            let reason = bu_diag::file_error(&error);
+            report(&[format!("sshd: write error: {reason}").as_bytes()], 1);
             ExitCode::FAILURE
         }
     }

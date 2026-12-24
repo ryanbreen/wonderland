@@ -1,4 +1,6 @@
-//! Loopback clients for servers. Bind inherited sockets before spawn. For
+//! Loopback clients for servers: what each says, and every reply that it
+//! insists on. The ORACLE file of each suite tells what the reference answered
+//! to the same words. Bind inherited sockets before spawn. For
 //! inetd and nc -l, consume the foreground bind announcement before connecting.
 use std::{
     fs,
@@ -55,7 +57,7 @@ impl Client {
             ("nc", "listen") => {
                 let (reader, writer) = io::pipe()?;
                 cmd.stderr(writer);
-                thread::spawn(move || listen(reader, 49388))
+                thread::spawn(move || listen(reader, 29388))
             }
             ("tftpd", "download") => {
                 let server = UdpSocket::bind((LOCAL, 0))?;
@@ -98,7 +100,8 @@ impl Client {
                     check(fs::read(&target)? == b"up\xff\n")
                 })
             }
-            ("ftpd" | "telnetd", "refusal") => {
+            ("ftpd", "refusal" | "anonymous-only") | ("telnetd", "refusal") => {
+                let only = id == "anonymous-only";
                 let ftp = program == "ftpd";
                 let listener = TcpListener::bind((LOCAL, 0))?;
                 let client = TcpStream::connect(listener.local_addr()?)?;
@@ -112,10 +115,18 @@ impl Client {
                     let mut client = &client;
                     if ftp {
                         until(&mut input, b"220 FTP service ready\r\n")?;
+                        let (user, password): (&[u8], &[u8]) = if only {
+                            (
+                                b"530 Only anonymous logins are allowed\r\n",
+                                b"503 Send USER first\r\n",
+                            )
+                        } else {
+                            (b"331 Password required\r\n", b"530 Login incorrect\r\n")
+                        };
                         client.write_all(b"USER !\r\n")?;
-                        until(&mut input, b"331 Password required\r\n")?;
+                        until(&mut input, user)?;
                         client.write_all(b"PASS -\r\n")?;
-                        until(&mut input, b"530 Login incorrect\r\n")?;
+                        until(&mut input, password)?;
                         client.write_all(b"QUIT\r\n")?;
                         until(&mut input, b"221 Goodbye\r\n")?;
                     } else {

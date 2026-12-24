@@ -161,7 +161,8 @@ Try the domains that /etc/resolv.conf lists for a name with fewer dots than +ndo
 Try only this domain, and search.
 .TP
 .B +ndots=NUMBER
-A name with this many dots stands alone, 1 by default.
+A name with this many dots stands alone. The default is 1, or the number that
+/etc/resolv.conf gives.
 .TP
 .B +showsearch
 Show the replies on the way too.
@@ -237,7 +238,9 @@ The last query of several gives the status.
 Options to start with, read before the command line.
 .TP
 .B /etc/resolv.conf
-The servers and the search list.
+The servers, the search list, and the option ndots. A link-local server has its interface
+after it, as in fe80::1%eth0, and dig shows it with the number of the interface, as in fe80::1%2.
+A line with an interface that this host does not have is passed over. The original stops there.
 .SH EXAMPLES
 .TP
 .B dig +short example.com MX
@@ -263,5 +266,8 @@ AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the f
 unknown types.
 .PP
 +trace and +nssearch ask one server after another, in the order of the reply.
+.PP
+When output is lost, for example on a full disk, the exit status is 10. The original's is not changed.
+For both, a reader that closes the pipe early is no error.
 .SH SEE ALSO
 host(1), nslookup(1), getent(1)

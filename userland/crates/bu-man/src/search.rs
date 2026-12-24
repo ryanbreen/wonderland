@@ -323,6 +323,35 @@ pub fn line(entry: &Entry, width: usize, long: bool) -> String {
     }
 }
 
+/// The expression a keyword is, as regcomp(3) takes it, without regard to
+/// case unless `exact_case`. A bad one is reported.
+pub fn compile(command: &str, text: &OsStr, exact_case: bool) -> Option<Regex> {
+    let options = bu_regex::Options {
+        icase: !exact_case,
+        sed: true,
+        ..Default::default()
+    };
+    let regex = if dangling(text.as_bytes()) {
+        Err(Error::Repetition)
+    } else {
+        Regex::new_bytes(text.as_bytes(), options)
+    };
+    regex
+        .map_err(|e| {
+            let reason = reason(text.as_bytes(), e);
+            command::report(
+                command,
+                &command::message(&[
+                    b"fatal: regex `",
+                    text.as_bytes(),
+                    b"': ",
+                    reason.as_bytes(),
+                ]),
+            );
+        })
+        .ok()
+}
+
 /// Print each match once, however many keywords or hierarchies have it, and
 /// name the keywords without any. The status is `NOTHING` when all lack one.
 pub fn run(
@@ -332,35 +361,13 @@ pub fn run(
     words: &[&OsStr],
     options: &Options,
 ) -> io::Result<u8> {
-    let compile = options.regex || (options.summaries && !options.exact && !options.wildcard);
+    let expressions = options.regex || (options.summaries && !options.exact && !options.wildcard);
     let mut keywords = Vec::new();
     for &text in words {
-        let regex = if compile {
-            let options = bu_regex::Options {
-                icase: true,
-                sed: true,
-                ..Default::default()
-            };
-            let regex = if dangling(text.as_bytes()) {
-                Err(Error::Repetition)
-            } else {
-                Regex::new_bytes(text.as_bytes(), options)
-            };
-            match regex {
-                Ok(regex) => Some(regex),
-                Err(e) => {
-                    let reason = reason(text.as_bytes(), e);
-                    command::report(
-                        command,
-                        &command::message(&[
-                            b"fatal: regex `",
-                            text.as_bytes(),
-                            b"': ",
-                            reason.as_bytes(),
-                        ]),
-                    );
-                    return Ok(bu_diag::TROUBLE);
-                }
+        let regex = if expressions {
+            match compile(command, text, false) {
+                Some(regex) => Some(regex),
+                None => return Ok(bu_diag::TROUBLE),
             }
         } else {
             None

@@ -2,20 +2,31 @@
 //! independently of the caller's policy on path and hostname verification
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
 mod der;
+mod describe;
+mod name;
+mod path;
+mod revoked;
 mod signature;
+mod status;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use crate::Reason;
 pub(crate) use der::Der;
-use signature::Algorithm;
-pub(crate) use signature::{pkcs1, pss, Key};
+pub use describe::{printable, Sheet};
+pub use name::Naming;
+pub(crate) use path::{refusal, text};
+pub use revoked::Revocations;
+pub(crate) use signature::{pkcs1, pss, roomy, Algorithm, Key};
+pub(crate) use status::status;
+pub use status::Status;
+use std::cell::Cell;
 use std::io;
-use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, decode, import, load};
+pub(crate) use store::{blocks, collect, decode, import, texts};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {
@@ -40,74 +51,227 @@ pub(crate) struct Proof<'a> {
 /// Who decides if a server is the one asked for.
 #[derive(Clone, Copy)]
 pub(crate) enum Judge<'a> {
-    /// These authorities.
-    Roots(&'a [Vec<u8>]),
+    /// These authorities, and the lists of what they revoked.
+    Roots(&'a crate::Authorities, Option<&'a Revocations>),
     /// The operating system, which knows more than a list of authorities.
     #[cfg(target_os = "macos")]
-    System,
+    System(Option<&'a Revocations>),
     Anyone,
+    /// This one, whose doubts go here instead of ending the connection.
+    Noted(&'a Judge<'a>, &'a Cell<Option<Reason>>),
 }
 
-pub(crate) fn verify(
-    chain: &[Vec<u8>],
-    host: &[u8],
-    judge: Judge,
-    proof: &Proof<'_>,
-) -> io::Result<()> {
-    let bad = |s| io::Error::new(io::ErrorKind::InvalidData, crate::Fault::Untrusted(s));
-    let leaf = chain
-        .first()
-        .and_then(|der| Certificate::parse(der))
-        .ok_or_else(|| bad("the server's certificate has an unsupported form or key"))?;
-    let older = !proof.modern;
-    let algorithm = match (proof.scheme, leaf.key) {
-        (0x0403, Key::Ec(key)) if older || key.len() == 65 => Algorithm::Ec(256),
-        (0x0503, Key::Ec(key)) if older || key.len() == 97 => Algorithm::Ec(384),
-        (0x0804, _) => Algorithm::Pss(256),
-        (0x0805, _) => Algorithm::Pss(384),
-        (0x0806, _) => Algorithm::Pss(512),
-        (0x0401, _) if older => Algorithm::Pkcs1(256),
-        (0x0501, _) if older => Algorithm::Pkcs1(384),
-        (0x0601, _) if older => Algorithm::Pkcs1(512),
-        _ => return Err(crate::invalid("unsupported signature of the server")),
-    };
-    if !leaf.key.verifies(algorithm, proof.message, proof.signature) {
+fn untrusted(reason: Reason) -> io::Error {
+    crate::Fault::Untrusted(reason).into()
+}
+fn leaf(chain: &[Vec<u8>]) -> io::Result<Certificate<'_>> {
+    let leaf = chain.first().and_then(|der| Certificate::parse(der));
+    leaf.ok_or_else(|| untrusted(Reason::Form))
+}
+/// The group of the server's key, if it is an elliptic curve, or 0 for one that
+/// TLS 1.2 is never offered here.
+pub(crate) fn group(chain: &[Vec<u8>]) -> Option<u16> {
+    use crate::ec::Name::*;
+    match leaf_key(chain.first()?)? {
+        Key::Ec(P256, _) => Some(23),
+        Key::Ec(P384, _) => Some(24),
+        Key::Ec(P521, _) => Some(25),
+        Key::Ec(..) => Some(0),
+        _ => None,
+    }
+}
+/// Whether a signature scheme goes with the suites that name ECDSA (RFC 8422
+/// section 2.10).
+pub(crate) fn curved(scheme: u16) -> bool {
+    matches!(scheme, 0x303 | 0x403 | 0x503 | 0x603 | 0x807 | 0x808)
+}
+/// What a signature scheme means for a key, or None where the two do not go
+/// together (RFC 8446 section 4.2.3, RFC 5246 section 7.4.1.4.1, and RFC 8734).
+pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm> {
+    use crate::ec::Name::*;
+    use crate::edwards::Name::*;
+    Some(match (scheme, key) {
+        // TLS 1.3 ties each curve to one hash.
+        (0x403, Key::Ec(curve, _)) if !modern || *curve == P256 => Algorithm::Ec(256),
+        (0x503, Key::Ec(curve, _)) if !modern || *curve == P384 => Algorithm::Ec(384),
+        (0x603, Key::Ec(curve, _)) if !modern || *curve == P521 => Algorithm::Ec(512),
+        (0x81a, Key::Ec(Brainpool256, _)) if modern => Algorithm::Ec(256),
+        (0x81b, Key::Ec(Brainpool384, _)) if modern => Algorithm::Ec(384),
+        (0x81c, Key::Ec(Brainpool512, _)) if modern => Algorithm::Ec(512),
+        (0x303, Key::Ec(..)) if !modern => Algorithm::Ec(224),
+        (0x807, Key::Edwards(Ed25519, _)) => Algorithm::Edwards(Ed25519),
+        (0x808, Key::Edwards(Ed448, _)) => Algorithm::Edwards(Ed448),
+        (0x804, Key::Rsa(..)) | (0x809, Key::Pss(..)) => Algorithm::Pss(256),
+        (0x805, Key::Rsa(..)) | (0x80a, Key::Pss(..)) => Algorithm::Pss(384),
+        (0x806, Key::Rsa(..)) | (0x80b, Key::Pss(..)) => Algorithm::Pss(512),
+        // TLS 1.3 has no PKCS #1 v1.5.
+        (0x301, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(224),
+        (0x401, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(256),
+        (0x501, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(384),
+        (0x601, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(512),
+        _ => return None,
+    })
+}
+/// The modulus and the exponent of a server's RSA key that can encrypt. An
+/// exponent of 1 would leave the text as it is, and no key has an even one (RFC
+/// 8017 section 3.1).
+pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u32)> {
+    match leaf_key(chain.first()?)? {
+        Key::Rsa(n, e) => {
+            let zeros = n.iter().take_while(|b| **b == 0).count();
+            let n = &n[zeros..];
+            let sound = (128..=1024).contains(&n.len()) && n[n.len() - 1] & 1 == 1;
+            let sound = sound && e >= 3 && e & 1 == 1;
+            sound.then_some((n, e))
+        }
+        _ => None,
+    }
+}
+/// Put the issuers of the first certificate right after it, each behind the one
+/// that it signed. What is left keeps its order.
+pub(crate) fn line_up(chain: &mut [Vec<u8>]) {
+    for at in 1..chain.len() {
+        let Some(last) = Certificate::parse(&chain[at - 1]) else {
+            return;
+        };
+        let named = |raw: &&Vec<u8>, signed: bool| {
+            let own = Certificate::parse(raw).filter(|own| own.subject == last.issuer);
+            own.is_some_and(|own| !signed || last.signed_by(&own))
+        };
+        let rest = || chain[at..].iter();
+        // An authority can have several certificates with one name.
+        let found = rest().position(|raw| named(&raw, true));
+        let Some(next) = found.or_else(|| rest().position(|raw| named(&raw, false))) else {
+            return;
+        };
+        chain[at..=at + next].rotate_right(1);
+    }
+}
+/// Check that the server has the key of its certificate.
+pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
+    let leaf = leaf(chain)?;
+    let algorithm = fitting(proof.scheme, &leaf.key, proof.modern);
+    let algorithm =
+        algorithm.ok_or_else(|| crate::invalid("unsupported signature of the server"))?;
+    if !leaf.key.made(algorithm, proof.message, proof.signature) {
         return Err(crate::invalid("the server's signature is wrong"));
     }
+    Ok(())
+}
+/// Check that someone who counts vouches for the certificate of the server, and
+/// return the certificates from there up to that one. `signs` tells whether the
+/// server has to sign with its key.
+pub(crate) fn trusted(
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &crate::Settings,
+    signs: bool,
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Judge::Noted(judge, doubt) = judge else {
+        return vouched(chain, host, settings, signs, judge);
+    };
+    vouched(chain, host, settings, signs, *judge).or_else(|error| match crate::Fault::of(&error) {
+        Some(crate::Fault::Untrusted(reason)) => {
+            doubt.set(Some(reason));
+            Ok(path::line(chain))
+        }
+        _ => Err(error),
+    })
+}
+fn vouched(
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &crate::Settings,
+    signs: bool,
+    judge: Judge,
+) -> io::Result<Vec<Vec<u8>>> {
+    let leaf = leaf(chain)?;
     if !matches!(judge, Judge::Anyone) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_secs() as i64;
-        if !leaf.matches(host) {
-            return Err(bad("the certificate is for another name"));
+        let now = now()?;
+        let strict = settings.strict;
+        if strict {
+            // What the certificate says of itself comes before who vouches for it.
+            if !settings.unnamed && !leaf.matches(host) {
+                return Err(untrusted(Reason::Name));
+            }
+            let own = match now {
+                _ if now > leaf.end => 10,
+                _ if now < leaf.start => 9,
+                _ if leaf.key.weak() && !settings.short => 66,
+                _ => path::FINE,
+            };
+            if own != path::FINE {
+                return Err(untrusted(Reason::Path(own)));
+            }
         }
-        if now > leaf.end || now < leaf.start {
-            return Err(bad("the certificate has expired or is not valid yet"));
-        }
-        let trusted = match judge {
-            Judge::Roots(anchors) => path(&leaf, &chain[1..], anchors, now),
+        let found = match judge {
+            Judge::Roots(own, lists) => own.judge(|anchors| {
+                path::judge(chain, anchors, lists, now, settings.short, strict, signs)
+            }),
             #[cfg(target_os = "macos")]
-            Judge::System => {
+            // The system tells no path, and so no one to answer for a list.
+            Judge::System(Some(_)) if !strict => Err(3),
+            #[cfg(target_os = "macos")]
+            Judge::System(lists) => {
                 let name = match crate::address(host) {
                     Some(ip) => ip.to_string(),
                     None => String::from_utf8_lossy(host).into_owned(),
                 };
-                bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?
+                // A name that does not fit in any way is refused later, by
+                // the caller or below, which tells more than the system does.
+                let trusted = !leaf.naming(host).fits()
+                    || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
+                let trouble = || match verdict(chain, now, settings.short) {
+                    _ if now < leaf.start => 9,
+                    _ if now > leaf.end => 10,
+                    code => code,
+                };
+                let revoked = |lists: &Revocations| {
+                    let mut all = chain.iter().filter_map(|raw| Certificate::parse(raw));
+                    all.any(|own| lists.has(&own))
+                };
+                match trusted {
+                    true if lists.is_some_and(revoked) => Err(23),
+                    true => Ok(path::line(chain)),
+                    false => Err(trouble()),
+                }
             }
-            Judge::Anyone => true,
+            Judge::Anyone | Judge::Noted(..) => Ok(Vec::new()),
         };
-        if !trusted {
-            return Err(bad("no trusted authority vouches for the certificate"));
+        let path = found.map_err(|code| match code {
+            // The date of an issuer, which leaves no one to vouch.
+            9 | 10 if strict => untrusted(Reason::Path(20)),
+            code => untrusted(Reason::Path(code)),
+        })?;
+        if !settings.unnamed && !leaf.matches(host) {
+            return Err(untrusted(Reason::Name));
         }
+        return Ok(path);
     }
-    Ok(())
+    Ok(path::line(chain))
+}
+pub(crate) fn now() -> io::Result<i64> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    Ok(since.map_err(io::Error::other)?.as_secs() as i64)
+}
+/// What the first certificate of a chain says about the name of a server.
+pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
+    let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
+    leaf.map_or(Naming::Nameless, |leaf| leaf.naming(host))
+}
+/// What is wrong with a chain when nobody is trusted.
+pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
+    path::judge(chain, &[], None, now, short, false, true).map_or_else(|code| code, |_| path::FINE)
 }
 
 struct Certificate<'a> {
+    raw: &'a [u8],
     signed: &'a [u8],
+    serial: &'a [u8],
     algorithm: &'a [u8],
     signature: &'a [u8],
+    /// The names, with their tags and lengths.
     issuer: &'a [u8],
     subject: &'a [u8],
     start: i64,
@@ -115,11 +279,24 @@ struct Certificate<'a> {
     key: Key<'a>,
     /// The whole element that holds the key.
     info: &'a [u8],
+    /// The bits of the key in it.
+    point: &'a [u8],
     san: Option<&'a [u8]>,
     ca: bool,
     limit: u32,
     usage: u8,
-    allowed: bool,
+    /// Whether it can be that of a server, or lead to one.
+    server: bool,
+    /// Whether it can sign the status of others.
+    responds: bool,
+    /// It limits itself in a way that is unknown here.
+    strange: bool,
+    /// Whether 1024 bits are enough for its key.
+    short: bool,
+    /// Whether SHA-224 is not enough for its signature.
+    strict: bool,
+    /// Where the lists are that could revoke it.
+    points: Option<&'a [u8]>,
 }
 
 impl<'a> Certificate<'a> {
@@ -135,24 +312,28 @@ impl<'a> Certificate<'a> {
         if v3 && tbs.read(0xa0)? != [2, 1, 2] {
             return None;
         }
-        tbs.integer()?;
+        let serial = tbs.read(2)?;
         if tbs.seq()?.0 != algorithm {
             return None;
         }
-        let issuer = tbs.seq()?.0;
-        if issuer.is_empty() {
+        let (issuer, names) = tbs.element(48)?;
+        if names.is_empty() {
             return None;
         }
         let mut validity = tbs.seq()?;
         let start = validity.time()?;
         let end = validity.time()?;
         validity.end()?;
-        let subject = tbs.seq()?.0;
-        let rest = tbs.0;
-        let key = public_key(tbs.seq()?)?;
-        let info = &rest[..rest.len() - tbs.0.len()];
+        let subject = tbs.element(48)?.0;
+        let (info, inside) = tbs.element(48)?;
+        let key = public_key(Der(inside))?;
+        let mut inside = Der(inside);
+        inside.seq()?;
+        let point = inside.aligned_bits()?;
         let mut c = Self {
+            raw,
             signed,
+            serial,
             algorithm,
             signature,
             issuer,
@@ -161,11 +342,17 @@ impl<'a> Certificate<'a> {
             end,
             key,
             info,
+            point,
             san: None,
             ca: false,
             limit: u32::MAX,
             usage: 255,
-            allowed: true,
+            server: true,
+            responds: false,
+            strange: false,
+            short: false,
+            strict: false,
+            points: None,
         };
         if v3 && tbs.peek() == Some(0xa3) {
             c.extensions(Der::sequence(tbs.read(0xa3)?)?)?;
@@ -213,120 +400,25 @@ impl<'a> Certificate<'a> {
                     let mut eku = Der::sequence(value)?;
                     let mut server = false;
                     while eku.peek().is_some() {
-                        server |= matches!(
-                            eku.oid()?,
-                            b"\x2b\x06\x01\x05\x05\x07\x03\x01" | b"\x55\x1d\x25\x00"
-                        );
+                        match eku.oid()? {
+                            b"\x2b\x06\x01\x05\x05\x07\x03\x01" | b"\x55\x1d\x25\x00" => {
+                                server = true;
+                            }
+                            b"\x2b\x06\x01\x05\x05\x07\x03\x09" => self.responds = true,
+                            _ => {}
+                        }
                     }
-                    self.allowed &= server;
+                    self.server &= server;
                 }
                 [85, 29, 17] => self.san = Some(Der::sequence(value)?.0),
-                [85, 29, 30 | 33 | 36 | 54] => self.allowed = false,
-                _ if critical => self.allowed = false,
+                [85, 29, 31] => self.points = Some(Der::sequence(value)?.0),
+                [85, 29, 30 | 33 | 36 | 54] => self.strange = true,
+                _ if critical => self.strange = true,
                 _ => {}
             }
         }
         Some(())
     }
-
-    fn matches(&self, host: &[u8]) -> bool {
-        let host = host.strip_suffix(b".").unwrap_or(host);
-        let ip = crate::address(host);
-        let Some(san) = self.san else {
-            return false;
-        };
-        let mut names = Der(san);
-        let mut found = false;
-        while let Some(tag) = names.peek() {
-            let Some(value) = names.read(tag) else {
-                return false;
-            };
-            found |= match (tag, ip) {
-                (0x82, None) => matches_dns(value, host),
-                (0x87, Some(IpAddr::V4(addr))) => addr.octets() == value,
-                (0x87, Some(IpAddr::V6(addr))) => addr.octets() == value,
-                _ => false,
-            };
-        }
-        found
-    }
-
-    fn valid(&self, now: i64) -> bool {
-        self.allowed && self.start <= now && now <= self.end
-    }
-
-    fn issued_by(&self, issuer: &Self, now: i64, depth: u32, budget: &mut usize) -> bool {
-        if self.issuer != issuer.subject
-            || !issuer.ca
-            || issuer.usage & 4 == 0
-            || !issuer.valid(now)
-            || issuer.limit < depth
-            || *budget == 0
-        {
-            return false;
-        }
-        *budget -= 1;
-        signature_algorithm(Der(self.algorithm))
-            .is_some_and(|alg| issuer.key.verifies(alg, self.signed, self.signature))
-    }
-}
-
-// A bounded search for a path from the leaf to a local trust anchor.
-// Server-supplied certificates can be in arbitrary order after the leaf.
-// Names must match byte-for-byte. A peer's self-signature confers no trust.
-fn path(leaf: &Certificate<'_>, chain: &[Vec<u8>], anchors: &[Vec<u8>], now: i64) -> bool {
-    if chain.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) {
-        return false;
-    }
-    let intermediates: Vec<_> = chain
-        .iter()
-        .filter_map(|data| Certificate::parse(data))
-        .collect();
-    let roots: Vec<_> = anchors
-        .iter()
-        .filter_map(|data| Certificate::parse(data))
-        .collect();
-    let mut queue = std::collections::VecDeque::from([(leaf, 0)]);
-    let mut seen = 0u16;
-    let mut budget = 48;
-    while let Some((child, depth)) = queue.pop_front() {
-        if roots
-            .iter()
-            .any(|root| child.issued_by(root, now, depth, &mut budget))
-        {
-            return true;
-        }
-        for (i, parent) in intermediates.iter().enumerate() {
-            if seen & (1 << i) == 0 && child.issued_by(parent, now, depth, &mut budget) {
-                seen |= 1 << i;
-                queue.push_back((parent, depth + u32::from(parent.subject != parent.issuer)));
-            }
-        }
-    }
-    false
-}
-
-// RFC 6125 §6.4. Require a subjectAltName and allow only a single,
-// complete leftmost wildcard. Literal IP addresses use only iPAddress.
-fn matches_dns(pattern: &[u8], host: &[u8]) -> bool {
-    if host.len() > 253
-        || !host.split(|&b| b == b'.').all(|part| {
-            (1..=63).contains(&part.len())
-                && !part.starts_with(b"-")
-                && !part.ends_with(b"-")
-                && part.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
-        })
-    {
-        return false;
-    }
-    if let Some(suffix) = pattern.strip_prefix(b"*.") {
-        return suffix.contains(&b'.')
-            && host
-                .splitn(2, |&b| b == b'.')
-                .nth(1)
-                .is_some_and(|rest| rest.eq_ignore_ascii_case(suffix));
-    }
-    host.eq_ignore_ascii_case(pattern)
 }
 
 const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01";
@@ -343,28 +435,42 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
     spki.end()?;
     match algorithm.oid()? {
         b"\x2a\x86\x48\xce\x3d\x02\x01" => {
-            // RFC 5480 §2.1.1.1. Bind each curve OID to its point width.
-            let width = match algorithm.oid()? {
-                b"\x2a\x86\x48\xce\x3d\x03\x01\x07" => 65,
-                b"\x2b\x81\x04\x00\x22" => 97,
-                _ => return None,
-            };
-            if data.len() != width || data[0] != 4 {
+            // Bind each curve to the width of its points.
+            let curve = crate::ec::Name::of(algorithm.oid()?)?;
+            if data.len() != 1 + 2 * curve.size() || data[0] != 4 {
                 return None;
             }
             algorithm.end()?;
-            Some(Key::Ec(data))
+            Some(Key::Ec(curve, data))
         }
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" => {
             optional_null(algorithm)?;
-            let mut rsa = Der::sequence(data)?;
-            let n = rsa.integer()?;
-            let e = rsa.number()?;
-            rsa.end()?;
+            let (n, e) = modulus(data)?;
             Some(Key::Rsa(n, e))
         }
-        _ => None,
+        b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => {
+            // Without parameters it is for each hash (RFC 4055 section 3.1).
+            let only = match algorithm.peek() {
+                Some(_) => Some(pss_hash(algorithm.seq()?)?),
+                None => None,
+            };
+            algorithm.end()?;
+            let (n, e) = modulus(data)?;
+            Some(Key::Pss(n, e, only))
+        }
+        oid => {
+            let curve = crate::edwards::Name::of(oid)?;
+            algorithm.end()?;
+            (data.len() == curve.size()).then_some(Key::Edwards(curve, data))
+        }
     }
+}
+/// RSAPublicKey (RFC 8017 appendix A.1.1).
+fn modulus(raw: &[u8]) -> Option<(&[u8], u32)> {
+    let mut rsa = Der::sequence(raw)?;
+    let own = (rsa.integer()?, rsa.number()?);
+    rsa.end()?;
+    Some(own)
 }
 
 fn sha2(mut id: Der<'_>) -> Option<usize> {
@@ -380,35 +486,45 @@ fn sha2(mut id: Der<'_>) -> Option<usize> {
     optional_null(id)?;
     Some(bits)
 }
+/// The hash of RSASSA-PSS-params (RFC 8017 appendix A.2.3), which has to be that
+/// of the mask as well, and have a salt of its size.
+fn pss_hash(mut params: Der<'_>) -> Option<usize> {
+    let bits = sha2(Der::sequence(params.read(0xa0)?)?)?;
+    let mut mgf = Der::sequence(params.read(0xa1)?)?;
+    if mgf.oid()?.strip_prefix(RSA)? != [8] || sha2(mgf.seq()?)? != bits {
+        return None;
+    }
+    mgf.end()?;
+    let mut salt = Der(params.read(0xa2)?);
+    if salt.number()? as usize != bits / 8 {
+        return None;
+    }
+    salt.end()?;
+    params.end()?;
+    Some(bits)
+}
 
 fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
     let oid = alg.oid()?;
     if let Some(suffix) = oid.strip_prefix(b"\x2a\x86\x48\xce\x3d\x04\x03") {
         alg.end()?;
         return Some(Algorithm::Ec(match suffix {
+            [1] => 224,
             [2] => 256,
             [3] => 384,
             [4] => 512,
             _ => return None,
         }));
     }
+    if let Some(curve) = crate::edwards::Name::of(oid) {
+        alg.end()?;
+        return Some(Algorithm::Edwards(curve));
+    }
     match oid.strip_prefix(RSA)? {
         [10] => {
-            let mut params = alg.seq()?;
+            let params = alg.seq()?;
             alg.end()?;
-            let bits = sha2(Der::sequence(params.read(0xa0)?)?)?;
-            let mut mgf = Der::sequence(params.read(0xa1)?)?;
-            if mgf.oid()?.strip_prefix(RSA)? != [8] || sha2(mgf.seq()?)? != bits {
-                return None;
-            }
-            mgf.end()?;
-            let mut salt = Der(params.read(0xa2)?);
-            if salt.number()? as usize != bits / 8 {
-                return None;
-            }
-            salt.end()?;
-            params.end()?;
-            Some(Algorithm::Pss(bits))
+            Some(Algorithm::Pss(pss_hash(params)?))
         }
         suffix => {
             optional_null(alg)?;
@@ -416,6 +532,7 @@ fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
                 [11] => 256,
                 [12] => 384,
                 [13] => 512,
+                [14] => 224,
                 _ => return None,
             }))
         }

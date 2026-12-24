@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod columns;
 mod details;
+mod help;
 mod options;
 use bu_proc::{Names, Proc, Stat};
 use bu_time::{Timestamp, Zone};
@@ -32,6 +33,8 @@ struct Row {
     rss: i64,
     pcpu: f64,
     pmem: f64,
+    /// The kernel function a task waits in, empty where there is none to read.
+    wchan: Vec<u8>,
     short: String,
     long: Vec<u8>,
     started: String,
@@ -40,6 +43,7 @@ struct Row {
     summary: bool,
     task: bool,
     cumulative: bool,
+    page: i64,
 }
 impl Row {
     fn field(&self, n: usize) -> i64 {
@@ -74,6 +78,13 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         .get(b"MemTotal".as_slice())
         .copied()
         .unwrap_or_default();
+    // proc_stat(5) btime dates a start time, as the uptime clock drifts from it.
+    let boot = proc
+        .system_stat()
+        .ok()
+        .and_then(|rows| rows.into_iter().find(|(key, _)| key == b"btime"))
+        .and_then(|(_, values)| values.first().copied());
+    let wants_wchan = opt.needs(&["wchan"]);
     let mut rows = Vec::new();
     let stats = if opt.quick.is_empty() {
         proc.select(|_| true)?
@@ -110,7 +121,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             }
             Err(e) => return Err(e),
         };
-        let ids = |key: &[u8]| {
+        let ids = |status: &bu_proc::Fields, key: &[u8]| {
             let mut nums = std::str::from_utf8(status.get(key)?)
                 .ok()?
                 .split_whitespace();
@@ -119,12 +130,17 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 nums.next()?.parse::<u32>().ok()?,
             ))
         };
-        let (Some((ruid, uid)), Some((rgid, gid))) = (ids(b"Uid"), ids(b"Gid")) else {
+        if ids(&status, b"Uid").is_none() || ids(&status, b"Gid").is_none() {
             continue;
-        };
+        }
         let pid = stat.pid;
         let process_name = stat.comm.clone();
-        statuses.insert(pid, status);
+        // Linux keeps the resident set of proc_pid_stat(5) in batches for each
+        // processor. The one in proc_pid_status(5) is exact.
+        let resident = status
+            .get(b"VmRSS".as_slice())
+            .and_then(|v| details::decimal(v))
+            .and_then(|kb| i64::try_from(kb).ok());
         let cmdline = proc.cmdline(pid).unwrap_or_default().join(&b' ');
         let mut tids = if opt.threads {
             match proc.tasks(pid) {
@@ -156,6 +172,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             tids.insert(0, pid)
         }
         let mut leader = Some(stat);
+        let page = proc.page() as i64;
         for (index, tid) in tids.into_iter().enumerate() {
             let summary = opt.mixed && index == 0;
             let task = read_tasks && !summary;
@@ -183,16 +200,25 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             if task && index == usize::from(opt.mixed) {
                 stat.comm.clone_from(&process_name);
             }
+            // Threads can have IDs of their own.
+            let own = task
+                .then(|| proc.thread(pid, tid).status(pid).ok())
+                .flatten();
+            let own = own.filter(|own| ids(own, b"Uid").is_some() && ids(own, b"Gid").is_some());
+            let own = own.unwrap_or_else(|| status.clone());
+            let (ruid, uid) = ids(&own, b"Uid").unwrap_or_default();
+            let (rgid, gid) = ids(&own, b"Gid").unwrap_or_default();
+            statuses.insert((pid, task.then_some(tid)), own);
             // PID filters refer to the thread group, even on a task row.
             stat.pid = pid;
             let f = |n| stat.field(n).unwrap_or_default() as i64;
             let elapsed = (ticks - f(22)).max(0);
             let cpu = f(14) + f(15) + if opt.cumulative { f(16) + f(17) } else { 0 };
             let pcpu = cpu as f64 * 100. / elapsed.max(1) as f64;
-            // proc_pid_stat(5) RSS is pages. Breenix uses 4 KiB user pages on both targets.
-            let rss = f(24) * 4;
+            // proc_pid_stat(5) RSS is pages.
+            let rss = resident.unwrap_or(f(24) * page / 1024);
             let pmem = rss as f64 * 100. / total.max(1) as f64;
-            let start = now - elapsed / 100;
+            let start = boot.map_or(now - elapsed / 100, |b| b as i64 + f(22) / 100);
             let day = date(start, "%Y%m%d");
             let short = date(
                 start,
@@ -247,6 +273,11 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 rss,
                 pcpu,
                 pmem,
+                wchan: if wants_wchan {
+                    proc.wait_channel(pid, task.then_some(tid))
+                } else {
+                    Vec::new()
+                },
                 short,
                 long,
                 started,
@@ -255,6 +286,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 task,
                 details: empty.clone(),
                 cumulative: opt.cumulative,
+                page,
                 args,
             });
         }
@@ -278,19 +310,19 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     let mut details = BTreeMap::new();
     for row in &mut rows {
         let pid = row.stat.pid;
-        row.details = details
+        let tid = row.task.then_some(row.tid);
+        let own = tid.map(|tid| proc.thread(pid, tid));
+        let shared = details
             .entry(pid)
-            .or_insert_with(|| {
-                Rc::new(Details::read(
-                    proc,
-                    pid,
-                    opt,
-                    &statuses[&pid],
-                    &users,
-                    &groups,
-                ))
-            })
-            .clone();
+            .or_insert_with(|| Details::shared(proc, pid, opt));
+        row.details = Rc::new(shared.clone().own(
+            own.as_ref().unwrap_or(proc),
+            pid,
+            opt,
+            &statuses[&(pid, tid)],
+            &users,
+            &groups,
+        ));
     }
     if !opt.quick.is_empty() {
         return Ok(rows);
@@ -331,16 +363,34 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
 
 fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) -> io::Result<()> {
     let mut buf = Vec::new();
+    // A value wider than its column takes the excess from the padding of those after it.
+    let mut excess = 0usize;
     for (i, col) in opt.columns.iter().enumerate() {
-        let v = match row {
-            Some(r) => col.render(r, opt, prefix, i + 1 == opt.columns.len()),
+        let mut v = match row {
+            Some(r) => {
+                let room = opt.width.map_or(usize::MAX, |w| {
+                    w.saturating_sub(buf.len() + usize::from(i > 0))
+                });
+                let room = (i + 1 == opt.columns.len()).then_some(room);
+                col.render(r, opt, prefix, room)
+            }
             None => col.header.clone(),
         };
-        let pad = col.width.saturating_sub(v.len());
+        let places = match row {
+            Some(_) => col.places(),
+            None => col.mask,
+        };
+        if opt.delimiter.is_none() && places > v.len() {
+            v.splice(..0, vec![b' '; places - v.len()]);
+        }
+        let pad = col.width.saturating_sub(excess + v.len());
+        excess = (excess + v.len()).saturating_sub(col.width);
         if i > 0 {
             buf.push(opt.delimiter.unwrap_or(b' '))
         }
-        if !col.left && opt.delimiter.is_none() {
+        // A mask keeps its place at the start of a column that is wider than it.
+        let left = col.left || col.mask > 0;
+        if !left && opt.delimiter.is_none() {
             buf.resize(buf.len() + pad, b' ')
         }
         // Fixed fields may exceed the terminal. Only clip trailing text
@@ -352,7 +402,7 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
             }
         }
         buf.extend(v);
-        if col.left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
+        if left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
             buf.resize(buf.len() + pad, b' ')
         }
     }
@@ -364,20 +414,38 @@ fn execute(
     proc: &Proc,
     me: u32,
     args: Vec<&[u8]>,
-    width: Option<usize>,
+    (width, height): (Option<usize>, Option<usize>),
     out: &mut dyn Write,
 ) -> io::Result<bool> {
-    let opt = Options::parse(args, width)?;
+    let mut opt = Options::parse(args, width)?;
+    opt.height = opt.height.or(height);
     if opt.list_fields {
         for &(key, header, _, _) in columns::FIELDS {
-            writeln!(out, "{key:13}{header}")?;
+            writeln!(out, "{key:13}{header:8}")?;
         }
         return Ok(true);
     }
-    if let Some(info) = opt.info {
-        bu_diag::stdout(|out| writeln!(out, "{info}"))?;
+    if let Some(text) = &opt.text {
+        writeln!(out, "{text}")?;
         return Ok(true);
     }
+    if opt.info {
+        let status = proc.status(me)?;
+        let info = help::Info {
+            width: opt.width,
+            height: opt.height.unwrap_or(24),
+            user: status
+                .get(b"Uid".as_slice())
+                .and_then(|v| std::str::from_utf8(v).ok()?.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| io::Error::other("missing caller status"))?,
+            terminal: proc.stat(me)?.tty,
+            page: proc.page(),
+        };
+        info.print(options::VERSION.as_str(), out)?;
+        return Ok(true);
+    }
+    opt.check_names(proc)?;
     let rows = snapshot(proc, me, &opt)?;
     let headings = !opt.hide && opt.columns.iter().any(|c| !c.header.is_empty());
     if headings {
@@ -474,19 +542,29 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
                 .filter(|&n| n > 0)
                 .map(usize::from)
         });
+    // --headers and --info go by the height of the terminal even where the output is a pipe.
+    let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
+    let control = std::fs::File::open("/dev/tty").ok();
+    let mut terminals = vec![stdout.as_fd(), stderr.as_fd(), stdin.as_fd()];
+    terminals.extend(control.as_ref().map(AsFd::as_fd));
+    let mut sizes = terminals.into_iter().filter_map(|fd| {
+        let size = bu_sys::terminal::window_size(fd).ok()?;
+        Some(usize::from(size.ws_row))
+    });
+    let height = sizes.find(|&rows| rows > 0);
     match execute(
         &Proc::new("/"),
         std::process::id(),
         words,
-        width,
+        (width, height),
         &mut io::stdout().lock(),
     ) {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            if e.to_string() == "empty PID list" {
-                eprintln!("error: list of process IDs must follow -p\n\nUsage:\n ps [options]\n\n Try 'ps --help <simple|list|output|threads|misc|all>'\n  or 'ps --help <s|l|o|t|m|a>'\n for additional help text.\n\nFor more details see ps(1).");
+            if e.kind() == io::ErrorKind::InvalidInput && e.raw_os_error().is_none() {
+                eprintln!("error: {e}\n{}", help::USAGE);
                 return std::process::ExitCode::FAILURE;
             }
             bu_diag::Diagnostics("ps").error(e, bu_diag::FAILURE)

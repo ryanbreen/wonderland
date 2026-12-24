@@ -9,14 +9,35 @@ pub(super) fn parent(path: &Path) -> &Path {
 }
 
 // Resolve aliases before creating anything, including a move's staging area.
-pub(super) fn check_destination(src: &Metadata, dst: &Path) -> io::Result<()> {
-    for path in fs::canonicalize(parent(dst))?.ancestors() {
-        if id(&fs::metadata(path)?) == id(src) {
-            return Err(invalid("destination inside source"));
-        }
+// A copy into itself is possible, because it leaves out what it creates.
+pub(super) fn check_destination(
+    src: &Path,
+    m: &Metadata,
+    dst: &Path,
+    moving: bool,
+) -> io::Result<()> {
+    let old = lookup(dst).map_err(cannot("stat", dst))?;
+    if old.as_ref().map(id) == Some(id(m)) {
+        return Err(same_file(src, dst));
     }
-    if lookup(dst)?.as_ref().map(id) == Some(id(src)) {
-        return Err(invalid("same directory"));
+    if !moving || old.is_some_and(|old| !old.is_dir()) {
+        return Ok(());
+    }
+    let (from, to) = (bu_quote::diagnostic(src), bu_quote::diagnostic(dst));
+    let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
+    if matches!(last.clone().next(), Some(b"." | b"..")) {
+        let text = format!("cannot move {from} to {to}: Device or resource busy");
+        return Err(said(io::ErrorKind::ResourceBusy, text));
+    }
+    // A missing parent is an error of the move itself.
+    let Ok(above) = fs::canonicalize(parent(dst)) else {
+        return Ok(());
+    };
+    for path in above.ancestors() {
+        if id(&fs::metadata(path)?) == id(m) {
+            let text = format!("cannot move {from} to a subdirectory of itself, {to}");
+            return Err(said(io::ErrorKind::InvalidInput, text));
+        }
     }
     Ok(())
 }
@@ -54,7 +75,9 @@ impl Engine {
         let mut no_prompt = |_: &Path| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack = Vec::new();
-        let mut root = None;
+        // What this copy has created. It can lie inside the source.
+        let mut created = HashSet::new();
+        let mut inside = false;
         let traversal = Traversal::default();
         let mut failure = None;
         let mut diagnostics = String::new();
@@ -72,31 +95,39 @@ impl Engine {
                         .map_err(|_| invalid("walk left source tree"))?,
                 )
             };
-            match event? {
+            let event = event.map_err(|e| {
+                let directory = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+                cannot(if directory { "access" } else { "stat" }, path)(e)
+            })?;
+            match event {
                 Event::Enter => {
-                    let m = fs::metadata(path)?;
-                    if Some(id(&m)) == root {
-                        return Err(invalid("encountered destination during traversal"));
+                    let m = fs::metadata(path).map_err(cannot("stat", path))?;
+                    if created.contains(&id(&m)) {
+                        // Say it once, and leave the directory out.
+                        let text = match std::mem::replace(&mut inside, true) {
+                            true => String::new(),
+                            false => format!(
+                                "cannot copy a directory, {}, into itself, {}",
+                                bu_quote::diagnostic(src),
+                                bu_quote::diagnostic(dst)
+                            ),
+                        };
+                        return Err(said(io::ErrorKind::InvalidInput, text));
                     }
-                    let restore = match lookup(&out)? {
-                        Some(existing) if existing.is_dir() && id(&existing) != id(&m) => None,
+                    let restore = match lookup(&out).map_err(cannot("stat", &out))? {
+                        Some(existing) if id(&existing) == id(&m) => {
+                            return Err(same_file(path, &out))
+                        }
+                        Some(existing) if existing.is_dir() => None,
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let mode = self.options.directory_mode(&m);
-                            fs::DirBuilder::new()
-                                .mode(if self.options.preserve.mode {
-                                    0o700
-                                } else {
-                                    mode | 0o700
-                                })
-                                .create(&out)?;
-                            let created = fs::metadata(&out)?;
-                            Some((created.mode() | 0o1000) & mode)
+                            let mode = self
+                                .create_directory(&out, &m)
+                                .map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                            created.insert(id(&fs::metadata(&out)?));
+                            Some(mode)
                         }
                     };
-                    if path == src {
-                        root = Some(id(&fs::metadata(&out)?))
-                    }
                     stack.push((m, restore));
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
                         report(path, &out, None, Action::Copy);
@@ -109,7 +140,7 @@ impl Engine {
                             fs::set_permissions(&out, fs::Permissions::from_mode(mode))?
                         }
                     }
-                    self.attributes(&out, &m)?;
+                    self.attributes(path, &out, &m)?;
                 }
                 Event::Leaf(node) => {
                     let m = if node.symlink {
@@ -121,8 +152,9 @@ impl Engine {
                 }
                 Event::Boundary => {
                     if lookup(&out)?.is_none() {
-                        fs::create_dir(&out)?;
-                        self.attributes(&out, &fs::metadata(path)?)?;
+                        let m = fs::metadata(path)?;
+                        fs::create_dir(&out).map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.attributes(path, &out, &m)?;
                     }
                 }
                 _ => return Err(invalid("cycle or traversal boundary")),
@@ -141,27 +173,17 @@ impl Engine {
             let entering = matches!(event, Ok(Event::Enter));
             if let Err(e) = visit(path, event) {
                 traversal.failed.set(staging || entering);
-                if !diagnostics.is_empty() {
+                let e = failed(e, || bu_quote::diagnostic(path));
+                let text = message(&e).unwrap_or_default();
+                if !diagnostics.is_empty() && !text.is_empty() {
                     diagnostics.push('\n');
                 }
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::IsADirectory | io::ErrorKind::NotADirectory
-                ) && e.get_ref().is_some()
-                {
-                    diagnostics.push_str(&e.to_string());
-                } else {
-                    diagnostics.push_str(&format!(
-                        "{}: {}",
-                        bu_quote::diagnostic(path),
-                        bu_diag::file_error(&e)
-                    ));
-                }
+                diagnostics.push_str(text);
                 failure.get_or_insert(e.kind());
             }
         });
         match failure {
-            Some(kind) => Err(io::Error::new(kind, diagnostics)),
+            Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),
         }
     }
@@ -181,23 +203,33 @@ impl Engine {
                 Ok(()) => return Ok(false),
                 Err(e)
                     if e.kind() == io::ErrorKind::CrossesDevices && !self.options.rename_only => {}
-                Err(e) => return Err(e),
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                    return Err(cannot("overwrite", dst)(e))
+                }
+                Err(e) => return Err(self.cannot_create(src, dst, m, e)),
             }
         }
         let stage = parent(dst).join(format!(".bu-copy-{}", std::process::id()));
-        fs::DirBuilder::new().mode(0o700).create(&stage)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&stage)
+            .map_err(|e| self.cannot_create(src, dst, m, e))?;
+        let links = std::mem::take(&mut self.links);
+        let moved = |e| self.cannot_create(src, dst, m, e);
         let payload = stage.join("payload");
         let mut copier = Self::new(Options {
             preserve: Preserve::ALL,
+            warn: self.options.warn,
             ..Options::recursive()
         });
-        copier.links = std::mem::take(&mut self.links);
+        copier.stage = Some((payload.clone(), dst.to_owned()));
+        copier.links = links;
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
         } else {
             copier.leaf(src, &payload, m, None, first)
         };
-        let published = copied.and_then(|()| fs::rename(&payload, dst));
+        let published = copied.and_then(|()| fs::rename(&payload, dst).map_err(moved));
         self.links = copier.links;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.

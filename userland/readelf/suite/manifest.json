@@ -462,6 +462,9 @@
         "headless"
       ],
       "fixture": "headless"
-    }
+    },
+    {"id": "small-class", "argv": ["-h", "small.o"], "source": "manual", "fixture": "small-class"},
+    {"id": "big-endian", "argv": ["-h", "big.o"], "source": "manual", "fixture": "big-endian"},
+    {"id": "not-elf", "argv": ["-h", "text"], "fixture": "not-elf", "source": "gnu"}
   ]
 }

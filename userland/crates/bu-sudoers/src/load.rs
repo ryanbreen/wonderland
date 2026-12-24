@@ -1,6 +1,9 @@
 //! Reading the policy files: whom they may belong to, and includes.
-use super::{parse::parse, rules::Spec, Defaults, Error, Policy};
-use bu_accounts::policy;
+use super::{
+    alias,
+    parse::{parse, Draft},
+    Error, Policy,
+};
 use std::{
     ffi::OsString,
     fs, io,
@@ -21,6 +24,8 @@ const DEPTH: usize = 128;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
     pub path: PathBuf,
+    /// The policy itself, to show the line of a mistake.
+    pub text: Vec<u8>,
     /// Found through an `@includedir`.
     pub directory: bool,
 }
@@ -49,20 +54,28 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
         read,
         files: Vec::new(),
     };
-    let mut policy = Policy::default();
-    let mut errors = Vec::new();
-    loader.file(
-        path,
-        (0, false),
-        &mut policy.defaults,
-        &mut policy.specs,
-        &mut errors,
-    );
-    if !errors.is_empty() {
-        return Err((loader.files, errors));
+    let mut draft = Draft::default();
+    loader.file(path, (0, false), &mut draft);
+    let files = loader.files;
+    if !draft.errors.is_empty() {
+        return Err((files, draft.errors));
     }
-    policy.files = loader.files;
-    Ok(policy)
+    match alias::link(&mut draft) {
+        Ok(mut unused) => {
+            let order = |e: &Error| (files.iter().position(|f| f.path == e.file), e.at);
+            unused.sort_by_key(order);
+            Ok(Policy {
+                settings: draft.settings,
+                specs: draft.specs,
+                host: host.to_vec(),
+                networks: Vec::new(),
+                addressed: draft.addressed,
+                unused,
+                files,
+            })
+        }
+        Err(errors) => Err((files, errors)),
+    }
 }
 
 impl Loader<'_> {
@@ -70,14 +83,12 @@ impl Loader<'_> {
         &mut self,
         path: &Path,
         (depth, directory): (usize, bool),
-        defaults: &mut Defaults,
-        specs: &mut Vec<Spec>,
-        errors: &mut Vec<Error>,
+        draft: &mut Draft,
     ) {
         let bytes = match (self.read)(path, false) {
             Ok(bytes) => bytes,
             Err(why) => {
-                errors.push(Error {
+                draft.errors.push(Error {
                     file: path.to_owned(),
                     at: None,
                     why,
@@ -87,18 +98,16 @@ impl Loader<'_> {
         };
         self.files.push(File {
             path: path.to_owned(),
+            text: bytes.clone(),
             directory,
         });
-        let mut include = |directive: Directive,
-                           defaults: &mut Defaults,
-                           specs: &mut Vec<Spec>,
-                           errors: &mut Vec<Error>| {
+        let mut include = |directive: Directive, draft: &mut Draft| {
             if depth == DEPTH {
                 return Err("too many levels of includes".into());
             }
             let target = self.target(path, &directive.path);
             if !directive.directory {
-                self.file(&target, (depth + 1, directory), defaults, specs, errors);
+                self.file(&target, (depth + 1, directory), draft);
                 return Ok(());
             }
             // No directory means no files.
@@ -106,11 +115,11 @@ impl Loader<'_> {
                 return Ok(());
             }
             let found = (self.read)(&target, true)
-                .and_then(|_| directory_files(&target).map_err(|e| format!(": {e}")));
+                .and_then(|_| directory_files(&target).map_err(|e| format!(": {}", bu_sys::errno::reason(&e))));
             let files = match found {
                 Ok(files) => files,
                 Err(why) => {
-                    errors.push(Error {
+                    draft.errors.push(Error {
                         file: target,
                         at: None,
                         why,
@@ -119,11 +128,11 @@ impl Loader<'_> {
                 }
             };
             for file in files {
-                self.file(&file, (depth + 1, true), defaults, specs, errors);
+                self.file(&file, (depth + 1, true), draft);
             }
             Ok(())
         };
-        parse(path, &bytes, defaults, specs, errors, &mut include);
+        parse(path, &bytes, draft, &mut include);
     }
 
     /// `%h` is the short host name. A relative path starts at the directory
@@ -164,7 +173,7 @@ fn directory_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Read a file, or check a directory, that only root can have written.
 pub fn trusted(path: &Path, directory: bool) -> Result<Vec<u8>, String> {
-    let failed = |e: io::Error| format!(": {e}");
+    let failed = |e: io::Error| format!(": {}", bu_sys::errno::reason(&e));
     let check = |meta: &fs::Metadata| {
         let (uid, gid, mode) = (meta.uid(), meta.gid(), meta.mode());
         if directory && !meta.is_dir() {
@@ -198,24 +207,15 @@ pub fn bounded(file: fs::File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(LIMIT + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!(": {e}"))?;
+        .map_err(|e| format!(": {}", bu_sys::errno::reason(&e)))?;
     if bytes.len() as u64 > LIMIT {
         return Err(" is larger than 1 MiB".into());
     }
     Ok(bytes)
 }
 
-/// The policy sudo acts on. A system whose `/etc/sudo.policy` has not been
-/// migrated yet is governed by the sudoers text that the migration will write,
-/// so a new sudo on an old `/etc` locks nobody out.
+/// The policy sudo acts on.
 pub fn installed(root: &Path, host: &[u8]) -> Result<Policy, (Vec<File>, Vec<Error>)> {
     let main = root.join(POLICY.trim_start_matches('/'));
-    load(&main, host, &mut |path, directory| {
-        if path == main {
-            if let Some(text) = policy::unmigrated(root) {
-                return Ok(text.into_bytes());
-            }
-        }
-        trusted(path, directory)
-    })
+    load(&main, host, &mut trusted)
 }

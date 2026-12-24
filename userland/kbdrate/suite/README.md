@@ -12,8 +12,7 @@ before any fallback, so it runs on every host.
 
 What kbdrate does on a console was observed by running the reference in the
 same image with KDKBDREP answered by a stand-in console, a preloaded library
-that answers from given values and records each request and its record, as
-Breenix's docs/console/requests-capture.txt describes. The host tests in
+that answers from given values and records each request and its record. The host tests in
 `src/tests.rs` hold what it recorded:
 
 - the query (both fields -1) before anything else, the report of the old

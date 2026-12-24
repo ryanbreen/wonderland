@@ -35,7 +35,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage(format_args!("extra operand {}", bu_quote::locale(s)), 1);
     }
     diag.finish(
-        bu_io::stdout(|out| writeln!(out, "{:08x}", identifier())),
+        bu_diag::stdout(|out| writeln!(out, "{:08x}", identifier())),
         0,
     )
 }

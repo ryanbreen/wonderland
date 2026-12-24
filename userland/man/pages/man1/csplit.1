@@ -26,12 +26,16 @@ Pad sequence numbers with zeros to at least N digits. The default is two.
 .TP
 .B \-z
 Omit empty output files and keep the numbering consecutive.
+A file that is already at a number that stays unused is left alone, where the
+original removes it.
 .TP
 .B \-s, \-q
 Suppress the byte counts.
 .TP
 .B \-k
-Keep the pieces written before an error.
+Keep the pieces written before an error or a signal such as that of Control\-C.
+Without this option, either removes them, but not a file that another program has
+put in the place of one.
 .TP
 .B \-\-suppress\-matched
 Skip the boundary line at each cut.

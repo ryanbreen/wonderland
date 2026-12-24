@@ -1,0 +1,15 @@
+.lf 1 m/man1/ref.1
+.lf 1 man1/real.1
+real
+.lf 2 m/man1/ref.1
+.lf 1 real.1
+real
+.lf 3 m/man1/ref.1
+.lf 1 whale.3
+whale
+.lf 4 m/man1/ref.1
+.lf 1 squid.3
+squid
+.lf 5 m/man1/ref.1
+.so missing.3
+after

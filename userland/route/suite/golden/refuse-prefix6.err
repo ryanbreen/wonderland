@@ -1,0 +1,2 @@
+{prog}: the length of a prefix is a number up to 128
+Try '{prog} --help' for more information.

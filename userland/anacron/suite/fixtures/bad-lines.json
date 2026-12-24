@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "tab",
+      "kind": "file",
+      "mode": "0600",
+      "text": "x 5 one echo\n1 y two echo\n1 5 three\n@monthly 5 four echo\n1 5 a/b echo\n"
+    }
+  ]
+}

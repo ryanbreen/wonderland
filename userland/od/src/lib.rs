@@ -9,7 +9,11 @@ Show input in blocks. -A d|o|x|n selects offsets. -t acdfoux accepts numeric siz
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
-    io::{self, Read, Write},
+    cell::Cell,
+    ffi::OsStr,
+    fs::File,
+    io::{self, BufReader, IsTerminal, Read, Seek, SeekFrom, Write},
+    os::fd::AsFd,
     process::ExitCode,
 };
 
@@ -17,9 +21,12 @@ const OPT: &[Spec] = &[
     Spec::new("traditional", None, Arg::Flag),
     Spec::new("address-radix", Some('A'), Arg::Required),
     Spec::new("format", Some('t'), Arg::Required),
-    Spec::new("skip-bytes", Some('j'), Arg::Required),
-    Spec::new("read-bytes", Some('N'), Arg::Required),
-    Spec::new("width", Some('w'), Arg::Optional),
+    Spec::new("skip-bytes", None, Arg::Required),
+    Spec::new("j", Some('j'), Arg::Required),
+    Spec::new("read-bytes", None, Arg::Required),
+    Spec::new("N", Some('N'), Arg::Required),
+    Spec::new("width", None, Arg::Optional),
+    Spec::new("w", Some('w'), Arg::Optional),
     Spec::new("output-duplicates", Some('v'), Arg::Flag),
     Spec::new("endian", None, Arg::Required),
     Spec::new("strings", None, Arg::Optional),
@@ -48,30 +55,65 @@ const OPT: &[Spec] = &[
     Spec::new("o4", Some('O'), Arg::Flag),
 ];
 
-fn number(s: &str) -> io::Result<u64> {
-    let (s, scale) = if let Some(n) = s.strip_suffix("KiB") {
-        (n, 1024)
-    } else if let Some(n) = s.strip_suffix("kB") {
-        (n, 1000)
-    } else {
-        match s.as_bytes().last() {
-            Some(b'b') if !s.starts_with("0x") => (&s[..s.len() - 1], 512),
-            Some(b'k' | b'K') => (&s[..s.len() - 1], 1024),
-            Some(b'm' | b'M') => (&s[..s.len() - 1], 1048576),
-            Some(b'G') => (&s[..s.len() - 1], 1073741824),
-            _ => (s, 1),
-        }
+/// An error whose message ends with a hint at --help.
+fn misuse(text: String) -> io::Error {
+    io::Error::other(text + "\nTry 'od --help' for more information.")
+}
+
+fn dashed(option: &str) -> String {
+    let dashes = if option.len() == 1 { "-" } else { "--" };
+    format!("{dashes}{option}")
+}
+
+/// The number that is the value of an option. A unit may follow it, or stand for
+/// one of it, except in a width, which is always decimal.
+fn number(option: &str, text: &str) -> io::Result<u64> {
+    let units = !matches!(option, "w" | "width");
+    let dashed = dashed(option);
+    let wrong =
+        |what: &str, end: &str| io::Error::other(format!("{what}{dashed} argument '{text}'{end}"));
+    let s = text.trim_start();
+    let s = s.strip_prefix('+').unwrap_or(s);
+    let (radix, s) = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) if units && hex.starts_with(|c: char| c.is_ascii_hexdigit()) => (16, hex),
+        _ if units && s.starts_with('0') => (8, s),
+        _ => (10, s),
     };
-    let n = if let Some(hex) = s.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16)
-    } else if s.starts_with('0') {
-        u64::from_str_radix(s, 8)
-    } else {
-        s.parse()
+    let (digits, unit) = s.split_at(s.find(|c: char| !c.is_digit(radix)).unwrap_or(s.len()));
+    let power = |c: u8| {
+        let c = if matches!(c, b'k' | b'm') {
+            c.to_ascii_uppercase()
+        } else {
+            c
+        };
+        b"KMGTPEZYRQ".iter().position(|&u| u == c)
     };
-    n.ok()
-        .and_then(|v| v.checked_mul(scale))
-        .ok_or_else(|| io::Error::other(format!("invalid number: '{s}'")))
+    let scale = match unit.as_bytes() {
+        [] => Some((1, 0)),
+        b"b" => Some((512, 1)),
+        [c, tail @ ..] => power(*c).and_then(|power| match tail {
+            b"" | b"iB" => Some((1024, power as u32 + 1)),
+            b"B" => Some((1000, power as u32 + 1)),
+            _ => None,
+        }),
+    }
+    .filter(|_| units || unit.is_empty());
+    let Some((base, power)) = scale else {
+        return Err(if digits.is_empty() {
+            wrong("invalid ", "")
+        } else {
+            wrong("invalid suffix in ", "")
+        });
+    };
+    let count = match digits {
+        "" if unit.is_empty() => return Err(wrong("invalid ", "")),
+        "" => Ok(1),
+        _ => u64::from_str_radix(digits, radix),
+    };
+    count
+        .ok()
+        .and_then(|n| n.checked_mul(u64::checked_pow(base, power)?))
+        .ok_or_else(|| wrong("", " too large"))
 }
 
 const NAMES: &str = "nul soh stx etx eot enq ack bel bs ht nl vt ff cr so si \
@@ -83,20 +125,24 @@ struct Field {
     z: bool,
 }
 
-fn fields(mut s: &str, formats: &mut Vec<Field>) -> io::Result<()> {
-    if s.is_empty() {
-        return Err(io::Error::other("empty type string"));
-    }
+fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
+    let mut s = all;
     while let Some(kind) = s.chars().next() {
+        let all = || bu_quote::locale(all);
         if !"acdfoux".contains(kind) {
-            return Err(io::Error::other(format!("invalid type string '{s}'")));
+            return Err(io::Error::other(format!(
+                "invalid character '{kind}' in type string {}",
+                all()
+            )));
         }
         s = &s[1..];
         let mut size = 1;
         if !matches!(kind, 'a' | 'c') {
             let suffix = s.trim_start_matches(|c: char| c.is_ascii_digit());
             size = if suffix.len() != s.len() {
-                let n = s[..s.len() - suffix.len()].parse().unwrap_or(0);
+                let n = s[..s.len() - suffix.len()]
+                    .parse()
+                    .map_err(|_| io::Error::other(format!("invalid type string {}", all())))?;
                 s = suffix;
                 n
             } else {
@@ -130,7 +176,15 @@ fn fields(mut s: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                 }
             };
             if !matches!(size, 1 | 2 | 4 | 8) || (kind == 'f' && size < 4) {
-                return Err(io::Error::other(format!("invalid type size {size}")));
+                let kind = if kind == 'f' {
+                    "floating point"
+                } else {
+                    "integral"
+                };
+                return Err(io::Error::other(format!(
+                    "invalid type string {};\nthis system doesn't provide a {size}-byte {kind} type",
+                    all()
+                )));
             }
         }
         let z = s.starts_with('z');
@@ -173,6 +227,16 @@ fn float(
     }
 }
 
+/// Add `width` digits of `bits` bits each.
+fn digits(n: u64, bits: usize, width: usize, out: &mut Vec<u8>) {
+    let mask = (1 << bits) - 1;
+    out.extend(
+        (0..width)
+            .rev()
+            .map(|i| b"0123456789abcdef"[(n >> (i * bits) & mask) as usize]),
+    )
+}
+
 impl Field {
     fn width(&self) -> usize {
         let bits = self.size * 8;
@@ -186,7 +250,8 @@ impl Field {
             _ => 24,
         }
     }
-    fn render(&self, bytes: &[u8], big: bool) -> Vec<u8> {
+    /// Add one value to `out`, without its padding.
+    fn render(&self, bytes: &[u8], big: bool, out: &mut Vec<u8>) {
         let mut a = [0; 8];
         a[..bytes.len()].copy_from_slice(bytes);
         if big {
@@ -197,35 +262,32 @@ impl Field {
         let w = self.width();
         match self.kind {
             'a' => match b & 127 {
-                0..=32 => NAMES
-                    .split_whitespace()
-                    .nth((b & 127) as usize)
-                    .unwrap()
-                    .into(),
-                127 => b"del".to_vec(),
-                c => vec![c],
+                0..=32 => out.extend_from_slice(
+                    NAMES
+                        .split_whitespace()
+                        .nth((b & 127) as usize)
+                        .unwrap()
+                        .as_bytes(),
+                ),
+                127 => out.extend_from_slice(b"del"),
+                c => out.push(c),
             },
             'c' => match b {
-                0 => b"\\0".to_vec(),
-                7 => b"\\a".to_vec(),
-                8 => b"\\b".to_vec(),
-                9 => b"\\t".to_vec(),
-                10 => b"\\n".to_vec(),
-                11 => b"\\v".to_vec(),
-                12 => b"\\f".to_vec(),
-                13 => b"\\r".to_vec(),
-                _ if printable(b) => vec![b],
-                _ => format!("{b:03o}").into_bytes(),
+                0 => out.extend_from_slice(b"\\0"),
+                7..=13 => out.extend_from_slice(&[b'\\', b"abtnvfr"[usize::from(b - 7)]]),
+                _ if printable(b) => out.push(b),
+                _ => digits(n, 3, 3, out),
             },
-            'x' => format!("{n:0w$x}").into_bytes(),
-            'o' => format!("{n:0w$o}").into_bytes(),
+            'x' => digits(n, 4, w, out),
+            'o' => digits(n, 3, w, out),
             'd' => {
                 let shift = 64 - 8 * self.size;
-                (((n << shift) as i64) >> shift).to_string().into_bytes()
+                let n = ((n << shift) as i64) >> shift;
+                out.extend_from_slice(n.to_string().as_bytes())
             }
-            'f' if self.size == 4 => float(f32::from_bits(n as u32), 6),
-            'f' => float(f64::from_bits(n), 15),
-            _ => n.to_string().into_bytes(),
+            'f' if self.size == 4 => out.extend(float(f32::from_bits(n as u32), 6)),
+            'f' => out.extend(float(f64::from_bits(n), 15)),
+            _ => out.extend_from_slice(n.to_string().as_bytes()),
         }
     }
 }
@@ -254,11 +316,135 @@ fn offset(word: &std::ffi::OsStr) -> Option<u64> {
     value.checked_mul(if digits == body { 1 } else { 512 })
 }
 
-fn dump(
-    status: &std::cell::Cell<u8>,
-    p: bu_opt::Parsed<'_>,
-    out: &mut impl Write,
-) -> io::Result<()> {
+/// The operands, read one after the other. Each one opens when it is reached,
+/// so a limit that ends before it leaves it alone. Standard input has no shared
+/// buffer: the bytes past the limit are for whoever reads it next.
+struct Files<'a> {
+    names: std::vec::IntoIter<&'a OsStr>,
+    name: &'a OsStr,
+    /// The current operand, with the error of a standard input that is closed.
+    file: Option<io::Result<File>>,
+    /// Whether any operand opened.
+    opened: bool,
+    /// Whether a closed standard input was reached.
+    closed: bool,
+    status: &'a Cell<u8>,
+}
+impl<'a> Files<'a> {
+    fn new(mut names: Vec<&'a OsStr>, status: &'a Cell<u8>) -> Self {
+        if names.is_empty() {
+            names.push(OsStr::new("-"))
+        }
+        let mut files = Self {
+            names: names.into_iter(),
+            name: OsStr::new("-"),
+            file: None,
+            opened: false,
+            closed: false,
+            status,
+        };
+        files.advance();
+        files
+    }
+    /// Open the next operand that can be opened.
+    fn advance(&mut self) {
+        self.file = None;
+        while let Some(name) = self.names.next() {
+            self.name = name;
+            let file = if name == "-" {
+                bu_sys::stdin()
+                    .and_then(|f| f.as_fd().try_clone_to_owned())
+                    .map(File::from)
+            } else {
+                match File::open(name) {
+                    Err(e) => {
+                        self.report(&e);
+                        continue;
+                    }
+                    file => file,
+                }
+            };
+            self.opened = true;
+            self.closed |= file.is_err();
+            self.file = Some(file);
+            return;
+        }
+    }
+    fn report(&self, e: &io::Error) {
+        let name = if self.name == "-" {
+            "'standard input'".to_owned()
+        } else {
+            bu_diag::input_name(self.name)
+        };
+        Diagnostics("od").error(format_args!("{name}: {}", bu_diag::file_error(e)), 1);
+        self.status.set(1);
+    }
+    /// Pass over bytes at the front, and return how many were not there.
+    fn skip(&mut self, mut count: u64) -> u64 {
+        while count > 0 {
+            let Some(file) = self.file.take() else { break };
+            match file.and_then(|mut f| Ok((pass(&mut f, count)?, f))) {
+                Ok((n, f)) if n == count => {
+                    self.file = Some(Ok(f));
+                    return 0;
+                }
+                Ok((n, _)) => count -= n,
+                Err(e) => self.report(&e),
+            }
+            self.advance()
+        }
+        count
+    }
+}
+/// Move at most `count` bytes forward in one file, without reading them where
+/// that is sure to work. The kernel's own files give sizes that are not theirs,
+/// so the last byte must be there.
+fn pass(file: &mut File, count: u64) -> io::Result<u64> {
+    let kind = file.metadata()?;
+    if kind.is_file() {
+        let at = file.stream_position()?;
+        if count > 0 && count <= kind.len().saturating_sub(at) {
+            file.seek(SeekFrom::Start(at + count - 1))?;
+            if read(file, &mut [0])? == 1 {
+                return Ok(count);
+            }
+            file.seek(SeekFrom::Start(at))?;
+        }
+    }
+    if let (false, false, Ok(n)) = (kind.is_file(), file.is_terminal(), i64::try_from(count)) {
+        if file.seek(SeekFrom::Current(n)).is_ok() {
+            return Ok(count);
+        }
+    }
+    io::copy(&mut file.take(count), &mut io::sink())
+}
+fn read(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match file.read(buf) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+impl Read for Files<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while let Some(file) = self.file.take() {
+            match file.and_then(|mut f| Ok((read(&mut f, buf)?, f))) {
+                Ok((n, f)) if n > 0 || buf.is_empty() => {
+                    self.file = Some(Ok(f));
+                    return Ok(n);
+                }
+                Ok(_) => {}
+                Err(e) => self.report(&e),
+            }
+            self.advance()
+        }
+        Ok(0)
+    }
+}
+
+/// Return whether a closed standard input was reached.
+fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::Result<bool> {
     let mut radix = "o".to_string();
     let mut width = None;
     let (mut skip, mut limit, mut verbose, mut big) = (0, u64::MAX, false, false);
@@ -273,39 +459,66 @@ fn dump(
     });
     let mut operands = p.operands;
     for o in p.options {
-        let v = o.value.unwrap_or_default().to_str().unwrap_or_default();
+        let value = o.value.unwrap_or_default();
+        let v = match value.to_str() {
+            Some(v) => v,
+            None if matches!(o.name, "address-radix" | "endian") => "",
+            None if o.name == "format" => {
+                let text = format!("invalid type string {}", bu_quote::locale(value));
+                return Err(io::Error::other(text));
+            }
+            // No number. The message has the bytes as they are.
+            None => {
+                let text = format!("od: invalid {} argument '", dashed(o.name));
+                let text = [text.as_bytes(), value.as_encoded_bytes(), b"'\n"];
+                let _ = io::stderr().lock().write_all(&text.concat());
+                status.set(1);
+                return Ok(false);
+            }
+        };
         match o.name {
             "traditional" => traditional = true,
             "address-radix" => {
-                if !matches!(v, "d" | "o" | "x" | "n") {
-                    return Err(io::Error::other("invalid address radix"));
+                // Only the first letter counts, as in the reference.
+                let letter = v.chars().next().unwrap_or('\0');
+                if !matches!(letter, 'd' | 'o' | 'x' | 'n') {
+                    return Err(io::Error::other(format!(
+                        "invalid output address radix '{letter}'; it must be one character from [doxn]"
+                    )));
                 }
-                radix = v.to_owned()
+                radix = letter.to_string()
             }
             "format" => fields(v, &mut formats)?,
-            "skip-bytes" => skip = number(v)?,
-            "read-bytes" => limit = number(v)?,
+            "skip-bytes" | "j" => skip = number(o.name, v)?,
+            "read-bytes" | "N" => limit = number(o.name, v)?,
             "endian" => {
                 big = match v {
                     s if !s.is_empty() && "big".starts_with(s) => true,
                     s if !s.is_empty() && "little".starts_with(s) => false,
-                    _ => return Err(io::Error::other("invalid byte order")),
+                    _ => {
+                        // An empty one is the start of both.
+                        let fault = if value.is_empty() {
+                            "ambiguous"
+                        } else {
+                            "invalid"
+                        };
+                        let v = bu_quote::locale(value);
+                        return Err(misuse(format!(
+                            "{fault} argument {v} for ‘--endian’\nValid arguments are:\n  - ‘little’\n  - ‘big’"
+                        )));
+                    }
                 }
             }
-            "strings" | "S" => strings = Some(if v.is_empty() { 3 } else { number(v)? as usize }),
-            "width" => {
-                width = Some(if o.value.is_none() {
-                    32
-                } else {
-                    let Ok(n) = number(v) else {
-                        let mut err = io::stderr().lock();
-                        err.write_all(b"od: invalid -w argument '")?;
-                        err.write_all(o.value.unwrap().as_encoded_bytes())?;
-                        writeln!(err, "'")?;
-                        status.set(1);
-                        return Ok(());
-                    };
-                    n as usize
+            "strings" | "S" => {
+                strings = Some(match o.value {
+                    Some(_) => number(o.name, v)? as usize,
+                    None => 3,
+                })
+            }
+            "width" | "w" => {
+                width = Some(match o.value {
+                    Some(_) => number(o.name, v)? as usize,
+                    None => 32,
                 })
             }
             "output-duplicates" => verbose = true,
@@ -314,7 +527,7 @@ fn dump(
     }
     if strings.is_some() && !formats.is_empty() {
         return Err(io::Error::other(
-            "cannot combine string and numeric formats",
+            "no type may be specified when dumping strings",
         ));
     }
     if formats.is_empty() {
@@ -337,25 +550,24 @@ fn dump(
         .map(|f| (f.width() + 1) * unit / f.size)
         .max()
         .unwrap();
-    let diag = Diagnostics("od");
-    let mut input: Box<dyn Read + '_> = Box::new(io::empty());
     let mut label = None;
     if traditional {
-        if operands.len() > 3 {
-            return Err(io::Error::other("too many operands"));
-        }
-        if operands.len() >= 2 && offset(operands[operands.len() - 2]).is_some() {
+        let few = operands.len() <= 3;
+        if few && operands.len() >= 2 && offset(operands[operands.len() - 2]).is_some() {
             label = offset(operands.last().unwrap());
             if label.is_some() {
                 operands.pop();
             }
         }
-        if let Some(n) = operands.last().and_then(|s| offset(s)) {
+        if let Some(n) = operands.last().filter(|_| few).and_then(|s| offset(s)) {
             skip = n;
             operands.pop();
         }
-        if operands.len() > 1 {
-            return Err(io::Error::other("invalid offset"));
+        if let Some(extra) = operands.get(1) {
+            let extra = bu_quote::locale(extra);
+            return Err(misuse(format!(
+                "extra operand {extra}\nod: compatibility mode supports at most one file"
+            )));
         }
     } else if short_form && operands.len() <= 2 {
         if let Some(n) = operands
@@ -381,21 +593,11 @@ fn dump(
         }
         addr
     };
-    if operands.is_empty() {
-        input = Box::new(io::stdin().lock())
-    }
-    for path in operands {
-        let next: Box<dyn Read + '_> = if path == "-" {
-            Box::new(io::stdin())
-        } else {
-            Box::new(diag.input(path, status))
-        };
-        input = Box::new(input.chain(next))
-    }
-    if io::copy(&mut input.by_ref().take(skip), &mut io::sink())? != skip {
+    let mut files = Files::new(operands, status);
+    if files.skip(skip) > 0 && files.opened {
         return Err(io::Error::other("cannot skip past end of combined input"));
     }
-    let mut input = input.take(limit);
+    let mut input = BufReader::new(files.by_ref().take(limit));
     let mut pos = skip;
     if let Some(min) = strings {
         let mut run = Vec::new();
@@ -418,7 +620,7 @@ fn dump(
                 pos += 1
             }
             if n == 0 {
-                if input.limit() == 0 && run.len() >= min && !run.is_empty() {
+                if input.get_ref().limit() == 0 && run.len() >= min && !run.is_empty() {
                     if radix != "n" {
                         write!(out, "{} ", display(pos - run.len() as u64))?
                     }
@@ -428,10 +630,11 @@ fn dump(
                 break;
             }
         }
-        return Ok(());
+        return Ok(files.closed);
     }
     let mut block = vec![0; width];
     let mut prev = Vec::new();
+    let (mut row, mut value) = (Vec::new(), Vec::new());
     let mut repeat = false;
     loop {
         let mut n = 0;
@@ -462,10 +665,14 @@ fn dump(
                 let fields = unit / f.size;
                 for (j, chunk) in data.chunks(f.size).enumerate() {
                     let col = (j % fields + 1) * line / fields - (j % fields) * line / fields;
-                    let value = f.render(chunk, big);
-                    write!(out, "{:pad$}", "", pad = col.saturating_sub(value.len()))?;
-                    out.write_all(&value)?
+                    value.clear();
+                    f.render(chunk, big, &mut value);
+                    let pad = col.saturating_sub(value.len());
+                    row.resize(row.len() + pad, b' ');
+                    row.extend_from_slice(&value);
                 }
+                out.write_all(&row)?;
+                row.clear();
                 if f.z {
                     let pad = (width - n.div_ceil(f.size) * f.size) * line / unit + 2;
                     write!(out, "{:pad$}>", "")?;
@@ -482,10 +689,10 @@ fn dump(
         }
         pos += n as u64;
     }
-    if (radix != "n" || label.is_some()) && (status.get() == 0 || pos > skip) {
+    if (radix != "n" || label.is_some()) && files.opened {
         writeln!(out, "{}", display(pos))?
     }
-    Ok(())
+    Ok(files.closed)
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -502,9 +709,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => (),
         }
     }
-    let status = std::cell::Cell::new(0);
-    d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_io::stdout(|out| dump(&status, p, out))),
-        status.get(),
-    )
+    let status = Cell::new(0);
+    let mut closed = false;
+    let result = bu_sys::default_sigpipe().and_then(|()| {
+        bu_diag::stdout(|out| {
+            closed = dump(&status, p, out)?;
+            Ok(())
+        })
+    });
+    if closed {
+        d.error("standard input: Bad file descriptor", 1);
+        status.set(1)
+    }
+    d.finish(result, status.get())
 }

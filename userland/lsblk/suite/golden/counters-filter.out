@@ -1,0 +1,91 @@
+{
+   "blockdevices": [
+      {
+         "name": "loop0",
+         "type": "loop"
+      },{
+         "name": "sda",
+         "type": "disk",
+         "children": [
+            {
+               "name": "sda1",
+               "type": "part"
+            },{
+               "name": "sda2",
+               "type": "part",
+               "children": [
+                  {
+                     "name": "md0",
+                     "type": "raid1",
+                     "children": [
+                        {
+                           "name": "secret",
+                           "type": "crypt",
+                           "children": [
+                              {
+                                 "name": "vg-root",
+                                 "type": "lvm"
+                              },{
+                                 "name": "vg-swap",
+                                 "type": "lvm"
+                              }
+                           ]
+                        }
+                     ]
+                  }
+               ]
+            }
+         ]
+      },{
+         "name": "sdb",
+         "type": "disk",
+         "children": [
+            {
+               "name": "sdb1",
+               "type": "part"
+            },{
+               "name": "sdb2",
+               "type": "part",
+               "children": [
+                  {
+                     "name": "md0",
+                     "type": "raid1",
+                     "children": [
+                        {
+                           "name": "secret",
+                           "type": "crypt",
+                           "children": [
+                              {
+                                 "name": "vg-root",
+                                 "type": "lvm"
+                              },{
+                                 "name": "vg-swap",
+                                 "type": "lvm"
+                              }
+                           ]
+                        }
+                     ]
+                  }
+               ]
+            }
+         ]
+      },{
+         "name": "sr0",
+         "type": "disk"
+      },{
+         "name": "nvme0n1",
+         "type": "disk",
+         "children": [
+            {
+               "name": "nvme0n1p1",
+               "type": "part"
+            }
+         ]
+      }
+   ]
+}
+
+Summary:
+               5 parts
+   1287416446976 size
+               4 disks

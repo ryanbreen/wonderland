@@ -1,0 +1,9 @@
+NAME         SIZE
+loop0         64M
+sda          500G
+├─sda1       512M
+└─sda2       499G
+  └─md0      498G
+sr0            1G
+nvme0n1      256G
+└─nvme0n1p1  200G

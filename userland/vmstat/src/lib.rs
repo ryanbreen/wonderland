@@ -1,5 +1,6 @@
 //! vmstat(8) reports from proc_stat(5), proc_vmstat(5) and proc_meminfo(5).
 #![forbid(unsafe_code)]
+mod disk;
 use bu_proc::{Counters, Proc};
 use bu_time::{Timestamp, Zone};
 use std::time::{Duration, Instant, SystemTime};
@@ -9,6 +10,7 @@ struct Sample {
     vm: Counters,
     stat: Counters,
     cpu: [u64; 10],
+    page: u64,
 }
 fn unit_bytes(unit: u8) -> u64 {
     // vmstat(8) -S. Block I/O uses KiB.
@@ -56,7 +58,13 @@ impl Sample {
                 return Err(missing());
             }
         }
-        Ok(Self { mem, vm, stat, cpu })
+        Ok(Self {
+            mem,
+            vm,
+            stat,
+            cpu,
+            page: proc.page(),
+        })
     }
     fn m(&self, k: &str) -> u64 {
         self.mem[k.as_bytes()]
@@ -98,11 +106,14 @@ impl Sample {
         }
         let rate = |f: fn(&Self, &str) -> u64, k: &str, factor: f64| {
             let delta = f(self, k).saturating_sub(old.map_or(0, |prev| f(prev, k)));
-            ((delta as f64 * factor / secs).round() as u64).to_string()
+            let each = delta as f64 * factor / secs;
+            // The averages since boot are cut to whole numbers, and the others rounded.
+            let each = if old.is_some() { each.round() } else { each };
+            (each as u64).to_string()
         };
-        // proc_vmstat(5) swap counters count pages. Breenix user pages are 4 KiB.
+        // proc_vmstat(5) swap counters count pages.
         for k in ["pswpin", "pswpout"] {
-            cells.push(rate(Self::v, k, 4096. / unit_bytes(unit) as f64))
+            cells.push(rate(Self::v, k, self.page as f64 / unit_bytes(unit) as f64))
         }
         for k in ["pgpgin", "pgpgout"] {
             cells.push(rate(Self::v, k, 1.))
@@ -117,7 +128,11 @@ impl Sample {
                 *t = t.saturating_sub(last)
             }
         }
-        let total = ticks[..8].iter().sum::<u64>().max(1);
+        if ticks[..8].iter().all(|&n| n == 0) {
+            // No tick has passed, so nothing ran.
+            ticks[3] = 1
+        }
+        let total = ticks[..8].iter().sum::<u64>();
         let [user, nice, sys, idle, wait, irq, soft, steal, guest, gnice] = ticks;
         for n in [
             (user + nice).saturating_sub(guest + gnice),
@@ -218,52 +233,94 @@ fn columns(out: &mut dyn Write, cells: &[String], wide: bool) -> io::Result<()> 
     }
     Ok(())
 }
-fn slabs(proc: &Proc, out: &mut dyn Write) -> io::Result<()> {
-    let report = proc.read("slabinfo")?;
+/// Where a report repeats its headings.
+pub(crate) struct Heading {
+    /// The rows between two headings, or none for one heading alone.
+    every: Option<usize>,
+    /// Whether an earlier table had the only heading.
+    shown: bool,
+}
+impl Heading {
+    /// The rows of the terminal less the headings and a line for the prompt. Output that
+    /// goes elsewhere counts as a terminal of 24 rows.
+    fn new(once: bool) -> Self {
+        use std::os::fd::AsFd;
+        let rows = match bu_sys::terminal::window_size(io::stdout().as_fd()) {
+            Ok(size) if size.ws_row > 0 => usize::from(size.ws_row),
+            _ => 24,
+        };
+        Self {
+            every: rows.checked_sub(3).filter(|&rows| rows > 0 && !once),
+            shown: false,
+        }
+    }
+    pub(crate) fn due(&self, row: usize) -> bool {
+        !self.shown && row == 0 || self.every.is_some_and(|every| row % every == 0)
+    }
+}
+/// Cells set to the right in columns, each with a space before it.
+pub(crate) fn write_row<T: std::fmt::Display>(
+    out: &mut dyn Write,
+    widths: &[usize],
+    cells: impl IntoIterator<Item = T>,
+) -> io::Result<()> {
+    for (cell, width) in cells.into_iter().zip(widths) {
+        write!(out, " {cell:>width$}")?
+    }
+    Ok(())
+}
+fn slabs(report: &[u8], heading: &Heading, out: &mut dyn Write) -> io::Result<()> {
     let rows = report
         .strip_prefix(b"slabinfo - version: 2.1\n")
         .ok_or_else(|| io::Error::other("unsupported slabinfo version"))?;
-    writeln!(out, "Cache                       Num  Total   Size  Pages")?;
-    for row in rows.split(|&v| v == b'\n') {
-        if row.is_empty() || row.starts_with(b"#") {
-            continue;
+    let mut caches = rows
+        .split(|&v| v == b'\n')
+        .filter(|row| !row.is_empty() && !row.starts_with(b"#"))
+        .map(|row| {
+            let fields = row
+                .split(u8::is_ascii_whitespace)
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>();
+            if fields.len() != 16 {
+                return Err(io::Error::other("malformed slabinfo"));
+            }
+            // Active objects, objects, the size of one, and the objects in a slab, which
+            // the reference shows under Pages.
+            let mut counts = [0u64; 4];
+            for (count, field) in counts.iter_mut().zip(&fields[1..]) {
+                *count = std::str::from_utf8(field)
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| io::Error::other("invalid slab count"))?
+            }
+            Ok((fields[0], counts))
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    caches.sort_by_key(|(name, _)| *name);
+    for (row, (name, counts)) in caches.iter().enumerate() {
+        if heading.due(row) {
+            writeln!(out, "Cache                       Num  Total   Size  Pages")?;
         }
-        let fields = row
-            .split(u8::is_ascii_whitespace)
-            .filter(|v| !v.is_empty())
-            .collect::<Vec<_>>();
-        if fields.len() != 16 {
-            return Err(io::Error::other("malformed slabinfo"));
-        }
-        out.write_all(fields[0])?;
-        // Active objects, total objects, object size, and pages per slab.
-        for (i, width) in [
-            (1, 31usize.saturating_sub(fields[0].len())),
-            (2, 7),
-            (3, 7),
-            (5, 7),
-        ] {
-            let value = std::str::from_utf8(fields[i])
-                .ok()
-                .and_then(|v| v.parse::<u64>().ok())
-                .ok_or_else(|| io::Error::other("invalid slab count"))?;
-            write!(out, "{value:>width$}")?
-        }
+        let name = &name[..name.len().min(24)];
+        out.write_all(name)?;
+        write!(out, "{:1$}", "", 24 - name.len())?;
+        write_row(out, &[6; 4], counts)?;
         writeln!(out)?
     }
     Ok(())
 }
-/// proc_diskstats(5): the third field of each line names a device. The
-/// diagnostic for a name no line carries, in the reference's words.
-fn missing_partition(stats: &[u8], name: &std::ffi::OsStr) -> Option<Vec<u8>> {
-    let name = name.as_bytes();
-    let known = stats.split(|&b| b == b'\n').any(|line| {
-        line.split(u8::is_ascii_whitespace)
-            .filter(|f| !f.is_empty())
-            .nth(2)
-            == Some(name)
-    });
-    (!known).then(|| [b"Disk/Partition ", name, b" not found"].concat())
+/// The abbreviation of the zone, cut to its column, and the time now.
+fn stamp(zone: &Zone) -> io::Result<(String, String)> {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+    let now = Timestamp::new(now.as_secs() as i64, 0).ok();
+    let part = |format| {
+        now.and_then(|now| zone.format(now, format).ok())
+            .ok_or_else(|| io::Error::other("invalid clock"))
+    };
+    let name = part("%Z")?.chars().take(19).collect();
+    Ok((name, part("%Y-%m-%d %T")?))
 }
 fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     let mut unit = b'K';
@@ -273,6 +330,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     let mut once = false;
     let mut timestamp = false;
     let mut skip = false;
+    let mut active = false;
     for opt in parsed.options {
         match opt.name {
             "wide" => wide = true,
@@ -287,8 +345,14 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                     ))
                 }
             },
+            "active" => active = true,
+            // The count of forks is printed as soon as the option is seen.
+            "forks" => {
+                mode = "forks";
+                break;
+            }
             name => {
-                if !mode.is_empty() {
+                if !mode.is_empty() && mode != name {
                     return Err(io::Error::other("conflicting report modes"));
                 }
                 mode = name;
@@ -296,74 +360,109 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
             }
         }
     }
-    let positive = |i: usize, error: &str| {
-        parsed
-            .operands
-            .get(i)
-            .map(|v| {
-                v.to_str()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|&x| x > 0)
-                    .ok_or_else(|| io::Error::other(error.to_owned()))
-            })
-            .transpose()
-    };
-    let delay = positive(0, "delay must be positive integer")?;
-    let count = positive(1, "count must be positive integer")?.unwrap_or(if delay.is_some() {
-        u32::MAX
+    let operands = if mode == "forks" {
+        &[]
     } else {
-        1
-    });
-    if parsed.operands.len() > 2 {
+        parsed.operands.as_slice()
+    };
+    if operands.len() > 2 {
         return Err(io::Error::other("too many operands"));
     }
-    // The disk modes are refused below on every system.
-    if cfg!(target_os = "macos") && !mode.starts_with("disk") {
+    let number = |i: usize, name: &str| {
+        let Some(text) = operands.get(i) else {
+            return Ok(None);
+        };
+        let words = text.to_string_lossy();
+        match words.parse::<i128>() {
+            Ok(n) if n < 0 => Err(format!("{name} must be positive integer")),
+            Ok(n) => u32::try_from(n)
+                .map(Some)
+                .map_err(|_| format!("too large {name} value")),
+            Err(_) => Err(format!("failed to parse argument: '{words}'")),
+        }
+        .map_err(io::Error::other)
+    };
+    let delay = number(0, "delay")?;
+    if delay == Some(0) {
+        return Err(io::Error::other("delay must be positive integer"));
+    }
+    let count = number(1, "count")?.unwrap_or(if delay.is_some() { u32::MAX } else { 1 });
+    if cfg!(target_os = "macos") {
         return Err(io::Error::other("not supported on macOS"));
     }
     let proc = Proc::new("/");
-    let mut out = io::stdout().lock();
+    // Flush each sample together with its headings, including on pipes.
+    let mut out = io::BufWriter::with_capacity(1 << 16, io::stdout().lock());
+    if mode == "forks" {
+        let n = proc
+            .system_stat()?
+            .into_iter()
+            .find(|(k, _)| k == b"processes")
+            .and_then(|(_, v)| v.first().copied())
+            .ok_or_else(|| io::Error::other("missing processes"))?;
+        writeln!(out, "{n:>13} forks")?;
+        out.flush()?;
+        return Ok(0);
+    }
+    let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
+    let stamped = || timestamp.then(|| stamp(&zone)).transpose();
+    let pause = || std::thread::sleep(Duration::from_secs(delay.unwrap_or(1).into()));
+    let heading = Heading::new(once);
     match mode {
         "partition" => {
-            let stats = proc
-                .read("diskstats")
-                .map_err(|_| io::Error::other("disk counters unavailable (/proc/diskstats)"))?;
-            let name = partition.ok_or_else(|| io::Error::other("missing partition"))?;
-            if let Some(message) = missing_partition(&stats, name) {
-                io::stderr().write_all(&[b"vmstat: ", message.as_slice(), b"\n"].concat())?;
-                return Ok(1);
+            let name = partition.unwrap_or_default().as_bytes();
+            let name = name.strip_prefix(b"/dev/").unwrap_or(name);
+            // A count of 0 still looks for the device, and prints the heading.
+            for i in 0..count.max(1) {
+                if i != 0 {
+                    pause()
+                }
+                let disks = disk::read(&proc)?;
+                match disk::find(&disks, name) {
+                    Ok(disk) => disk::partition(&mut out, disk, i == 0, count != 0)?,
+                    Err(message) => {
+                        out.flush()?;
+                        io::stderr()
+                            .write_all(&[b"vmstat: ", message.as_slice(), b"\n"].concat())?;
+                        return Ok(1);
+                    }
+                }
+                out.flush()?;
             }
-            return Err(io::Error::other("partition statistics are not supported"));
-        }
-        "disk" | "disk-sum" => {
-            return Err(io::Error::other(
-                "disk counters unavailable (/proc/diskstats)",
-            ))
-        }
-        "slabs" => {
-            slabs(&proc, &mut out)?;
             return Ok(0);
         }
-        "forks" => {
-            let n = proc
-                .system_stat()?
-                .into_iter()
-                .find(|(k, _)| k == b"processes")
-                .and_then(|(_, v)| v.first().copied())
-                .ok_or_else(|| io::Error::other("missing processes"))?;
-            writeln!(out, "{n:>13} forks")?;
+        "disk" | "slabs" => {
+            for i in 0..count {
+                if i != 0 {
+                    pause()
+                }
+                // One heading is for the whole run, and not for each table.
+                let heading = Heading {
+                    shown: once && i != 0,
+                    ..heading
+                };
+                if mode == "disk" {
+                    let disks = disk::read(&proc)?;
+                    disk::table(&mut out, &disks, &heading, wide, stamped()?.as_ref())?
+                } else {
+                    slabs(&proc.read("slabinfo")?, &heading, &mut out)?
+                }
+                out.flush()?;
+            }
+            return Ok(0);
+        }
+        "disk-sum" => {
+            disk::sum(&mut out, &disk::read(&proc)?)?;
+            out.flush()?;
             return Ok(0);
         }
         "stats" => {
             Sample::read(&proc)?.summary(&mut out, unit)?;
+            out.flush()?;
             return Ok(0);
         }
         _ => {}
     }
-    // Flush each sample together with its headings, including on pipes.
-    let mut out = io::BufWriter::new(out);
-    let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
-    let active = mode == "active";
     let mut labels = "r b swpd free buff cache si so bi bo in cs us sy id wa st gu"
         .split_whitespace()
         .map(String::from)
@@ -378,16 +477,11 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     } else {
         None
     };
-    // Use LINES with the conventional 24-line terminal fallback, reserving two headings.
-    let page = std::env::var("LINES")
-        .ok()
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(24)
-        .saturating_sub(2)
-        .max(1);
-    for i in 0..count {
+    // The average since boot counts as a row, also when -y leaves it out.
+    let first = usize::from(skip);
+    for i in 0..count.max(1) as usize {
         if prev.is_some() {
-            std::thread::sleep(Duration::from_secs(delay.unwrap_or(1).into()))
+            pause()
         }
         let now = Instant::now();
         let sample = Sample::read(&proc)?;
@@ -401,8 +495,9 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                 .filter(|n| n.is_finite() && *n > 0.)
                 .ok_or_else(|| io::Error::other("invalid uptime"))?
         };
-        if i == 0 || (!once && i % page == 0) {
-            writeln!(
+        let time = stamped()?;
+        if i == 0 || heading.due(i + first) {
+            write!(
                 out,
                 "{}",
                 if wide {
@@ -411,9 +506,13 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                     "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------"
                 }
             )?;
+            if time.is_some() {
+                write!(out, " -----timestamp-----")?
+            }
+            writeln!(out)?;
             columns(&mut out, &labels, wide)?;
-            if timestamp {
-                write!(out, "               time")?
+            if let Some((zone, _)) = &time {
+                write!(out, " {zone:>19}")?
             }
             writeln!(out)?
         }
@@ -422,14 +521,8 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
             &sample.values(prev.as_ref(), secs, active, unit),
             wide,
         )?;
-        if timestamp {
-            let t = SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_err(io::Error::other)?;
-            let stamp = Timestamp::new(t.as_secs() as i64, 0)
-                .and_then(|v| zone.format(v, "%Y-%m-%d %T"))
-                .map_err(|_| io::Error::other("invalid clock"))?;
-            write!(out, " {stamp}")?
+        if let Some((_, time)) = &time {
+            write!(out, " {time}")?
         }
         writeln!(out)?;
         out.flush()?;
@@ -447,7 +540,7 @@ use std::{
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("vmstat: {e}");
+        eprintln!("vmstat: {}", bu_diag::file_error(&e));
         return ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
@@ -477,7 +570,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     for o in &parsed.options {
         match o.name {
             "help" => {
-                return bu_diag::Diagnostics("vmstat").report_help("Usage: vmstat [options] [SECONDS [COUNT]]\n-a active memory, -s summary, -f forks, -m slabs, -S k|K|m|M units\n-w widen columns, -t timestamp, -n one header, -y omit boot average\n-d, -D and -p DEVICE require disk counters.\n", 0);
+                return bu_diag::Diagnostics("vmstat").report_help("Usage: vmstat [options] [SECONDS [COUNT]]\n-a active memory, -s summary, -f forks, -m slabs, -S k|K|m|M units\n-w widen columns, -t timestamp, -n one header, -y omit boot average\n-d disks, -D disk totals, -p DEVICE one disk or partition\n", 0);
             }
             "version" => {
                 return bu_diag::Diagnostics("vmstat").report_version(env!("CARGO_PKG_VERSION"), 0);
@@ -488,7 +581,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("vmstat: {e}");
+            eprintln!("vmstat: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

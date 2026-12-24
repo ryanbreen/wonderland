@@ -3,14 +3,16 @@
 #![forbid(unsafe_code)]
 use bu_man::{
     command::{Command, Values},
+    config::{self, Config},
     page,
     soelim::Expander,
 };
 use bu_opt::{Arg::*, Spec};
 use std::{
+    env,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    path::PathBuf,
+    path::Path,
     process::ExitCode,
 };
 
@@ -49,9 +51,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.operands.is_empty() {
         parsed.operands.push(OsStr::new("-"));
     }
+    let variable = |name| env::var_os(name);
+    let hierarchies = |config| {
+        let (path, manpath) = (variable("PATH"), variable("MANPATH"));
+        config::search_path(&config, manpath.as_deref(), path.as_deref()).0
+    };
     let expander = Expander {
         command: NAME,
-        root: PathBuf::new(),
+        here: true,
+        // A configuration that cannot be read is man(1)'s to report.
+        hierarchies: Config::load(None).map(hierarchies).unwrap_or_default(),
+        root: None,
     };
     let mut status = ExitCode::SUCCESS;
     for name in &parsed.operands {
@@ -59,9 +69,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let _ = writeln!(io::stderr(), "opening {}", name.display());
         }
         let text = if *name == "-" {
-            page::decompress(io::stdin().lock(), None)
+            page::standard_input()
         } else {
-            expander.open(name)
+            page::find(Path::new(name)).and_then(|file| page::read(&file))
         };
         let text = match text {
             Ok(text) => text,

@@ -2,13 +2,16 @@
 .SH NAME
 rev \- reverse the characters of each input line
 .SH SYNOPSIS
-.B rev [FILE]...
+.B rev [\-0] [FILE]...
 .SH DESCRIPTION
 Keep the lines in their original order and reverse each line
-independently. Multibyte characters stay together. A dash or no files
-selects standard input.
-.SH LIMITS
-The record boundary is a newline. -0 is refused.
+independently. Multibyte characters stay together. Without files, read
+standard input. A dash is the name of a file. Input that is not UTF-8 ends the
+run.
+.SH OPTIONS
+.TP
+.B \-0, \-\-zero
+Records end with a zero byte instead of a newline.
 .SH EXAMPLE
 .EX
 echo abc | rev

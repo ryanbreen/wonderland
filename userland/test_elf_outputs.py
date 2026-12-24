@@ -51,7 +51,8 @@ class DynamicTools(unittest.TestCase):
         verbose = self.command("ldd", "-v")
         for lib in ("libused.so", "libunused.so"):
             self.assertIn(f"{lib} => {self.root.resolve() / lib}", verbose)
-            self.assertIn(f"{lib}:\n", verbose)
+        # Like the original, -v adds nothing for libraries without symbol versions.
+        self.assertNotIn("Version information", verbose)
         unused = self.command("ldd", "-u", 1)
         self.assertIn("libunused.so", unused)
         self.assertNotIn("libused.so", unused)

@@ -1,4 +1,4 @@
-//! showkey(1), medium-raw framing per console contract §9.3.
+//! showkey(1), with the medium-raw framing of Breenix's console.
 #![forbid(unsafe_code)]
 use bu_keyboard::*;
 use bu_screen::{Event, InputMode, Terminal};

@@ -49,24 +49,26 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-fn preset(name: &str, unit: &str) -> Option<&'static str> {
-    if matches!(name, "rfc-email" | "rfc-2822" | "rfc-822") {
-        return Some("%a, %d %b %Y %T %z");
-    }
+/// The format that an option stands for. The error is the whole message.
+fn preset(name: &str, unit: Option<&OsStr>) -> Result<&'static str, String> {
     let iso = name == "iso-8601";
-    if unit.is_empty() {
-        return None;
-    }
-    [
-        ("date", "%F"),
-        ("hours", "%FT%H%:z"),
-        ("minutes", "%FT%R%:z"),
-        ("seconds", if iso { "%FT%T%:z" } else { "%F %T%:z" }),
-        ("ns", if iso { "%FT%T,%N%:z" } else { "%F %T.%N%:z" }),
-    ]
-    .into_iter()
-    .find(|(name, _)| (iso || !matches!(*name, "hours" | "minutes")) && name.starts_with(unit))
-    .map(|(_, fmt)| fmt)
+    let choices: bu_choice::Choices = match name {
+        "iso-8601" => &[&["hours"], &["minutes"], &["date"], &["seconds"], &["ns"]],
+        "rfc-3339" => &[&["date"], &["seconds"], &["ns"]],
+        _ => return Ok("%a, %d %b %Y %T %z"),
+    };
+    let unit = unit.unwrap_or(OsStr::new("date"));
+    Ok(
+        match bu_choice::choose(&format!("--{name}"), unit, choices)? {
+            "date" => "%F",
+            "hours" => "%FT%H%:z",
+            "minutes" => "%FT%R%:z",
+            "seconds" if iso => "%FT%T%:z",
+            "seconds" => "%F %T%:z",
+            _ if iso => "%FT%T,%N%:z",
+            _ => "%F %T.%N%:z",
+        },
+    )
 }
 
 fn invalid(input: &[u8]) -> ExitCode {
@@ -83,7 +85,7 @@ fn file_error(name: &OsStr, error: io::Error) -> ExitCode {
     DIAG.error(
         format!(
             "{}: {}",
-            bu_quote::diagnostic(name),
+            bu_diag::input_name(name),
             bu_diag::file_error(&error)
         ),
         1,
@@ -99,8 +101,8 @@ struct DisplayDate<'a> {
 }
 
 impl DisplayDate<'_> {
-    fn parse(&self, input: &[u8], numeric: bool) -> Result<Timestamp, ExitCode> {
-        let input = std::str::from_utf8(input).map_err(|_| invalid(input))?;
+    fn parse(&self, input: &[u8], numeric: bool) -> Result<Timestamp, ()> {
+        let input = std::str::from_utf8(input).map_err(|_| ())?;
         let mut calendar = None;
         let result = if numeric {
             self.zone.parse_numeric(input, self.now, false)
@@ -131,7 +133,7 @@ impl DisplayDate<'_> {
                 }
             }
         }
-        result.map_err(|_| invalid(input.as_bytes()))
+        result.map_err(|_| ())
     }
 
     fn trace(&self, fields: bu_time::CalendarInput, time: Option<Timestamp>) {
@@ -160,8 +162,18 @@ impl DisplayDate<'_> {
             eprintln!("date: warning: using midnight as starting time: {clock}");
         }
         if let Some(t) = time {
-            eprintln!("date: starting date/time: '{date} {clock}'");
-            eprintln!("date: '{date} {clock}' = {} epoch-seconds", t.seconds());
+            let start = format!("{date} {clock}");
+            eprintln!("date: starting date/time: '{start}'");
+            // Relative words and a zone in the text move the date from there.
+            let found = self
+                .zone
+                .format(t, "(Y-M-D) %Y-%m-%d %H:%M:%S")
+                .unwrap_or_default();
+            if found != start {
+                eprintln!("date: after date adjustment,");
+                eprintln!("date:     new date/time = '{found}'");
+            }
+            eprintln!("date: '{found}' = {} epoch-seconds", t.seconds());
             self.trace_result(t);
         } else if let Some((year, month, day)) = fields.normalized() {
             eprintln!("date: error: invalid date/time value:");
@@ -239,11 +251,23 @@ impl DisplayDate<'_> {
             }
         };
         let mut status = 0;
-        let result = bu_io::stdout(|out| {
+        let result = bu_diag::stdout(|out| {
             for line in reader.split(b'\n') {
-                match self.parse(&line?, false) {
+                let line = line.map_err(|e| {
+                    let problem = bu_diag::file_error(&e);
+                    io::Error::other(format!(
+                        "{}: read error: {problem}",
+                        bu_diag::input_name(name)
+                    ))
+                })?;
+                match self.parse(&line, false) {
                     Ok(time) => self.show(time, out)?,
-                    Err(_) => status = 1,
+                    Err(()) => {
+                        // What was written so far comes before the message.
+                        out.flush()?;
+                        invalid(&line);
+                        status = 1
+                    }
                 }
             }
             Ok(())
@@ -258,9 +282,9 @@ fn set_clock(time: Timestamp) -> u8 {
         tv_nsec: i64::from(time.nanoseconds()),
     };
     let reason = if bu_sys::user_ids().1 != 0 {
-        "Operation not permitted"
-    } else if bu_sys::set_clock_time(0, &stamp).is_err() {
-        "Invalid argument"
+        "Operation not permitted".to_owned()
+    } else if let Err(e) = bu_sys::set_clock_time(0, &stamp) {
+        bu_diag::file_error(&e)
     } else {
         return 0;
     };
@@ -286,26 +310,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "debug" => debug = true,
             "iso-8601" | "rfc-2822" | "rfc-822" | "rfc-email" | "rfc-3339" => {
                 if format.is_some() {
-                    return DIAG.usage("multiple output formats specified", 1);
+                    return DIAG.error("multiple output formats specified", 1);
                 }
-                let unit = match value {
-                    None => "date",
-                    Some(v) => match v.to_str() {
-                        Some(s) => s,
-                        None => return invalid(v.as_encoded_bytes()),
-                    },
+                format = match preset(opt.name, value) {
+                    Ok(preset) => Some(preset.as_bytes()),
+                    Err(e) => return DIAG.usage(e, 1),
                 };
-                format = preset(opt.name, unit).map(str::as_bytes);
-                if format.is_none() {
-                    return DIAG.usage(
-                        format!(
-                            "invalid argument {} for ‘--{}’",
-                            Style::Locale.quote(unit),
-                            opt.name
-                        ),
-                        1,
-                    );
-                }
             }
             "help" => return DIAG.help(HELP, 0),
             "version" => return DIAG.version(env!("CARGO_PKG_VERSION"), 0),
@@ -338,12 +348,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let value = *arg;
         if let Some(fmt) = value.as_encoded_bytes().strip_prefix(b"+") {
             if format.replace(fmt).is_some() {
-                return DIAG.usage("multiple output formats specified", 1);
+                return DIAG.error("multiple output formats specified", 1);
             }
         } else if source.is_some() {
             return DIAG.usage(
                 format!(
-                    "the argument {} lacks a leading '+'",
+                    "the argument {} lacks a leading '+';\nwhen using an option to specify date(s), any non-option\nargument must be a format string beginning with '+'",
                     String::from_utf8(Style::Locale.quote_bytes(value.as_encoded_bytes()))
                         .expect("locale quoting escapes invalid bytes")
                 ),
@@ -371,7 +381,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let default = if mode == "resolution" {
         "%s.%N"
     } else {
-        "%a %b %e %T %Z %Y"
+        "%a %b %e %H:%M:%S %Z %Y"
     };
     let display = DisplayDate {
         zone,
@@ -393,7 +403,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         "now" => Ok(now),
         _ => match display.parse(arg.as_encoded_bytes(), mode == "numeric") {
             Ok(t) => Ok(t),
-            Err(code) => return code,
+            Err(()) => return invalid(arg.as_encoded_bytes()),
         },
     };
     let Ok(time) = time else {
@@ -407,5 +417,5 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else {
         0
     };
-    DIAG.finish(bu_io::stdout(|out| display.show(time, out)), status)
+    DIAG.finish(bu_diag::stdout(|out| display.show(time, out)), status)
 }

@@ -135,6 +135,11 @@ fn replace(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
 /// "compressed" and a newline, in a gzip member (RFC 1952).
 const PACKED: &[u8] = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03\x4b\xce\xcf\x2d\x28\x4a\x2d\x2e\x4e\x4d\xe1\x02\x00\xbb\x6d\x4f\xc8\x0b\x00\x00\x00";
 
+/// The same as brotli (RFC 7932), as zstd (RFC 8878), and as brotli in gzip.
+const BROTLI: &[u8] = b"\xa0\x00\x10compressed\n\x03";
+const ZSTD: &[u8] = b"\x28\xb5\x2f\xfd\x20\x0b\x59\x00\x00compressed\n";
+const BOTH: &[u8] = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x13\x5b\xc0\x20\x90\x9c\x9f\x5b\x50\x94\x5a\x5c\x9c\x9a\xc2\xc5\x0c\x00\x29\x36\x33\xc9\x0f\x00\x00\x00";
+
 /// The site that the recursive wget cases walk.
 fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
     let (kind, text) = match path {
@@ -194,7 +199,32 @@ fn reply(request: &Request, port: u16) -> Reply {
     if let Some((kind, text)) = page(target, port) {
         return ("200 OK", format!("Content-Type: {kind}\r\n"), text.into());
     }
+    if let Some(coding) = target.strip_prefix("/packed/") {
+        let named = |name| coding.to_ascii_lowercase().contains(name);
+        let body = match () {
+            () if named("br,gzip") => BOTH,
+            () if named("br") => BROTLI,
+            () if named("zstd") => ZSTD,
+            () => PACKED,
+        };
+        let fields = format!("Content-Type: text/plain\r\nContent-Encoding: {coding}\r\n");
+        return ("200 OK", fields, body.into());
+    }
     match target {
+        // What the client offers, in the order in which it does.
+        "/offers" => {
+            let mut fields = request.fields.clone();
+            fields.retain(|line| {
+                let name = line.split(':').next().unwrap_or_default();
+                ["accept-encoding", "te", "connection"].contains(&&name.to_ascii_lowercase()[..])
+            });
+            plain((fields.join("\n") + "\n").as_bytes())
+        }
+        "/packed-more" => (
+            "200 OK",
+            "Content-Type: text/plain\r\nContent-Encoding: br\r\n".into(),
+            [BROTLI, b"more"].concat(),
+        ),
         "/hop" => found("/echo"),
         "/old" => found("/files/new.txt"),
         "/far" => found(&format!("http://localhost:{port}/echo")),
@@ -215,6 +245,14 @@ fn reply(request: &Request, port: u16) -> Reply {
             "Content-Disposition: attachment; filename=\"given.txt\"\r\n".into(),
             b"named\n".into(),
         ),
+        // Its link is in the encoding that the reply names.
+        "/letters" => (
+            "200 OK",
+            "Content-Type: text/html; charset=ISO-8859-1\r\n".into(),
+            b"<a href=\"files/caf\xe9\">coffee</a>\n".into(),
+        ),
+        // A page that no field names as one.
+        "/untyped" => ("200 OK", String::new(), b"<a href=/files/x>x</a>\n".into()),
         "/dated" => {
             let since = request.field("if-modified-since").unwrap_or("none");
             let fields = "Last-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n";
@@ -308,6 +346,17 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             "/coded" => {
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n\
                   5\r\nchunk\r\n1\r\n\n\r\n0\r\nX-End: yes\r\n\r\n"
+            }
+            "/coded/br" => {
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: br, chunked\r\n\r\n\
+                  f\r\n\xa0\x00\x10compressed\n\x03\r\n0\r\n\r\n"
+            }
+            "/coded/closed" => {
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: br\r\n\r\n\xa0\x00\x10compressed\n\x03"
+            }
+            "/coded/late" => {
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, br\r\n\r\n\
+                  f\r\n\xa0\x00\x10compressed\n\x03\r\n0\r\n\r\n"
             }
             _ => b"",
         };

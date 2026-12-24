@@ -4,7 +4,7 @@ use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, process::ExitStatusExt},
     process::ExitCode,
 };
 const OPTIONS: &[Spec] = &[
@@ -57,7 +57,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "run-parts: {e}");
+            let _ = writeln!(io::stderr(), "run-parts: {}", bu_diag::file_error(&e));
             ExitCode::from(1)
         }
     }
@@ -187,7 +187,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             }
         }
     }
-    let mut failed = false;
+    let mut status = 0;
     while let Some((_, path)) = if has("reverse") {
         files.pop_last()
     } else {
@@ -213,6 +213,10 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             let mut err = io::stderr().lock();
             err.write_all(b"run-parts: executing ")?;
             err.write_all(path.as_os_str().as_bytes())?;
+            for arg in p.options.iter().filter(|o| o.name == "arg") {
+                err.write_all(b" ")?;
+                err.write_all(arg.value.unwrap_or_default().as_bytes())?;
+            }
             writeln!(err)?
         }
         let result = if has("report") {
@@ -221,20 +225,34 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             cmd.status()
         };
         if !result.as_ref().is_ok_and(|s| s.success()) {
-            failed = true;
+            // The last script that failed gives the status, and 1 stands for one
+            // that a signal ended or that could not be run.
+            let code = result.as_ref().ok().and_then(|s| s.code()).unwrap_or(1);
+            status = u8::try_from(code).unwrap_or(1);
             let mut err = io::stderr().lock();
-            err.write_all(b"run-parts: ")?;
-            err.write_all(path.as_os_str().as_bytes())?;
-            match result {
-                Ok(s) => writeln!(err, " exited with return code {}", s.code().unwrap_or(1))?,
-                Err(e) => writeln!(err, ": {e}")?,
+            let name = path.as_os_str().as_bytes();
+            let ended = match result {
+                Ok(s) => s.signal(),
+                Err(e) => {
+                    if has("report") {
+                        announce(&mut err, &path)?;
+                    }
+                    err.write_all(&[b"run-parts: failed to exec ", name].concat())?;
+                    writeln!(err, ": {}", bu_diag::file_error(&e))?;
+                    None
+                }
+            };
+            err.write_all(&[b"run-parts: ", name].concat())?;
+            match ended {
+                Some(n) => writeln!(err, " exited because of uncaught signal {n}")?,
+                None => writeln!(err, " exited with return code {code}")?,
             }
             if has("exit-on-error") {
                 break;
             }
         }
     }
-    Ok(u8::from(failed))
+    Ok(status)
 }
 
 #[cfg(test)]

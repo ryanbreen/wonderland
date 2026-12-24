@@ -1,0 +1,11 @@
+{
+   "label": "hello",
+   "uuid": "00010203-0405-0607-0809-0a0b0c0d0e0f",
+   "version": "0.0",
+   "fsblocksize": "1024",
+   "block_size": "1024",
+   "fslastblock": "4096",
+   "fssize": "4194304",
+   "type": "ext2",
+   "usage": "filesystem"
+}

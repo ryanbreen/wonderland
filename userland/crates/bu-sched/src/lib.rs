@@ -22,7 +22,7 @@ pub fn execute(program: &str, argv: &[&OsStr]) -> Result<(), OsString> {
             program.as_bytes(),
             b": cannot execute ",
             cmd.as_encoded_bytes(),
-            format!(": {e}\n").as_bytes(),
+            format!(": {}\n", bu_diag::file_error(&e)).as_bytes(),
         ]
         .concat(),
     );
@@ -104,7 +104,7 @@ pub fn threads(pid: u32, all: bool) -> Result<Vec<u32>, OsString> {
     if all {
         let tids = proc
             .tasks(if pid == 0 { std::process::id() } else { pid })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| bu_diag::file_error(&e))?;
         if tids.is_empty() {
             return Err(format!("no threads for pid {pid}").into());
         }
@@ -116,14 +116,14 @@ pub fn threads(pid: u32, all: bool) -> Result<Vec<u32>, OsString> {
     let tids = match proc.tasks(pid) {
         Ok(ids) => ids,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(e.to_string().into()),
+        Err(e) => return Err(bu_diag::file_error(&e).into()),
     };
     if tids.is_empty() || tids.contains(&pid) {
         return Ok(vec![pid]);
     }
     match bu_sys::klog::sched_getscheduler(pid) {
         Err(e) if e.raw_os_error() == Some(bu_sys::errno::ESRCH) => Ok(vec![tids[0]]), // ESRCH: PID only
-        Err(e) => Err(e.to_string().into()),
+        Err(e) => Err(bu_diag::file_error(&e).into()),
         Ok(_) => Err(format!("ambiguous process and thread id {pid}").into()),
     }
 }

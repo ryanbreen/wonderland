@@ -8,7 +8,11 @@ login asks for a password, checks the account, and replaces itself with the acco
 .PP
 A refusal prints the same line whatever the reason, after the delay that FAIL_DELAY sets. The reason goes to the authentication log. An account with an expired password must choose a new one. Root logs in on the console. ROOT_LOGIN in /etc/login.defs decides about other lines.
 .PP
+login checks passwords hashed with SHA512 ($6$) in every build. On Linux, a build that is not static checks each method that the system's libcrypt has, such as the yescrypt ($y$) that Debian's passwd writes. Any other hash is refused, and the log says so. passwd(5) says more.
+.PP
 A file named .hushlogin in the home directory leaves out the last login time and the message of the day.
+.PP
+TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 .SH OPTIONS
 .TP
 .B \-p
@@ -44,7 +48,7 @@ Whether root may log in away from the console (no), and the umask of the session
 Files to print, separated by colons, whether to stop after the first, and the file that makes a login quiet.
 .TP
 .B ENV_PATH, ENV_SUPATH, ENV_ROOTPATH, LOGIN_ENV_SAFELIST
-The PATH of a user and of root, and variables to keep, separated by commas.
+The PATH of a user and of root, where ENV_ROOTPATH wins over ENV_SUPATH, and variables to keep, separated by commas.
 .TP
 .B LOGIN_KEEP_USERNAME, LOGIN_PLAIN_PROMPT
 Ask for a password again without asking for the name, and leave the host name out of the prompt.

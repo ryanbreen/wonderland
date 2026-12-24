@@ -1,5 +1,5 @@
 GET /echo HTTP/1.1
 Authorization: Bearer token
-Host: {loopback}:49416
+Host: {loopback}:29416
 
 compressed

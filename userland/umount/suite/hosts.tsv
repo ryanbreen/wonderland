@@ -6,3 +6,12 @@ missing	run	unprivileged
 all	run	unprivileged
 missing-then-real	run	unprivileged
 quiet-missing-then-real	run	unprivileged
+all-targets-missing	run	unprivileged
+recursive-not-mounted	run	unprivileged
+recursive-types	run	unprivileged
+all-and-target	run	unprivileged
+no-target	run	unprivileged
+fake-not-mounted	run	unprivileged
+recursive-literal	run	unprivileged
+recursive-literal-missing	run	unprivileged
+everywhere-literal-missing	run	unprivileged

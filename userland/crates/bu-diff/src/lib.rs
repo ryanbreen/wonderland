@@ -2,6 +2,7 @@
 //! any timestamps) and the resolved color policy to Diff::render.
 #![forbid(unsafe_code)]
 mod patch;
+pub mod program;
 mod render;
 pub use patch::{
     apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,
@@ -121,7 +122,8 @@ fn key<'a>(line: &'a [u8], o: &Options) -> Line<'a> {
             out.push(c);
         }
     }
-    if o.space == Space::Exact && line.ends_with(b"\n") {
+    // A missing newline is less space at the end of the line.
+    if o.space == Space::Exact && !o.trim_end && line.ends_with(b"\n") {
         out.push(b'\n');
     }
     if o.ignore_case {
@@ -240,8 +242,8 @@ fn candidates(
     minimal: bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let freq = |i: usize| counts[rows[i]][side];
-    // The #3815 frequency filter scored 598/600 on the fixed
-    // revision corpus, versus 590 without it. See tests/history.py.
+    // With this filter, 598 of the 600 revisions that tests/history.py
+    // compares match the original, and 590 without it.
     let threshold = 5 << ((rows.len() / 64).max(1).ilog2() / 2);
     let mut keep: Vec<_> = (0..rows.len()).map(|i| freq(i) > 0).collect();
     if !minimal {

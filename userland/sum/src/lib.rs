@@ -40,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         files.push(OsStr::new("-"));
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let result = bu_io::input(file).and_then(|mut input| {
                 let mut sum = 0u32;
@@ -68,8 +68,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let (mut sum, len) = match result {
                 Ok(pair) => pair,
                 Err(e) => {
-                    failed = true;
-                    diag.operand(file, bu_diag::file_error(&e));
+                    diag.input_result(file, Err::<(), _>(e), &mut failed);
                     continue;
                 }
             };

@@ -9,6 +9,8 @@ use std::{
 };
 
 pub(crate) const FULL: Error = (23, "Failed writing body");
+/// The source is shorter than what -C has of it.
+pub(crate) const BEYOND: Error = (36, "Offset is beyond the end of the file");
 const CHANGED: Error = (23, "The file to go on with has changed");
 
 /// How a file opens.
@@ -54,7 +56,17 @@ pub(crate) struct Sink<'a> {
     /// Standard output, where the user named no file.
     guard: bool,
     pub(crate) failed: Option<Error>,
-    pub(crate) count: u64,
+    /// The headers of the replies that led here, which go in front of the first
+    /// byte. A file keeps what it holds until then.
+    pub(crate) before: Vec<u8>,
+    /// How many of the next bytes the output has already, for -C with a server
+    /// that sends all of them.
+    pub(crate) skip: u64,
+    /// Whether the source is there, or some of those bytes.
+    skipped: bool,
+    /// Whether the file starts with headers, so that its length does not tell
+    /// how much of the body it has.
+    pub(crate) headed: bool,
 }
 impl<'a> Sink<'a> {
     pub(crate) fn new(opts: &'a Options, name: Option<OsString>, guard: bool, how: How) -> Self {
@@ -69,7 +81,10 @@ impl<'a> Sink<'a> {
             regular: false,
             guard: guard && io::stdout().is_terminal(),
             failed: None,
-            count: 0,
+            before: Vec::new(),
+            skip: 0,
+            skipped: false,
+            headed: false,
         }
     }
     /// Whether this wrote all that a regular file holds. A device or a FIFO is
@@ -93,6 +108,10 @@ impl<'a> Sink<'a> {
             _ => Err(CHANGED),
         }
     }
+    /// The source is there, even if it holds nothing.
+    pub(crate) fn begins(&mut self) {
+        self.skipped = true;
+    }
     /// Take the name that the server gives. No file gives way to it.
     pub(crate) fn rename(&mut self, name: OsString) {
         if self.name.as_ref() == Some(&name) && self.out.is_some() {
@@ -108,8 +127,9 @@ impl<'a> Sink<'a> {
             let cut = file.set_len(self.first);
             let _ = cut.and_then(|()| file.seek(SeekFrom::Start(self.first)));
         }
-        self.count = 0;
         self.failed = None;
+        self.before.clear();
+        (self.skip, self.skipped) = (0, false);
     }
     /// Close the output. The result is the name of the file, if there is one.
     pub(crate) fn close(&mut self) -> Option<OsString> {
@@ -169,24 +189,31 @@ impl<'a> Sink<'a> {
     }
     /// Open the output for this many bytes.
     pub(crate) fn open(&mut self, bytes: usize) -> io::Result<()> {
-        if self.out.is_some() {
-            return Ok(());
-        }
-        match self.start() {
-            Ok(out) => self.out = Some(out),
-            Err(error) => {
-                let name = self.name.clone().unwrap_or_default();
-                let name = name.to_string_lossy();
-                let why = reason(&error);
-                console::warn(&format!("Failed to open the file {name}: {why}"));
-                self.failed = Some(refused(bytes));
-                return Err(io::Error::other("cannot open the output"));
+        if self.out.is_none() {
+            match self.start() {
+                Ok(out) => self.out = Some(out),
+                Err(error) => {
+                    let name = self.name.clone().unwrap_or_default();
+                    let name = name.to_string_lossy();
+                    let why = reason(&error);
+                    console::warn(&format!("Failed to open the file {name}: {why}"));
+                    self.failed = Some(refused(bytes));
+                    return Err(io::Error::other("cannot open the output"));
+                }
             }
+        }
+        let before = std::mem::take(&mut self.before);
+        if let Some(out) = self.out.as_mut().filter(|_| !before.is_empty()) {
+            let written = out.writer().write_all(&before);
+            written.inspect_err(|_| self.failed = Some(refused(before.len())))?;
         }
         Ok(())
     }
     /// End the output, which exists then even if nothing arrived.
     pub(crate) fn finish(&mut self) -> Result<()> {
+        if self.skip > 0 && self.skipped {
+            return Err(BEYOND);
+        }
         let done = self.open(0).and_then(|()| self.flush());
         match (self.failed.take(), done) {
             (Some(error), _) => Err(error),
@@ -199,13 +226,19 @@ impl<'a> Sink<'a> {
         self.failed.take().unwrap_or(other)
     }
 }
-fn refused(bytes: usize) -> Error {
+pub(crate) fn refused(bytes: usize) -> Error {
     let text = format!("client returned ERROR on write of {bytes} bytes");
     super::message(23, text)
 }
 impl Write for Sink<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.open(data.len())?;
+        if self.skip > 0 && !data.is_empty() {
+            let count = usize::try_from(self.skip).map_or(data.len(), |n| n.min(data.len()));
+            self.skip -= count as u64;
+            self.skipped = true;
+            return Ok(count);
+        }
         if self.guard && data.contains(&0) {
             console::warn(
                 "Binary output can mess up your terminal. Use \"--output -\" to tell curl to \
@@ -220,10 +253,7 @@ impl Write for Sink<'_> {
             return Ok(0);
         };
         match out.writer().write(data) {
-            Ok(n) => {
-                self.count += n as u64;
-                Ok(n)
-            }
+            Ok(n) => Ok(n),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             Err(error) => {
                 self.failed = Some(refused(data.len()));

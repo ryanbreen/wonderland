@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
-    let field = passwords::confirmed(&secret, &secret).unwrap();
+    let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
+    let field = passwords::new_password_from(8, &mut ask).unwrap();
     assert!(field.starts_with(b"$6$rounds=500000$"));
 }
 
@@ -23,7 +24,7 @@ fn password_db() -> Db {
         users: decode(b"ann:x:1:10::/:/bin/sh\n", "passwd").unwrap(),
         passwords: decode(b"ann:!:0::::::\n", "shadow").unwrap(),
         groups: decode(b"staff:x:10:\n", "group").unwrap(),
-        secrets: None,
+        ..Db::default()
     }
 }
 
@@ -76,6 +77,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         passwords: decode(b"ann:!:1::::::\nbob:!:1::::::\n", "shadow").unwrap(),
         groups: decode(b"staff:x:10:\n", "group").unwrap(),
         secrets: Some(decode(b"staff:!:ann:\n", "gshadow").unwrap()),
+        ..Db::default()
     };
     let add = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
@@ -172,7 +174,7 @@ fn a_writer_that_kills_itself() {
     };
     guarded(&root, &old, |_| {
         publish_at(&root, &old, &new, &mut step)?;
-        step("end").map_err(ioerr)
+        Ok(step("end").map_err(ioerr)?)
     })
     .unwrap()
 }
@@ -322,9 +324,9 @@ fn a_command_in_its_own_process() {
     };
     let mut words = line.split(' ').map(OsString::from);
     let tool = words.next().unwrap().into_string().unwrap();
-    let mut argv = vec!["-R".into(), root];
+    let mut argv = vec![tool.clone().into(), "-R".into(), root];
     argv.extend(words);
-    crate::execute(&tool, "0.0.0", &argv).unwrap()
+    assert_eq!(crate::main(&tool, "0.0.0", argv.into_iter()), ExitCode::SUCCESS);
 }
 
 /// Run an account command, with an editor that leaves the file as it is.
@@ -361,7 +363,7 @@ fn only_root_pins_the_change_day() {
     let real = bu_sys::user_ids().0;
     let root = tree("pinned", false);
     for (line, input) in [
-        ("chpasswd -s 1000", &b"ann:password1\n"[..]),
+        ("chpasswd -c SHA512 -s 1000", &b"ann:password1\n"[..]),
         ("passwd -l ann", b""),
         ("passwd -u ann", b""),
         ("passwd -d bob", b""),
@@ -699,8 +701,8 @@ fn recoverable(root: &Path, want: &[Vec<u8>], context: &str) {
     }
 }
 
-/// The review's case is a failed lookup of the writer's PID file. This fails
-/// each step of recovery and release, once and from there on.
+/// Fails each step of recovery and release, once and from there on. The lookup
+/// of the writer's PID file is one of them.
 #[test]
 fn an_error_at_any_step_of_recovery_loses_nothing() {
     use Stopped::*;
@@ -895,7 +897,7 @@ fn a_commit_refuses_files_that_do_not_read_back() {
 
 /// Recovery when its nth lookup says once that the file is absent. True in the
 /// second place means that it did not get that far.
-fn missed(root: &Path, nth: usize) -> (Result<()>, bool) {
+fn missed(root: &Path, nth: usize) -> (ac::Result<()>, bool) {
     let mut at = 0;
     let done = ac::journal::reclaim(root, &mut |step| {
         at += usize::from(step == "look up");
@@ -907,8 +909,8 @@ fn missed(root: &Path, nth: usize) -> (Result<()>, bool) {
     (done, at < nth)
 }
 
-/// The review's case: the writer is killed, its cleaner cannot undo the edit,
-/// and then `publishing` is deleted, or its lookup returns ENOENT.
+/// The writer is killed, its cleaner cannot undo the edit, and then
+/// `publishing` is deleted, or its lookup returns ENOENT.
 #[test]
 fn a_published_file_without_the_marker_is_refused() {
     let mut wrong = Vec::new();
@@ -969,7 +971,7 @@ fn a_published_file_without_the_marker_is_refused() {
     assert!(half > 0);
 }
 
-/// Issue #4215: the state file and both new contents are deleted by hand, and
+/// The state file and both new contents are deleted by hand, and
 /// the old gshadow is the start of the published one.
 #[test]
 fn a_published_file_with_only_the_originals_left_is_refused() {
@@ -1084,7 +1086,7 @@ fn a_file_that_a_lookup_misses_loses_nothing() {
 }
 
 #[test]
-fn wave8_batch_cost_and_opaque_bytes() {
+fn batch_cost_and_opaque_bytes() {
     let root = tree("batch-cost", false);
     for (cmd, data) in [
         (
@@ -1108,7 +1110,7 @@ fn wave8_batch_cost_and_opaque_bytes() {
 }
 
 #[test]
-fn wave8_roundtrip_without_a_previous_private_table() {
+fn roundtrip_without_a_previous_private_table() {
     let root = tree("roundtrip", true);
     for (tool, file, original) in [
         ("pw", "passwd", &b"ann:!:1:10:opaque\xff:/:/bin/sh\n"[..]),
@@ -1130,6 +1132,31 @@ fn wave8_roundtrip_without_a_previous_private_table() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// A home that cannot be made takes back the ones before it.
+#[test]
+fn a_failed_home_changes_no_account() {
+    let root = tree("batch-homes", false);
+    let lines = b"one:abcdefgh:::One:/one:/bin/sh\ntwo:abcdefgh:::Two:/no/two:/bin/sh\n";
+    let result = pinned(&root, "newusers", lines);
+    assert!(!result.status.success(), "{result:?}");
+    assert!(!root.join("one").exists());
+    let db = snapshot(&root).unwrap();
+    assert!(lookup(&db.passwords, b"one").is_err());
+    // A directory that is there will do, and nothing else.
+    fs::write(root.join("file"), b"kept").unwrap();
+    std::os::unix::fs::symlink("/nowhere", root.join("link")).unwrap();
+    fs::create_dir(root.join("two")).unwrap();
+    for (home, fine) in [("file", false), ("link", false), ("two", true)] {
+        let lines = format!("two:abcdefgh:::Two:/{home}:/bin/sh\n");
+        let result = pinned(&root, "newusers", lines.as_bytes());
+        assert_eq!(result.status.success(), fine, "{home}: {result:?}");
+        let db = snapshot(&root).unwrap();
+        assert_eq!(lookup(&db.passwords, b"two").is_ok(), fine, "{home}");
+    }
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"kept");
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn system_accounts_omit_the_regular_maximum_age() {
     let root = tree("system-age", false);
@@ -1142,21 +1169,21 @@ fn system_accounts_omit_the_regular_maximum_age() {
 }
 
 #[test]
-fn wave8_pwunconv_preserves_live_login() {
+fn pwunconv_preserves_live_login() {
     let root = tree("live-unconv", true);
     let result = convert::run(&root, "pwunconv", true);
     assert_eq!(
         result.unwrap_err(),
-        "login requires shadow, use -R with an offline tree"
+        "login requires shadow, use -R with an offline tree".into()
     );
     assert!(original(&root));
     fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
-fn wave8_pwunconv_offline_diagnosis() {
+fn pwunconv_offline_diagnosis() {
     let root = tree("offline-unconv", true);
     convert::run(&root, "pwunconv", false).unwrap();
-    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow");
+    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());
     fs::remove_dir_all(root).unwrap();
 }

@@ -217,7 +217,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
             (b != 0.0).then_some((a, b, z))
         });
     Ok(d.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             // Common positive integer sequences need no big-number allocations.
             if fmt.is_none() && !single && scale == 0 && !first.starts_with('-') {
                 if let (Ok(a), Ok(b), Ok(z)) = (

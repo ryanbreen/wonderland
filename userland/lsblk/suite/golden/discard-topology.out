@@ -1,0 +1,19 @@
+NAME            DISC-ALN DISC-GRAN DISC-MAX DISC-ZERO ALIGNMENT MIN-IO OPT-IO PHY-SEC LOG-SEC ROTA SCHED RQ-SIZE RA WSAME
+loop0                  0        0B                  0                                                                   0
+sda                    0        0B                  0                                     512    1                      0
+├─sda1                 0        0B                  0                                     512    1                      0
+└─sda2                 0        0B                  0                                     512    1                      0
+  └─md0                0        0B                  0                                                                   0
+    └─secret           0        0B                  0                                                                   0
+      ├─vg-root        0        0B                  0                                                                   0
+      └─vg-swap        0        0B                  0                                                                   0
+sdb                    0        0B                  0                                     512    1                      0
+├─sdb1                 0        0B                  0                                     512    1                      0
+└─sdb2                 0        0B                  0                                     512    1                      0
+  └─md0                0        0B                  0                                                                   0
+    └─secret           0        0B                  0                                                                   0
+      ├─vg-root        0        0B                  0                                                                   0
+      └─vg-swap        0        0B                  0                                                                   0
+sr0                    0        0B                  0                                                                   0
+nvme0n1                0        0B                  0                                            0                      0
+└─nvme0n1p1            0        0B                  0                                            0                      0

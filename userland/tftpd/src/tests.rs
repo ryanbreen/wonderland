@@ -165,7 +165,7 @@ fn inherited_listener_serves_a_second_peer_while_first_is_idle() {
 
 #[test]
 fn lost_data_is_retransmitted() {
-    let root = Export::new("retry");
+    let root = Export::new("lost");
     let file = root.0.join("data");
     fs::write(&file, b"x").unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();

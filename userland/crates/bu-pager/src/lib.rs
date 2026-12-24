@@ -786,7 +786,7 @@ fn execute(
             if term
                 .to_str()
                 .and_then(bu_screen::entry)
-                .is_none_or(|e| e.init.is_empty())
+                .is_none_or(|e| e.is_dumb())
             {
                 let mut err = io::stderr().lock();
                 write!(err, "{}: unsupported terminal: ", mode.name())?;

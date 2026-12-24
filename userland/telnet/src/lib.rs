@@ -102,10 +102,12 @@ fn run(args: &[OsString]) -> io::Result<()> {
         if local {
             let n = input.read(&mut buf)?;
             if n == 0 {
-                // End of input closes the connection at once, as the
-                // reference does, after showing what the server has
-                // already sent; it does not wait for more.
-                while bu_inet::ready(&socket, false, Some(Duration::ZERO))?.0 {
+                // End of input closes the connection, as the reference does,
+                // after showing what the server has already sent. A greeting
+                // that is on its way gets this long to arrive, as without that
+                // it is chance whether it shows.
+                let mut grace = Duration::from_millis(20);
+                while bu_inet::ready(&socket, false, Some(std::mem::take(&mut grace)))?.0 {
                     let n = socket.read(&mut buf)?;
                     if n == 0 {
                         break;
@@ -183,7 +185,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -197,7 +199,7 @@ mod tests {
     fn only_a_refused_connect_is_reworded() {
         let e = refused(io::ErrorKind::ConnectionRefused.into());
         assert_eq!(
-            e.to_string(),
+            bu_diag::file_error(&e),
             "telnet: Unable to connect to remote host: Connection refused"
         );
         let timeout = io::Error::from(io::ErrorKind::TimedOut);

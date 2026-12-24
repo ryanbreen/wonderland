@@ -9,7 +9,7 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -145,6 +145,35 @@ fn a_tag_is_kept_only_for_a_whole_body() {
     let none = format!("{url}/none");
     assert!(dir.curl(&[&tags[..], &[&none]].concat()).status.success());
     assert_eq!(dir.read("tag"), b"\"old\"\n");
+}
+
+#[test]
+fn a_file_that_is_complete_stays_as_it_is() {
+    let dir = Dir::new("complete");
+    let (url, _) = site(|head| {
+        assert!(head.contains("Range: bytes=4-"), "{head}");
+        match head.split(' ').nth(1).unwrap_or_default() {
+            "/same" => reply("200 OK", "", "same"),
+            "/more" => reply("200 OK", "", "more1"),
+            "/end" => reply("416 No", "", "x"),
+            _ => reply("416 No", "Content-Range: bytes */5\r\n", "x"),
+        }
+    });
+    for (path, args, status) in [
+        ("/same", &[][..], 0),
+        ("/same", &["-f"], 0),
+        ("/more", &[], 33),
+        ("/end", &[], 0),
+        ("/end", &["-f"], 0),
+        ("/other", &[], 33),
+        ("/other", &["-f"], 22),
+    ] {
+        dir.write("part", "1234");
+        let url = format!("{url}{path}");
+        let out = dir.curl(&[args, &["-C", "-", "-o", "part", &url]].concat());
+        assert_eq!(out.status.code(), Some(status), "{path} {args:?}");
+        assert_eq!(dir.read("part"), b"1234", "{path} {args:?}");
+    }
 }
 
 #[test]
@@ -532,4 +561,397 @@ fn each_operation_asks_for_cookies() {
     let log = log.lock().unwrap();
     let sent: Vec<_> = log.iter().map(|h| h.contains("Cookie: s=1")).collect();
     assert_eq!(sent, [false, false, true]);
+}
+
+#[test]
+fn a_redirect_from_http_to_ftp_keeps_what_the_first_one_settled() {
+    let dir = Dir::new("ftp");
+    let to = ftp(b"0123456789", true) + "/f";
+    let (url, log) = site(move |head| match head.contains(" /first ") {
+        true => reply("303 See Other", "Location: /second\r\n", ""),
+        false => reply("307 Temporary Redirect", &format!("Location: {to}\r\n"), ""),
+    });
+    dir.write("m", "upload");
+    // A 303 ends the upload, so what follows is a download over any protocol.
+    let out = dir.curl(&["-L", "-T", "m", &format!("{url}/first")]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"0123456789");
+    assert!(log.lock().unwrap()[1].contains("GET /second "));
+    // The headers of the redirect are a part of the output, but not of the file
+    // whose size the FTP server told.
+    let url = format!("{url}/second");
+    let head = |text: &[u8]| {
+        let text = String::from_utf8_lossy(text).into_owned();
+        assert!(text.starts_with("HTTP/1.1 307 "), "{text}");
+        text.split_once("\r\n\r\n").unwrap().1.to_owned()
+    };
+    let write = ["-L", "-i", "-w", "%{size_download}"];
+    let out = dir.curl(&[&write[..], &[&url]].concat());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(head(&out.stdout), "012345678910");
+    let out = dir.curl(&[&write[..], &["-o", "f", &url]].concat());
+    assert_eq!(out.stdout, b"10", "{out:?}");
+    assert_eq!(head(&dir.read("f")), "0123456789");
+}
+
+#[test]
+fn a_file_with_headers_does_not_tell_where_to_resume() {
+    let dir = Dir::new("headed");
+    let to = ftp(b"0123456789", true) + "/f";
+    let (url, _) = site(move |_| reply("302 Found", &format!("Location: {to}\r\n"), ""));
+    let had = b"HTTP/1.1 302 Found\r\n\r\n0123";
+    dir.write("f", had);
+    let resume = ["-L", "-C", "-", "-o", "f", &url];
+    let out = dir.curl(&[&["-i"][..], &resume].concat());
+    assert_eq!(out.status.code(), Some(36), "{out:?}");
+    assert_eq!(dir.read("f"), had);
+    dir.write("f", "0123");
+    let out = dir.curl(&[&["-i"][..], &resume].concat());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(dir.read("f").ends_with(b"456789"));
+}
+
+#[test]
+fn a_resumed_file_gets_nothing_from_an_empty_source() {
+    let dir = Dir::new("empty");
+    let port = listen(|stream| drop(BufReader::new(&stream).read_line(&mut String::new())));
+    dir.write("f", "0123");
+    let url = format!("gopher://127.0.0.1:{port}/0x");
+    let out = dir.curl(&["-C", "-", "-o", "f", &url]);
+    assert_eq!(out.status.code(), Some(36), "{out:?}");
+    assert_eq!(dir.read("f"), b"0123");
+}
+
+#[test]
+fn a_telnet_server_writes_nothing_to_the_terminal_of_the_trace() {
+    let dir = Dir::new("tame");
+    let port = listen(|stream| {
+        let text = b"\xff\xfa\x18\x00\x1b]0;x\x07\xff\xf0";
+        (&stream).write_all(text).unwrap();
+    });
+    let out = dir.curl(&["-v", &format!("telnet://127.0.0.1:{port}")]);
+    let told = String::from_utf8_lossy(&out.stderr);
+    assert!(told.contains("\".]0;x.\""), "{told}");
+}
+
+/// An IMAP server with one message, and what it hears.
+fn imap() -> (String, Log) {
+    let log = Log::default();
+    let seen = log.clone();
+    let port = listen(move |stream| {
+        let mut out = &stream;
+        out.write_all(b"* OK ready\r\n").unwrap();
+        for line in BufReader::new(&stream).lines() {
+            let Ok(line) = line else { return };
+            let (tag, command) = line.split_once(' ').unwrap();
+            let more = match command.split(' ').next().unwrap() {
+                "CAPABILITY" => "* CAPABILITY IMAP4rev1 AUTH=XOAUTH2 AUTH=PLAIN\r\n",
+                "UID" => {
+                    "* 7 FETCH (FLAGS (\\Seen))\r\n\
+                     * 1 FETCH (UID 1 BODY[] {10}\r\n0123456789)\r\n"
+                }
+                "AUTHENTICATE" => "+ \r\n",
+                _ => "",
+            };
+            let login = command.starts_with("AUTHENTICATE");
+            seen.lock().unwrap().push(command.into());
+            let end = match login {
+                true => String::new(),
+                false => format!("{tag} OK done\r\n"),
+            };
+            if out.write_all((more.to_owned() + &end).as_bytes()).is_err() {
+                return;
+            }
+            if login {
+                // One login is enough to see what it would tell.
+                return;
+            }
+        }
+    });
+    (format!("127.0.0.1:{port}"), log)
+}
+
+#[test]
+fn a_mailbox_is_the_one_of_the_url() {
+    let dir = Dir::new("mailbox");
+    let (server, log) = imap();
+    let url = format!("imap://{server}/INBOX");
+    let out = dir.curl(&[
+        &url,
+        "-X",
+        "SELECT Archive",
+        "--next",
+        "-sS",
+        &url,
+        "-X",
+        "EXPUNGE",
+        "--next",
+        "-sS",
+        &url,
+        "-X",
+        "NOOP",
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let log = log.lock().unwrap();
+    let want = [
+        "CAPABILITY",
+        "SELECT INBOX",
+        "SELECT Archive",
+        "SELECT INBOX",
+        "EXPUNGE",
+        "NOOP",
+    ];
+    assert_eq!(log[..6], want);
+}
+
+#[test]
+fn a_mail_goes_on_where_the_file_ends() {
+    let dir = Dir::new("mail");
+    let (server, _) = imap();
+    let url = format!("imap://{server}/INBOX;UID=1");
+    // The server also tells about a message that no one asked for.
+    for (had, status, has) in [
+        ("0123", 0, "0123456789"),
+        ("0123456789", 0, "0123456789"),
+        ("0123456789ab", 36, "0123456789ab"),
+    ] {
+        dir.write("mail", had);
+        let out = dir.curl(&["-C", "-", "-o", "mail", &url]);
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(dir.read("mail"), has.as_bytes());
+    }
+}
+
+#[test]
+fn a_redirect_takes_no_token_to_a_mailbox() {
+    let dir = Dir::new("token");
+    let (server, log) = imap();
+    let to = format!("Location: imap://ann@{server}/INBOX\r\n");
+    let (url, _) = site(move |_| reply("302 Found", &to, ""));
+    let common = ["--proto-redir", "=all", "--oauth2-bearer", "tok"];
+    for (option, tells) in [("-L", false), ("--location-trusted", true)] {
+        log.lock().unwrap().clear();
+        let out = dir.curl(&[&[option][..], &common, &[&url]].concat());
+        assert_ne!(out.status.code(), Some(0), "{out:?}");
+        let log = log.lock().unwrap();
+        let told = log.iter().any(|line| line.starts_with("AUTHENTICATE"));
+        assert_eq!(told, tells, "{option} {log:?}");
+    }
+}
+
+#[test]
+fn a_websocket_ends_on_both_sides() {
+    let dir = Dir::new("socket");
+    let (seen, heard) = mpsc::channel();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        head(&mut input);
+        let start = b"HTTP/1.1 101 Go on\r\n\r\n\x81\x02hi\x88\x05\x03\xe8bye";
+        (&stream).write_all(start).unwrap();
+        // This server waits for the client to end the connection too.
+        let mut frame = [0; 8];
+        input.read_exact(&mut frame).unwrap();
+        seen.send(frame).unwrap();
+        let _ = input.read(&mut [0]);
+    });
+    let out = dir.curl(&[&format!("ws://127.0.0.1:{port}/")]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"hi\x03\xe8bye");
+    let heard = heard.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert_eq!(heard[..2], [0x88, 0x82]);
+    let code = [heard[6] ^ heard[2], heard[7] ^ heard[3]];
+    assert_eq!(code, [3, 0xe8]);
+}
+
+/// Two names that differ only after a "#" are two files on the other side too.
+#[test]
+fn an_upload_keeps_its_whole_name() {
+    let dir = Dir::new("name");
+    fs::create_dir(dir.0.join("backup")).unwrap();
+    dir.write("backup/report", "kept");
+    let (url, log) = site(|_| reply("201 Made", "", ""));
+    let file = format!("file://{}/backup/", dir.0.display());
+    for name in ["report#2", "report?3", "report%234"] {
+        dir.write(name, name);
+        let out = dir.curl(&["-T", name, &file, "-T", name, &format!("{url}/")]);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(dir.read(&format!("backup/{name}")), name.as_bytes());
+    }
+    assert_eq!(dir.read("backup/report"), b"kept");
+    let log = log.lock().unwrap();
+    let asked = log.iter().map(|head| head.split(' ').nth(1).unwrap());
+    let want = ["/report%232", "/report%3f3", "/report%25234"];
+    assert_eq!(asked.collect::<Vec<_>>(), want);
+}
+
+/// The original takes 0 for no mode at all, and lets everyone read the file.
+#[test]
+fn a_file_that_no_one_may_read_starts_that_way() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("mode");
+    dir.write("in", "secret");
+    let url = format!("file://{}/out", dir.0.display());
+    let out = dir.curl(&["--create-file-mode", "000", "-T", "in", &url]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let meta = fs::metadata(dir.0.join("out")).unwrap();
+    assert_eq!((meta.permissions().mode() & 0o777, meta.len()), (0, 6));
+}
+
+/// An HTTPS server that answers a request, with its body, and closes.
+fn covered(answer: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static) -> u16 {
+    listen(move |stream| {
+        let Ok(tls) = fixture::accept(stream, &fixture::Site::default()) else {
+            return;
+        };
+        let mut input = BufReader::new(tls);
+        let head = head(&mut input);
+        let length = head
+            .lines()
+            .find_map(|l| l.strip_prefix("Content-Length: "));
+        let mut body = vec![0; length.map_or(0, |n| n.parse().unwrap())];
+        if !head.is_empty() && input.read_exact(&mut body).is_ok() {
+            let _ = input.get_mut().write_all(&answer(&body));
+        }
+    })
+}
+
+#[test]
+fn a_place_that_a_server_took_back_does_not_return() {
+    let dir = Dir::new("place");
+    let own = covered(|_| reply("200 OK", "", "own "));
+    let other = covered(|_| reply("200 OK", "Alt-Svc: clear\r\n", "other "));
+    let time = "\"20990101 00:00:00\"";
+    dir.write(
+        "places",
+        format!("h1 127.0.0.1 {own} h1 127.0.0.1 {other} {time} 0 0\n"),
+    );
+    let url = format!("https://127.0.0.1:{own}/");
+    let args = ["-k", "--http1.1", "--alt-svc", "places", &url];
+    let out = dir.curl(&[&args[..], &["--next", "-sS"], &args].concat());
+    assert_eq!(out.stdout, b"other own ", "{out:?}");
+    let left = String::from_utf8(dir.read("places")).unwrap();
+    assert!(!left.contains("h1 "), "{left}");
+}
+
+#[test]
+fn a_cookie_that_a_server_replaced_does_not_return() {
+    let dir = Dir::new("cookie");
+    let (url, log) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    dir.write("jar", "127.0.0.1\tFALSE\t/\tFALSE\t0\ta\told\n");
+    let args = ["-b", "jar", "-c", "jar", &url];
+    let out = dir.curl(&[&args[..], &["--next", "-sS"], &args].concat());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let log = log.lock().unwrap();
+    assert!(log[0].contains("Cookie: a=old") && log[1].contains("Cookie: a=new"));
+    assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
+}
+
+/// Answer a question of DNS over HTTPS with the loopback address of its kind.
+fn name_server(asked: Arc<Mutex<Vec<u8>>>) -> u16 {
+    covered(move |question| {
+        let kind = question[question.len() - 3];
+        asked.lock().unwrap().push(kind);
+        let address: &[u8] = match kind {
+            28 => &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            _ => &[127, 0, 0, 1],
+        };
+        // The header says that one answer follows the question, whose name it has.
+        let mut out = question.to_vec();
+        (out[2], out[3], out[7]) = (0x81, 0x80, 1);
+        out.extend([0xc0, 12, 0, kind, 0, 1, 0, 0, 0, 9, 0, address.len() as u8]);
+        out.extend(address);
+        let length = out.len();
+        let kind = "Content-Type: application/dns-message";
+        let head = format!("HTTP/1.1 200 OK\r\n{kind}\r\nContent-Length: {length}\r\n\r\n");
+        [head.as_bytes(), &out].concat()
+    })
+}
+
+#[test]
+fn a_lookup_of_one_kind_of_address_does_not_stand_for_the_other() {
+    let dir = Dir::new("kinds");
+    let asked = Arc::default();
+    let server = name_server(Arc::clone(&asked));
+    let names = format!("https://127.0.0.1:{server}/");
+    let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        head(&mut BufReader::new(&stream));
+        let _ = stream.write_all(&reply("200 OK", "", "six"));
+    });
+    let url = format!("http://a.test:{port}/");
+    let args = ["--doh-insecure", "--doh-url", &names, &url];
+    let out = dir.curl(&[&["-4"], &args[..], &["--next", "-sS", "-6"], &args].concat());
+    // Nothing waits at the IPv4 address.
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"six");
+    assert_eq!(*asked.lock().unwrap(), [1, 28]);
+}
+
+#[test]
+fn a_silent_name_server_takes_no_more_time_than_there_is() {
+    let dir = Dir::new("silent");
+    let port = listen(|stream| drop((&stream).read_to_end(&mut Vec::new())));
+    let names = format!("https://127.0.0.1:{port}/");
+    let proxy = format!("127.0.0.1:{port}");
+    let start = Instant::now();
+    let args = ["-m", "1", "--doh-url", &names, "--socks5", &proxy];
+    let out = dir.curl(&[&args[..], &["http://a.test/"]].concat());
+    assert_eq!(out.status.code(), Some(28), "{out:?}");
+    assert!(start.elapsed() < Duration::from_secs(6));
+}
+
+/// The address of the proxy says nothing about the server, which has PASV alone.
+#[test]
+fn an_old_ftp_server_answers_through_a_proxy_with_ipv6() {
+    let dir = Dir::new("old");
+    let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let socks = |stream: &TcpStream| {
+        let mut stream = stream;
+        stream.read_exact(&mut [0; 3]).unwrap();
+        stream.write_all(&[5, 0]).unwrap();
+        let mut place = [0; 10];
+        stream.read_exact(&mut place).unwrap();
+        stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        place
+    };
+    let peer = thread::spawn(move || {
+        let (control, _) = listener.accept().unwrap();
+        socks(&control);
+        let mut out = &control;
+        let mut data = None;
+        out.write_all(b"220 ready\r\n").unwrap();
+        for line in BufReader::new(&control).lines() {
+            let Ok(line) = line else { return };
+            let answer = match line.split(' ').next().unwrap() {
+                "USER" => "230 in",
+                "EPSV" => "500 what",
+                "PASV" => {
+                    out.write_all(b"227 go (127,0,0,1,1,2)\r\n").unwrap();
+                    let next = listener.accept().unwrap().0;
+                    assert_eq!(socks(&next)[4..], [127, 0, 0, 1, 1, 2]);
+                    data = Some(next);
+                    continue;
+                }
+                "SIZE" => "213 4",
+                "RETR" => {
+                    out.write_all(b"150 go\r\n").unwrap();
+                    data.take().unwrap().write_all(b"file").unwrap();
+                    "226 done"
+                }
+                _ => "200 fine",
+            };
+            let _ = out.write_all(format!("{answer}\r\n").as_bytes());
+        }
+    });
+    let proxy = format!("socks5://[::1]:{port}");
+    let out = dir.curl(&["-x", &proxy, "ftp://127.0.0.1/f"]);
+    assert_eq!(
+        (out.status.code(), &out.stdout[..]),
+        (Some(0), &b"file"[..]),
+        "{out:?}"
+    );
+    peer.join().unwrap();
 }

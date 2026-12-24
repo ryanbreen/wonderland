@@ -21,11 +21,11 @@ pub const NEWUSER: u32 = 0x1000_0000;
 pub const NEWPID: u32 = 0x2000_0000;
 pub const NEWNET: u32 = 0x4000_0000;
 
-/// Leave the namespaces `flags` names for new ones: unshare(2).
+/// Leave the namespaces `flags` names for new ones: unshare(2). Only the
+/// calling thread leaves them, so a command does this before it starts another.
 pub fn unshare(flags: u32) -> io::Result<()> {
-    // SAFETY: the call takes a flag word and no pointer. The command runs one
-    // thread, so no other thread sees a different namespace. Std has no
-    // namespace calls.
+    // SAFETY: the call takes a flag word and no pointer, and changes no memory
+    // of the process. Std has no namespace calls.
     unsafe { call(number::UNSHARE, [flags as usize, 0, 0, 0, 0, 0]) }.map(drop)
 }
 
@@ -38,24 +38,27 @@ pub fn setns(file: BorrowedFd<'_>, flags: u32) -> io::Result<()> {
 }
 
 /// Own the descriptor a call returned.
-fn descriptor(fd: usize) -> OwnedFd {
-    // SAFETY: each caller passes the number a successful call has just
-    // returned as a new descriptor, so nothing else owns it.
-    unsafe { OwnedFd::from_raw_fd(fd as i32) }
+///
+/// # Safety
+/// `result` must come from a call that has just made a new descriptor.
+unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
+    // SAFETY: the descriptor is new, so nothing else owns it.
+    result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
 /// A descriptor for a process, closed on exec: pidfd_open(2).
 pub fn open_process(pid: i32) -> io::Result<OwnedFd> {
-    // SAFETY: the call takes a process ID and a flag word, no pointer. Std
-    // has no process descriptors.
-    unsafe { call(shared::PIDFD_OPEN, [pid as usize, 0, 0, 0, 0, 0]) }.map(descriptor)
+    // SAFETY: the call takes a process ID and a flag word, no pointer, and
+    // returns a new descriptor. Std has no process descriptors.
+    unsafe { descriptor(call(shared::PIDFD_OPEN, [pid as usize, 0, 0, 0, 0, 0])) }
 }
 
 /// A copy of another process's descriptor, closed on exec: pidfd_getfd(2).
 pub fn take_descriptor(process: BorrowedFd<'_>, fd: i32) -> io::Result<OwnedFd> {
     let args = [process.as_raw_fd() as usize, fd as usize, 0, 0, 0, 0];
-    // SAFETY: the call takes a live descriptor and two integers, no pointer.
-    unsafe { call(shared::PIDFD_GETFD, args) }.map(descriptor)
+    // SAFETY: the call takes a live descriptor and two integers, no pointer,
+    // and returns a new descriptor.
+    unsafe { descriptor(call(shared::PIDFD_GETFD, args)) }
 }
 
 /// The type of the filesystem that holds an open file: fstatfs(2) `f_type`.
@@ -83,15 +86,13 @@ const NS_GET_OWNER_UID: usize = 0xb704;
 /// The user namespace that owns this namespace: ioctl_ns(2) NS_GET_USERNS.
 pub fn owner(file: &File) -> io::Result<File> {
     // SAFETY: the request takes no argument and returns a new descriptor.
-    let fd = unsafe { ioctl(file.as_fd(), NS_GET_USERNS, 0) }?;
-    Ok(descriptor(fd).into())
+    unsafe { descriptor(ioctl(file.as_fd(), NS_GET_USERNS, 0)) }.map(File::from)
 }
 
 /// The parent of a user or PID namespace: ioctl_ns(2) NS_GET_PARENT.
 pub fn parent(file: &File) -> io::Result<File> {
     // SAFETY: the request takes no argument and returns a new descriptor.
-    let fd = unsafe { ioctl(file.as_fd(), NS_GET_PARENT, 0) }?;
-    Ok(descriptor(fd).into())
+    unsafe { descriptor(ioctl(file.as_fd(), NS_GET_PARENT, 0)) }.map(File::from)
 }
 
 /// The `NEW*` flag of a namespace: ioctl_ns(2) NS_GET_NSTYPE.
@@ -114,7 +115,7 @@ pub fn socket_network(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     // The rust-lang libc crate's SIOCGSKNS.
     const SIOCGSKNS: usize = 0x894c;
     // SAFETY: the request takes no argument and returns a new descriptor.
-    unsafe { ioctl(socket, SIOCGSKNS, 0) }.map(descriptor)
+    unsafe { descriptor(ioctl(socket, SIOCGSKNS, 0)) }
 }
 
 /// The number this network namespace knows another one by, or None when it has
@@ -125,7 +126,7 @@ pub fn network_id(file: &File) -> io::Result<Option<u32>> {
     let args = [16, 3 | 0o2_000_000, 0, 0, 0, 0];
     // SAFETY: the call takes three integers and returns a new descriptor.
     // Std has no netlink sockets.
-    let mut socket: File = unsafe { call(number::SOCKET, args) }.map(descriptor)?.into();
+    let mut socket: File = unsafe { descriptor(call(number::SOCKET, args)) }?.into();
     // struct nlmsghdr (length, RTM_GETNSID with NLM_F_REQUEST, sequence, and
     // port), struct rtgenmsg padded to a word, and a NETNSA_FD attribute.
     let words = [28, 90 | 1 << 16, 1, 0, 0, 8 | 3 << 16, file.as_raw_fd() as u32];

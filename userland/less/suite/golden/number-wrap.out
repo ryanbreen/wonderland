@@ -1,0 +1,21 @@
+before 7x40 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 7x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 7x40 cursor 7 9 visible true
+1|      1 line 1 w1 w2 w3 w4 w5 w6 w7 w8 w
+2|      1 9 w10 w11 w12 w13 w14 w15
+3|      2 line 2 w1 w2 w3 w4 w5 w6 w7 w8 w
+4|      2 9 w10 w11 w12 w13 w14 w15
+5|      3 line 3 w1 w2 w3 w4 w5 w6 w7 w8 w
+6|      3 9 w10 w11 w12 w13 w14 w15
+7|long 38%
+during 7x40 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 7x40 cursor 7 6 visible true
+1|      6 line 6 w1 w2 w3 w4 w5 w6 w7 w8 w
+2|      6 9 w10 w11 w12 w13 w14 w15
+3|      7 line 7 w1 w2 w3 w4 w5 w6 w7 w8 w
+4|      7 9 w10 w11 w12 w13 w14 w15
+5|      8 line 8 w1 w2 w3 w4 w5 w6 w7 w8 w
+6|      8 9 w10 w11 w12 w13 w14 w15
+7|(END)
+after 7x40 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 7x40 cursor 1 1 visible true

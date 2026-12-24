@@ -273,8 +273,7 @@ fn a_filter_picks_rows() {
     assert!(system.call(&["-Q", "(TYPE == 'uts'"]).2.starts_with("lsns: failed to parse \"(TYPE == 'uts'\": "));
 }
 
-/// Breenix has /proc without namespaces until its kernel work lands, and
-/// macOS and FreeBSD have none.
+/// Breenix has no namespaces in its /proc, and macOS and FreeBSD have none.
 #[test]
 fn a_system_without_namespaces_is_an_error() {
     let system = System::new("none");

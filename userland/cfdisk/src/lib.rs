@@ -6,7 +6,7 @@ use bu_opt::{Arg, Spec};
 use bu_part::Table;
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File},
+    fs::File,
     io::{self, Error, Result, Write},
     os::{fd::AsRawFd, unix::ffi::OsStrExt},
     path::Path,
@@ -24,7 +24,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 const HELP: &str = "Usage: cfdisk [OPTIONS] [IMAGE]
-Wonderland editor for MBR or GPT. Only regular files can be saved.
+Wonderland editor for MBR or GPT. A disk that is in use opens for reading alone.
   -r, --read-only    prohibit saving the table
   -z, --zero         begin with a blank table in memory
   -b, --sector-size SIZE   use 512-byte sectors
@@ -39,7 +39,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&args) {
         Ok(code) => code,
         Err(e) => {
-            let _ = writeln!(io::stderr(), "cfdisk: {e}");
+            let _ = writeln!(io::stderr(), "cfdisk: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -97,12 +97,22 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         _ => return Err(Error::other("unexpected argument")),
     };
     let open = || -> Result<(File, bool)> {
-        if read_only || !fs::metadata(path)?.is_file() {
+        if read_only {
             return Ok((File::open(path)?, true));
         }
         match bu_probe::image(path, true) {
             Ok(image) => Ok((image, false)),
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((File::open(path)?, true)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::ReadOnlyFilesystem
+                        | io::ErrorKind::ResourceBusy
+                        | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                Ok((File::open(path)?, true))
+            }
             Err(e) => Err(e),
         }
     };
@@ -124,17 +134,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         _ => return Err(Error::other("invalid lock mode")),
     }
     let table = if blank { None } else { Table::load(&mut file)? };
-    let meta = file.metadata()?;
-    let bytes = meta.len();
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    let bytes = {
-        use std::os::{fd::AsFd, unix::fs::FileTypeExt};
-        if meta.file_type().is_block_device() {
-            bu_sys::disk::Block::Size.apply(file.as_fd())?
-        } else {
-            bytes
-        }
-    };
+    let bytes = bu_probe::size(&file)?;
     editor::run(&mut file, table, (bytes / 512) as usize, read_only, color)?;
     Ok(ExitCode::SUCCESS)
 }

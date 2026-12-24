@@ -50,6 +50,212 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "E2FSCK_TIME": "1700000000"
       }
-    }
+    },
+    {
+      "id": "damaged-read",
+      "argv": [
+        "-fn",
+        "disk"
+      ],
+      "fixture": "damaged",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "damaged-repair",
+      "argv": [
+        "-fy",
+        "disk"
+      ],
+      "fixture": "damaged",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "damaged-preen",
+      "argv": [
+        "-fp",
+        "disk"
+      ],
+      "fixture": "damaged",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "typed-read",
+      "argv": [
+        "-fn",
+        "disk"
+      ],
+      "fixture": "typed",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "typed-repair",
+      "argv": [
+        "-fy",
+        "disk"
+      ],
+      "fixture": "typed",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "typed-preen",
+      "argv": [
+        "-fp",
+        "disk"
+      ],
+      "fixture": "typed",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "typed-unforced",
+      "argv": [
+        "-p",
+        "disk"
+      ],
+      "fixture": "typed",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "stale-preen",
+      "argv": [
+        "-p",
+        "disk"
+      ],
+      "fixture": "stale",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "stale-read",
+      "argv": [
+        "-n",
+        "disk"
+      ],
+      "fixture": "stale",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "shared-block-refused",
+      "argv": [
+        "-fy",
+        "disk"
+      ],
+      "fixture": "crossed",
+      "tree": [
+        "disk"
+      ],
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "E2FSCK_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "manual"
+    },
+    {
+      "id": "not-a-volume",
+      "argv": [
+        "-fn",
+        "disk"
+      ],
+      "fixture": "words",
+      "source": "manual"
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "-fn",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "missing-preen",
+      "argv": [
+        "-p",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "folder",
+      "argv": [
+        "-fn",
+        "."
+      ],
+      "source": "manual"
+    },
+    {"id": "deleted-read", "argv": ["-fn", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "deleted-repair", "argv": ["-fy", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "deleted-preen", "argv": ["-fp", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
   ]
 }

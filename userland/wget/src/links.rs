@@ -1,6 +1,8 @@
-//! Find the references in a document as it arrives. Common HTML links and
-//! embedded CSS url(...) values are matched as octets. Only an unfinished
-//! token is held back, so the size of a page does not limit the scan.
+//! Find the references in a document as it arrives: the attributes of HTML
+//! that hold one, and the url(...) and @import of style sheets. Only an
+//! unfinished token is held back, so the size of a page does not limit the
+//! scan.
+use super::letters::Letters;
 use std::io::{self, Write};
 
 // Longer than any reference the URL parser accepts, with room for the
@@ -9,18 +11,51 @@ const HELD: usize = 16 * 1024;
 const REFERENCE: usize = 8192;
 
 /// The elements whose content is text, where `<!--` starts no comment.
-const RAW: [&[u8]; 4] = [b"script", b"style", b"textarea", b"title"];
+const RAW: [&str; 4] = ["script", "style", "textarea", "title"];
 
-/// Where in an HTML document the scan is.
+/// The elements and attributes with a reference, and whether the page needs
+/// what it leads to.
+const PLACES: &[(&str, &[&str], bool)] = &[
+    ("a", &["href"], false),
+    ("applet", &["code"], true),
+    ("area", &["href"], false),
+    ("audio", &["src"], true),
+    ("bgsound", &["src"], true),
+    ("body", &["background"], true),
+    ("embed", &["src"], true),
+    ("fig", &["src"], true),
+    ("frame", &["src"], true),
+    ("iframe", &["src"], true),
+    ("img", &["src", "lowsrc", "srcset"], true),
+    ("input", &["src"], true),
+    ("layer", &["src"], true),
+    // Its rel says more.
+    ("link", &["href"], false),
+    ("object", &["data"], true),
+    ("overlay", &["src"], true),
+    ("script", &["src"], true),
+    ("source", &["src", "srcset"], true),
+    ("table", &["background"], true),
+    ("td", &["background"], true),
+    ("th", &["background"], true),
+    ("video", &["poster", "src"], true),
+];
+
+/// Where in a document the scan is.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Place {
     #[default]
     Text,
-    /// Inside a tag, with the raw element that it starts.
-    Tag(Option<&'static [u8]>),
+    /// Inside a tag, before an attribute.
+    Tag,
+    /// In a value that is too long to hold, up to this quote.
+    Value(u8),
     /// Up to the end tag of this element.
-    Raw(&'static [u8]),
+    Raw(&'static str),
+    /// A style sheet, to its end.
+    Css,
     Comment,
+    CssComment,
 }
 
 /// Where a reference stands in its document, without any quotes.
@@ -28,13 +63,27 @@ enum Place {
 pub(super) struct Mark {
     pub start: usize,
     pub end: usize,
+    /// A new value here needs no quotes of its own.
     pub quoted: bool,
+    /// In a style sheet itself, which has no HTML references.
     pub css: bool,
-    /// An attribute of a tag or part of a style, not text or a script that
-    /// looks like one.
-    pub real: bool,
     /// The page needs it to be shown: an image, a style sheet, or the like.
     pub inline: bool,
+    /// The element, or nothing for a style.
+    pub tag: &'static str,
+}
+
+/// What the attributes of a tag say together.
+#[derive(Default)]
+struct Tag {
+    name: Vec<u8>,
+    /// How many references came before it, and whether its rel names something
+    /// that the page needs.
+    first: usize,
+    needed: bool,
+    /// The http-equiv or the name of a meta, and its content with the place.
+    kind: Vec<u8>,
+    content: Option<(Vec<u8>, usize)>,
 }
 
 #[derive(Default)]
@@ -43,13 +92,13 @@ pub(super) struct Links {
     offset: usize,
     tail: Vec<u8>,
     place: Place,
-    /// The quote around the attribute value that the scan is in, and whether
-    /// that is a style.
-    quote: Option<(u8, bool)>,
-    in_base: bool,
-    /// Inside a <link>, how many references came before it, and whether its
-    /// rel names something that the page needs.
-    in_link: Option<(usize, bool)>,
+    tag: Tag,
+    /// The encoding of the document.
+    pub letters: Letters,
+    /// Comments end as SGML has it, with --strict-comments.
+    strict: bool,
+    /// A meta asks robots to follow nothing.
+    pub closed: bool,
     /// The first base href in the document.
     pub base: Option<Vec<u8>>,
     pub base_mark: Option<Mark>,
@@ -58,12 +107,42 @@ pub(super) struct Links {
     pub marks: Vec<Mark>,
 }
 
+fn same(name: &[u8], word: &str) -> bool {
+    name.eq_ignore_ascii_case(word.as_bytes())
+}
+/// The length of a declaration, in which each `--` starts or ends a comment,
+/// and a `>` outside of these ends the declaration.
+fn declaration(text: &[u8]) -> Option<usize> {
+    let mut comment = false;
+    let mut at = 2;
+    loop {
+        match text.get(at)? {
+            b'-' if text.get(at + 1)? == &b'-' => {
+                comment = !comment;
+                at += 2;
+            }
+            b'>' if !comment => return Some(at + 1),
+            _ => at += 1,
+        }
+    }
+}
+fn position(text: &[u8], word: &[u8]) -> Option<usize> {
+    text.windows(word.len())
+        .position(|part| part.eq_ignore_ascii_case(word))
+}
+
 impl Links {
-    /// Scan a style sheet. It has no HTML comments, so treat it like the
-    /// content of an element that does not end.
+    /// Scan a page. Comments end as SGML has it if `strict` is set.
+    pub fn page(strict: bool) -> Self {
+        Self {
+            strict,
+            ..Self::default()
+        }
+    }
+    /// Scan a style sheet.
     pub fn css() -> Self {
         Self {
-            place: Place::Raw(b"style sheet"),
+            place: Place::Css,
             ..Self::default()
         }
     }
@@ -77,6 +156,7 @@ impl Links {
         let page = std::mem::take(&mut self.tail);
         let mut at = 0;
         while at < page.len() {
+            let last = last || page.len() - at >= HELD;
             match self.token(&page[at..], last) {
                 Some(used) => {
                     at += used;
@@ -90,191 +170,416 @@ impl Links {
 
     /// Consume one token, or wait when later bytes could change it.
     fn token(&mut self, page: &[u8], last: bool) -> Option<usize> {
-        let last = last || page.len() >= HELD;
-        if self.place == Place::Comment {
-            if page[0] != b'-' {
-                return Some(page.iter().position(|b| *b == b'-').unwrap_or(page.len()));
+        match self.place {
+            Place::Text => match page.iter().position(|b| *b == b'<') {
+                Some(0) => self.markup(page, last),
+                next => Some(next.unwrap_or(page.len())),
+            },
+            Place::Comment => {
+                let next = page.iter().position(|b| *b == b'-').unwrap_or(page.len());
+                if next > 0 {
+                    return Some(next);
+                }
+                if page.len() < 4 && !last {
+                    return None;
+                }
+                let mut ends = [b"-->".as_slice(), b"--!>"].into_iter();
+                let end = ends.find(|end| page.starts_with(end));
+                if end.is_some() {
+                    self.place = Place::Text;
+                }
+                Some(end.map_or(1, <[u8]>::len))
             }
-            if page.len() < 4 && !last {
-                return None;
-            }
-            let mut ends = [b"-->".as_slice(), b"--!>"].into_iter();
-            let end = ends.find(|end| page.starts_with(end));
-            if end.is_some() {
-                self.place = Place::Text;
-            }
-            return Some(end.map_or(1, |end| end.len()));
-        }
-        if page[0] == b'<' && self.quote.is_none() {
-            // Enough for the longest end tag in RAW and the byte after it.
-            if page.len() < 11 && !last {
-                return None;
-            }
-            return Some(self.markup(page));
-        }
-        if self.quote.is_some() && matches!(page[0], b'>' | b'"' | b'\'') {
-            self.quote = self.quote.filter(|(q, _)| *q != page[0]);
-            return Some(1);
-        }
-        if page[0] == b'>' {
-            self.in_base = false;
-            if let Some((first, true)) = self.in_link.take() {
-                for mark in &mut self.marks[first..] {
-                    mark.inline = true;
+            Place::Value(quote) => Some(match page.iter().position(|b| *b == quote) {
+                Some(at) => {
+                    self.place = Place::Tag;
+                    at + 1
+                }
+                None => page.len(),
+            }),
+            Place::Tag => self.attribute(page, last),
+            Place::Css | Place::CssComment => self.style(page, last),
+            Place::Raw(element) => {
+                let ended = [b"</", element.as_bytes()].concat();
+                let after = |at: usize| {
+                    let next = page.get(at + ended.len());
+                    next.is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'))
+                };
+                let mut from = 0;
+                let mut end = None;
+                while let Some(at) = position(&page[from..], &ended) {
+                    if after(from + at) {
+                        end = Some(from + at);
+                        break;
+                    }
+                    from += at + 1;
+                }
+                match end {
+                    Some(0) if page.len() <= ended.len() && !last => None,
+                    Some(0) => {
+                        self.place = Place::Tag;
+                        self.tag = Tag::default();
+                        Some(ended.len())
+                    }
+                    // The part before the end tag stands alone.
+                    Some(end) if element == "style" => self.style(&page[..end], true),
+                    Some(end) => Some(end),
+                    None => {
+                        let held = if last { 0 } else { ended.len() };
+                        let whole = &page[..page.len().saturating_sub(held)];
+                        if whole.is_empty() {
+                            None
+                        } else if element == "style" {
+                            self.style(whole, last)
+                        } else {
+                            Some(whole.len())
+                        }
+                    }
                 }
             }
-            if let Place::Tag(raw) = self.place {
-                self.place = raw.map_or(Place::Text, Place::Raw);
-            }
-            return Some(1);
         }
-        let n = page
-            .iter()
-            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'-')
-            .count();
-        if n == 0 {
-            return Some(1);
-        }
-        if n == page.len() && !last {
-            return None;
-        }
-        let key = &page[..n];
-        let css = key.eq_ignore_ascii_case(b"url");
-        let href = key.eq_ignore_ascii_case(b"href");
-        let rel = self.in_link.is_some() && key.eq_ignore_ascii_case(b"rel");
-        let tag = matches!(self.place, Place::Tag(_)) && self.quote.is_none();
-        if !css && !href && !rel && !key.eq_ignore_ascii_case(b"src") {
-            // A > inside a quoted value does not end the tag.
-            let rest = page[n..].trim_ascii_start();
-            if tag && !last && (rest.is_empty() || rest[1..].trim_ascii_start().is_empty()) {
-                return None;
-            }
-            let value = rest.strip_prefix(b"=").map(<[u8]>::trim_ascii_start);
-            let quote = value.and_then(|v| v.first()).copied();
-            self.quote = match quote.filter(|q| tag && matches!(q, b'"' | b'\'')) {
-                Some(quote) => Some((quote, key.eq_ignore_ascii_case(b"style"))),
-                None => return Some(n),
-            };
-            return Some(page.len() - value.map_or(0, <[u8]>::len) + 1);
-        }
-        let rest = page[n..].trim_ascii_start();
-        if rest.is_empty() && !last {
-            return None;
-        }
-        let Some(rest) = rest.strip_prefix(if css { b"(" } else { b"=" }) else {
-            return Some(n);
-        };
-        let mut rest = rest.trim_ascii_start();
-        // The quote around the attribute ends whatever is in it.
-        let outer = self.quote.map(|(q, _)| q);
-        let quote = rest.first().copied().filter(|b| matches!(b, b'\'' | b'"'));
-        let quote = quote.filter(|q| outer != Some(*q));
-        if quote.is_some() {
-            rest = &rest[1..];
-        }
-        let end = rest.iter().position(|b| match quote {
-            _ if outer == Some(*b) => true,
-            Some(q) => *b == q,
-            None => b.is_ascii_whitespace() || *b == b'>' || css && *b == b')',
-        });
-        if end.is_none() && !last {
-            return None;
-        }
-        let end = end.unwrap_or(rest.len());
-        let value = rest[..end].trim_ascii();
-        if let (true, Some((_, needed))) = (rel, &mut self.in_link) {
-            let mut words = value.split(u8::is_ascii_whitespace);
-            *needed |= words.any(|word| {
-                word.eq_ignore_ascii_case(b"stylesheet") || word.eq_ignore_ascii_case(b"icon")
-            });
-        } else {
-            let before = end - rest[..end].trim_ascii_start().len();
-            let start = self.offset + page.len() - rest.len() + before;
-            let mark = Mark {
-                start,
-                end: start + value.len(),
-                quoted: quote.is_some(),
-                css,
-                real: match self.place {
-                    Place::Tag(_) => tag || css && self.quote.is_some_and(|(_, style)| style),
-                    Place::Raw(element) => {
-                        css && !matches!(element, b"script" | b"textarea" | b"title")
-                    }
-                    _ => false,
-                },
-                inline: !href,
-            };
-            self.reference(value, href, mark);
-        }
-        Some(page.len() - rest.len() + end)
     }
 
     /// Note what a `<` starts, and return the bytes it takes.
-    fn markup(&mut self, page: &[u8]) -> usize {
-        let name = page[1..].strip_prefix(b"/").unwrap_or(&page[1..]);
-        let end = name.len() + 1 < page.len();
+    fn markup(&mut self, page: &[u8], last: bool) -> Option<usize> {
+        if self.strict && page.starts_with(b"<!") {
+            // One that never ends is no comment.
+            return declaration(page).or(last.then_some(1));
+        }
+        // `<!-->` and `<!--->` are whole comments.
+        for empty in [b"<!-->".as_slice(), b"<!--->"] {
+            if page.starts_with(empty) {
+                return Some(empty.len());
+            }
+        }
+        if page.starts_with(b"<!--") {
+            if page.len() < 6 && !last {
+                return None;
+            }
+            self.place = Place::Comment;
+            return Some(4);
+        }
+        let ended = page.get(1) == Some(&b'/');
+        let name = &page[1 + usize::from(ended)..];
         let n = name
             .iter()
             .take_while(|b| b.is_ascii_alphanumeric())
             .count();
-        let (name, rest) = name.split_at(n);
-        let whole = rest
-            .first()
-            .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'/' | b'>'));
-        if let Place::Raw(element) = self.place {
-            if end && whole && name.eq_ignore_ascii_case(element) {
-                self.place = Place::Tag(None);
-            }
-            return 1;
+        if n == name.len() && !last && n < 64 {
+            return None;
         }
-        self.in_base = !end && whole && name.eq_ignore_ascii_case(b"base");
-        self.in_link = (!end && whole && name.eq_ignore_ascii_case(b"link"))
-            .then_some((self.found.len(), false));
-        if self.place == Place::Text && page.starts_with(b"<!--") {
-            // `<!-->` and `<!--->` are whole comments.
-            for empty in [b"<!-->".as_slice(), b"<!--->"] {
-                if page.starts_with(empty) {
-                    return empty.len();
-                }
-            }
-            self.place = Place::Comment;
-            return 4;
+        if !name.first().is_some_and(u8::is_ascii_alphabetic) {
+            return if page.len() < 4 && !last {
+                None
+            } else {
+                Some(1)
+            };
         }
-        if name.first().is_some_and(u8::is_ascii_alphabetic) {
-            let mut raw = RAW.into_iter().filter(|_| !end && whole);
-            self.place = Place::Tag(raw.find(|raw| name.eq_ignore_ascii_case(raw)));
-        }
-        1
+        self.place = Place::Tag;
+        self.tag = Tag {
+            name: if ended {
+                Vec::new()
+            } else {
+                name[..n].to_ascii_lowercase()
+            },
+            first: self.found.len(),
+            ..Tag::default()
+        };
+        Some(1 + usize::from(ended) + n)
     }
 
-    fn reference(&mut self, value: &[u8], href: bool, mark: Mark) {
-        if value.len() > REFERENCE {
+    /// Take an attribute, or the end of the tag.
+    fn attribute(&mut self, page: &[u8], last: bool) -> Option<usize> {
+        if page[0] == b'>' {
+            self.end_tag();
+            return Some(1);
+        }
+        let blank = |b: &&u8| b.is_ascii_whitespace() || matches!(b, b'/' | b'=' | b'"' | b'\'');
+        let n = page.iter().take_while(blank).count();
+        if n > 0 {
+            return Some(n);
+        }
+        let ends = |b: &u8| b.is_ascii_whitespace() || matches!(b, b'=' | b'>' | b'/');
+        let n = page.iter().position(ends);
+        if n.is_none() && !last {
+            return None;
+        }
+        let n = n.unwrap_or(page.len());
+        let rest = page[n..].trim_ascii_start();
+        if rest.is_empty() && !last {
+            return None;
+        }
+        let Some(rest) = rest.strip_prefix(b"=") else {
+            return Some(n);
+        };
+        let mut rest = rest.trim_ascii_start();
+        if rest.is_empty() && !last {
+            return None;
+        }
+        let quote = rest.first().copied().filter(|b| matches!(b, b'\'' | b'"'));
+        if quote.is_some() {
+            rest = &rest[1..];
+        }
+        let end = rest.iter().position(|b| match quote {
+            Some(quote) => *b == quote,
+            None => b.is_ascii_whitespace() || *b == b'>',
+        });
+        if end.is_none() {
+            if !last {
+                return None;
+            }
+            if let Some(quote) = quote.filter(|_| page.len() >= HELD) {
+                self.place = Place::Value(quote);
+                return Some(page.len());
+            }
+        }
+        let end = end.unwrap_or(rest.len());
+        let start = page.len() - rest.len();
+        self.value(&page[..n], &rest[..end], start, quote.is_some());
+        Some(start + end + usize::from(quote.is_some() && end < rest.len()))
+    }
+
+    /// Look at an attribute of the current tag. `start` is the place of the
+    /// value after `offset`.
+    fn value(&mut self, name: &[u8], value: &[u8], start: usize, quoted: bool) {
+        let at = self.offset + start;
+        if same(name, "style") {
+            let mut from = 0;
+            while from < value.len() {
+                let kept = (self.place, self.offset);
+                (self.place, self.offset) = (Place::Css, at + from);
+                from += self.style(&value[from..], true).unwrap_or(1).max(1);
+                (self.place, self.offset) = kept;
+            }
             return;
         }
+        let tag = std::mem::take(&mut self.tag.name);
+        match &tag[..] {
+            b"base" if same(name, "href") && self.base.is_none() => {
+                let mark = self.mark(value, at, quoted, "base", false);
+                self.base = Some(self.text(value.trim_ascii())).filter(|base| !base.is_empty());
+                self.base_mark = self.base.as_ref().map(|_| mark);
+            }
+            b"meta" if same(name, "http-equiv") || same(name, "name") => {
+                self.tag.kind = value.trim_ascii().to_ascii_lowercase();
+            }
+            b"meta" if same(name, "content") => self.tag.content = Some((value.to_vec(), at)),
+            b"link" if same(name, "rel") => {
+                let mut words = value.split(u8::is_ascii_whitespace);
+                self.tag.needed |= words.any(|word| same(word, "stylesheet") || same(word, "icon"));
+            }
+            _ => {
+                let place = PLACES.iter().find(|place| same(&tag, place.0));
+                if let Some(&(element, names, inline)) = place {
+                    if names.iter().any(|own| same(name, own)) {
+                        if same(name, "srcset") {
+                            self.set(value, at, element);
+                        } else {
+                            let mark = self.mark(value, at, quoted, element, inline);
+                            self.reference(value.trim_ascii(), mark);
+                        }
+                    }
+                }
+            }
+        }
+        self.tag.name = tag;
+    }
+    fn mark(&self, value: &[u8], at: usize, quoted: bool, tag: &'static str, inline: bool) -> Mark {
+        let before = value.len() - value.trim_ascii_start().len();
+        Mark {
+            start: at + before,
+            end: at + before + value.trim_ascii().len(),
+            quoted,
+            css: false,
+            inline,
+            tag,
+        }
+    }
+    /// The images of a srcset, each with a size after it.
+    fn set(&mut self, value: &[u8], at: usize, tag: &'static str) {
+        let mut from = 0;
+        while from < value.len() {
+            let gap = |b: &&u8| b.is_ascii_whitespace() || **b == b',';
+            from += value[from..].iter().take_while(gap).count();
+            let rest = &value[from..];
+            let end = rest.iter().position(u8::is_ascii_whitespace);
+            let word = &rest[..end.unwrap_or(rest.len())];
+            let link = &word[..word.len() - word.iter().rev().take_while(|b| **b == b',').count()];
+            if !link.is_empty() {
+                let mark = self.mark(link, at + from, true, tag, true);
+                self.reference(link, mark);
+            }
+            from += word.len();
+            if word.len() == link.len() {
+                let rest = &value[from..];
+                from += rest.iter().position(|b| *b == b',').unwrap_or(rest.len());
+            }
+        }
+    }
+    fn end_tag(&mut self) {
+        let tag = std::mem::take(&mut self.tag);
+        let raw = RAW.into_iter().find(|raw| tag.name == raw.as_bytes());
+        self.place = raw.map_or(Place::Text, Place::Raw);
+        if tag.name == b"link" && tag.needed {
+            for mark in &mut self.marks[tag.first..] {
+                mark.inline = true;
+            }
+        }
+        let Some((content, at)) = tag.content else {
+            return;
+        };
+        if tag.kind == b"robots" {
+            let words = content.split(|b| *b == b',').map(<[u8]>::trim_ascii);
+            for word in words {
+                self.closed |= same(word, "nofollow") || same(word, "none");
+            }
+        } else if tag.kind == b"content-type" {
+            self.letters.meta(&content);
+        } else if tag.kind == b"refresh" {
+            // `5; url=page` leads there after five seconds.
+            let Some(url) = position(&content, b"url=") else {
+                return;
+            };
+            let before = content[..url].trim_ascii();
+            let time = before.strip_suffix(b";").unwrap_or(before);
+            if before.len() == time.len() || !time.iter().all(|b| b.is_ascii_digit() || *b == b' ')
+            {
+                return;
+            }
+            let mut start = url + 4;
+            let mut value = &content[start..];
+            if let Some((quote @ (b'\'' | b'"'), rest)) = value.split_first() {
+                start += 1;
+                value = &rest[..rest.iter().position(|b| b == quote).unwrap_or(rest.len())];
+            }
+            let mark = self.mark(value, at + start, true, "meta", false);
+            self.reference(value.trim_ascii(), mark);
+        }
+    }
+
+    /// Take a token of a style sheet.
+    fn style(&mut self, page: &[u8], last: bool) -> Option<usize> {
+        if self.place == Place::CssComment {
+            return Some(match position(page, b"*/") {
+                Some(at) => {
+                    self.place = Place::Css;
+                    at + 2
+                }
+                None if last => page.len(),
+                None if page.len() < 2 => return None,
+                None => page.len() - 1,
+            });
+        }
+        let (sheet, css) = (
+            self.place == Place::Css && self.tag.name.is_empty(),
+            Place::Css,
+        );
+        match page[0] {
+            b'/' => {
+                if page.len() < 2 && !last {
+                    return None;
+                }
+                if page.starts_with(b"/*") {
+                    let Some(end) = position(page, b"*/") else {
+                        // Only a sheet of its own is read in parts.
+                        if sheet && self.place == css {
+                            self.place = Place::CssComment;
+                            return Some(2);
+                        }
+                        return last.then_some(page.len());
+                    };
+                    return Some(end + 2);
+                }
+                Some(1)
+            }
+            quote @ (b'"' | b'\'') => {
+                let ends = |b: &u8| *b == quote || *b == b'\n';
+                match page[1..].iter().position(ends) {
+                    Some(end) => Some(end + 2),
+                    None if last => Some(page.len()),
+                    None => None,
+                }
+            }
+            b'@' | b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => {
+                let named = |b: &&u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+                let n = 1 + page[1..].iter().take_while(named).count();
+                if n == page.len() && !last {
+                    return None;
+                }
+                let url = same(&page[..n], "url");
+                if !url && !same(&page[..n], "@import") {
+                    return Some(n);
+                }
+                let rest = &page[n..];
+                let rest = match url {
+                    true if rest.starts_with(b"(") => &rest[1..],
+                    true => return Some(n),
+                    false => rest,
+                };
+                let rest = rest.trim_ascii_start();
+                if rest.is_empty() && !last {
+                    return None;
+                }
+                let quote = rest.first().copied().filter(|b| matches!(b, b'\'' | b'"'));
+                if quote.is_none() && !url {
+                    // A url(...) comes next.
+                    return Some(n);
+                }
+                let rest = &rest[usize::from(quote.is_some())..];
+                let end = rest.iter().position(|b| match quote {
+                    Some(quote) => *b == quote,
+                    None => b.is_ascii_whitespace() || *b == b')',
+                });
+                if end.is_none() && !last {
+                    return None;
+                }
+                let value = &rest[..end.unwrap_or(rest.len())];
+                let start = page.len() - rest.len();
+                let mut mark = self.mark(value, self.offset + start, true, "", true);
+                mark.css = self.tag.name.is_empty();
+                self.reference(value.trim_ascii(), mark);
+                Some(start + value.len() + usize::from(quote.is_some() && end.is_some()))
+            }
+            _ => Some(1),
+        }
+    }
+
+    /// A reference as it is meant, without the quoting of HTML.
+    fn text(&self, value: &[u8]) -> Vec<u8> {
+        let value = self.letters.text(value);
         let mut raw = Vec::with_capacity(value.len());
-        let mut rest = value;
+        let mut rest = &value[..];
         while let Some((&byte, tail)) = rest.split_first() {
             if let Some((char, tail)) = numeric(rest) {
                 raw.extend(char.encode_utf8(&mut [0; 4]).as_bytes());
                 rest = tail;
                 continue;
             }
-            raw.push(byte);
-            rest = if byte == b'&' {
-                tail.strip_prefix(b"amp;").unwrap_or(tail)
-            } else {
-                tail
-            };
+            rest = tail;
+            match byte {
+                b'&' => {
+                    raw.push(byte);
+                    rest = tail.strip_prefix(b"amp;").unwrap_or(tail)
+                }
+                // A line can break inside a long reference.
+                b'\n' | b'\r' => {}
+                _ => raw.push(byte),
+            }
         }
-        if raw.is_empty() || raw.starts_with(b"#") {
+        raw
+    }
+    fn reference(&mut self, value: &[u8], mark: Mark) {
+        if value.len() > REFERENCE {
             return;
         }
-        if !(self.in_base && href) {
+        let raw = if mark.css {
+            self.letters.text(value).into_owned()
+        } else {
+            self.text(value)
+        };
+        if !raw.is_empty() && !raw.starts_with(b"#") {
             self.found.push(raw.into());
             self.marks.push(mark);
-        } else if self.base.is_none() {
-            self.base = Some(raw);
-            self.base_mark = Some(mark);
         }
     }
 }
@@ -315,23 +620,36 @@ impl Write for Links {
     }
 }
 
+#[cfg(test)]
+fn read(mut links: Links, page: &[u8], size: usize) -> Links {
+    for part in page.chunks(size) {
+        links.write_all(part).unwrap();
+    }
+    links.finish();
+    links
+}
+#[cfg(test)]
+fn texts(links: &Links) -> Vec<&str> {
+    let text = |link| std::str::from_utf8(link).unwrap();
+    links.found.iter().map(|link| text(link)).collect()
+}
+
 #[test]
 fn splits_do_not_change_links() {
     let page = b"<base target=x href='/d/'><a href = \"a&amp;b\">x</a><img data-src=no src=c>\
-        <style>i{background:url( 'e f' ) url(g)}</style><a href=#top><a href=last";
-    let mut whole = Links::default();
-    whole.write_all(page).unwrap();
-    whole.finish();
-    let found: Vec<&[u8]> = whole.found.iter().map(|v| &v[..]).collect();
-    assert_eq!(found, [b"a&b".as_slice(), b"c", b"e f", b"g", b"last"]);
+        <style>i{background:url( 'e f' ) url(g)}/* url(no) */ @import \"h\";</style>\
+        <img alt='>' srcset='i 1x, j,k 2x'><p style=\"background:url('l')\">\
+        <meta content='3; URL=m' http-equiv=refresh><a href=#top><a href=last";
+    let whole = read(Links::default(), page, page.len());
+    let wanted = ["a&b", "c", "e f", "g", "h", "i", "j,k", "l", "m", "last"];
+    assert_eq!(texts(&whole), wanted);
     let marked: Vec<&[u8]> = whole.marks.iter().map(|m| &page[m.start..m.end]).collect();
-    assert_eq!(marked, [b"a&amp;b".as_slice(), b"c", b"e f", b"g", b"last"]);
-    assert_eq!(whole.base.as_deref(), Some(b"/d/".as_slice()));
-    let mut bytes = Links::default();
-    for byte in page {
-        bytes.write_all(&[*byte]).unwrap();
+    assert_eq!(marked[0], b"a&amp;b");
+    for (mark, link) in marked.iter().zip(wanted).skip(1) {
+        assert_eq!(*mark, link.as_bytes());
     }
-    bytes.finish();
+    assert_eq!(whole.base.as_deref(), Some(b"/d/".as_slice()));
+    let bytes = read(Links::default(), page, 1);
     assert_eq!(bytes.found, whole.found);
     assert_eq!(bytes.base, whole.base);
 }
@@ -339,13 +657,14 @@ fn splits_do_not_change_links() {
 #[test]
 fn links_beyond_four_mebibytes() {
     let mut links = Links::default();
+    links.write_all(b"<img alt='").unwrap();
     for _ in 0..5 * 256 {
-        links.write_all(&[b' '; 4096]).unwrap();
+        links.write_all(&[b'x'; 4096]).unwrap();
         assert!(links.tail.len() <= HELD);
     }
-    links.write_all(b"<a href='late'>").unwrap();
+    links.write_all(b" href=no'><a href='late'>").unwrap();
     links.finish();
-    assert_eq!(links.found, [Box::from(b"late".as_slice())]);
+    assert_eq!(texts(&links), ["late"]);
 }
 
 #[test]
@@ -362,19 +681,45 @@ fn numeric_references() {
             "/\u{e9}\u{fffd}\u{fffd}\u{fffd}",
         ),
     ] {
-        let mut links = Links::default();
-        write!(links, "<a href=\"{value}\"><a href='&#35;top'>").unwrap();
-        links.finish();
-        assert_eq!(links.found, [Box::from(url.as_bytes())], "{value}");
+        let page = format!("<a href=\"{value}\"><a href='&#35;top'>");
+        let links = read(Links::default(), page.as_bytes(), 1);
+        assert_eq!(texts(&links), [url], "{value}");
+    }
+}
+
+#[test]
+fn strict_comments_end_in_pairs() {
+    for (page, expected) in [
+        (
+            "<!-- a -- > <a href=1> <!-- b --><a href=2><!-- <a href=3> --><a href=4>",
+            &["1", "2", "4"] as &[&str],
+        ),
+        (
+            "<!-- a -- b -- > <a href=1> --> <a href=2><!-- c -- d --><a href=3>",
+            &["2", "3"],
+        ),
+        (
+            "<!DOCTYPE html -- <a href=0> -- ><a href=1><!--><a href=2>--><a href=3>",
+            &["1", "3"],
+        ),
+        ("<!---- c --><a href=1><!------><a href=2>", &["2"]),
+        ("<!-- a - > <a href=1>", &["1"]),
+    ] {
+        for size in [1, page.len()] {
+            let links = read(Links::page(true), page.as_bytes(), size);
+            assert_eq!(texts(&links), expected, "{page}");
+        }
     }
 }
 
 #[test]
 fn comments_hide_links() {
-    let mut sheet = Links::css();
-    sheet.write_all(b"<!-- i{background:url(1)} -->").unwrap();
-    sheet.finish();
-    assert_eq!(sheet.found, [Box::from(b"1".as_slice())]);
+    let sheet = read(
+        Links::css(),
+        b"<!-- i{background:url(1)} /* url(2) */ -->",
+        1,
+    );
+    assert_eq!(texts(&sheet), ["1"]);
     for (page, expected) in [
         (
             "<!-- <a href=/old>old</a> --><a href=/ok>",
@@ -403,31 +748,18 @@ fn comments_hide_links() {
         ),
     ] {
         for size in [1, page.len()] {
-            let mut links = Links::default();
-            for part in page.as_bytes().chunks(size) {
-                links.write_all(part).unwrap();
-            }
-            links.finish();
-            let found: Vec<_> = links
-                .found
-                .iter()
-                .map(|v| std::str::from_utf8(v).unwrap())
-                .collect();
-            assert_eq!(found, expected, "{page}");
+            let links = read(Links::default(), page.as_bytes(), size);
+            assert_eq!(texts(&links), expected, "{page}");
         }
     }
 }
 
 #[test]
 fn what_a_page_needs() {
-    let page = "<link href=a.css rel='alternate StyleSheet'><link rel=next href=b>\
+    let page = b"<link href=a.css rel='alternate StyleSheet'><link rel=next href=b>\
         <a href=c><img src=d></a><style>i{background:url(e)}</style>";
     for size in [1, page.len()] {
-        let mut links = Links::default();
-        for part in page.as_bytes().chunks(size) {
-            links.write_all(part).unwrap();
-        }
-        links.finish();
+        let links = read(Links::default(), page, size);
         let needed: Vec<_> = links.marks.iter().map(|m| m.inline).collect();
         assert_eq!(needed, [true, false, false, true, true]);
     }

@@ -1,13 +1,13 @@
-"""Stage Breenix man(7) pages and their whatis index for an image."""
+"""Stage man(7) pages and their whatis index for an image: install.py DESTINATION [MORE_PAGES]..."""
 from pathlib import Path
 import sys
 
 
-def install(pages, destination):
+def install(folders, destination):
     # Local authoring convention: one plain "name \- description" line
     # after .SH NAME. Reject mistakes here instead of shipping stale entries.
     entries = []
-    for page in sorted(pages.glob("man*/*")):
+    for page in sorted(page for pages in folders for page in pages.glob("man*/*")):
         name, section = page.name.rsplit(".", 1)
         data = page.read_bytes()
         lines = data.splitlines()
@@ -24,9 +24,9 @@ def install(pages, destination):
         output.write_bytes(data)
         entries.append(b"\t".join((key, section.encode(), summary)) + b"\n")
     if not entries:
-        raise ValueError(f"{pages}: no manual pages")
+        raise ValueError("no manual pages")
     (destination / "whatis").write_bytes(b"".join(sorted(entries)))
 
 
 if __name__ == "__main__":
-    install(Path(__file__).with_name("pages"), Path(sys.argv[1]))
+    install([Path(__file__).with_name("pages"), *map(Path, sys.argv[2:])], Path(sys.argv[1]))

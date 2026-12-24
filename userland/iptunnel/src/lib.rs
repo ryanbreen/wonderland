@@ -469,7 +469,7 @@ fn print(out: &mut dyn Write, text: &str, counters: Option<&[u64]>) -> Result<()
         );
     }
     out.write_all(text.as_bytes())
-        .map_err(|e| Failure::Message(format!("write error: {}", bu_diag::file_error(&e)), BAD_ADDRESS))
+        .map_err(|e| Failure::Message(bu_diag::write_error(&e), BAD_ADDRESS))
 }
 
 /// Whether `word` is the start of one of these command names.
