@@ -1,7 +1,7 @@
 //! The tools that show and change ext2 settings. Classic ext2 superblock,
 //! descriptor, and bitmap fields come from The Second Extended File System,
-//! chapters 3 and 4. `layout` reads ext3 and ext4 as well, which nothing here
-//! changes.
+//! chapters 3 and 4. `layout` reads ext3 and ext4 as well, whose superblock is
+//! all that `tune` changes.
 use super::*;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_time::{Timestamp, Zone};
@@ -24,6 +24,7 @@ mod header;
 mod layout;
 mod repair;
 mod report;
+mod tune;
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut out = io::stdout().lock();
@@ -131,8 +132,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-l] [-L NAME] [-c MAX] [-C COUNT] [-m PERCENT | -r BLOCKS] [-i INTERVAL] [-e POLICY] [-u UID] [-g GID] [-M PATH] [-U UUID] [-T TIME] IMAGE\nList the settings of ext2, ext3, or ext4, or change those of classic ext2.",
-            "l", "LcCmrieugMUT",
+            "[-l] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] IMAGE\nList the settings of ext2, ext3, or ext4, or change those that the superblock holds.",
+            "l", "cCeEgiLmMorTuU",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g] [-fx] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b). Use -x for hexadecimal addresses.",
@@ -171,9 +172,29 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     };
     let specs: Vec<_> = short(flags, Arg::Flag)
         .chain(short(values, Arg::Required))
+        .chain(
+            [Arg::Flag, Arg::Required]
+                .into_iter()
+                .zip(tune::ABSENT)
+                .filter(|_| name == "tune2fs")
+                .flat_map(|(arg, keys)| short(keys, arg)),
+        )
         .collect();
-    let p = bu_opt::getopt_native(&specs, args)
-        .map_err(|_| Error::other("invalid or unsupported option"))?;
+    if name == "tune2fs" {
+        writeln!(out, "{name} {VERSION}")?;
+    }
+    let p = if name == "e2label" {
+        // It takes every word as it is, so that a name may start with a dash.
+        Parsed {
+            operands: args.iter().map(OsString::as_os_str).collect(),
+            ..Parsed::default()
+        }
+    } else {
+        bu_opt::getopt_native(&specs, args).map_err(|e| match name {
+            "tune2fs" => tune::usage(&spelled(e.as_bytes())),
+            _ => Error::other("invalid or unsupported option"),
+        })?
+    };
     let has = |s| p.options.iter().any(|o| o.name == s);
     if name == "dumpe2fs" {
         if has("V") {
@@ -184,15 +205,23 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         }
         writeln!(io::stderr(), "{name} {VERSION}")?;
     }
+    let mut changes = tune::Changes::default();
     if name == "tune2fs" {
-        writeln!(out, "{name} {VERSION}")?;
-        if p.options.is_empty() {
-            return Err(Error::other("missing operation"));
+        let lacks = |o: &&bu_opt::OptionValue<'_>| tune::ABSENT.iter().any(|k| k.contains(o.name));
+        if let Some(o) = p.options.iter().find(lacks) {
+            return Err(Error::other(format!("option -{} is not supported", o.name)));
+        }
+        changes = tune::Changes::parse(&p)?;
+        if p.options.is_empty() || p.operands.len() != 1 {
+            return Err(reported(tune::USAGE.into(), 1));
         }
     }
     let (path, label) = match p.operands.as_slice() {
         [path] => (*path, None),
-        [path, value] if name == "e2label" => (*path, Some(value.as_bytes())),
+        [path, value] if name == "e2label" => (*path, Some(*value)),
+        _ if name == "e2label" => {
+            return Err(reported(b"Usage: e2label device [newlabel]\n".into(), 1));
+        }
         _ => return Err(Error::other("expected an image")),
     };
     let modify = label.is_some() || name == "tune2fs" && p.options.iter().any(|o| o.name != "l");
@@ -241,24 +270,32 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 return Err(reported(b"Cannot modify a journal device.\n".to_vec(), 1));
             }
             if modify {
-                disk = Disk::classic(&mut f)?;
+                disk.changeable(path)
+                    .map_err(|e| open_failure(name, path, e, out))?;
                 let before = disk.sb.clone();
-                if let Some(bytes) = label {
-                    if bytes.len() > 16 {
-                        writeln!(io::stderr(), "Warning: label too long, truncating.")?
-                    }
-                    store(&mut disk.sb[120..136], bytes);
-                } else {
-                    tune(&p, &mut disk.sb, out)?
+                if let Some(label) = label {
+                    changes = tune::Changes::label(label);
                 }
-                put32(&mut disk.sb, 48, now()?);
-                disk.commit(&mut f, &before)?;
+                changes.apply(&mut disk, out)?;
+                // These change nothing, and the time of writing stays: a group
+                // that is there already, and no extended option.
+                let idle = |o: &bu_opt::OptionValue<'_>| {
+                    matches!(o.name, "g" | "l") || o.name == "E" && o.value == Some(OsStr::new(""))
+                };
+                if has("l") {
+                    disk.header(out)?;
+                }
+                if disk.sb != before || name == "e2label" || !p.options.iter().all(idle) {
+                    let time = now()?;
+                    put32(&mut disk.sb, 48, time & 0xffff_ffff);
+                    disk.sb[0x274] = (time >> 32) as u8;
+                    disk.commit(&mut f, &before)?;
+                }
             } else if name == "e2label" {
                 out.write_all(&displayed(field(&disk.sb[120..136])))?;
                 writeln!(out)?;
-            }
-            if has("l") {
-                disk.header(out)?
+            } else {
+                disk.header(out)?;
             }
             Ok(())
         }
@@ -410,140 +447,6 @@ fn now() -> Result<usize> {
 fn zone() -> Zone {
     Zone::load(env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
 }
-fn tune(p: &Parsed<'_>, sb: &mut [u8], out: &mut impl Write) -> Result<()> {
-    let get = |s| value(p, s);
-    let blocks = long(sb, 4);
-    if let Some(label) = get("L") {
-        if label.len() > 16 {
-            writeln!(io::stderr(), "Warning: label too long, truncating.")?
-        }
-        store(&mut sb[120..136], label.as_bytes());
-    }
-    if let Some(dir) = get("M") {
-        store(&mut sb[136..200], dir.as_bytes())
-    }
-    if let Some(arg) = get("U") {
-        let uuid = match arg.as_bytes() {
-            b"clear" => Uuid([0; 16]),
-            b"random" | b"time" => {
-                let mut seed = [0; 16];
-                if bu_sys::random_bytes(&mut seed)? != 16 {
-                    return Err(Error::other("short random read"));
-                }
-                if arg == "time" {
-                    Uuid::v1(std::time::Duration::from_secs(now()? as u64), seed)
-                } else {
-                    Uuid::v4(seed)
-                }
-            }
-            // The reference follows this message with an empty line.
-            bytes => Uuid::parse(bytes).ok_or_else(|| Error::other("Invalid UUID format\n"))?,
-        };
-        sb[104..120].copy_from_slice(&uuid.0)
-    }
-    for (key, off, what) in [
-        ("c", 54, "maximal mount count"),
-        ("C", 52, "current mount count"),
-        ("e", 60, "error behavior"),
-        ("g", 82, "reserved blocks gid"),
-        ("i", 68, "interval between checks"),
-        ("m", 8, "reserved blocks percentage"),
-        ("r", 8, "reserved blocks count"),
-        ("u", 80, "reserved blocks uid"),
-    ] {
-        let Some(arg) = get(key) else { continue };
-        let invalid = || Error::other(format!("invalid {what}"));
-        let n = match key {
-            "e" => match arg.as_bytes() {
-                b"continue" => 1,
-                b"remount-ro" => 2,
-                b"panic" => 3,
-                _ => return Err(invalid()),
-            },
-            "i" => {
-                let s = arg.to_str().ok_or_else(invalid)?;
-                let (v, mul) = match s.as_bytes().last() {
-                    Some(b's') => (&s[..s.len() - 1], 1),
-                    Some(b'd') => (&s[..s.len() - 1], 86400),
-                    Some(b'w') => (&s[..s.len() - 1], 604800),
-                    Some(b'm') => (&s[..s.len() - 1], 2592000),
-                    _ => (s, 86400),
-                };
-                let n = v
-                    .parse::<u32>()
-                    .ok()
-                    .and_then(|n| n.checked_mul(mul))
-                    .ok_or_else(invalid)?;
-                put32(sb, off, n as usize);
-                writeln!(out, "Setting {what} to {n} seconds")?;
-                continue;
-            }
-            "m" => {
-                let percent = arg
-                    .to_str()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .filter(|v| (0.0..=50.0).contains(v))
-                    .ok_or_else(invalid)?;
-                let n = (blocks as f64 * percent / 100.) as usize;
-                put32(sb, off, n);
-                writeln!(out, "Setting {what} to {percent}% ({n} blocks)")?;
-                continue;
-            }
-            "c" if arg == "-1" || arg == "0" => 65535,
-            "c" => number(arg).ok().filter(|&n| n <= 16000).ok_or_else(|| {
-                Error::other(format!("bad mounts count - {}", arg.to_string_lossy()))
-            })?,
-            _ => number(arg)?,
-        };
-        if key == "r" {
-            if n > blocks / 2 {
-                return Err(Error::other(format!(
-                    "reserved blocks count is too big ({n})"
-                )));
-            }
-            put32(sb, off, n)
-        } else {
-            if n > 65535 {
-                return Err(invalid());
-            }
-            put(sb, off, n)
-        }
-        let shown = if key == "c" {
-            n as i16 as i64
-        } else {
-            n as i64
-        };
-        writeln!(out, "Setting {what} to {shown}")?;
-    }
-    if let Some(t) = get("T") {
-        let current = Timestamp::new(now()? as i64, 0).map_err(|_| bad())?;
-        let n = if t == "now" {
-            current
-        } else {
-            let invalid = || Error::other("invalid time");
-            let digits = t.to_str().ok_or_else(invalid)?;
-            if !matches!(digits.len(), 8 | 10 | 12 | 14)
-                || !digits.bytes().all(|c| c.is_ascii_digit())
-            {
-                return Err(invalid());
-            }
-            let mut numeric = format!("{digits:0<14}");
-            numeric.insert(12, '.');
-            zone()
-                .parse_numeric(&numeric, current, true)
-                .map_err(|_| invalid())?
-        };
-        put32(
-            sb,
-            64,
-            u32::try_from(n.seconds()).map_err(|_| bad())? as usize,
-        );
-        let date = zone().format(n, "%a %b %e %T %Y").map_err(|_| bad())?;
-        writeln!(out, "Setting time filesystem last checked to {date}\n")?;
-    }
-    Ok(())
-}
-
 struct Disk {
     sb: Vec<u8>,
     size: usize,
@@ -568,12 +471,7 @@ struct Disk {
     staged: BTreeMap<usize, Vec<u8>>,
 }
 impl Disk {
-    /// Load an image to change it, which only a classic one can be.
-    fn classic(f: &mut File) -> Result<Self> {
-        Self::load(f).map_err(|_| {
-            Error::other("cannot change this file system: only classic ext2 is supported")
-        })
-    }
+    /// Load a classic image, whose files can be changed as well.
     fn load(f: &mut File) -> Result<Self> {
         let sb = read(f, 1024, 1024)?;
         let log = long(&sb, 24);
@@ -654,36 +552,6 @@ impl Disk {
                 }
                 v == 1
             })
-    }
-    fn commit(&self, f: &mut File, old: &[u8]) -> Result<()> {
-        // Stage and validate backups before writing. Preserve the group
-        // number and other local state in secondary superblocks.
-        let mut copies = Vec::new();
-        for g in 1..self.count {
-            if !self.backup(g) {
-                continue;
-            }
-            let offset = self.base(g) * self.size;
-            let mut b = read(f, offset, 1024)?;
-            if word(&b, 56) != 0xef53
-                || b[4..8] != old[4..8]
-                || b[20..44] != old[20..44]
-                || word(&b, 90) != g & 65535
-            {
-                return Err(bad());
-            }
-            for r in [8..12, 48..56, 60..62, 64..72, 80..84, 104..200] {
-                if old[r.clone()] != self.sb[r.clone()] {
-                    b[r.clone()].copy_from_slice(&self.sb[r])
-                }
-            }
-            copies.push((offset, b))
-        }
-        for (off, b) in copies {
-            write(f, off, &b)?
-        }
-        write(f, 1024, &self.sb)?;
-        f.sync_all()
     }
     fn descriptor(&self, f: &mut File, g: usize) -> Result<Vec<u8>> {
         let d = read(f, (self.first + 1) * self.size + g * 32, 32)?;
