@@ -158,7 +158,7 @@ fn issuer_key_and_name_and_validity_are_required() {
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
     let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
-        path::judge(chain, roots, None, now, false, false).map(|path| path.len())
+        path::judge(chain, roots, None, now, false, false, true).map(|path| path.len())
     };
     assert_eq!(judge(&chain, &roots, now), Ok(2));
     assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
@@ -228,17 +228,25 @@ fn a_strict_judge() {
         (&sealer, &sealer, b"B", None, Some(Path(26))),
         (&leaf, &ended, b"B", Some(Path(10)), Some(Path(20))),
     ] {
-        for (strict, want) in [(false, lax), (true, strict)] {
+        // The secret of the last one is enough where the server signs nothing.
+        let quiet = strict.filter(|want| *want != Path(26));
+        let quiet = quiet.or(strict.and(Some(Path(79))));
+        for (strict, signs, want) in [
+            (false, true, lax),
+            (true, true, strict),
+            (true, false, quiet),
+        ] {
             let settings = crate::Settings {
                 strict,
                 ..Default::default()
             };
             let judge = Judge::Roots(roots, None);
-            let found = trusted(chain, host, &settings, judge).map_err(|e| crate::Fault::of(&e));
+            let found = trusted(chain, host, &settings, signs, judge);
+            let found = found.map_err(|e| crate::Fault::of(&e));
             let found = found.map_or_else(|fault| fault, |_| None);
             assert_eq!(found, want.map(Untrusted), "{strict}");
             let doubt = Cell::new(None);
-            trusted(chain, host, &settings, Judge::Noted(&judge, &doubt)).unwrap();
+            trusted(chain, host, &settings, signs, Judge::Noted(&judge, &doubt)).unwrap();
             assert_eq!(doubt.get(), want, "{strict}");
         }
     }
@@ -258,7 +266,7 @@ fn the_system_sees_a_common_name() {
     };
     for (chain, host) in chains.iter().zip([b"A", b"B"]) {
         assert!(naming(chain, host).fits());
-        let error = trusted(chain, host, &settings, Judge::System(None)).unwrap_err();
+        let error = trusted(chain, host, &settings, true, Judge::System(None)).unwrap_err();
         let fault = crate::Fault::of(&error);
         assert!(matches!(
             fault,
@@ -360,6 +368,22 @@ fn rsa_signatures_rfc7520() {
         assert!(!key.verifies(algorithm, &message, &signature));
     }
 }
+/// With 1 the secret would go out as it is, and no real key has an even one.
+#[test]
+fn exponents_that_hide_nothing() {
+    let modulus = tlv(2, &[&[0], &bytes(MODULUS)]);
+    for (exponent, want) in [
+        (&[1][..], false),
+        (&[2], false),
+        (&[3], true),
+        (&[1, 0, 0], false),
+    ] {
+        let public = tlv(48, &[&modulus, &tlv(2, &[exponent])]);
+        let chain = [certificate(&public, false, &[0])];
+        assert_eq!(rsa_key(&chain).is_some(), want, "{exponent:?}");
+    }
+}
+
 /// tests/data/generate.sh made the chain and the lists, and tells what each
 /// has.
 #[test]
@@ -372,7 +396,8 @@ fn lists_that_revoke() {
     let judge = |names: &[usize], root: &[Vec<u8>]| {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
-        path::judge(&chain, root, Some(&lists), 1_800_000_000, false, false).map(|_| ())
+        let now = 1_800_000_000;
+        path::judge(&chain, root, Some(&lists), now, false, false, true).map(|_| ())
     };
     for (names, verdict) in [
         (&[0, 1][..], Ok(())),
@@ -387,8 +412,37 @@ fn lists_that_revoke() {
     ] {
         assert_eq!(judge(names, &root), verdict, "{names:?}");
     }
-    // Trust in the authority below alone does not reach the root.
-    assert_eq!(judge(&[0, 1], &chain[1..]), Err(2));
+    // Trust in the authority below alone does not reach the root. With the root,
+    // it does, and so does trust in the server.
+    let ([server, middle], [root]) = (&chain[..], &root) else {
+        panic!("not two certificates");
+    };
+    let judge =
+        |names, own: &[&Vec<u8>]| judge(names, &own.iter().copied().cloned().collect::<Vec<_>>());
+    assert_eq!(judge(&[0, 1], &[middle]), Err(2));
+    assert_eq!(judge(&[0, 1], &[server]), Err(20));
+    for own in [
+        &[middle, root][..],
+        &[root, middle],
+        &[server, middle, root],
+        &[server, root],
+    ] {
+        assert_eq!(judge(&[0, 1], own), Ok(()));
+        assert_eq!(judge(&[0], own), Err(3));
+        assert_eq!(judge(&[3, 1], own), Err(23));
+    }
+    // Issuers follow the certificate that they signed, and a stranger comes last.
+    let other = certificate(&[4; 65], true, &[0]);
+    for mut mixed in [
+        [server, root, middle, &other],
+        [server, &other, middle, root],
+        [server, middle, &other, root],
+    ]
+    .map(|own| own.map(Vec::clone))
+    {
+        line_up(&mut mixed);
+        assert!(mixed.iter().eq([server, middle, root, &other]));
+    }
     assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
 }
 

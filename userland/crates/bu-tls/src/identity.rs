@@ -149,7 +149,8 @@ impl Identity {
         Self::open(certificates, key, &mut || None)
     }
     /// Read a key and its certificates from a PKCS #12 file (RFC 7292). The
-    /// certificate of the key comes first in the chain.
+    /// certificate of the key comes first in the chain, and its issuers follow,
+    /// each after the one that it signed (RFC 5246 section 7.4.2).
     pub fn package(raw: &[u8], password: &[u8]) -> std::result::Result<Self, Shut> {
         let found = pkcs12::read(raw, password)?;
         let key = found.keys.first().and_then(|raw| Private::der(raw));
@@ -158,6 +159,7 @@ impl Identity {
         let fits = |raw: &Vec<u8>| leaf_key(raw).is_some_and(|own| key.fits(own));
         let own = chain.iter().position(fits).ok_or(Shut::Missing)?;
         chain[..=own].rotate_right(1);
+        cert::line_up(&mut chain);
         chain.truncate(12);
         Ok(Self { chain, key })
     }

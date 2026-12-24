@@ -112,16 +112,39 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
         _ => return None,
     })
 }
-/// The modulus and the exponent of a server's RSA key that can encrypt.
+/// The modulus and the exponent of a server's RSA key that can encrypt. An
+/// exponent of 1 would leave the text as it is, and no key has an even one (RFC
+/// 8017 section 3.1).
 pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u32)> {
     match leaf_key(chain.first()?)? {
         Key::Rsa(n, e) => {
             let zeros = n.iter().take_while(|b| **b == 0).count();
             let n = &n[zeros..];
             let sound = (128..=1024).contains(&n.len()) && n[n.len() - 1] & 1 == 1;
+            let sound = sound && e >= 3 && e & 1 == 1;
             sound.then_some((n, e))
         }
         _ => None,
+    }
+}
+/// Put the issuers of the first certificate right after it, each behind the one
+/// that it signed. What is left keeps its order.
+pub(crate) fn line_up(chain: &mut [Vec<u8>]) {
+    for at in 1..chain.len() {
+        let Some(last) = Certificate::parse(&chain[at - 1]) else {
+            return;
+        };
+        let named = |raw: &&Vec<u8>, signed: bool| {
+            let own = Certificate::parse(raw).filter(|own| own.subject == last.issuer);
+            own.is_some_and(|own| !signed || last.signed_by(&own))
+        };
+        let rest = || chain[at..].iter();
+        // An authority can have several certificates with one name.
+        let found = rest().position(|raw| named(&raw, true));
+        let Some(next) = found.or_else(|| rest().position(|raw| named(&raw, false))) else {
+            return;
+        };
+        chain[at..=at + next].rotate_right(1);
     }
 }
 /// Check that the server has the key of its certificate.
@@ -136,17 +159,19 @@ pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
     Ok(())
 }
 /// Check that someone who counts vouches for the certificate of the server, and
-/// return the certificates from there up to that one.
+/// return the certificates from there up to that one. `signs` tells whether the
+/// server has to sign with its key.
 pub(crate) fn trusted(
     chain: &[Vec<u8>],
     host: &[u8],
     settings: &crate::Settings,
+    signs: bool,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
     let Judge::Noted(judge, doubt) = judge else {
-        return vouched(chain, host, settings, judge);
+        return vouched(chain, host, settings, signs, judge);
     };
-    vouched(chain, host, settings, *judge).or_else(|error| match crate::Fault::of(&error) {
+    vouched(chain, host, settings, signs, *judge).or_else(|error| match crate::Fault::of(&error) {
         Some(crate::Fault::Untrusted(reason)) => {
             doubt.set(Some(reason));
             Ok(path::line(chain))
@@ -158,6 +183,7 @@ fn vouched(
     chain: &[Vec<u8>],
     host: &[u8],
     settings: &crate::Settings,
+    signs: bool,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
     let leaf = leaf(chain)?;
@@ -181,7 +207,7 @@ fn vouched(
         }
         let found = match judge {
             Judge::Roots(anchors, lists) => {
-                path::judge(chain, anchors, lists, now, settings.short, strict)
+                path::judge(chain, anchors, lists, now, settings.short, strict, signs)
             }
             #[cfg(target_os = "macos")]
             // The system tells no path, and so no one to answer for a list.
@@ -228,7 +254,7 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
 }
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
-    path::judge(chain, &[], None, now, short, false).map_or_else(|code| code, |_| path::FINE)
+    path::judge(chain, &[], None, now, short, false, true).map_or_else(|code| code, |_| path::FINE)
 }
 
 struct Certificate<'a> {

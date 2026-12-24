@@ -156,6 +156,11 @@ impl<const N: usize> Curve<N> {
             return None;
         }
         let point = self.decode(key)?;
+        // With a key whose order divides the cofactor, anyone can sign.
+        let small = (0..self.cofactor).fold(point, |point, _| self.add(point, point));
+        if self.encode(small) == self.encode(self.point(Num::ZERO, self.field.one())) {
+            return None;
+        }
         let k = self.number(&(self.hash)(&[r, key, message], false));
         let [x, y, z, t] = point.0;
         let f = &self.field;
@@ -288,6 +293,27 @@ impl Name {
     }
 }
 
+/// Without the check of the key, the base point and 1 would be the signature of
+/// every message under the first of these keys.
+#[test]
+fn keys_of_small_order() {
+    fn both<const N: usize>(name: Name, curve: &Curve<N>) {
+        let f = &curve.field;
+        let mut one = curve.bytes(Num::ONE);
+        let signature = [curve.encode(curve.base()), one.clone()].concat();
+        let two = curve.encode(curve.point(Num::ZERO, f.negative(f.one())));
+        for message in 0..8u8 {
+            assert!(!name.verify(&one, &[message], &signature));
+            assert!(!name.verify(&two, &[message], &signature));
+        }
+        // The square root of -1 or 1 is a point of order 4 on both curves.
+        one[0] = 0;
+        assert!(curve.decode(&one).is_some());
+        assert!(!name.verify(&one, b"", &signature));
+    }
+    both(Name::Ed25519, &ED25519);
+    both(Name::Ed448, &ED448);
+}
 #[test]
 fn examples_of_rfc_8032() {
     let hex = |s: &str| -> Vec<u8> {

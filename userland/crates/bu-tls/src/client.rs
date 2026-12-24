@@ -497,7 +497,7 @@ impl<S: Read + Write> Client<S> {
             certs = hs.next(stream, Some(keys), 11)?;
         }
         let shown = Shown::modern(&certs[4..], settings.status)?;
-        let path = cert::trusted(&shown.chain, host, settings, judge)?;
+        let path = cert::trusted(&shown.chain, host, settings, true, judge)?;
         hs.log.extend(certs);
         let verify = hs.next(stream, Some(keys), 15)?;
         let mut body = &verify[4..];

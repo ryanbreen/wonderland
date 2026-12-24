@@ -79,6 +79,19 @@ fn value<'a>(out: &mut Vec<u8>, input: &'a [u8], depth: usize) -> Option<&'a [u8
     out.extend(contents);
     Some(rest)
 }
+/// The bytes of a string whose tag is that of a field and no longer tells that
+/// it is a string, so that `value` leaves its pieces apart.
+fn implicit<'a>(own: &mut Der<'a>) -> Option<Cow<'a, [u8]>> {
+    if own.peek() != Some(0xa0) {
+        return own.read(0x80).map(Cow::Borrowed);
+    }
+    let mut pieces = Der(own.read(0xa0)?);
+    let mut whole = Vec::new();
+    while !pieces.0.is_empty() {
+        whole.extend(pieces.read(4)?);
+    }
+    Some(Cow::Owned(whole))
+}
 /// The same value in DER, if it is not in it already.
 fn plain(raw: &[u8]) -> Option<Cow<'_, [u8]>> {
     if raw.len() > LIMIT {
@@ -136,10 +149,10 @@ pub(super) fn read(raw: &[u8], password: &[u8]) -> Opened<Package> {
                     data.number()?;
                     let mut own = data.seq()?;
                     own.oid().filter(|kind| *kind == DATA)?;
-                    Some((own.seq()?, own.read(0x80)?))
+                    Some((own.seq()?, implicit(&mut own)?))
                 };
                 let (how, data) = parts().ok_or(Shut::Broken)?;
-                locked::open(how, data, password, &wide)?
+                locked::open(how, &data, password, &wide)?
             }
             _ => continue,
         };
@@ -184,6 +197,10 @@ fn ber_becomes_der() {
         plain(pieces).unwrap()[..],
         b"\x30\x0a\xa0\x05\x04\x03abc\x02\x01\x05"[..]
     );
+    // The tag of a field hides that the pieces make a string.
+    let field = plain(b"\xa0\x80\x04\x02ab\x24\x80\x04\x01c\x00\x00\x00\x00").unwrap();
+    assert_eq!(implicit(&mut Der(&field)).as_deref(), Some(&b"abc"[..]));
+    assert_eq!(implicit(&mut Der(b"\x80\x01a")).as_deref(), Some(&b"a"[..]));
     let long = [&b"\x04\x81\x80"[..], &[7; 128]].concat();
     assert!(matches!(plain(&long), Some(Cow::Borrowed(_))));
     for bad in [

@@ -5,8 +5,9 @@ use super::revoked::Revocations;
 use super::{signature_algorithm, Algorithm, Certificate, Der};
 
 pub(crate) const FINE: u8 = 0;
-/// The uses of a server's key, of which one is enough: to sign, or to take a secret.
-const SERVER: u8 = SIGNER | 32;
+/// The uses of a server's key, of which one is enough, whatever the suite: to
+/// sign, to take a secret, or to agree on one.
+const SERVER: u8 = SIGNER | 32 | 8;
 const SIGNER: u8 = 128;
 
 /// What a number says.
@@ -98,7 +99,9 @@ fn one(raw: &[u8], short: bool, strict: bool) -> Option<Certificate<'_>> {
 
 /// Whether a chain, whose first certificate is that of the server, leads to one
 /// of the anchors, and the certificates on the way. The number tells what is
-/// wrong. `strict` is that of the settings.
+/// wrong. `strict` is that of the settings, and `signs` tells whether the server
+/// has to sign with its key.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn judge(
     chain: &[Vec<u8>],
     anchors: &[Vec<u8>],
@@ -106,27 +109,26 @@ pub(super) fn judge(
     now: i64,
     short: bool,
     strict: bool,
+    signs: bool,
 ) -> Result<Vec<Vec<u8>>, u8> {
     let certificates = parsed(chain.get(1..).unwrap_or_default(), short, strict);
     let leaf = chain.first().and_then(|raw| one(raw, short, strict));
     let leaf = leaf.ok_or(20)?;
     let roots = parsed(anchors, short, strict);
-    if strict && leaf.usage & SIGNER == 0 {
+    if strict && signs && leaf.usage & SIGNER == 0 {
         return Err(26);
     }
     let named = !strict && anchors.contains(&chain[0]);
     // Lists of revoked certificates have to go all the way up, to an authority
     // that answers for itself.
-    if named && lists.is_some() && leaf.issuer != leaf.subject {
-        return Err(20);
-    }
-    let found = path(&leaf, &certificates, &roots, named, now);
-    let path = found.ok_or_else(|| trouble(&leaf, &certificates, &roots, named, now))?;
+    let trust = Trust {
+        roots: &roots,
+        named,
+        whole: lists.is_some(),
+    };
+    let found = path(&leaf, &certificates, &trust, now);
+    let path = found.ok_or_else(|| trouble(&leaf, &certificates, &trust, now))?;
     if let Some(lists) = lists {
-        let last = path[path.len() - 1];
-        if last.issuer != last.subject {
-            return Err(2);
-        }
         for pair in path.windows(2) {
             lists.check(pair[0], pair[1], now)?;
         }
@@ -152,29 +154,46 @@ pub(super) fn line(chain: &[Vec<u8>]) -> Vec<Vec<u8>> {
     line.into_iter().cloned().collect()
 }
 
+/// Whom a path can end with.
+pub(super) struct Trust<'a, 'b> {
+    pub(super) roots: &'b [Certificate<'a>],
+    /// The certificate of the server is one of them.
+    pub(super) named: bool,
+    /// Only an authority that vouches for itself ends a path. Any other one
+    /// leads on.
+    pub(super) whole: bool,
+}
+impl Trust<'_, '_> {
+    fn ends(&self, own: &Certificate) -> bool {
+        !self.whole || own.issuer == own.subject
+    }
+}
+
 // A bounded search for a path from the leaf to a local trust anchor.
 // Server-supplied certificates can be in arbitrary order after the leaf.
 // Names must match byte-for-byte. A peer's self-signature confers no trust.
 pub(super) fn path<'a, 'b>(
     leaf: &'b Certificate<'a>,
     intermediates: &'b [Certificate<'a>],
-    roots: &'b [Certificate<'a>],
-    named: bool,
+    trust: &Trust<'a, 'b>,
     now: i64,
 ) -> Option<Vec<&'b Certificate<'a>>> {
     if intermediates.len() > 15 || leaf.usage & SERVER == 0 || !leaf.valid(now) || leaf.weak() {
         return None;
     }
-    if named {
+    if trust.named && trust.ends(leaf) {
         return Some(vec![leaf]);
     }
+    // Those that are trusted come first.
+    let more = trust.roots.iter().filter(|own| !trust.ends(own));
+    let parents: Vec<_> = more.chain(intermediates).collect();
     // Each step has the certificate, its depth, and the step before it.
     let mut steps = vec![(leaf, 0, 0)];
-    let mut seen = 0u16;
+    let mut seen = vec![false; parents.len()];
     let mut budget = 48;
     let mut at = 0;
     while let Some(&(child, depth, _)) = steps.get(at) {
-        let mut roots = roots.iter();
+        let mut roots = trust.roots.iter().filter(|own| trust.ends(own));
         if let Some(root) = roots.find(|root| child.issued_by(root, now, depth, &mut budget)) {
             let mut path = vec![root];
             while at > 0 {
@@ -185,9 +204,9 @@ pub(super) fn path<'a, 'b>(
             path.reverse();
             return Some(path);
         }
-        for (i, parent) in intermediates.iter().enumerate() {
-            if seen & (1 << i) == 0 && child.issued_by(parent, now, depth, &mut budget) {
-                seen |= 1 << i;
+        for (parent, seen) in parents.iter().zip(&mut seen) {
+            if !*seen && child.issued_by(parent, now, depth, &mut budget) {
+                *seen = true;
                 let own = u32::from(parent.subject != parent.issuer);
                 steps.push((parent, depth + own, at));
             }
@@ -202,20 +221,24 @@ pub(super) fn path<'a, 'b>(
 pub(super) fn trouble(
     leaf: &Certificate,
     intermediates: &[Certificate],
-    roots: &[Certificate],
-    named: bool,
+    trust: &Trust,
     now: i64,
 ) -> u8 {
     if leaf.weak() {
         return 66;
     }
     let mut line = vec![leaf];
-    let mut ended = named;
-    while !ended {
+    // Whether the last one is trusted.
+    let mut known = trust.named;
+    loop {
         let last = line[line.len() - 1];
-        if let Some(root) = roots.iter().find(|root| root.subject == last.issuer) {
+        if known && trust.ends(last) {
+            break;
+        }
+        let root = trust.roots.iter().find(|root| root.subject == last.issuer);
+        if let Some(root) = root.filter(|_| line.len() < 16) {
             line.push(root);
-            ended = true;
+            known = true;
             continue;
         }
         if last.issuer == last.subject {
@@ -223,8 +246,12 @@ pub(super) fn trouble(
         }
         let mut more = intermediates.iter();
         match more.find(|c| c.subject == last.issuer) {
-            Some(next) if line.len() < 16 => line.push(next),
-            _ => return 20,
+            Some(next) if line.len() < 16 => {
+                line.push(next);
+                known = false;
+            }
+            // The issuer of an authority that is trusted, or any other.
+            _ => return if known && line.len() > 1 { 2 } else { 20 },
         }
     }
     let issuers = &line[1..];

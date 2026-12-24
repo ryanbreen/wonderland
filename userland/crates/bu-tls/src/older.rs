@@ -133,7 +133,8 @@ pub(super) fn handshake(
     if suite.by != By::Password {
         let certs = hs.next(stream, None, 11)?;
         chain = Shown::read(&certs[4..], false, false)?.chain;
-        path = cert::trusted(&chain, host, settings, judge)?;
+        let signs = suite.by != By::Rsa;
+        path = cert::trusted(&chain, host, settings, signs, judge)?;
         hs.log.extend(certs);
     }
     let mut status = None;
