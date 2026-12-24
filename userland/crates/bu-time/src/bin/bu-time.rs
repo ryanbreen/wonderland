@@ -124,8 +124,22 @@ fn main() {
                 assert_eq!(z.format(parse(s), "%Z").unwrap(), want)
             }
             assert!(Zone::tzif(&data[..65]).is_err());
-            // Reuse the fixture with historical EST and current Central rules.
             data.truncate(data.len() - b"\nABC-2\n".len());
+            // zic takes abbreviations that POSIX does not have in TZ.
+            for (footer, winter, summer) in [
+                ("AB-1", "AB +0100", "AB +0100"),
+                ("<a_b>-1", "a_b +0100", "a_b +0100"),
+                ("<A,B>-1", "A,B +0100", "A,B +0100"),
+                ("A-1AS,M3.5.0,M10.5.0/3", "A +0100", "AS +0200"),
+            ] {
+                let bytes = [&data[..], b"\n", footer.as_bytes(), b"\n"].concat();
+                let z = Zone::tzif(&bytes).unwrap();
+                for (day, want) in [("2024-01-15", winter), ("2024-07-15", summer)] {
+                    assert_eq!(z.format(parse(day), "%Z %z").unwrap(), want)
+                }
+                assert!(Zone::posix(footer).is_err());
+            }
+            // Reuse the fixture with historical EST and current Central rules.
             let names = data.len() - 8;
             data[names..names + 3].copy_from_slice(b"EST");
             data.extend(b"\nCST6CDT,M3.2.0,M11.1.0\n");

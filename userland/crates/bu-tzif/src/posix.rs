@@ -4,10 +4,10 @@ use super::*;
 
 fn spec(k: &Kind, default_offset: Option<i64>) -> Option<String> {
     let name = std::str::from_utf8(&k.name).ok()?;
-    if name.len() < 3
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-'))
+    // The reference takes a name of any length, though POSIX wants three
+    // characters or more.
+    if name.is_empty()
+        || name.bytes().any(|b| b.is_ascii_control() || b == b'>')
         || k.offset.abs() > DAY
     {
         return None;
@@ -41,7 +41,7 @@ fn signed(s: i64) -> String {
         t.strip_prefix('0').unwrap_or(&t)
     )
 }
-fn date(when: When, base: i64, before: i64) -> Option<String> {
+fn date(when: When, base: i64, before: i64, moved: &mut bool) -> Option<String> {
     let mut time = when.time + before - when.subtract(base, before - base);
     let m = when.month;
     let day = match when.on {
@@ -52,6 +52,7 @@ fn date(when: When, base: i64, before: i64) -> Option<String> {
             let week = ((start - 1).div_euclid(7) + 1).clamp(1, 4);
             let delta = start - (week - 1) * 7 - 1;
             time += delta * DAY;
+            *moved |= delta != 0;
             format!("M{m}.{week}.{}", (d - delta).rem_euclid(7))
         }
         On::Exact(n) => format!("J{}", 1 + (midnight(1970, m, n) / DAY)),
@@ -66,7 +67,8 @@ fn date(when: When, base: i64, before: i64) -> Option<String> {
         Some(format!("{day}/{}", signed(time)))
     }
 }
-pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64)> {
+/// The text, when the rules last had an exception, and whether a weekday moved.
+pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64, bool)> {
     let active: Vec<_> = rules.iter().filter(|r| r.to == i64::MAX).collect();
     if active.len() != 2 {
         return None;
@@ -75,19 +77,21 @@ pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64)> {
     let start = active.iter().find(|r| r.save.dst)?;
     let std = era.kind(&end.save);
     let dst = era.kind(&start.save);
+    let mut moved = false;
     let text = format!(
         "{}{},{},{}",
         spec(&std, None)?,
         spec(&dst, Some(std.offset + 3600))?,
-        date(start.when, era.base, std.offset)?,
-        date(end.when, era.base, dst.offset)?
+        date(start.when, era.base, std.offset, &mut moved)?,
+        date(end.when, era.base, dst.offset, &mut moved)?
     );
     // A footer describes an annual cycle. Keep explicit transitions
     // through the last year in which either rule was missing.
     let missing = |r: &Rule, prior: &Rule| {
         r.when.nominal(r.from - 1) - r.when.subtract(era.base, prior.save.seconds)
     };
-    Some((text, missing(start, end).max(missing(end, start))))
+    let last = missing(start, end).max(missing(end, start));
+    Some((text, last, moved))
 }
 fn kind(text: &mut &str, dst: bool, default: i64) -> Result<Kind> {
     let name = if let Some(s) = text.strip_prefix('<') {
@@ -140,20 +144,22 @@ fn transition(s: &str, y: i64, offset: i64) -> Result<i64> {
 }
 impl Zone {
     pub(super) fn extend(&mut self, spec: &str, through: i64) -> Result<()> {
-        let (mut names, dates) = spec.split_once(',').unwrap_or((spec, "M3.2.0,M11.1.0"));
-        let std = kind(&mut names, false, 0)?;
+        // A quoted name can hold a comma, so read the names first.
+        let mut rest = spec;
+        let std = kind(&mut rest, false, 0)?;
         let last = self.changes.last().map(|p| p.0);
         self.footer_start = last;
         if last.is_none() {
             self.initial = std.clone()
         }
-        if names.is_empty() {
+        if rest.is_empty() || rest.starts_with(',') {
             return Ok(());
         }
-        let dst = kind(&mut names, true, std.offset + 3600)?;
-        if !names.is_empty() {
-            return Err(BAD);
-        }
+        let dst = kind(&mut rest, true, std.offset + 3600)?;
+        let dates = match rest {
+            "" => "M3.2.0,M11.1.0",
+            _ => rest.strip_prefix(',').ok_or(BAD)?,
+        };
         let (begin, end) = dates.split_once(',').ok_or(BAD)?;
         let first = last.map_or(-10001, |t| {
             civil(t.clamp(midnight(-10000, 1, 1), midnight(10001, 1, 1))).0 - 1
