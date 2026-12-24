@@ -154,7 +154,8 @@ fn history_groups_global_edits_and_preserves_registers() {
 
 #[test]
 fn empty_matches_advance_one_unit_including_malformed_bytes() {
-    // In ex. In ed they do not advance, and a global change is refused.
+    // In ex. In ed they do not advance, and a global change is refused. Vim 9.1 finds none
+    // at the end of a line that it has searched: :s/x*/-/g makes -a-b-c of abc.
     let mut e = Editor::new(Options {
         ex: true,
         script: true,
@@ -163,7 +164,7 @@ fn empty_matches_advance_one_unit_including_malformed_bytes() {
     let mut out = Vec::new();
     e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nq!\n"[..], &mut out)
         .unwrap();
-    assert_eq!(out, b"_\xc3\xa9_\xff_\n");
+    assert_eq!(out, b"_\xc3\xa9_\xff\n");
 }
 
 #[test]

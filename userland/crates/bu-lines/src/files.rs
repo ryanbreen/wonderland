@@ -336,6 +336,7 @@ impl Editor {
             self.alternate = self.name.clone();
         }
         self.toggle = false;
+        self.loaded = true;
         self.buffer.load(
             data,
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),

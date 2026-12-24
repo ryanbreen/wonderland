@@ -1,7 +1,9 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    command_line, read_line, seen, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
+    command_line, more, read_line, seen,
+    substitute::replacement_field,
+    Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -60,10 +62,6 @@ fn ex_command(s: &mut &[u8]) -> Result<u8> {
         });
     }
     let cmd = match &s[..n] {
-        b"ab" | b"abbr" | b"abbreviate" => b'A',
-        b"una" | b"unab" | b"unabbreviate" => b'B',
-        b"map" => b'C',
-        b"unm" | b"unmap" => b'D',
         b"ar" | b"args" => b'F',
         b"cd" | b"chdir" => b'I',
         b"ne" | b"next" => b'N',
@@ -120,11 +118,10 @@ fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
         return Ok(None);
     }
     let mut rest = args;
-    if cmd == b's' && !rest.is_empty() {
+    let fields = |b: &u8| !b.is_ascii_alphanumeric() && !b" &|\"\\".contains(b);
+    if cmd == b's' && rest.first().is_some_and(fields) {
         let delim = take(&mut rest)?;
-        if !editor.pattern_field(&mut rest, delim)?.1
-            || !editor.replacement_field(&mut rest, delim)?.1
-        {
+        if !editor.pattern_field(&mut rest, delim)?.1 || !replacement_field(&mut rest, delim).1 {
             return Ok(None);
         }
     }
@@ -219,17 +216,13 @@ impl Editor {
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
         let (pattern, _) = self.pattern_field(&mut s, delim)?;
-        let re = self.regex(&pattern, None)?;
+        let re = self.matcher(&pattern)?;
         let positive = matches!(kind, b'g' | b'G');
         let mut ids = Vec::new();
-        for line in &self.buffer.lines[lo - 1..hi] {
+        for row in lo..=hi {
             self.checkpoint()?;
-            if re
-                .is_match_bytes(&line.text)
-                .map_err(|_| "Invalid pattern")?
-                == positive
-            {
-                ids.push(line.id)
+            if re.matches(&self.buffer, row)? == positive {
+                ids.push(self.buffer.lines[row - 1].id)
             }
         }
         if s.is_empty() {
@@ -238,24 +231,17 @@ impl Editor {
         self.in_global = true;
         let result = (|| {
             let mut previous = Vec::new();
-            let mut hint = lo - 1;
+            let mut hint = lo;
             for id in ids {
                 self.checkpoint()?;
-                let index = if let Some(relative) = self.buffer.lines[hint.min(self.buffer.len())..]
-                    .iter()
-                    .position(|l| l.id == id)
-                {
-                    hint + relative
-                } else if let Some(n) = self.buffer.position(id) {
-                    n - 1
-                } else {
+                let Some(row) = self.buffer.position_near(id, hint) else {
                     continue;
                 };
-                hint = index;
-                self.buffer.dot = index + 1;
+                hint = row;
+                self.buffer.dot = row;
                 let mut list = s;
                 if kind.is_ascii_uppercase() {
-                    self.print(index + 1, index + 1, b'p', out)?;
+                    self.print(row, row, b'p', out)?;
                     out.flush().map_err(|_| WRITE)?;
                     let line = command_line(input)?.ok_or("Unexpected end of file")?;
                     if line.is_empty() {
@@ -282,6 +268,12 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
+        if self.options.ex {
+            self.tell_substitutions();
+            if result.is_ok() && self.ask_next()? {
+                return Ok(());
+            }
+        }
         result
     }
     fn source(&mut self, path: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -350,6 +342,12 @@ impl Editor {
             let n = range.map_or(dot + 1, |r| r.1);
             return self.print(n, n, b'p', out);
         }
+        if let Some((what, bang)) = more::command(&mut s).filter(|_| ex) {
+            let end = what.end(self, s);
+            *next = end.map(|end| &s[end + 1..]);
+            let args = &s[..end.unwrap_or(s.len())];
+            return self.more(what, bang, range, args, out);
+        }
         let exit_if_clean = ex && s.starts_with(b"x");
         let mut cmd = if ex {
             let name = s;
@@ -388,8 +386,6 @@ impl Editor {
                     | b'e'
                     | b'j'
                     | b'g'
-                    | b'C'
-                    | b'D'
                     | b'I'
                     | b'N'
                     | b'T'
@@ -627,13 +623,6 @@ impl Editor {
                 }
             }
             b'!' => self.escape(range, s, out)?,
-            b'A' | b'B' | b'C' | b'D' if ex => self.map_command(
-                matches!(cmd, b'A' | b'B'),
-                force,
-                matches!(cmd, b'B' | b'D'),
-                s.trim_ascii_start(),
-                out,
-            )?,
             b'F' if ex => self.show_args(out)?,
             b'N' | b'L' if ex => self.advance(cmd == b'L', force, s.trim_ascii(), out)?,
             b'I' if ex => {

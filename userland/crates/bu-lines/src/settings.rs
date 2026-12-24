@@ -25,6 +25,7 @@ const OPTIONS: &[Entry] = &[
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
+    ("gdefault", "gd", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
@@ -323,7 +324,7 @@ impl Editor {
                 self.show_option(entry, true, out)?;
             }
         }
-        while !s.is_empty() {
+        while !s.is_empty() && s[0] != b'"' {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = self.set_one(&mut s, out);
@@ -434,7 +435,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
+    pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
         if n == 0 && matches!(key, "tabstop" | "scroll") {
             return Err("Expected positive number");
         }

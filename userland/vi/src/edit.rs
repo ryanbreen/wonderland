@@ -4,7 +4,6 @@
 use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
-use bu_bytes::ByteSlice;
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
 use std::{io, rc::Rc};
@@ -96,7 +95,10 @@ pub struct Visual {
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
-    map_pending: Vec<u8>,
+    /// Keys that can be the start of a mapping.
+    pub(crate) waiting: Vec<Key>,
+    /// Whether the keys that come now are not to be mapped.
+    pub(crate) literal: bool,
     /// The line of the cursor as it was before it was changed, for U.
     pub(crate) watched: Option<(u64, Text, usize)>,
     /// How many lines the text had then.
@@ -113,6 +115,7 @@ impl Visual {
             top: 1,
             ..Default::default()
         };
+        v.editor.ask = true;
         v.sync();
         v
     }
@@ -136,78 +139,13 @@ impl Visual {
         self.size = None;
     }
 
-    /// Take a key as it is typed: record it for a macro, and look for a mapping.
-    pub fn key(&mut self, key: Key, out: &mut dyn io::Write) {
-        if self.expansion == 0 {
-            if let Some((_, keys)) = &mut self.recording {
-                encode(&key, keys);
-            }
-        }
-        if self.asking.is_none()
-            && self.prefix.is_none()
-            && self.partial.is_empty()
-            && !self.insertion.quoting()
-            && !(self.inserting && self.editor.flag("paste"))
-            && (self.expansion == 0 || self.editor.flag("remap"))
-        {
-            if let Key::Byte(b) = key {
-                self.map_pending.push(b);
-                let (possible, mapped) = self.editor.mapping(self.inserting, &self.map_pending);
-                if possible {
-                    if let Some(bytes) = mapped {
-                        self.map_pending.clear();
-                        self.expand(&bytes, 1, out);
-                    }
-                    return;
-                }
-                self.map_pending.pop();
-            }
-        }
-        for b in std::mem::take(&mut self.map_pending) {
-            self.raw_key(Key::Byte(b), out);
-        }
-        self.raw_key(key, out);
-    }
-
-    /// Type the keys of a mapping or a register, until one of them fails.
-    fn expand(&mut self, mut bytes: &[u8], count: usize, out: &mut dyn io::Write) {
-        // Local recursion and work bounds for user-defined mappings.
-        if self.expansion >= 32 || bytes.len().saturating_mul(count) > MAX_COUNT {
-            self.fail("Recursive or oversized mapping");
-            return;
-        }
-        self.expansion += 1;
-        let all = bytes;
-        'expand: for _ in 0..count {
-            bytes = all;
-            while let Some(unit) = bytes.units().next() {
-                // The bytes of a character are its own, also where they look like a key.
-                let keys: Vec<_> = match unit.width() {
-                    1 => decode(&mut bytes).into_iter().collect(),
-                    width => {
-                        let (character, rest) = bytes.split_at(width);
-                        bytes = rest;
-                        character.iter().map(|&b| Key::Byte(b)).collect()
-                    }
-                };
-                for key in keys {
-                    self.key(key, out);
-                    if self.editor.done() || self.failed {
-                        break 'expand;
-                    }
-                }
-            }
-        }
-        self.expansion -= 1;
-    }
-
-    fn fail(&mut self, error: &str) {
+    pub(crate) fn fail(&mut self, error: &str) {
         self.alert = self.editor.flag("errorbells");
         let mut explained = self.editor.explain(error);
         if error == "Unknown command" && explained == error.as_bytes() {
             let mut keys = Vec::new();
             for key in &self.keys {
-                encode(key, &mut keys);
+                crate::typing::encode(key, &mut keys);
             }
             explained.extend_from_slice(b": ");
             for b in keys {
@@ -240,7 +178,7 @@ impl Visual {
         (self.line(row) != saved.1.as_ref()).then_some(saved)
     }
 
-    fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
+    pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
         let lines = self.editor.buffer.len();
         if std::mem::replace(&mut self.watched_lines, lines) != lines && !self.inserting {
             // Only changes within one line can be taken back.
@@ -273,6 +211,13 @@ impl Visual {
         if self.keys.is_empty() {
             self.place();
         }
+        // Ctrl-J is Enter, except as a motion.
+        let entered = key == Key::Byte(10) && (self.inserting || self.asking.is_some());
+        let key = if entered && !self.insertion.quoting() {
+            Key::Enter
+        } else {
+            key
+        };
         self.keys.push(key.clone());
         let result = self.assemble(key, out);
         if let Err(e) = result {
@@ -312,11 +257,22 @@ impl Visual {
         }
     }
 
+    /// Whether the next key is a character or a name, and not a command.
+    pub(crate) fn is_taking_a_character(&self) -> bool {
+        self.prefix.is_some() || !self.partial.is_empty() || self.insertion.quoting()
+    }
+
+    /// Whether an operator waits for its motion.
+    pub(crate) fn is_operating(&self) -> bool {
+        self.op.is_some()
+    }
+
     /// Whether a command has ended, so that the next key starts another.
-    fn idle(&self) -> bool {
+    pub(crate) fn idle(&self) -> bool {
         !self.inserting
             && self.partial.is_empty()
             && self.asking.is_none()
+            && self.editor.question().is_none()
             && self.op.is_none()
             && self.prefix.is_none()
             && self.count == 0
@@ -363,6 +319,9 @@ impl Visual {
         }
         if self.asking.is_some() {
             return self.answer(key, character, out);
+        }
+        if self.editor.question().is_some() {
+            return self.reply(&key);
         }
         if matches!(key, Key::Escape | Key::Byte(3)) {
             self.reset();
@@ -497,7 +456,7 @@ impl Visual {
                 let (_, count) = self.take_count()?;
                 let bytes = self.editor.macro_bytes(r)?;
                 self.keys.clear();
-                self.expand(&bytes, count.max(1), out);
+                self.expand(&bytes, count.max(1), true, false, out);
                 if self.failed {
                     // The message of the key that failed stays.
                     self.keys.clear();
@@ -565,6 +524,13 @@ impl Visual {
             return Ok(());
         }
         let mut line = None;
+        let ends_word = match key {
+            Key::Byte(b) => !word(b) && b >= b' ',
+            _ => key == Key::Enter,
+        };
+        if kind == b':' && ends_word {
+            self.abbreviate_command();
+        }
         if character.len() > 1 {
             self.prompt.edit(Key::Paste(character.to_vec()));
         } else {
@@ -583,6 +549,8 @@ impl Visual {
             return Ok(());
         }
         if kind == b':' {
+            // Dot does not repeat a command line.
+            self.keys.clear();
             return self.ex(&line, out);
         }
         let (op, n) = self.take_count()?;
@@ -593,6 +561,33 @@ impl Visual {
             self.context(start);
         }
         Ok(())
+    }
+
+    /// Answer a substitution that asks.
+    fn reply(&mut self, key: &Key) -> Result<()> {
+        let answer = match key {
+            Key::Byte(b @ (5 | 25)) => {
+                return self.motion((0, *b), 1, None).map(|_| ());
+            }
+            Key::Byte(b @ (b'y' | b'n' | b'a' | b'q' | b'l')) => *b,
+            Key::Escape | Key::Byte(3) => b'q',
+            _ => return Ok(()),
+        };
+        match self.editor.reply(answer)? {
+            Some((row, col)) => {
+                self.pos = Pos::new(row, col);
+                self.keys.clear();
+                self.message = self.editor.take_note().into_bytes();
+            }
+            None => self.go_to_question(),
+        }
+        Ok(())
+    }
+
+    fn go_to_question(&mut self) {
+        if let Some(((row, col), ..)) = self.editor.question() {
+            self.pos = Pos::new(row, col);
+        }
     }
 
     /// A command whose keys are all here. The first is 0 for a command of one key.
@@ -675,6 +670,13 @@ impl Visual {
         let n = count.max(1);
         let k = keys.1;
         match keys {
+            (b'g', b'&') => self.ex(b"%s//~/&", out)?,
+            (b'g', b'-' | b'+') => {
+                let steps = if k == b'-' { -(n as isize) } else { n as isize };
+                let place = self.editor.buffer.travel(steps)?;
+                self.go(place);
+                self.keys.clear();
+            }
             (0, b'v' | b'V' | 22) => {
                 let shape = match k {
                     b'v' => Shape::Inclusive,
@@ -866,15 +868,12 @@ impl Visual {
         } else {
             self.editor.buffer.redo()?
         };
-        let there = row.clamp(1, self.end());
-        let col = col.filter(|_| there == row);
-        self.pos = Pos::new(there, col.unwrap_or_else(|| first(self.line(there))));
-        self.goal = None;
+        self.go((row, col));
         Ok(())
     }
 
     pub(crate) fn ex(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
-        self.editor.buffer.focus(self.pos.row);
+        self.locate();
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
         let line = line.trim_ascii_start();
@@ -890,15 +889,11 @@ impl Visual {
         match line.trim_ascii() {
             b"u" | b"un" | b"undo" => return self.travel(true),
             b"red" | b"redo" => return self.travel(false),
-            b"noh" | b"nohl" | b"nohlsearch" => {
-                self.unlit = true;
-                return Ok(());
-            }
+            b"noh" | b"nohl" | b"nohlsearch" => self.unlit = true,
             _ => (),
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
-        let name = self.editor.current_name().to_vec();
-        let result = self.editor.command(line, &mut io::empty(), out);
+        let result = self.run_command(line, out);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.message = note.into_bytes();
@@ -911,17 +906,22 @@ impl Visual {
         } else {
             !line.is_empty() && !line[0].is_ascii_alphabetic()
         };
-        if name != self.editor.current_name() || line.starts_with(b"e") {
+        if self.editor.loaded {
             self.original = None;
             self.watched = None;
             self.top = 1;
             self.sync();
+        } else if let Some(place) = self.editor.went.take() {
+            self.go(place);
+        } else if self.editor.typed {
+            // The keys of :normal have left the cursor where it is.
         } else if result.is_ok() && moves
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
             self.sync()
         }
         self.editor.take_visual();
+        self.go_to_question();
         result
     }
 
@@ -1020,69 +1020,4 @@ impl Number {
         let sign = if value < 0 { "-" } else { "" };
         format!("{sign}{:0width$}", value.unsigned_abs()).into_bytes()
     }
-}
-
-/// A special key in a recorded macro: the byte 0x80 and the key's terminfo capability, the
-/// form in which Vim's registers show one.
-const SPECIAL: &[(Key, &[u8; 2])] = &[
-    (Key::Up, b"ku"),
-    (Key::Down, b"kd"),
-    (Key::Left, b"kl"),
-    (Key::Right, b"kr"),
-    (Key::Home, b"kh"),
-    (Key::End, b"@7"),
-    (Key::Delete, b"kD"),
-    (Key::Insert, b"kI"),
-    (Key::PageUp, b"kP"),
-    (Key::PageDown, b"kN"),
-    (Key::Backspace, b"kb"),
-];
-const PASTE: &[u8] = b"\x80PS";
-const PASTED: &[u8] = b"\x80PE";
-
-fn encode(key: &Key, bytes: &mut Vec<u8>) {
-    match key {
-        Key::Byte(b) => bytes.push(*b),
-        Key::Escape => bytes.push(ESCAPE),
-        Key::Enter => bytes.push(b'\r'),
-        Key::Paste(data) => {
-            // Text with the end mark in it is two pastes, so that none of it is keys.
-            let mut rest = &data[..];
-            while let Some(at) = rest.windows(PASTED.len()).position(|w| w == PASTED) {
-                let (piece, after) = rest.split_at(at + 1);
-                bytes.extend([PASTE, piece, PASTED].concat());
-                rest = after;
-            }
-            bytes.extend([PASTE, rest, PASTED].concat());
-        }
-        _ => {
-            if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == key) {
-                bytes.push(0x80);
-                bytes.extend(*name);
-            }
-        }
-    }
-}
-
-fn decode(bytes: &mut &[u8]) -> Option<Key> {
-    if let Some(rest) = bytes.strip_prefix(PASTE) {
-        if let Some(end) = rest.windows(PASTED.len()).position(|w| w == PASTED) {
-            *bytes = &rest[end + PASTED.len()..];
-            return Some(Key::Paste(rest[..end].to_vec()));
-        }
-    }
-    if let [0x80, a, b, rest @ ..] = bytes {
-        if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {
-            *bytes = rest;
-            return Some(key.clone());
-        }
-    }
-    let (&b, rest) = bytes.split_first()?;
-    *bytes = rest;
-    Some(match b {
-        ESCAPE => Key::Escape,
-        10 | 13 => Key::Enter,
-        8 | 127 => Key::Backspace,
-        _ => Key::Byte(b),
-    })
 }

@@ -4,23 +4,31 @@
 #![forbid(unsafe_code)]
 mod address;
 mod buffer;
+pub mod classes;
+mod columns;
 pub mod command_line;
 mod commands;
 pub mod display;
 mod extended;
 mod file;
 mod files;
+mod maps;
+mod more;
+pub mod pattern;
 mod recovery;
+mod replace;
 mod settings;
 mod substitute;
 #[cfg(test)]
 mod tests;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
-pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
+pub use columns::Columns;
+pub use maps::{Mapping, Typist, SPECIAL};
+pub use pattern::Pattern;
 use std::{
     borrow::Cow,
     io::{self, BufRead, BufReader, IsTerminal, Write},
@@ -103,13 +111,33 @@ pub struct Editor {
     index: usize,
     settings: settings::Settings,
     recovery: recovery::Recovery,
-    maps: extended::Maps,
+    maps: maps::Maps,
+    /// What types the keys of :normal.
+    pub typist: Option<Box<dyn Typist>>,
+    /// Whether the last command left the cursor where it goes, where an undo by number
+    /// went, and whether the text is another file's.
+    pub typed: bool,
+    pub loaded: bool,
+    pub went: Option<(usize, Option<usize>)>,
+    /// What :messages shows.
+    pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
     recovering: bool,
     open_mode: bool,
     renamed: bool,
     last_pattern: Vec<u8>,
+    /// The last pattern in the form that searches, with what it was made from.
+    compiled: Option<(Made, Rc<Pattern>)>,
+    /// A screen editor's column, and the text that it has selected.
+    pub cursor: usize,
+    pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
+    /// Whether the screen asks before each change of a substitution that wants it, and the
+    /// ones that wait for an answer.
+    pub ask: bool,
+    asking: std::collections::VecDeque<replace::Asking>,
+    /// How many matches a command has substituted, and on how many lines.
+    substituted: (usize, usize),
     last_shell: Vec<u8>,
     last_command: Vec<u8>,
     /// What the last error was about.
@@ -135,6 +163,9 @@ pub struct Editor {
     /// regular file.
     script_lines: Option<Rc<LineCount>>,
 }
+
+/// A pattern's text, whether case counts, and the options that change what it means.
+type Made = (Vec<u8>, Option<bool>, [bool; 3]);
 
 /// Lines consumed from a reader: the newlines, and one more for a last line
 /// without one.

@@ -1,7 +1,6 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
-mod classes;
 mod display;
 mod edit;
 mod insert;
@@ -10,6 +9,7 @@ mod object;
 mod operate;
 #[cfg(test)]
 mod tests;
+mod typing;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, OptionValue, Spec};
@@ -101,7 +101,6 @@ fn words<'a>(table: &[Spec], args: &'a [OsString]) -> Result<Words<'a>, OsString
 }
 
 pub fn run_with_args(
-
     name: &str,
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
@@ -267,6 +266,7 @@ pub fn run_with_args(
             editor.buffer.focus(1);
         }
     }
+    editor.typist = Some(Box::<Visual>::default());
     if script {
         return editor.session(None, &initial).into();
     }
@@ -276,16 +276,18 @@ pub fn run_with_args(
                 return diag.error(bu_diag::write_error(&e), 1);
             }
         }
+    }
+    let mut vi = Visual::new(editor);
+    if visual {
         for line in initial.drain(..) {
-            if let Err(e) = editor.command(&line, &mut io::empty(), &mut io::sink()) {
+            if let Err(e) = vi.ex(&line, &mut io::sink()) {
                 return diag.error(e, 1);
             }
-            if editor.done() {
+            if vi.editor.done() {
                 return ExitCode::SUCCESS;
             }
         }
     }
-    let mut vi = Visual::new(editor);
     while !vi.editor.done() {
         if !visual {
             let status = vi.editor.session(None, &initial);
@@ -400,7 +402,7 @@ fn screen(
             }
             active.draw_at(rows, cols, &lines, row, col)?;
         }
-        match read_input(&mut decoder, &mut tty, record)? {
+        match read_input(&mut decoder, &mut tty, record, vi.is_waiting())? {
             Input::Key(_) if screen.is_none() => screen = Some(resume()?),
             Input::Key(key) => {
                 let mut out = ExOutput {
@@ -459,7 +461,7 @@ fn screen(
                 None => tty.suspend()?,
             },
             Input::Eof => return Err(io::Error::other("terminal input closed")),
-            Input::Timeout => (),
+            Input::Timeout => vi.give_up(&mut io::sink()),
         }
     }
     Ok(None)
@@ -494,19 +496,26 @@ fn read_input(
     decoder: &mut Decoder,
     tty: &mut Terminal,
     record: Option<&std::fs::File>,
+    mapping: bool,
 ) -> io::Result<Input> {
+    // Vim's option timeoutlen: how long keys can wait for the rest of a mapping.
+    let limit = if mapping {
+        Duration::from_secs(1)
+    } else {
+        Duration::MAX
+    };
     let Some(mut file) = record else {
-        return decoder.read(tty, Duration::MAX);
+        return decoder.read_distinct_lf(tty, limit);
     };
     let mut expired = false;
     loop {
-        if let Some(key) = decoder.take(expired) {
+        if let Some(key) = decoder.take_distinct_lf(expired) {
             return Ok(Input::Key(key));
         }
         let wait = if decoder.is_waiting() {
             Duration::from_millis(50)
         } else {
-            Duration::MAX
+            limit
         };
         match tty.wait(wait)? {
             Event::Key(b) => {
@@ -514,11 +523,16 @@ fn read_input(
                 decoder.push(&[b]);
                 expired = false;
             }
+            Event::Timeout if !decoder.is_waiting() => return Ok(Input::Timeout),
             Event::Timeout => expired = true,
             Event::Resize => return Ok(Input::Resize),
             Event::Suspend => return Ok(Input::Suspend),
             Event::Signal(n) => return Ok(Input::Signal(n)),
-            Event::Eof => return Ok(decoder.take(true).map_or(Input::Eof, Input::Key)),
+            Event::Eof => {
+                return Ok(decoder
+                    .take_distinct_lf(true)
+                    .map_or(Input::Eof, Input::Key))
+            }
         }
     }
 }

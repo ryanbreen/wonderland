@@ -4,7 +4,10 @@ use crate::edit::{Result, Text, Visual, MAX_COUNT};
 use crate::insert::Edge;
 use crate::motion::{blank, first, next, prev, Keys, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::RegisterShape;
+use bu_lines::{
+    pattern::{Area, Place},
+    RegisterShape,
+};
 use bu_screen::Key;
 
 pub(crate) const TOO_LONG: &str = "Too much text";
@@ -563,6 +566,29 @@ impl Visual {
         }
         let _ = self.editor.buffer.mark(b'<', from.row, from.col);
         let _ = self.editor.buffer.mark(b'>', to.row, to.col);
+    }
+
+    /// The last selection, for \%V in a pattern.
+    pub(crate) fn selected_area(&self) -> Option<Area> {
+        let (from, to, shape, goal) = match (self.anchor, self.selected) {
+            (Some((anchor, shape)), _) => (anchor, self.pos, shape, self.goal),
+            (None, Some(last)) => (last.anchor, last.pos, last.shape, last.goal),
+            (None, None) => return None,
+        };
+        let (from, to) = (from.min(to), from.max(to));
+        let place = |p: Pos| Place {
+            row: p.row,
+            col: p.col,
+        };
+        Some(match shape {
+            Shape::Lines => Area::Lines(from.row, to.row),
+            Shape::Block => {
+                let to = self.clamp(to, true);
+                let block = self.block_between(self.clamp(from, true), to, goal.is_some());
+                Area::Block((block.top, block.bottom), (block.left, block.right))
+            }
+            _ => Area::Chars(place(from), place(to)),
+        })
     }
 
     pub(crate) fn select_again(&mut self) -> Result<()> {

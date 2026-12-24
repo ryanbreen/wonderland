@@ -3,17 +3,9 @@
 use crate::edit::Visual;
 use crate::motion::{next, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::coded;
+use bu_lines::{coded, Columns, Pattern};
 use std::io::Write;
 
-// POSIX.1-2024 ex, tabstop and list. Keep status and prompts independent
-// of the representation selected for buffer lines. As in Vim, list only
-// changes how a tab and the end of a line look.
-#[derive(Clone, Copy)]
-pub(crate) struct Columns {
-    tabstop: usize,
-    list: bool,
-}
 const PLAIN: Columns = Columns {
     tabstop: 8,
     list: false,
@@ -46,112 +38,56 @@ impl Mark {
     }
 }
 
-impl Columns {
-    fn cells(self, unit: Unit, col: usize) -> usize {
-        match unit {
-            _ if coded(unit).is_some() => 4,
-            Unit::Scalar('\t') if !self.list => self.tabstop - col % self.tabstop,
-            Unit::Scalar(c) if c.is_ascii_control() => 2,
-            Unit::Scalar(c) => bu_locale::wcwidth(c).max(0) as usize,
-            Unit::Invalid(_) => 4,
-        }
-    }
-    /// Each character's offset, column, and cells.
-    pub(crate) fn cells_of(self, line: &[u8]) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
-        let mut col: usize = 0;
-        line.unit_indices().map(move |(i, unit)| {
-            let cells = self.cells(unit, col);
-            let start = col;
-            col = col.saturating_add(cells);
-            (i, start, cells)
-        })
-    }
-    /// The offset of the character at a column, and how many cells are missing up to the
-    /// column: those from the start of a wide character, or after the end of the line.
-    pub(crate) fn reach(self, line: &[u8], column: usize) -> (usize, usize) {
-        let mut end = 0;
-        for (i, start, cells) in self.cells_of(line) {
-            end = start.saturating_add(cells);
-            if end > column {
-                return (i, column.saturating_sub(start));
-            }
-        }
-        (line.len(), column.saturating_sub(end))
-    }
-    pub(crate) fn width(self, line: &[u8]) -> usize {
-        line.units()
-            .fold(0usize, |col, u| col.saturating_add(self.cells(u, col)))
-    }
-    // POSIX vi, display cursor column. Command mode rests on the final cell of a tab.
-    pub(crate) fn column(self, line: &[u8], offset: usize) -> usize {
-        let start = self.width(&line[..offset]);
-        let span = match line[offset..].units().next() {
-            Some(tab @ Unit::Scalar('\t')) => self.cells(tab, start),
-            _ => 1,
-        };
-        start.saturating_add(span.saturating_sub(1))
-    }
-    pub(crate) fn at_column(self, line: &[u8], goal: usize) -> usize {
-        let mut col: usize = 0;
-        for (i, unit) in line.unit_indices() {
-            col = col.saturating_add(self.cells(unit, col));
-            if col > goal {
-                return i;
-            }
-        }
-        crate::motion::prev(line, line.len())
-    }
-    fn render(
-        self,
-        out: &mut Vec<u8>,
-        line: &[u8],
-        left: usize,
-        cols: usize,
-        mark: impl Fn(usize, usize, usize) -> Mark,
-    ) {
-        let mut col: usize = 0;
-        let mut shown = Mark::None;
-        let right = left.saturating_add(cols);
-        for (i, u) in line.unit_indices() {
-            let n = self.cells(u, col);
-            let end = col.saturating_add(n);
-            if end > right {
-                if matches!(u, Unit::Scalar('\t')) && !self.list {
-                    out.resize(out.len() + right.saturating_sub(col.max(left)), b' ');
-                }
-                col = end;
-                break;
-            }
-            if col < left {
-                col = end;
-                if col > left {
-                    out.resize(out.len() + col - left, b' ')
-                }
-                continue;
-            }
-            let wanted = mark(i, col, n);
-            if shown != wanted {
-                out.extend_from_slice(shown.off());
-                out.extend_from_slice(wanted.on());
-                shown = wanted;
-            }
-            if let Some(code) = coded(u) {
-                out.extend(code.bytes());
-                col = end;
-                continue;
-            }
-            match u {
-                Unit::Scalar('\t') if !self.list => out.resize(out.len() + n, b' '),
-                // ASCII caret notation.
-                Unit::Scalar(c) if c.is_ascii_control() => out.extend([b'^', c as u8 ^ 0x40]),
-                _ => out.extend_from_slice(&line[i..i + u.width()]),
+fn render(
+    columns: Columns,
+    out: &mut Vec<u8>,
+    line: &[u8],
+    left: usize,
+    cols: usize,
+    mark: impl Fn(usize, usize, usize) -> Mark,
+) {
+    let mut col: usize = 0;
+    let mut shown = Mark::None;
+    let right = left.saturating_add(cols);
+    for (i, u) in line.unit_indices() {
+        let n = columns.cells(u, col);
+        let end = col.saturating_add(n);
+        if end > right {
+            if matches!(u, Unit::Scalar('\t')) && !columns.list {
+                out.resize(out.len() + right.saturating_sub(col.max(left)), b' ');
             }
             col = end;
+            break;
         }
-        out.extend_from_slice(shown.off());
-        if self.list && (left..right).contains(&col) {
-            out.push(b'$');
+        if col < left {
+            col = end;
+            if col > left {
+                out.resize(out.len() + col - left, b' ')
+            }
+            continue;
         }
+        let wanted = mark(i, col, n);
+        if shown != wanted {
+            out.extend_from_slice(shown.off());
+            out.extend_from_slice(wanted.on());
+            shown = wanted;
+        }
+        if let Some(code) = coded(u) {
+            out.extend(code.bytes());
+            col = end;
+            continue;
+        }
+        match u {
+            Unit::Scalar('\t') if !columns.list => out.resize(out.len() + n, b' '),
+            // ASCII caret notation.
+            Unit::Scalar(c) if c.is_ascii_control() => out.extend([b'^', c as u8 ^ 0x40]),
+            _ => out.extend_from_slice(&line[i..i + u.width()]),
+        }
+        col = end;
+    }
+    out.extend_from_slice(shown.off());
+    if columns.list && (left..right).contains(&col) {
+        out.push(b'$');
     }
 }
 
@@ -190,6 +126,13 @@ impl Visual {
 
     /// Where the lines on the screen match the last search, with hlsearch.
     fn found_on_screen(&self, height: usize, here: Pos) -> Vec<Vec<(usize, usize)>> {
+        if let Some(((row, from), (_, to), _)) = self.editor.question() {
+            let mut found = vec![Vec::new(); height];
+            if let Some(found) = row.checked_sub(self.top).and_then(|at| found.get_mut(at)) {
+                found.push((from, to));
+            }
+            return found;
+        }
         let typing = self.typed_search();
         let all = self.editor.flag("hlsearch");
         if typing.is_none() && (self.unlit || !all) {
@@ -199,14 +142,16 @@ impl Visual {
             return Vec::new();
         };
         let matches = |row: usize| {
-            let line = self.editor.buffer.line(row).unwrap_or_default();
+            let buffer = &self.editor.buffer;
+            let line = buffer.line(row).unwrap_or_default();
             let mut found = Vec::new();
             let mut at = 0;
-            while let Ok(Some(hit)) = re.find_at_bytes(line, at) {
-                if all || Pos::new(row, hit.start) == here {
-                    found.push((hit.start, hit.end));
+            while let Ok(Some(hit)) = re.find_from(buffer, row, at) {
+                let span = Pattern::span(&hit, line);
+                if hit.from().row == row && (all || Pos::new(row, span.start) == here) {
+                    found.push((span.start, span.end));
                 }
-                at = hit.end.max(next(line, hit.start));
+                at = span.end.max(next(line, span.start));
                 if at >= line.len() {
                     break;
                 }
@@ -228,7 +173,7 @@ impl Visual {
     /// Where the search that is being typed goes, which the screen shows.
     fn preview(&self) -> Option<Pos> {
         let re = self.editor.search_again(self.typed_search()?)?;
-        self.search_with(&re, self.pos, self.asking == Some(b'?'), 1)
+        self.search_with(&re, self.pos, self.asking == Some(b'?'), false, 1)
             .ok()
     }
 
@@ -317,7 +262,7 @@ impl Visual {
                 out.extend_from_slice(b"\x1b[7m \x1b[27m")
             }
             let matched = found.get(i).map_or(&[][..], Vec::as_slice);
-            columns.render(out, text, left, available, |i, col, cells| {
+            render(columns, out, text, left, available, |i, col, cells| {
                 if selected(i, col, cells) {
                     Mark::Selected
                 } else if matched.iter().any(|&(from, to)| (from..to).contains(&i)) {
@@ -334,8 +279,13 @@ impl Visual {
             let shift = (column + 1).saturating_sub(cols);
             let mut text = vec![c];
             text.extend_from_slice(self.prompt.line());
-            PLAIN.render(status, &text, shift, cols, |_, _, _| Mark::None);
+            render(PLAIN, status, &text, shift, cols, |_, _, _| Mark::None);
             cursor = (rows, column - shift + 1);
+        } else if let Some((.., replacement)) = self.editor.question() {
+            let text = [b"replace with ", replacement, b" (y/n/a/q/l/^E/^Y)?"].concat();
+            status.clear();
+            render(PLAIN, status, &text, 0, cols, |_, _, _| Mark::None);
+            cursor = (rows, PLAIN.width(&text).min(cols - 1) + 1);
         } else if rows > 1 {
             let mode = self.mode();
             let msg: &[u8] = if !self.message.is_empty() {
@@ -351,7 +301,7 @@ impl Visual {
             } else {
                 b""
             };
-            PLAIN.render(status, msg, 0, cols, |_, _, _| Mark::None);
+            render(PLAIN, status, msg, 0, cols, |_, _, _| Mark::None);
             // view/suite readonly: reserve 18 columns for position and progress.
             let used = PLAIN.width(status);
             if used + 18 < cols {

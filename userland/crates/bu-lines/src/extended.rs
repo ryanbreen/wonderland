@@ -2,70 +2,15 @@
 use super::settings::{INVALID, UNKNOWN_OPTION};
 use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE};
 use std::{
-    collections::BTreeMap,
     ffi::OsStr,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
 };
 
-type Table = BTreeMap<Vec<u8>, Vec<u8>>;
-#[derive(Default)]
-pub(crate) struct Maps {
-    normal: Table,
-    insert: Table,
-    abbreviations: Table,
-}
 fn fields(s: &[u8]) -> impl Iterator<Item = &[u8]> {
     s.split(u8::is_ascii_whitespace).filter(|s| !s.is_empty())
 }
 impl Editor {
-    pub fn mapping(&self, insert: bool, prefix: &[u8]) -> (bool, Option<Vec<u8>>) {
-        let table = if insert {
-            &self.maps.insert
-        } else {
-            &self.maps.normal
-        };
-        (
-            table.keys().any(|key| key.starts_with(prefix)),
-            table.get(prefix).cloned(),
-        )
-    }
-    pub fn abbreviation(&self, word: &[u8]) -> Option<Vec<u8>> {
-        self.maps.abbreviations.get(word).cloned()
-    }
-    pub(crate) fn map_command(
-        &mut self,
-        ab: bool,
-        insert: bool,
-        remove: bool,
-        s: &[u8],
-        out: &mut dyn Write,
-    ) -> Result<()> {
-        let table = if ab {
-            &mut self.maps.abbreviations
-        } else if insert {
-            &mut self.maps.insert
-        } else {
-            &mut self.maps.normal
-        };
-        let end = s
-            .iter()
-            .position(u8::is_ascii_whitespace)
-            .unwrap_or(s.len());
-        let (key, rest) = s.split_at(end);
-        let value = rest.trim_ascii_start();
-        if remove {
-            table.remove(key).ok_or("Mapping not found")?;
-        } else if value.is_empty() {
-            for (k, v) in table.iter().filter(|(k, _)| k.starts_with(key)) {
-                out.write_all(&[k.as_slice(), b"\t", v, b"\n"].concat())
-                    .map_err(|_| WRITE)?;
-            }
-        } else {
-            table.insert(key.to_vec(), value.to_vec());
-        }
-        Ok(())
-    }
     pub fn macro_bytes(&mut self, key: u8) -> Result<Vec<u8>> {
         let reg = if key == b'@' {
             self.last_macro.ok_or("No previous macro")?
@@ -144,7 +89,7 @@ impl Editor {
         }
         writeln!(out).map_err(|_| WRITE)
     }
-    fn leave(&mut self, force: bool) -> Result<()> {
+    pub(crate) fn leave(&mut self, force: bool) -> Result<()> {
         if !force && self.buffer.modified() {
             if !self.flag("autowrite") {
                 return Err(MODIFIED);

@@ -843,11 +843,12 @@ impl Visual {
             start -= 1;
         }
         let name = line[start..p.col].to_vec();
-        if let Some(value) = self.editor.abbreviation(&name) {
+        if let Some(mapping) = self.editor.abbreviation(false, &name) {
             self.erase(Pos::new(p.row, start), p)?;
             self.insertion.forget(&name);
-            self.insert(&value)?;
-            self.insertion.typed.extend_from_slice(&value);
+            let text: Vec<u8> = mapping.keys;
+            let lines = text.iter().map(|&b| if b == b'\r' { b'\n' } else { b });
+            self.type_text(&lines.collect::<Vec<u8>>())?;
         }
         Ok(())
     }

@@ -36,11 +36,12 @@ set nomore undoreload=0 noswapfile viminfo= encoding=utf-8 lines=24 columns=80 s
 let s:out = []
 function s:Answer(case)
   call writefile(s:texts[a:case.name], 'doc', 'b')
-  set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr
+  set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr nogd nojs
+  mapclear | mapclear! | abclear | delmarks!
   silent edit! doc
   " The case before must not leave a selection for this one to repeat.
   keepjumps normal! vy
-  for name in split('"0123456789abz-', '\zs')
+  for name in split('"0123456789abxz-', '\zs')
     call setreg(name, [], 'v')
   endfor
   let @/ = ''
@@ -50,7 +51,7 @@ function s:Answer(case)
   endif
   delmarks!
   call cursor(a:case.row, a:case.col)
-  call feedkeys(a:case.keys, 'ntx')
+  call feedkeys(a:case.keys, 'tx')
   if col('.') > 1 && col('.') >= col('$')
     normal! $
   endif
