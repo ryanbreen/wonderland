@@ -435,6 +435,8 @@ struct Visit<'j, 'a> {
     kind: u8,
     /// The user named the server.
     own: bool,
+    /// The caller reads the file, and removes it if it does not stay.
+    lent: bool,
 }
 /// Whether a name is a pattern.
 fn wild(name: &[u8]) -> bool {
@@ -466,7 +468,7 @@ pub(super) fn linked(job: &mut Job<'_>, url: &Url) -> Result<()> {
 }
 /// What a file that does not stay has after its name, so that it takes the place
 /// of no other. One that gets a number needs nothing else.
-fn suffix(opt: &Options) -> &'static str {
+pub(super) fn suffix(opt: &Options) -> &'static str {
     match opt.delete && opt.replaces() {
         true => ".tmp",
         false => "",
@@ -481,6 +483,7 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
+        lent: false,
     };
     let path = plain.path().to_vec();
     let name = url::decode(&path[plain.dir().len()..]);
@@ -506,6 +509,7 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
         own,
+        lent: true,
     };
     if plain.path().ends_with(b"/") || kind == b'd' {
         return visit.directory(&plain, target);
@@ -833,15 +837,21 @@ impl<'a> Visit<'_, 'a> {
         if opt.checks() {
             return Ok(());
         }
-        if opt.output.is_none() {
-            target.stamp(self.job, item.and_then(|item| item.time))?;
-        }
         if let (true, Some(item), Some(file)) = (opt.keep_mode, known, &target.file) {
-            file.set_permissions(std::fs::Permissions::from_mode(item.mode))?;
+            let mode = std::fs::Permissions::from_mode(item.mode);
+            if file.set_permissions(mode).is_err() {
+                let name = target.shown(opt);
+                opt.note(format_args!("Failed to set permissions for {name}.\n"));
+            }
+        }
+        if opt.output.is_none() {
+            target.stamp(self.job, item.and_then(|item| item.time));
         }
         if opt.delete && opt.output.is_none() {
-            opt.say(format_args!("Removing {}.\n", target.shown(opt)));
-            target.remove()?;
+            if !self.lent {
+                opt.say(format_args!("Removing {}.\n", target.shown(opt)));
+                target.remove()?;
+            }
             return Ok(());
         }
         self.note(url, target);

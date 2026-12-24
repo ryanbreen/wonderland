@@ -153,6 +153,12 @@ site-start-past	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 site-list-untyped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 ftp-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 ftp-list-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-unlink-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-unlink-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-spider-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-start-error	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-deleted-backups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-deleted-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 web-hsts-nowhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 web-hsts-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 lacks-dns-servers	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --dns-servers=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2

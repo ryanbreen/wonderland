@@ -170,6 +170,71 @@ fn a_file_that_starts_later() {
     assert_eq!(place.read("h"), digits(""));
 }
 
+/// The original's requests for these pages with --start-pos, with -O and without.
+/// The suite's site honors no range for a page and has no robots.txt.
+#[test]
+fn links_and_rules_start_where_the_file_does() {
+    // The whole of a text, or the part of it that a request asks for.
+    let ranged = |body: &str, fields: &str| {
+        let from = fields.lines().find_map(|f| f.strip_prefix("Range: bytes="));
+        let from: usize = from.map_or(0, |from| from.trim_end_matches('-').parse().unwrap());
+        let reply = html(&body[from..]);
+        let part = format!(
+            "206 Partial Content\r\nContent-Range: bytes {from}-{}/{}",
+            body.len() - 1,
+            body.len()
+        );
+        match from {
+            0 => reply,
+            _ => reply.replace("200 OK", &part),
+        }
+    };
+    const PAGE: &str = "0123<a href=/no>n</a><a href=/yes>y</a>";
+    const RULES: &str = "User-agent: *\nDisallow: /no\n";
+    for (page, rules, note, cut) in [
+        // Which of the two the server sends whole, whatever part is asked for.
+        (true, false, "####\n", false),
+        (false, true, "####\n", false),
+        (false, false, "####\n", false),
+        (false, false, "####\n", true),
+        // The first line loses its name, and with it the rule.
+        (false, false, "", false),
+        (false, true, "", false),
+    ] {
+        let place = Place::new("rules");
+        let out = place.path("f");
+        let dir = format!("-P{}", place.path("d"));
+        for to in [["-O", &out], ["-nH", &dir]] {
+            let turns = Mutex::new([0; 2]);
+            let site = Site::new(move |line, fields| {
+                let (at, whole, body) = match line {
+                    "GET /" => (0, page, PAGE.to_owned()),
+                    "GET /robots.txt" => (1, rules, format!("{note}{RULES}")),
+                    _ => return status("404 Not Found", ""),
+                };
+                let reply = ranged(&body, if whole { "" } else { fields });
+                let turn = &mut turns.lock().unwrap()[at];
+                *turn += 1;
+                match cut && *turn == 1 {
+                    true => reply[..reply.len() - 12].to_owned(),
+                    false => reply,
+                }
+            });
+            let url = format!("http://{}/", site.origin);
+            let args = ["-qr", "--waitretry=0", "--start-pos=4", to[0], to[1], &url];
+            assert_eq!(wget(&args), 8, "{to:?}");
+            let lines = site.lines();
+            assert!(lines.contains(&"GET /yes".into()), "{lines:?}");
+            let barred = !lines.contains(&"GET /no".into());
+            assert_eq!(barred, !note.is_empty(), "{page} {rules} {cut} {to:?}");
+        }
+        assert_eq!(
+            place.read("f"),
+            format!("{}{}", &PAGE[4..], &format!("{note}{RULES}")[4..])
+        );
+    }
+}
+
 #[test]
 fn a_part_is_as_long_as_the_server_said() {
     // The end of the chunks comes too early, and once more it does not.

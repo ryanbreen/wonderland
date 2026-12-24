@@ -69,7 +69,8 @@ reads no settings file.
 Combine all downloads in FILE. Use a single dash for standard output.
 Except when continuing, truncate FILE before downloading.
 Recursive downloads with this option need a regular file. FILE gets the
-time that the server gives.
+time that the server gives. Only its owner can set that. For anyone else there
+is a message, and the download counts all the same.
 .TP
 .BI "\-P, \-\-directory\-prefix=" DIR
 Save files below DIR, and make it if needed.
@@ -90,8 +91,13 @@ FILE.2, up to N. A file that
 continues stays where it is, where GNU wget moves it and saves only the rest.
 .TP
 .B \-\-unlink
-Remove a file that exists before writing it again, so that its other links
-keep what they have, and a symbolic link gives way to a file. With
+Remove a file that exists before writing it again, as
+.B \-N
+and
+.B \-r
+do, so that its other links keep what they have, and a symbolic link gives way
+to a file. A plain download still takes the next free number, and leaves the
+file alone. With
 .B \-\-backups
 the file is moved, not removed, and one that
 .B \-c
@@ -99,7 +105,9 @@ continues stays. The file of
 .B \-O
 always goes, so with
 .B \-c
-its download starts over.
+its download starts over. In a directory that the user cannot change, that file
+stays and is written again, and so is the target of a symbolic link there, as
+in GNU wget.
 .TP
 .BI "\-\-restrict\-file\-names=" LIST
 Escape what these systems cannot have in names: unix (the default), windows, or
@@ -117,7 +125,8 @@ Leave out the first SIZE bytes of each file. The rest replaces a file that is
 there. A robots.txt file and a list for
 .B \-i
 from a server lose their first bytes too, as in GNU wget, so their first lines
-may no longer count. After a lost connection another try goes on where the last
+may no longer count, and neither do links in the first bytes of a page. After a
+lost connection another try goes on where the last
 one ended, where GNU wget saves the first part twice.
 .TP
 .B \-\-no\-use\-server\-timestamps
@@ -465,7 +474,13 @@ Follow links from HTML pages to FTP servers.
 .TP
 .B \-\-delete\-after
 Remove each file once it is complete and its links are known. It has a name of
-its own until then, so a file that is here already stays.
+its own until then, so a file that is here already stays. Only a file from an
+FTP server with
+.B \-\-backups
+takes the name of the one here, which moves to FILE.1 in place of an older one,
+as in GNU wget. A list for
+.B \-i
+from a server is read and not removed.
 .TP
 .B \-nd, \-\-no\-directories
 Save all files in one directory, and number those with the same name.
@@ -496,7 +511,9 @@ a page for
 .B \-i
 from a server stays as NAME.tmp.tmp. Without
 .B \-r
-such a list is not retrieved, so its URLs are not tested.
+such a list is not retrieved, so its URLs are not tested. With
+.B \-O
+they are not tested either, because the list is not kept.
 .TP
 .B \-\-no\-passive\-ftp
 Let the FTP server open the data connection.

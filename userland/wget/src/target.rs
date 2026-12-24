@@ -194,7 +194,7 @@ pub(super) struct Target {
     /// How much of the file is there already.
     pub offset: u64,
     /// Where the output begins in the file, for --start-pos.
-    lead: u64,
+    pub lead: u64,
     /// The size of the header before the file, for --save-headers, once that is
     /// there.
     header: Option<u64>,
@@ -217,7 +217,7 @@ impl Options {
     /// Whether a download that finds its name taken replaces that file.
     /// Others take the next free number.
     pub fn replaces(&self) -> bool {
-        self.resume || self.timestamp || self.unlink || self.walks() && self.tree()
+        self.resume || self.timestamp || self.walks() && self.tree()
     }
     /// The name of a file as the messages have it.
     pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> String {
@@ -451,14 +451,17 @@ impl Target {
     }
     /// The text that a download saved. With -O it begins where the file does in
     /// the output, and one that takes nothing back has none. Another file of the
-    /// same name is not it.
+    /// same name is not it, as that of -O with --spider, which saves nothing there.
     pub fn text(&self, job: &Job) -> Result<Vec<u8>> {
         let opt = job.opt;
         let mut text = Vec::new();
         if self.onward {
             return Ok(text);
         }
-        let own = self.written || self.file.is_some() || job.output.is_some();
+        let own = match self.single {
+            true => job.output.is_some(),
+            false => self.written || self.file.is_some(),
+        };
         if !own && (!opt.no_clobber || opt.checks()) {
             return Err(io::Error::from_raw_os_error(ENOENT));
         }
@@ -590,7 +593,7 @@ impl Target {
             self.locate(job, url)?;
         }
         if !stays && self.suffix.is_empty() {
-            let old = self.file.take().is_some() || self.linked();
+            let old = self.file.take().is_some() || opt.replaces() && self.linked();
             if opt.unlink && opt.backups == 0 && old {
                 entry(&self.parent, &self.name).remove(false)?;
             }
@@ -738,16 +741,21 @@ impl Target {
             None => Box::new(io::sink()),
         }
     }
-    /// Give the file the time that the server has for it.
-    pub fn stamp(&self, job: &Job, time: Option<SystemTime>) -> Result<()> {
+    /// Give the file the time that the server has for it. Only its owner can, and
+    /// the file is complete without it.
+    pub fn stamp(&self, job: &Job, time: Option<SystemTime>) {
         let output = job.output.as_ref().filter(|_| self.single);
         let file = output.or(self.file.as_ref());
         let (Some(file), Some(time)) = (file, time.filter(|_| !job.opt.no_times)) else {
-            return Ok(());
+            return;
         };
-        if file.metadata()?.is_file() {
-            file.set_modified(time)?;
+        let set = |file: &File| match file.metadata()?.is_file() {
+            true => file.set_modified(time),
+            false => Ok(()),
+        };
+        if let Err(error) = set(file) {
+            let (name, reason) = (self.shown(job.opt), bu_inet::reason(&error));
+            job.opt.note(format_args!("utime({name}): {reason}\n"));
         }
-        Ok(())
     }
 }

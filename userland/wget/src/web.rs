@@ -506,6 +506,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                 if opt.checks() && self.want.list {
                     // Nothing comes, so there is no file for the time being.
                     self.target.suffix.clear();
+                } else if opt.delete && !opt.checks() {
+                    self.target.suffix = ftp::suffix(opt).into();
                 }
                 // The first URL is that of a list. Links have their own way.
                 let own = self.hops == 0;
@@ -877,7 +879,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let kind = Some(page(&reply).unwrap_or(Kind::Html));
         self.html = kind == Some(Kind::Html);
         let fresh = !self.target.written;
-        if !partial && fresh && had > 0 && length.is_some_and(|n| n <= had) {
+        if fine && !partial && fresh && had > 0 && length.is_some_and(|n| n <= had) {
             return self.complete(kind);
         }
         let rest = if partial {
@@ -919,16 +921,21 @@ impl<'a> Fetch<'_, '_, 'a> {
         let status = reply.status;
         let text = String::from_utf8_lossy(&reply.reason).into_owned();
         let packed = packed(opt, &reply) && !partial;
-        // The links of the whole file, or none yet if a part of it came.
+        // A part can be the start of what this run saves, for --start-pos, or go
+        // on with an earlier try. Otherwise the file has what came before it.
         let reads = self.want.reads && fine;
-        let mut tee = Tee {
-            links: kind
-                .filter(|_| reads && !partial)
-                .and_then(|kind| kind.links(opt, Some(&reply))),
-            text: match partial {
-                false => self.want.rules.then(Vec::new),
-                // The rest of what an earlier try began.
-                true => self.text.take(),
+        let mut tee = match !partial || had == self.target.lead {
+            true => Tee {
+                links: kind
+                    .filter(|_| reads)
+                    .and_then(|kind| kind.links(opt, Some(&reply))),
+                text: self.want.rules.then(Vec::new),
+                skip: if partial { 0 } else { self.target.lead },
+            },
+            false => Tee {
+                links: self.links.take(),
+                text: self.text.take(),
+                skip: 0,
             },
         };
         let first = self.first.clone();
@@ -965,7 +972,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let failed = out.error.take().or(sent.err());
         drop(out);
-        self.text = tee.text;
+        (self.links, self.text) = (tee.links, tee.text);
         let spent = meter.finish();
         input.record(result.is_err() || failed.is_some());
         self.job.spent += spent;
@@ -993,7 +1000,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         };
         input.keep();
         self.job.received = self.job.received.saturating_add(wire);
-        self.target.stamp(self.job, time)?;
+        self.target.stamp(self.job, time);
         if !fine {
             self.error(status, &text);
             return Err(told(8));
@@ -1010,10 +1017,9 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.finish(start + size, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
-        if partial {
+        if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);
         }
-        self.links = tee.links;
         Ok(Step::Done)
     }
     /// The last line about a file.
@@ -1189,6 +1195,8 @@ fn announced(reply: &Response) -> Option<u64> {
 struct Tee {
     links: Option<Links>,
     text: Option<Vec<u8>>,
+    /// How much of the start --start-pos leaves out of the file, and so here.
+    skip: u64,
 }
 /// The output of a transfer, which remembers its own errors.
 struct Sink<'a, W> {
@@ -1203,12 +1211,15 @@ impl<W: Write> Write for Sink<'_, W> {
             self.error = Some(error);
             return Err(kind.into());
         }
+        let skip = self.tee.skip.min(data.len() as u64);
+        self.tee.skip -= skip;
+        let saved = &data[skip as usize..];
         if let Some(links) = &mut self.tee.links {
-            links.write_all(data)?;
+            links.write_all(saved)?;
         }
         if let Some(text) = &mut self.tee.text {
             let room = (RULES as usize).saturating_sub(text.len());
-            text.extend(&data[..data.len().min(room)]);
+            text.extend(&saved[..saved.len().min(room)]);
         }
         Ok(data.len())
     }
