@@ -5312,6 +5312,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-fmt",
+ "bu-locale",
  "bu-opt",
  "bu-quote",
  "bu-sys",

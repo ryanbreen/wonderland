@@ -145,6 +145,17 @@ keeps the settings of
 .B set
 to it.
 .PP
+.B printf
+is as in
+.BR printf (1),
+but %q puts a backslash before each character that needs one, and \ec ends the
+output only in the text of %b, not in the format.
+.PP
+.B $(<FILE)
+is the text of the file, like
+.BR "$(cat FILE)" ,
+without another program.
+.PP
 .B read
 takes a backslash as it is with \-r, and ends at another character than a newline
 with \-d CHARACTER. With \-n COUNT it reads at most that many characters, and with

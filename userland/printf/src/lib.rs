@@ -216,7 +216,11 @@ impl<'a> Arguments<'a> {
                         escape::expand(&mut data, value, Mode::Argument(self.charset))
                     }
                     Some(value) => {
-                        data = Style::ShellEscape.quote_in(value, self.charset);
+                        data = if self.shell {
+                            backslashes(value, self.charset)
+                        } else {
+                            Style::ShellEscape.quote_in(value, self.charset)
+                        };
                         Ok(true)
                     }
                 };
@@ -249,6 +253,59 @@ impl<'a> Arguments<'a> {
         }
         Ok(true)
     }
+}
+
+/// Quote text as shells do: a backslash before each character that needs one,
+/// and `$'...'` around text with characters that are not printable.
+fn backslashes(text: &[u8], charset: Charset) -> Vec<u8> {
+    if text.is_empty() {
+        return b"''".to_vec();
+    }
+    let printable =
+        |unit: Unit| matches!(unit, Unit::Scalar(c) if bu_locale::Class::Print.matches(c));
+    let mut out = Vec::new();
+    if charset.units(text).all(printable) {
+        for (i, &b) in text.iter().enumerate() {
+            let special = match b {
+                b'#' => i == 0,
+                b'~' => i == 0 || matches!(text[i - 1], b'=' | b':'),
+                _ => b" !\"$&'()*,;<>?[\\]^`{|}".contains(&b),
+            };
+            if special {
+                out.push(b'\\');
+            }
+            out.push(b);
+        }
+        return out;
+    }
+    out.extend(b"$'");
+    for (i, unit) in charset.unit_indices(text) {
+        let bytes = &text[i..i + unit.width()];
+        let letter = match bytes {
+            b"\x07" => b'a',
+            b"\x08" => b'b',
+            b"\t" => b't',
+            b"\n" => b'n',
+            b"\x0b" => b'v',
+            b"\x0c" => b'f',
+            b"\r" => b'r',
+            b"\x1b" => b'E',
+            b"\\" | b"'" => bytes[0],
+            _ if printable(unit) => {
+                out.extend(bytes);
+                continue;
+            }
+            _ => {
+                for b in bytes {
+                    out.extend(format!("\\{b:03o}").bytes());
+                }
+                continue;
+            }
+        };
+        out.extend([b'\\', letter]);
+    }
+    out.push(b'\'');
+    out
 }
 
 fn pad(out: &mut impl Write, data: &[u8], width: usize, left: bool) -> io::Result<()> {
@@ -343,7 +400,10 @@ fn render(
             out.write_all(&input[..i])?;
             let marker = input[i];
             input = &input[i + 1..];
-            if marker == b'\\' {
+            if marker == b'\\' && shell && input.starts_with(b"c") {
+                // Only the text of %b ends the output.
+                out.write_all(b"\\")?;
+            } else if marker == b'\\' {
                 if !escape::one(out, &mut input, Mode::Format(charset))? {
                     return Ok(args.failed);
                 }
@@ -381,7 +441,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 
 /// The built-in of a shell. The GNU command refuses flags that a conversion
 /// of text does not use, a width or a precision for `%b`, and a quote alone as
-/// a number, and it warns about text that it leaves out. CHARSET is that of the
+/// a number, and it warns about text that it leaves out. It also stops at `\c`
+/// in the format, and has another style for `%q`. CHARSET is that of the
 /// variables of the shell.
 pub fn builtin(argv: impl Iterator<Item = OsString>, charset: Charset) -> ExitCode {
     run(argv, true, charset)
