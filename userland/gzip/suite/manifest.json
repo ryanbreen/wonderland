@@ -446,6 +446,7 @@
         "-L"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "has-suffix", "argv": ["-n", "a.gz", "b"], "source": "gnu", "fixture": "has-suffix", "tree": ["a.gz", "b"]}
   ]
 }
