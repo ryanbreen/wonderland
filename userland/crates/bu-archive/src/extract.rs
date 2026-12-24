@@ -274,8 +274,6 @@ pub struct Root {
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
-    /// The mode and lists of the top directory, to set after all else, with --acls.
-    top: Option<(u32, tar::acls::Labels)>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
     pub source: Option<std::path::PathBuf>,
     /// What messages put before a member's name.
@@ -305,7 +303,6 @@ impl Root {
             symlinks: BTreeMap::new(),
             dirs: BTreeMap::new(),
             active: vec![],
-            top: None,
             source: None,
             prefix: vec![],
             skipped: false,
@@ -407,17 +404,6 @@ impl Root {
     fn restore_directory(&self, name: &[u8], attr: &Attr) -> Result<()> {
         let (parent, leaf) = self.parent(name, false)?;
         attr.apply_member(&directory(&parent, &leaf, false)?, self.tar.then_some(name))
-    }
-    pub(super) fn root_xattrs(&mut self, o: &Options, e: &Entry) {
-        if !matches!(
-            o.extraction.choice,
-            Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files")
-        ) {
-            tar::xattrs::restore(o, &self.root, e);
-            if o.labels.acls {
-                self.top = Some((self.mode(o, e), e.labels.clone()));
-            }
-        }
     }
     /// The permissions a member gets.
     fn mode(&self, o: &Options, e: &Entry) -> u32 {
@@ -558,12 +544,14 @@ impl Root {
         if matches!(e.kind(), CHAR | BLOCK) && !self.privileged {
             return Err(bad("device requires privilege"));
         }
-        if e.name == b"." && e.kind() == DIR && o.extraction.top.is_some() {
-            self.root_xattrs(o, e);
+        // The directory that receives the members gets its attributes, and keeps the
+        // files that it has, with --recursive-unlink too.
+        if o.tar && e.name == b"." && e.kind() == DIR {
             if !matches!(
                 o.extraction.choice,
-                Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files")
+                Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files" | "keep-newer-files")
             ) {
+                tar::xattrs::restore(o, &self.root, e);
                 self.dirs.insert(e.name.clone(), attr);
             }
             if o.incremental {
@@ -694,14 +682,25 @@ impl Root {
                 failure.get_or_insert(err);
             }
         }
+        let top = self.dirs.remove(b".".as_slice());
         // Reverse byte order places descendants before parents.
         for (name, attr) in self.dirs.iter().rev() {
             if let Err(err) = self.restore_directory(name, attr) {
                 failure.get_or_insert(err);
             }
         }
-        if let Some((mode, lists)) = &self.top {
-            lists.restore_acls(b".", &self.root, *mode, true);
+        // The top directory comes last, since its mode can bar the way to the others.
+        if let Some(attr) = top {
+            if let Err(err) = attr.apply_member(&self.root, Some(b".")) {
+                failure.get_or_insert_with(|| {
+                    // Any other error has been reported.
+                    if err.raw_os_error().is_none() {
+                        return err;
+                    }
+                    let why = bu_diag::file_error(&err);
+                    replace::message(b".", &format!("Cannot change mode or time: {why}"))
+                });
+            }
         }
         failure.map_or(Ok(()), Err)
     }
