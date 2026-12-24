@@ -51,7 +51,7 @@ fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
 
 /// The caller passes one of the requests that mod.rs admits, each of which
 /// reads and writes at most the record it names: an ifreq, an in6_ifreq, an
-/// arpreq, or an rtentry or ifconf whose pointer mod.rs has set.
+/// in6_rtmsg, an arpreq, or an rtentry or ifconf whose pointer mod.rs has set.
 pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<()> {
     let domain = match family {
         super::Family::Inet => AF_INET,

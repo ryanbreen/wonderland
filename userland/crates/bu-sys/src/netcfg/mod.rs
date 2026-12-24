@@ -30,6 +30,8 @@ pub const RTENTRY: usize = 120;
 /// The size of struct in6_ifreq: an address, the length of its prefix, and
 /// the index of the interface.
 pub const IN6_IFREQ: usize = 24;
+/// The size of struct in6_rtmsg on LP64 hosts.
+pub const IN6_RTMSG: usize = 80;
 /// Where struct rtentry holds its device-name pointer.
 const RT_DEV: std::ops::Range<usize> = 88..96;
 
@@ -143,6 +145,12 @@ pub fn route(add: bool, rtentry: &mut [u8; RTENTRY], device: Option<&[u8]>) -> R
     rtentry[RT_DEV].copy_from_slice(&pointer.to_ne_bytes());
     let request = if add { SIOCADDRT } else { SIOCDELRT };
     backend::ioctl(Family::Inet, request, rtentry)
+}
+
+/// Add or delete one IPv6 route: ipv6(7)'s in6_rtmsg, which has no pointer.
+pub fn route6(add: bool, message: &mut [u8; IN6_RTMSG]) -> Result<()> {
+    let request = if add { SIOCADDRT } else { SIOCDELRT };
+    backend::ioctl(Family::Inet6, request, message)
 }
 
 /// Send one rtnetlink(7) request to the kernel and return its first reply,

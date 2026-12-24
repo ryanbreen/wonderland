@@ -343,12 +343,11 @@ impl Net {
     }
     /// Add or delete an IPv6 address: ipv6(7)'s in6_ifreq.
     pub fn address6(&mut self, dev: &[u8], add: bool, ip: Ipv6Addr, length: u8) -> Result<()> {
-        let mut index = ifreq(dev)?;
-        self.request(0x8933, &mut index)?;
+        let index = self.index(dev)?;
         let mut record = [0; bu_sys::netcfg::IN6_IFREQ];
         record[..16].copy_from_slice(&ip.octets());
         record[16..20].copy_from_slice(&u32::from(length).to_ne_bytes());
-        record[20..].copy_from_slice(&index[16..20]);
+        record[20..].copy_from_slice(&index.to_ne_bytes());
         let op = if add { 0x8916 } else { 0x8936 };
         self.exchange(op, &mut record, |r| bu_sys::netcfg::address6(add, r))
     }
@@ -410,18 +409,12 @@ impl Net {
             .as_ref()
             .map_or(cfg!(target_os = "breenix"), |r| r.netlink.is_empty())
         {
-            // bu-sys sets the rtentry's device pointer for a live call, so
-            // a replayed record holds zero there and carries the device's
-            // name after the rtentry instead.
-            let mut entry = wire::route_entry(dest, gateway, metric)?;
-            let op = if add { 0x890b } else { 0x890c };
-            if let (Some(d), true) = (dev, self.replay.is_some()) {
-                let mut record = [0u8; 120 + 16];
-                record[..120].copy_from_slice(&entry);
-                record[120..120 + name(d)?.len()].copy_from_slice(d);
-                return self.send(op, &mut record, |_| Err(invalid()));
-            }
-            return self.send(op, &mut entry, |e| bu_sys::netcfg::route(add, e, dev));
+            let (IpAddr::V4(to), IpAddr::V4(mask)) = (dest.address(), dest.netmask()) else {
+                return Err(invalid());
+            };
+            let flags = u16::from(dest.prefix_len() == 32) << 2;
+            let entry = wire::route_entry(to, mask, gateway, flags, metric)?;
+            return self.route_entry(add, entry, dev);
         }
         let req = wire::route(add, dest, gateway, index, metric)?;
         if let Some(r) = &mut self.replay {
@@ -438,6 +431,59 @@ impl Net {
         let reply = bu_sys::netcfg::rtnetlink(&req)?;
         ack(&reply[..wire::length(&reply)?])
     }
+}
+impl Net {
+    /// SIOCADDRT and SIOCDELRT, for IPv4.
+    pub fn route_entry(
+        &mut self,
+        add: bool,
+        mut entry: [u8; 120],
+        dev: Option<&[u8]>,
+    ) -> Result<()> {
+        let op = if add { 0x890b } else { 0x890c };
+        let Some(d) = dev else {
+            return self.send(op, &mut entry, |e| bu_sys::netcfg::route(add, e, None));
+        };
+        // bu-sys sets the rtentry's device pointer for a live call, so a
+        // record holds zero there and carries the device's name after the
+        // rtentry instead.
+        let mut record = [0u8; 120 + 16];
+        record[..120].copy_from_slice(&entry);
+        record[120..120 + name(d)?.len()].copy_from_slice(d);
+        self.send(op, &mut record, |_| {
+            bu_sys::netcfg::route(add, &mut entry, dev)
+        })
+    }
+    /// The same for IPv6: ipv6(7)'s in6_rtmsg.
+    pub fn route6(&mut self, add: bool, route: &Route6) -> Result<()> {
+        let mut record = [0; bu_sys::netcfg::IN6_RTMSG];
+        record[..16].copy_from_slice(&route.to.octets());
+        let gateway = route.gateway.unwrap_or(Ipv6Addr::UNSPECIFIED);
+        record[32..48].copy_from_slice(&gateway.octets());
+        record[52..54].copy_from_slice(&u16::from(route.length).to_ne_bytes());
+        record[56..60].copy_from_slice(&route.metric.to_ne_bytes());
+        // Up, through a gateway, and to one host.
+        let flags =
+            1 | u32::from(route.gateway.is_some()) << 1 | u32::from(route.length == 128) << 2;
+        record[72..76].copy_from_slice(&flags.to_ne_bytes());
+        record[76..].copy_from_slice(&route.index.to_ne_bytes());
+        let op = if add { 0x890b } else { 0x890c };
+        self.send(op, &mut record, |r| bu_sys::netcfg::route6(add, r))
+    }
+    /// SIOCGIFINDEX.
+    pub fn index(&self, dev: &[u8]) -> Result<u32> {
+        let mut buf = ifreq(dev)?;
+        self.request(0x8933, &mut buf)?;
+        Ok(u32::from_ne_bytes([buf[16], buf[17], buf[18], buf[19]]))
+    }
+}
+/// A route to an IPv6 network. No device has the index 0.
+pub struct Route6 {
+    pub to: Ipv6Addr,
+    pub length: u8,
+    pub gateway: Option<Ipv6Addr>,
+    pub metric: u32,
+    pub index: u32,
 }
 /// Refuse live network work on a host whose kernel takes none of these
 /// requests and publishes no proc(5) network tables.

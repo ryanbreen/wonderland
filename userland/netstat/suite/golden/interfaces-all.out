@@ -1,0 +1,15 @@
+Kernel Interface table
+Iface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg
+erspan0          1450        0      0      0 0             0      0      0      0 BM
+gre0             1476        0      0      0 0             0      0      0      0 O
+gretap0          1462        0      0      0 0             0      0      0      0 BM
+ip6_vti0         1428        0      0      0 0             0      0      0      0 O
+ip6gre0          1448        0      0      0 0             0      0      0      0 O
+ip6tnl0          1452        0      0      0 0             0      0      0      0 O
+ip_vti0          1480        0      0      0 0             0      0      0      0 O
+lo              65536        0      0      0 0             0      0      0      0 LRU
+sit0             1480        0      0      0 0             0      0      0      0 O
+test0            1500        0      0      0 0             0      0      0      0 BORU
+test0:1          1500      - no statistics available -                        BORU
+test9            1400        0      0      0 0             0      0      0      0 BO
+tunl0            1480        0      0      0 0             0      0      0      0 O

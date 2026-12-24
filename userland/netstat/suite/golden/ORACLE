@@ -1,7 +1,60 @@
-listeners	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat	net-tools 2.10-1.3
-routes	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat	net-tools 2.10-1.3
-interfaces	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat	net-tools 2.10-1.3
-family	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat	net-tools 2.10-1.3
-counters	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat -s	net-tools 2.10-1.3; manual: the counters are the host's own, so a replay fixture stands in for /proc/net/snmp; run in the image, where the Tcp lines have the golden's layout
-bound	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat -tulpn	net-tools 2.10-1.3; manual: the sockets and owners are the host's own, so a replay fixture stands in for /proc; run in the image as root with a TCP listener and a UDP socket bound; the golden keeps the reference's layout, with the fixture's values in place of the host's (PID/Program padded to 20)
-inet	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 netstat -A inet -tuln	net-tools 2.10-1.3; manual: the sockets are the host's own, so a replay fixture stands in for /proc; run in the image with TCP listeners on the IPv4 and IPv6 loopback addresses and a UDP socket on the IPv6 one, where -tuln listed tcp, tcp6, and udp6 rows and -A inet (also --protocol=inet and -Ainet) listed only the tcp row
+listeners	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+routes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+interfaces	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+connected	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+programs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+servers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+unix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+wide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+numeric-ports	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+numeric-hosts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+users	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+numeric-users	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+udplite	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+raw	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+inet6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+inet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+families	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+groups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+groups6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+groups-tcp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+route	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+route-both	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+interfaces-up	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+interfaces-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+interfaces-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat	net-tools 2.10-1.3
+timers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -ano	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+states	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -t	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+owners	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -anpex	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+wide-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -aenW	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+group-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -g -n	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -s	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics-tcp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -s -t	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics-udp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --statistics -u	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics-raw	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -sw	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics-sctp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -sS	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -s6	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics6-tcp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -s6t	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+statistics-unix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -sx	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-udp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -tu	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-raw6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -w6	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-unix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -A unix	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-groups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -gt	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-statistics	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -s	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-routes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -r	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-cache	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -rnC	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -v	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-ipx	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --ipx	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+no-ax25	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -A ax25,inet	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+masquerade	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -M	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+ddp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --ddp	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+route-unix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -r -A unix	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+two-families	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -A inet,	net-tools 2.10-1.3; manual: the reference printed this in the image, with the fixture's etc files and proc folder bound over the container's own
+refuse-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -j	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-unclear	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --num	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-two	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -r -i	net-tools 2.10-1.3; manual: the reference prints its usage alone
+refuse-sctp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -S	net-tools 2.10-1.3; manual: the reference lists them
+refuse-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --context	net-tools 2.10-1.3; manual: the reference says that the kernel has none
+refuse-bluetooth	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --l2cap	net-tools 2.10-1.3; manual: the reference says that it was built without it

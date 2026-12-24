@@ -4896,9 +4896,13 @@ dependencies = [
 name = "netstat"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "bu-proc",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -5630,7 +5634,11 @@ dependencies = [
 name = "route"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
+ "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "libbreenix",
 ]
 

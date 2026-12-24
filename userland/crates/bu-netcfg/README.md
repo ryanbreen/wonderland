@@ -22,8 +22,9 @@ even on missing files and malformed replies. Paths below are relative to the roo
   request, and each line `< HEX` after it is a message of the answer. A line
   `= ID PATH` names a control group. bcapture writes this file
   with the examples `ip-record` and `ss-record`, from what the capture
-  container's kernel answers. The example `ifconfig-record` writes there too,
-  where the replay reads the interfaces and changes them: `> OP HEX` is an
+  container's kernel answers. The examples `ifconfig-record`, `route-record`, and
+  `netstat-record` write there too, where the replay reads the interfaces and
+  changes them, or the IPv6 routes: `> OP HEX` is an
   interface request with its number and its bytes, and `< HEX` what the kernel
   wrote over them, or the four bytes of its errno.
   A question may repeat, and a change must come in its recorded turn. Without

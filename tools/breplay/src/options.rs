@@ -275,6 +275,9 @@ impl Inventory {
                 _ if program == "ifconfig" && form.starts_with('@') => {
                     plain && case.argv.iter().skip(1).any(|w| w == &form[1..])
                 }
+                _ if program == "route" && form.starts_with('@') => {
+                    case.argv.iter().any(|w| w == &form[1..])
+                }
                 // ss(8): a state filter names a state or a group after state.
                 "@state" if program == "ss" => case
                     .argv
@@ -360,6 +363,11 @@ impl Inventory {
             // The fixture root selects input data and is outside the tag inventory.
             if program == "findfs" && word == b"--sysroot" {
                 args.next();
+                continue;
+            }
+            // Words of a route, not clusters of options.
+            if program == "route" && matches!(word, b"-net" | b"-host") {
+                found.extend(self.spellings.get(word).map(|option| option.name));
                 continue;
             }
             if program == "find" && matches!(word, b"-exec" | b"-execdir" | b"-ok" | b"-okdir") {

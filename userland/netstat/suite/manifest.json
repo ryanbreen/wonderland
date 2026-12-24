@@ -37,43 +37,6 @@
       }
     },
     {
-      "id": "counters",
-      "argv": [
-        "-s"
-      ],
-      "source": "manual",
-      "fixture": "counters",
-      "env": {
-        "BU_NETCFG_ROOT": "."
-      }
-    },
-    {
-      "id": "bound",
-      "argv": [
-        "-tulpn"
-      ],
-      "source": "manual",
-      "fixture": "bound",
-      "env": {
-        "BU_NETCFG_ROOT": ".",
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "inet",
-      "argv": [
-        "-A",
-        "inet",
-        "-tulpn"
-      ],
-      "source": "manual",
-      "fixture": "inet",
-      "env": {
-        "BU_NETCFG_ROOT": ".",
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
       "id": "family",
       "argv": [
         "-A",
@@ -81,6 +44,643 @@
       ],
       "source": "gnu",
       "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "connected",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "all",
+      "argv": [
+        "-a",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "programs",
+      "argv": [
+        "-anpe"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "servers",
+      "argv": [
+        "-ltup"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "unix",
+      "argv": [
+        "-l",
+        "-x",
+        "-p"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "wide",
+      "argv": [
+        "-atW"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "numeric-ports",
+      "argv": [
+        "--numeric-ports",
+        "--tcp"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "numeric-hosts",
+      "argv": [
+        "--all",
+        "--numeric-h",
+        "--udp"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "users",
+      "argv": [
+        "-ate"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "numeric-users",
+      "argv": [
+        "-ate",
+        "--numeric-users"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "udplite",
+      "argv": [
+        "-anU"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "-wa"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet6",
+      "argv": [
+        "-an",
+        "--inet6"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "inet",
+      "argv": [
+        "-an4",
+        "ignored"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "families",
+      "argv": [
+        "-ln",
+        "-A",
+        "unix,inet"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "groups",
+      "argv": [
+        "-g"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "groups6",
+      "argv": [
+        "-gn6"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "groups-tcp",
+      "argv": [
+        "-gnt"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route",
+      "argv": [
+        "-r"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-both",
+      "argv": [
+        "-rnee",
+        "-6",
+        "-4"
+      ],
+      "source": "gnu",
+      "fixture": "sockets",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "interfaces-up",
+      "argv": [
+        "-i"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "interfaces-all",
+      "argv": [
+        "-ian"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "interfaces-long",
+      "argv": [
+        "--interfaces",
+        "--extend"
+      ],
+      "source": "gnu",
+      "fixture": "network",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "timers",
+      "argv": [
+        "-ano"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "states",
+      "argv": [
+        "-t"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "owners",
+      "argv": [
+        "-anpex"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "wide-numbers",
+      "argv": [
+        "-aenW"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "group-table",
+      "argv": [
+        "-g",
+        "-n"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics",
+      "argv": [
+        "-s"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-tcp",
+      "argv": [
+        "-s",
+        "-t"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-udp",
+      "argv": [
+        "--statistics",
+        "-u"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-raw",
+      "argv": [
+        "-sw"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-sctp",
+      "argv": [
+        "-sS"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics6",
+      "argv": [
+        "-s6"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics6-tcp",
+      "argv": [
+        "-s6t"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "statistics-unix",
+      "argv": [
+        "-sx"
+      ],
+      "source": "manual",
+      "fixture": "tables",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-udp",
+      "argv": [
+        "-tu"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-raw6",
+      "argv": [
+        "-w6"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-unix",
+      "argv": [
+        "-A",
+        "unix"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-groups",
+      "argv": [
+        "-gt"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-statistics",
+      "argv": [
+        "-s"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-routes",
+      "argv": [
+        "-r"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-cache",
+      "argv": [
+        "-rnC"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-ipx",
+      "argv": [
+        "--ipx"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-ax25",
+      "argv": [
+        "-A",
+        "ax25,inet"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "masquerade",
+      "argv": [
+        "-M"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "ddp",
+      "argv": [
+        "--ddp"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-unix",
+      "argv": [
+        "-r",
+        "-A",
+        "unix"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "two-families",
+      "argv": [
+        "-A",
+        "inet,"
+      ],
+      "source": "manual",
+      "fixture": "missing",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-option",
+      "argv": [
+        "-j"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-unclear",
+      "argv": [
+        "--num"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-two",
+      "argv": [
+        "-r",
+        "-i"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-sctp",
+      "argv": [
+        "-S"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-context",
+      "argv": [
+        "--context"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-bluetooth",
+      "argv": [
+        "--l2cap"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

@@ -1,0 +1,2 @@
+{prog}: option '--num' is ambiguous; possibilities: '--numeric' '--numeric-hosts' '--numeric-ports' '--numeric-users'
+Try '{prog} --help' for more information.

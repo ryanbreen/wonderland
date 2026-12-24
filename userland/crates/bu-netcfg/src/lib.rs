@@ -9,7 +9,7 @@ mod routes;
 pub use interfaces::Listing;
 pub use routes::*;
 mod wire;
-use bu_inet::Cidr;
+pub use bu_inet::Cidr;
 pub use control::*;
 use std::{
     io::{self, Read, Write},
@@ -17,7 +17,7 @@ use std::{
     path::Path,
     str::FromStr,
 };
-pub use wire::ack;
+pub use wire::{ack, route_entry};
 
 pub type Result<T> = io::Result<T>;
 pub type Args<'a> = &'a [&'a [u8]];
@@ -49,23 +49,26 @@ pub fn refuse(text: impl Into<Vec<u8>>, status: u8) -> io::Error {
         status,
     })
 }
-/// The address families route(8) and netstat(8) name after -A. Only inet
-/// is implemented; the others are refused as unsupported.
-pub fn family(word: &[u8]) -> Result<()> {
-    const KNOWN: [&[u8]; 8] = [
-        b"inet6", b"ax25", b"netrom", b"rose", b"ipx", b"ddp", b"x25", b"unix",
-    ];
-    match word {
-        b"inet" => Ok(()),
-        _ if KNOWN.contains(&word) => Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "only the inet address family is supported",
-        )),
-        _ => Err(refuse(
-            [b"Unknown address family `", word, b"'.\n"].concat(),
-            1,
-        )),
-    }
+/// The address families that route(8) and netstat(8) take after -A, in the
+/// order that they show them.
+const FAMILIES: [&str; 9] = [
+    "unix", "inet", "inet6", "ax25", "netrom", "rose", "ipx", "ddp", "x25",
+];
+/// Read a list of families with commas between them.
+pub fn families(list: &[u8]) -> Result<Vec<&'static str>> {
+    list.split(|&b| b == b',')
+        .map(|word| {
+            let name = if matches!(word, b"ip" | b"tcpip") {
+                b"inet"
+            } else {
+                word
+            };
+            FAMILIES
+                .into_iter()
+                .find(|f| f.as_bytes() == name)
+                .ok_or_else(|| refuse([b"Unknown address family `", word, b"'.\n"].concat(), 1))
+        })
+        .collect()
 }
 pub fn read(p: impl AsRef<Path>) -> Result<Vec<u8>> {
     std::fs::read(p)
