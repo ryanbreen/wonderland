@@ -1,0 +1,6 @@
+TARGET LABEL UUID                                 PASSNO VFS-OPTIONS FS-OPTIONS
+/            1111-2222                                 1 noatime     
+/home  home                                            2 rw          
+none                                                   0             sw
+/tmp                                                   0 nosuid      size=1g
+/net                                                   0 ro          

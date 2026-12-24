@@ -1,0 +1,72 @@
+00:00.0 Host bridge: First Vendor Host Part
+	Flags: fast devsel
+	Capabilities: [40] HyperTransport: Slave or Primary Interface
+	Capabilities: [44] HyperTransport: Slave or Primary Interface
+	Capabilities: [48] HyperTransport: Slave or Primary Interface
+	Capabilities: [4c] HyperTransport: Slave or Primary Interface
+	Capabilities: [50] HyperTransport: Host or Secondary Interface
+	Capabilities: [54] HyperTransport: Host or Secondary Interface
+	Capabilities: [58] HyperTransport: Host or Secondary Interface
+	Capabilities: [5c] HyperTransport: Host or Secondary Interface
+	Capabilities: [60] HyperTransport: Switch
+	Capabilities: [64] HyperTransport: #09
+	Capabilities: [68] HyperTransport: #0a
+	Capabilities: [6c] HyperTransport: #0b
+	Capabilities: [70] HyperTransport: #0c
+	Capabilities: [74] HyperTransport: #0d
+	Capabilities: [78] HyperTransport: #0e
+	Capabilities: [7c] HyperTransport: #0f
+	Capabilities: [80] HyperTransport: Interrupt Discovery and Configuration
+	Capabilities: [84] HyperTransport: Revision ID: 0.00
+	Capabilities: [88] HyperTransport: UnitID Clumping
+	Capabilities: [8c] HyperTransport: Extended Configuration Space Access
+	Capabilities: [90] HyperTransport: Address Mapping
+	Capabilities: [94] HyperTransport: MSI Mapping Enable- Fixed-
+	Capabilities: [98] HyperTransport: DirectRoute
+	Capabilities: [9c] HyperTransport: VCSet
+	Capabilities: [a0] HyperTransport: Retry Mode
+	Capabilities: [a4] HyperTransport: X86 (reserved)
+	Capabilities: [a8] HyperTransport: #1a
+	Capabilities: [ac] HyperTransport: #1b
+	Capabilities: [b0] HyperTransport: #1c
+	Capabilities: [b4] HyperTransport: #1d
+	Capabilities: [b8] HyperTransport: #1e
+	Capabilities: [bc] HyperTransport: #1f
+
+00:01.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=01, subordinate=03, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+
+00:02.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=00, secondary=04, subordinate=05, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+	Capabilities: [40] PCI-X bridge device
+
+00:03.0 Calculator [1234]: First Vendor Serial Bus Part (prog-if 05)
+	Flags: fast devsel
+
+03:00.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+
+03:01.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+
+04:00.0 PCI bridge: First Vendor Bridge Part (prog-if 00 [Normal decode])
+	Flags: bus master, fast devsel, latency 0
+	Bus: primary=04, secondary=05, subordinate=05, sec-latency=0
+	I/O behind bridge: 00003000-00004fff [size=8K] [32-bit]
+	Memory behind bridge: fe000000-fe1fffff [size=2M] [32-bit]
+	Prefetchable memory behind bridge: [disabled] [64-bit]
+
+05:00.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+
+05:00.1 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Flags: fast devsel
+

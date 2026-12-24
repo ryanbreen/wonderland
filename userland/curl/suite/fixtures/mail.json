@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "m", "kind": "file", "text": "From: ann@a.test\r\nSubject: dots\r\n\r\n.one\r\n..\r\nend\r\n"},
+    {"path": "lines", "kind": "file", "text": "Subject: ends\n\n.one\nlast"}
+  ]
+}

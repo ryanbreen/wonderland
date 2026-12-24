@@ -1,0 +1,28 @@
+*   Trying 127.0.0.1:49470...
+* Connected to 127.0.0.1 (127.0.0.1) port 49470
+< 220-mail.test
+< 220 ready
+> EHLO x
+< 250-mail.test
+< 250 HELP
+> MAIL FROM:<ann@a.test>
+< 250 OK
+> RCPT TO:<bob@b.test>
+< 250 OK
+> DATA
+< 354 Go on
+} [55 bytes data]
+* upload completely sent off: 55 bytes
+< 250 Sent
+* Connection #0 to host 127.0.0.1 left intact
+* Re-using existing smtp: connection with host 127.0.0.1
+> MAIL FROM:<ann@a.test>
+< 250 OK
+> RCPT TO:<bob@b.test>
+< 250 OK
+> DATA
+< 354 Go on
+} [55 bytes data]
+* upload completely sent off: 55 bytes
+< 250 Sent
+* Connection #0 to host 127.0.0.1 left intact

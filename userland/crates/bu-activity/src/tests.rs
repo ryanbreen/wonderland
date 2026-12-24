@@ -125,6 +125,62 @@ fn restart_reports_its_own_cpu_count() {
     assert!(!text.contains("CPU)"), "{text}");
     assert!(text.ends_with("     LINUX RESTART\n"), "{text}");
 }
+/// The devices of a diskstats file, 1000 s after boot, against what sysstat 12.7.5
+/// (Debian 13) prints for the same file and uptime.
+#[test]
+fn iostat_reports_match_the_reference() {
+    const STATS: &[u8] = b"8 0 vda 123456789 2345 9876543210 345678 9876543 87654 8765432100 456789 3 567890 1234567 1234 56 7890123456 789 4321 987
+253 0 ram0 3000 0 60000 10 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+    let rows = |args: &[&str]| disk::sample(args, STATS, 1000.).unwrap();
+    for (args, expected) in [
+        (
+            vec!["-d"],
+            "Device             tps    kB_read/s    kB_wrtn/s    kB_dscd/s    kB_read    kB_wrtn    kB_dscd
+vda           133334.57   4938271.61   4382716.05   3945061.73 4938271605 4382716050 3945061728
+ram0              3.00        30.00         0.00         0.00      30000          0          0\n",
+        ),
+        (
+            vec!["-ds"],
+            "Device             tps    kB_read/s     kB_w+d/s    kB_read     kB_w+d
+vda           133334.57   4938271.61   8327777.78 4938271605 8327777778
+ram0              3.00        30.00         0.00      30000          0\n",
+        ),
+        (
+            vec!["-dsx"],
+            "Device             tps      kB/s    rqm/s   await  areq-sz  aqu-sz  %util
+vda           133334.57 13266049.38    90.05    0.01    99.49    1.23  56.79
+ram0              3.00     30.00     0.00    0.00    10.00    0.00   0.00\n",
+        ),
+        (
+            vec!["-dx"],
+            "Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda           123456.79 4938271.61     2.34   0.00    0.00    40.00 9876.54 4382716.05    87.65   0.88    0.05   443.75    1.23 3945061.73     0.06   4.34    0.64 3196970.61    4.32    0.23    1.23  56.79
+ram0             3.00     30.00     0.00   0.00    0.00    10.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.00   0.00\n",
+        ),
+        (
+            vec!["-dh"],
+            "      tps    kB_read/s    kB_wrtn/s    kB_dscd/s    kB_read    kB_wrtn    kB_dscd Device
+ 133334.57         4.7G         4.2G         3.8G       4.6T       4.1T       3.7T vda
+     3.00        30.0k         0.0k         0.0k      29.3M       0.0k       0.0k ram0\n",
+        ),
+    ] {
+        assert_eq!(rows(&args), format!("\n{expected}\n"), "{args:?}");
+    }
+    let split = rows(&["-dxh"]);
+    assert_eq!(split.matches("Device").count(), 4);
+    assert!(split.contains("    1.23      3.8G     0.06   4.3%    0.64     3.0G vda\n"));
+    let json = rows(&["-dx", "-o", "JSON"]);
+    let first = "{\"disk_device\": \"vda\", \"r/s\": 123456.79, \"w/s\": 9876.54, \"d/s\": 1.23, \"f/s\": 4.32, \"rkB/s\": 4938271.61, ";
+    assert!(json.contains(first), "{json}");
+    assert!(
+        json.contains("\"f_await\": 0.23, \"rareq-sz\": 40.00, "),
+        "{json}"
+    );
+    // A group's busy share is the mean of its devices'.
+    let group = rows(&["-dx", "-g", "all"]);
+    assert!(group.contains("\n all "), "{group}");
+    assert!(group.trim_end().ends_with(" 28.39"), "{group}");
+}
 #[test]
 fn summary_reports_errors_other_than_a_missing_file() {
     let dir = scratch("sa2");
@@ -137,5 +193,31 @@ fn summary_reports_errors_other_than_a_missing_file() {
     };
     assert!(run(&missing).is_ok());
     assert!(run(&unreadable).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn a_partition_is_found_by_its_own_name() {
+    let dir = scratch("block");
+    for name in ["vda/vda1", "vda/vda2", "vda/queue", "vdb"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    for name in ["vda", "vda/vda1", "vda/vda2", "vdb"] {
+        let stat = "1 0 8 1 1 0 8 1 0 1 1\n";
+        fs::write(dir.join(name).join("stat"), stat).unwrap();
+    }
+    let names = |words: &[&str]| {
+        let words = words.iter().map(OsString::from).collect();
+        let options = disk::Options::parse(words).unwrap();
+        let mut names: Vec<_> = disk::block_devices(&dir, &options)
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| String::from_utf8(name).unwrap())
+            .collect();
+        names.sort();
+        names.join(" ")
+    };
+    assert_eq!(names(&["-d", "vda1"]), "vda vda1 vdb");
+    assert_eq!(names(&["-d", "-p", "vda"]), "vda vda1 vda2 vdb");
+    assert_eq!(names(&["-d", "vda"]), "vda vdb");
     fs::remove_dir_all(dir).unwrap();
 }

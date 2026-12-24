@@ -91,25 +91,31 @@
     {
       "id": "security",
       "argv": [
-        "-Z"
+        "-Z",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "groups",
       "argv": [
         "-o",
-        "cgroup"
+        "pid,cgroup,cgname,lxc,unit,slice",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "namespace",
       "argv": [
         "-o",
-        "pidns"
+        "cgroupns,ipcns,mntns,netns,pidns,timens,userns,utsns",
+        "-p",
+        "99999999"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "threads",
@@ -300,6 +306,103 @@
       ],
       "source": "gnu",
       "stdout_prefix_bytes": 10
+    },
+    {
+      "id": "security-format",
+      "argv": [
+        "-M",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "security-long",
+      "argv": [
+        "--context",
+        "-l",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "kernel-columns",
+      "argv": [
+        "-o",
+        "f,wchan:20,oom,oomadj,luid,numa,ag_id,ag_nice",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threads-long",
+      "argv": [
+        "-L",
+        "-l",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threads-full",
+      "argv": [
+        "-L",
+        "-f",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "widths",
+      "argv": [
+        "-o",
+        "tty,cls,rops,wops,start,lstart,rss,sz,user:3",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-column",
+      "argv": [
+        "-o",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-sort",
+      "argv": [
+        "--sort",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-option",
+      "argv": [
+        "--nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-user",
+      "argv": [
+        "-u",
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "y-alone",
+      "argv": [
+        "-y"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -1,23 +1,23 @@
 //! The connection of a transfer: to the server or through proxies, over
 //! TCP or a Unix socket, and with TLS or without.
 use super::*;
+use crate::door::{self, Door, Handshake};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
-use crate::{meter, report::Report, trace};
-use bu_http::auth::Gate;
+use crate::{meter, report::Report, tls, trace};
 use bu_http::url::{Scheme, Url};
-use bu_http::{h2, Pace, Paced, Response};
+use bu_http::{h2, Pace, Response};
 use bu_inet::{socks, Family};
 use bu_sys::accounts::session::{wait_ready, Ready};
-use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Trust, Version};
+use bu_tls::Fault;
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
     net::{SocketAddr, TcpStream},
     os::{
-        fd::AsFd,
+        fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
     rc::Rc,
@@ -103,15 +103,18 @@ impl Socket {
             Self::Unix(unix) => (&*unix).write(b),
         }
     }
-    /// Wait until there is something to read, or room to write too.
-    fn wait(&self, write: bool, time: Option<Duration>) -> io::Result<()> {
-        let fd = match self {
+    fn fd(&self) -> BorrowedFd<'_> {
+        match self {
             Self::Tcp(tcp) => tcp.as_fd(),
             Self::Unix(unix) => unix.as_fd(),
-        };
-        match wait_ready(&mut [Ready::new(fd, true, write)], time) {
+        }
+    }
+    /// Wait until there is something to read, or room to write too. Tell
+    /// whether that is so.
+    fn wait(&self, write: bool, time: Option<Duration>) -> io::Result<bool> {
+        match wait_ready(&mut [Ready::new(self.fd(), true, write)], time) {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
-            _ => Ok(()),
+            found => Ok(found.is_ok_and(|n| n > 0)),
         }
     }
 }
@@ -144,6 +147,8 @@ pub(crate) struct Connection {
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Rc<RefCell<Option<Duplex>>>,
     floor: Rc<Cell<Option<Floor>>>,
+    /// A read takes only what is there already.
+    glance: Rc<Cell<bool>>,
     /// What %{remote_ip} and %{local_ip} print.
     pub(crate) remote: End,
     pub(crate) local: End,
@@ -154,6 +159,7 @@ impl Connection {
             socket: Rc::new(socket),
             deadline: Rc::new(Cell::new(end)),
             floor: Rc::new(Cell::new(None)),
+            glance: Rc::default(),
             duplex: Rc::default(),
             remote,
             local,
@@ -214,6 +220,21 @@ impl Connection {
             std::thread::sleep(WAIT);
         }
     }
+    /// Wait for room to write, or for something to read. Tell whether there is
+    /// room.
+    fn room(&self) -> io::Result<bool> {
+        let time = self.remaining()?;
+        let fd = self.socket.fd();
+        let mut both = [Ready::new(fd, false, true), Ready::new(fd, true, false)];
+        match wait_ready(&mut both, time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            _ => Ok(both[0].ready),
+        }
+    }
+    /// Set another time limit, and give the one so far.
+    pub(crate) fn until(&self, deadline: Option<Instant>) -> Option<Instant> {
+        self.deadline.replace(deadline)
+    }
     /// Replace the time limit, which TLS and HTTP/2 can own by now.
     pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.deadline.set(deadline);
@@ -226,6 +247,15 @@ impl Connection {
         let until = duplex.until.clone();
         *self.duplex.borrow_mut() = Some(duplex);
         Ok(until)
+    }
+    /// Whether nothing waits on the connection between two transfers, as
+    /// `quiet` finds out while the socket does not block.
+    pub(crate) fn idle(&self, quiet: impl FnOnce() -> bool) -> bool {
+        // The time limit of the last transfer means nothing here.
+        self.deadline.set(None);
+        self.floor.set(None);
+        let quiet = self.socket.set_nonblocking(true).is_ok() && quiet();
+        self.socket.set_nonblocking(false).is_ok() && quiet
     }
     /// Whether the server closed a connection that HTTP/2 uses. Anything else
     /// that waits is for HTTP/2 to read.
@@ -266,6 +296,9 @@ impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         loop {
             let left = self.remaining()?;
+            if self.glance.get() && !self.socket.wait(false, Some(Duration::ZERO))? {
+                return Err(WouldBlock.into());
+            }
             let floor = self.floor.get();
             let next = floor.map(|floor| {
                 let rest = floor.time.saturating_sub(floor.since.elapsed());
@@ -382,12 +415,12 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
+pub(crate) fn introduce(opts: &Options, (server, own): (End, End), wire: &mut Wire) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
     }
-    let ((to, port), (from, own)) = connection.ends();
+    let ((to, port), (from, own)) = (server, own);
     let line = if own == 0 {
         b"PROXY UNKNOWN\r\n".to_vec()
     } else {
@@ -396,7 +429,7 @@ fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
         let ports = format!("{own} {port}\r\n");
         [b"PROXY", kind, from, &to, ports.as_bytes()].join(&b' ')
     };
-    connection.write_all(&line).map_err(sending)
+    wire.write_all(&line).map_err(sending)
 }
 /// The addresses that --resolve gives a name. The last entry for a name or for
 /// the wildcard counts, and one for the name goes before the wildcard.
@@ -652,7 +685,7 @@ fn ask(
     shared: &Shared,
     proxy: &Proxy,
     (name, port): (&[u8], u16),
-    stream: &mut Connection,
+    stream: &mut Wire,
 ) -> Result<()> {
     let login = proxy.login.as_deref().map(|login| split(login, b':'));
     let literal = bu_inet::parse_ip(name).map(|ip| SocketAddr::new(ip, port));
@@ -697,16 +730,33 @@ fn ask(
     Ok(())
 }
 
-/// Ask an HTTP proxy for a connection to the server, and return its reply's
-/// header, or None if the proxy wants the login that waits in `gate` first.
+/// What a proxy says to a request for a tunnel.
+enum Answer {
+    /// The tunnel, and the header of the reply.
+    Open(Wire, Vec<u8>),
+    /// It wants the login that waits first. The next request can use this
+    /// connection, or needs a new one.
+    Login(Option<Wire>),
+}
+
+/// Ask an HTTP proxy for a connection to the server. `gate` has the login that
+/// waits.
 fn tunnel(
     opts: &Options,
     (name, port): (&[u8], u16),
     proxy: &Proxy,
-    gate: Option<&mut Gate>,
-    stream: &mut Connection,
+    gate: Option<(&mut Door, &mut Handshake, &Url)>,
+    mut stream: Wire,
+    two: bool,
     info: &mut Report,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Answer> {
+    trace::info(&format!(
+        "CONNECT tunnel: HTTP/{} negotiated",
+        if two { "2" } else { "1.1" }
+    ));
+    if !two {
+        trace::info("allocate connect buffer");
+    }
     let place = if name.contains(&b':') {
         let bare = split(name, b'%').0;
         [b"[", bare, format!("]:{port}").as_bytes()].concat()
@@ -727,10 +777,21 @@ fn tunnel(
     };
     own(&mut ask, b"Host", &place)?;
     let mut gate = gate;
-    let asked = gate.as_mut().and_then(|g| g.field(b"CONNECT", &place, b""));
-    let known = asked.is_some();
-    if let Some(login) = proxy.field().or(asked) {
+    let what = (&b"CONNECT"[..], &place[..], &b""[..]);
+    let pass = match &mut gate {
+        Some((door, shake, url)) => door.pass(shake, url, what)?,
+        None => door::Pass::default(),
+    };
+    if pass.firm {
+        if let Some(login) = &pass.field {
+            field(&mut ask, b"Proxy-Authorization", login)?;
+        }
+    } else if let Some(login) = proxy.field().or(pass.field) {
         own(&mut ask, b"Proxy-Authorization", &login)?;
+        let kind = String::from_utf8_lossy(split(&login, b' ').0);
+        let user = proxy.login.as_deref().unwrap_or_default();
+        let user = String::from_utf8_lossy(split(user, b':').0);
+        trace::info(&format!("Proxy auth using {kind} with user '{user}'"));
     }
     if !agent(opts).is_empty() {
         own(&mut ask, b"User-Agent", agent(opts))?;
@@ -744,6 +805,10 @@ fn tunnel(
     }
     ask.extend(b"\r\n");
     let shown = String::from_utf8_lossy(&place);
+    if two {
+        trace::info(&format!("Establish HTTP/2 proxy tunnel to {shown}"));
+        return tunnel_two(&ask, gate, stream, info);
+    }
     trace::info(&format!("Establish HTTP proxy tunnel to {shown}"));
     stream.write_all(&ask).map_err(sending)?;
     trace::asked(&ask);
@@ -761,43 +826,108 @@ fn tunnel(
         trace::answered(line);
     }
     info.answered += head.len() as u64;
-    let reply = Response::read_raw(&mut &head[..], true, &mut Vec::new()).map_err(transport)?;
+    let reply = Response::read_raw(&mut &head[..], false, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
+    let status = reply.status;
+    let mut gate = gate.filter(|_| status == 407);
+    let refused = |(door, shake, url): &mut (&mut Door, &mut Handshake, &Url)| {
+        door.refused(shake, url, &reply)
+    };
+    if gate.as_mut().is_some_and(refused) {
+        // The next request follows the body, unless that is long and a new
+        // connection does as well.
+        let needed = gate.is_some_and(|(door, _, url)| door.binds(url));
+        let most = if needed { u64::MAX } else { SPARE };
+        let lasts = reply.lasts() && reply.length().is_none_or(|n| n <= most);
+        if !lasts {
+            return Ok(Answer::Login(None));
+        }
+        if let Some(size) = reply.length() {
+            trace::info(&format!("Ignore {size} bytes of response-body"));
+        }
+        // It reads no byte beyond the body.
+        let input = BufReader::with_capacity(1, &mut stream);
+        let mut rest = reply.body(input).take(most.saturating_add(1));
+        let read = io::copy(&mut rest, &mut io::sink()).map_err(transport)?;
+        return Ok(Answer::Login((read <= most).then_some(stream)));
+    }
     trace::info("CONNECT phase completed");
+    if (200..300).contains(&reply.status) {
+        trace::info(&format!("CONNECT tunnel established, response {status}"));
+        return Ok(Answer::Open(stream, head));
+    }
+    Err(door::shut(status))
+}
+
+/// A proxy that gave no tunnel over HTTP/2.
+pub(crate) const LOST: Error = (56, "Failure when receiving data from the peer");
+/// The same over HTTP/2, where the tunnel is one stream.
+fn tunnel_two(
+    ask: &[u8],
+    gate: Option<(&mut Door, &mut Handshake, &Url)>,
+    stream: Wire,
+    info: &mut Report,
+) -> Result<Answer> {
+    let lost = |e: io::Error| if transport(e) == TIME { TIME } else { LOST };
+    let mut head = Vec::new();
+    info.asked += ask.len() as u64;
+    let (tunnel, reply) = h2::Tunnel::open(stream, ask, &mut head).map_err(lost)?;
+    info.answered += head.len() as u64;
+    info.tunnel = reply.status;
     if (200..300).contains(&reply.status) {
         let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
-        return Ok(Some(head));
+        trace::info("CONNECT phase completed");
+        return Ok(Answer::Open(Box::new(tunnel), head));
     }
-    let any = opts.has("proxy-anyauth");
-    let gate = gate.filter(|_| reply.status == 407 && !known);
-    if gate.is_some_and(|gate| gate.challenge(&reply, any).is_ok()) {
-        return Ok(None);
+    let gate = gate.filter(|_| reply.status == 407);
+    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply)) {
+        return Ok(Answer::Login(None));
     }
-    let text = format!("CONNECT tunnel failed, response {}", reply.status);
-    Err(message(56, text))
+    Err(LOST)
+}
+
+/// Where a connection leads through the proxies on its way.
+pub(crate) struct Reached {
+    /// What carries the bytes, with the TLS and the tunnels of the proxies.
+    pub(crate) wire: Wire,
+    pub(crate) connection: Connection,
+    /// The name of what it is connected to.
+    pub(crate) name: Vec<u8>,
+    /// The proxy that reads the requests speaks HTTP/2.
+    two: bool,
+    /// NTLM logged the connection in at the proxy that made the tunnel.
+    pub(crate) bound: bool,
 }
 
 /// Connect to a server, and give its name too. The headers of a proxy that
 /// opens a tunnel go to `headers`. The report counts a connection that opened,
 /// even if what comes next fails. The time limit for connecting stays until
 /// `settle`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reach(
     opts: &Options,
     shared: &Shared,
     url: &Url,
     path: &Path,
+    speech: Speech,
     deadline: Option<Instant>,
     headers: &mut Vec<u8>,
     info: &mut Report,
-) -> Result<(Connection, Vec<u8>)> {
+) -> Result<Reached> {
     let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
     if let Some(connection) = local(opts, end, info) {
         info.reached = true;
         info.connects += usize::from(connection.is_ok());
-        return connection.map(|connection| (connection, url.host.clone()));
+        return connection.map(|connection| Reached {
+            wire: Box::new(connection.clone()),
+            connection,
+            name: url.host.clone(),
+            two: false,
+            bound: false,
+        });
     }
     let (host, port) = route::direct(opts, url)?;
     if (&host, port) != (&url.host, url.port) {
@@ -820,28 +950,78 @@ pub(crate) fn reach(
     let Some(first) = path.proxies.first() else {
         let stream = open(opts, shared, server, unknown(&host), end, info)?;
         info.connects += 1;
-        return Ok((stream, host));
+        return Ok(Reached {
+            wire: Box::new(stream.clone()),
+            connection: stream,
+            name: host,
+            two: false,
+            bound: false,
+        });
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
-    let mut gate = path.proxies.last().and_then(Proxy::gate);
+    let mut gate = path.proxies.last().and_then(|proxy| proxy.door(opts));
+    // It stays for the next connection, so a proxy that closes each one does
+    // not get another for ever.
+    let mut shake = Handshake::default();
     'fresh: loop {
-        let mut stream = open(opts, shared, (&first.host, first.port), dns, end, info)?;
+        let connection = open(opts, shared, (&first.host, first.port), dns, end, info)?;
         info.connects += 1;
+        let mut wire: Wire = Box::new(connection.clone());
+        let mut two = false;
         for (at, proxy) in path.proxies.iter().enumerate() {
             let next = path.proxies.get(at + 1);
             let next = next.map_or(server, |next| (&next.host[..], next.port));
             if proxy.way != Way::Http {
-                ask(opts, shared, proxy, next, &mut stream)?;
-            } else if path.tunneled {
-                match tunnel(opts, next, proxy, gate.as_mut(), &mut stream, info)? {
-                    Some(reply) => *headers = reply,
-                    // The answer goes over a connection of its own.
-                    None => continue 'fresh,
+                ask(opts, shared, proxy, next, &mut wire)?;
+                continue;
+            }
+            if proxy.secure {
+                // NTLM logs in a whole connection of HTTP/1.1.
+                let old = gate.as_ref().is_some_and(|gate| gate.binds(url))
+                    || speech == Speech::Old && path.reader().is_some();
+                let protocols: &[&[u8]] = if opts.has("proxy-http2") && !old {
+                    &[b"h2", b"http/1.1"]
+                } else if url.scheme == Scheme::Http {
+                    &[]
+                } else {
+                    &[b"http/1.1"]
+                };
+                info.unverified.1 = opts.has("proxy-insecure");
+                let peer = tls::Peer {
+                    side: tls::Side::Proxy,
+                    inner: false,
+                    own: true,
+                    host: &proxy.host,
+                    protocols,
+                };
+                let tls = tls::secure(opts, &peer, wire)?;
+                two = tls.protocol() == Some(b"h2");
+                wire = Box::new(tls);
+            }
+            if path.tunneled {
+                loop {
+                    let gate = gate.as_mut().map(|gate| (gate, &mut shake, url));
+                    match tunnel(opts, next, proxy, gate, wire, two, info)? {
+                        Answer::Open(stream, reply) => {
+                            *headers = reply;
+                            wire = stream;
+                            two = false;
+                            break;
+                        }
+                        Answer::Login(Some(stream)) => wire = stream,
+                        Answer::Login(None) => continue 'fresh,
+                    }
                 }
             }
         }
-        return Ok((stream, first.host.clone()));
+        return Ok(Reached {
+            wire,
+            connection,
+            name: first.host.clone(),
+            two,
+            bound: path.tunneled && gate.is_some_and(|gate| gate.binds(url)),
+        });
     }
 }
 
@@ -851,6 +1031,9 @@ pub(crate) enum Speech {
     /// HTTP/2 where TLS agrees on it.
     Auto,
     One,
+    /// HTTP/1.1, and with a proxy that reads the request too, as a login or the
+    /// server needs it.
+    Old,
     /// HTTP/2 without TLS too, if the server takes an Upgrade.
     Two,
     /// HTTP/2 from the first byte.
@@ -869,266 +1052,14 @@ impl Speech {
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
             _ if opts.lacks("alpn") => &[],
-            Self::One => &[b"http/1.1"],
+            Self::One | Self::Old => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
             Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
         }
     }
 }
 
-/// The versions of TLS between --tlsv1.x and --tls-max. This curl has none
-/// before 1.2, so an older minimum stands for that one.
-fn versions(opts: &Options) -> Result<(Version, Version)> {
-    let minimums = ["tlsv1", "tlsv1.0", "tlsv1.1", "tlsv1.2", "tlsv1.3"];
-    let oldest = match opts.last(&minimums) {
-        Some("tlsv1.3") => Version::Tls13,
-        _ => Version::Tls12,
-    };
-    let newest = match opts.get("tls-max") {
-        None | Some(b"default" | b"1.3") => Version::Tls13,
-        Some(b"1.2") => Version::Tls12,
-        Some(b"1.0" | b"1.1") => return Err((35, "TLS before 1.2 is unsupported")),
-        Some(_) => return Err((2, "option --tls-max: is badly used here")),
-    };
-    if newest < oldest {
-        return Err((35, "--tls-max is older than the least version of TLS"));
-    }
-    Ok((oldest, newest))
-}
-
-/// The file and the password of --cert, where "\:" is a colon of the name.
-fn certificate(value: &[u8]) -> Vec<u8> {
-    let mut name = Vec::new();
-    let mut rest = value.iter().copied().peekable();
-    while let Some(byte) = rest.next() {
-        match byte {
-            b':' => break,
-            b'\\' if matches!(rest.peek(), Some(b':' | b'\\')) => name.extend(rest.next()),
-            _ => name.push(byte),
-        }
-    }
-    name
-}
-/// The certificate of --cert and the key of --key, which can share a file.
-fn identity(opts: &Options) -> Result<Option<Identity>> {
-    let Some(value) = opts.get("cert") else {
-        return Ok(None);
-    };
-    let name = certificate(value);
-    let key = opts.get("key").unwrap_or(&name);
-    // The files tell what they are, so the types only have to agree.
-    let unread = |name: &[u8], own: bool| {
-        let shown = String::from_utf8_lossy(name);
-        let kind = opts.get(if own { "cert-type" } else { "key-type" });
-        let kind = String::from_utf8_lossy(kind.unwrap_or(b"PEM"));
-        let text = if own {
-            format!("could not load {kind} client certificate from {shown}")
-        } else {
-            format!("unable to set private key file: '{shown}' type {kind}")
-        };
-        message(58, text)
-    };
-    let read = |name: &[u8], own: bool| {
-        let kind = opts.get(if own { "cert-type" } else { "key-type" });
-        let kind = kind.unwrap_or(b"PEM");
-        let der = match &kind.to_ascii_uppercase()[..] {
-            b"PEM" => false,
-            b"DER" => true,
-            _ if own => {
-                let kind = String::from_utf8_lossy(kind);
-                let text = format!("not supported file type '{kind}' for certificate");
-                return Err(message(58, text));
-            }
-            _ => return Err((58, "not supported file type for private key")),
-        };
-        let data = std::fs::read(OsStr::from_bytes(name)).ok();
-        let data = data.filter(|data| (data.first() == Some(&48)) == der);
-        data.ok_or_else(|| unread(name, own))
-    };
-    let chain = read(&name, true)?;
-    let secret = read(key, false)?;
-    Identity::read(&chain, &secret)
-        .map(Some)
-        .map_err(|error| match error {
-            IdentityError::Certificate => unread(&name, true),
-            IdentityError::Key => unread(key, false),
-            IdentityError::Encrypted => {
-                let (code, text) = unread(key, false);
-                message(code, format!("{text}, which has a password"))
-            }
-            IdentityError::Mismatch => {
-                (58, "Private key does not match the certificate public key")
-            }
-        })
-}
-
-/// The authorities that --cacert and --capath name, or else those of the
-/// variables that curl(1) lists. None leaves it to the system.
-fn authorities(opts: &Options) -> Result<Option<Authorities>> {
-    let wrong = |name: &[u8]| {
-        let name = String::from_utf8_lossy(name);
-        message(77, format!("error setting certificate file: {name}"))
-    };
-    let set = |name: &str| {
-        let value = std::env::var_os(name)?.as_bytes().to_vec();
-        Some(value).filter(|value| !value.is_empty())
-    };
-    let own = |name: &str| opts.get(name).map(<[u8]>::to_vec);
-    let (mut file, mut directory) = (own("cacert"), own("capath"));
-    if file.is_none() && directory.is_none() {
-        file = set("CURL_CA_BUNDLE");
-        if file.is_none() {
-            file = set("SSL_CERT_FILE");
-            directory = set("SSL_CERT_DIR");
-        }
-    }
-    let mut roots: Option<Authorities> = None;
-    if let Some(name) = file {
-        let text = std::fs::read(OsStr::from_bytes(&name)).ok();
-        let found = text.and_then(|text| Authorities::read(&text));
-        roots = Some(found.ok_or_else(|| wrong(&name))?);
-    }
-    if let Some(name) = directory {
-        match Authorities::directory(std::path::Path::new(OsStr::from_bytes(&name))) {
-            Some(found) => match &mut roots {
-                Some(roots) => roots.join(found),
-                None => roots = Some(found),
-            },
-            // The variable for a directory is one more place to look.
-            None if roots.is_some() && opts.get("capath").is_none() => {}
-            None => return Err(wrong(&name)),
-        }
-    }
-    Ok(roots)
-}
-
-/// TLS over a connection, trusting the system's authorities, those that the
-/// user names, or with -k anyone. `own` tells that the server is the one of the
-/// user, which alone sees the certificate of --cert.
-fn secure(
-    opts: &Options,
-    connection: Connection,
-    host: &[u8],
-    speech: Speech,
-    own: bool,
-) -> Result<Client<Connection>> {
-    let roots = if opts.has("insecure") {
-        None
-    } else {
-        authorities(opts)?
-    };
-    let identity = if own { identity(opts)? } else { None };
-    let (oldest, newest) = versions(opts)?;
-    let limits = Limits::read(opts)?;
-    let settings = bu_tls::Settings {
-        trust: match &roots {
-            _ if opts.has("insecure") => Trust::Anyone,
-            Some(roots) => Trust::Only(roots),
-            None => Trust::System,
-        },
-        protocols: speech.protocols(opts),
-        identity: identity.as_ref(),
-        oldest,
-        newest,
-        suites: &limits.suites,
-        groups: &limits.groups,
-        schemes: &limits.schemes,
-    };
-    if !settings.protocols.is_empty() {
-        let offered = settings.protocols.join(&b","[..]);
-        let offered = String::from_utf8_lossy(&offered);
-        trace::info(&format!("ALPN: curl offers {offered}"));
-    }
-    let client = Client::connect(connection, host, &settings);
-    let client = client.inspect(|client| {
-        let version = match client.version() {
-            Version::Tls12 => "TLSv1.2",
-            Version::Tls13 => "TLSv1.3",
-        };
-        trace::info(&format!("SSL connection using {version}"));
-        match client.protocol() {
-            Some(name) => {
-                let name = String::from_utf8_lossy(name);
-                trace::info(&format!("ALPN: server accepted {name}"));
-            }
-            None if settings.protocols.is_empty() => {}
-            None => trace::info("ALPN: server did not agree on a protocol. Uses default."),
-        }
-        trace::info(match settings.trust {
-            Trust::Anyone => "SSL certificate verification failed, continuing anyway.",
-            _ => "SSL certificate verified.",
-        });
-    });
-    let client = client.map_err(|e| match Fault::of(&e) {
-        Some(Fault::Untrusted(reason)) => message(60, format!("SSL certificate problem: {reason}")),
-        _ if e.kind() == io::ErrorKind::InvalidData => {
-            message(35, format!("TLS connect error: {e}"))
-        }
-        _ if e.kind() == io::ErrorKind::NotFound => {
-            message(77, format!("error setting certificate file: {e}"))
-        }
-        _ if transport(e) == TIME => TIME,
-        _ => (35, "TLS connect error: the connection ended"),
-    })?;
-    // This client never asks for the status of a certificate, so no server
-    // sends one.
-    if opts.has("cert-status") {
-        return Err((91, "No OCSP response received"));
-    }
-    let pin = opts.get("pinnedpubkey");
-    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, client.public_key())) {
-        return Err((90, "SSL: public key does not match pinned public key"));
-    }
-    Ok(client)
-}
-/// What the user leaves of the suites, the groups, and the signatures.
-#[derive(Default)]
-struct Limits {
-    suites: Vec<u16>,
-    groups: Vec<u16>,
-    schemes: Vec<u16>,
-}
-impl Limits {
-    fn read(opts: &Options) -> Result<Self> {
-        use bu_tls::names;
-        let bad = |what: &str, list: &[u8]| {
-            let list = String::from_utf8_lossy(list);
-            message(59, format!("failed setting {what}: {list}"))
-        };
-        let quoted = |what: &str, list: &[u8]| {
-            let list = String::from_utf8_lossy(list);
-            message(59, format!("failed setting {what}: '{list}'"))
-        };
-        let given = |name| opts.get(name).filter(|list: &&[u8]| !list.is_empty());
-        let mut limits = Self::default();
-        let (older, modern) = (given("ciphers"), given("tls13-ciphers"));
-        if older.is_some() || modern.is_some() {
-            // The list for one version leaves the suites of the other.
-            for (list, version) in [(older, Version::Tls12), (modern, Version::Tls13)] {
-                let own = names::SUITES.iter().filter(|(_, v, _)| *v == version);
-                limits.suites.extend(match (list, version) {
-                    (None, _) => own.map(|(_, _, id)| *id).collect(),
-                    (Some(list), Version::Tls12) => {
-                        names::older_suites(list).ok_or_else(|| bad("cipher list", list))?
-                    }
-                    (Some(list), Version::Tls13) => names::modern_suites(list)
-                        .ok_or_else(|| bad("TLS 1.3 cipher suite", list))?,
-                });
-            }
-        }
-        if let Some(list) = given("curves") {
-            let groups = names::codes(&names::GROUPS, list);
-            limits.groups = groups.ok_or_else(|| quoted("curves list", list))?;
-        }
-        if let Some(list) = given("sigalgs") {
-            let schemes = names::codes(&names::SCHEMES, list);
-            limits.schemes = schemes.ok_or_else(|| quoted("signature algorithms", list))?;
-        }
-        Ok(limits)
-    }
-}
-
-trait Stream: Read + Write {
+pub(crate) trait Stream: Read + Write {
     /// Whether nothing waits on the socket, which does not block now, that the
     /// next request would take for its reply.
     fn quiet(&mut self) -> bool;
@@ -1138,12 +1069,12 @@ impl Stream for Connection {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
 }
-impl Stream for Client<Connection> {
+impl Stream for h2::Tunnel<Wire> {
     fn quiet(&mut self) -> bool {
-        Client::quiet(self)
+        self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
 }
-type Wire = Box<dyn Stream>;
+pub(crate) type Wire = Box<dyn Stream>;
 type Two = h2::Exchange<Wire>;
 
 /// The protocol of a connection, and the bytes read ahead of their use.
@@ -1190,7 +1121,18 @@ const SHAPE: &[&str] = &[
     "key-type",
     "local-port",
     "pinnedpubkey",
+    "proxy-cacert",
+    "proxy-capath",
+    "proxy-cert",
+    "proxy-cert-type",
+    "proxy-ciphers",
     "proxy-header",
+    "proxy-http2",
+    "proxy-insecure",
+    "proxy-key",
+    "proxy-key-type",
+    "proxy-pinnedpubkey",
+    "proxy-tls13-ciphers",
     "resolve",
     "sigalgs",
     "socks5-basic",
@@ -1204,7 +1146,28 @@ const SHAPE: &[&str] = &[
     "tlsv1.3",
     "unix-socket",
 ];
+/// Those that matter to a connection without TLS and without HTTP, beside those
+/// about a proxy, which can have TLS of its own.
+const BARE: &[&str] = &[
+    "abstract-unix-socket",
+    "ipv4",
+    "ipv6",
+    "local-port",
+    "resolve",
+    "socks5-basic",
+    "tcp-nodelay",
+    "unix-socket",
+];
 impl Place {
+    /// Whether two places are the same for a connection without TLS.
+    pub(crate) fn bare_eq(&self, other: &Self) -> bool {
+        let shape = |place: &Self| -> Vec<crate::options::Given> {
+            let all = place.shape.iter().copied();
+            let counts = |name: &str| name.starts_with("proxy-") || BARE.contains(&name);
+            all.filter(|given| counts(given.name)).collect()
+        };
+        self.path == other.path && self.server == other.server && shape(self) == shape(other)
+    }
     pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {
             Some(_) => None,
@@ -1247,6 +1210,15 @@ pub(crate) struct Line {
     /// How many of the bytes that wait to be read the trace has seen. None
     /// leaves them out, as those of a header.
     told: Option<usize>,
+    /// A reply came before the whole request was out, so no other can follow.
+    stopped: bool,
+    /// NTLM logged it in at the proxy that made the tunnel.
+    bound: bool,
+    /// How far a login is that belongs to the connection, at the server and at
+    /// the proxy that gets the requests, and whose login the server's is.
+    pub(crate) login: Handshake,
+    pub(crate) entry: Handshake,
+    pub(crate) owner: Option<door::Owner>,
 }
 
 /// The body of a request, and how it goes out.
@@ -1282,26 +1254,39 @@ impl Line {
         let id = shared.connection();
         trace::connection(id);
         info.connection = Some(id);
-        let reached = reach(opts, shared, url, &place.path, deadline, headers, info);
-        let (mut connection, name) = reached?;
-        introduce(opts, &mut connection)?;
+        let path = &place.path;
+        let reached = reach(opts, shared, url, path, speech, deadline, headers, info);
+        let Reached {
+            mut wire,
+            connection: kept,
+            name,
+            two: proxied,
+            bound,
+        } = reached?;
+        introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
-        let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
-            info.unverified = opts.has("insecure");
-            let tls = self::secure(opts, connection, &url.host, speech, place.own)?;
+            info.unverified.0 = opts.has("insecure");
+            let peer = tls::Peer {
+                side: tls::Side::Server,
+                inner: place.path.proxies.iter().any(|proxy| proxy.secure),
+                own: place.own,
+                host: &url.host,
+                protocols: speech.protocols(opts),
+            };
+            let tls = tls::secure(opts, &peer, wire)?;
             info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)
         } else {
             let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
-            (Box::new(connection), two)
+            (wire, two || proxied)
         };
         let shown = String::from_utf8_lossy(&name);
         let (address, port) = &kept.remote;
         let address = String::from_utf8_lossy(address);
         trace::info(&format!("Connected to {shown} ({address}) port {port}"));
-        trace::info(if two && secure {
+        trace::info(if two && (secure || proxied) {
             "using HTTP/2"
         } else {
             "using HTTP/1.x"
@@ -1322,6 +1307,11 @@ impl Line {
             name,
             count: 0,
             told: None,
+            stopped: false,
+            bound,
+            login: Handshake::default(),
+            entry: Handshake::default(),
+            owner: None,
         })
     }
     /// The two ends of the connection, the server's first.
@@ -1331,7 +1321,7 @@ impl Line {
     /// Keep the connection for the next request, or end it.
     pub(crate) fn leave(self, lasts: bool, pool: &mut Pool) {
         let (id, name) = (self.id, String::from_utf8_lossy(&self.name).into_owned());
-        if lasts {
+        if lasts && !self.stopped {
             trace::info(&format!("Connection #{id} to host {name} left intact"));
             pool.keep(self);
         } else {
@@ -1374,7 +1364,7 @@ impl Line {
         let no = |e: io::Error| (Again::No, failure(e));
         self.told = None;
         self.count += 1;
-        info.told = 0;
+        (info.told, info.stopped) = (0, None);
         info.ready += info.hop.elapsed();
         let first = headers.len();
         match &mut self.talk {
@@ -1414,25 +1404,17 @@ impl Line {
                 }
                 match load.filter(|_| agreed) {
                     Some(load) if !load.bytes.is_empty() || load.chunked => {
-                        let mut paced = Paced::new(input.get_mut(), rate, deadline);
-                        for piece in load.bytes.chunks(PIECE) {
-                            let wire = if load.chunked {
-                                let size = format!("{:x}\r\n", piece.len());
-                                [size.as_bytes(), piece, b"\r\n"].concat()
-                            } else {
-                                piece.to_vec()
-                            };
-                            paced.write_all(&wire).map_err(sent)?;
-                            trace::sent(&wire);
-                            meter::sent(piece.len());
-                            info.uploaded += piece.len() as u64;
+                        let before = info.uploaded;
+                        let mut pace = Pace::new(rate, deadline);
+                        let whole =
+                            upload(input, &self.connection, load, &mut pace, &mut early, info)?;
+                        let count = info.uploaded - before;
+                        if whole {
+                            trace::info(&format!("upload completely sent off: {count} bytes"));
+                        } else {
+                            self.stopped = true;
+                            info.stopped = Some(count);
                         }
-                        if load.chunked {
-                            paced.write_all(b"0\r\n\r\n").map_err(sent)?;
-                            trace::sent(b"0\r\n\r\n");
-                        }
-                        let count = load.bytes.len();
-                        trace::info(&format!("upload completely sent off: {count} bytes"));
                     }
                     _ if agreed => trace::info("Request completely sent off"),
                     _ => {}
@@ -1475,7 +1457,7 @@ impl Line {
                 let two = input.get_mut();
                 let body = load.map(|load| load.bytes);
                 if trace::on() {
-                    stream(request, &info.effective, 2 * self.count - 1);
+                    stream(request, self.secure, &info.effective, 2 * self.count - 1);
                 }
                 let mut sends = two.ask(request, self.secure, body.is_some());
                 let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", "HTTP/2", 1);
@@ -1528,16 +1510,18 @@ impl Line {
         self.told = Some(0);
     }
     /// Read a body that no one wants, unless it is long. Then the connection
-    /// may be good for the next request, which the result tells.
-    pub(crate) fn skip(&mut self, reply: Response) -> Result<bool> {
+    /// may be good for the next request, which the result tells. `needed` says
+    /// that the next request has to use this connection.
+    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<bool> {
         self.told = None;
-        let lasts = reply.lasts() || !self.old();
-        if !lasts || reply.length().is_some_and(|n| n > SPARE) {
+        let most = if needed { u64::MAX } else { SPARE };
+        let lasts = (reply.lasts() || !self.old()) && !self.stopped;
+        if !lasts || reply.length().is_some_and(|n| n > most) {
             return Ok(false);
         }
-        let mut rest = reply.body(&mut *self).take(SPARE + 1);
+        let mut rest = reply.body(&mut *self).take(most.saturating_add(1));
         let read = io::copy(&mut rest, &mut io::sink()).map_err(failure)?;
-        Ok(read <= SPARE && self.finish(lasts)?)
+        Ok(read <= most && self.finish(lasts)?)
     }
     /// End a reply after its body, and tell whether the connection is ready
     /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes
@@ -1552,6 +1536,119 @@ impl Line {
                 Ok(over && input.get_ref().idle())
             }
         }
+    }
+}
+/// Send a body over HTTP/1.1, and tell whether all of it went out. As in the
+/// reference, a reply that is no success ends it.
+fn upload(
+    input: &mut BufReader<Wire>,
+    connection: &Connection,
+    load: Load,
+    pace: &mut Pace,
+    early: &mut Vec<u8>,
+    info: &mut Report,
+) -> std::result::Result<bool, (Again, Error)> {
+    let mut look = |input: &mut BufReader<Wire>| {
+        connection.glance.set(true);
+        let found = verdict(input, early);
+        connection.glance.set(false);
+        found
+    };
+    // The size of a record of TLS. With room for some, there is room for one.
+    const STEP: usize = 1 << 14;
+    // Whether the reply is still to come.
+    let mut open = true;
+    let mut first = true;
+    let end = load.chunked.then_some(&b""[..]);
+    for piece in load.bytes.chunks(PIECE).chain(end) {
+        let size = format!("{:x}\r\n", piece.len());
+        let (head, tail) = match load.chunked {
+            true => (size.as_bytes(), &b"\r\n"[..]),
+            false => (&b""[..], &b""[..]),
+        };
+        let wire = [head, piece, tail].concat();
+        let mut gone = 0;
+        let mut stops = false;
+        while gone < wire.len() && !stops {
+            if open && !std::mem::take(&mut first) {
+                match look(input) {
+                    Ok(Some(refuses)) => (open, stops) = (false, refuses),
+                    Ok(None) => {}
+                    Err(error) => return Err((Again::Silent, failure(error))),
+                }
+                if stops {
+                    break;
+                }
+                // A server that has its reply can read nothing more.
+                let room = if open { connection.room() } else { Ok(true) };
+                if !room.map_err(|e| (Again::Silent, sending(e)))? {
+                    continue;
+                }
+            }
+            let most = if open { STEP } else { PIECE };
+            let next = &wire[gone..(gone + most).min(wire.len())];
+            match pace.write(next, |data| input.get_mut().write(data)) {
+                Ok(0) => return Err((Again::Silent, sending(io::ErrorKind::WriteZero.into()))),
+                Ok(n) => {
+                    let payload = |gone: usize| gone.saturating_sub(head.len()).min(piece.len());
+                    let sent = payload(gone + n) - payload(gone);
+                    meter::sent(sent);
+                    info.uploaded += sent as u64;
+                    gone += n;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    // A server can reply and go away.
+                    let late = transport_late(&error);
+                    stops = open && !late && matches!(look(input), Ok(Some(true)));
+                    if !stops {
+                        return Err((Again::Silent, sending(error)));
+                    }
+                }
+            }
+        }
+        if gone > 0 {
+            trace::sent(&wire[..gone]);
+        }
+        if stops {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+/// Whether the final reply ends an upload, or None before its status is there.
+/// The replies before it, and a status that is not complete, go to `early`.
+fn verdict(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Option<bool>> {
+    const MOST: usize = 65536;
+    const START: &[u8] = b"HTTP/1.1 ";
+    loop {
+        let waiting = match input.fill_buf() {
+            Err(error) if error.kind() == WouldBlock => return Ok(None),
+            waiting => waiting?,
+        };
+        if waiting.is_empty() {
+            return Ok(Some(true));
+        }
+        let ends = early.windows(4).rposition(|text| text == b"\r\n\r\n");
+        let known = &early[ends.map_or(0, |at| at + 4)..];
+        let row = known.iter().chain(waiting).take(START.len() + 3);
+        let row: Vec<u8> = row.copied().collect();
+        let most = row.len().min(START.len() - 2);
+        if row[..most] != START[..most] || early.len() > MOST {
+            return Ok(Some(false));
+        }
+        let taken = match row.get(START.len()..START.len() + 3) {
+            None => waiting.len(),
+            Some(status) if status[0] != b'1' || status == b"101" => {
+                return Ok(Some(status[0] > b'2'));
+            }
+            Some(_) => {
+                let end = waiting.iter().position(|b| *b == b'\n');
+                end.map_or(waiting.len(), |at| at + 1)
+            }
+        };
+        early.extend(&waiting[..taken]);
+        input.consume(taken);
     }
 }
 /// What a server says to a request that waits to send its body.
@@ -1613,29 +1710,14 @@ fn transport_late(error: &io::Error) -> bool {
     )
 }
 /// Tell what a request looks like as a stream of HTTP/2.
-fn stream(request: &[u8], url: &[u8], id: u32) {
+fn stream(request: &[u8], secure: bool, url: &[u8], id: u32) {
     let url = String::from_utf8_lossy(url);
     trace::info(&format!("[HTTP/2] [{id}] OPENED stream for {url}"));
-    let text = String::from_utf8_lossy(request);
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or_default();
-    let mut words = first.split(' ');
-    let (verb, path) = (words.next().unwrap_or_default(), words.next());
-    let scheme = url.split(':').next().unwrap_or_default();
-    let fields: Vec<_> = lines
-        .filter_map(|line| line.split_once(": "))
-        .map(|(name, value)| (name.to_ascii_lowercase(), value))
-        .collect();
-    let host = fields.iter().find(|(name, _)| name == "host");
-    let own = [
-        (":method", verb),
-        (":scheme", scheme),
-        (":authority", host.map_or("", |(_, value)| value)),
-        (":path", path.unwrap_or_default()),
-    ];
-    let others = fields.iter().filter(|(name, _)| name != "host");
-    let others = others.map(|(name, value)| (&name[..], *value));
-    for (name, value) in own.into_iter().chain(others) {
+    for (name, value) in h2::fields(request, secure).into_iter().flatten() {
+        let (name, value) = (
+            String::from_utf8_lossy(&name),
+            String::from_utf8_lossy(&value),
+        );
         trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
     }
 }
@@ -1672,11 +1754,25 @@ impl BufRead for Line {
 
 /// Open connections that wait for another request, the newest last.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>);
+pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
 impl Pool {
-    /// A connection to this place that can take a request.
-    pub(crate) fn take(&mut self, place: &Place) -> Option<Line> {
-        let at = self.0.iter().rposition(|line| line.place == *place)?;
+    /// A connection to this place that can take a request. One that knows a
+    /// user is for the same user alone, and best for that one. One that knows
+    /// the user at a proxy is only for a transfer that lets `ntlm` do so.
+    pub(crate) fn take(
+        &mut self,
+        place: &Place,
+        owner: Option<&door::Owner>,
+        ntlm: bool,
+    ) -> Option<Line> {
+        let find = |owner: Option<&door::Owner>| {
+            let fits = |line: &Line| {
+                let bound = line.bound || line.entry.begun();
+                line.place == *place && line.owner.as_ref() == owner && (ntlm || !bound)
+            };
+            self.0.iter().rposition(fits)
+        };
+        let at = find(owner).or_else(|| find(None))?;
         let mut line = self.0.remove(at);
         line.fit().then_some(line)
     }
@@ -1758,17 +1854,5 @@ fn the_last_entry_of_resolve_counts() {
         let found = given(&opts, b"x.test", 80).unwrap();
         let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
         assert_eq!(found.join(" "), want, "{entries}");
-    }
-}
-
-#[test]
-fn a_colon_ends_the_name_of_a_certificate() {
-    for (value, name) in [
-        ("a.pem", "a.pem"),
-        ("a.pem:pass:word", "a.pem"),
-        (r"C\:\\a.pem:x", r"C:\a.pem"),
-        (r"a\b", r"a\b"),
-    ] {
-        assert_eq!(certificate(value.as_bytes()), name.as_bytes());
     }
 }

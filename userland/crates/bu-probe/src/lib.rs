@@ -1,6 +1,7 @@
 //! Bounded image probes. Keep the exact signature bytes for wipefs.
 #![forbid(unsafe_code)]
 pub mod devices;
+pub mod tags;
 use bu_uuid::Uuid;
 use std::{
     fs::{self, File, OpenOptions},
