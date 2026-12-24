@@ -79,7 +79,13 @@ fn covers(scope: &[u8], path: &[u8]) -> bool {
 
 impl Cookie {
     /// RFC 6265 sections 5.2 and 5.3. None for one that has to be ignored.
-    fn read(field: &[u8], url: &Url, now: i64, dialect: Dialect) -> Option<Self> {
+    fn read(
+        field: &[u8],
+        url: &Url,
+        now: i64,
+        dialect: Dialect,
+        mut alien: impl FnMut(&[u8]),
+    ) -> Option<Self> {
         let (pair, mut attributes) = split(field, b';');
         if !pair.contains(&b'=') {
             return None;
@@ -147,6 +153,7 @@ impl Cookie {
                         cookie.subdomains = true;
                         cookie.host = name;
                     } else {
+                        alien(value.strip_prefix(b".").unwrap_or(value));
                         return None;
                     }
                 }
@@ -267,10 +274,11 @@ impl Jar {
             }
         }
     }
-    /// Take the cookies that a reply from `url` sets.
-    pub fn store(&mut self, url: &Url, reply: &Response, now: i64) {
+    /// Take the cookies that a reply from `url` sets. `alien` hears of a domain that
+    /// the server does not speak for.
+    pub fn store(&mut self, url: &Url, reply: &Response, now: i64, mut alien: impl FnMut(&[u8])) {
         for field in reply.headers(b"Set-Cookie") {
-            if let Some(cookie) = Cookie::read(field, url, now, self.dialect) {
+            if let Some(cookie) = Cookie::read(field, url, now, self.dialect, &mut alien) {
                 self.insert(cookie, now);
             }
         }
@@ -285,6 +293,9 @@ impl Jar {
             .collect();
         // The longest path first, as RFC 6265 section 5.4 asks. The order
         // within a path is each reference's own.
+        if self.dialect == Dialect::Wget {
+            sent.sort_by(|a, b| a.name.cmp(&b.name));
+        }
         let curl = self.dialect == Dialect::Curl;
         sent.sort_by_key(|c| {
             std::cmp::Reverse((
@@ -346,7 +357,7 @@ mod tests {
         text.extend(b"\r\n");
         let reply = Response::read(&mut &text[..], false, std::io::sink()).unwrap();
         let mut jar = Jar::new(dialect);
-        jar.store(&url(from), &reply, 1000);
+        jar.store(&url(from), &reply, 1000, |_| {});
         jar
     }
     fn sent(jar: &Jar, to: &str) -> String {
@@ -380,6 +391,32 @@ mod tests {
         ] {
             assert_eq!(sent(&jar, to), cookies, "{to}");
         }
+    }
+
+    #[test]
+    fn wget_sends_the_deepest_path_first_and_then_goes_by_name() {
+        let names = ["z", "a", "q", "B", "aa", "Z"];
+        let mut fields = Vec::from(names.map(|name| format!("{name}=1; Path=/")));
+        fields.push("m=2; Path=/a".to_string());
+        let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+        let jar = jar("http://shop.test/a/", &fields, Dialect::Wget);
+        assert_eq!(
+            sent(&jar, "http://shop.test/a/x"),
+            "m=2; B=1; Z=1; a=1; aa=1; q=1; z=1"
+        );
+    }
+
+    #[test]
+    fn a_domain_of_somebody_else_is_told() {
+        let text = b"HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=.Other.TEST\r\n\
+            Set-Cookie: b=2; Domain=shop.test\r\n\r\n";
+        let reply = Response::read(&mut &text[..], false, std::io::sink()).unwrap();
+        let (mut jar, mut told) = (Jar::new(Dialect::Wget), Vec::new());
+        jar.store(&url("http://www.shop.test/"), &reply, 1000, |domain| {
+            told.push(domain.to_vec());
+        });
+        assert_eq!(told, [b"Other.TEST"]);
+        assert_eq!(sent(&jar, "http://shop.test/"), "b=2");
     }
 
     #[test]

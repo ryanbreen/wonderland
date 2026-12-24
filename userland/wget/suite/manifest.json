@@ -1288,6 +1288,114 @@
       }
     },
     {
+      "id": "site-cookies-order",
+      "argv": [
+        "-nv",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/jar"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-needs-above",
+      "argv": [
+        "-nv",
+        "-r",
+        "-l1",
+        "-p",
+        "-np",
+        "-nH",
+        "-k",
+        "http://127.0.0.1:29417/site/sub/needs.html"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site/sub/needs.html",
+        "site/sub/leaf.html",
+        "site/pic.png",
+        "site/notes.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-original-suffix",
+      "argv": [
+        "-nv",
+        "-E",
+        "-K",
+        "-k",
+        "http://127.0.0.1:29417/site/page?n=1&m=2",
+        "http://127.0.0.1:29417/site/sub/needs.html"
+      ],
+      "source": "gnu",
+      "tree": [
+        "page?n=1&m=2.html",
+        "page?n=1&m=2.orig",
+        "needs.html",
+        "needs.html.orig"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-names-lowercase-hex",
+      "argv": [
+        "-nv",
+        "--restrict-file-names=ascii,lowercase",
+        "http://127.0.0.1:29417/files/CAF%C3%89"
+      ],
+      "source": "gnu",
+      "tree": [
+        "caf%c3%89"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-names-vms",
+      "argv": [
+        "-nv",
+        "--restrict-file-names=vms",
+        "http://127.0.0.1:29417/files/a%2Ab?c=%3F&d"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a%2Ab@c=%3F&d"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-names-content-disposition-redirect",
+      "argv": [
+        "-nv",
+        "--content-disposition",
+        "http://127.0.0.1:29417/old"
+      ],
+      "source": "gnu",
+      "tree": [
+        "new.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "site-debug",
       "argv": [
         "-d",

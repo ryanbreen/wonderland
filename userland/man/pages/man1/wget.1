@@ -186,7 +186,8 @@ extended attributes of a file. On Breenix, this only says that it cannot.
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
 directory. A dot at its start becomes %2E, so that a server cannot leave a
-hidden file such as .wgetrc.
+hidden file such as .wgetrc. After a redirect, the file name comes from the last
+URL if no Content-Disposition gives one.
 .TP
 .B \-\-trust\-server\-names
 After a redirect, take the file name from the last URL.
@@ -471,7 +472,9 @@ Follow links to DEPTH instead of five. Use 0 or inf for no limit.
 .TP
 .B \-np, \-\-no\-parent
 Restrict recursive links to the starting directory and its descendants.
-End a directory URL with a slash.
+End a directory URL with a slash. With
+.BR \-p ,
+what a page needs comes from the other directories too.
 .TP
 .B \-p, \-\-page\-requisites
 Also get the images, scripts, frames, icons, and style sheets that a page
@@ -492,7 +495,10 @@ With
 .BR \-k ,
 keep each original as FILE.orig, which
 .B \-N
-then compares with the server's.
+then compares with the server's. A suffix that
+.B \-E
+added goes from this name, so the original of page.html is page.orig if the URL ends
+in page. GNU wget does this with .html, and drops the dot after .css.
 .TP
 .BI "\-A, \-\-accept=" LIST ", \-R, \-\-reject=" LIST
 Save only, or do not save, files that fit LIST. An entry is the end of a file
@@ -866,7 +872,9 @@ Digest answer has its fields in another order. A
 .B \-k
 run does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
-URL in quotes in a refresh has no quotes. A run that finds a file current or complete still follows the links
+URL in quotes in a refresh has no quotes. A link in the text of a script does not
+count, and a converted link has %XX for the bytes outside ASCII and keeps its fragment
+in a style sheet. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
@@ -876,12 +884,17 @@ refused unless
 is given, except for the file of
 .BR \-O .
 .PP
+Of the rules of a robots.txt file that fit a URL, the longest counts, as RFC 9309
+asks, and not the first. Cookies go by RFC 6265. So a server can set one for another
+path than that of the request, only HTTPS can set one that is for HTTPS only, and
+one that GNU wget calls a syntax error can count here.
+.PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
 the login out. The record of a repetition has the digest of what it holds. The
 record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.
 .SH REFERENCES
-RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, and MS\-NLMP.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, and MS\-NLMP.
 .SH SEE ALSO
 .BR ftp (1)

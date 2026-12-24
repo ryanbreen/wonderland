@@ -11,6 +11,8 @@ use table::Table;
 pub(super) struct Place {
     pub dirs: Vec<OsString>,
     pub name: OsString,
+    /// The name ends with what -E added.
+    pub added: bool,
 }
 impl Place {
     /// The directory of the file, without following a symbolic link in it.
@@ -165,8 +167,7 @@ impl Saved {
         }
         opt.say(format_args!("{all}.\n{near}-{far}\n"));
         let mut file = if opt.backup {
-            let mut name = page.place.name.clone();
-            name.push(".orig");
+            let name = target::spare(&page.place.name, page.place.added);
             own.publish(&entry(&parent, &name), true)?;
             own.create_new(0o666)?
         } else {
@@ -242,6 +243,7 @@ impl Saved {
                 let own = Place {
                     dirs: Vec::new(),
                     name: place.name.clone(),
+                    added: place.added,
                 };
                 let name = own.from(&[], opt);
                 [&link[..end], &name[..]].concat()
@@ -249,8 +251,9 @@ impl Saved {
             Some(place) => place.from(dirs, opt),
             None if link.windows(3).any(|w| w == b"://") => return None,
             None => {
-                let start = format!("{}://", scheme(&url)).into_bytes();
-                [&start[..], &url.authority, &url.target].concat()
+                // A port that goes without saying is left out.
+                let start = format!("{}://{}", scheme(&url), self::place(&url));
+                [start.as_bytes(), &url.target].concat()
             }
         };
         new.extend(fragment);

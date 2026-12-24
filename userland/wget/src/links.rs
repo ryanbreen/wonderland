@@ -374,7 +374,8 @@ impl Links {
             }
             b"link" if same(name, "rel") => {
                 let mut words = value.split(u8::is_ascii_whitespace);
-                self.tag.needed |= words.any(|word| same(word, "stylesheet") || same(word, "icon"));
+                let needed = ["stylesheet", "icon", "manifest"];
+                self.tag.needed |= words.any(|word| needed.iter().any(|own| same(word, own)));
             }
             _ => {
                 let place = PLACES.iter().find(|place| same(&tag, place.0));
@@ -393,16 +394,9 @@ impl Links {
         self.tag.name = tag;
     }
     fn mark(&self, value: &[u8], at: usize, quoted: bool, tag: &'static str, inline: bool) -> Mark {
-        let text = value.trim_ascii();
-        // Nothing but blanks goes as a whole.
-        let before = match text {
-            [] => 0,
-            _ => value.len() - value.trim_ascii_start().len(),
-        };
-        let size = if text.is_empty() { value } else { text }.len();
         Mark {
-            start: at + before,
-            end: at + before + size,
+            start: at,
+            end: at + value.len(),
             quoted,
             css: false,
             inline,

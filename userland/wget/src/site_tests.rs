@@ -1009,6 +1009,21 @@ fn page_requisites_are_not_examples_in_text() {
 }
 
 #[test]
+fn a_converted_page_has_the_time_of_its_original() {
+    const TIME: &str = "Last-Modified: Wed, 01 Jan 2025 10:20:30 GMT\r\n";
+    let site =
+        Site::new(|_, _| html("<a href=x>").replacen("\r\n\r\n", &format!("\r\n{TIME}\r\n"), 1));
+    let url = format!("http://{}/p", site.origin);
+    let dir = format!("-P{}", site.origin);
+    for _ in 0..2 {
+        assert_eq!(wget(&["-qNEkK", &dir, &url]), 0);
+        assert!(site.dir().join("p.orig").exists());
+    }
+    let since = TIME.replace("Last-Modified", "If-Modified-Since");
+    assert_eq!(site.fields().matches(&since).count(), 1);
+}
+
+#[test]
 fn a_page_read_for_links_replaces_no_file() {
     let site = Site::pages(&[("/", "<a href=x.pdf>"), ("/x.pdf", "pdf")]);
     std::fs::create_dir(site.dir()).unwrap();

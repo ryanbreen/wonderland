@@ -92,7 +92,7 @@ impl Walk {
     fn judge(
         &self,
         url: &Url,
-        reference: &[u8],
+        (reference, mark): (&[u8], &links::Mark),
         depth: usize,
         opt: &Options,
     ) -> Option<&'static str> {
@@ -116,7 +116,11 @@ impl Walk {
             ),
             ("ABSOLUTE", opt.relative && !relative),
             ("DOMAIN", !resides(opt, url)),
-            ("PARENT", opt.no_parent && self.above(url)),
+            // What a page needs can be anywhere on its host.
+            (
+                "PARENT",
+                opt.no_parent && self.above(url) && !(opt.requisites && mark.inline),
+            ),
             ("LIST", !inside(opt, url)),
             (
                 "REGEX",
@@ -195,7 +199,7 @@ impl Walk {
             };
             let shown = show(&url);
             opt.trace(format_args!("Deciding whether to enqueue \"{shown}\".\n"));
-            let mut reason = self.judge(&url, link, depth, opt);
+            let mut reason = self.judge(&url, (link, mark), depth, opt);
             if reason.is_none() {
                 let full = |_| io::Error::other("not enough memory to follow more links");
                 self.seen.try_reserve(1).map_err(full)?;

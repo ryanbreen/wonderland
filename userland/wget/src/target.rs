@@ -41,6 +41,19 @@ pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> 
         name: Path::new(name),
     }
 }
+/// The name that -K gives a file. What -E added goes, so that page.html comes from
+/// page.orig.
+pub(super) fn spare(name: &OsStr, added: bool) -> OsString {
+    let name = name.as_bytes();
+    let cut = [&b".html"[..], b".css"].map(|end| name.strip_suffix(end));
+    let name = cut
+        .into_iter()
+        .flatten()
+        .next()
+        .filter(|_| added)
+        .unwrap_or(name);
+    OsString::from_vec([name, b".orig"].concat())
+}
 /// Whether the name is that of a directory or of a link to one.
 fn folder(parent: &Option<File>, name: &OsStr) -> bool {
     let entry = entry(parent, name);
@@ -243,6 +256,8 @@ pub(super) struct Target {
     start: u64,
     /// The file holds a page named like a directory.
     pub nested: bool,
+    /// The name ends with what -E added.
+    pub added: bool,
 }
 impl Options {
     /// Whether a download that finds its name taken replaces that file.
@@ -356,6 +371,7 @@ impl Target {
                 name.push(suffix);
                 if entry(&self.parent, &name).status().is_ok() {
                     self.name = name;
+                    self.added = true;
                     break;
                 }
             }
@@ -406,7 +422,9 @@ impl Target {
                 self.offset = file.metadata()?.len()
             }
             if opt.timestamp {
-                self.modified = Some(file.metadata()?.modified()?)
+                // -k changed the file later than the server did.
+                let original = self.original(opt);
+                self.modified = Some(original.as_ref().unwrap_or(file).metadata()?.modified()?)
             }
         }
         Ok(())
@@ -515,8 +533,7 @@ impl Target {
     }
     /// The file as it came, if -k -K changed it.
     pub fn original(&self, opt: &Options) -> Option<File> {
-        let mut name = self.name.clone();
-        name.push(".orig");
+        let name = spare(&self.name, self.added);
         let file = || entry(&self.parent, &name).open_read_nofollow().ok();
         opt.backup.then(file)?
     }

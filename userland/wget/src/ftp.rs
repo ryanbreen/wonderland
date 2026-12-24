@@ -1183,6 +1183,7 @@ impl<'a> Visit<'_, 'a> {
             let place = convert::Place {
                 dirs: target.dirs.clone(),
                 name: target.name.clone(),
+                added: target.added,
             };
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }

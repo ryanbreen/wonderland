@@ -1203,7 +1203,7 @@ impl Try<'_, '_> {
             self.info.wait = reply.header(b"retry-after").and_then(retry_after);
             if let Some(jar) = &mut *held(&self.shared.jar) {
                 if store::keeps_cookies(opts) {
-                    jar.store(&url, &reply, now());
+                    jar.store(&url, &reply, now(), |_| {});
                 }
             }
             if tls && !opts.has("insecure") {

@@ -46,6 +46,23 @@ fn resolve_and_confine_paths() {
     assert!(base.resolve(b"a%2fb").unwrap().filename().is_err());
 }
 #[test]
+fn uppercase_is_for_the_path_and_not_for_the_host() {
+    let url = Url::parse(b"http://Shop.test:81/a/%c3b?q").unwrap();
+    for (style, names) in [
+        ("uppercase,ascii", ["shop.test:81", "A", "%C3B?Q"]),
+        ("lowercase,ascii", ["shop.test:81", "a", "%c3b?q"]),
+        ("vms", ["shop.test:81", "a", "\u{fffd}b@q"]),
+    ] {
+        let style = format!("--restrict-file-names={style}");
+        let args = ["-x", &style, "x"].map(OsString::from);
+        let (opt, _) = Options::parse(args.into_iter()).unwrap();
+        let mut found = opt.folders(&url);
+        found.push(opt.file_name(&url));
+        let found: Vec<_> = found.iter().map(|name| name.to_string_lossy()).collect();
+        assert_eq!(found, names);
+    }
+}
+#[test]
 fn timestamps() {
     let d = b"Sun, 06 Nov 1994 08:49:37 GMT";
     let t = http_date(d).unwrap();

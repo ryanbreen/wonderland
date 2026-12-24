@@ -245,7 +245,13 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
         let body = ask.body.filter(|body| !body.is_empty() && !head);
         let (reply, input) = send(url, proxy.as_ref(), opt, &user, head, &request, body)?;
         if !opt.no_cookies {
-            opt.cookies.jar().store(url, &reply.head, now());
+            opt.cookies.jar().store(url, &reply.head, now(), |domain| {
+                opt.note(format_args!(
+                    "Cookie coming from {} attempted to set domain to {}\n",
+                    log::plain(&url.host),
+                    log::plain(domain)
+                ));
+            });
         }
         opt.learn(url, &reply.head);
         if reply.head.status != 401 {
@@ -538,6 +544,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                     .output
                     .clone()
                     .unwrap_or_else(|| self.target.name.clone()),
+                added: self.target.added,
             };
             if place.name != "-" {
                 let urls = (&self.first, &self.url);
@@ -713,7 +720,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.url = self.job.bare(next);
         self.plain = None;
         self.whole = false;
-        if opt.last_name && !self.url.scheme.is_ftp() {
+        // Who takes names from a server takes this one too, as in the original.
+        if (opt.last_name || opt.given_name) && !self.url.scheme.is_ftp() {
             let suffix = suffix(opt, self.want, &self.url);
             self.target = Target::new(self.job, &self.url, suffix)?;
         }
@@ -864,6 +872,7 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn rename(&mut self, reply: &Response) {
         let opt = self.opt;
         let given = opt.given_name.then(|| opt.named(reply)).flatten();
+        let mut added = given.is_none() && self.target.added;
         let mut name = given.unwrap_or_else(|| self.target.name.clone());
         let kind = page(reply).unwrap_or(Kind::Html);
         if opt.adjust && opt.output.is_none() && Some(kind) != named(&name) {
@@ -872,9 +881,11 @@ impl<'a> Fetch<'_, '_, 'a> {
                 Kind::Css => name.push(".css"),
                 Kind::Other => {}
             }
+            added = kind != Kind::Other;
         }
         if !self.target.written {
             self.target.rename(self.job, &self.first, name);
+            self.target.added = added;
         }
     }
 
