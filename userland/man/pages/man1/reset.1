@@ -24,7 +24,8 @@ sets TERM with -s, in the syntax of csh when $SHELL ends in csh.
 .TP
 .B \-c, \-w
 Set only the modes and the keys, or only the window size, which is set when the
-terminal gives none. Without either option, both are set.
+terminal gives none. Without either option, both are set. The modes are restored
+even with -w, as the original does; tset -w leaves them alone.
 .TP
 .B \-I, \-Q
 Send no strings with -I. Do not report the keys with -Q.

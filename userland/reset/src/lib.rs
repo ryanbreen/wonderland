@@ -36,24 +36,27 @@ const OPTIONS: &[Spec] = &[
 ];
 
 fn help(name: &str) -> String {
+    let (after, modes) = match name {
+        "reset" => (
+            " after a program left it unusable",
+            "\n            (either restores the modes)",
+        ),
+        _ => ("", ""),
+    };
     format!(
         "Usage: {name} [OPTIONS] [TERM]
-Set up the terminal{}.
+Set up the terminal{after}.
   -q, -     Only print the selected terminal type
   -I        Leave the terminal display alone
   -Q        Do not report the control keys
-  -c, -w    Set only the modes and keys, or only the window size
+  -c, -w    Set only the modes and keys, or only the window size{modes}
   -e KEY    Set erase, -i KEY sets interrupt, -k KEY sets line kill
   -m MAP    Map [TYPE:]TERM, or [TYPE:]?TERM to ask (no line speeds)
   -r        Report the type on standard error
   -s        Print a shell command that sets TERM
   -V, --version  Print the release
   --help    Print usage
-",
-        match name {
-            "reset" => " after a program left it unusable",
-            _ => "",
-        }
+"
     )
 }
 
