@@ -1,0 +1,10 @@
+unknown, 0: Warning: using regular magic file `quiet'
+cont	offset	type	opcode	mask	value	desc
+quiet, 1: > 0 string,=AB\001,""]
+quiet, 2: >> 4 byte&,!1,""]
+quiet, 3: >> 4 ubelong&000000ff,<32,""]
+quiet, 4: >> 4(byte,+3), search/c/12,=foo x,""]
+quiet, 5: > 0 name,='part',""]
+quiet, 6: >> 0 regex/l/2,=a+,""]
+quiet, 7: >> 0 default&,x,""]
+quiet, 8: >> 0 use,='^part',""]

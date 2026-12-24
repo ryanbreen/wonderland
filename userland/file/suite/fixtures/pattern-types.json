@@ -1,0 +1,60 @@
+{
+  "entries": [
+    {
+      "path": "num",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tABCD\tnumbers\n>4\tbyte\tx\tbyte %d\n>5\tubyte\tx\tubyte %u\n>4\tleshort\tx\tleshort %d\n>4\tubeshort\tx\tubeshort %#x\n>6\tbelong\tx\tbelong %08x\n>6\tmelong\tx\tmelong %d\n>4\tlequad\tx\tlequad %lld\n>14\tbefloat\tx\tfloat %.3f\n>18\tbedouble\tx\tdouble %g\n>4\tbyte\t-1\tis -1\n>5\tubyte\t>0x7f\tover 127\n>5\tbyte\t<0\tbelow 0\n>4\tbeshort\t&0x0f0f\thas bits\n>4\tbeshort\t^0x1000\tlacks a bit\n>4\tbeshort\t!7\tnot 7\n>5\tubyte&0x0f\tx\tmasked %d\n>5\tubyte/2\tx\thalved %d\n>5\tubyte+1\tx\traised %d\n>5\tubyte%7\tx\trest %d\n>5\tubyte*2\tx\tdoubled %u\n>0\tbyte\tx\tletter %c\n>-0\toffset\tx\tsize %lld\n>-1\tbyte\t0x7a\tends with z\n"
+    },
+    {
+      "path": "num.bin",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "41424344fffe010203040506070840490fdb40590000000000007a"
+    },
+    {
+      "path": "dates",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tDATE\tdates\n>4\tledate\tx\t%s\n>4\tleldate\tx\tlocal %s\n>8\tbedate\tx\t%s\n>12\tleqdate\tx\t%s\n>20\tleqwdate\tx\t%s\n>28\tlemsdosdate\tx\t%s\n>30\tlemsdostime\tx\t%s\n>32\tguid\tx\tguid %s\n"
+    },
+    {
+      "path": "dates.bin",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "4441544500f153656553f10000f153650000000000006dc64717da015d58e5680102030405060708090a0b0c0d0e0f10"
+    },
+    {
+      "path": "texts",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring/c\thello\ta greeting\n>0\tstring\tx\t\"%s\"\n>0\tstring\t>\\0\tnonempty\n>0\tstring\t!Bye\tnot Bye\n>0\tstring/5\tx\tfive \"%s\"\n>5\tstring/T\tx\ttrimmed \"%s\"\n>5\tstring/W\t\\ to\tblanks\n>5\tstring/w\t\\ \\ \\ to\tloose\n>8\tstring/f\tto\twhole word\n>0\tregex/c\tW[a-z]+D\tmatched %s\n>0\tsearch/40/s\tworld\tfound\n>>&0\tstring\tworld\tat its start\n>0\tstring\t>Hallo\tafter Hallo\n>0\tstring\t<Hullo\tbefore Hullo\n>0\tstring\tx\t%.5s|\n>0\tstring\tx\t%-12.4s|\n"
+    },
+    {
+      "path": "texts.txt",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "Hello   to the World  \nnext\n"
+    },
+    {
+      "path": "calls",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tBOX\tbox\n>4\tuse\tpart\n>12\tuse\t\\^part\n>(20.l)\tstring\tx\tpointer \"%s\"\n>(20.l+4)\tbyte\tx\tthen %c\n>(20.l+(4))\tbyte\tx\tboth %c\n>4\tbyte\tx\n>>&3\tleshort\tx\trelative %d\n>32\tindirect\tx\t\\b, holding a\n0\tstring\tIN\tinner box\n>&1\tbyte\tx\tof %d\n0\tname\tpart\n>0\tleshort\t1\tone\n>0\tleshort\t2\ttwo\n>0\tclear\tx\n>0\tleshort\t>2\tmany\n>0\tdefault\tx\tfew\n"
+    },
+    {
+      "path": "calls.bin",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "424f5800010000000901000000020000000000001c000000010000007778797a494e0007"
+    }
+  ]
+}
