@@ -40,6 +40,8 @@
     {"id": "charset-output", "argv": ["%d file", "%d files", "12"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANGUAGE": "pl", "OUTPUT_CHARSET": "ISO-8859-2"}},
     {"id": "charset-output-ascii", "argv": ["%d file", "%d files", "12"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANGUAGE": "pl", "OUTPUT_CHARSET": "ASCII"}},
     {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "version", "argv": ["--version"], "source": "manual"},
+    {"id": "charset-japanese", "argv": ["%d file", "%d files", "2"], "source": "gnu", "fixture": "japanese", "env": {"LC_ALL": "", "LANG": "fr_FR.UTF-8", "LANGUAGE": "ja", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "EUC-JP"}},
+    {"id": "charset-yen", "argv": ["%d file", "%d files", "2"], "source": "gnu", "fixture": "yen", "env": {"LC_ALL": "", "LANG": "fr_FR.UTF-8", "LANGUAGE": "ja", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "ISO-2022-JP"}}
   ]
 }

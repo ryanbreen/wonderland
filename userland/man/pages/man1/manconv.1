@@ -15,7 +15,12 @@ A page may declare its set in the first line, after any preprocessor letters:
 .EE
 .PP
 That set is then used instead of the list, and the output's first line names the
-new one.
+new one. That line is in the new set too, with the rest of the page.
+.PP
+In Shift_JIS and ISO-2022-JP, the bytes of a backslash and a tilde can be a yen sign
+and an overline. In a page they stay a backslash and a tilde, because roff(7)
+reads them so. A yen sign or an overline that would get one of these bytes counts
+as a character that the new set lacks.
 .PP
 Character sets are those of iconv(1) that can stand in a manual page, such as
 UTF-8, ASCII, the ISO-8859 family, KOI8-R, and CP1252.
