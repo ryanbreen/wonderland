@@ -1,0 +1,2 @@
+Iface      MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg
+test9            1400        0      0      0 0             0      0      0      0 BO

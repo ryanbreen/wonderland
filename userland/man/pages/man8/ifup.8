@@ -36,13 +36,14 @@ file has a stanza for that one and
 .B \-X
 does not leave it out.
 The part of such a name after the dot is a number, so br.prod is no VLAN; for
-the partitions of an InfiniBand device, whose name starts with ib, it can be
-hexadecimal.
+the partitions of an InfiniBand device, it can be hexadecimal. The name of such a
+device starts with ib, or the system says that it is one.
 .PP
 On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running,
 starts no other one, and records an interface that is not complete as not
 configured.
 A second signal ends the wait too.
+When nobody reads what ifup prints, it goes on, so the record stays right.
 .PP
 When a command fails, ifup stops with that interface, records that it is not
 configured, and goes on with the next one.

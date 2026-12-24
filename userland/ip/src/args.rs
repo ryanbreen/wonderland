@@ -40,6 +40,14 @@ impl<'a> Words<'a> {
             )),
         }
     }
+    /// `on` or `off`, with the words of the reference for a list of choices.
+    pub fn off_on(&mut self, option: &str) -> Result<bool> {
+        match self.value()? {
+            b"on" => Ok(true),
+            b"off" => Ok(false),
+            word => Err(must(option, "one of \"off\", \"on\"", word)),
+        }
+    }
     /// A number the reference refuses with `why`.
     pub fn number(&mut self, why: &str) -> Result<u32> {
         let word = self.value()?;
@@ -63,6 +71,11 @@ pub fn wrong(word: &[u8], why: &str) -> io::Error {
         ],
         255,
     )
+}
+/// `argument of "OPTION" must be LIST, not "WORD"`.
+pub fn must(option: &str, list: &str, word: &[u8]) -> io::Error {
+    let text = format!("Error: argument of \"{option}\" must be {list}, not \"");
+    say(&[text.as_bytes(), word, b"\""], 1)
 }
 pub fn garbage(option: &str, word: &[u8]) -> io::Error {
     say(

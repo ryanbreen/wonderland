@@ -1,0 +1,5 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+udp        0      0 127.0.0.1:40002         127.0.0.1:domain        ESTABLISHED
+udp        0      0 127.0.0.1:domain        0.0.0.0:*                          
+udp6       0      0 ::1:ntp                 :::*                               

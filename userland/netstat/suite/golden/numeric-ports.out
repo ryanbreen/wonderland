@@ -1,0 +1,6 @@
+Active Internet connections (w/o servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp        1      0 localhost:22            localhost:40001         CLOSE_WAIT 
+tcp        5      0 localhost:22            localhost:40000         ESTABLISHED
+tcp        2      0 localhost:40000         localhost:22            ESTABLISHED
+tcp        0      0 localhost:40001         localhost:22            FIN_WAIT2  

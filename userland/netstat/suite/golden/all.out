@@ -1,0 +1,27 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp        0      0 127.5.0.7:65000         0.0.0.0:*               LISTEN     
+tcp        0      0 0.0.0.0:8080            0.0.0.0:*               LISTEN     
+tcp        0      0 127.0.0.1:22            0.0.0.0:*               LISTEN     
+tcp        1      0 127.0.0.1:22            127.0.0.1:40001         CLOSE_WAIT 
+tcp        5      0 127.0.0.1:22            127.0.0.1:40000         ESTABLISHED
+tcp        2      0 127.0.0.1:40000         127.0.0.1:22            ESTABLISHED
+tcp        0      0 127.0.0.1:40001         127.0.0.1:22            FIN_WAIT2  
+tcp6       0      0 ::1:443                 :::*                    LISTEN     
+udp        0      0 127.0.0.1:40002         127.0.0.1:53            ESTABLISHED
+udp        0      0 127.0.0.1:53            0.0.0.0:*                          
+udp6       0      0 ::1:123                 :::*                               
+udpl       0      0 127.0.0.1:53            0.0.0.0:*                          
+udpl6      0      0 ::1:53                  :::*                               
+raw        0      0 0.0.0.0:1               0.0.0.0:*               7          
+raw6       0      0 :::58                   :::*                    7          
+Active UNIX domain sockets (servers and established)
+Proto RefCnt Flags       Type       State         I-Node   Path
+unix  2      [ ACC ]     STREAM     LISTENING     33116172 /tmp/stream
+unix  3      [ ]         DGRAM      CONNECTED     33116174 /tmp/datagram
+unix  3      [ ]         STREAM     CONNECTED     33116173 
+unix  3      [ ]         STREAM     CONNECTING    0        /tmp/stream
+unix  3      [ ]         STREAM     CONNECTED     33116177 
+unix  2      [ ]         DGRAM      CONNECTED     33116175 
+unix  3      [ ]         STREAM     CONNECTED     33116178 
+unix  2      [ ACC ]     SEQPACKET  LISTENING     33116176 @abstract

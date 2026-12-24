@@ -2,18 +2,109 @@
 .SH NAME
 ifconfig \- inspect or configure an interface
 .SH SYNOPSIS
-.B ifconfig [\-a] [IFACE [ADDRESS [netmask MASK]] [mtu N] [up|down]]
+.B ifconfig
+[\-a] [\-s] [\-v] [IFACE]
+.br
+.B ifconfig
+IFACE [inet|inet6] [ADDRESS[/LENGTH]] [WORD]...
 .SH DESCRIPTION
-List active devices, include inactive devices with \-a, or name one device
-to show its flags, addresses, MTU, and counters. Supply an IPv4 address and
-a contiguous netmask, or a prefix in CIDR notation. An address activates
-the device unless down is explicit. The up and down forms keep the other flags.
+Without a word after its name, list an interface: its flags, addresses, packet
+size, hardware address, resources, and counters. Without a name, list all that
+are up. IFACE may name an alias, such as eth0:1. ip(8) does more, and shows
+every address of an interface, where ifconfig shows its first and those that
+have a label.
+.TP
+.B \-a
+Include the interfaces that are down.
+.TP
+.B \-s
+Give each interface one line, as netstat \-i does.
+.TP
+.B \-v
+Accepted. There is no more to say.
+.PP
+Other words change the interface, in the order they are given. All of them are
+read first, so a wrong one changes nothing. When the kernel refuses a change,
+ifconfig says so, makes the rest, and exits with a status that is not zero.
+.TP
+.BR up ", " down
+Start or stop the interface. To stop an alias deletes it.
+.TP
+.I ADDRESS[/LENGTH]
+Set the IPv4 address, as a number, a name, or default for 0.0.0.0, and start
+the interface. LENGTH sets the mask, after all the other words.
+.TP
+.BI netmask " MASK"
+Set the mask of the address. Its ones must come first.
+.TP
+.BR [\-]broadcast " [\fIADDRESS\fR]"
+Set the broadcast address and the flag, or clear the flag.
+.TP
+.BR [\-]pointopoint " [\fIADDRESS\fR]"
+Set the address at the other end and the flag, or clear the flag.
+.TP
+.BI dstaddr " ADDRESS"
+Set the address at the other end.
+.TP
+.BI add " ADDRESS[/LENGTH]"
+Add an IPv6 address, or an IPv4 address under the first free alias of the
+interface. The alias takes the mask of the interface's own address, so an
+interface without one is refused.
+.TP
+.BI del " ADDRESS[/LENGTH]"
+Delete an IPv6 address, or the alias that has an IPv4 address. It is an error
+when no alias has it.
+.TP
+.BI "hw ether" " ADDRESS"
+Set the hardware address: six numbers of one or two hexadecimal digits, with
+colons between them.
+.TP
+.BI mtu " N"
+Set the largest packet, in bytes.
+.TP
+.BI txqueuelen " N"
+Set the length of the transmit queue.
+.TP
+.BI name " NAME"
+Rename the interface. The kernel may ask for it to be down. The words that
+follow change the interface under its new name.
+.TP
+.BR [\-]arp ", " [\-]promisc ", " [\-]allmulti ", " [\-]multicast ", " [\-]dynamic ", " [\-]trailers
+Set or clear a flag. \-arp and \-trailers set NOARP and NOTRAILERS.
+.PP
+A first word inet is the default. After inet6, only add and del take addresses.
+The numbers of mtu and txqueuelen are decimal, or hexadecimal after 0x.
+.SH FILES
+.TP
+.I /proc/net/dev
+The counters.
+.TP
+.I /proc/net/if_inet6
+The IPv6 addresses.
+.TP
+.I /etc/hosts
+The names of addresses. A name that is not there is looked up as the host
+looks up others.
+.SH EXIT STATUS
+0 for success, 1 for a wrong word or a refused change, 3 for a word without its
+value, and 255 when the flags could not be read or written. The last refusal
+decides it.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+These words are refused: tunnel, irq, io_addr, mem_start, media, outfill,
+keepalive, and metric, the hardware classes other than ether, and the address
+families other than inet and inet6.
+.PP
+Where the words of the net\-tools ifconfig would be used in part, ifconfig
+refuses them: a number with other characters after it, a hardware address that
+is too short, a name of an interface longer than 15 bytes, and a mask whose
+ones do not come first. There, the changes before the wrong word are made. The
+words after name go to the old name there, which no interface has, so
+.B "ifconfig eth0 down name lan0 up"
+leaves lan0 down.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
+On Linux the interfaces come from the kernel's interface requests and from
+procfs, and changes go through the same requests. macOS has neither, so a
 live read or change there fails with "network configuration is not
 supported on this host".
 .SH SEE ALSO
-ip(8), proc_pid_net(5)
+ip(8), netstat(8), netdevice(7), proc_pid_net(5)

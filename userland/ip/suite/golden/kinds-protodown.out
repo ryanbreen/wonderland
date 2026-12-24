@@ -1,0 +1,2 @@
+117: mv0@test2: <BROADCAST,MULTICAST,M-DOWN> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:00:00:00:17 brd ff:ff:ff:ff:ff:ff protodown on protodown_reason <5>

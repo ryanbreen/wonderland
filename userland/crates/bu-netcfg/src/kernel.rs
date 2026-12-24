@@ -92,9 +92,32 @@ impl Request {
 /// Whether a request only asks: rtnetlink(7) numbers each object's NEW, DEL,
 /// GET, and SET from a multiple of four, and every request of sock_diag(7)
 /// asks. Its number is that of rtnetlink's RTM_NEWADDR.
+/// Every interface request whose name begins with SIOCG asks.
 fn question(protocol: u32, request: &[u8]) -> bool {
-    protocol == Netlink::SockDiag as u32 || u16::from_ne_bytes([request[4], request[5]]) & 3 == 2
+    match protocol {
+        0x8900.. => matches!(
+            protocol,
+            0x8910
+                | ADDRESSED
+                | 0x8913
+                | 0x8915
+                | 0x8917
+                | 0x8919
+                | 0x891b
+                | 0x8921
+                | 0x8927
+                | 0x8933
+                | 0x8942
+                | 0x8970
+        ),
+        _ => {
+            protocol == Netlink::SockDiag as u32
+                || u16::from_ne_bytes([request[4], request[5]]) & 3 == 2
+        }
+    }
 }
+/// SIOCGIFCONF, whose answer in a transcript is the names, of 16 bytes each.
+pub(crate) const ADDRESSED: u32 = 0x8912;
 
 /// One message of an answer.
 pub struct Message {
@@ -272,7 +295,9 @@ pub fn strerror(errno: i32) -> String {
 
 /// The exchanges in a fixture's `kernel` file: a line `> PROTOCOL HEX` for
 /// each request, then a line `< HEX` for each message of its answer.
-/// A line `= ID PATH` names a control group.
+/// A line `= ID PATH` names a control group. An interface request of
+/// netdevice(7) has its own number as the PROTOCOL, and its record as both HEX.
+/// The four bytes of an error number stand for a refusal.
 pub(crate) struct Transcript(Vec<Exchange>, Vec<(u64, String)>);
 struct Exchange {
     protocol: u32,
@@ -321,7 +346,7 @@ impl Transcript {
     /// The recorded answer. A question may repeat: it takes its recorded
     /// answers in order, then the last one again. A change must be the next
     /// one recorded.
-    fn answer(&mut self, protocol: u32, request: &[u8]) -> Result<Vec<u8>> {
+    pub(crate) fn answer(&mut self, protocol: u32, request: &[u8]) -> Result<Vec<u8>> {
         let ask = question(protocol, request);
         let same = |e: &Exchange| e.protocol == protocol && e.request == request;
         let at = if ask {
@@ -387,6 +412,17 @@ fn write_exchange(path: &Path, protocol: Netlink, request: &[u8], mut answer: &[
     }
     append(path, &text)
 }
+/// Write down one interface request and what came back.
+pub(crate) fn note(op: u32, request: &[u8], answer: &[u8]) -> Result<()> {
+    let Some(path) = RECORD.get() else {
+        return Ok(());
+    };
+    let mut text = format!("> {op} {}\n", request_hex(request));
+    if !answer.is_empty() {
+        text.push_str(&format!("< {}\n", request_hex(answer)));
+    }
+    append(path, &text)
+}
 fn append(path: &Path, text: &str) -> Result<()> {
     std::fs::OpenOptions::new()
         .create(true)
@@ -427,7 +463,7 @@ impl Net {
     /// the cgroup2 file system. cgroups(7).
     pub fn cgroup(&mut self, id: u64) -> Option<String> {
         if let Some(r) = &self.replay {
-            let groups = &r.kernel.as_ref()?.1;
+            let groups = &r.kernel.as_ref()?.lock().unwrap().1;
             return groups.iter().find(|g| g.0 == id).map(|g| g.1.clone());
         }
         let root = self.root.join("sys/fs/cgroup");
@@ -441,12 +477,16 @@ impl Net {
     /// Send one request and read its whole answer.
     pub fn ask(&mut self, protocol: Netlink, request: Request) -> Result<Answer> {
         let request = request.bytes();
-        if let Some(r) = &mut self.replay {
+        if let Some(r) = &self.replay {
             let transcript = r
                 .kernel
-                .as_mut()
+                .as_ref()
                 .ok_or_else(|| io::Error::other("the fixture has no kernel transcript"))?;
-            return Answer::parse(&transcript.answer(protocol as u32, &request)?);
+            let answer = transcript
+                .lock()
+                .unwrap()
+                .answer(protocol as u32, &request)?;
+            return Answer::parse(&answer);
         }
         control::live()?;
         let mut tries = 0;

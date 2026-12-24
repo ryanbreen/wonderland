@@ -1,0 +1,4 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+raw        0      0 0.0.0.0:icmp            0.0.0.0:*               7          
+raw6       0      0 [::]:ipv6-icmp          [::]:*                  7          

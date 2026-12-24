@@ -1,4 +1,13 @@
-Active Internet connections (only servers)
-Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name    
-tcp        2      0 {loopback}:8080          {wildcard}:*               LISTEN      55/demo             
-udp        0      0 {wildcard}:53              {wildcard}:*                           -                   
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+tcp        0      0 127.5.0.7:65000         0.0.0.0:*               LISTEN     
+tcp        0      0 0.0.0.0:8080            0.0.0.0:*               LISTEN     
+tcp        0      0 127.0.0.1:22            0.0.0.0:*               LISTEN     
+tcp        1      0 127.0.0.1:22            127.0.0.1:40001         CLOSE_WAIT 
+tcp        5      0 127.0.0.1:22            127.0.0.1:40000         ESTABLISHED
+tcp        2      0 127.0.0.1:40000         127.0.0.1:22            ESTABLISHED
+tcp        0      0 127.0.0.1:40001         127.0.0.1:22            FIN_WAIT2  
+udp        0      0 127.0.0.1:40002         127.0.0.1:53            ESTABLISHED
+udp        0      0 127.0.0.1:53            0.0.0.0:*                          
+udpl       0      0 127.0.0.1:53            0.0.0.0:*                          
+raw        0      0 0.0.0.0:1               0.0.0.0:*               7          
