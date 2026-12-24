@@ -272,16 +272,22 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         }
         let why = Some(()).filter(|()| left > 0);
         if let Some(why) = why.and_then(|()| transient(opts, &info)) {
-            let seconds = info.wait.or(fixed).unwrap_or(pause);
+            // The server can ask for a longer pause, but not for a shorter one.
+            let seconds = fixed.unwrap_or(pause).max(info.wait.unwrap_or(0));
             let wait = Duration::from_secs(seconds);
             // Whole milliseconds, as the reference counts them.
             let spent = Duration::from_millis(start.elapsed().as_millis() as u64);
-            // The pause that a server asks for has to fit in what is left.
-            let fits = |limit| match info.wait {
-                Some(_) => spent.saturating_add(wait) <= limit,
-                None => spent < limit,
-            };
-            if limit.is_none_or(fits) {
+            let in_time = limit.is_none_or(|limit| spent < limit);
+            let asked = info.wait.map(|wait| spent.as_secs().saturating_add(wait));
+            let late = asked
+                .zip(limit)
+                .is_some_and(|(at, limit)| at > limit.as_secs());
+            if in_time && late {
+                console::warn(
+                    "The Retry-After: time would make this command line exceed the \
+                     maximum allowed time for retries.",
+                );
+            } else if in_time {
                 let plural = if seconds == 1 { "" } else { "s" };
                 let word = if left == 1 { "retry" } else { "retries" };
                 console::warn(&format!(
@@ -367,7 +373,7 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     if let Some(value) = opts.get("continue-at") {
         let length = || {
             let meta = std::fs::metadata(name.as_ref()?).ok()?;
-            meta.is_file().then(|| meta.len())
+            meta.is_file().then_some(meta.len())
         };
         resume = Some(match value {
             b"-" if upload.is_some() => 0,
@@ -941,11 +947,9 @@ impl Try<'_, '_> {
                 let text = format!("The requested URL returned error: {status}");
                 Err(message(22, text))
             };
-            if offset > 0 && !put {
-                if status == 416 && check_range(&reply, offset).is_ok() {
-                    // The requested range starts at EOF. Discard any error body.
-                    return Ok(());
-                }
+            if offset > 0 && !put && status == 416 && check_range(&reply, offset).is_ok() {
+                // The requested range starts at EOF. Discard any error body.
+                return Ok(());
             }
             if status >= 400 && opts.has("fail") {
                 return http_error();

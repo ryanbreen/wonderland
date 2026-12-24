@@ -28,6 +28,8 @@ fn peer(args: &[&str], response: &[u8]) -> (Output, String) {
             Err(e) => panic!("{e}"),
         }
     };
+    // On macOS the socket starts out as the listener is.
+    socket.set_nonblocking(false).unwrap();
     let mut request = Vec::new();
     while !request.ends_with(b"\r\n\r\n") {
         let mut byte = [0];

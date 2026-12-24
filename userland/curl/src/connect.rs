@@ -1262,6 +1262,7 @@ const SPARE: u64 = 1 << 20;
 impl Line {
     /// Connect to the server of a URL. The headers of a proxy that opens a
     /// tunnel go to `headers`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         opts: &Options,
         shared: &Shared,

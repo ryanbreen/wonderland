@@ -30,7 +30,8 @@ fn scheme(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     }
     let mut rest = &text[end + 1..];
     let known = SCHEMES.iter().any(|known| known.as_bytes() == name);
-    if !rest.starts_with(b"//") && !(known && rest.starts_with(b"/")) {
+    let least: &[u8] = if known { b"/" } else { b"//" };
+    if !rest.starts_with(least) {
         return None;
     }
     // Browsers take one slash or three for two, and so does the reference.

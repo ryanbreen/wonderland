@@ -113,7 +113,7 @@ impl Variables {
                 out.extend(whole);
                 continue;
             }
-            if !name.iter().all(|b| letter(b)) {
+            if !name.iter().all(letter) {
                 console::warn(&format!("bad variable name: {}", shown(name)));
                 out.extend(whole);
                 continue;

@@ -325,14 +325,14 @@ Stop at the first transfer that fails, and return its status.
 .B \-\-retry N
 Try up to N more times after a timeout, an FTP reply from 400 to 499, or an
 HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one
-second and doubles, up to ten minutes. A Retry-After field in the reply sets
-it instead. Each try starts the output file over, or from where
+second and doubles, up to ten minutes. A Retry-After field in the reply can make
+it longer. Each try starts the output file over, or from where
 .B \-C
 began.
 .TP
 .B \-\-retry\-delay SECONDS, \-\-retry\-max\-time SECONDS
 Set a fixed pause, or try no more once this much time has gone by since the first
-try. A Retry-After pause has to end before that.
+try. What a Retry-After field asks for has to end before that.
 .TP
 .B \-\-retry-connrefused, \-\-retry-all-errors
 Also try again when the server refuses the connection, or after any error.
@@ -655,8 +655,9 @@ proxy, or a login that has no support.
 .TP
 .B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-no\-sessionid, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
 Change nothing.
-.B \-\-tcp\-nodelay
-is on already, and with no\- in front it turns that off.
+.TP
+.B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
+Send small pieces at once, which is the default, or let the system gather them.
 .TP
 .B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
