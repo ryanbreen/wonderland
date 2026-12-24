@@ -59,6 +59,7 @@ type Identity = (u64, u64);
 struct Entry {
     has_xattrs: bool,
     xattrs: Vec<tar::xattrs::Attribute>,
+    labels: tar::acls::Labels,
     tar_format: &'static str,
     atime: Option<(i64, i64)>,
     ctime: Option<(i64, i64)>,
@@ -240,6 +241,7 @@ fn run(
     let writing = matches!(opts.op, b'c' | b'r' | b'u' | b'A' | tar::DELETE);
     let result = match opts.op {
         b'c' => create::run(&opts, &mut rejected, &mut status),
+        b'p' => cpio::pass::run(&opts),
         b'r' | b'u' | b'A' | tar::DELETE => tar::edit::run(&mut opts, &mut rejected, &mut status),
         _ => filter::read(&opts, |stream, file| {
             status = read_archive(&opts, stream, file, steps)?;
@@ -348,5 +350,8 @@ pub fn run_with_args(
     if let Some(n) = meter {
         let _ = writeln!(io::stderr(), "BTEST_STEPS={n}");
     }
-    result.unwrap_or(ExitCode::from(2))
+    result.unwrap_or_else(|err| {
+        let usage = err.get_ref().is_some_and(|e| e.is::<args::long::Usage>());
+        ExitCode::from(if usage { 64 } else { 2 })
+    })
 }

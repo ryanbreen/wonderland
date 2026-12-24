@@ -373,6 +373,1005 @@
       ],
       "source": "gnu",
       "stdout_prefix_bytes": 40
+    },
+    {
+      "id": "pass",
+      "argv": [
+        "-pdmv",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        {
+          "path": "out/s/a",
+          "mtime": true
+        },
+        {
+          "path": "out/s/b",
+          "mtime": true
+        },
+        {
+          "path": "out/s/sub/x",
+          "mtime": true
+        },
+        "out/s/l"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-long",
+      "argv": [
+        "--pass-through",
+        "--make-directories",
+        "--quiet",
+        "out/deeper"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-no-parents",
+      "argv": [
+        "-p",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-link",
+      "argv": [
+        "-pdlv",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-link-long",
+      "argv": [
+        "-pd",
+        "--link",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-follow",
+      "argv": [
+        "-pdL",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-newer",
+      "argv": [
+        "-p",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "newer-copy"
+    },
+    {
+      "id": "pass-older",
+      "argv": [
+        "-pv",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "older-copy"
+    },
+    {
+      "id": "pass-replace",
+      "argv": [
+        "-pu",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "newer-copy"
+    },
+    {
+      "id": "pass-null",
+      "argv": [
+        "-pd0V",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-missing",
+      "argv": [
+        "-pd",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-sparse",
+      "argv": [
+        "-p",
+        "--sparse",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "holes"
+    },
+    {
+      "id": "pass-no-owner",
+      "argv": [
+        "-pd",
+        "--no-preserve-owner",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-directory",
+      "argv": [
+        "-pd",
+        "-D",
+        "s",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-reset",
+      "argv": [
+        "-pda",
+        "out"
+      ],
+      "source": "gnu",
+      "tree": [
+        "out/s/sub"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "pass-no-target",
+      "argv": [
+        "-p"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pass-two-targets",
+      "argv": [
+        "-p",
+        "a",
+        "b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "blocks",
+      "argv": [
+        "-oB",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "block-bytes",
+      "argv": [
+        "-o",
+        "-C",
+        "100",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "block-size",
+      "argv": [
+        "-o",
+        "--block-size=3",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "io-size",
+      "argv": [
+        "-o",
+        "--io-size=1000",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "block-invalid",
+      "argv": [
+        "-o",
+        "-C",
+        "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "follow",
+      "argv": [
+        "-oL",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "follow-long",
+      "argv": [
+        "-o",
+        "--dereference",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "reset",
+      "argv": [
+        "-oa",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "reset-long",
+      "argv": [
+        "-o",
+        "--reset-access-time",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "output-file",
+      "argv": [
+        "-ovO",
+        "new.cpio",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "tree": [
+        "new.cpio"
+      ],
+      "fixture": "files"
+    },
+    {
+      "id": "append",
+      "argv": [
+        "-oAO",
+        "a.cpio",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a.cpio"
+      ],
+      "fixture": "archived"
+    },
+    {
+      "id": "append-long",
+      "argv": [
+        "-o",
+        "--append",
+        "-F",
+        "a.cpio",
+        "--quiet",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a.cpio"
+      ],
+      "fixture": "archived"
+    },
+    {
+      "id": "append-stdout",
+      "argv": [
+        "-oA"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-o",
+        "--quiet",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "dots",
+      "argv": [
+        "-oV",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "dots-names",
+      "argv": [
+        "-oV",
+        "--verbose",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "owner-dot",
+      "argv": [
+        "-o",
+        "-H",
+        "odc",
+        "--reproducible",
+        "--owner",
+        "5.6"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "owner-group",
+      "argv": [
+        "-o",
+        "-H",
+        "odc",
+        "--reproducible",
+        "-R",
+        "+5:+6"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "owner-unknown",
+      "argv": [
+        "-o",
+        "-R",
+        "no-such-user"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "owner-empty",
+      "argv": [
+        "-o",
+        "-R",
+        ":"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "blank-line",
+      "argv": [
+        "-o",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "letter-c",
+      "argv": [
+        "-oc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "format-capital",
+      "argv": [
+        "-o",
+        "-H",
+        "NEWC",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "format-unknown",
+      "argv": [
+        "-o",
+        "-H",
+        "fat"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "warning",
+      "argv": [
+        "-o",
+        "-Wnone",
+        "-H",
+        "newc",
+        "--reproducible",
+        "-R",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "warning-unknown",
+      "argv": [
+        "-o",
+        "--warning=some"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "input-file",
+      "argv": [
+        "-itI",
+        "a.cpio"
+      ],
+      "source": "gnu",
+      "fixture": "archived"
+    },
+    {
+      "id": "list-long",
+      "argv": [
+        "--list",
+        "--file=a.cpio",
+        "-B"
+      ],
+      "source": "gnu",
+      "fixture": "archived"
+    },
+    {
+      "id": "list-alone",
+      "argv": [
+        "-t"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "list-numbers",
+      "argv": [
+        "-itvn"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "list-numbers-long",
+      "argv": [
+        "-itv",
+        "--numeric-uid-gid",
+        "s/[ab]"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "not-matching",
+      "argv": [
+        "-itf",
+        "s/a",
+        "s/b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "not-matching-long",
+      "argv": [
+        "-it",
+        "--nonmatching",
+        "s"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pattern-file",
+      "argv": [
+        "-itE",
+        "want",
+        "-I",
+        "a.cpio",
+        "s"
+      ],
+      "source": "gnu",
+      "fixture": "archived"
+    },
+    {
+      "id": "pattern-file-long",
+      "argv": [
+        "-it",
+        "--pattern-file=want",
+        "--file",
+        "a.cpio"
+      ],
+      "source": "gnu",
+      "fixture": "archived"
+    },
+    {
+      "id": "pattern-file-missing",
+      "argv": [
+        "-itE",
+        "nothing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "to-stdout",
+      "argv": [
+        "-i",
+        "--to-stdout",
+        "s/b",
+        "s/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "to-stdout-names",
+      "argv": [
+        "-iv",
+        "--to-stdout"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "swap-bytes",
+      "argv": [
+        "-is",
+        "--to-stdout"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "swap-halfwords",
+      "argv": [
+        "-iS",
+        "--to-stdout",
+        "s/b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "swap",
+      "argv": [
+        "-ib",
+        "--to-stdout"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "swap-long",
+      "argv": [
+        "-i",
+        "--swap",
+        "--to-stdout",
+        "s/b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "swap-long-bytes",
+      "argv": [
+        "-i",
+        "--swap-bytes",
+        "--swap-halfwords",
+        "--to-stdout",
+        "s/b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unpack-dots",
+      "argv": [
+        "-idV"
+      ],
+      "source": "gnu",
+      "tree": [
+        "s"
+      ]
+    },
+    {
+      "id": "unpack-sparse",
+      "argv": [
+        "-id",
+        "--sparse",
+        "s/a"
+      ],
+      "source": "gnu",
+      "tree": [
+        "s"
+      ]
+    },
+    {
+      "id": "unpack-no-owner",
+      "argv": [
+        "-idu",
+        "--no-preserve-owner"
+      ],
+      "source": "gnu",
+      "tree": [
+        "s"
+      ]
+    },
+    {
+      "id": "unpack-into",
+      "argv": [
+        "-id",
+        "-D",
+        "x",
+        "-F",
+        "../a.cpio"
+      ],
+      "source": "gnu",
+      "tree": [
+        "x"
+      ],
+      "fixture": "archived"
+    },
+    {
+      "id": "unpack-file",
+      "argv": [
+        "-idI",
+        "a.cpio",
+        "--quiet"
+      ],
+      "source": "gnu",
+      "tree": [
+        "s"
+      ],
+      "fixture": "archived"
+    },
+    {
+      "id": "unpack-no-parents",
+      "argv": [
+        "-i",
+        "s/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "rename",
+      "argv": [
+        "-irI",
+        "a.cpio"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "wait": "rename s ->",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "rename s/a ->",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "first\n"
+        },
+        {
+          "wait": "rename s/b ->",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "rename s/c ->",
+          "row": 4,
+          "col": 1
+        },
+        {
+          "send": "third\n"
+        },
+        {
+          "exit": true
+        }
+      ],
+      "fixture": "archived"
+    },
+    {
+      "id": "rename-linked",
+      "argv": [
+        "-irI",
+        "a.cpio"
+      ],
+      "source": "manual",
+      "env": {
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "wait": "rename a ->",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "first\n"
+        },
+        {
+          "wait": "rename b ->",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "exit": true
+        }
+      ],
+      "tree": [
+        "first"
+      ],
+      "fixture": "linked"
+    },
+    {
+      "id": "modes",
+      "argv": [
+        "-o",
+        "-i"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-mode",
+      "argv": [
+        "-v"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "create-operand",
+      "argv": [
+        "-o",
+        "name"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "create-link",
+      "argv": [
+        "-ol"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "create-list",
+      "argv": [
+        "-ot"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "extract-follow",
+      "argv": [
+        "-iL"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "extract-append",
+      "argv": [
+        "-iA"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "extract-output",
+      "argv": [
+        "-iO",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pass-format",
+      "argv": [
+        "-pc",
+        "out"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pass-file",
+      "argv": [
+        "-pF",
+        "x",
+        "out"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "owner-twice",
+      "argv": [
+        "-i",
+        "-R",
+        "0:0",
+        "--no-preserve-owner"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-unknown",
+      "argv": [
+        "--bogus"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-ambiguous",
+      "argv": [
+        "--for"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "short-unknown",
+      "argv": [
+        "-y"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "short-value",
+      "argv": [
+        "-F"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-value",
+      "argv": [
+        "--list=1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-missing",
+      "argv": [
+        "--file"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual"
     }
   ]
 }

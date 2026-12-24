@@ -27,7 +27,10 @@ fn archive(members: &[(&str, i64)]) -> Vec<u8> {
 
 #[test]
 fn recent_members_show_the_time_of_day() {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     let half = 31_556_952 / 2;
     let day = 86_400;
     let input = archive(&[

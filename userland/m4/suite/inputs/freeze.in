@@ -1,0 +1,2 @@
+define(`greet',`Hello $1')define(`size',defn(`len'))changequote([,])divert(2)kept
+divert(0)now

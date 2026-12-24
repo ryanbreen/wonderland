@@ -1,6 +1,7 @@
 //! unzip(1), short listing, binary output, and directory extraction.
 //! Geometry and compression live in separate modules so even an unselected
 //! entry participates in the physical overlap check.
+mod crypt;
 mod decode;
 mod directory;
 pub mod tools;
@@ -109,15 +110,17 @@ struct Options {
     quiet: usize,
     junk: bool,
     replace: bool,
+    password: Option<Vec<u8>>,
 }
 
-const HELP: &str = "Usage: unzip [-l | -p] [-joq] [-d DIR] ARCHIVE [PATTERN ...]
+const HELP: &str = "Usage: unzip [-l | -p] [-joq] [-P PASSWORD] [-d DIR] ARCHIVE [PATTERN ...]
 Extract ZIP members selected by name. Quote shell patterns.
   -l  list lengths, dates, and names
   -p  write member bytes to standard output
   -d  extract under DIR
   -j  discard directory components
   -o  replace existing files after verification
+  -P  password of encrypted members; without it, a terminal is asked
   -q  omit progress messages";
 
 impl Options {
@@ -150,6 +153,15 @@ impl Options {
                         b'q' => opts.quiet += 1,
                         b'j' => opts.junk = true,
                         b'o' => opts.replace = true,
+                        b'P' => {
+                            let value = match &arg[i + 1..] {
+                                [] => args.next(),
+                                rest => Some(rest.to_vec()),
+                            };
+                            let value = value.ok_or_else(|| bad("-P requires a password"))?;
+                            opts.password = Some(value);
+                            break;
+                        }
                         b'd' => {
                             opts.dir = if i + 1 < arg.len() {
                                 arg[i + 1..].to_vec()
@@ -176,6 +188,29 @@ impl Options {
         Ok(Some(opts))
     }
 
+    /// Ask for the password that a member needs, if there is a terminal.
+    fn unlock(&mut self, r: &mut (impl Read + Seek), entries: &[Member]) -> Result<()> {
+        let locked = entries.iter().find(|e| e.flags & crypt::ENCRYPTED != 0);
+        let Some(e) = locked.filter(|_| self.password.is_none()) else {
+            return Ok(());
+        };
+        let name = shown(&e.name, true);
+        let mut prompt = [b"[", &self.archive[..], b"] ", &name, b" password: "].concat();
+        for _ in 0..3 {
+            let Ok(password) = crypt::ask(&prompt) else {
+                break;
+            };
+            r.seek(io::SeekFrom::Start(e.offset))?;
+            let good = crypt::Opened::new(&mut *r, e, Some(&password)).is_ok();
+            self.password = Some(password);
+            if good {
+                break;
+            }
+            prompt = b"password incorrect--reenter: ".to_vec();
+        }
+        Ok(())
+    }
+
     fn run(mut self, work: &mut Work) -> Result<()> {
         if self.archive == b"-" {
             // stdin is not seekable. Bound the spool separately from the
@@ -199,7 +234,7 @@ impl Options {
         self.process(&mut file, work)
     }
 
-    fn process(&self, r: &mut (impl Read + Seek), work: &mut Work) -> Result<()> {
+    fn process(&mut self, r: &mut (impl Read + Seek), work: &mut Work) -> Result<()> {
         let mut directory = directory::Directory::read(r, work)?;
         if !self.patterns.is_empty() {
             directory.entries.retain(|e| {
@@ -213,8 +248,10 @@ impl Options {
         }
         let mut out = io::stdout().lock();
         if self.pipe {
+            self.unlock(r, &directory.entries)?;
+            let password = self.password.as_deref();
             for entry in directory.entries {
-                entry.decode(r, &mut out, work)?;
+                entry.decode(r, &mut out, work, password)?;
             }
             return out.flush();
         }
@@ -230,6 +267,8 @@ impl Options {
         if self.list {
             self.listing(&mut out, &directory.entries, &zone, terminal)?;
         } else {
+            out.flush()?;
+            self.unlock(r, &directory.entries)?;
             self.extract(&mut out, directory.entries, r, &zone, work)?;
         }
         out.flush()
@@ -296,6 +335,7 @@ impl Options {
                 return Err(bad("symbolic link in ZIP member path"));
             }
         }
+        let password = self.password.as_deref();
         let mut dest = extract::zip::Destination::new(&self.dir, self.replace)?;
         // Defer symbolic links until the second pass. Chmod directories only
         // after their last child, so a read-only directory can have files.
@@ -305,11 +345,13 @@ impl Options {
                     continue;
                 }
                 if name.is_empty() {
-                    e.decode(r, io::sink(), work)?;
+                    e.decode(r, io::sink(), work, password)?;
                     continue;
                 }
                 let time = e.timestamp(zone).map(Timestamp::seconds);
-                dest.add(name, e.kind, e.mode, time, |w| e.decode(r, w, work))?;
+                dest.add(name, e.kind, e.mode, time, |w| {
+                    e.decode(r, w, work, password)
+                })?;
                 if self.quiet == 0 {
                     self.report(out, name, e)?;
                 }

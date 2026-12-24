@@ -4,7 +4,7 @@
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{symlink, MetadataExt},
+    os::unix::fs::{symlink, MetadataExt, PermissionsExt},
     path::PathBuf,
     process::{Command, Output, Stdio},
 };
@@ -434,4 +434,114 @@ fn help_and_version_name_the_command() {
     }
     // Scripts read the number alone.
     assert_eq!(text(&["-q", "-V"]), format!("{version}\n"));
+}
+
+#[test]
+fn a_trace_adds_nothing_to_a_file_that_the_run_needs() {
+    let dir = Scratch::new("trace");
+    let words = numbered(0..50);
+    dir.write("dict", &words);
+    dir.write("log", &words[100..]);
+    dir.write("log.zst", b"earlier\n");
+    symlink("dict", dir.0.join("link")).unwrap();
+    for args in [
+        &["-D", "dict", "--trace=dict", "log"][..],
+        &["-D", "dict", "--trace=link", "log"],
+        &["--patch-from=dict", "--trace=./dict", "log"],
+        &["--trace=log", "log"],
+        &["--trace=log.zst", "log"],
+        &["--trace=new", "-o", "new", "log"],
+    ] {
+        let out = dir.zstd(&[&["-f", "--rm"], args].concat());
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(dir.read("dict"), words);
+        assert_eq!(dir.read("log"), words[100..]);
+        assert_eq!(dir.read("log.zst"), b"earlier\n");
+        assert!(!dir.exists("new"));
+    }
+    // Standard input and output can be files as well.
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_zstd"));
+    cmd.arg("--trace=log").current_dir(&dir.0);
+    cmd.stdin(fs::File::open(dir.0.join("log")).unwrap());
+    assert_eq!(cmd.output().unwrap().status.code(), Some(1));
+    assert_eq!(dir.read("log"), words[100..]);
+    // Only zstd's own format leaves a line, below the header.
+    for args in [["-qf", "--format=gzip"], ["-qf", "-D"]] {
+        let more = if args[1] == "-D" { &["dict"][..] } else { &[] };
+        let args = [&args, more, &["--trace=t.csv", "log"]].concat();
+        assert!(dir.zstd(&args).status.success());
+    }
+    assert_eq!(dir.read("t.csv").split(|&b| b == b'\n').count(), 3);
+}
+
+/// Twelve records in files, and their names behind the arguments.
+fn samples<'a>(dir: &Scratch, args: &[&'a str]) -> Vec<&'a str> {
+    const NAMES: [&str; 12] = [
+        "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11",
+    ];
+    for (n, name) in (0..).zip(NAMES) {
+        dir.write(name, &numbered(n..n + 40));
+    }
+    [args, &NAMES].concat()
+}
+
+#[test]
+fn a_dictionary_is_replaced_as_a_whole_or_not_at_all() {
+    let dir = Scratch::new("retrain");
+    let args = samples(&dir, &["-q", "--train", "-o", "link"]);
+    dir.write("dict", b"earlier\n");
+    let mode = |mode| fs::set_permissions(dir.0.join("dict"), fs::Permissions::from_mode(mode));
+    mode(0o640).unwrap();
+    symlink("dict", dir.0.join("link")).unwrap();
+    // A limit on the size of files stands for a full disk.
+    let script = "trap '' XFSZ; ulimit -f 1; exec \"$0\" \"$@\"";
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", script, env!("CARGO_BIN_EXE_zstd")]);
+    let out = cmd.args(&args).current_dir(&dir.0).output().unwrap();
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    assert_eq!(dir.read("dict"), b"earlier\n");
+    let count = || fs::read_dir(&dir.0).unwrap().count();
+    assert_eq!(count(), 14);
+    assert!(dir.zstd(&args).status.success());
+    let made = dir.read("dict");
+    assert!(made.starts_with(&0xec30_a437u32.to_le_bytes()));
+    let meta = |name| fs::symlink_metadata(dir.0.join(name)).unwrap();
+    assert_eq!(meta("dict").mode() & 0o777, 0o640);
+    assert!(meta("link").is_symlink());
+    assert_eq!(count(), 14);
+    // A sample stays, and a device takes the data itself.
+    let args = samples(&dir, &["-q", "--train", "-o", "s3"]);
+    assert_eq!(dir.zstd(&args).status.code(), Some(1));
+    assert_eq!(dir.read("s3"), numbered(3..43));
+    let args = samples(&dir, &["-q", "--train", "-o", "/dev/null"]);
+    assert!(dir.zstd(&args).status.success());
+}
+
+#[test]
+fn samples_are_as_long_as_the_block_size_says() {
+    let dir = Scratch::new("blocks");
+    let text = numbered(0..60_000);
+    dir.write("text", &text[..1 << 20]);
+    let train = |size| dir.zstd(&["-q", "--train", size, "--maxdict=4KB", "text"]);
+    // Four pieces are too few, and eight are enough. The reference stops at an
+    // assertion for the first two sizes.
+    assert_eq!(train("-B256K").status.code(), Some(14));
+    assert!(train("-B200K").status.success());
+    assert!(train("-B128K").status.success());
+}
+
+#[test]
+fn a_benchmark_ends_at_the_highest_level() {
+    let dir = Scratch::new("levels");
+    dir.write("text", b"Three\nfour\nTHREE\n");
+    let levels = |args: &[&str]| {
+        let out = dir.zstd(&[&["-q", "-i0", "text"], args].concat());
+        let text = String::from_utf8(out.stdout).unwrap();
+        let results = text.lines().filter(|line| line.starts_with('-'));
+        results
+            .map(|line| line.split(' ').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(levels(&["-b20", "-e30"]), ["-20", "-21", "-22"]);
+    assert_eq!(levels(&["-b30", "-e40"]), ["-22"]);
 }

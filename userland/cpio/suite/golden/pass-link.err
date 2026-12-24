@@ -1,0 +1,5 @@
+{prog}: s/a linked to out/s/a
+out/s/a
+{prog}: s/b linked to out/s/b
+out/s/b
+0 blocks

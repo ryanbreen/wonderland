@@ -1,0 +1,8 @@
+{prog}:stdin:1: empty string treated as 0 in builtin `eval'
+{prog}:stdin:1: bad expression in eval: 1+
+{prog}:stdin:1: bad expression in eval (excess input): 1 2
+{prog}:stdin:1: divide by zero in eval: 1/0
+{prog}:stdin:1: bad expression in eval (missing right parenthesis): (1
+{prog}:stdin:1: bad expression in eval: a
+{prog}:stdin:2: Warning: recommend ==, not =, for equality operator
+{prog}:stdin:2: invalid operator in eval: 5+=2

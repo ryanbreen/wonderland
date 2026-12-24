@@ -1,0 +1,1 @@
+{prog}: mixed: Null character found when reading filenames; maybe you meant to use '--files0' instead of '--files'?

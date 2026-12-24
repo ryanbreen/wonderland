@@ -193,6 +193,10 @@ And some facts about the whole:
 
 Wonderland is pre-release, and being on the list does not mean that every option works.
 
+- **Versions.** Compatibility is claimed against named versions of the originals, not
+  whatever is newest. [docs/compatibility.md](docs/compatibility.md) names the version each
+  command is compared with, the cases that differ by system, and the commands that no
+  original has checked.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
   and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
   the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
@@ -315,13 +319,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 7,986 cases. bcapture records the 7,100 marked
-`"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 7,454 rows, for 561 commands: 7,348 name a pinned reference program
-(299 of them with a `manual:` note, for a case bcapture did not record), 93 record our
-own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 567 of 7,986 cases have no
-ORACLE row (567 of the 886 marked `manual`).
+The suites' manifests hold 8,356 cases. bcapture records the 7,466 marked
+`"source":"gnu"`, and the 890 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 7,822 rows, for 561 commands: 7,706 name a pinned reference program
+(299 of them with a `manual:` note, for a case bcapture did not record), 101 record
+our own build's output checked by decoding it with the reference, and 15 name no
+reference (`none`): Breenix-only cases with no reference golden. 569 of 8,356 cases
+have no ORACLE row (569 of the 890 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
