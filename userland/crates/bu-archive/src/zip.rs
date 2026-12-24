@@ -411,7 +411,8 @@ pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> Exi
         Options::parse(version, argv).and_then(|opts| opts.map_or(Ok(()), |o| o.run(&mut work)));
     let status = match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => match reason(&err) {
+        // Say nothing when the reader, such as head(1), has enough.
+        Err(err) => match reason(&err).filter(|_| err.kind() != io::ErrorKind::BrokenPipe) {
             Some(text) => bu_diag::Diagnostics("unzip").error(text, bu_diag::TROUBLE),
             None => bu_diag::TROUBLE.into(),
         },

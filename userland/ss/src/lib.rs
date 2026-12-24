@@ -174,6 +174,14 @@ fn misuse(text: &[&[u8]]) -> std::io::Error {
     )
 }
 
+/// macOS has neither sock_diag(7) nor the tables of proc(5).
+fn readable(net: &Net) -> Result<()> {
+    if cfg!(target_os = "macos") && !net.fixture() {
+        return Err(std::io::Error::other("not supported on macOS"));
+    }
+    Ok(())
+}
+
 fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let args: Vec<OsString> = argv
         .iter()
@@ -215,6 +223,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     }
     let has = |name: &str| parsed.options.iter().any(|o| o.name == name);
     if has("summary") {
+        readable(net)?;
         summary(net, w)?;
         if chosen.kinds == 0 && !chosen.inet && parsed.operands.is_empty() {
             return Ok(());
@@ -255,6 +264,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let expression = words.collect::<Vec<_>>().join(&b' ');
     let needs = Parser::needs_interfaces(&expression) || Parser::needs_interfaces(&text);
     let mut interfaces = if needs {
+        readable(net)?;
         sock::interfaces(net)?
     } else {
         vec![]
@@ -285,6 +295,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         version: chosen.version,
         more,
     };
+    readable(net)?;
     let mut list = sock::sockets(net, &wanted)?;
     list.retain(|s| filter.admits(s));
     let bound = |s: &Socket| s.interface != 0 || matches!(s.local, End::Packet(_, n) if n != 0);

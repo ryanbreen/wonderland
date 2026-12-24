@@ -317,13 +317,17 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     if parsed.operands.len() > 2 {
         return Err(io::Error::other("too many operands"));
     }
+    // The disk modes are refused below on every system.
+    if cfg!(target_os = "macos") && !mode.starts_with("disk") {
+        return Err(io::Error::other("not supported on macOS"));
+    }
     let proc = Proc::new("/");
     let mut out = io::stdout().lock();
     match mode {
         "partition" => {
-            let stats = proc.read("diskstats").map_err(|_| {
-                io::Error::other("disk counters unavailable (/proc/diskstats)")
-            })?;
+            let stats = proc
+                .read("diskstats")
+                .map_err(|_| io::Error::other("disk counters unavailable (/proc/diskstats)"))?;
             let name = partition.ok_or_else(|| io::Error::other("missing partition"))?;
             if let Some(message) = missing_partition(&stats, name) {
                 io::stderr().write_all(&[b"vmstat: ", message.as_slice(), b"\n"].concat())?;

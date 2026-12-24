@@ -15,5 +15,8 @@ Use \-n to omit headings, \-J for JSON, or \-P for quoted pairs.
 Breenix exposes /proc/interrupts on ARM64 only. Live reports on x86-64
 require kernel support for that file. Neither architecture exposes
 /proc/softirqs, so on Breenix \-S needs a saved table named with \-i.
+.PP
+macOS has no such table, so there lsirq needs \-i, and without it says that
+it is not supported.
 .SH SEE ALSO
 proc_interrupts(5)

@@ -18,5 +18,8 @@ configuration details.
 .EX
 lspci -nnk
 .EE
+.SH HOSTS
+lspci reads /proc/bus/pci, which macOS does not have. It is not supported there: it says
+so and exits with status 1.
 .SH SEE ALSO
 lsusb(8), lscpu(1)
