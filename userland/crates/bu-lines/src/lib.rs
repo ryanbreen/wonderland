@@ -4,31 +4,46 @@
 #![forbid(unsafe_code)]
 mod address;
 mod buffer;
+pub mod classes;
+mod columns;
 pub mod command_line;
 mod commands;
 pub mod display;
 mod extended;
 mod file;
 mod files;
+mod interrupt;
+mod maps;
+mod messages;
+mod more;
+pub mod pattern;
 mod recovery;
+mod replace;
 mod settings;
+mod startup;
 mod substitute;
 #[cfg(test)]
 mod tests;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
-pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
+pub use columns::Columns;
+pub use commands::is_substitution;
+pub use interrupt::{begin_work, end_work, interrupted};
+pub use maps::{Mapping, Typist, SPECIAL};
+pub use pattern::Pattern;
+pub use settings::ListChars;
 use std::{
     borrow::Cow,
+    collections::VecDeque,
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
-const ADDRESS: &str = "Invalid address";
+pub const ADDRESS: &str = "Invalid address";
 const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
@@ -69,6 +84,8 @@ fn without_controls(text: &[u8]) -> Vec<u8> {
 
 #[derive(Default)]
 pub struct Options {
+    /// The startup file to use, or NONE.
+    pub startup: Option<std::ffi::OsString>,
     /// The command's release, for the ex version command.
     pub version: &'static str,
     pub ex: bool,
@@ -103,19 +120,50 @@ pub struct Editor {
     index: usize,
     settings: settings::Settings,
     recovery: recovery::Recovery,
-    maps: extended::Maps,
+    maps: maps::Maps,
+    /// What types the keys of :normal.
+    pub typist: Option<Box<dyn Typist>>,
+    /// Whether the last command left the cursor where it goes, whether it went to a line,
+    /// where an undo by number went, and whether the text is another file's.
+    pub typed: bool,
+    pub moved: bool,
+    pub loaded: bool,
+    pub went: Option<(usize, Option<usize>)>,
+    /// How many startup files are being read inside each other, while there are any.
+    starting: Option<usize>,
+    /// What :messages shows.
+    pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
     recovering: bool,
     open_mode: bool,
     renamed: bool,
+    /// The file of that name when it was read or written last.
+    disk: files::Disk,
     last_pattern: Vec<u8>,
+    /// The last pattern in the form that searches, with what it was made from.
+    compiled: Option<(Made, Rc<Pattern>)>,
+    /// A screen editor's column, and the text that it has selected.
+    pub cursor: usize,
+    pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
+    /// Whether the screen asks before each change of a substitution that wants it, and the
+    /// one that waits for an answer.
+    pub ask: bool,
+    asking: Option<replace::Asking>,
+    /// What comes after a substitution that asks, and runs when it has its answers.
+    later: VecDeque<commands::Later>,
+    /// How many matches a command has substituted, and on how many lines.
+    substituted: (usize, usize),
     last_shell: Vec<u8>,
     last_command: Vec<u8>,
+    /// What a screen editor inserted last, for the list of the registers.
+    pub last_insertion: Vec<u8>,
     /// What the last error was about.
     detail: Vec<u8>,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
+    /// Whether the last command does not say how many lines came or went.
+    quiet: bool,
     /// Whether the last command printed a line.
     shown: bool,
     last_error: Option<&'static str>,
@@ -135,6 +183,9 @@ pub struct Editor {
     /// regular file.
     script_lines: Option<Rc<LineCount>>,
 }
+
+/// A pattern's text, whether case counts, and the options that change what it means.
+type Made = (Vec<u8>, Option<bool>, [bool; 3]);
 
 /// Lines consumed from a reader: the newlines, and one more for a last line
 /// without one.
@@ -291,16 +342,41 @@ impl Editor {
         input: &mut dyn BufRead,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.grouped(|editor| editor.execute(line, input, out))
+    }
+    /// Run what is left of a command line whose substitution has its answers.
+    pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
+        let mut steps = std::mem::take(&mut self.later);
+        self.grouped(|editor| {
+            while let Some(step) = steps.pop_front() {
+                editor.step(step, out)?;
+                if editor.quit || editor.asking.is_some() {
+                    break;
+                }
+            }
+            if editor.asking.is_some() {
+                editor.later.extend(steps);
+            }
+            Ok(())
+        })
+    }
+    /// Whether a command line has more to run.
+    pub fn has_more(&self) -> bool {
+        !self.later.is_empty()
+    }
+    fn grouped(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let before = self.buffer.len();
         self.note.clear();
         self.shown = false;
-        let result = self.execute(line, input, out);
-        if self.buffer.finish() {
-            self.toggle = false
-        }
+        let result = run(self);
+        self.finish_line();
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
-        if self.note.is_empty() && changed > self.num("report") {
+        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() {
+            self.note = "--No lines in buffer--".to_owned();
+        }
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.note = match (changed, after > before) {
                 (1, true) => "1 more line".to_owned(),
                 (1, false) => "1 line less".to_owned(),
@@ -310,6 +386,19 @@ impl Editor {
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
+    }
+    /// Finish the change, unless more answers to a substitution can add to it. Measured:
+    /// what the answers change in one line is a change of its own.
+    fn finish_line(&mut self) {
+        if self.asking.as_ref().is_some_and(|asking| asking.counted) {
+            return;
+        }
+        if self.buffer.finish() {
+            self.toggle = false
+        }
+        if self.asking.is_some() {
+            self.buffer.place_there(true);
+        }
     }
     /// Say what a command did to some lines, unless they are few.
     pub(crate) fn note(&mut self, lines: usize, what: &str) {
@@ -337,11 +426,8 @@ impl Editor {
     pub fn take_visual(&mut self) -> bool {
         std::mem::take(&mut self.visual)
     }
-    fn interrupted(&self) -> bool {
-        self.terminal.as_ref().is_some_and(|tty| tty.stopping())
-    }
     fn checkpoint(&self) -> Result<()> {
-        if self.interrupted() {
+        if interrupted() {
             return Err("Interrupted");
         }
         Ok(())
@@ -362,7 +448,6 @@ impl Editor {
                     return Err("Unexpected end of file");
                 }
                 if self.options.ex && self.buffer.modified() {
-                    self.preserve()?;
                     return Err("Unexpected end of file");
                 }
                 break;
@@ -381,7 +466,11 @@ impl Editor {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
                 if previous != self.buffer.revision() && self.buffer.modified() {
-                    self.checkpoint_recovery()?;
+                    // The edit goes on without a copy, and says so once.
+                    if let Some(error) = self.keep_copy() {
+                        let text = [error.as_bytes(), b"\n"].concat();
+                        out.write_all(&text).map_err(|_| WRITE)?;
+                    }
                     let row = self.buffer.current();
                     if self.flag("autoprint") && row != 0 && !filtered && !self.shown {
                         self.print(row, row, b'p', out)?;
@@ -471,14 +560,17 @@ impl Editor {
             }
         }
         for cmd in initial {
-            if self.quit || self.interrupted() {
+            if self.quit || interrupted() {
                 break;
             }
             if let Err(err) = self.command(cmd, input, &mut out) {
-                if self.interrupted() {
+                if interrupted() {
                     break;
                 }
                 if self.diagnose(err, &mut out).is_err() {
+                    if self.options.ex && self.buffer.modified() {
+                        let _ = self.preserve();
+                    }
                     return 1;
                 }
                 if !self.options.ex && !self.options.loose {
@@ -513,6 +605,10 @@ impl Editor {
                 _ => break result,
             }
         };
+        if result.is_err() && self.options.ex && self.buffer.modified() {
+            // The commands ended before the text was saved.
+            let _ = self.preserve();
+        }
         if out.flush().is_err() {
             return 1;
         }

@@ -1,0 +1,14 @@
+RTSP/1.0 100 Wait
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: media
+
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: media
+Content-Type: application/sdp
+Content-Length: 13
+

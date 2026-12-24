@@ -13,13 +13,15 @@ Point VI_KEYS at F to replay all of them:
 
     VI_KEYS=F cargo test -p vi keys_match_vim -- --nocapture
 
-keys.tsv has each command once, at a place that changes from one to the next. LEFT_OUT names
+typed.tsv has cases with texts of their own: a text ("@" and a name is one of TEXTS), keys, and
+options, all at the first character. keys.tsv has these, and each other command once, at a place that changes from one to the next. LEFT_OUT names
 the few that differ, and why. A line that starts with "=" names a text; the others have
 the name of a text, a line and a column, options, keys, and what they left: the text ("="
 if it is the same), the line and column of the cursor, and the unnamed register.
 """
 
 import argparse
+import ast
 import concurrent.futures
 import functools
 import itertools
@@ -36,11 +38,13 @@ set nomore undoreload=0 noswapfile viminfo= encoding=utf-8 lines=24 columns=80 s
 let s:out = []
 function s:Answer(case)
   call writefile(s:texts[a:case.name], 'doc', 'b')
-  set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr
+  set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr nogd nojs so=0
+  set nf=bin,octal,hex
+  mapclear | mapclear! | abclear | delmarks! | clearjumps
   silent edit! doc
   " The case before must not leave a selection for this one to repeat.
   keepjumps normal! vy
-  for name in split('"0123456789abz-', '\zs')
+  for name in split('"0123456789abxz-', '\zs')
     call setreg(name, [], 'v')
   endfor
   let @/ = ''
@@ -50,7 +54,7 @@ function s:Answer(case)
   endif
   delmarks!
   call cursor(a:case.row, a:case.col)
-  call feedkeys(a:case.keys, 'ntx')
+  call feedkeys(a:case.keys, 'tx')
   if col('.') > 1 && col('.') >= col('$')
     normal! $
   endif
@@ -96,6 +100,7 @@ PAGES = {
     "pages": "".join(f"{'  ' * (n % 3)}line {n}\n" for n in range(1, 81)),
     "half": "".join(f"{' ' * (n % 4)}row {n}\n" for n in range(1, 31)),
 }
+SHORT = list(TEXTS)
 TEXTS |= PAGES
 COUNTS = ["", "2", "3", "9"]
 MOTIONS = [
@@ -273,7 +278,7 @@ def selections():
 
 
 def rest():
-    for text in filter(lambda name: name not in PAGES, TEXTS):
+    for text in SHORT:
         for row, col in places(text):
             for found, before in itertools.product(OBJECTS, ["", "2"]):
                 for operator in ["d", "y", "c", "v", "gU", ">"]:
@@ -311,6 +316,23 @@ def screens():
         for operator, scroll in itertools.product("dy>", "HMLG"):
             for count in ["", "3"]:
                 yield case(name, 1, 1, "24Gzz" + operator + count + scroll)
+
+
+def typed():
+    """The cases of typed.tsv."""
+    names = {}
+    for line in (HERE / "typed.tsv").read_text(encoding="utf-8").splitlines():
+        text, keys, options, *_ = [*line.split("\t"), ""]
+        keys = plain(keys)
+        if not text.startswith("@"):
+            name = names.setdefault(text, f"text {len(names) + 1}")
+            TEXTS[name] = plain(text)
+        yield case(text[1:] if text.startswith("@") else name, 1, 1, keys, options)
+
+
+def plain(field):
+    """What a field with escapes stands for."""
+    return ast.literal_eval('"' + field.replace('"', '\\"') + '"')
 
 
 def run(container, cases):
@@ -372,7 +394,10 @@ def left_out(c):
 def chosen():
     """Each command of `--all` once, at a place that changes from one to the next, and of
     the many ways to select, to scroll, or to insert with options a part."""
+    yield from typed()
     for group in GROUPS.values():
+        if group is typed:
+            continue
         step = {selections: 4, screens: 9}.get(group)
         commands = {}
         for c in group():
@@ -383,7 +408,7 @@ def chosen():
                 yield cases[i * 7 % len(cases)]
 
 
-GROUPS = {"motions": everything, "selections": selections, "rest": rest, "screens": screens}
+GROUPS = {"typed": typed, "motions": everything, "selections": selections, "rest": rest, "screens": screens}
 
 
 def main():
