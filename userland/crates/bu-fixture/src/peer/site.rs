@@ -284,6 +284,19 @@ fn reply(request: &Request, port: u16) -> Reply {
             "Content-Type: text/html; charset=ISO-8859-1\r\n".into(),
             b"<a href=\"files/caf\xe9\">coffee</a>\n".into(),
         ),
+        // The second byte of its first character is the one of a backslash.
+        "/japanese" => (
+            "200 OK",
+            "Content-Type: text/html; charset=Shift_JIS\r\n".into(),
+            b"<a href=\"files/\x95\x5c\">table</a>\n".into(),
+        ),
+        "/japanese-meta" => (
+            "200 OK",
+            "Content-Type: text/html\r\n".into(),
+            b"<meta http-equiv=content-type content=\"text/html; charset=EUC-JP\">\n\
+            <a href=\"files/\xb4\xc1\xbb\xfa\">letters</a>\n"
+                .into(),
+        ),
         // A page that no field names as one.
         "/untyped" => ("200 OK", String::new(), b"<a href=/files/x>x</a>\n".into()),
         "/dated" => {

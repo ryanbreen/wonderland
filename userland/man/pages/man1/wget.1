@@ -154,9 +154,14 @@ for such a field. Where a redirect leads is in this encoding too, or in that of
 without this option. Links become UTF-8 before they are followed, except for what a
 page has percent-encoded.
 .IP
-Both options know UTF-8 and the encodings with one byte for each character, such
-as ISO-8859-1, windows-1252, and KOI8-R. Any other name ends the run with status 2.
-Links of a page in another encoding, such as Shift_JIS, keep their bytes.
+Both options know the encodings that
+.BR iconv (1)
+lists, except UTF-16 and UTF-32. Any other name ends the run with status 2, and links
+of a page in another encoding keep their bytes. So does a byte that is no character.
+In Shift_JIS the bytes of a backslash and a tilde are a yen sign and an overline, as in
+GNU wget. Take a page whose links have a tilde to be in CP932, which keeps both. A name
+in ISO-2022-JP has its escape characters as %1B, and one whose bytes would have a
+slash stays in UTF-8.
 .TP
 .B \-\-no\-iri
 Leave all of this alone. A host outside ASCII is an invalid name then.
