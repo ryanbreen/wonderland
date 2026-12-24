@@ -376,6 +376,18 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     if has("c") {
         scan(&mut file, bytes)?;
     }
+    // The question and the scan take time, in which the image can be mounted.
+    if let Some(how) = bu_probe::image_in_use(&file)? {
+        let how = how.text().as_bytes();
+        let line = [
+            path.as_bytes(),
+            b" ",
+            how,
+            b"; will not make a filesystem here!\n",
+        ];
+        io::stderr().write_all(&line.concat())?;
+        return Ok(1);
+    }
     bu_ext2::format(&mut file, layout(false))?;
     if !quiet {
         writeln!(

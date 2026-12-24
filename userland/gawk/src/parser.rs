@@ -961,7 +961,8 @@ impl<'a> Parser<'a> {
         Spot { line, at }
     }
     /// The text of a constant that a case can name. Two cases are the same if
-    /// their texts are, and a number has at most six digits then.
+    /// their texts are. A whole number has all of its digits then, and another one
+    /// at most six.
     fn constant(&self, e: &Expr) -> Option<Vec<u8>> {
         let (sign, digits) = match e {
             Expr::Str(s) => return Some(s.clone()),
@@ -974,15 +975,21 @@ impl<'a> Parser<'a> {
             _ => return None,
         };
         let n = sign * digits.parse::<f64>().ok()?;
-        if self.cfg.big || value::whole(n).is_some() {
-            let digits = digits.strip_suffix('.').unwrap_or(digits);
-            return Some(match value::whole(n) {
-                Some(n) => n.to_string().into_bytes(),
-                None if sign < 0. => format!("-{digits}").into_bytes(),
-                None => digits.as_bytes().to_vec(),
-            });
-        }
         let mut text = Vec::new();
+        if n.fract() == 0. || n.is_infinite() {
+            // With -M, a number without an exponent keeps the digits that a double
+            // cannot hold.
+            let (whole, rest) = digits.split_once('.').unwrap_or((digits, ""));
+            let exact =
+                whole.bytes().all(|b| b.is_ascii_digit()) && rest.bytes().all(|b| b == b'0');
+            if self.cfg.big && value::whole(n).is_none() && exact {
+                text.extend_from_slice(if sign < 0. { b"-" } else { b"" });
+                text.extend_from_slice(whole.trim_start_matches('0').as_bytes());
+            } else {
+                text.extend_from_slice(value::number(n).as_ref());
+            }
+            return Some(text);
+        }
         value::float(&mut text, n, b'g', 6);
         Some(text)
     }

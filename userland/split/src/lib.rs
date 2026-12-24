@@ -98,7 +98,8 @@ fn takes_next(word: &str) -> bool {
         }
         None => word
             .strip_prefix('-')
-            .is_some_and(|w| w.find(['a', 'b', 'C', 'l', 'n', 't']) == w.len().checked_sub(1)),
+            .and_then(|w| w.strip_suffix(['a', 'b', 'C', 'l', 'n', 't']))
+            .is_some_and(|w| !w.contains(['a', 'b', 'C', 'l', 'n', 't'])),
     }
 }
 

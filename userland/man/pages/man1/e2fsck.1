@@ -12,6 +12,8 @@ is given, or it was mounted too often or too long ago since its last check.
 A question is answered with
 .B y
 and Enter; every other line declines the repair.
+The answers are kept until the last one. If the image has been mounted by then, it is
+not changed, and the status is 4.
 .TP
 .B \-f
 Inspect even a clean filesystem

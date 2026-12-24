@@ -27,7 +27,9 @@ fn duration(a: &OsStr) -> Duration {
             _ => return None,
         };
         let time = Duration::try_from_secs_f64(n * scale).unwrap_or(FOREVER);
-        (n >= 0.).then(|| time.min(FOREVER))
+        // Zero is no limit, so a time that is too short to tell from it is not zero.
+        let least = Duration::from_nanos((n > 0.).into());
+        (n >= 0.).then(|| time.clamp(least, FOREVER))
     };
     parse().unwrap_or_else(|| {
         let reason = format!("invalid time interval {}", bu_quote::locale(a));

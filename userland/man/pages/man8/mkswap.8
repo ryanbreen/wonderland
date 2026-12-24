@@ -18,7 +18,8 @@ Old swap signatures, and the
 signatures of other file systems that the probe finds, are cleared first.
 The rest of the device is left as it is.
 A device that is mounted or in use is refused, and so is an image file behind a
-mounted loop device, with \-f too.
+mounted loop device, with \-f too. An image is looked at once more right before the
+first write, after any wait for a lock.
 .PP
 The area covers the whole device, or the first
 .I size

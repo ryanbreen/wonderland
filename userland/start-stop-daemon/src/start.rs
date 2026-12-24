@@ -10,18 +10,16 @@ use bu_privilege::{Accounts, System};
 use bu_sys::{
     launch, process,
     shell::{fork, Environment, Fork},
-    Entry,
 };
 use std::{
     ffi::{OsStr, OsString},
     fmt::Write as _,
     fs::{self, File, OpenOptions},
-    io::{self, PipeReader, Read, Write},
+    io::{self, PipeReader, PipeWriter, Read, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
     },
-    path::Path,
     process::exit,
 };
 
@@ -134,31 +132,49 @@ struct Start<'a> {
     groups: Vec<u32>,
 }
 
-/// Wait until this process may become the program, and give the path of the
-/// notification socket. `None` means that the start failed.
-fn permission(mut from: PipeReader) -> Option<Option<OsString>> {
+/// Wait until this process may go on, and give what `permit` was told to say.
+/// `None` means that the start failed.
+fn permission(mut from: PipeReader) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     from.read_to_end(&mut bytes).ok()?;
-    let (_, path) = bytes.split_first()?;
-    Some((!path.is_empty()).then(|| OsString::from_vec(path.to_vec())))
+    let (_, news) = bytes.split_first()?;
+    Some(news.to_vec())
+}
+
+/// Let the process that reads the other end go on.
+fn permit(mut to: PipeWriter, news: &[u8]) -> io::Result<()> {
+    bu_sys::ignore_sigpipe()?;
+    to.write_all(&[b"+", news].concat())
 }
 
 impl Start<'_> {
     /// Run the program in a new session, where init adopts it. The process between
     /// writes the PID file, so the number is there when the command returns. The
-    /// program starts only after that, when this process says so through a pipe: one
-    /// whose number is not recorded could not be stopped again. The original starts
-    /// it anyway.
+    /// program starts only after that, when the process between says so through a
+    /// pipe: one whose number is not recorded could not be stopped again. The
+    /// original starts it anyway.
+    ///
+    /// The process between waits in the same way until the socket of --notify-await
+    /// is there. Without it the program does not start, and a PID file that was
+    /// already written could not be taken back: another start can have put its own
+    /// number there.
     fn detach(&self) -> Result<Option<Listener>, Failure> {
         let options = self.options;
         let failed = |e: io::Error| fatal("unable to fork", OsStr::new(""), Some(&e));
-        let (from, mut to) =
-            io::pipe().map_err(|e| fatal("unable to make a pipe", OsStr::new(""), Some(&e)))?;
+        let pipe =
+            || io::pipe().map_err(|e| fatal("unable to make a pipe", OsStr::new(""), Some(&e)));
+        let unstarted = |e: io::Error| fatal("unable to start ", self.program, Some(&e));
+        let (from, to) = pipe()?;
         let between = match fork().map_err(failed)? {
             Fork::Parent(pid) => pid,
             Fork::Child => {
                 drop(to);
+                // The process that waits for this one says why there is no permission,
+                // and so does this one to the next.
+                let refused = || exit(i32::from(FAILED));
                 let done = (|| {
+                    let socket = permission(from).unwrap_or_else(refused);
+                    let socket = (!socket.is_empty()).then(|| OsString::from_vec(socket));
                     let inherited = bu_sys::replace_umask(0o022);
                     let pidfile = open_pidfile(options)?;
                     bu_sys::replace_umask(inherited);
@@ -167,13 +183,17 @@ impl Start<'_> {
                     process::setsid().map_err(|e| {
                         fatal("unable to start a session", OsStr::new(""), Some(&e))
                     })?;
+                    let (from, to) = pipe()?;
                     match fork().map_err(failed)? {
-                        Fork::Parent(pid) => write_pidfile(pidfile, pid),
-                        Fork::Child => match permission(from) {
-                            Some(socket) => Err(self.become_program(socket.as_deref())),
-                            // The other processes have said why.
-                            None => exit(i32::from(FAILED)),
-                        },
+                        Fork::Parent(pid) => {
+                            write_pidfile(pidfile, pid)?;
+                            permit(to, b"").map_err(unstarted)
+                        }
+                        Fork::Child => {
+                            drop(to);
+                            permission(from).unwrap_or_else(refused);
+                            Err(self.become_program(socket.as_deref()))
+                        }
                     }
                 })();
                 // Leave at once: what the parent has to clean up is not this
@@ -189,8 +209,18 @@ impl Start<'_> {
             }
         };
         drop(from);
+        let listener = options.notify.then(|| Listener::new(options)).transpose();
+        let permitted = match &listener {
+            Ok(Some(listener)) => permit(to, listener.path.as_os_str().as_bytes()),
+            Ok(None) => permit(to, b""),
+            Err(_) => {
+                drop(to);
+                Ok(())
+            }
+        };
         let status = bu_privilege::wait(between)
             .map_err(|e| fatal("unable to wait for the child", OsStr::new(""), Some(&e)))?;
+        let listener = listener?;
         if !status.success() {
             let why = match status.code() {
                 Some(code) => format!("child returned error exit status {code}"),
@@ -198,45 +228,8 @@ impl Start<'_> {
             };
             return Err(Failure::Fatal(why.into()));
         }
-        let listener = match options.notify {
-            true => Some(self.listen()?),
-            false => None,
-        };
-        let path = listener
-            .as_ref()
-            .map_or(&[][..], |listener| listener.path.as_os_str().as_bytes());
-        bu_sys::ignore_sigpipe()
-            .and_then(|()| to.write_all(&[b"+", path].concat()))
-            .map_err(|e| fatal("unable to start ", self.program, Some(&e)))?;
+        permitted.map_err(unstarted)?;
         Ok(listener)
-    }
-}
-
-impl Start<'_> {
-    /// Make the socket of --notify-await. When that fails the program does not
-    /// start, and its number may soon belong to another process, so the PID file
-    /// goes. `Listener::new` can put it out of reach by changing the root directory.
-    fn listen(&self) -> Result<Listener, Failure> {
-        let options = self.options;
-        let pidfile = options.pidfile.as_ref().filter(|_| options.make_pidfile);
-        let place = pidfile.map(Path::new).and_then(|path| {
-            let directory = path.parent().filter(|p| !p.as_os_str().is_empty());
-            let directory = File::open(directory.unwrap_or(Path::new("."))).ok()?;
-            Some((directory, path.file_name()?))
-        });
-        Listener::new(options).inspect_err(|_| {
-            let Some((directory, name)) = &place else {
-                return;
-            };
-            let entry = Entry {
-                parent: Some(directory),
-                name: Path::new(name),
-            };
-            // It may be /dev/null.
-            if entry.status().is_ok_and(|status| status.is_file()) {
-                let _ = entry.remove(false);
-            }
-        })
     }
 }
 

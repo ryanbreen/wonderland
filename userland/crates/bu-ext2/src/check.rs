@@ -1135,6 +1135,11 @@ pub fn check(
     report.stats.free = long(&sb, 12);
     report.stats.unused = long(&sb, 16);
     if mode != Mode::Read && (!report.errors || report.modified) {
+        // The questions wait for answers, and the image can be mounted meanwhile.
+        if let Some(how) = bu_probe::image_in_use(f)? {
+            let text = format!("The image {}, and is not changed", how.text());
+            return Err(Error::other(text));
+        }
         put(&mut sb, 58, 0);
         write(f, 1024, &sb)?;
         f.sync_all()?;

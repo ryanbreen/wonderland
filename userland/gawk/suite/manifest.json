@@ -600,6 +600,10 @@
     {"id": "exit-keeps-status", "argv": ["NR==2{exit 3} {print} END{print \"end\", NR; exit}"], "source": "gnu"},
     {"id": "output-stays-open", "argv": ["{print > \"out\"} END{close(\"out\"); while((getline x < \"out\")>0) print \"<\" x \">\"}"], "source": "gnu"},
     {"id": "operand-list", "argv": ["BEGIN{delete ARGV[1]; ARGV[ARGC++]=\"b\"} {print FILENAME, $0}", "missing", "a"], "fixture": "files", "source": "gnu"},
-    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"}
+    {"id": "answer-from-stdin", "argv": ["{getline x < \"-\"; print $0, x}", "a"], "fixture": "files", "source": "gnu"},
+    {"id": "case-large", "argv": ["BEGIN { x = 1700000001000000000; switch (x) { case 1700000000000000000: print 1; break; case 1700000001000000000: print 2; break; case -1700000001000000000: print 3; break; case 1e30: print 4; break; case \"1e+30\": print 5 } }"], "source": "gnu"},
+    {"id": "case-large-twice", "argv": ["BEGIN { switch (x) { case 9007199254740992: case 9007199254740993: print 1 } }"], "source": "gnu"},
+    {"id": "case-twice-bignum", "argv": ["-M", "BEGIN { switch (x) { case 9007199254740992: case 9007199254740993: case 1.5: case 1.50: print 1 } }"], "source": "gnu"},
+    {"id": "case-large-bignum", "argv": ["-M", "BEGIN { x = 1700000000000000001; switch (x) { case 1700000000000000000: print 1; break; case 1700000000000000001: print 2 } }"], "source": "gnu"}
   ]
 }

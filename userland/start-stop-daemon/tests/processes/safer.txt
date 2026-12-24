@@ -55,4 +55,8 @@ $ -S -r root -n none -c games:daemon -a /usr/bin/id -- -G
 $ -S -b -m -p pid --notify-await -r root -x /usr/bin/id
 start-stop-daemon: cannot create notification socket (No such file or directory)
 = 2
-no PID file is left
+no PID file is made
+$ -S -b -m -p pid --notify-await -r root -x /usr/bin/id
+start-stop-daemon: cannot create notification socket (No such file or directory)
+= 2
+99999999

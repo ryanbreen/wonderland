@@ -15,6 +15,7 @@ use std::os::unix::{
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 extern "C" {
     fn link(old: *const c_char, new: *const c_char) -> i32;
@@ -218,9 +219,15 @@ impl ScratchFile {
         open: impl FnOnce(&Path) -> io::Result<((u64, u64), File)>,
     ) -> io::Result<(Self, File)> {
         let name = CString::new(path.as_os_str().as_bytes())?;
-        let mut random = [0; 8];
-        crate::random_bytes(&mut random)?;
-        let aside = path.with_file_name(format!(".removed-{:016x}", u64::from_ne_bytes(random)));
+        // The process, the time, and a count make the name its own. Random bytes would
+        // need /dev/urandom, which a small root directory may not have.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let (process, count) = (std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let aside = format!(".removed-{process:x}-{:x}-{count:x}", time.as_nanos());
+        let aside = path.with_file_name(aside);
         let aside = CString::new(aside.into_os_string().into_vec())?;
         edit(|paths| {
             let (id, file) = open(&path)?;

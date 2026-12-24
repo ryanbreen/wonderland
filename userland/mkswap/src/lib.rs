@@ -412,6 +412,13 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             }
         }
     }
+    // A program that held the lock, or one that came while the pages were read, may
+    // have mounted the image.
+    match bu_probe::image_in_use(&file) {
+        Ok(None) => {}
+        Ok(Some(how)) => fail!(err, "error: {shown} {}; will not make swapspace", how.text()),
+        Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
+    }
     let (label, truncated) = bu_swap::label(o.label.map(OsStr::as_bytes).unwrap_or_default());
     let result = (|| -> io::Result<()> {
         // Find a disk label before anything is written, so that no write
