@@ -142,6 +142,8 @@ mkfs-ext2 = { path = "../../mkfs-ext2" }
 mkfs-ext3 = { path = "../../mkfs-ext3" }
 mkfs-ext4 = { path = "../../mkfs-ext4" }
 fsck-ext2 = { path = "../../fsck-ext2" }
+fsck-ext3 = { path = "../../fsck-ext3" }
+fsck-ext4 = { path = "../../fsck-ext4" }
 e2fsck = { path = "../../e2fsck" }
 blkid = { path = "../../blkid" }
 fsck = { path = "../../fsck" }

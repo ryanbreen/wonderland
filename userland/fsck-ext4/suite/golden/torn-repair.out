@@ -1,0 +1,35 @@
+crash: recovering journal
+JBD2: Invalid checksum recovering data block 2 in log
+Journal checksum error found in crash
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Entry 'second' in / (2) references inode 20 found in group 0's unused inodes area.
+Fix? yes
+
+Restarting e2fsck from the beginning...
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Unattached inode 14
+Connect to /lost+found? yes
+
+Inode 14 ref count is 2, should be 1.  Fix? yes
+
+Pass 5: Checking group summary information
+Free blocks count wrong for group #0 (1924, counted=1914).
+Fix? yes
+
+Free inodes count wrong for group #0 (109, counted=107).
+Fix? yes
+
+Directories count wrong for group #0 (4, counted=5).
+Fix? yes
+
+Inode bitmap differences: Group 0 inode bitmap does not match checksum.
+FIXED.
+Block bitmap differences: Group 0 block bitmap does not match checksum.
+FIXED.
+
+crash: ***** FILE SYSTEM WAS MODIFIED *****
+crash: 21/128 files (4.8% non-contiguous), 1158/3072 blocks
