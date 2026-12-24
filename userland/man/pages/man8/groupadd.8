@@ -7,7 +7,7 @@ groupadd \- allocate a group
 The live database requires root. Database and configuration files are limited to 1 MiB each. Updates use the shared password lock and publish each file atomically.
 .TP
 .B \-g, \-\-gid ID
-Select an unused group ID.
+Select the group ID, which no other group may have without -o.
 .TP
 .B \-r, \-\-system
 Allocate in the system ID range.
@@ -20,6 +20,18 @@ Edit a caller-owned offline database.
 .TP
 .B \-f, \-\-force
 Accept an existing name or allocate if the ID is taken.
+.TP
+.B \-o, \-\-non\-unique
+Accept a group ID that another group has. This needs -g.
+.TP
+.B \-p, \-\-password HASH
+Set the group password in /etc/gshadow, which must exist, to a hash as crypt(3) makes one.
+.TP
+.B \-K, \-\-key KEY=VALUE
+Use VALUE in place of the setting KEY of /etc/login.defs. The option may repeat. The settings are those for the ranges of user, group, and subordinate IDs, CREATE_HOME, HOME_MODE, UMASK, USERGROUPS_ENAB, PASS_MAX_DAYS, PASS_MIN_DAYS, and PASS_WARN_AGE. MAIL_DIR, MAIL_FILE, MAX_MEMBERS_PER_GROUP, LASTLOG_UID_MAX, and FAILLOG_ENAB, which this version does not use, are refused, as is a name that login.defs(5) does not have.
+.TP
+.B \-U, \-\-users LIST
+Make the users of the comma-separated LIST the members of the group. Each must exist.
 .SH FILES
 .TP
 .I /var/log/auth.log

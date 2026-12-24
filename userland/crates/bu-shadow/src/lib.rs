@@ -5,9 +5,11 @@ mod age;
 mod cleanup;
 mod command_options;
 mod commands;
+mod defaults;
 mod edit;
 mod options;
 mod store;
+mod subids;
 use bu_accounts::{self as ac, parse, Result};
 pub use commands::{first_password, renew};
 use std::{
@@ -82,6 +84,12 @@ fn absolute<'a>(what: &str, v: &'a [u8]) -> Result<&'a [u8]> {
 }
 struct Args<'a>(bu_opt::Parsed<'a>);
 impl Args<'_> {
+    fn none() -> Self {
+        Self(bu_opt::Parsed {
+            options: vec![],
+            operands: vec![],
+        })
+    }
     fn get(&self, key: &str) -> Option<&[u8]> {
         self.0
             .options
@@ -90,6 +98,11 @@ impl Args<'_> {
             .find(|o| o.name == key)?
             .value
             .map(OsStrExt::as_bytes)
+    }
+    /// Every value of an option that may repeat, in order.
+    fn all<'b>(&'b self, key: &'b str) -> impl DoubleEndedIterator<Item = &'b [u8]> {
+        let options = self.0.options.iter().filter(move |o| o.name == key);
+        options.filter_map(|o| o.value.map(OsStrExt::as_bytes))
     }
     fn has(&self, key: &str) -> bool {
         self.0.options.iter().any(|o| o.name == key)
@@ -150,7 +163,26 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
             _ => edit::user(&mut db, tool, args, root, user, live)?,
         }
     }
-    let result = ac::replace_set(root, &db.writes(root, &old)?, &mut || Ok(()));
+    let writes = db.writes(root, &old)?;
+    // The original looks at the plain fields only.
+    let fields = [
+        "comment",
+        "expiredate",
+        "gid",
+        "home",
+        "inactive",
+        "login",
+        "non-unique",
+        "prefix",
+        "root",
+        "shell",
+        "uid",
+    ];
+    let field = |o: &bu_opt::OptionValue| fields.contains(&o.name);
+    if tool == "usermod" && writes.is_empty() && args.0.options.iter().all(field) {
+        println!("usermod: no changes");
+    }
+    let result = ac::replace_set(root, &writes, &mut || Ok(()));
     drop(lock);
     result
 }
@@ -205,11 +237,15 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
     }
     let root = root_path(tool, &args)?;
     let live = fs::canonicalize(&root).map_err(ioerr)? == Path::new("/");
+    let defaults = tool == "useradd" && args.has("defaults");
+    if defaults && !defaults::changes(&args)? {
+        return defaults::show(&root);
+    }
     let (real, effective) = bu_sys::user_ids();
     if real != effective || (live && effective != 0) {
         return Err("root required".into());
     }
-    let target = if matches!(tool, "pwck" | "grpck") {
+    let target = if defaults || matches!(tool, "pwck" | "grpck") {
         b"-".as_slice()
     } else {
         let [login] = args.0.operands.as_slice() else {
@@ -221,7 +257,10 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
     // Defer termination through the commit, directory sync, lock release,
     // and audit. The kernel releases the POSIX lock even on abrupt exit.
     let previous = deferred()?;
-    let operation = || run(tool, &args, &root, target, live);
+    let operation = || match defaults {
+        true => defaults::change(&root, &args),
+        false => run(tool, &args, &root, target, live),
+    };
     let result = if matches!(tool, "pwck" | "grpck") && !args.has("sort")
         || tool == "chage" && args.has("list")
     {
@@ -296,8 +335,6 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         "invalid option or missing value"
         | "expected one name"
         | "incompatible options"
-        | "append requires groups"
-        | "supply a name or ID"
         | "choose one root" => 2,
         _ if matches!(tool, "pwck" | "grpck") && error.starts_with("cannot open ") => 3,
         _ if matches!(tool, "pwck" | "grpck") => 2,
@@ -310,16 +347,30 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         }
         _ if named("user", "' already exists") || named("group", "' already exists") => 9,
         _ if error.starts_with("cannot remove the primary group of user '") => 8,
-        _ if tool == "useradd" && named("invalid user name", "'") => 19,
+        _ if error.starts_with("invalid user name '") => {
+            if tool == "useradd" { 19 } else { 3 }
+        }
+        _ if error.starts_with("invalid subordinate ") => 3,
+        _ if error.starts_with("configuration error") || error.starts_with("-K ") => 3,
+        "-Z requires SELinux enabled kernel" | "homedir must be an absolute path" => 3,
+        "no options" => 2,
+        _ if error.starts_with("options -")
+            || error.contains(" flag is only allowed with the -")
+            || error.contains(", you cannot use the flags -")
+            || error.ends_with(" are mutually exclusive flags")
+            || error.ends_with(" flags are exclusive") =>
+        {
+            2
+        }
+        _ if error.starts_with("Invalid member username ") => 10,
+        _ if ["UID ", "GID "].iter().any(|kind| error.starts_with(kind)) => 4,
         _ if error.starts_with("invalid ") && error.ends_with('\'') => 3,
         _ if error.ends_with("' is not a valid group name") => 3,
         "invalid number" | "invalid name" | "invalid date" => 3,
-        "ID reserved or already in use" | "group ID in use" => 4,
-        "unknown account or group" | "unknown group" => 6,
+        "ID reserved or already in use" => 4,
+        "unknown account or group" => 6,
         "user has running processes" => 8,
-        "account already exists"
-        | "group already exists"
-        | "group exists"
+        "group exists"
         | "login already in use" => 9,
         _ => 1,
     }

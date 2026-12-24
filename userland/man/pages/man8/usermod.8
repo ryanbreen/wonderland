@@ -6,6 +6,7 @@ usermod \- change an account
 .SH DESCRIPTION
 The live database requires root. Database and configuration files are limited to 1 MiB each. Updates use the shared password lock and publish each file atomically.
 Dates are UTC calendar dates (YYYY-MM-DD) or day counts since 1970. Use -1 to clear an interval or date.
+The options -v, -V, -w, and -W may repeat. IDs are taken before others are given. Only one of -L, -p, and -U can be given.
 .TP
 .B \-a, \-\-append
 Add groups without removing existing memberships.
@@ -45,7 +46,48 @@ Resolve account paths under DIR.
 .TP
 .B \-P, \-\-prefix DIR
 Edit a caller-owned offline database.
+.TP
+.B \-r, \-\-remove
+Remove the user from the groups of -G, and from no other.
+.TP
+.B \-u, \-\-uid ID
+Change the user ID. The files in the home directory and the mailbox that belong to the old ID get the new one.
+.TP
+.B \-o, \-\-non\-unique
+Accept a user ID that another account has. This needs -u.
+.TP
+.B \-p, \-\-password HASH
+Set the password field to a hash, as crypt(3) makes one. Other users can see the arguments of a command while it runs, so chpasswd(8) is the better way.
+.TP
+.B \-f, \-\-inactive DAYS
+Set the number of days from the expiry of the password until the account is locked. -1 sets none.
+.TP
+.B \-v, \-\-add\-subuids FIRST\-LAST
+Give the user these subordinate user IDs, unless the user has them all.
+.TP
+.B \-V, \-\-del\-subuids FIRST\-LAST
+Take these subordinate user IDs from the user, who keeps the others of a range.
+.TP
+.B \-w, \-\-add\-subgids FIRST\-LAST
+The same as -v, for subordinate group IDs.
+.TP
+.B \-W, \-\-del\-subgids FIRST\-LAST
+The same as -V, for subordinate group IDs.
+.TP
+.B \-b, \-\-badname
+Accept any name that a record can hold. The option warns that it is deprecated, as the original does.
+.TP
+.B \-Z, \-\-selinux\-user USER
+Refused, because there is no SELinux.
 .SH FILES
+.TP
+.I /etc/subuid, /etc/subgid
+The subordinate IDs. A new login name does not change them, as in the original.
+.TP
+.I /var/mail
+The mailbox follows a new login name and a new user ID.
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, usermod warns, and its exit status is still that of the change.
+.SH LIMITS
+The owner of files changes only in a home directory that belongs to the user, and links are not followed. Files elsewhere keep the old ID, and find(1) finds them with -nouser. -m renames the home, so it cannot move one to another file system. The user must have no running process for -d, -l, and -u.

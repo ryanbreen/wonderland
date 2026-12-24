@@ -12,10 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub type Result<T> = std::result::Result<T, String>;
 pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
-fn io<T>(r: std::io::Result<T>) -> Result<T> {
+pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|e| e.to_string())
 }
-fn owner() -> u32 {
+pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
     // belong to root, regardless of the invoking real identity.
     #[cfg(target_os = "breenix")]
@@ -104,7 +104,7 @@ fn place(file: &File, (group, mode): (u32, u32)) -> Result<()> {
     }
     io(file.set_permissions(fs::Permissions::from_mode(mode)))
 }
-fn sync_dir(path: &Path) -> Result<()> {
+pub(crate) fn sync_dir(path: &Path) -> Result<()> {
     io(io(File::open(path))?.sync_all())
 }
 
@@ -335,12 +335,11 @@ pub fn replace(
     checkpoint: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     let scratch = stage(root, name, bytes, mode, checkpoint)?;
-    let etc = root.join("etc");
     checkpoint()?;
-    io(fs::rename(&scratch.0, etc.join(name)))?;
+    io(fs::rename(&scratch.0, root.join("etc").join(name)))?;
     checkpoint()?; // after rename
     checkpoint()?; // before directory sync
-    sync_dir(&etc)?;
+    sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
     checkpoint()
 }
 
@@ -371,7 +370,7 @@ pub fn replace_set(
             io(fs::rename(&scratch.0, etc.join(writes[i].0)))?;
             count += 1;
             checkpoint()?;
-            sync_dir(&etc)?;
+            sync_dir(scratch.0.parent().ok_or("file has no parent")?)?;
             checkpoint()
         };
         if let Err(error) = publish() {
@@ -398,6 +397,7 @@ fn stage(
     if !matches!(
         (name, mode),
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow", 0o600) | ("sudoers", 0o440)
+            | ("subuid" | "subgid" | "default/useradd", 0o644)
     ) {
         return Err("invalid account file".into());
     }
@@ -490,15 +490,32 @@ pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 pub fn create_home(root: &Path, home: &Path, uid: u32, gid: u32) -> Result<()> {
+    let skeletons = SKELETONS.map(|dir| Path::new(dir));
+    fill_home(root, home, (uid, gid), 0o700, &skeletons)
+}
+/// The directories whose files a new home gets.
+pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];
+/// Make a home directory from skeletons, of which the first has priority and
+/// any may be missing.
+pub fn fill_home(
+    root: &Path,
+    home: &Path,
+    (uid, gid): crate::Ids,
+    mode: u32,
+    skeletons: &[&Path],
+) -> Result<()> {
     let path = home_path(root, home)?;
-    let skel = root.join("etc/skel");
     io(fs::create_dir(&path))?;
     let result = (|| {
         io(fs::set_permissions(&path, fs::Permissions::from_mode(0o700)))?;
         // Keep the top directory private until the last file has been copied.
-        if io(skel.try_exists())? {
-            copy_skel(&skel, &path, uid, gid, 0)?;
+        for dir in skeletons {
+            let skel = root.join(dir.strip_prefix("/").map_err(|_| "invalid skeleton")?);
+            if io(skel.try_exists())? {
+                copy_skel(&skel, &path, uid, gid, 0, (dir, home))?;
+            }
         }
+        io(fs::set_permissions(&path, fs::Permissions::from_mode(mode)))?;
         io(std::os::unix::fs::chown(&path, Some(uid), Some(gid)))?;
         sync_dir(&path)?;
         sync_dir(path.parent().ok_or("home has no parent")?)
@@ -508,7 +525,16 @@ pub fn create_home(root: &Path, home: &Path, uid: u32, gid: u32) -> Result<()> {
     }
     result
 }
-fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<()> {
+/// `names` has the skeleton and the home as links in the skeleton name them. A
+/// link into the skeleton leads to the same file in the home.
+fn copy_skel(
+    from: &Path,
+    to: &Path,
+    uid: u32,
+    gid: u32,
+    depth: u32,
+    names: (&Path, &Path),
+) -> Result<()> {
     if depth > 64 {
         return Err("skeleton nesting exceeds 64 directories".into());
     }
@@ -521,12 +547,32 @@ fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<(
         let src = e.path();
         let dest = to.join(e.file_name());
         let m = io(fs::symlink_metadata(&src))?;
-        if m.uid() != owner() || m.mode() & 0o022 != 0 {
+        let link = m.file_type().is_symlink();
+        if m.uid() != owner() || !link && m.mode() & 0o022 != 0 {
             return Err("unsafe skeleton entry".into());
         }
+        let known = fs::symlink_metadata(&dest).ok();
+        if known.is_some() && !m.is_dir() {
+            // An earlier skeleton has a file of this name.
+            continue;
+        }
+        if link {
+            let target = io(fs::read_link(&src))?;
+            let target = match target.strip_prefix(names.0) {
+                Ok(inner) => names.1.join(inner),
+                Err(_) => target,
+            };
+            io(std::os::unix::fs::symlink(target, &dest))?;
+            io(std::os::unix::fs::lchown(&dest, Some(uid), Some(gid)))?;
+            continue;
+        }
         if m.is_dir() {
-            io(fs::create_dir(&dest))?;
-            copy_skel(&src, &dest, uid, gid, depth + 1)?;
+            if known.is_none() {
+                io(fs::create_dir(&dest))?;
+            } else if !known.is_some_and(|m| m.is_dir()) {
+                continue;
+            }
+            copy_skel(&src, &dest, uid, gid, depth + 1, names)?;
         } else if m.is_file() {
             let mut source = io(File::open(&src))?;
             let mut f = io(OpenOptions::new()
@@ -535,9 +581,13 @@ fn copy_skel(from: &Path, to: &Path, uid: u32, gid: u32, depth: u32) -> Result<(
                 .mode(0o600)
                 .open(&dest))?;
             io(std::io::copy(&mut source, &mut f))?;
+            // The time of the original is of use, and not worth a failure.
+            if let Ok(time) = m.modified() {
+                let _ = f.set_modified(time);
+            }
             io(f.sync_all())?;
         } else {
-            return Err("skeleton links and special files are refused".into());
+            return Err("special files in a skeleton are refused".into());
         }
         io(std::os::unix::fs::chown(&dest, Some(uid), Some(gid)))?;
         io(fs::set_permissions(

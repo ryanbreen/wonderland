@@ -1,15 +1,19 @@
 .TH USERADD 8 "December 2026" "Wonderland"
 .SH NAME
-useradd \- create a locked account
+useradd \- create an account, or show or change the defaults for new ones
 .SH SYNOPSIS
 .B useradd [OPTIONS] LOGIN
+.br
+.B useradd \-D [\-b DIR] [\-e DATE] [\-f DAYS] [\-g GROUP] [\-s PATH]
 .SH DESCRIPTION
 The live database requires root. Database and configuration files are limited to 1 MiB each. Updates use the shared password lock and publish each file atomically.
 Dates are UTC calendar dates (YYYY-MM-DD) or day counts since 1970. Use -1 to clear an interval or date.
-Skeleton directories are limited to 64 levels. Links and special files are refused.
+The files of a new home come from /etc/skel, and then from /usr/etc/skel those that /etc/skel does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
+.PP
+An ordinary account gets a range of subordinate user IDs and one of group IDs if /etc/subuid and /etc/subgid exist. It is the first free range of SUB_UID_COUNT or SUB_GID_COUNT IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none.
 .TP
 .B \-m, \-\-create\-home
-Populate a private home from the skeleton.
+Create the home, and fill it from the skeleton. Its mode is HOME_MODE of login.defs(5), or what UMASK there leaves, or 0700. Missing directories above it are created for root, with mode 0755.
 .TP
 .B \-s, \-\-shell PATH
 Set the login shell.
@@ -18,7 +22,7 @@ Set the login shell.
 Set comma-separated supplementary groups.
 .TP
 .B \-u, \-\-uid ID
-Select an unused user ID.
+Select the user ID, which no other account may have without -o. An ID outside the range for its kind of account gives a warning.
 .TP
 .B \-d, \-\-home\-dir PATH
 Set the home path.
@@ -46,7 +50,51 @@ Create a same-named private group.
 .TP
 .B \-R, \-\-root DIR
 Resolve account paths under DIR.
+.TP
+.B \-N, \-\-no\-user\-group
+Create no group of the user's name. The primary group is that of -g, or GROUP of /etc/default/useradd, or 100.
+.TP
+.B \-o, \-\-non\-unique
+Accept a user ID that another account has. This needs -u.
+.TP
+.B \-p, \-\-password HASH
+Set the password field to a hash, as crypt(3) makes one. Without this the account is locked. Other users can see the arguments of a command while it runs, so chpasswd(8) is the better way.
+.TP
+.B \-f, \-\-inactive DAYS
+Set the number of days from the expiry of the password until the account is locked. -1 sets none.
+.TP
+.B \-b, \-\-base\-dir DIR
+Name the home DIR/LOGIN, unless -d gives the home.
+.TP
+.B \-k, \-\-skel DIR
+Take the files of a new home from DIR. This needs -m.
+.TP
+.B \-K, \-\-key KEY=VALUE
+Use VALUE in place of the setting KEY of /etc/login.defs. The option may repeat. The settings are those for the ranges of user, group, and subordinate IDs, CREATE_HOME, HOME_MODE, UMASK, USERGROUPS_ENAB, PASS_MAX_DAYS, PASS_MIN_DAYS, and PASS_WARN_AGE. MAIL_DIR, MAIL_FILE, MAX_MEMBERS_PER_GROUP, LASTLOG_UID_MAX, and FAILLOG_ENAB, which this version does not use, are refused, as is a name that login.defs(5) does not have.
+.TP
+.B \-l, \-\-no\-log\-init
+Keep the entry that an earlier user of the ID has in /var/log/faillog. Without this it is cleared.
+.TP
+.B \-F, \-\-add\-subids\-for\-system
+Give an account of -r subordinate IDs too.
+.TP
+.B \-\-badname
+Accept any name that a record can hold. The option warns that it is deprecated, as the original does.
+.TP
+.B \-Z, \-\-selinux\-user USER
+Refused, because there is no SELinux.
+.TP
+.B \-D, \-\-defaults
+Without other options, print the defaults for new accounts. With -b, -e, -f, -g, or -s, change those in /etc/default/useradd, whose comments and other lines stay.
 .SH FILES
+.TP
+.I /etc/default/useradd
+The defaults: GROUP, GROUPS, HOME, INACTIVE, EXPIRE, SHELL, SKEL, USRSKEL, CREATE_MAIL_SPOOL, and LOG_INIT. GROUPS are the supplementary groups without -G. With CREATE_MAIL_SPOOL=yes an ordinary account gets an empty mailbox in /var/mail. LOG_INIT=no is -l for every account. INACTIVE and EXPIRE do not hold for the accounts of -r. Without SHELL the shell is /bin/bsh where that exists, and /bin/bash otherwise.
+.TP
+.I /etc/subuid, /etc/subgid
+The subordinate IDs.
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, useradd warns, and its exit status is still that of the change.
+.SH LIMITS
+Skeleton directories are limited to 64 levels, and special files in them are refused. Every directory above a home must belong to root, and only root may be able to write to it. A slash at the end of a home is dropped. An account cannot take the name of a group that exists unless -g or -N is given.

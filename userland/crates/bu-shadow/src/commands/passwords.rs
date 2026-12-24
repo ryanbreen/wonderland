@@ -255,8 +255,11 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         return Err("incompatible options".into());
     }
     let method = a.get("crypt-method").unwrap_or(b"SHA512");
-    if method != b"SHA512" {
-        return Err(format!("unsupported crypt method: {}", shown(method)));
+    let unsupported = || format!("unsupported crypt method: {}", shown(method));
+    // The original has SHA256, so a wrong line comes first there.
+    let known = method == b"SHA256";
+    if method != b"SHA512" && !known {
+        return Err(unsupported());
     }
     let rounds = a
         .get("sha-rounds")
@@ -289,6 +292,9 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         user_row(&db.users, user).map_err(refuse)?;
         let n = user_row(&db.passwords, user).map_err(refuse)?;
         let value = &line[i + 1..];
+        if known {
+            continue;
+        }
         db.passwords[n][1] = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') {
                 return Err("invalid password field".into());
@@ -299,5 +305,5 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         };
         db.passwords[n][2] = change_day().to_string().into_bytes();
     }
-    Ok(())
+    if known { Err(unsupported()) } else { Ok(()) }
 }

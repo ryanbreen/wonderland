@@ -21,6 +21,8 @@ pub struct Db {
     pub groups: Table,
     pub secrets: Option<Table>,
     pub kept: BTreeMap<&'static str, Kept>,
+    /// The new subuid(5) and subgid(5), for an edit that changes them.
+    pub subids: BTreeMap<&'static str, Vec<u8>>,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -128,7 +130,7 @@ pub fn group_row(rows: &Table, name: &[u8]) -> Result<usize> {
     index(rows, name).ok_or_else(|| absent("group", name))
 }
 /// `user 'NAME' does not exist`, with malformed bytes escaped, not replaced.
-fn absent(kind: &str, name: &[u8]) -> String {
+pub fn absent(kind: &str, name: &[u8]) -> String {
     format!("{kind} '{}' does not exist", shown(name))
 }
 /// `KIND 'NAME' already exists`.
@@ -209,6 +211,7 @@ impl Db {
             groups,
             secrets,
             kept: all,
+            subids: BTreeMap::new(),
         })
     }
     pub fn validate(&self) -> Result<()> {
@@ -285,6 +288,12 @@ impl Db {
         }
         queue("group", 0o644, &old.groups, &self.groups)?;
         queue("passwd", 0o644, &old.users, &self.users)?;
+        for (name, new) in &self.subids {
+            let original = read(root, name, 0o644)?.ok_or("missing original database")?;
+            if original != *new {
+                writes.push((name, 0o644, new.clone(), original))
+            }
+        }
         Ok(writes)
     }
 }

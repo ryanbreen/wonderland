@@ -10,9 +10,11 @@
 //! journal directory under etc. The C-library calls go through bu-sys, so
 //! this crate builds the same way on Breenix, Linux, and macOS.
 #![forbid(unsafe_code)]
+mod home;
 pub mod journal;
 pub mod parse;
 pub mod policy;
 pub mod session;
 mod store;
+pub use home::*;
 pub use store::*;

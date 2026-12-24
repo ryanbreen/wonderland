@@ -121,6 +121,44 @@ fn relative(path: &[u8]) -> &[u8] {
     from.map_or(&[], |i| &path[i..])
 }
 
+/// The items of login.defs(5) that useradd and groupadd use.
+const KEYS: [&str; 25] = [
+    "CREATE_HOME",
+    "GID_MAX",
+    "GID_MIN",
+    "HOME_MODE",
+    "PASS_MAX_DAYS",
+    "PASS_MIN_DAYS",
+    "PASS_WARN_AGE",
+    "SUB_GID_COUNT",
+    "SUB_GID_MAX",
+    "SUB_GID_MIN",
+    "SUB_UID_COUNT",
+    "SUB_UID_MAX",
+    "SUB_UID_MIN",
+    "SYS_GID_MAX",
+    "SYS_GID_MIN",
+    "SYS_UID_MAX",
+    "SYS_UID_MIN",
+    "UID_MAX",
+    "UID_MIN",
+    "UMASK",
+    "USERGROUPS_ENAB",
+    // The two programs have no use for these, in the original either.
+    "ENCRYPT_METHOD",
+    "LOGIN_RETRIES",
+    "LOGIN_TIMEOUT",
+    "TTYPERM",
+];
+/// Items that change what the original does here, and nothing in this version.
+const OTHER_KEYS: [&str; 5] = [
+    "LASTLOG_UID_MAX",
+    "MAIL_DIR",
+    "MAIL_FILE",
+    "MAX_MEMBERS_PER_GROUP",
+    "FAILLOG_ENAB",
+];
+
 #[derive(Default)]
 pub(super) struct Defaults(BTreeMap<Vec<u8>, Vec<u8>>);
 impl Defaults {
@@ -142,6 +180,41 @@ impl Defaults {
             }
         }
         Ok(config)
+    }
+    /// The settings with those of each -K option in place of the file's.
+    fn keyed(mut self, a: &Args) -> Result<Self> {
+        for pair in a.all("key") {
+            let at = pair.iter().position(|b| *b == b'=');
+            let (key, value) = pair.split_at(at.ok_or("-K requires KEY=VALUE")?);
+            if OTHER_KEYS.iter().any(|known| known.as_bytes() == key) {
+                return Err(format!("-K {} is not supported", shown(key)));
+            }
+            if !KEYS.iter().any(|known| known.as_bytes() == key) {
+                let key = shown(key);
+                return Err(format!(
+                    "configuration error - unknown item '{key}' (notify administrator)"
+                ));
+            }
+            self.0.insert(key.to_vec(), value[1..].to_vec());
+        }
+        Ok(self)
+    }
+    /// The mode of a new home: HOME_MODE, or what UMASK leaves, or 0700.
+    fn home_mode(&self) -> Result<u32> {
+        let octal = |key: &str| match self.value(key, b"") {
+            b"" => Ok(None),
+            v => std::str::from_utf8(v)
+                .ok()
+                .and_then(|v| u32::from_str_radix(v, 8).ok())
+                .filter(|mode| *mode <= 0o777)
+                .map(Some)
+                .ok_or_else(|| format!("invalid {key} '{}'", shown(v))),
+        };
+        Ok(match (octal("HOME_MODE")?, octal("UMASK")?) {
+            (Some(mode), _) => mode,
+            (None, Some(mask)) => 0o777 & !mask,
+            (None, None) => 0o700,
+        })
     }
     pub(super) fn parse(&mut self, bytes: &[u8]) {
         for line in bytes.split(|b| *b == b'\n') {
@@ -228,7 +301,14 @@ pub(super) fn remove_group(db: &mut Db, i: usize) {
     }
 }
 pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Result<()> {
-    let id = a.get("gid").map(number).transpose()?;
+    let id = a.get("gid").map(|v| typed("group ID", v)).transpose()?;
+    if a.has("non-unique") && id.is_none() {
+        return Err("-o flag is only allowed with the -g flag".into());
+    }
+    if let Some(hash) = a.get("password") {
+        plain("field", hash)?;
+    }
+    let shared = a.has("non-unique");
     if tool == "groupadd" {
         if index(&db.groups, old).is_some() {
             return if a.has("force") {
@@ -237,12 +317,15 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
                 Err(present("group", old))
             };
         }
-        let id = id
-            .filter(|v| !a.has("force") || !db.groups.iter().any(|g| parse::id(&g[2]) == Some(*v)));
+        let config = Defaults::load(root)?.keyed(a)?;
         new_group(old).map_err(|_| format!("'{}' is not a valid group name", shown(old)))?;
-        let gid = Defaults::load(root)?.id(&db.groups, "GID", a.has("system"), id)?;
+        let gid = match id {
+            Some(id) if shared || free(&db.groups, id) => id,
+            Some(id) if !a.has("force") => return Err(format!("GID '{id}' already exists")),
+            _ => config.id(&db.groups, "GID", a.has("system"), None)?,
+        };
         add_group(db, old, gid);
-        return Ok(());
+        return group_fields(db, a, old);
     }
     let i = group_row(&db.groups, old)?;
     let gid = db.groups[i][2].clone();
@@ -259,13 +342,11 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         remove_group(db, i);
         return Ok(());
     }
-    if id.is_none() && !a.has("new-name") {
-        return Err("supply a name or ID".into());
-    }
+    group_fields(db, a, old)?;
     if let Some(new) = a.get("new-name").filter(|v| *v != old) {
         new_group(new)?;
         if index(&db.groups, new).is_some() {
-            return Err("group already exists".into());
+            return Err(present("group", new));
         }
         db.groups[i][0] = new.to_vec();
         if let Some(rows) = &mut db.secrets {
@@ -275,14 +356,8 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
     }
     if let Some(id) = id {
-        if id == 0
-            || db
-                .groups
-                .iter()
-                .enumerate()
-                .any(|(j, r)| j != i && parse::id(&r[2]) == Some(id))
-        {
-            return Err("group ID in use".into());
+        if id.to_string().as_bytes() != gid && !shared && !free(&db.groups, id) {
+            return Err(format!("GID '{id}' already exists"));
         }
         let new = id.to_string().into_bytes();
         for u in &mut db.users {
@@ -299,11 +374,105 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     Ok(())
 }
-fn group_index(db: &Db, value: &[u8]) -> Result<usize> {
+pub(super) fn group_index(db: &Db, value: &[u8]) -> Result<usize> {
     db.groups
         .iter()
         .position(|g| g[0] == value || g[2] == value)
-        .ok_or_else(|| "unknown group".into())
+        .ok_or_else(|| absent("group", value))
+}
+/// Whether no record has the ID. 0 is never free.
+fn free(rows: &Table, id: u32) -> bool {
+    id != 0 && !rows.iter().any(|r| parse::id(&r[2]) == Some(id))
+}
+/// A number that the original names by its kind when it is none.
+pub(super) fn typed(kind: &str, value: &[u8]) -> Result<u32> {
+    parse::id(value).ok_or_else(|| format!("invalid {kind} '{}'", shown(value)))
+}
+/// A value that can be a field of a record.
+fn plain<'a>(kind: &str, value: &'a [u8]) -> Result<&'a [u8]> {
+    if value.iter().any(|b| *b == b':' || b.is_ascii_control()) {
+        return Err(format!("invalid {kind} '{}'", shown(value)));
+    }
+    Ok(value)
+}
+/// The days of an inactive field, which -1 leaves empty.
+pub(super) fn inactive(value: &[u8]) -> Result<Vec<u8>> {
+    if matches!(value, b"-1" | b"") {
+        return Ok(vec![]);
+    }
+    Ok(typed("numeric argument", value)?.to_string().into_bytes())
+}
+pub(super) fn expiry(value: &[u8]) -> Result<Vec<u8>> {
+    age::date(value).map_err(|_| format!("invalid date '{}'", shown(value)))
+}
+/// A directory without the slashes at its end.
+fn trimmed(dir: &[u8]) -> &[u8] {
+    let end = dir.iter().rposition(|b| *b != b'/');
+    end.map_or(&dir[..dir.len().min(1)], |i| &dir[..=i])
+}
+/// The shell of a new account where nothing sets one.
+pub(super) fn usual_shell(root: &Path) -> &'static str {
+    match root.join("bin/bsh").is_file() {
+        true => "/bin/bsh",
+        false => "/bin/bash",
+    }
+}
+/// Where shells are: with --prefix, which is for files under etc, on this system.
+pub(super) fn system_root<'a>(a: &Args, root: &'a Path) -> &'a Path {
+    if a.has("prefix") {
+        Path::new("/")
+    } else {
+        root
+    }
+}
+/// Warn of a shell that cannot run.
+pub(super) fn check_shell(tool: &str, root: &Path, shell: &[u8]) {
+    let runs = |m: fs::Metadata| m.is_file() && m.mode() & 0o111 != 0;
+    let file = root.join(path(relative(shell)));
+    if !shell.is_empty() && !fs::metadata(file).is_ok_and(runs) {
+        let text = b"Warning: missing or non-executable shell '";
+        warning(tool, &[text, shell, b"'"])
+    }
+}
+/// The password and the members that groupadd and groupmod set.
+fn group_fields(db: &mut Db, a: &Args, name: &[u8]) -> Result<()> {
+    let i = lookup(&db.groups, name)?;
+    let list = a.get("users").map(|list| {
+        let mut wanted: Vec<&[u8]> = Vec::new();
+        for user in members(list) {
+            if index(&db.users, user).is_none() {
+                return Err(format!("Invalid member username {}", shown(user)));
+            }
+            if !wanted.contains(&user) {
+                wanted.push(user);
+            }
+        }
+        Ok(wanted)
+    });
+    if let Some(wanted) = list.transpose()? {
+        let mut all: Vec<_> = match a.has("append") {
+            true => members(&db.groups[i][3]).map(<[u8]>::to_vec).collect(),
+            false => vec![],
+        };
+        for user in wanted {
+            if !all.iter().any(|known| known == user) {
+                all.push(user.to_vec());
+            }
+        }
+        let field = all.join(&b',');
+        if let Some(secrets) = &mut db.secrets {
+            let j = lookup(secrets, name)?;
+            secrets[j][3] = field.clone();
+        }
+        db.groups[i][3] = field;
+    }
+    if let Some(hash) = a.get("password") {
+        let secrets = db.secrets.as_mut();
+        let rows = secrets.ok_or("a group password needs /etc/gshadow, see grpconv(8)")?;
+        let j = lookup(rows, name)?;
+        rows[j][1] = hash.to_vec();
+    }
+    Ok(())
 }
 fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
     if include != Some(true) && !members(list).any(|m| m == old) {
@@ -328,12 +497,15 @@ fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Opti
     }
     *list = items.join(&b',');
 }
-fn membership(db: &mut Db, a: &Args, old: &[u8], new: Option<&[u8]>) -> Result<()> {
-    if a.has("append") && !a.has("groups") {
-        return Err("append requires groups".into());
-    }
+fn membership(
+    db: &mut Db,
+    a: &Args,
+    groups: Option<&[u8]>,
+    old: &[u8],
+    new: Option<&[u8]>,
+) -> Result<()> {
     let mut selected = BTreeSet::new();
-    if let Some(groups) = a.get("groups") {
+    if let Some(groups) = groups {
         if !groups.is_empty() {
             for g in groups.split(|b| *b == b',') {
                 selected.insert(group_index(db, g)?);
@@ -342,8 +514,8 @@ fn membership(db: &mut Db, a: &Args, old: &[u8], new: Option<&[u8]>) -> Result<(
     }
     for (i, g) in db.groups.iter_mut().enumerate() {
         let include = if selected.contains(&i) {
-            Some(true)
-        } else if a.has("groups") && !a.has("append") {
+            Some(!a.has("remove"))
+        } else if groups.is_some() && !a.has("append") && !a.has("remove") {
             Some(false)
         } else {
             None
@@ -357,33 +529,101 @@ fn membership(db: &mut Db, a: &Args, old: &[u8], new: Option<&[u8]>) -> Result<(
     }
     Ok(())
 }
+/// A name for a new account, or with --badname any name that a record may have.
+fn login<'a>(a: &Args, tool: &str, user: &'a [u8]) -> Result<&'a [u8]> {
+    if a.has("badname") {
+        let text = b"WARNING: --badname is deprecated and will be removed";
+        warning(tool, &[text]);
+        if parse::known_name(user) {
+            return Ok(user);
+        }
+        return Err(format!("invalid user name '{}'", shown(user)));
+    }
+    new_user(user).map_err(|e| format!("{e}: use --badname to ignore"))
+}
+/// The present subuid(5) and subgid(5), of which either may be missing.
+fn ranges(root: &Path) -> Result<BTreeMap<&'static str, Vec<u8>>> {
+    let mut all = BTreeMap::new();
+    for (file, ..) in subids::FILES {
+        if let Some(text) = read(root, file, 0o644)? {
+            all.insert(file, text);
+        }
+    }
+    Ok(all)
+}
+/// Options that cannot act here, or not together.
+fn check_add(a: &Args) -> Result<()> {
+    if a.has("selinux-user") {
+        return Err("-Z requires SELinux enabled kernel".into());
+    }
+    for (one, other, text) in [
+        ("user-group", "gid", "options -U and -g conflict"),
+        ("user-group", "no-user-group", "options -U and -N conflict"),
+        ("create-home", "no-create-home", "options -m and -M conflict"),
+    ] {
+        if a.has(one) && a.has(other) {
+            return Err(text.into());
+        }
+    }
+    if a.has("non-unique") && !a.has("uid") {
+        return Err("-o flag is only allowed with the -u flag".into());
+    }
+    if a.has("skel") && !a.has("create-home") {
+        return Err("-k flag is only allowed with the -m flag".into());
+    }
+    Ok(())
+}
 fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+    check_add(a)?;
+    let c = Defaults::load(root)?.keyed(a)?;
+    let explicit = a.get("uid").map(|v| typed("user ID", v)).transpose()?;
+    let hash = plain("field", a.get("password").unwrap_or(b"!"))?.to_vec();
+    let comment = plain("comment", a.get("comment").unwrap_or_default())?.to_vec();
+    let setting = |option, key| a.get(option).unwrap_or_else(|| c.value(key, b""));
+    let system = a.has("system");
+    let (inactive, expiry) = if system {
+        // The defaults are for people.
+        let own = |option| a.get(option).unwrap_or_default();
+        (inactive(own("inactive"))?, expiry(own("expiredate"))?)
+    } else {
+        let days = inactive(setting("inactive", "INACTIVE"))?;
+        (days, expiry(setting("expiredate", "EXPIRE"))?)
+    };
     if index(&db.users, user).is_some() {
         return Err(present("user", user));
     }
-    new_user(user)?;
+    login(a, "useradd", user)?;
     db.reserve_login(user)?;
-    if a.has("create-home") && a.has("no-create-home") || a.has("user-group") && a.has("gid") {
-        return Err("incompatible options".into());
+    let uid = match explicit {
+        Some(id) if !a.has("non-unique") && !free(&db.users, id) => {
+            return Err(format!("UID {id} is not unique"));
+        }
+        Some(id) => id,
+        None => c.id(&db.users, "UID", system, None)?,
+    };
+    let (min, max) = (c.number("UID_MIN", 1000)?, c.number("UID_MAX", 60000)?);
+    let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
+    if system && uid > system_max {
+        let name = shown(user);
+        eprintln!("useradd warning: {name}'s uid {uid} is greater than SYS_UID_MAX {system_max}");
+    } else if !system && !(min..=max).contains(&uid) {
+        eprintln!(
+            "useradd warning: {}'s uid {uid} outside of the UID_MIN {min} and UID_MAX {max} range.",
+            shown(user)
+        );
     }
-    let c = Defaults::load(root)?;
-    let system = a.has("system");
-    let uid = c.id(
-        &db.users,
-        "UID",
-        system,
-        a.get("uid").map(number).transpose()?,
-    )?;
+    let private = a.has("user-group")
+        || !a.has("no-user-group") && c.value("USERGROUPS_ENAB", b"yes") != b"no";
     let gid = if let Some(value) = a.get("gid") {
         number(&db.groups[group_index(db, value)?][2])?
-    } else if !a.has("user-group") && c.value("USERGROUPS_ENAB", b"yes") == b"no" {
+    } else if !private {
         number(&db.groups[group_index(db, c.value("GROUP", b"100"))?][2])?
     } else {
         if index(&db.groups, user).is_some() {
             return Err("group exists".into());
         }
         let gid = if !system
-            && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid))
+            && free(&db.groups, uid)
             && uid >= c.number("GID_MIN", 1000)?
             && uid <= c.number("GID_MAX", 60000)?
         {
@@ -394,20 +634,22 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
         add_group(db, user, gid);
         gid
     };
-    let default = [c.value("HOME", b"/home"), b"/", user].concat();
-    let home = absolute("home directory", a.get("home-dir").unwrap_or(&default))?;
-    let shell = a
-        .get("shell")
-        .unwrap_or_else(|| c.value("SHELL", b"/bin/bsh"));
+    let base = trimmed(setting("base-dir", "HOME"));
+    let base = absolute("base directory", if base.is_empty() { b"/home" } else { base })?;
+    let default = [if base == b"/" { b"" } else { base }, b"/", user].concat();
+    let home = trimmed(a.get("home-dir").unwrap_or(&default));
+    let home = absolute("home directory", home)?;
+    let shell = a.get("shell").unwrap_or_else(|| c.value("SHELL", usual_shell(root).as_bytes()));
     if !shell.is_empty() {
         absolute("shell", shell)?;
+        check_shell("useradd", system_root(a, root), shell);
     }
     db.users.push(vec![
         user.to_vec(),
         b"x".to_vec(),
         uid.to_string().into_bytes(),
         gid.to_string().into_bytes(),
-        a.get("comment").unwrap_or_default().to_vec(),
+        comment,
         home.to_vec(),
         shell.to_vec(),
     ]);
@@ -422,23 +664,51 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
     };
     db.passwords.push(vec![
         user.to_vec(),
-        b"!".to_vec(),
+        hash,
         change_day().to_string().into_bytes(),
         age("PASS_MIN_DAYS"),
         age("PASS_MAX_DAYS"),
         age("PASS_WARN_AGE"),
-        vec![],
-        age::date(
-            a.get("expiredate")
-                .unwrap_or_else(|| c.value("EXPIRE", b"")),
-        )?,
+        inactive,
+        expiry,
         vec![],
     ]);
-    membership(db, a, user, Some(user))?;
+    membership(db, a, Some(setting("groups", "GROUPS")), user, Some(user))?;
+    let person = !system && uid >= min;
+    if (person || a.has("add-subids-for-system")) && uid <= max {
+        for (file, mut text) in ranges(root)? {
+            let kind = if file == "subuid" { "SUB_UID" } else { "SUB_GID" };
+            let count = c.number(&format!("{kind}_COUNT"), 65536)?;
+            let first = c.number(&format!("{kind}_MIN"), 100_000)?;
+            let last = c.number(&format!("{kind}_MAX"), 600_100_000)?;
+            if count == 0 || subids::has(&text, user) {
+                continue;
+            }
+            let at = subids::free(&text, (first, last), count)
+                .ok_or_else(|| format!("no range of {count} IDs is free for /etc/{file}"))?;
+            subids::give(&mut text, user, (at, at + u64::from(count) - 1));
+            db.subids.insert(file, text);
+        }
+    }
     if a.has("create-home")
         || (!a.has("no-create-home") && !system && c.value("CREATE_HOME", b"no") == b"yes")
     {
         db.preflight()?;
+        let mode = c.home_mode()?;
+        let first = path(match a.get("skel") {
+            Some(dir) => absolute("skeleton directory", trimmed(dir))?,
+            None => match c.value("SKEL", b"") {
+                b"" => ac::SKELETONS[0].as_bytes(),
+                dir => absolute("skeleton directory", trimmed(dir))?,
+            },
+        });
+        let second = path(match c.value("USRSKEL", b"") {
+            b"" => ac::SKELETONS[1].as_bytes(),
+            dir => absolute("skeleton directory", trimmed(dir))?,
+        });
+        let both = [first, second];
+        let skeletons = if a.has("skel") { &both[..1] } else { &both[..] };
+        ac::create_parents(root, path(home))?;
         match fs::symlink_metadata(ac::home_path(root, path(home))?) {
             Ok(m) if m.is_dir() => warning(
                 "useradd",
@@ -446,10 +716,17 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
             ),
             Ok(_) => return Err("unsafe home".into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                ac::create_home(root, path(home), uid, gid)?
+                ac::fill_home(root, path(home), (uid, gid), mode, skeletons)?
             }
             Err(e) => return Err(ioerr(e)),
         }
+    }
+    if !system && c.value("CREATE_MAIL_SPOOL", b"no") == b"yes" {
+        let mail = index(&db.groups, b"mail").and_then(|i| parse::id(&db.groups[i][2]));
+        ac::create_mailbox(root, path(user), uid, mail)?;
+    }
+    if !a.has("no-log-init") && c.value("LOG_INIT", b"yes") != b"no" {
+        ac::clear_failures(root, uid)?;
     }
     Ok(())
 }
@@ -473,7 +750,7 @@ pub(super) fn remove_files(
     let mail = [b"/var/mail/".as_slice(), user].concat();
     let spool = root.join(path(&mail[1..]));
     if spool.try_exists().map_err(ioerr)? {
-        let checked = ac::home_path(root, path(&mail))?;
+        let checked = ac::mailbox(root, path(user))?;
         let m = fs::symlink_metadata(&checked).map_err(ioerr)?;
         if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
             return Err("unsafe mail spool".into());
@@ -513,7 +790,7 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
         return Err("protected system account".into());
     }
     if live
-        && (deleting || a.has("login") || a.has("home"))
+        && (deleting || ["login", "home", "uid"].iter().any(|key| a.has(key)))
         && !a.has("force")
         && ac::user_has_process(root, uid)?
     {
@@ -522,7 +799,12 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
     if deleting {
         let row = db.users.remove(i);
         db.passwords.remove(j);
-        membership(db, a, user, None)?;
+        db.subids = ranges(root)?;
+        for text in db.subids.values_mut() {
+            subids::clear(text, user);
+        }
+        // The -r of userdel is about files, so no option speaks of groups.
+        membership(db, &Args::none(), None, user, None)?;
         if let Some(k) = index(&db.groups, user) {
             // The user group stays while it has members, as the reference says.
             if db.groups[k][2] == row[3] && !db.groups[k][3].is_empty() {
@@ -551,39 +833,52 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
         }
         return Ok(());
     }
-    if (a.has("lock") && a.has("unlock")) || (a.has("move-home") && !a.has("home")) {
-        return Err("incompatible options".into());
-    }
+    check_change(a)?;
     let new = a.get("login").unwrap_or(user);
     if new != user {
-        new_user(new)?;
-    }
-    if new != user && index(&db.users, new).is_some() {
-        return Err("login already in use".into());
-    }
-    if new != user {
+        login(a, tool, new)?;
+        if index(&db.users, new).is_some() {
+            return Err(present("user", new));
+        }
         db.reserve_login(new)?;
     }
-    membership(db, a, user, Some(new))?;
+    let gid = number(&db.users[i][3])?;
+    let new_uid = match a.get("uid") {
+        Some(v) => typed("user ID", v)?,
+        None => uid,
+    };
+    if new_uid != uid && !a.has("non-unique") && !free(&db.users, new_uid) {
+        return Err(format!("UID '{new_uid}' already exists"));
+    }
+    let new_gid = match a.get("gid") {
+        Some(v) => number(&db.groups[group_index(db, v)?][2])?,
+        None => gid,
+    };
+    change_ranges(db, a, root, user)?;
+    membership(db, a, a.get("groups"), user, Some(new))?;
     db.users[i][0] = new.to_vec();
     db.passwords[j][0] = new.to_vec();
-    if let Some(v) = a.get("gid") {
-        db.users[i][3] = db.groups[group_index(db, v)?][2].clone()
-    }
+    db.users[i][2] = new_uid.to_string().into_bytes();
+    db.users[i][3] = new_gid.to_string().into_bytes();
     if let Some(v) = a.get("comment") {
-        db.users[i][4] = v.to_vec()
+        db.users[i][4] = plain("field", v)?.to_vec()
     }
     if let Some(v) = a.get("shell") {
-        if !v.is_empty() && !root.join(path(relative(absolute("shell", v)?))).is_file() {
-            warning(
-                "usermod",
-                &[b"Warning: missing or non-executable shell '", v, b"'"],
-            )
+        if !v.is_empty() {
+            absolute("shell", v)?;
+            check_shell(tool, system_root(a, root), v);
         }
         db.users[i][6] = v.to_vec()
     }
+    if let Some(v) = a.get("inactive") {
+        db.passwords[j][6] = inactive(v)?
+    }
     if let Some(v) = a.get("expiredate") {
-        db.passwords[j][7] = age::date(v)?
+        db.passwords[j][7] = expiry(v)?
+    }
+    if let Some(v) = a.get("password") {
+        db.passwords[j][1] = plain("field", v)?.to_vec();
+        db.passwords[j][2] = change_day().to_string().into_bytes()
     }
     let hash = &mut db.passwords[j][1];
     if a.has("lock") && !hash.starts_with(b"!") {
@@ -591,11 +886,15 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
     }
     if a.has("unlock") && hash.starts_with(b"!") {
         if hash.len() == 1 {
-            return Err("would leave an empty password".into());
+            eprintln!(
+                "usermod: unlocking the user's password would result in a passwordless account.\n\
+                 You should set a password with usermod -p to unlock this user's password."
+            );
+        } else {
+            hash.remove(0);
         }
-        hash.remove(0);
     }
-    if let Some(v) = a.get("home") {
+    if let Some(v) = a.get("home").map(trimmed) {
         if !v.is_empty() && !parse::absolute(v) {
             return Err("homedir must be an absolute path".into());
         }
@@ -625,9 +924,97 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
             }
         }
     }
+    if (new_uid, new_gid) != (uid, gid) {
+        db.preflight()?;
+        ac::rehome(root, path(&db.users[i][5]), (uid, gid), (new_uid, new_gid))?;
+        // The home's files have changed by now, so this is no reason to stop.
+        if let Err(e) = ac::give_mailbox(root, path(user), uid, new_uid) {
+            eprintln!("usermod: warning: the owner of the mailbox did not change: {e}");
+        }
+    }
     if new != user {
+        rename_mailbox(root, user, new, new_uid);
         db.users[i..].rotate_left(1);
         db.passwords[j..].rotate_left(1);
     }
     Ok(())
 }
+
+/// Options of usermod that cannot act, or not together.
+fn check_change(a: &Args) -> Result<()> {
+    if a.has("selinux-user") {
+        return Err("-Z requires SELinux enabled kernel".into());
+    }
+    let about = ["root", "prefix", "badname", "append", "remove"];
+    let mut options = a.0.options.iter();
+    let idle = !options.any(|o| !about.contains(&o.name));
+    for (one, other, text) in [
+        ("append", "groups", "-a flag is only allowed with the -G flag"),
+        ("remove", "groups", "-r flag is only allowed with the -G flag"),
+        ("non-unique", "uid", "-o flag is only allowed with the -u flag"),
+        ("move-home", "home", "-m flag is only allowed with the -d flag"),
+    ] {
+        if a.has(one) && !a.has(other) {
+            return Err(text.into());
+        }
+    }
+    if idle {
+        return Err("no options".into());
+    }
+    if a.has("append") && a.has("remove") {
+        return Err("-r and -a are mutually exclusive flags".into());
+    }
+    let states = ["lock", "password", "unlock"];
+    if states.iter().filter(|key| a.has(key)).count() > 1 {
+        return Err("the -L, -p, and -U flags are exclusive".into());
+    }
+    Ok(())
+}
+
+/// The subordinate IDs that usermod takes and gives, in that order.
+fn change_ranges(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+    for (file, add, del) in subids::FILES {
+        if !a.has(add) && !a.has(del) {
+            continue;
+        }
+        let kind = file.trim_start_matches("sub");
+        let read_range = |v| {
+            subids::parse(v)
+                .ok_or_else(|| format!("invalid subordinate {kind} range '{}'", shown(v)))
+        };
+        // The last of a repeated option acts first.
+        let taken = a.all(del).rev().map(read_range);
+        let taken = taken.collect::<Result<Vec<_>>>()?;
+        let given = a.all(add).rev().map(read_range);
+        let given = given.collect::<Result<Vec<_>>>()?;
+        let mut text = read(root, file, 0o644)?.ok_or_else(|| {
+            let flags = if file == "subuid" { "-v or -V" } else { "-w or -W" };
+            format!("/etc/{file} does not exist, you cannot use the flags {flags}")
+        })?;
+        for range in taken {
+            subids::take(&mut text, user, range);
+        }
+        for range in given {
+            subids::give(&mut text, user, range);
+        }
+        db.subids.insert(file, text);
+    }
+    Ok(())
+}
+
+/// The mailbox follows the login. One that cannot is reported, and the account
+/// changes all the same.
+fn rename_mailbox(root: &Path, old: &[u8], new: &[u8], uid: u32) {
+    let Ok(from) = ac::mailbox(root, path(old)) else {
+        return;
+    };
+    let Ok(m) = fs::symlink_metadata(&from) else {
+        return;
+    };
+    let to = from.with_file_name(path(new));
+    let known = fs::symlink_metadata(&to).is_ok();
+    if known || !m.is_file() || m.uid() != uid || fs::rename(&from, &to).is_err() {
+        warning("usermod", &[b"warning: the mailbox of ", old, b" was not renamed"]);
+    }
+}
+
