@@ -28,8 +28,8 @@ tests in `src` build theirs the same way.
 
 ## Where ours differs
 
-- Breenix has no locale files, so a name does not have to be installed to select a
-  language. The output is UTF-8. The reference translates only in an installed locale, and converts to its
+- A locale does not have to be installed for its name to select a language, because
+  the C library's locales are not used. The output is UTF-8. The reference translates only in an installed locale, and converts to its
   character set.
 - Catalogs in UTF-8, ASCII, and ISO-8859-1 can be read. The reference converts from
   more character sets. Both skip a catalog in a set that they do not know.

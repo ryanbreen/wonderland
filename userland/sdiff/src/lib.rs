@@ -25,6 +25,7 @@ Display two files in parallel and optionally merge their changes.
   -d, --minimal             Seek a shortest edit script.
   -H, --speed-large-files   Favor speed on large inputs.
   -a, --text                Compare binary data as lines.
+      --diff-program=PROGRAM Find the changes with PROGRAM.
   --help                    Show this summary.
   --version                 Print the release.
 ";
@@ -47,6 +48,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("minimal", Some('d'), Arg::Flag),
     Spec::new("speed-large-files", Some('H'), Arg::Flag),
     Spec::new("text", Some('a'), Arg::Flag),
+    Spec::new("diff-program", None, Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -96,6 +98,7 @@ impl std::fmt::Display for Usage {
 }
 impl std::error::Error for Usage {}
 
+use bu_diff::program::{consult, Refusal};
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -178,7 +181,31 @@ fn run(p: Parsed) -> io::Result<u8> {
     let mut width = 130;
     let (mut left, mut hide, mut text) = (false, false, false);
     let mut dest = None;
+    let mut program = None;
+    let mut passed: Vec<&OsStr> = Vec::new();
     for o in p.options {
+        let word = match o.name {
+            "width" => Some("-W"),
+            "left-column" => Some("--left-column"),
+            "ignore-case" => Some("-i"),
+            "ignore-space-change" => Some("-b"),
+            "ignore-all-space" => Some("-w"),
+            "ignore-trailing-space" => Some("-Z"),
+            "expand-tabs" => Some("-t"),
+            "tabsize" => Some("--tabsize"),
+            "ignore-blank-lines" => Some("-B"),
+            "ignore-tab-expansion" => Some("-E"),
+            "ignore-matching-lines" => Some("-I"),
+            "strip-trailing-cr" => Some("--strip-trailing-cr"),
+            "minimal" => Some("-d"),
+            "speed-large-files" => Some("-H"),
+            "text" => Some("-a"),
+            _ => None,
+        };
+        if let Some(word) = word {
+            passed.push(OsStr::new(word));
+            passed.extend(o.value);
+        }
         match o.name {
             "width" => {
                 width = o
@@ -220,6 +247,7 @@ fn run(p: Parsed) -> io::Result<u8> {
             "minimal" => opts.minimal = true,
             "speed-large-files" => opts.speed_large_files = true,
             "text" => text = true,
+            "diff-program" => program = o.value,
             _ => unreachable!(),
         }
     }
@@ -238,6 +266,17 @@ fn run(p: Parsed) -> io::Result<u8> {
             _ => unreachable!(),
         });
     };
+    // Without a file to write, the program's own output is the whole answer.
+    if let (Some(program), None) = (program, dest) {
+        use std::os::unix::process::CommandExt;
+        let e = Command::new(program)
+            .args(&passed)
+            .args(hide.then_some("--suppress-common-lines"))
+            .args(["-y", "--"])
+            .args([a, b])
+            .exec();
+        return Err(bu_diag::labeled(bu_diag::option_value(program), e));
+    }
     let complain = |path: &OsStr, e: &io::Error| {
         let mut err = io::stderr().lock();
         let _ = err
@@ -293,7 +332,7 @@ fn run(p: Parsed) -> io::Result<u8> {
     }
     let [a_data, b_data] = data;
     let mut out = io::BufWriter::new(bu_diag::Labeled::new("standard output", bu_sys::Stdout));
-    if !text && (a_data.contains(&0) || b_data.contains(&0)) {
+    if !text && program.is_none() && (a_data.contains(&0) || b_data.contains(&0)) {
         if a_data == b_data {
             return Ok(0);
         }
@@ -314,7 +353,41 @@ fn run(p: Parsed) -> io::Result<u8> {
     opts.ignore = (!patterns.is_empty()).then_some(&ignored);
     opts.tab_width = (ignore_tabs && !opts.trim_end).then_some(tab);
     let diff = bu_diff::compare(&a_data, &b_data, &opts);
-    let code = u8::from(diff.different());
+    let edits = match program {
+        Some(program) => {
+            // The program reads an operand of '-' as its standard input.
+            let (input, _guard) = match [a, b].into_iter().position(|path| path == "-") {
+                Some(n) => {
+                    let path = std::env::temp_dir().join(format!("sdiff.{}", std::process::id()));
+                    let (guard, mut file) = bu_sys::ScratchFile::create(path)?;
+                    file.write_all([&a_data, &b_data][n])?;
+                    (File::open(guard.path())?.into(), Some(guard))
+                }
+                None => (std::process::Stdio::inherit(), None),
+            };
+            let shape = ["-W", "--left-column", "-t"];
+            let mut words = passed.into_iter();
+            let mut args = Vec::new();
+            while let Some(word) = words.next() {
+                if !shape.iter().any(|&w| word == w) {
+                    args.push(word);
+                } else if word == "-W" {
+                    words.next();
+                }
+            }
+            args.extend([OsStr::new("--"), a, b]);
+            let lines = [diff.lines(true).len(), diff.lines(false).len()];
+            consult(program, args, input, lines).map_err(|refusal| match refusal {
+                Refusal::Failed(text) => io::Error::other(text),
+                Refusal::Said(line) => {
+                    let line = String::from_utf8_lossy(&line);
+                    io::Error::other(line.trim_end_matches('\n').to_owned())
+                }
+            })?
+        }
+        None => diff.edits().collect(),
+    };
+    let code = u8::from(!edits.is_empty());
     let Some(path) = dest else {
         let columns = diff.display_columns(width, left, hide, tab, expand);
         if let Err(e) = out.write_all(&columns).and_then(|()| out.flush()) {
@@ -337,8 +410,8 @@ fn run(p: Parsed) -> io::Result<u8> {
     })?;
     let (l, r) = (diff.lines(true), diff.lines(false));
     let mut prior = 0;
-    for (x, y) in diff
-        .edits()
+    for (x, y) in edits
+        .into_iter()
         .chain(std::iter::once((l.len()..l.len(), r.len()..r.len())))
     {
         let same = l[prior..x.start].concat();

@@ -177,6 +177,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("tar", "filter") => names.push("gzip"),
         ("tar", "lzop") => names.push("lzop"),
         ("split", "filter" | "verbose-filter") => names.push("cat"),
+        ("diff3" | "sdiff", id) if id.starts_with("program") => {
+            names.extend(["diff", "echo", "false", "true"]);
+        }
         ("zcmp" | "bzcmp" | "xzcmp" | "lzcmp", _) => names.push("cmp"),
         ("zdiff" | "bzdiff" | "xzdiff" | "lzdiff", _) => names.push("diff"),
         ("zstdless", _) => names.extend(["less", "zstd"]),

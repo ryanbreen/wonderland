@@ -20,6 +20,7 @@ Compare three versions of a file.
   -L, --label NAME          Set a marker label in operand order.
   -T, --initial-tab         Indent report lines with a tab.
   -a, --text                Compare binary input as lines.
+  --diff-program=PROGRAM    Find the changes with PROGRAM.
   --help                    Show this summary.
   --version                 Print the release.
 ";
@@ -37,6 +38,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("label", Some('L'), Arg::Required),
     Spec::new("initial-tab", Some('T'), Arg::Flag),
     Spec::new("text", Some('a'), Arg::Flag),
+    Spec::new("diff-program", None, Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -74,22 +76,20 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+use bu_diff::program::{consult, Refusal};
 use std::{ffi::OsStr, fs::File, io::Read, ops::Range, os::unix::ffi::OsStrExt};
 
 type Lines<'a> = Vec<&'a [u8]>;
 type Hunk = [Range<usize>; 3];
+type Edits = Vec<bu_diff::program::Edit>;
 
 // Align reports on theirs, but merge and script edits on the base. Edits sharing even
 // an endpoint have no unchanged line between them and form one hunk.
 
-fn hunks(files: &[Vec<u8>; 3], anchor: usize) -> Vec<Hunk> {
+fn hunks(changes: [(usize, Edits); 2], anchor: usize) -> Vec<Hunk> {
     let mut edits = Vec::new();
-    for (i, data) in files.iter().enumerate() {
-        if i == anchor {
-            continue;
-        }
-        let diff = bu_diff::compare(&files[anchor], data, &Default::default());
-        edits.extend(diff.edits().map(|(a, b)| (a, b, i)));
+    for (i, changes) in changes {
+        edits.extend(changes.into_iter().map(|(a, b)| (a, b, i)));
     }
     edits.sort_by_key(|(a, _, _)| a.start);
     let mut result = Vec::new();
@@ -107,6 +107,60 @@ fn hunks(files: &[Vec<u8>; 3], anchor: usize) -> Vec<Hunk> {
         cursor = end;
     }
     result
+}
+
+/// The other program that finds the changes, with the options it is given.
+struct Finder<'a> {
+    program: &'a OsStr,
+    options: Vec<&'a OsStr>,
+    operands: &'a [&'a OsStr],
+}
+
+impl Finder<'_> {
+    // The program compares file `i` with the anchor, as the reference has it
+    // do, and reads an operand of '-' as its standard input.
+    fn edits(
+        &self,
+        files: &[Vec<u8>; 3],
+        lines: [usize; 3],
+        i: usize,
+        anchor: usize,
+    ) -> io::Result<Edits> {
+        let (input, _guard) = match [i, anchor].into_iter().find(|&n| self.operands[n] == "-") {
+            Some(n) => {
+                let path = std::env::temp_dir().join(format!("diff3.{}", std::process::id()));
+                let (guard, mut file) = bu_sys::ScratchFile::create(path)?;
+                file.write_all(&files[n])?;
+                (File::open(guard.path())?.into(), Some(guard))
+            }
+            None => (std::process::Stdio::inherit(), None),
+        };
+        let args = self.options.iter().copied().chain([
+            OsStr::new("--horizon-lines=100"),
+            OsStr::new("--"),
+            self.operands[i],
+            self.operands[anchor],
+        ]);
+        let counts = [lines[i], lines[anchor]];
+        let edits =
+            consult(self.program, args, input, counts).map_err(|refusal| match refusal {
+                Refusal::Failed(text) => io::Error::other(text),
+                Refusal::Said(line) => {
+                    let line = String::from_utf8_lossy(&line);
+                    io::Error::other(format!("diff failed: {}", line.trim_end_matches('\n')))
+                }
+            })?;
+        let mut shift = 0;
+        for (a, b) in &edits {
+            if a.start.wrapping_sub(b.start) != shift {
+                return Err(io::Error::other(
+                    "diff failed: the changes do not fit the files",
+                ));
+            }
+            shift = a.end.wrapping_sub(b.end);
+        }
+        Ok(edits.into_iter().map(|(a, b)| (b, a)).collect())
+    }
 }
 
 fn address(r: &Range<usize>) -> String {
@@ -320,6 +374,7 @@ fn run(p: Parsed) -> io::Result<u8> {
     let mut mode = None;
     let (mut quit, mut strip) = (false, false);
     let (mut merge, mut tab, mut text) = (false, false, false);
+    let mut program = None;
     for o in p.options {
         match o.name {
             "merge" => merge = true,
@@ -327,6 +382,7 @@ fn run(p: Parsed) -> io::Result<u8> {
             "strip-trailing-cr" => strip = true,
             "initial-tab" => tab = true,
             "text" => text = true,
+            "diff-program" => program = o.value,
             "label" if count < 3 => {
                 labels[count] = o.value.unwrap();
                 count += 1
@@ -340,7 +396,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
     }
     let mode = mode.unwrap_or(if merge { "show-all" } else { "report" });
-    let Some(mut files) = read_inputs(&p.operands, text)? else {
+    let Some(mut files) = read_inputs(&p.operands, text || program.is_some())? else {
         return Ok(2);
     };
     // A merge copies MINE's unchanged lines as they are, CRs included; the
@@ -367,7 +423,25 @@ fn run(p: Parsed) -> io::Result<u8> {
         Some(data) => data.split_inclusive(|&c| c == b'\n').collect(),
         None => lines[0].clone(),
     };
-    let mut changes = hunks(&files, if mode == "report" { 2 } else { 1 });
+    let anchor = if mode == "report" { 2 } else { 1 };
+    let finder = program.map(|program| Finder {
+        program,
+        options: [(text, "-a"), (strip, "--strip-trailing-cr")]
+            .into_iter()
+            .filter_map(|(on, option)| on.then_some(OsStr::new(option)))
+            .collect(),
+        operands: &p.operands,
+    });
+    let find = |i: usize| -> io::Result<(usize, Edits)> {
+        let edits = match &finder {
+            Some(finder) => finder.edits(&files, lines.each_ref().map(Vec::len), i, anchor)?,
+            None => bu_diff::compare(&files[anchor], &files[i], &Default::default())
+                .edits()
+                .collect(),
+        };
+        Ok((i, edits))
+    };
+    let mut changes = hunks([find(if anchor == 2 { 1 } else { 2 })?, find(0)?], anchor);
     let script = !merge && mode != "report";
     if script {
         changes.reverse()

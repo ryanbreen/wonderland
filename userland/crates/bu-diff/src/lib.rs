@@ -2,6 +2,7 @@
 //! any timestamps) and the resolved color policy to Diff::render.
 #![forbid(unsafe_code)]
 mod patch;
+pub mod program;
 mod render;
 pub use patch::{
     apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,

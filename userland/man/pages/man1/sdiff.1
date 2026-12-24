@@ -43,3 +43,9 @@ Favor speed on large inputs.
 .TP
 .B \-a, \-\-text
 Compare binary data as lines.
+.TP
+.B \-\-diff\-program=PROGRAM
+Compare the files with PROGRAM, which must take the options of diff. Without
+\-o, it is run with \-y in place of sdiff, and its output is printed as it is.
+With \-o, sdiff reads the plain list of changes from it, and shows them itself. A
+list that does not fit the files is refused.

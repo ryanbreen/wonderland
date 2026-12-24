@@ -4209,6 +4209,7 @@ dependencies = [
  "bu-quote",
  "bu-regex",
  "bu-sys",
+ "bu-time",
  "bu-walk",
 ]
 

@@ -1,4 +1,4 @@
-//! Regular expressions for Breenix's UTF-8 locale. Pass one record at a
+//! Regular expressions over UTF-8 text and other bytes. Pass one record at a
 //! time. NUL is an ordinary scalar, including in the pattern. All spans
 //! are byte offsets in the original string, even after case folding.
 #![forbid(unsafe_code)]
@@ -484,29 +484,152 @@ impl Prog {
     }
 }
 
-/// Translate locate and updatedb patterns to basic regex syntax. Grouping and alternation use
-/// BRE escapes, but + and ? repeat unless quoted or in a bracket set.
+/// Translate a pattern in the syntax of Emacs, which find, locate, updatedb,
+/// and m4 share, to a basic expression. Grouping and alternation are the same,
+/// + and ? repeat unless quoted, a brace is only a brace, and a bracket set has
+/// no character classes.
 pub fn emacs(pattern: &[u8]) -> Vec<u8> {
     let mut result = Vec::new();
-    let mut input = pattern.iter().copied();
-    let mut set = false;
-    while let Some(c) = input.next() {
-        if !set && c == b'\\' {
-            if let Some(next) = input.next() {
-                if !matches!(next, b'+' | b'?') {
+    let mut rest = pattern;
+    while let Some((&c, after)) = rest.split_first() {
+        rest = after;
+        match (c, rest.first()) {
+            (b'\\', Some(&next)) => {
+                if !matches!(next, b'+' | b'?' | b'{' | b'}') {
                     result.push(c)
                 }
                 result.push(next);
-                continue;
+                rest = &rest[1..];
             }
+            (b'+' | b'?', _) => result.extend([b'\\', c]),
+            (b'[', _) => {
+                result.push(c);
+                rest = emacs_set(rest, &mut result);
+            }
+            _ => result.push(c),
         }
-        match c {
-            b'[' => set = true,
-            b']' => set = false,
-            b'+' | b'?' if !set => result.push(b'\\'),
-            _ => (),
-        }
-        result.push(c)
     }
     result
+}
+
+/// Copy a set after its opening bracket, and return what follows it.
+fn emacs_set<'a>(mut rest: &'a [u8], result: &mut Vec<u8>) -> &'a [u8] {
+    let opening = usize::from(rest.starts_with(b"^"));
+    let opening = opening + usize::from(rest[opening..].starts_with(b"]"));
+    result.extend(&rest[..opening]);
+    rest = &rest[opening..];
+    while let Some((&c, after)) = rest.split_first() {
+        let named = match after.first() {
+            Some(&kind @ (b'.' | b'=')) if c == b'[' => after[1..]
+                .windows(2)
+                .position(|end| end == [kind, b']'])
+                .map(|n| n + 4),
+            _ => None,
+        };
+        if let Some(n) = named {
+            result.extend(&rest[..n]);
+            rest = &rest[n..];
+            continue;
+        }
+        rest = after;
+        if c == b'[' && rest.starts_with(b":") {
+            result.extend(b"[.[.]");
+            continue;
+        }
+        result.push(c);
+        if c == b']' {
+            break;
+        }
+    }
+    rest
+}
+
+/// The names of the syntaxes that find and locate know.
+pub const SYNTAXES: [&str; 13] = [
+    "findutils-default",
+    "ed",
+    "emacs",
+    "gnu-awk",
+    "grep",
+    "posix-awk",
+    "awk",
+    "posix-basic",
+    "posix-egrep",
+    "egrep",
+    "posix-extended",
+    "posix-minimal-basic",
+    "sed",
+];
+
+/// Whether SYNTAXES has `name`, or the message about it.
+pub fn known_syntax(name: &str) -> Result<(), String> {
+    if SYNTAXES.contains(&name) {
+        return Ok(());
+    }
+    Err(format!(
+        "Unknown regular expression type ‘{name}’; valid types are ‘{}’.",
+        SYNTAXES.join("’, ‘")
+    ))
+}
+
+/// Compile `pattern` in one of the SYNTAXES.
+pub fn in_syntax(name: &str, pattern: &[u8], icase: bool) -> Result<Regex, Error> {
+    let pattern = match name {
+        "emacs" | "findutils-default" => emacs(pattern),
+        "posix-minimal-basic" => {
+            let mut result = Vec::new();
+            let mut source = pattern.iter().copied();
+            while let Some(c) = source.next() {
+                match (c, source.clone().next()) {
+                    (b'\\', Some(next)) => {
+                        source.next();
+                        if !matches!(next, b'+' | b'?' | b'|') {
+                            result.push(c);
+                        }
+                        result.push(next);
+                    }
+                    _ => result.push(c),
+                }
+            }
+            result
+        }
+        _ => pattern.to_vec(),
+    };
+    let extended = matches!(
+        name,
+        "gnu-awk" | "posix-awk" | "awk" | "posix-egrep" | "egrep" | "posix-extended"
+    );
+    let options = Options {
+        extended,
+        icase,
+        sed: name == "sed",
+        ..Default::default()
+    };
+    Regex::new_bytes(&pattern, options)
+}
+
+#[cfg(test)]
+mod syntax_tests {
+    use super::*;
+
+    #[test]
+    fn emacs_patterns() {
+        for (typed, basic) in [
+            (r"a+\+?\?", r"a\++\??"),
+            (r"\(a\|b\{2\}\)", r"\(a\|b{2}\)"),
+            (r"[]+?]+", r"[]+?]\+"),
+            (r"[^]\]?", r"[^]\]\?"),
+            (r"[[:alpha:]]", r"[[.[.]:alpha:]]"),
+            (r"[[.].][=+=]]+", r"[[.].][=+=]]\+"),
+            (r"[a", r"[a"),
+            (r"a\", r"a\"),
+        ] {
+            assert_eq!(
+                emacs(typed.as_bytes()),
+                basic.as_bytes(),
+                "{typed} {}",
+                emacs(typed.as_bytes()).escape_ascii()
+            );
+        }
+    }
 }
