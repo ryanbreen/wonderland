@@ -1,12 +1,12 @@
 connection 1, TLS 1.3, ALPN http/1.1, request 1
 GET /extra HTTP/1.1
-Host: {loopback}:49433
+Host: {loopback}:29433
 Accept: */*
 
 1 0
 connection 2, TLS 1.3, ALPN http/1.1, request 1
 GET /b HTTP/1.1
-Host: {loopback}:49433
+Host: {loopback}:29433
 Accept: */*
 
 1 0

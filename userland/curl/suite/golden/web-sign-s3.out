@@ -1,7 +1,7 @@
 connection 1, request 1
 POST /a%20b/c+d HTTP/1.1
-Host: {loopback}:49433
-Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=6d3815da5edfb1549a2c783bed4698ddd8f5e37b09f39c466ff0c71ffd03399c
+Host: {loopback}:29433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=3f171b80808c4ffcbe84dfaf2fbfa726fb62e5b03dfec254a8985d4afdfa970d
 x-amz-content-sha256: 42144f3939c3ffbbf0bf8b1f12affb5c23a4c5bd41e0ff672d54a5754f062058
 Accept: */*
 X-Amz-Date: 20250102T030405Z

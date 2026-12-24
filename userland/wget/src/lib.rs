@@ -254,7 +254,17 @@ impl<'a> Job<'a> {
         self.accounts.push(Account { auth, own });
         Ok(())
     }
-    /// The same host over TLS gets what the user gave for it.
+    /// Turn a URL into one with TLS if its host asked for that. Each request goes
+    /// through here first, those after a redirect too. The same host over TLS
+    /// gets what the user gave for it.
+    fn secured(&mut self, url: &mut Url) -> bool {
+        let plain = url.clone();
+        let changed = self.opt.secured(url);
+        if changed {
+            self.secure(&plain, url);
+        }
+        changed
+    }
     fn secure(&mut self, plain: &Url, url: &Url) {
         let known = self.accounts.iter().find(|own| own.auth.covers(plain));
         let next = self.accounts.iter().any(|own| own.auth.covers(url));

@@ -651,29 +651,36 @@ fn links_of_a_kept_page_are_followed_without_directories() {
 #[test]
 fn a_kept_page_needs_no_suffix() {
     let page = "<a href=/one>1</a>";
-    for (name, requests) in [
-        ("index.html?lang=en", &["GET /robots.txt", "GET /one"][..]),
-        // The name does not say what these hold, so the server does.
-        ("about", &["HEAD /about", "GET /robots.txt", "GET /one"]),
-        (
-            "show?file=a.css",
-            &["HEAD /show?file=a.css", "GET /robots.txt", "GET /one"],
-        ),
-        ("notes", &["HEAD /notes"]),
+    const LINKS: [&str; 2] = ["GET /robots.txt", "GET /one"];
+    for (option, name, asks, follows) in [
+        ("-nc", "index.html?lang=en", None, true),
+        // The name does not say what these hold. The original asks no one about
+        // a file that -nc keeps, and does not follow its links.
+        ("-nc", "about", None, false),
+        ("-nc", "show?file=a.css", None, false),
+        // With -N the server has a say, so it also tells the type.
+        ("-N", "index.html?lang=en", None, true),
+        ("-N", "about", Some("HEAD /about"), true),
+        ("-N", "show?file=a.css", Some("HEAD /show?file=a.css"), true),
+        ("-N", "notes", Some("HEAD /notes"), false),
     ] {
-        let site = Site::new(move |line, _| match line {
+        let site = Site::new(move |line, fields| match line {
             "HEAD /notes" => status("200 OK", "Content-Type: text/plain\r\n"),
             "GET /one" => html("1"),
             _ if line.starts_with("HEAD ") => status("200 OK", "Content-Type: text/html\r\n"),
+            _ if fields.contains("If-Modified-Since: ") => status("304 Not Modified", ""),
             _ => status("404 Not Found", ""),
         });
         std::fs::create_dir(site.dir()).unwrap();
         std::fs::write(site.dir().join(name), page).unwrap();
         let dir = format!("-P{}", site.origin);
         let url = format!("http://{}/{name}", site.origin);
-        assert_eq!(wget(&["-qr", "-nd", "-nc", &dir, &url]), 0, "{name}");
-        assert_eq!(site.lines(), requests, "{name}");
-        assert_eq!(site.dir().join("one").exists(), name != "notes", "{name}");
+        assert_eq!(wget(&["-qr", "-nd", option, &dir, &url]), 0, "{name}");
+        let first = (option == "-N").then(|| format!("GET /{name}"));
+        let mut requests: Vec<_> = first.iter().map(|line| &line[..]).chain(asks).collect();
+        requests.extend(LINKS.iter().filter(|_| follows));
+        assert_eq!(site.lines(), requests, "{option} {name}");
+        assert_eq!(site.dir().join("one").exists(), follows, "{name}");
         assert_eq!(site.read(name), page);
     }
 }
@@ -682,10 +689,13 @@ fn a_kept_page_needs_no_suffix() {
 fn links_of_a_kept_page_start_from_where_its_url_leads() {
     const PAGE: &str = "<a href=one>1</a>";
     for (flat, head) in [(true, true), (true, false), (false, true)] {
-        let site = Site::new(move |line, _| match line {
+        let site = Site::new(move |line, fields| match line {
             "GET /docs" | "HEAD /docs" => status("301 Moved Permanently", "Location: /docs/\r\n"),
             "HEAD /docs/" if head => status("200 OK", "Content-Type: text/html\r\n"),
             "HEAD /docs/" => status("405 Method Not Allowed", ""),
+            "GET /docs/" if fields.contains("If-Modified-Since: ") => {
+                status("304 Not Modified", "")
+            }
             "GET /docs/" => html(PAGE),
             "GET /docs/one" => html("1"),
             _ => status("404 Not Found", ""),
@@ -693,7 +703,7 @@ fn links_of_a_kept_page_start_from_where_its_url_leads() {
         let dir = format!("-P{}", site.origin);
         let url = format!("http://{}/docs", site.origin);
         let (args, page, one) = if flat {
-            (&["-qr", "-nd", "-nc", &dir][..], "docs", "one")
+            (&["-qr", "-nd", "-N", &dir][..], "docs", "one")
         } else {
             (&["-qr", "-nc"][..], "docs/index.html", "docs/one")
         };
@@ -702,9 +712,13 @@ fn links_of_a_kept_page_start_from_where_its_url_leads() {
         std::fs::remove_file(site.dir().join(one)).unwrap();
         let first = site.lines().len();
         assert_eq!(wget(&args), 0, "{flat} {head}");
-        let mut lines = vec!["HEAD /docs", "HEAD /docs/"];
+        // With -N the way to the page is known before its type is not.
+        let mut lines = match flat {
+            true => vec!["GET /docs", "GET /docs/", "HEAD /docs/"],
+            false => vec!["HEAD /docs", "HEAD /docs/"],
+        };
         if !head {
-            lines.extend(["GET /docs", "GET /docs/"]);
+            lines.push("GET /docs/");
         }
         lines.extend(["GET /robots.txt", "GET /docs/one"]);
         assert_eq!(site.lines()[first..], lines);
@@ -734,6 +748,13 @@ fn a_kept_page_that_the_server_lost_is_a_server_error() {
         opt.open_log().unwrap();
         let mut job = Job::new(&opt);
         job.run(urls).unwrap();
+        assert_eq!(site.read(name), PAGE);
+        if name == "docs" {
+            // The original does not ask about a file of this name, and so does
+            // not hear that the page is gone.
+            assert_eq!((job.status, site.lines()), (0, vec![]));
+            continue;
+        }
         assert_eq!(job.status, 8, "{name}");
         let lines = ["HEAD /docs", "HEAD /gone", "GET /docs", "GET /gone"];
         assert_eq!(site.lines(), lines, "{name}");
@@ -741,7 +762,6 @@ fn a_kept_page_that_the_server_lost_is_a_server_error() {
         let log = site.read("log");
         assert!(log.contains(&format!("http://{}/gone:\n", site.origin)));
         assert!(log.contains("ERROR 404: Not Found."), "{log}");
-        assert_eq!(site.read(name), PAGE);
     }
 }
 
@@ -752,11 +772,11 @@ fn the_type_lookup_keeps_the_redirect_limit() {
         let path = line.split(' ').nth(1).unwrap();
         status("302 Found", &format!("Location: {path}x\r\n"))
     });
-    std::fs::create_dir(site.dir()).unwrap();
-    std::fs::write(site.dir().join("a"), "<a href=one>").unwrap();
+    std::fs::create_dir_all(site.dir().join("a")).unwrap();
+    std::fs::write(site.dir().join("a/index.html"), "<a href=one>").unwrap();
     let dir = format!("-P{}", site.origin);
     let url = format!("http://{}/a", site.origin);
-    let args = ["-qr", "-nd", "-nc", "--max-redirect=1", &dir, &url];
+    let args = ["-qr", "-nH", "-nc", "--max-redirect=1", &dir, &url];
     assert_eq!(wget(&args), 8);
     assert_eq!(site.lines(), ["HEAD /a", "HEAD /ax", "GET /a", "GET /ax"]);
 }
@@ -783,35 +803,25 @@ fn a_reply_types_the_page_that_its_name_keeps() {
 
 #[test]
 fn another_try_replaces_no_kept_file() {
-    // The type lookup fails once, after the reply that names the kept file.
+    // The first try fails, and the reply to the next one names the kept file.
     const PAGE: &str = "<a href=/one>1</a>";
-    for option in ["-nH", "-nd", "-c"] {
+    for (option, lines) in [
+        ("-nH", &["GET /get", "GET /get"][..]),
+        ("-nd", &["GET /get", "GET /get"]),
         // With -c a HEAD request finds the name.
-        let named = std::cell::Cell::new(option != "-c");
-        let gets = std::cell::Cell::new(i32::from(option == "-c"));
-        let site = Site::new(move |line, fields| match line {
-            "HEAD /get" if !named.replace(true) => status(
-                "200 OK",
-                "Content-Disposition: attachment; filename=docs\r\n",
-            ),
-            "GET /get" => {
-                gets.set(gets.get() + 1);
-                let given = "Content-Disposition: attachment; filename=docs\r\n";
-                match gets.get() {
-                    2 => status("503 Service Unavailable", ""),
-                    3 if fields.contains("Range: ") => {
-                        status("416 Range Not Satisfiable", "Content-Range: bytes */7\r\n")
-                    }
-                    3 => {
-                        let kind = "Content-Type: text/html\r\nContent-Length: 7";
-                        format!("HTTP/1.1 200 OK\r\n{given}{kind}\r\n\r\nchanged")
-                    }
-                    _ => format!("HTTP/1.1 200 OK\r\n{given}Content-Length: 7\r\n\r\nchanged"),
+        ("-c", &["HEAD /get", "HEAD /get"]),
+    ] {
+        let failed = std::cell::Cell::new(false);
+        let site = Site::new(move |line, _| {
+            let given = "Content-Disposition: attachment; filename=docs\r\n";
+            match line {
+                "GET /get" | "HEAD /get" if !failed.replace(true) => {
+                    status("503 Service Unavailable", "")
                 }
+                "HEAD /get" => status("200 OK", given),
+                "GET /get" => format!("HTTP/1.1 200 OK\r\n{given}Content-Length: 7\r\n\r\nchanged"),
+                _ => status("404 Not Found", ""),
             }
-            "HEAD /one" => status("200 OK", ""),
-            "GET /one" => html("1"),
-            _ => status("404 Not Found", ""),
         });
         std::fs::create_dir(site.dir()).unwrap();
         std::fs::write(site.dir().join("docs"), PAGE).unwrap();
@@ -827,12 +837,7 @@ fn another_try_replaces_no_kept_file() {
         let code = wget(&args);
         assert_eq!(site.read("docs"), PAGE, "{option}");
         assert_eq!(code, 0, "{option}");
-        let lines = "HEAD /get, GET /get, GET /get, GET /robots.txt";
-        let lines = match option {
-            "-c" => format!("HEAD /get, {lines}, HEAD /one, GET /one"),
-            _ => format!("GET /get, {lines}, GET /one"),
-        };
-        assert_eq!(site.lines().join(", "), lines, "{option}");
+        assert_eq!(site.lines(), lines, "{option}");
     }
 }
 

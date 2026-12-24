@@ -76,11 +76,11 @@ is a message, and the download counts all the same.
 Save files below DIR, and make it if needed.
 .TP
 .B \-nc, \-\-no\-clobber
-Skip a download whose local file exists. A recursive run still follows the
-links of that file, and asks an HTTP server for its type if the name does not
-end in .html, .htm, or .css before any query, or if it is the index.html of a
-directory whose URL lacks the final slash. The links start from the
-URL that the server redirects to. With
+Skip a download whose local file exists, and send no request for it. A recursive
+run still follows the links of that file if its name ends in .html, .htm, or
+\&.css before any query. For the index.html of a directory whose URL lacks the
+final slash it does ask an HTTP server, for the type of the page and for the URL
+that the links start from. With
 .B \-O
 the run ends with status 1.
 .TP
@@ -548,18 +548,23 @@ Nothing is kept then, so make the directory first.
 neither reads nor writes one.
 .TP
 .BI "\-\-ca\-certificate=" FILE
-Trust the certificate authorities in FILE, and no others.
+Trust the certificate authorities in FILE, and no others, where GNU wget trusts
+those of the system too. The certificate of a server is not one, where GNU wget
+accepts it. A FILE without an authority brings a message, and leaves those of
+the system.
 .TP
 .BI "\-\-ca\-directory=" DIR
 Trust those in the files of DIR, and those of
 .BR \-\-ca\-certificate ,
-and no others.
+and no others. If there is none at all, as in an empty or a missing DIR, no server
+passes, and the run ends with status 5.
 .TP
 .BI "\-\-certificate=" FILE ", \-\-private\-key=" FILE
 Show the certificate in the first file to a server that asks for one, and prove
-it with the key in the second. One file can hold both. Keys can be RSA of 2048,
-3072, 4096, or 8192 bits, or EC on P-256 or P-384, without a password. If they
-cannot be used, the download fails.
+it with the key in the second. One file can hold both. Keys can be RSA of 2048
+to 8192 bits, or EC on P-256, P-384, P-521, or a brainpool curve of 256, 384, or
+512 bits, or Ed25519 or Ed448, without a password. If they cannot be used, the
+download fails.
 .TP
 .BI "\-\-certificate\-type=" TYPE ", \-\-private\-key\-type=" TYPE
 PEM (the default) or DER.
@@ -577,11 +582,20 @@ Limit the ciphers, the versions of TLS, and the groups with a priority string of
 GnuTLS, such as SECURE128:\-VERS\-TLS1.3. It wins over
 .BR \-\-secure\-protocol .
 Names of what this program does not have take nothing in, and a string that
-leaves nothing ends the download with status 4.
+leaves nothing ends the download with status 4. NORMAL has the ciphers and key
+exchanges under LIMITS and all fields of RFC 7919, but no key exchange with ML\-KEM,
+which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 and
++SHA384 add the CBC suites with those hashes. With TLS 1.2, %FORCE_SESSION_HASH
+ends the download with status 4 if the server has no extended master secret
+(RFC 7627), and %FORCE_ETM does if it picks a CBC suite without
+encrypt-then-MAC (RFC 7366). The marks that are only there for old servers, or
+that make a check weaker, change nothing.
 .TP
 .BI "\-\-secure\-protocol=" NAME
 With TLSv1_3, use nothing older. The names auto, PFS, TLSv1, TLSv1_1, and
-TLSv1_2 all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused.
+TLSv1_2 all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. PFS does
+without the RSA key exchange, where whoever learns the key of the server later
+can read what was recorded.
 .TP
 .B \-\-no\-check\-certificate
 Go on, with a warning, when no authority vouches for the certificate or it is
@@ -684,12 +698,19 @@ and
 .B \-\-level
 to bound a download from a site that generates endless pages.
 A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
-HTTPS uses TLS 1.3 or 1.2 with X25519, P-256, or P-384 key exchange and AES-128-GCM,
-AES-256-GCM, or ChaCha20-Poly1305. With TLS 1.2 it renegotiates nothing and takes
-no other key exchange. In TLS 1.3 a server can request one retry with a cookie.
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305,
+and in TLS 1.2 also AES in CBC mode. Its key exchange is X25519MLKEM768, X25519,
+P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the
+last two in TLS 1.2. There a server can also choose a finite field of 2048 bits
+or more, or take a secret that its RSA key opens. It renegotiates nothing. In
+TLS 1.3 a server can request one retry with a cookie.
 The handshake accepts up to 1 MiB and twelve certificates.
 The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots.
 Names must match a DNS or IP subject alternative name.
+RSA keys need 2048 bits and an odd exponent of at least 3, and signatures in the
+chain SHA\-256 or better. A certificate that limits the use of its key has to
+allow signatures. For the RSA key exchange, key encipherment or key agreement is
+enough too.
 Unsupported critical extensions and unsupported constraints prevent trust.
 There is no online revocation check.
 .PP
@@ -700,9 +721,8 @@ what it asks for, and
 ends any connection. A string of
 .B \-\-ciphers
 that wants stricter checks of certificates, as SECURE192, SECURE256, and
-SUITEB128 do, ends one with TLS too. There is no key exchange or cipher outside the list above for
-.B \-\-ciphers
-to add.
+SUITEB128 do, ends one with TLS too. It has no words here for ciphers in CCM
+mode, Camellia, SHA\-1 and SHA\-224 signatures, or versions before TLS 1.2.
 .B \-d
 does nothing.
 .BR \-\-dns\-servers ,

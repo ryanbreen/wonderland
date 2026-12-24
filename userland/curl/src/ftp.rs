@@ -1,5 +1,5 @@
-//! ftp:// (RFC 959, with EPSV and EPRT from RFC 2428 and SIZE and MDTM from
-//! RFC 3659) and tftp:// (RFC 1350). The command sequence follows the
+//! ftp:// and ftps:// (RFC 959, with EPSV and EPRT from RFC 2428, SIZE and MDTM
+//! from RFC 3659, and TLS as in RFC 4217) and tftp:// (RFC 1350). The command sequence follows the
 //! reference's: log in, PWD, one CWD for each directory of the path, then EPSV
 //! (or PASV), TYPE, and the transfer.
 use super::{
@@ -8,25 +8,65 @@ use super::{
     options::Options,
     output::{How, FULL},
     report::Report,
-    route, split, trace,
-    transfer::{duration, held, sending, transport, Counted, Try, LARGE},
+    route, split, tls, trace,
+    transfer::{duration, held, sending, transport, Counted, Shared, Try, LARGE, TIME},
     Error, Result, BAD,
 };
 use bu_http::url::{decode, Url};
+use bu_tls::{Client, Session};
 use std::{
     cell::Cell,
     io::{self, BufReader, Read, Write},
     net::{IpAddr, SocketAddr, TcpListener},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
 const WEIRD: Error = (8, "Weird server reply");
 const MISSING: Error = (78, "The file does not exist");
 const CWD: Error = (9, "Server denied you to change to the given directory");
+pub(crate) const LEVEL: Error = (64, "Requested SSL level failed");
 const URL: Error = (3, "URL rejected: Malformed input to a URL function");
 
+/// A connection of the session, in the clear or with TLS.
+enum Talk {
+    Clear(Connection),
+    Secure(Box<Client<connect::Wire>>),
+}
+impl Read for Talk {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Clear(connection) => connection.read(buf),
+            Self::Secure(client) => client.read(buf),
+        }
+    }
+}
+impl Write for Talk {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Clear(connection) => connection.write(bytes),
+            Self::Secure(client) => client.write(bytes),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Clear(connection) => connection.flush(),
+            Self::Secure(client) => client.flush(),
+        }
+    }
+}
+
 struct Control<'a> {
-    input: BufReader<Connection>,
+    input: BufReader<Talk>,
+    /// The connection below `input`.
+    line: Connection,
+    opts: &'a Options,
+    shared: &'a Shared,
+    /// The host and the port of the URL.
+    server: (&'a [u8], u16),
+    id: u64,
+    /// Whether the data connections have TLS too.
+    private: bool,
     dump: &'a Mutex<Option<Box<dyn Write + Send>>>,
     /// The code of the last reply, for %{http_code}.
     code: u16,
@@ -37,12 +77,78 @@ struct Control<'a> {
     /// Whether only a part of a file came, which ends the session.
     cut: bool,
 }
+impl Drop for Control<'_> {
+    fn drop(&mut self) {
+        self.shared.sessions.forget(self.id);
+    }
+}
 /// The data connection, or the place where the server opens it.
 enum Data {
-    Open(Connection),
+    /// With the session to take up again, once the server is ready for TLS.
+    Open(Connection, Option<Box<Session>>),
     Awaited(TcpListener),
 }
 impl Control<'_> {
+    fn secured(&self) -> bool {
+        matches!(self.input.get_ref(), Talk::Secure(_))
+    }
+    fn peer(&self) -> tls::Peer<'_> {
+        tls::Peer {
+            side: tls::Side::Server,
+            inner: false,
+            own: true,
+            server: self.server,
+            protocols: &[],
+            sessions: &self.shared.sessions,
+            only: Some(self.id),
+        }
+    }
+    /// Start TLS on the connection of the session, `late` once the server has
+    /// said something.
+    fn cover(&mut self, late: bool, info: &mut Report) -> Result<()> {
+        let wire = Box::new(self.line.clone());
+        let client = tls::secure(self.opts, &self.peer(), wire, info);
+        let client = client.map_err(|error| if late { slow(error) } else { error })?;
+        self.input = BufReader::new(Talk::Secure(Box::new(client)));
+        info.secure += info.hop.elapsed();
+        self.greet();
+        Ok(())
+    }
+    fn greet(&self) {
+        let (address, port) = &self.line.remote;
+        let address = String::from_utf8_lossy(address);
+        let host = &self.host;
+        trace::info(&format!("Connected to {host} ({address}) port {port}"));
+    }
+    /// Agree on TLS for the data, and on none for the commands from here on if
+    /// the user wants that (RFC 4217 sections 9 and 12.3).
+    fn protect(&mut self) -> Result<()> {
+        let opts = self.opts;
+        let all = opts.has("ssl-reqd");
+        let only = opts.has("ftp-ssl-control") && !all && !opts.has("ssl");
+        self.send(b"PBSZ", Some(b"0"))?;
+        let level: &[u8] = if only { b"C" } else { b"P" };
+        let agreed = self.send(b"PROT", Some(level))?[0] == b'2';
+        if !agreed && all {
+            return Err(LEVEL);
+        }
+        self.private = agreed && !only;
+        if !opts.has("ftp-ssl-ccc") && opts.get("ftp-ssl-ccc-mode").is_none() {
+            return Ok(());
+        }
+        if self.send(b"CCC", None)?[0] != b'2' {
+            return Ok(());
+        }
+        if let Talk::Secure(client) = self.input.get_mut() {
+            let first = opts.get("ftp-ssl-ccc-mode") == Some(b"active");
+            client.end(first).map_err(|e| match transport(e) {
+                (28, _) => (28, "SSL shutdown timeout"),
+                error => error,
+            })?;
+        }
+        self.input = BufReader::new(Talk::Clear(self.line.clone()));
+        Ok(())
+    }
     fn reply(&mut self) -> Result<Vec<u8>> {
         let mut lines = Vec::new();
         let last = bu_ftp::reply(&mut self.input, &mut lines).map_err(|e| {
@@ -81,11 +187,11 @@ impl Control<'_> {
             return Err(URL);
         }
         line.extend(b"\r\n");
-        trace::asked(&line);
         let stream = self.input.get_mut();
         let sent = stream.write_all(&line).and_then(|()| stream.flush());
         sent.map_err(sending)?;
-        if matches!(verb, b"EPSV" | b"PASV") {
+        trace::asked(&line);
+        if verb == b"EPSV" || verb == b"PASV" && self.opts.lacks("epsv") {
             trace::info("Connect data stream passively");
         }
         self.reply()
@@ -103,34 +209,44 @@ impl Control<'_> {
         if let Some(place) = place {
             return self.wait(opts, place).map(Data::Awaited);
         }
-        let mut peer = self.input.get_ref().peer().map_err(transport)?;
+        let mut peer = self.line.peer().map_err(transport)?;
         let mut line = Vec::new();
         if !(opts.lacks("epsv") && peer.is_ipv4()) {
             line = self.send(b"EPSV", None)?;
         }
         let ip = peer.ip();
+        if !line.is_empty() && line[0] != b'2' {
+            trace::info("Failed EPSV attempt. Disabling EPSV");
+        }
         if !line.starts_with(b"2") && peer.is_ipv4() {
             line = self.send(b"PASV", None)?;
             if let Some(named) = named(&line) {
                 trace::info(&format!(
-                    "Skip {named} for data connection, reuse {ip} instead"
+                    "Skip {named} for data connection, reuse {} instead",
+                    self.host
                 ));
             }
         }
+        if line[0] != b'2' {
+            let text = format!("Bad PASV/EPSV response: {}", self.code);
+            return Err(message(13, text));
+        }
         let port = bu_ftp::passive_port(&line).map_err(|_| (13, "Weird server reply to PASV"))?;
         peer.set_port(port);
-        let host = &self.host;
-        trace::info(&format!("Connecting to {host} ({ip}) port {port}"));
+        trace::info(&format!("Connecting to {ip} ({ip}) port {port}"));
         let timeout = duration(opts.get("connect-timeout"))?;
-        let data = self.input.get_ref().beside(peer, timeout)?;
-        trace::info(&format!("Connected 2nd connection to {ip} port {port}"));
-        Ok(Data::Open(data))
+        let data = self.line.beside(peer, timeout)?;
+        if self.private {
+            let session = tls::recall(opts, &self.peer());
+            return Ok(Data::Open(data, session));
+        }
+        second(&data);
+        Ok(Data::Open(data, None))
     }
     /// Tell the server where to connect, for -P.
     fn wait(&mut self, opts: &Options, place: &[u8]) -> Result<TcpListener> {
         const REFUSED: Error = (30, "Failed to do PORT");
-        trace::info("Connect data stream actively");
-        let own = self.input.get_ref().own().map_err(transport)?.ip();
+        let own = self.line.own().map_err(transport)?.ip();
         let ip = match std::str::from_utf8(place).ok() {
             Some("-" | "") | None => own,
             Some(text) => text.parse().unwrap_or(own),
@@ -144,6 +260,7 @@ impl Control<'_> {
         if !(opts.lacks("eprt") && digits.is_some()) {
             let text = format!("|{kind}|{ip}|{port}|");
             if self.send(b"EPRT", Some(text.as_bytes()))?[0] == b'2' {
+                trace::info("Connect data stream actively");
                 return Ok(listener);
             }
         }
@@ -152,23 +269,61 @@ impl Control<'_> {
         };
         let text = format!("{a},{b},{c},{d},{},{}", port >> 8, port & 255);
         match self.send(b"PORT", Some(text.as_bytes()))?[0] {
-            b'2' => Ok(listener),
+            b'2' => {
+                trace::info("Connect data stream actively");
+                Ok(listener)
+            }
             _ => Err(REFUSED),
         }
     }
     /// The data connection, once the server agreed to the transfer.
-    fn open(&self, data: Data) -> Result<Connection> {
+    fn open(&self, data: Data) -> Result<(Connection, Option<Box<Session>>)> {
         match data {
-            Data::Open(connection) => Ok(connection),
+            Data::Open(connection, session) => Ok((connection, session)),
             Data::Awaited(listener) => {
                 trace::info("Ready to accept data connection from server");
-                let data = self.input.get_ref().accept(&listener)?;
-                let (ip, port) = data.ends().0;
-                let ip = String::from_utf8_lossy(&ip);
+                let data = self.line.accept(&listener)?;
                 trace::info("Connection accepted from server");
-                trace::info(&format!("Connected 2nd connection to {ip} port {port}"));
-                Ok(data)
+                if self.private {
+                    return Ok((data, tls::recall(self.opts, &self.peer())));
+                }
+                second(&data);
+                Ok((data, None))
             }
+        }
+    }
+    /// Start TLS on a data connection, if the session has agreed on that. It
+    /// takes up the session of this connection, which shows the server that
+    /// both have the same client. The time for connecting counts from here once
+    /// more.
+    fn start(
+        &self,
+        (data, session): (Connection, Option<Box<Session>>),
+        info: &mut Report,
+    ) -> Result<Talk> {
+        if !self.private {
+            return Ok(Talk::Clear(data));
+        }
+        let wire = Box::new(data.clone());
+        let end = self.line.deadline.get();
+        let soon = Instant::now().checked_add(connect::patience(self.opts)?);
+        self.line.until(soon.into_iter().chain(end).min());
+        let client = tls::resume(self.opts, &self.peer(), session, wire, info);
+        self.line.until(end);
+        let client = client.map_err(slow)?;
+        second(&data);
+        Ok(Talk::Secure(Box::new(client)))
+    }
+    /// Tell the server that the data is complete. With TLS, what it still sends
+    /// has to be read, or the system could throw away data on its way.
+    fn finish(&self, data: Talk) {
+        const WAIT: Duration = Duration::from_secs(2);
+        if let Talk::Secure(mut client) = data {
+            let end = self.line.deadline.get();
+            let soon = Instant::now().checked_add(WAIT);
+            self.line.deadline.set(soon.into_iter().chain(end).min());
+            let _ = client.end(true);
+            self.line.deadline.set(end);
         }
     }
     fn binary(&mut self, on: bool) -> Result<()> {
@@ -209,6 +364,19 @@ impl Control<'_> {
     }
 }
 
+/// A handshake in the middle of the session took too long.
+fn slow(error: Error) -> Error {
+    match error {
+        TIME => (28, "connect timeout"),
+        error => error,
+    }
+}
+/// Tell that a data connection is there.
+fn second(data: &Connection) {
+    let (ip, port) = &data.remote;
+    let ip = String::from_utf8_lossy(ip);
+    trace::info(&format!("Connected 2nd connection to {ip} port {port}"));
+}
 /// The address in a reply to PASV.
 fn named(line: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?;
@@ -266,9 +434,6 @@ fn mdtm(line: &[u8]) -> Option<String> {
 
 pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
     let opts = this.opts;
-    if opts.has("ssl-reqd") || opts.has("ftp-ssl-control") {
-        return Err((64, "Requested SSL level failed"));
-    }
     route::path(opts, url)?;
     let id = this.shared.connection();
     trace::connection(id);
@@ -289,15 +454,17 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         ..
     } = reached?;
     this.info.reached = true;
-    connection.settle(opts, this.deadline);
     (this.info.remote, this.info.local) = connection.ends();
     let shown = String::from_utf8_lossy(&host).into_owned();
-    let (address, port) = &this.info.remote;
-    let address = String::from_utf8_lossy(address);
-    trace::info(&format!("Connected to {shown} ({address}) port {port}"));
     let plan = this.job.plan.clone();
     let mut control = Control {
-        input: BufReader::new(connection),
+        input: BufReader::new(Talk::Clear(connection.clone())),
+        line: connection,
+        opts,
+        shared: this.shared,
+        server: (&url.host, url.port),
+        id,
+        private: false,
         dump: &plan.dump,
         code: 0,
         host: shown.clone(),
@@ -309,7 +476,7 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
     // Whether the session could go on, as after an error about a file.
     let mut lasts = !control.cut;
     if let Err((code, text)) = &result {
-        let about_file = matches!(code, 19 | 25 | 36 | 78);
+        let about_file = matches!(code, 13 | 19 | 25 | 36 | 78);
         lasts = about_file || matches!(code, 9 | 21) && !text.starts_with("QUOT command");
         this.info.ended = lasts || *code == 21;
         if this.info.ended {
@@ -323,7 +490,9 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         }
     }
     // The server learns that the session is over.
+    trace::hush(true);
     let _ = control.input.get_mut().write_all(b"QUIT\r\n");
+    trace::hush(false);
     trace::info(&if lasts {
         format!("Connection #{id} to host {shown} left intact")
     } else {
@@ -334,8 +503,31 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
 
 /// Log in, and give the directory of the user to %{ftp_entry_path}.
 fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Result<()> {
+    let implicit = info.scheme == Some("ftps");
+    if implicit {
+        c.cover(false, info)?;
+    } else {
+        c.greet();
+    }
     if c.reply()?[0] != b'2' {
         return Err(WEIRD);
+    }
+    let (try_it, all) = (opts.has("ssl"), opts.has("ssl-reqd"));
+    let wanted = try_it || all || opts.has("ftp-ssl-control");
+    if wanted && !implicit {
+        for kind in [b"SSL", b"TLS"] {
+            if c.send(b"AUTH", Some(kind))?[0] == b'2' {
+                // What came with the reply came from no one in particular.
+                if !c.input.buffer().is_empty() {
+                    return Err(WEIRD);
+                }
+                c.cover(true, info)?;
+                break;
+            }
+        }
+        if !c.secured() && (all || !try_it) {
+            return Err(LEVEL);
+        }
     }
     let login = login::find(opts, url)?;
     let login = login.unwrap_or_else(|| (b"anonymous".to_vec(), b"ftp@example.com".to_vec()));
@@ -360,6 +552,9 @@ fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Resul
     if reply[0] != b'2' {
         let code = c.code;
         return Err(message(67, format!("Access denied: {code}")));
+    }
+    if c.secured() {
+        c.protect()?;
     }
     let place = c.send(b"PWD", None)?;
     if place.starts_with(b"257 ") {
@@ -440,6 +635,8 @@ fn joined(names: &[Vec<u8>]) -> Vec<u8> {
 fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
     let opts = this.opts;
     enter(opts, url, c, this.info)?;
+    // The time for connecting covers all of that.
+    c.line.settle(opts, this.deadline);
     let (path, kind) = kind(url);
     let (dirs, file) = route(opts, &path);
     if dirs.is_empty() {
@@ -492,7 +689,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
     if c.send(verb, Some(file))?[0] != b'1' {
         return Err(failed(c));
     }
-    let mut data = c.open(data)?;
+    let mut data = c.start(c.open(data)?, this.info)?;
     meter::upload(Some(bytes.len() as u64));
     let mut paced = bu_http::Paced::new(&mut data, opts.size("limit-rate"), this.deadline);
     for piece in bytes.chunks(1 << 16) {
@@ -501,7 +698,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         meter::sent(piece.len());
         this.info.uploaded += piece.len() as u64;
     }
-    drop(data);
+    c.finish(data);
     let count = bytes.len();
     trace::info(&format!("upload completely sent off: {count} bytes"));
     c.remember();
@@ -572,10 +769,16 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
     }
     let data = c.open(data)?;
     trace::info("Maxdownload = -1");
+    let data = c.start(data, this.info)?;
     // A listing comes in ASCII mode; each CR LF arrives as LF.
-    let input = Shown { data };
+    let mut input = Shown { data };
     let written = Cell::new(0);
-    let copied = bu_ftp::ascii(input, Counted::new(&mut *this.sink, opts, &written), false);
+    let copied = bu_ftp::ascii(
+        &mut input,
+        Counted::new(&mut *this.sink, opts, &written),
+        false,
+    );
+    c.finish(input.data);
     this.info.size = this.sink.count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
@@ -592,7 +795,7 @@ fn whole(c: &Control) {
 }
 /// Tells the trace and the meter about what arrives.
 struct Shown {
-    data: Connection,
+    data: Talk,
 }
 impl Read for Shown {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -681,6 +884,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     let expected = number(this.info.expected);
     trace::info(&format!("Getting file with size: {expected}"));
     meter::expect(this.info.expected);
+    let data = c.start(data, this.info)?;
     let mut input = Shown { data };
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
@@ -690,7 +894,11 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
         None => io::copy(&mut input, &mut paced),
     };
-    drop(input);
+    // A server that still sends hears nothing until its connection ends.
+    match limit {
+        None => c.finish(input.data),
+        Some(_) => drop(input),
+    }
     let count = this.sink.count;
     this.info.size = count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
@@ -702,9 +910,17 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         c.cut = true;
         return this.sink.finish();
     }
+    let expected = this.info.expected;
+    if let Some(left) = expected
+        .and_then(|all| all.checked_sub(count))
+        .filter(|left| *left > 0)
+    {
+        let text = format!("transfer closed with {left} bytes remaining to read");
+        return Err(message(18, text));
+    }
     whole(c);
     // A range can reach beyond the end of the file.
-    let short = this.info.expected.is_some_and(|all| all != count);
+    let short = expected.is_some_and(|all| all != count);
     if c.reply()?[0] != b'2' || short {
         return Err((18, "partial file"));
     }

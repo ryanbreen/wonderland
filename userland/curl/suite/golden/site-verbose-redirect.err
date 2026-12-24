@@ -1,8 +1,8 @@
-*   Trying 127.0.0.1:49416...
-* Connected to 127.0.0.1 (127.0.0.1) port 49416
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
 * using HTTP/1.x
 > GET /to/301 HTTP/1.1
-> Host: 127.0.0.1:49416
+> Host: 127.0.0.1:29416
 > User-Agent: t
 > Accept: */*
 > 
@@ -13,13 +13,13 @@
 < Content-Length: 6
 < 
 * shutting down connection #0
-* Issue another request to this URL: 'http://127.0.0.1:49416/echo'
+* Issue another request to this URL: 'http://127.0.0.1:29416/echo'
 * Hostname 127.0.0.1 was found in DNS cache
-*   Trying 127.0.0.1:49416...
-* Connected to 127.0.0.1 (127.0.0.1) port 49416
+*   Trying 127.0.0.1:29416...
+* Connected to 127.0.0.1 (127.0.0.1) port 29416
 * using HTTP/1.x
 > GET /echo HTTP/1.1
-> Host: 127.0.0.1:49416
+> Host: 127.0.0.1:29416
 > User-Agent: t
 > Accept: */*
 > 

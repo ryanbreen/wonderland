@@ -3,7 +3,9 @@
 use super::*;
 use bu_http::{Request, Response};
 use bu_inet::Family;
-use bu_tls::{pin, Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version};
+use bu_tls::{
+    pin, Authorities, Client, Fault, Identity, IdentityError, Reason, Settings, Trust, Version,
+};
 use priority::Refusal;
 use progress::Meter;
 use std::{
@@ -40,6 +42,8 @@ pub(super) enum Protocol {
     /// From TLS 1.2 up, also for a name of an older version of TLS.
     #[default]
     Any,
+    /// The same, without the key exchange that the key of a certificate opens.
+    Secret,
     Newest,
     /// SSL, which no program should speak.
     Never,
@@ -47,7 +51,8 @@ pub(super) enum Protocol {
 impl Protocol {
     pub fn read(name: &[u8]) -> Option<Self> {
         Some(match &name.to_ascii_lowercase()[..] {
-            b"auto" | b"pfs" | b"tlsv1" | b"tlsv1_1" | b"tlsv1_2" => Self::Any,
+            b"auto" | b"tlsv1" | b"tlsv1_1" | b"tlsv1_2" => Self::Any,
+            b"pfs" => Self::Secret,
             b"tlsv1_3" => Self::Newest,
             b"sslv2" | b"sslv3" => Self::Never,
             _ => return None,
@@ -108,26 +113,29 @@ impl Stream for Client<TcpStream> {
 
 impl Security {
     /// The authorities of --ca-certificate and --ca-directory. None leaves it
-    /// to the system, also for a file that has none.
-    fn authorities(&self, opt: &Options) -> Option<Authorities> {
+    /// to the system, also for a file that has none, but never when there is a
+    /// directory, which stands in for the system's even without an authority.
+    pub fn authorities(&self, opt: &Options) -> Option<Authorities> {
         let mut roots = None;
-        if let Some(name) = &self.authority {
-            let text = std::fs::read(name).ok();
-            roots = text.and_then(|text| Authorities::read(&text));
-            if roots.is_none() {
-                let name = name.to_string_lossy();
-                opt.note(format_args!("ERROR: Failed to open cert {name}: (-64).\n"));
-            }
-        }
         if let Some(name) = &self.directory {
-            let more = Authorities::directory(Path::new(name));
-            roots = match (roots, more) {
-                (Some(mut roots), Some(more)) => {
-                    roots.join(more);
-                    Some(roots)
+            if !name.is_empty() && std::fs::read_dir(name).is_err() {
+                let name = name.to_string_lossy();
+                opt.note(format_args!("ERROR: Cannot open directory {name}.\n"));
+            }
+            roots = Some(Authorities::directory(Path::new(name)));
+        }
+        if let Some(name) = &self.authority {
+            let text = std::fs::read(name);
+            let code = if text.is_ok() { 0 } else { -64 };
+            match text.ok().and_then(|text| Authorities::issuers(&text)) {
+                Some(more) => roots.get_or_insert_default().join(more),
+                None => {
+                    let name = name.to_string_lossy();
+                    opt.note(format_args!(
+                        "ERROR: Failed to open cert {name}: ({code}).\n"
+                    ));
                 }
-                (roots, more) => roots.or(more),
-            };
+            }
         }
         roots
     }
@@ -150,17 +158,19 @@ impl Security {
         };
         let certificates = read("certificate", &chain, chain_der)?;
         let private = read("private key", &secret, secret_der)?;
-        Identity::read(&certificates, &private)
-            .map(Some)
-            .map_err(|error| match error {
-                IdentityError::Certificate => failed("certificate", &chain),
-                IdentityError::Key => failed("private key", &secret),
-                IdentityError::Encrypted => format!(
-                    "the private key in {} has a password",
-                    bu_quote::locale(&secret)
-                ),
-                IdentityError::Mismatch => "the private key belongs to another certificate".into(),
-            })
+        let own = Identity::read(&certificates, &private);
+        if own.as_ref().is_ok_and(Identity::weak) {
+            return Err(failed("certificate", &chain));
+        }
+        own.map(Some).map_err(|error| match error {
+            IdentityError::Certificate => failed("certificate", &chain),
+            IdentityError::Key => failed("private key", &secret),
+            IdentityError::Encrypted => format!(
+                "the private key in {} has a password",
+                bu_quote::locale(&secret)
+            ),
+            IdentityError::Mismatch => "the private key belongs to another certificate".into(),
+        })
     }
     /// Speak TLS on a connection.
     fn wrap(
@@ -176,7 +186,7 @@ impl Security {
             told(code)
         };
         let oldest = match self.protocol {
-            Protocol::Any => Version::Tls12,
+            Protocol::Any | Protocol::Secret => Version::Tls12,
             Protocol::Newest => Version::Tls13,
             Protocol::Never => return Err(fail(&"SSL is not supported, only TLS", 4)),
         };
@@ -186,19 +196,26 @@ impl Security {
         }
         let ciphers = self.ciphers.as_ref();
         let priority = ciphers.map(|text| priority::read(text.as_bytes()));
+        let refuse = |text: &str| {
+            opt.note(format_args!("GnuTLS: {text}\n"));
+            opt.note(format_args!("Unable to establish SSL connection.\n"));
+            opt.say(format_args!("\n"));
+            told(4)
+        };
         let priority = priority.transpose().map_err(|refusal| {
-            let text = match refusal {
+            refuse(match refusal {
                 Refusal::Strict => {
                     return fail(&"--ciphers wants a check that is not supported", 5);
                 }
                 Refusal::Invalid => "The request is invalid.",
                 Refusal::Empty => "No or insufficient priorities were set.",
-            };
-            opt.note(format_args!("GnuTLS: {text}\n"));
-            opt.note(format_args!("Unable to establish SSL connection.\n"));
-            opt.say(format_args!("\n"));
-            told(4)
+            })
         })?;
+        // A string takes the place of --secure-protocol, whose PFS is one too.
+        let secret = match self.protocol {
+            Protocol::Secret if priority.is_none() => priority::read(b"PFS").ok(),
+            _ => None,
+        };
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
         let roots = if lax { None } else { self.authorities(opt) };
@@ -215,11 +232,12 @@ impl Security {
                 true => Trust::Noted(&trust, &doubt),
                 false => trust,
             },
+            strict: true,
             identity: identity.as_ref(),
             oldest,
+            suites: secret.as_ref().map_or(&[], |own| &own.suites),
             ..Settings::default()
         };
-        // These win over --secure-protocol.
         let settings = match &priority {
             Some(priority) => Settings {
                 oldest: priority.oldest,
@@ -227,23 +245,32 @@ impl Security {
                 suites: &priority.suites,
                 groups: &priority.groups,
                 schemes: &priority.schemes,
+                extended: priority.extended,
+                outside: priority.outside,
                 ..settings
             },
             None => settings,
         };
         let other = tcp.try_clone()?;
         let client = Client::connect(tcp, host, &settings).map_err(|error| {
-            let Some(Fault::Untrusted(text)) = Fault::of(&error) else {
-                return fail(&reason(&error), 4);
-            };
-            self.warn(opt, host, text);
-            told(5)
+            match Fault::of(&error) {
+                Some(Fault::Untrusted(doubt)) => {
+                    self.warn(opt, host, doubt);
+                    told(5)
+                }
+                // What --ciphers demands, in the words of GNU wget.
+                Some(Fault::Outside) => refuse("An algorithm that is not enabled was negotiated."),
+                Some(Fault::Extended) => {
+                    refuse("One of the involved algorithms has insufficient security level.")
+                }
+                _ => fail(&reason(&error), 4),
+            }
         })?;
-        if let Some(text) = doubt.get() {
-            self.warn(opt, host, text);
+        if let Some(doubt) = doubt.get() {
+            self.warn(opt, host, doubt);
         }
         let pinned = self.pin.as_ref();
-        if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), client.public_key())) {
+        if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), &client.public_key())) {
             opt.note(format_args!(
                 "The public key does not match pinned public key!\n"
             ));
@@ -255,17 +282,17 @@ impl Security {
         Ok((other, client))
     }
     /// Say what is wrong with a certificate.
-    fn warn(&self, opt: &Options, host: &[u8], text: &str) {
+    fn warn(&self, opt: &Options, host: &[u8], doubt: Reason) {
         let host = bu_quote::locale(OsStr::from_bytes(host));
         let level = if self.insecure { "WARNING" } else { "ERROR" };
-        let (state, end) = match text {
-            "the certificate is for another name" => {
+        let (state, end) = match doubt {
+            Reason::Name => {
                 return opt.note(format_args!(
                     "The certificate's owner does not match hostname {host}\n"
                 ));
             }
-            "the certificate has expired" => ("has expired", "The certificate has expired\n"),
-            "the certificate is not valid yet" => (
+            Reason::Path(10) => ("has expired", "The certificate has expired\n"),
+            Reason::Path(9) => (
                 "is not yet activated",
                 "The certificate has not yet been activated\n",
             ),

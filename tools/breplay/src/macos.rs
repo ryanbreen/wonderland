@@ -154,7 +154,7 @@ pub fn command(
             "(allow network-outbound (remote ip \"localhost:{port}\"))"
         ));
         if program == "nc" && case.id == "stream" {
-            profile.push_str("(allow network-bind (local tcp \"*:49362\"))");
+            profile.push_str("(allow network-bind (local tcp \"*:29362\"))");
         }
         if matches!(
             program,
@@ -172,7 +172,7 @@ pub fn command(
             profile.push_str("(allow network-outbound (remote udp \"localhost:*\"))");
         }
         if program == "ftp" && case.id == "files" {
-            for data in 49369..=49374 {
+            for data in 29369..=29374 {
                 profile.push_str(&format!(
                     "(allow network-outbound (remote tcp \"localhost:{data}\"))"
                 ));
@@ -191,7 +191,7 @@ pub fn command(
             profile.push_str(r#"(allow network-bind (local tcp "*:*"))"#);
         }
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {
-            profile.push_str(r#"(allow network-outbound (remote tcp "localhost:49408"))"#);
+            profile.push_str(r#"(allow network-outbound (remote tcp "localhost:29408"))"#);
         }
         if program == "wget" && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span" | "web-hsts" | "web-hsts-end" | "web-hsts-nowhere" | "web-no-hsts") {
             // The redirect or the link names localhost, so the second host differs.
@@ -202,7 +202,7 @@ pub fn command(
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
     }
     if program == "nc" && case.id == "listen" {
-        profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:49388"))"#);
+        profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29388"))"#);
     }
     if program == "getent" && case.id == "loopback" {
         // The files service reads the address's first host line.

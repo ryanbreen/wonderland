@@ -481,6 +481,70 @@ fn the_hsts_file_keeps_what_others_learned() {
 }
 
 #[test]
+fn a_question_about_a_kept_file_uses_tls_too() {
+    // Take the first byte of each connection, and hang up.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (say, heard) = mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut first = [0];
+            stream.unwrap().read_exact(&mut first).unwrap();
+            say.send(first[0]).unwrap();
+        }
+    });
+    let place = Place::new("asks");
+    place.put("known", &format!("localhost\t{port}\t0\t{}\t1000\n", now()));
+    std::fs::create_dir(place.0.join("docs")).unwrap();
+    place.put("docs/index.html", "<a href=one>1</a>");
+    // The host itself, and one that leads to it.
+    let leads = format!("Location: http://localhost:{port}/docs\r\n");
+    let site = Site::new(move |_, _| status("302 Found", &leads));
+    for host in [format!("localhost:{port}"), site.origin.clone()] {
+        let file = format!("--hsts-file={}", place.path("known"));
+        let dir = format!("-P{}", place.0.display());
+        let url = format!("http://{host}/docs");
+        let login = ["--user=u", "--password=p", "--auth-no-challenge"];
+        let args = ["-qr", "-nc", "-nH", "-4", "-t1", &file, &dir, &url];
+        let args = [&login[..], &args].concat();
+        let (opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+        let mut job = Job::new(&opt);
+        let _ = job.run(urls);
+        assert_ne!(job.status, 0, "{host}");
+        // 22 begins a handshake, and "H" or "G" a request that anyone can read.
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), [22, 22], "{host}");
+    }
+    assert_eq!(site.lines(), ["HEAD /docs", "GET /docs"]);
+}
+
+/// Whom --ca-certificate and --ca-directory leave to vouch for a server.
+#[test]
+fn a_directory_without_authorities_does_not_bring_back_those_of_the_system() {
+    let place = Place::new("roots");
+    place.put("junk", "no certificate");
+    std::fs::create_dir(place.0.join("empty")).unwrap();
+    std::fs::create_dir(place.0.join("other")).unwrap();
+    place.put("other/junk.pem", "no certificate");
+    let file = |name: &str| format!("--ca-certificate={}", place.path(name));
+    let from = |name: &str| format!("--ca-directory={}", place.path(name));
+    for (args, system) in [
+        (vec![], true),
+        (vec![file("junk")], true),
+        (vec![from("empty")], false),
+        (vec![from("other")], false),
+        (vec![from("gone")], false),
+        (vec![from("junk")], false),
+        (vec!["--ca-directory=".into()], false),
+        (vec![file("junk"), from("empty")], false),
+    ] {
+        let given = args.iter().map(OsString::from);
+        let given = given.chain(["-q", "https://a.test/"].map(OsString::from));
+        let (opt, _) = Options::parse(given).unwrap();
+        assert_eq!(opt.security.authorities(&opt).is_none(), system, "{args:?}");
+    }
+}
+
+#[test]
 fn runs_at_the_same_time_share_the_hsts_file() {
     let place = Place::new("shared");
     let name = place.path("known");

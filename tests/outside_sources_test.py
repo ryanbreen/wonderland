@@ -41,7 +41,7 @@ class OutsideSourcesTest(unittest.TestCase):
         ports = (ROOT / "userland/crates/bu-fixture/src/peer.rs").read_text()
         for item in cve.CASES:
             if "LOOPBACK_PEER" in (item["env"] or {}):
-                port = re.search(rb":(49\d{3})/", os.fsencode(item["argv"][-1])).group(1).decode()
+                port = re.search(rb":(29\d{3})/", os.fsencode(item["argv"][-1])).group(1).decode()
                 self.assertIn(f'("wget", "{item["id"]}") => {port}', ports)
 
 
