@@ -300,8 +300,7 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
-    /// Kept from the directories of a tree, even where their parent has a
-    /// default ACL and creates them without it.
+    /// A new directory in one with a default ACL does not have it applied.
     umask: u32,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
@@ -336,6 +335,27 @@ impl Engine {
             stage: None,
             umask,
         }
+    }
+
+    /// Make the directory that a copy of the one with `m` goes into, with all
+    /// of its owner's permissions, and return the mode for when it is complete.
+    /// A default ACL (acl(5)) limits both. Nobody else gets more meanwhile, and
+    /// the write bits that the umask takes away stay away also under an ACL. A
+    /// parent can also give a directory its own set-group-ID bit, which stays.
+    fn create_directory(&self, path: &Path, m: &Metadata) -> io::Result<u32> {
+        let mode = self.options.directory_mode(m) & !(self.umask & 0o022);
+        fs::DirBuilder::new()
+            .mode(if self.options.preserve.mode {
+                0o700
+            } else {
+                mode | 0o700
+            })
+            .create(path)?;
+        let new = fs::metadata(path)?.mode();
+        if new & 0o700 != 0o700 {
+            fs::set_permissions(path, fs::Permissions::from_mode(new & 0o7777 | 0o700))?;
+        }
+        Ok((new | 0o1000) & mode | new & 0o2000)
     }
 
     /// The name that messages show for a path that can be in the stage.
@@ -419,19 +439,12 @@ impl Engine {
                 let mode = if to.is_dir() {
                     None
                 } else {
-                    let bits = self.options.directory_mode(meta);
-                    fs::DirBuilder::new()
-                        .mode(if self.options.preserve.mode {
-                            0o700
-                        } else {
-                            bits | 0o700
-                        })
-                        .create(to)
-                        .map_err(cannot("make directory", to))?;
+                    let made = self.create_directory(to, meta);
+                    let bits = made.map_err(cannot("make directory", to))?;
                     if let Some(report) = self.options.report {
                         report(from, to, None, Action::Parent)
                     }
-                    Some((fs::metadata(to)?.mode() | 0o1000) & bits)
+                    Some(bits)
                 };
                 restore.push((from, to, meta, mode));
             }

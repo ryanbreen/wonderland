@@ -86,7 +86,9 @@ file's group only what the list allowed it, and the original gives it all that t
 list's mask allows. Where the source has no list and the destination has one, or a new
 file gets one from its directory's default list, a copy that keeps the mode removes it,
 and the original leaves it. With --no-preserve=mode, a new file in a directory with a default
-access control list keeps what that list gives it. A backup that would replace a file
+access control list keeps what that list gives it. Where a default list denies the
+group or others permission to write in a new directory, cp leaves it so, and the
+original can give it to them. A backup that would replace a file
 that the same command just made is refused; the original replaces it.
 --keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
