@@ -786,8 +786,9 @@ pub(super) fn read(
     if format == Format::Lzma {
         return legacy(&mut i, &mut out, opt, b);
     }
+    let mut result = stream(&mut i, &mut out, opt);
     loop {
-        stream(&mut i, &mut out, opt)?;
+        result?;
         if opt.single {
             return Ok(());
         }
@@ -796,13 +797,23 @@ pub(super) fn read(
                 None => return Ok(()),
                 Some(0) => {
                     for _ in 0..3 {
-                        require(i.byte()? == 0)?
+                        require(i.maybe()? == Some(0))?
                     }
                 }
                 Some(x) if x == MAGIC[0] => break,
-                _ => return Err(error(BAD)),
+                Some(_) => {
+                    // What is shorter than a header can be the start of one.
+                    i.fill(&mut [0; 11])?;
+                    return Err(error(BAD));
+                }
             }
         }
+        result = stream(&mut i, &mut out, opt).map_err(|e| {
+            if e.to_string() == FORMAT {
+                return error(BAD);
+            }
+            e
+        });
     }
 }
 #[test]

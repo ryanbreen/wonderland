@@ -6,7 +6,12 @@ gzexe \- compress executables in place
 .SH DESCRIPTION
 Save each original under its name with a trailing tilde. The replacement
 uses sh, mktemp, tail, gzip, chmod, and rm to run a private copy on demand.
-Use a trusted PATH. Do not compress those dependencies or privileged files.
+Use a trusted PATH. Those dependencies, files with a set-user-ID or set-group-ID
+bit, and files that are compressed already are left as they are, with a message
+and status 0. Other names of a compressed file keep the original.
+.PP
+A symbolic link is refused, which the original replaces with a file. A name that
+is not a readable regular file gives status 1, and 0 with the original.
 .TP
 .B \-d
 Restore the executable from the embedded gzip stream.

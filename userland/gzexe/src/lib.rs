@@ -38,18 +38,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let mut failed = false;
     for name in parsed.operands {
-        if let Err(e) = convert(Path::new(name), !parsed.options.is_empty()) {
-            failed = true;
-            if e.kind() == io::ErrorKind::InvalidData {
-                let mut err = io::stderr().lock();
-                let _ = err
-                    .write_all(b"\ngzip: stdin: unexpected end of file\ngzexe: ")
-                    .and_then(|_| err.write_all(name.as_bytes()))
-                    .and_then(|_| writeln!(err, " probably not in gzexe format, file unchanged."));
-            } else {
-                diag.operand(name, bu_diag::file_error(&e));
+        let (reason, status) = match convert(Path::new(name), !parsed.options.is_empty()) {
+            Ok(None) => continue,
+            Ok(Some(skip)) => (skip.reason, skip.failed),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                eprintln!("\ngzip: stdin: unexpected end of file");
+                ("probably not in gzexe format, file unchanged.", true)
             }
-        }
+            Err(e) => {
+                failed = true;
+                diag.operand(name, bu_diag::file_error(&e));
+                continue;
+            }
+        };
+        failed |= status;
+        let text = [b"gzexe: ", name.as_bytes(), b" ", reason.as_bytes(), b"\n"].concat();
+        let _ = io::stderr().lock().write_all(&text);
     }
     ExitCode::from(u8::from(failed))
 }
@@ -80,13 +84,24 @@ umask "$saved" || exit 1
 exit $?
 "#;
 
-fn convert(path: &Path, decode: bool) -> io::Result<()> {
-    let meta = path.symlink_metadata()?;
-    if !meta.is_file() || meta.mode() & 0o111 == 0 || meta.mode() & 0o6000 != 0 || meta.nlink() != 1
-    {
-        return Err(io::Error::other(
-            "requires an unprivileged executable with one link",
-        ));
+/// Why a file is left as it is.
+struct Skip {
+    reason: &'static str,
+    failed: bool,
+}
+
+fn convert(path: &Path, decode: bool) -> io::Result<Option<Skip>> {
+    let skip = |reason, failed| Ok(Some(Skip { reason, failed }));
+    let meta = match path.symlink_metadata() {
+        Ok(meta) if meta.is_symlink() => return skip("is a symbolic link, unchanged", true),
+        Ok(meta) if meta.is_file() && fs::File::open(path).is_ok() => meta,
+        _ => return skip("is not a readable regular file", true),
+    };
+    if meta.mode() & 0o4000 != 0 {
+        return skip("has setuid permission, unchanged", false);
+    }
+    if meta.mode() & 0o2000 != 0 {
+        return skip("has setgid permission, unchanged", false);
     }
     if !decode
         && matches!(
@@ -94,7 +109,7 @@ fn convert(path: &Path, decode: bool) -> io::Result<()> {
             b"gzip" | b"sh" | b"tail" | b"chmod" | b"mktemp" | b"rm" | b"gzexe"
         )
     {
-        return Err(io::Error::other("required by the loader"));
+        return skip("might depend on itself", false);
     }
     let mut input = BufReader::new(fs::File::open(path)?);
     let mut prefix = [0; 2];
@@ -111,7 +126,7 @@ fn convert(path: &Path, decode: bool) -> io::Result<()> {
             window[3] = byte?;
             if window[1..] == [31, 139, 8] {
                 if !decode {
-                    return Err(io::Error::other("already compressed"));
+                    return skip("is already gzexe'd", false);
                 }
                 if window[0] == b'\n' {
                     start = Some(i as u64);
@@ -139,7 +154,7 @@ fn convert(path: &Path, decode: bool) -> io::Result<()> {
         };
         let mut err = io::stderr().lock();
         err.write_all(path.as_os_str().as_bytes())?;
-        writeln!(err, ":\t{saved:.1}% -- replaced with stdout")?;
+        writeln!(err, ":\t{saved:5.1}% -- replaced with stdout")?;
     }
     file.flush()?;
     let created = file.metadata()?;
@@ -156,5 +171,6 @@ fn convert(path: &Path, decode: bool) -> io::Result<()> {
         let _ = fs::remove_file(original);
         return Err(e);
     }
-    fs::rename(tmp.path(), path)
+    fs::rename(tmp.path(), path)?;
+    Ok(None)
 }
