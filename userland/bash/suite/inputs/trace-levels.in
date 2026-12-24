@@ -1,0 +1,1 @@
+set -x; echo 'echo in; eval "echo deep"' > s; . ./s; eval 'eval "echo a"; . ./s'; trap 'eval "echo t"' EXIT; echo $(eval 'echo q'); PS4='+a '; eval ':'; command eval ':'; trap 'echo x' DEBUG; eval ':'

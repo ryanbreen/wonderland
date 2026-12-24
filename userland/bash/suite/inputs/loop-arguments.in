@@ -1,0 +1,12 @@
+bash <<'END'; echo "= $?"
+for i in 1 2; do break a; echo in; done; echo "after $?"
+END
+for i in 1 2; do break 0; echo in; done; echo "after $?"
+for i in 1 2; do continue -1; echo in; done; echo "after $?"
+for i in 1 2; do break 1 2; echo in; done; echo "after $?"
+echo end
+break; echo $?
+continue; echo $?
+f() { break; }; for i in 1 2; do f; echo $i; done
+set 1 2; shift 3; echo $? $#; shift abc; echo $?; shift -1; echo $?; shift 1 2; echo $?
+shopt -s shift_verbose; shift 5; echo $?

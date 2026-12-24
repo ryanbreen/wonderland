@@ -1,0 +1,13 @@
+a=(10 20 30); i=0
+declare -n r='a[i+1]'
+echo $r "$r" ${r}; i=1; echo $r
+r=9; echo "${a[*]}"
+echo ${r/9/x} ${r:-d} ${#a[@]} $((r+1))
+i=7; echo "[$r] ${r-unset}"
+declare -n e='a[$j]'; j=0; echo $e; j=1; echo $e
+declare -n n='a[-1]'; echo $n
+declare -n all='a[@]'; echo "$all"
+declare -A m=([k]=v); declare -n k='m[k]'; echo $k; k=w; echo ${m[k]}
+f() { local -n l=$1; echo "$l"; l=in; }; f 'a[0+1]'; echo "${a[*]}"
+declare -n s='a[s]'; echo no
+echo after

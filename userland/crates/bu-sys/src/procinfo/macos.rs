@@ -415,6 +415,12 @@ fn kinfo(pid: u32) -> io::Result<BsdInfo> {
     })
 }
 
+/// The real, effective, and saved user IDs of this process, or its group IDs.
+pub(crate) fn own_ids(group: bool) -> io::Result<[u32; 3]> {
+    let k = kinfo(std::process::id())?;
+    Ok(if group { [k.rgid, k.gid, k.svgid] } else { [k.ruid, k.uid, k.svuid] })
+}
+
 pub fn task(pid: u32) -> io::Result<Task> {
     let (bsd, task) = match info::<TaskAllInfo>(pid, PROC_PIDTASKALLINFO, 0) {
         Ok(all) => {

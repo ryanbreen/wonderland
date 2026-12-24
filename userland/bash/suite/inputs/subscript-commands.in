@@ -1,0 +1,13 @@
+# Text that names a subscript does not run commands, however deep they are.
+b=(0 1); t='b[$(echo ran >&2)]'
+read "a[\${$t}]" <<< x
+echo $?; printf -v "a[\${$t}]" x
+echo $?; [[ -v a[\${$t}] ]]
+echo $?; test -v "a[\${$t}]"
+echo $?; unset "a[\${$t}]"
+echo $?; declare "a[\${$t}]=x"
+echo $?; declare -n r="a[\${$t}]"; echo "[$r]"
+echo $?; declare -a d="(\${$t})"; declare -p d
+v="a[\${$t}]"; echo "${!v}"
+echo $?; echo $((v))
+echo $?; echo "${b[${b[1]}]}"; read 'b[${b[1]}]' <<< new; echo "${b[@]}"

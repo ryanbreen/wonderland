@@ -1,0 +1,11 @@
+trap 'echo err $? $BASH_SUBSHELL >&2' ERR; set -E
+echo 1; false | cat
+echo 2; false | :
+echo 3; : | false
+echo 4; (false) | cat
+echo 5; { false; :; } | cat
+echo 6; f() { return 3; }; f | cat
+echo 7; ((0)) | cat
+echo 8; false & wait $! || :
+echo 9; { false; } & wait $! || :
+echo 10; set -o pipefail; false | cat

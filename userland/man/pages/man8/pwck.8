@@ -23,3 +23,7 @@ Suppress warnings.
 .SH LIMITS
 \-b (\-\-badname) of the original is missing, and is refused as an unknown
 option.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so pwck refuses there with status 2,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

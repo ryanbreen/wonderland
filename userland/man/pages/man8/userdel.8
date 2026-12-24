@@ -33,3 +33,7 @@ One record for each change of the live accounts, and for each that fails. A miss
 .TP
 .B 12
 The account is gone, but not all of its home or its mailbox, for example because the home is a mount point or the root directory.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so userdel refuses there with status 1,
+unless \-R or \-P names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

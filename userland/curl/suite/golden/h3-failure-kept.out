@@ -1,0 +1,11 @@
+part
+1 200 18
+connection 1, request 2
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /b
+accept: */*
+
+
+0 200 0

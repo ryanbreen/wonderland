@@ -55,5 +55,8 @@ Show this help and exit.
 Show version information and exit.
 .SH EXIT STATUS
 The status of the shell or command, 128 plus the signal number if a signal ended it, 126 if it cannot run, 127 if it does not exist, or 1 if runuser itself failed.
+.SH HOSTS
+On macOS runuser refuses at the start with status 1. Passwords and sessions belong to
+Apple's own login system there. Use Apple's su(1).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

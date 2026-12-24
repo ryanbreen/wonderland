@@ -1,0 +1,13 @@
+0 1 2
+1
+same
+differs
+10
+declare -r SHELLOPTS="braceexpand:hashall:interactive-comments"
+declare -r BASHOPTS="checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath"
+declare -- IFS=$' \t\n'
+declare -- OPTERR="1"
+0
+5
+[] echo "[$BASH_EXECUTION_STRING]" "$BASH_COMMAND"
+1 0 3

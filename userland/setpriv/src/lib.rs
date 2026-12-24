@@ -139,6 +139,8 @@ pub trait Kernel: Accounts {
     fn set_ids(&mut self, group: bool, ids: [u32; 3]) -> io::Result<()>;
     fn supplementary(&mut self) -> io::Result<Vec<u32>>;
     fn set_supplementary(&mut self, groups: &[u32]) -> io::Result<()>;
+    /// Take the groups of a user, which are `groups`.
+    fn take_groups(&mut self, user: &OsStr, groups: &[u32]) -> io::Result<()>;
     fn no_new_privs(&mut self) -> io::Result<bool>;
     fn set_no_new_privs(&mut self) -> io::Result<()>;
     fn keep_capabilities(&mut self) -> io::Result<()>;
@@ -204,6 +206,10 @@ impl Kernel for System {
     }
     fn set_supplementary(&mut self, groups: &[u32]) -> io::Result<()> {
         bu_sys::process::setgroups(groups)
+    }
+    fn take_groups(&mut self, user: &OsStr, groups: &[u32]) -> io::Result<()> {
+        // macOS puts the group given here in the place of the effective one.
+        bu_sys::process::take_account_groups(user.as_bytes(), bu_sys::effective_gid(), groups)
     }
     fn no_new_privs(&mut self) -> io::Result<bool> {
         bu_sys::privilege::no_new_privs()
@@ -385,6 +391,8 @@ enum Groups {
     Keep,
     Init,
     Set(Vec<u32>),
+    /// Those of the user with that name.
+    Of(OsString, Vec<u32>),
 }
 
 /// The changes the options ask for.
@@ -556,8 +564,8 @@ impl<'a> Plan<'a> {
             let user = kernel.user_by_id(uid).ok_or_else(|| {
                 format!("uid {uid} not found, --init-groups requires an user that can be found on the system")
             })?;
-            let groups = kernel.groups(&user);
-            self.groups = Some(Groups::Set(groups.map_err(|e| failure("cannot read the groups of the user", &e))?));
+            let groups = kernel.groups(&user).map_err(|e| failure("cannot read the groups of the user", &e))?;
+            self.groups = Some(Groups::Of(user.name, groups));
         }
         Ok(())
     }
@@ -578,12 +586,12 @@ impl<'a> Plan<'a> {
     }
 
     fn set_groups(&self, kernel: &mut dyn Kernel) -> Result<(), String> {
-        match &self.groups {
-            Some(Groups::Set(groups)) => {
-                kernel.set_supplementary(groups).map_err(|e| failure("setgroups failed", &e))
-            }
+        let set = match &self.groups {
+            Some(Groups::Set(groups)) => kernel.set_supplementary(groups),
+            Some(Groups::Of(user, groups)) => kernel.take_groups(user, groups),
             _ => Ok(()),
-        }
+        };
+        set.map_err(|e| failure("setgroups failed", &e))
     }
 
     /// Make the changes, in an order in which none takes away what a later one

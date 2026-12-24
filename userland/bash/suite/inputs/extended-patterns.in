@@ -1,0 +1,2 @@
+shopt -s extglob
+case ab in @(a|b)*(b)) echo yes;; esac; x=aabb; echo ${x##+(a)} ${x%%+(b)} ${x//@(a|b)/_} ${x/?(a)b/-}; [[ $x == !(b*) ]] && echo no-b; : >a1 >b1 >c1; echo !(a1) @(a|b)1 +([a-c])1 *(x)

@@ -1,0 +1,15 @@
+hash: hash table empty
+0
+1
+1
+hits	command
+   0	/x/cat
+/x/cat
+builtin hash -p /x/cat dog
+hash: hash table empty
+1
+1
+1
+2
+1
+1

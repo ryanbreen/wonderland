@@ -5,6 +5,7 @@ use crate::{
     keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
     patterns,
 };
+use bu_sys::accounts;
 use std::{
     ffi::OsStr,
     fs, io,
@@ -31,25 +32,15 @@ pub struct Connection {
     pub port: Option<u16>,
 }
 
-/// The names of these groups in the text of a group(5) file. A line with a
-/// fault behind its number still names the group, so that DenyGroups and Match
-/// Group hold for it.
-pub fn group_names(text: &[u8], ids: &[u32]) -> Vec<Vec<u8>> {
-    let name = |line: &[u8]| {
-        let mut fields = line.split(|b| *b == b':');
-        let (name, id) = (fields.next()?, fields.nth(1)?);
-        let id = std::str::from_utf8(id).ok()?.parse().ok()?;
-        (!name.is_empty() && ids.contains(&id)).then(|| name.to_vec())
-    };
-    text.split(|b| *b == b'\n').filter_map(name).collect()
+/// The names of these groups. Two groups can share an ID, and then DenyGroups
+/// and Match Group hold for each of their names.
+pub fn group_names(ids: &[u32]) -> Vec<Vec<u8>> {
+    let groups = accounts::groups().into_iter();
+    groups.filter(|group| ids.contains(&group.gid)).map(|group| group.name).collect()
 }
 /// The groups of a user that -C names, and none for one without an account.
 pub fn groups_of(user: &[u8]) -> Vec<Vec<u8>> {
-    let passwd = bu_accounts::login_passwd(&fs::read("/etc/passwd").unwrap_or_default());
-    let group = fs::read("/etc/group").unwrap_or_default();
-    let name = std::str::from_utf8(user).unwrap_or_default();
-    let account = bu_accounts::lookup(&passwd, &String::from_utf8_lossy(&group), name);
-    account.map_or_else(Vec::new, |account| group_names(&group, &account.groups))
+    accounts::user(user).map_or_else(Vec::new, |user| group_names(&user.group_ids()))
 }
 
 enum Test {

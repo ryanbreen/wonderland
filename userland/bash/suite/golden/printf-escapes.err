@@ -1,0 +1,4 @@
+{prog}: line 1: printf: missing hex digit for \x
+{prog}: line 1: printf: missing hex digit for \x
+{prog}: line 2: printf: missing unicode digit for \u
+{prog}: line 2: printf: missing hex digit for \x

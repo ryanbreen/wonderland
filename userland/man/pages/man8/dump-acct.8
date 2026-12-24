@@ -35,5 +35,9 @@ Accepted. Version 3 records always count 100 ticks a second.
 .EX
 dump\-acct \-n 5 /var/log/account/pacct
 .EE
+.SH HOSTS
+On macOS a file that Apple's accton(8) made is read too. Such a record has no
+process ID or exit status, and its times are in units of 1/64 second.
+Those fields show as zero, and the times are converted to ticks of 1/100 second.
 .SH SEE ALSO
 accton(8), sa(8), lastcomm(1), acct(5)

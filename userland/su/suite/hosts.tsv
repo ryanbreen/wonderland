@@ -17,3 +17,4 @@ exit-status	unsupported	privileged
 unknown-user	unsupported	privileged
 command-bytes	unsupported	privileged
 no-set-id	run	unprivileged
+no-set-id	stderr	macos

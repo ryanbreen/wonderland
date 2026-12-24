@@ -1,0 +1,1 @@
+f() { local a=1 b; local -a c=(1 2); local -i d=3; local -r e=5; local; local -p; }; f

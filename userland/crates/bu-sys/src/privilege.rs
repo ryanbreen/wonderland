@@ -97,6 +97,12 @@ pub fn set_tracer(pid: i32) -> io::Result<()> {
 }
 
 /// The real, effective, and saved user IDs (`group` false) or group IDs.
+#[cfg(target_os = "macos")]
+pub fn ids(group: bool) -> io::Result<[u32; 3]> {
+    crate::procinfo::own_ids(group)
+}
+/// The real, effective, and saved user IDs (`group` false) or group IDs.
+#[cfg(not(target_os = "macos"))]
 pub fn ids(group: bool) -> io::Result<[u32; 3]> {
     let mut ids = [0u32; 3];
     let [real, effective, saved] = &mut ids;
@@ -109,6 +115,12 @@ pub fn ids(group: bool) -> io::Result<[u32; 3]> {
 }
 
 /// The supplementary groups, in the kernel's order: getgroups(2).
+#[cfg(target_os = "macos")]
+pub fn groups() -> io::Result<Vec<u32>> {
+    Ok(crate::accounts::session::ordered_groups())
+}
+/// The supplementary groups, in the kernel's order: getgroups(2).
+#[cfg(not(target_os = "macos"))]
 pub fn groups() -> io::Result<Vec<u32>> {
     // NGROUPS_MAX is 65536 on Linux and on Breenix.
     let mut list = vec![0u32; 65536];

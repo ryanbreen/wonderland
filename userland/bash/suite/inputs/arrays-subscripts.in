@@ -1,0 +1,3 @@
+a=(1 2); unset 'a[-9]'; echo $?; unset 'a[]'; echo $?; unset 'a[x y]'; echo $?; unset a[7]; echo $?
+b=3; unset 'b[0]'; echo $? [$b]; b=3; unset 'b[1]'; echo $? $b; unset 'nope[1]'; echo $?
+declare -A m=([k]=1 [a]=2); unset 'm[k]' 'm[nope]'; echo $? ${#m[@]}; unset 'm[]'; echo $?; unset 'm[@]'; echo $? ${#m[@]}

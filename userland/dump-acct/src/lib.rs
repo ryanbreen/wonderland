@@ -117,15 +117,13 @@ fn open(path: &OsStr, err: &mut dyn Write) -> Option<File> {
 /// directory opens but holds no records).
 fn next_record(input: &mut dyn Read) -> Option<Record> {
     let mut raw = [0u8; bu_acct::RECORD];
-    let mut filled = 0;
-    while filled < raw.len() {
-        match input.read(&mut raw[filled..]) {
-            Ok(0) => return None,
-            Ok(n) => filled += n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return None,
-        }
+    // A record of macOS is shorter, and its first bytes tell.
+    let (apple, rest) = raw.split_first_chunk_mut::<{ bu_acct::APPLE_RECORD }>()?;
+    input.read_exact(apple).ok()?;
+    if bu_acct::is_apple(apple) {
+        return Some(Record::from_apple(apple));
     }
+    input.read_exact(rest).ok()?;
     Some(Record::parse(&raw))
 }
 
@@ -154,12 +152,13 @@ fn reversed(mut input: File) -> Vec<Record> {
 /// One record as a line of `|`-separated fields.
 pub fn line(r: &Record, terminals: &mut Terminals, clock: &Clock) -> Vec<u8> {
     let mut out = bu_acct::pad(&r.comm, 16);
+    let ticks = |time: f64| time * bu_acct::AHZ / r.hz;
     let tail = format!(
         "|v{}|{:9.2}|{:9.2}|{:9.2}|{:6}|{:6}|{:9.2}|{:9.2}|{:8}|{:8}|{}|{:8}|",
         r.version,
-        r.utime as f64,
-        r.stime as f64,
-        f64::from(r.etime),
+        ticks(r.utime as f64),
+        ticks(r.stime as f64),
+        ticks(r.etime.into()),
         r.uid,
         r.gid,
         r.mem as f64,

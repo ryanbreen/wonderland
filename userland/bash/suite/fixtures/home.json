@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"path": ".bash_profile", "kind": "file", "text": "echo profile\n", "mode": "0644"},
+    {"path": ".profile", "kind": "file", "text": "echo wrong\n", "mode": "0644"},
+    {"path": "env.sh", "kind": "file", "text": "x=(from file); echo env\n", "mode": "0644"},
+    {"path": "script", "kind": "file", "text": "trap 'echo \"debug $LINENO\"' DEBUG\nf() {\n    local -a l=(\"$@\")\n    echo \"${FUNCNAME[0]} ${#l[@]} ${BASH_SOURCE[0]} $0\"\n}\nf \"$@\"\ntrap 'echo \"error $?\"' ERR\n(exit 4)\n", "mode": "0644"}
+  ]
+}

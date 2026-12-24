@@ -1,0 +1,21 @@
+Creating regular file disk
+fs_types for mke2fs.conf resolution: 'ext4', 'small'
+Filesystem label=
+OS type: Linux
+Block size=1024 (log=0)
+Fragment size=1024 (log=0)
+Stride=0 blocks, Stripe width=0 blocks
+768 inodes, 3072 blocks
+153 blocks (4.98%) reserved for the super user
+First data block=1
+Root directory owner=5:6
+Maximum filesystem blocks=3145728
+1 block group
+8192 blocks per group, 8192 fragments per group
+768 inodes per group
+
+Allocating group tables: 0/1   done                            
+Writing inode tables: 0/1   done                            
+Creating journal (1024 blocks): done
+Writing superblocks and filesystem accounting information: 0/1   done
+

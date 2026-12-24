@@ -1,9 +1,9 @@
 .TH LOCALEDEF 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-localedef \- compile a locale or maintain a Wonderland locale archive
+localedef \- compile a locale, or change the archive of locales
 .SH SYNOPSIS
 .B localedef
-[OPTION ...] [\-i SOURCE] [\-f MAP] OUTPUT
+[OPTION ...] [\-i SOURCE] [\-f MAP] NAME
 .br
 .B localedef
 [OPTION ...] \-\-add\-to\-archive DIR ...
@@ -12,92 +12,155 @@ localedef \- compile a locale or maintain a Wonderland locale archive
 [OPTION ...] \-\-delete\-from\-archive NAME ...
 .br
 .B localedef
-[OPTION ...] \-\-list\-archive
+[OPTION ...] \-\-list\-archive [FILE]
 .SH DESCRIPTION
-Read a locale definition and write byte\-counted category records for
-Wonderland. OUTPUT containing a slash names a directory. Other names
-select entries in /usr/lib/locale/locale\-archive.
-The parent directory must exist.
+Read the source of a locale, and write its twelve compiled categories. The files
+have the format of the GNU C library, so programs built with that library can use
+a locale that this command compiled, and
+.BR locale (1),
+.BR iconv (1),
+and
+.BR gettext (1)
+read the locales that Debian installs.
 .PP
-Start each category with its LC_ name and end it with END followed by
-that name. Supply a keyword and its value on each line, or copy a category
-with a quoted locale name after copy. Quoted strings accept symbolic
-characters such as <U002C>, escaped bytes, and escaped delimiters.
-Separate list elements with semicolons.
+A NAME with a slash is the directory to write. Its parent must exist. Any other
+name is a locale to add to /usr/lib/locale/locale\-archive. The part of the name
+after the dot is written as the C library looks for it, so fr_FR.UTF\-8 becomes
+fr_FR.utf8. A name without that part is added a second time with it.
+.PP
+A source has one section for each category, from its LC_ name to END and that
+name. A section holds either a line with copy and the name of another locale in
+quotes, or keywords with their values. POSIX defines the format in the
+chapter Locale. LC_CTYPE also accepts include of a file with translit_start,
+class, charclass, map, charconv, and ranges in steps of two (..(2)..). LC_COLLATE
+also accepts script, section\-symbol, symbol\-equivalence, reorder\-after,
+codepoint_collation, and the conditionals define, undef, ifdef, ifndef, else, and
+endif.
 .SH OPTIONS
 .TP
 .B \-i SOURCE, \-\-inputfile=SOURCE
-Read SOURCE. A dash or an omitted source selects standard input.
+Read SOURCE. A dash or no option means the standard input.
 .TP
 .B \-f MAP, \-\-charmap=MAP
-Use a built\-in encoding name or a file of symbolic character mappings.
-The default is ASCII.
+Use a character map. A name without a slash is looked for in the directories
+below, and then among the character sets that are built in.
 .BR iconv (1)
-says which encodings are not built in.
+lists those. The default is ANSI_X3.4\-1968.
 .TP
 .B \-u FILE, \-\-repertoire\-map=FILE
-Associate symbolic names with Unicode scalars using a CHARIDS section.
+Read the code points of symbolic names.
 .TP
 .B \-A FILE, \-\-alias\-file=FILE
-Add aliases from pairs of alias and locale names when installing archive entries.
+Give the locale the other names that FILE, a list of aliases and names, has for it.
+Only the archive holds them.
 .TP
 .B \-c, \-\-force
-Write output despite warnings. Missing categories use C defaults.
+Write the locale even if the source has errors.
 .TP
 .B \-v, \-\-verbose, \-\-posix
-Report duplicate keywords. POSIXLY_CORRECT also selects this behavior.
-.TP
-.B \-\-warnings=LIST, \-\-no\-warnings=LIST
-Enable or disable ascii and intcurrsym checks. Separate names with commas.
+Write more warnings, among them one for each keyword without a value. With
+\-\-list\-archive, write the size, the place, the number of users, and the MD5
+checksum of each file.
 .TP
 .B \-\-quiet
-Omit warnings from the diagnostic stream.
+Write no warnings, and no errors that do not belong to a line of a source.
+.TP
+.B \-\-warnings=LIST, \-\-no\-warnings=LIST
+Turn on or off the warnings in LIST, separated by commas. The names are ascii, for a
+character set without all of ASCII, and intcurrsym, for an international currency
+symbol that is not in ISO 4217. Other names are ignored.
 .TP
 .B \-\-big\-endian, \-\-little\-endian
-Set the byte order for record lengths.
+Choose the order of the bytes in the files. The default is that of this
+machine, and its C library reads no other. An archive has one order, and each
+command that lists or changes it needs the option for that order.
 .TP
 .B \-\-no\-archive
-Install a simple name as a directory under /usr/lib/locale.
+Write NAME as a directory under /usr/lib/locale.
 .TP
 .B \-\-no\-hard\-links
-Keep category files independent. This is the default.
+Write each file of a directory by itself. Without this option, a file that is the
+same as the one of another locale in the same place is a link to it.
 .TP
 .B \-\-prefix=DIR
-Use DIR as the installation root for named locales and archive operations.
+Use DIR/usr/lib/locale. Sources and maps are still read from their own directories.
 .TP
 .B \-\-add\-to\-archive
-Import each compiled directory under its final path component.
+Add directories that were compiled before, each by its last part.
 .TP
 .B \-\-delete\-from\-archive
-Remove named entries.
+Remove locales. A name that is not there is reported, and is no error.
 .TP
 .B \-\-list\-archive
-Print the names in the archive.
+Write the names in the archive, or in FILE.
 .TP
 .B \-\-replace
-Allow an archive entry to be overwritten.
+Replace a locale that is in the archive. Without this option, it is kept.
 .TP
 .B \-?, \-\-help, \-\-usage, \-V, \-\-version
-Show the option summary, synopsis, or release.
+Show the options, the synopsis, or the release.
 .SH ENVIRONMENT
+.TP
 .B I18NPATH
-lists directories separated by colons. A simple file name is sought in
-the current directory, each search directory and its relevant subdirectory,
-and the corresponding directory under /usr/share/i18n. Subdirectories
-are locales, charmaps, and repertoiremaps.
-.SH LIMITS
-Compiled files use the native Wonderland format. Foreign locale archives
-are incompatible. The compiler handles category fields and individual
-character mappings. It does not compile collation orders, character
-class rules, or ranges of symbolic character names.
+Directories, separated by colons, to search before /usr/share/i18n. The
+subdirectories locales, charmaps, and repertoiremaps hold the files of each kind.
+A file can be compressed with
+.BR gzip (1).
+.TP
+.B POSIXLY_CORRECT
+The same as \-\-posix.
 .SH EXIT STATUS
-A clean compilation returns zero. Output with warnings returns 1.
-A compilation error returns 4.
+.TP
+.B 0
+The locale was written without a warning, or the archive was read or changed.
+.TP
+.B 1
+The locale was written with warnings, or the archive cannot be read or changed.
+.TP
+.B 4
+There were errors, and no locale was written, or an option is wrong.
+.TP
+.B 255
+A directory was not added to the archive.
+.SH NOTES
+The archive is written to a new file that takes the place of the old one. Programs
+that have the old one open can go on using it, and a crash leaves one of the two.
+The new file has the owner and the mode of the old one. An archive that was not
+there before can be read by everyone, whatever the umask is.
+.PP
+A NAME that is a symbolic link, or a directory whose LC_MESSAGES is one, is refused,
+because the files behind the link can be those of another locale. The GNU localedef
+writes over them.
+.PP
+A locale without LC_COLLATE has no character set in that category, as with the GNU
+localedef. So neither the C library nor
+.BR locale (1)
+accepts it for LC_ALL under a name with a character set, such as xx_YY.UTF\-8. A
+section with only the line codepoint_collation is enough.
+.PP
+As in the GNU localedef, the weights of UNDEFINED and the value of coll_weight_max
+are read and change nothing.
+.SH LIMITS
+.IP \(bu 2
+reorder\-sections\-after and more than 32 levels of weights are refused.
+.IP \(bu 2
+A name of a character that is in neither the character map nor the repertoire map is
+skipped without a word. A repertoire map that is not found is not reported.
+.IP \(bu 2
+Where a list of names in LC_TIME is too short, only its own line is reported.
+.IP \(bu 2
+\-\-verbose does not write the sizes of the tables of LC_CTYPE.
+.IP \(bu 2
+A category that is copied from another locale does not change the LC_CTYPE of the
+locale. The GNU localedef writes the LC_CTYPE of that other locale for some locales in
+character sets other than UTF\-8, such as fr_CH.
 .SH EXAMPLE
 .EX
-localedef \-f UTF\-8 \-i regional.src ./regional
-LOCPATH=. LC_ALL=regional locale \-k LC_NUMERIC
+localedef \-i fr_FR \-f UTF\-8 fr_FR.UTF\-8
+localedef \-i fr_FR \-f ISO\-8859\-15 ./locales/fr_FR@euro
+LOCPATH=$PWD/locales LC_ALL=fr_FR@euro locale \-k LC_TIME
 .EE
 .SH SEE ALSO
+.BR gettext (1),
 .BR iconv (1),
 .BR locale (1)

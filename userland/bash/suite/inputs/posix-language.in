@@ -1,0 +1,2 @@
+set -o posix; a=(1 2); echo ${a[1]} ; cat <(echo x); [[ a == a ]] && echo y; function f { echo f; }; f; ((x=5)); echo $x $'a\tb'
+declare -A z=([k]=v); echo ${z[k]} ${x/5/6}; cat <<< hi; echo a &> f; cat f

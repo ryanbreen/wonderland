@@ -144,18 +144,28 @@ fn user(name: Option<CString>, uid: u32) -> Option<Account> {
         },
         // SAFETY: lookup calls this only after success, while buf, which holds
         // the terminated strings, is still live. Std has no account lookup.
-        |p| unsafe {
-            Account {
-                name: field(p.name),
-                uid: p.uid,
-                gid: p.gid,
-                gecos: field(p.gecos),
-                home: field(p.home),
-                shell: field(p.shell).into(),
-                groups: Vec::new(),
-            }
-        },
+        |p| unsafe { account(p) },
     )
+}
+/// Copy one account record.
+///
+/// # Safety
+/// `entry` must come from a successful getpwnam_r(3), getpwuid_r(3), or
+/// getpwent(3), with the storage behind its pointers still unchanged.
+unsafe fn account(entry: &Passwd) -> Account {
+    // SAFETY: the caller vouches for the record, whose strings are null or
+    // terminated.
+    unsafe {
+        Account {
+            name: field(entry.name),
+            uid: entry.uid,
+            gid: entry.gid,
+            gecos: field(entry.gecos),
+            home: field(entry.home),
+            shell: field(entry.shell).into(),
+            groups: Vec::new(),
+        }
+    }
 }
 
 pub fn owner_name(uid: u32) -> Option<OsString> {
@@ -185,37 +195,157 @@ pub fn group_id(name: &[u8]) -> Option<u32> {
     )
 }
 
+/// Whole group records and whole tables, for accounts/database.rs.
+mod tables {
+    use super::*;
+    use crate::accounts::database::{Group as Entry, User};
+
+    /// Copy one group record.
+    ///
+    /// # Safety
+    /// `group` must come from a successful getgrnam_r(3), getgrgid_r(3), or
+    /// getgrent(3), with the storage behind its pointers still unchanged.
+    unsafe fn entry(group: &Group) -> Entry {
+        let mut members = Vec::new();
+        let mut next = group.members;
+        // SAFETY: the caller vouches for the record. Its member list is null,
+        // or an array of terminated strings that a null pointer ends, so each
+        // step stays inside the array. macOS 27.3 puts the array anywhere in
+        // the buffer, so it is not aligned.
+        unsafe {
+            while !next.is_null() {
+                let member = next.read_unaligned();
+                if member.is_null() {
+                    break;
+                }
+                members.push(field(member).into_vec());
+                next = next.add(1);
+            }
+            Entry { name: field(group.name).into_vec(), gid: group.gid, members }
+        }
+    }
+    pub fn group(name: &[u8]) -> Option<Entry> {
+        let name = CString::new(name).ok()?;
+        lookup(
+            // SAFETY: the call reads the terminated name and writes only to the
+            // entry, the result slot, and buf.len() bytes of buf, which are
+            // exclusive borrows. Std has no account lookup.
+            |group, buf, result| unsafe { getgrnam_r(name.as_ptr(), group, buf.as_mut_ptr(), buf.len(), result) },
+            // SAFETY: lookup calls this only after success, while buf, which
+            // holds the record's strings and list, is still live.
+            |group| unsafe { entry(group) },
+        )
+    }
+    pub fn group_by_id(gid: u32) -> Option<Entry> {
+        lookup(
+            // SAFETY: the call writes only to the entry, the result slot, and
+            // buf.len() bytes of buf, which are exclusive borrows. Std has no
+            // account lookup.
+            |group, buf, result| unsafe { getgrgid_r(gid, group, buf.as_mut_ptr(), buf.len(), result) },
+            // SAFETY: lookup calls this only after success, while buf, which
+            // holds the record's strings and list, is still live.
+            |group| unsafe { entry(group) },
+        )
+    }
+
+    // getpwent(3) and getgrent(3) keep one position and one record for the
+    // whole process, so one listing runs at a time.
+    static LISTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    extern "C" {
+        fn setpwent();
+        fn getpwent() -> *const Passwd;
+        fn endpwent();
+        // int on macOS and void elsewhere (getgrent(3)).
+        #[cfg(target_os = "macos")]
+        fn setgrent() -> i32;
+        #[cfg(not(target_os = "macos"))]
+        fn setgrent();
+        fn getgrent() -> *const Group;
+        fn endgrent();
+    }
+    pub fn all_users() -> Vec<User> {
+        let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
+        let mut users = Vec::new();
+        // SAFETY: LISTING keeps every other listing of this crate out until
+        // endpwent, so each record stays unchanged until the next getpwent,
+        // after it has been copied. Std has no account lookup.
+        unsafe {
+            setpwent();
+            while let Some(entry) = getpwent().as_ref() {
+                users.push(account(entry).into());
+            }
+            endpwent();
+        }
+        once(users, |user: &User| &user.name)
+    }
+    /// The first entry of each name. The directory service of macOS lists the
+    /// accounts of the two files a second time.
+    pub fn once<T>(entries: impl IntoIterator<Item = T>, name: impl Fn(&T) -> &Vec<u8>) -> Vec<T> {
+        let mut seen = std::collections::HashSet::new();
+        entries.into_iter().filter(|entry| seen.insert(name(entry).clone())).collect()
+    }
+    pub fn all_groups() -> Vec<Entry> {
+        let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
+        let mut groups = Vec::new();
+        // SAFETY: as in all_users, for getgrent and endgrent.
+        unsafe {
+            setgrent();
+            while let Some(group) = getgrent().as_ref() {
+                groups.push(entry(group));
+            }
+            endgrent();
+        }
+        once(groups, |group: &Entry| &group.name)
+    }
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) use tables::once;
+pub(crate) use tables::{all_groups, all_users, group, group_by_id};
+
+/// The groups of the account of that name, whose own group is `gid`.
+pub(crate) fn group_list(name: &[u8], gid: u32) -> io::Result<Vec<u32>> {
+    // More than any of these systems lets an account have.
+    const MOST: usize = 1 << 20;
+    let name = CString::new(name)?;
+    let mut ids = vec![0; 128];
+    loop {
+        let mut n = ids.len() as i32;
+        // SAFETY: getgrouplist(3) reads the terminated name and writes at
+        // most n IDs, the length of ids, and then n itself. Std has no
+        // account lookup.
+        let rc = unsafe { getgrouplist(name.as_ptr(), gid, ids.as_mut_ptr(), &mut n) };
+        if rc >= 0 {
+            ids.truncate(n as usize);
+            return Ok(ids);
+        }
+        if ids.len() >= MOST {
+            return Err(io::Error::other("cannot determine group list"));
+        }
+        // macOS 27.3 leaves the count as it was, and the others say how many
+        // there are.
+        ids.resize((n.max(0) as usize).clamp(ids.len() * 2, MOST), 0);
+    }
+}
 impl Account {
     pub fn group_list(&self) -> io::Result<Vec<u32>> {
-        let name = CString::new(self.name.as_encoded_bytes())?;
-        let mut ids = vec![0; 128];
-        loop {
-            let mut n = ids.len() as i32;
-            // SAFETY: getgrouplist(3) reads the terminated name and writes at
-            // most n IDs, the length of ids, and then n itself. Std has no
-            // account lookup.
-            let rc = unsafe { getgrouplist(name.as_ptr(), self.gid, ids.as_mut_ptr(), &mut n) };
-            if rc >= 0 {
-                ids.truncate(n as usize);
-                return Ok(ids);
-            }
-            if n <= ids.len() as i32 {
-                return Err(io::Error::other("cannot determine group list"));
-            }
-            ids.resize(n as usize, 0);
-        }
+        group_list(self.name.as_encoded_bytes(), self.gid)
     }
 }
 
+/// How many groups setgroups(2) takes, the effective one included, though
+/// getgrouplist(3) can give more.
+#[cfg(target_os = "macos")]
+pub(crate) fn credential_limit() -> io::Result<usize> {
+    // The key is NGROUPS_MAX in os/config.rs.
+    let limit = crate::configuration::system(3)?.and_then(|n| usize::try_from(n).ok());
+    limit.ok_or(io::ErrorKind::Unsupported.into())
+}
+
 /// Limit automatic memberships only. Explicit lists must reach setgroups intact.
+/// The first group is the one to run as.
 #[cfg(target_os = "macos")]
 pub fn limit_credential_groups(mut groups: Vec<u32>) -> io::Result<Vec<u32>> {
-    // setgroups(2) rejects more than NGROUPS_MAX entries even when
-    // getgrouplist returns more. The key is NGROUPS_MAX in os/config.rs.
-    let limit = crate::configuration::system(3)?
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or(io::ErrorKind::Unsupported)?;
-    groups.truncate(limit);
+    groups.truncate(credential_limit()?);
     Ok(groups)
 }
 

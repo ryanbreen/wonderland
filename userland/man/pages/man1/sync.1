@@ -20,5 +20,9 @@ This mode conflicts with -d.
 .EX
 sync -d report
 .EE
+.SH HOSTS
+On macOS a disk device, such as /dev/disk4, has its own cache flushed too. The system
+allows that only for a disk that can be opened for writing. For a disk in use, sync
+flushes what the system holds, and leaves the disk's cache.
 .SH SEE ALSO
 dd(1)

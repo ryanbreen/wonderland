@@ -107,6 +107,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     match options.send(&Proc::new("/"), std::process::id(), bu_sys::process::kill) {
         Ok(code) => ExitCode::from(code),
+        Err(_) if !std::path::Path::new("/proc/self").exists() => {
+            bu_diag::Diagnostics("killall5").error("this command needs /proc, which is not mounted here", 1)
+        }
         Err(e) => bu_sys::finish("killall5", Err(e)),
     }
 }

@@ -1,0 +1,2 @@
+read -r a b <<< 'x  y z '; echo "[$a][$b]"; read -a arr <<< '1 2  3'; declare -p arr; read -N 3 x <<< abcdef; echo $x; read -d : y <<< 'a:b'; echo $y; read -n 2 z <<< hello; echo $z; IFS=: read -ra p <<< 'a:b::c'; declare -p p; read -N 4 q <<< 'ab'; echo $? "[$q]"; read -d '' w <<< 'x y
+z'; echo $? "[$w]"; read -t 0 <<< x; echo $?; printf 'a\\\nb c\n' | { read v; echo "$v"; }; read 'arr[1]' <<< new; echo ${arr[1]}; read -a arr r <<< '1 2'; echo $? "$r"; IFS= read -r l <<< '  sp '; echo "[$l]"; read -z; echo $?; read 1x <<< a; echo $?; read -u 9 x; echo $?; :

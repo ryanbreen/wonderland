@@ -1,0 +1,1 @@
+readonly r=1; for r in 1 2 3; do echo x; done; echo $?; select r in a; do echo y; done <<< 1 2>/dev/null; echo $?; ((r=5)) || echo z; f() { for r in 1; do :; done; echo f $?; }; f; set -e; for r in 1; do :; done; echo not

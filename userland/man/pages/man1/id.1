@@ -18,6 +18,10 @@ separate values with NUL. The compatibility flag -a changes nothing.
 .SH LIMITS
 Wonderland refuses -Z and --context because it has no SELinux
 label to print.
+.SH HOSTS
+The groups of an account are those that the C library of the system gives, as at a
+login. On Linux it can count a group whose line in /etc/group is commented out, as
+with the original on Debian 13. Breenix does not. Remove the line to end a membership.
 .SH EXAMPLE
 .EX
 id -Gn

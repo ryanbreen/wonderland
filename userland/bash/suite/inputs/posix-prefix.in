@@ -1,0 +1,1 @@
+POSIXLY_CORRECT=1 true; shopt -o posix; POSIXLY_CORRECT=1 eval "shopt -o posix"; shopt -o posix; f() { shopt -o posix; }; POSIXLY_CORRECT=1 f; shopt -o posix; f2() { local POSIXLY_CORRECT=1; shopt -o posix; }; f2; shopt -o posix; BASH_XTRACEFD=1 eval "set -x; echo a"; echo b; set -o posix; POSIXLY_CORRECT=2 true; shopt -o posix

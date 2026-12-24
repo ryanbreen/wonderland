@@ -1,0 +1,28 @@
+f|3|main
+g f|1 3|main main|2
+1 main
+1 f main
+1
+||||
+g source|1 5|main ./s|2
+1 ./s
+1 source ./s
+1
+|5|./s
+declare -a FUNCNAME
+declare -a BASH_SOURCE=()
+declare -a BASH_LINENO=()
+0 1 3
+0
+declare -a PIPESTATUS=([0]="0")
+8 main
+8 g main
+2
+1
+1
+declare -a FUNCNAME=([0]="f")
+declare -a BASH_SOURCE=([0]="environment")
+declare -a BASH_LINENO=([0]="2")
+2 NULL
+1 environment
+1 f environment

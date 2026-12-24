@@ -1,0 +1,8 @@
+tune2fs 1.47.2 (1-Jan-2025)
+Setting default hash algorithm to tea (2)
+Setting test filesystem flag
+Setting filesystem error flag to force fsck.
+Setting multiple mount protection update interval to 9 seconds
+Setting stride size to 8
+Setting stripe width to 64
+Setting extended default mount options to 'noatime'

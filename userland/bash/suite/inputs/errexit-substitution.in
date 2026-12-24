@@ -1,0 +1,2 @@
+set -e; echo $(false; echo go); echo $?
+shopt -s inherit_errexit; echo $(false; echo go); echo $?

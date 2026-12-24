@@ -805,6 +805,9 @@ impl Stream for Client<Wire> {
     fn quiet(&mut self) -> bool {
         Client::quiet(self)
     }
+    fn waits(&mut self) -> bool {
+        self.get_mut().waits()
+    }
 }
 
 /// What the user leaves of the suites, the groups, and the signatures.

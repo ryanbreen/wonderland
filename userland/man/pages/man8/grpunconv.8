@@ -15,3 +15,7 @@ Display this summary.
 .TP
 .B \-\-version
 Print the program version.
+.SH HOSTS
+On macOS the accounts are not in /etc/passwd, so grpunconv refuses there with status 1,
+unless \-R names another tree.
+Apple's tools for accounts are dscl(1) and sysadminctl(8).

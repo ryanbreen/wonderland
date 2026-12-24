@@ -1,0 +1,7 @@
+shopt -s nocasematch
+x=file.TXT; echo ${x%.txt} ${x%.TXT} ${x#FILE} ${x%%.t*} ${x##F*l}
+echo ${x/file/F} ${x//t/_} ${x/%TXT/}
+echo ${x^^f} ${x,,t} ${x^F} ${x,,T}
+case $x in FILE.txt) echo case;; esac
+[[ $x == FILE.* ]] && echo test
+[[ $x =~ ^FILE ]] && echo "$BASH_REMATCH"

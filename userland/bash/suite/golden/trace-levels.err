@@ -1,0 +1,30 @@
++ echo 'echo in; eval "echo deep"'
++ . ./s
+++ echo in
+++ eval 'echo deep'
++++ echo deep
++ eval 'eval "echo a"; . ./s'
+++ eval 'echo a'
++++ echo a
+++ . ./s
++++ echo in
++++ eval 'echo deep'
+++++ echo deep
++ trap 'eval "echo t"' EXIT
+++ eval 'echo q'
++++ echo q
++ echo q
++ PS4='+a '
++a eval :
+++a :
++a command eval :
+++a :
++a trap 'echo x' DEBUG
+++a echo x
++a eval :
++++a echo x
+++a :
+++a echo x
++a eval 'echo t'
++++a echo x
+++a echo t

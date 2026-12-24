@@ -1,0 +1,13 @@
+[1]+  Running                 sleep 0.3 > /dev/null 2>&1 &
+[1]   Running                 sleep 0.3 > /dev/null 2>&1 &
+[2]   Running                 { sleep 0.3; :; } &
+[3]   Running                 ( sleep 0.3 ) &
+[4]   Running                 sleep 0.3 | cat < /dev/null &
+[5]-  Running                 for i in 1;
+do
+    sleep 0.3;
+done &
+[6]+  Running                 if :; then
+    sleep 0.3;
+fi &
+[1]   Running                 sleep 0.3 > /dev/null 2>&1 &

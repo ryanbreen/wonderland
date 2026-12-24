@@ -1,0 +1,5 @@
+usage() { cat <<EOF
+usage: $0 [-v] [-o out] file...
+EOF
+}
+v=0; out=; set -- -v -o "x y" a b; while getopts ':vo:h' opt; do case $opt in v) ((v++));; o) out=$OPTARG;; h) usage; exit 0;; \?) echo bad -$OPTARG; exit 2;; :) echo need; esac; done; shift $((OPTIND-1)); printf '<%s>' "$v" "$out" "$@"; echo; files=("$@"); files+=("c d"); for i in "${!files[@]}"; do printf '%d=%s\n' "$i" "${files[i]}"; done; IFS=, read -ra parts <<< "a,b,,c"; echo "${#parts[@]} ${parts[*]}"; (IFS=:; echo "${parts[*]}")

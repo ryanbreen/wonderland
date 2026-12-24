@@ -1,0 +1,5 @@
+bash <<'END'; echo "= $?"
+set -o posix; readonly r=1; r=5 true; echo $?
+echo next; r=5 :; echo no
+echo no
+END
