@@ -14,7 +14,7 @@ Order records from files or stdin. Use -z for NUL records and -t SEP for fields.
   -s preserve ties   -u keep first equal key   -m merge sorted inputs
   -c report first disorder   -C only set status   -o FILE write results
   -S SIZE buffer budget   -T DIR scratch area   --batch-size=N merge fan-in
-  --compress-program=PROG pack runs   --parallel=N accept a worker limit
+  --compress-program=PROG pack runs   --parallel=N sort in N threads
   --files0-from=FILE read NUL-separated paths   --debug mark key spans
   --help  Show usage     --version  Show release
 "#;
@@ -154,11 +154,12 @@ mod key;
 mod runs;
 
 use key::{Key, Order};
-use runs::{Rows, Step, Storage};
+use runs::{exhausted, Rows, Step, Storage};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
-use std::os::unix::ffi::OsStringExt;
+use std::num::NonZero;
+use std::os::unix::{ffi::OsStringExt, fs::MetadataExt};
 
 fn failure(action: &str, path: &OsStr, e: io::Error) -> io::Error {
     io::Error::other(format!(
@@ -167,18 +168,38 @@ fn failure(action: &str, path: &OsStr, e: io::Error) -> io::Error {
         bu_diag::file_error(&e)
     ))
 }
-fn input(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
+fn input(name: &OsStr, action: &str) -> io::Result<Box<dyn BufRead>> {
     if name == "-" {
-        bu_io::input(name)
-    } else {
-        let f = File::open(name).map_err(|e| {
-            io::Error::other(format!(
-                "cannot read: {}: {}",
-                bu_diag::input_name(name),
-                bu_diag::file_error(&e)
-            ))
-        })?;
-        Ok(Box::new(BufReader::new(f)))
+        let step = if action == "open failed" {
+            "read"
+        } else {
+            "stat"
+        };
+        return bu_io::input(name).map_err(|e| failure(step, name, e));
+    }
+    match File::open(name) {
+        Ok(f) => Ok(Box::new(BufReader::new(f))),
+        Err(e) => Err(io::Error::other(format!(
+            "{action}: {}: {}",
+            bu_diag::input_name(name),
+            bu_diag::file_error(&e)
+        ))),
+    }
+}
+/// Writes the result, and takes no more memory for it.
+type Sender<'a> = Box<dyn FnOnce(&mut dyn Write) -> io::Result<()> + 'a>;
+/// The output, and how much it was given.
+struct Counted<'a> {
+    out: &'a mut dyn Write,
+    size: usize,
+}
+impl Write for Counted<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.size += bytes.len();
+        self.out.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
@@ -252,35 +273,50 @@ fn budget(s: &str, option: &str) -> io::Result<usize> {
         .ok_or_else(large)
 }
 fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
-    let mut prev = None::<Vec<u8>>;
-    for (i, line) in input(file)?.split(end).enumerate() {
-        let line = line?;
-        if let Some(a) = &prev {
-            let cmp = order.cmp(a, &line);
-            if cmp.is_gt() || order.unique && cmp.is_eq() {
-                if !quiet {
-                    let mut err = io::stderr().lock();
-                    write!(
-                        err,
-                        "sort: {}:{}: disorder: ",
-                        bu_diag::input_name(file),
-                        i + 1
-                    )?;
-                    err.write_all(&line)?;
-                    err.write_all(&[end])?
-                }
-                return Ok(1);
-            }
-        }
-        prev = Some(line)
+    let mut rows = Rows::new(1, end);
+    let mut input = input(file, "open failed")?;
+    let found = rows
+        .disorder(&mut *input, order)
+        .map_err(|e| failure("read", file, e))?;
+    let Some((number, line)) = found else {
+        return Ok(0);
+    };
+    if !quiet {
+        let mut err = io::stderr().lock();
+        let name = bu_diag::input_name(file);
+        write!(err, "sort: {name}:{number}: disorder: ")?;
+        err.write_all(line)?;
+        err.write_all(&[end])?
     }
-    Ok(0)
+    Ok(1)
+}
+/// Whether the output is one of the files, or can be the one on standard input.
+fn replaces(output: Option<&OsStr>, files: &[OsString]) -> bool {
+    let file = |name: &OsStr| std::fs::metadata(name).map(|meta| (meta.dev(), meta.ino()));
+    output.is_some_and(|output| {
+        file(output).is_ok_and(|output| {
+            let same = |name: &OsString| name == "-" || file(name).is_ok_and(|f| f == output);
+            files.iter().any(same)
+        })
+    })
+}
+/// The memory to use for these files. Their size limits it, so it can be
+/// large. Nothing limits what comes from a pipe.
+fn room(files: &[OsString]) -> usize {
+    const LEAST: usize = 8 << 20;
+    let regular =
+        |name: &OsString| name != "-" && std::fs::metadata(name).is_ok_and(|meta| meta.is_file());
+    if !files.iter().all(regular) {
+        return LEAST;
+    }
+    budget("12%", "-S").map_or(LEAST, |most| most.max(LEAST))
 }
 
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut order = Order::default();
     let mut store = Storage::default();
-    let mut max = 8 * 1024 * 1024;
+    let mut max = None;
+    let mut threads = None;
     let mut quiet = None;
     let mut merge = false;
     let mut output = None;
@@ -363,10 +399,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "files0-from" => list = o.value,
             "zero-terminated" => store.end = 0,
             "temporary-directory" => store.dirs.push(o.value.unwrap().into()),
-            "buffer-size" => max = budget(s, &option)?,
-            "S" => max = budget(s, "-S")?,
+            "buffer-size" => max = Some(budget(s, &option)?),
+            "S" => max = Some(budget(s, "-S")?),
             "parallel" => {
-                if whole()? == 0 {
+                threads = NonZero::new(whole()?);
+                if threads.is_none() {
                     return Err(io::Error::other("number in parallel must be nonzero"));
                 }
             }
@@ -500,22 +537,37 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     if order.debug {
         order.explain();
     }
-    let mut rows = Rows::default();
-    let end = store.end;
+    let max = max.unwrap_or_else(|| room(&files));
+    let threads = threads.unwrap_or_else(|| {
+        // More than these make little difference.
+        let all = std::thread::available_parallelism();
+        all.map_or(NonZero::<usize>::MIN, |all| {
+            all.min(NonZero::new(8).unwrap_or(all))
+        })
+    });
+    let mut rows = Rows::new(threads.get(), store.end);
     let many = files.len() > 1;
+    // Operands that share standard input take turns with it.
+    let shared = files.iter().filter(|name| *name == "-").count() > 1;
+    let direct = merge && !shared && files.len() <= store.fan && !replaces(output, &files);
+    let mut opened = vec![];
+    if direct {
+        for file in std::mem::take(&mut files) {
+            let input = input(&file, "cannot read")?;
+            opened.push((file, input));
+        }
+    }
     for file in files {
-        let mut input = input(&file)?;
-        loop {
-            let step = rows
-                .read(&mut *input, end, &order)
-                .map_err(|e| failure("read", &file, e))?;
-            match step {
-                Step::End => break,
-                Step::Row if rows.size() < max => {}
-                // Without the memory to go on, sort what there is.
-                Step::Full if rows.is_empty() => return Err(runs::exhausted()),
-                _ => store.spill(&mut rows, &order, merge)?,
+        let mut input = input(&file, "cannot read")?;
+        while let Step::Full = rows
+            .read(&mut *input, &order, max)
+            .map_err(|e| failure("read", &file, e))?
+        {
+            // Without the memory to go on, sort what there is.
+            if rows.is_empty() {
+                return Err(exhausted());
             }
+            store.spill(&mut rows, &order, merge)?
         }
         if merge && many && !rows.is_empty() {
             store.spill(&mut rows, &order, true)?
@@ -524,40 +576,43 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     // No input descriptor is still being read, even for hard-linked output.
     // Finish all scratch writes, and all that needs memory for each row,
     // before -o can truncate an input.
-    let drain = if store.spilled() {
+    let send: Sender = if direct {
+        Box::new(store.direct(opened, &order)?)
+    } else if store.spilled() {
         if !rows.is_empty() {
             store.spill(&mut rows, &order, merge)?
         }
-        rows = Rows::default();
-        Some(store.prepare(&order)?)
+        drop(rows);
+        Box::new(store.prepare(&order)?)
     } else {
-        rows.arrange(&order, merge);
-        None
+        Box::new(rows.prepare(&order, merge, true)?)
     };
-    let send = |w: &mut dyn Write| {
-        if let Some(drain) = drain {
-            drain(w)
-        } else {
-            rows.write(&order, end, w, true)
-        }
+    let mut size = 0;
+    let send = |out: &mut dyn Write| {
+        let mut out = Counted { out, size: 0 };
+        let result = send(&mut out);
+        size = out.size;
+        result
     };
-    if let Some(path) = output {
-        bu_io::buffered(
+    let result = match output {
+        Some(path) => bu_io::buffered(
             File::create(path).map_err(|e| failure("open", path, e))?,
             |w| send(w),
-        )?
-    } else if let Err(e) = bu_io::stdout(|w| send(w)) {
-        if e.raw_os_error() == Some(bu_sys::errno::EBADF) {
+        ),
+        None => bu_io::stdout(|w| send(w)),
+    };
+    match result {
+        // All other errors have their own text.
+        Err(e) if e.raw_os_error().is_some() => {
+            // The original finds out about a small output when it closes it.
+            let action = if size > 4096 { "write" } else { "fflush" };
+            let name = output.map_or("'standard output'".into(), bu_diag::input_name);
             Diagnostics("sort").error(
-                format_args!(
-                    "fflush failed: 'standard output': {}",
-                    bu_diag::file_error(&e)
-                ),
+                format_args!("{action} failed: {name}: {}", bu_diag::file_error(&e)),
                 2,
             );
-            return Err(io::Error::other("write error"));
+            Err(io::Error::other("write error"))
         }
-        return Err(e);
+        result => result.map(|()| 0),
     }
-    Ok(0)
 }

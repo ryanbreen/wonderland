@@ -963,9 +963,6 @@ dependencies = [
 [[package]]
 name = "bu-collate"
 version = "0.1.0"
-dependencies = [
- "bu-locale",
-]
 
 [[package]]
 name = "bu-color"
@@ -3997,6 +3994,7 @@ dependencies = [
 name = "join"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
  "bu-opt",
