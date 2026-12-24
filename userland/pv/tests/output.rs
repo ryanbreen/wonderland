@@ -8,5 +8,5 @@ fn forced_rate_for_empty_input() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    assert_eq!(output.stderr, b"[   0  B/s]\r\n");
+    assert_eq!(output.stderr, b"[0.00  B/s]\r\n");
 }

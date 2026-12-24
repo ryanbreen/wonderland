@@ -5354,9 +5354,9 @@ name = "pv"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-opt",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

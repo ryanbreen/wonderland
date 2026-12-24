@@ -1,37 +1,30 @@
 #![forbid(unsafe_code)]
-use bu_opt::{Arg, Parsed, Spec};
+mod copy;
+mod display;
+mod options;
+mod watch;
+
+use copy::{Copy, Shared};
+use display::{columns, Layout, Reading};
+use options::Options;
 use std::{
-    ffi::OsString,
-    io::{self, Write},
+    collections::VecDeque,
+    ffi::{OsStr, OsString},
+    fs::{File, OpenOptions},
+    io::{self, IsTerminal, Write},
+    os::{fd::AsFd, unix::fs::OpenOptionsExt},
+    path::{Path, PathBuf},
     process::ExitCode,
+    sync::{atomic::Ordering::Relaxed, mpsc, PoisonError},
+    time::{Duration, Instant},
 };
 
-const HELP: &str = "Usage: pv [OPTION]... [FILE]...
-Copy input to standard output and show progress on the terminal.
-  -p, --progress            Draw a bar for the transferred fraction.
-  -t, --timer               Show elapsed time.
-  -e, --eta                 Estimate the remaining time for known sizes.
-  -r, --rate                Show the transfer rate.
-  -s, --size SIZE           Set the total byte count. K, M, and G scale by powers of 1024.
-  -b, --bytes               Show the number of bytes copied.
-  -f, --force               Display statistics even when redirected.
-  -q, --quiet               Omit the entire display.
-  --help                    Show this summary.
-  --version                 Print the release.
-";
-
-const OPTIONS: &[Spec] = &[
-    Spec::new("progress", Some('p'), Arg::Flag),
-    Spec::new("timer", Some('t'), Arg::Flag),
-    Spec::new("eta", Some('e'), Arg::Flag),
-    Spec::new("rate", Some('r'), Arg::Flag),
-    Spec::new("size", Some('s'), Arg::Required),
-    Spec::new("bytes", Some('b'), Arg::Flag),
-    Spec::new("force", Some('f'), Arg::Flag),
-    Spec::new("quiet", Some('q'), Arg::Flag),
-    Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", Some('V'), Arg::Flag),
-];
+/// Say what failed. A name stays raw bytes.
+fn complain(what: &[&[u8]], e: &io::Error) {
+    let error = bu_diag::file_error(e);
+    let line = [&b"pv: "[..], &what.concat(), b": ", error.as_bytes(), b"\n"].concat();
+    let _ = io::stderr().write_all(&line);
+}
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("pv");
@@ -39,260 +32,348 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return diag.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
+    let mut parsed = match bu_opt::getopt_native(options::OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+        Err(e) => return diag.usage_os(&e, 64),
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return diag.help(HELP, 0),
+            "help" => return diag.help(options::HELP, 0),
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
             _ => {}
         }
     }
-    match run(parsed) {
-        Ok(status) => ExitCode::from(status),
-        Err(e) => diag.error(e, 1),
+    let options = match options::read(&parsed) {
+        Ok(options) => options,
+        Err(e) => return diag.error(e, 64),
+    };
+    if parsed.operands.is_empty() {
+        parsed.operands.push(OsStr::new("-"));
+    }
+    let _pid = match options.pid_file.as_deref().map(PidFile::new) {
+        Some(Err(e)) => {
+            let file = options.pid_file.as_deref().unwrap_or(Path::new(""));
+            complain(&[file.as_os_str().as_encoded_bytes()], &e);
+            return ExitCode::from(1);
+        }
+        Some(Ok(file)) => Some(file),
+        None => None,
+    };
+    ExitCode::from(run(&options, &parsed.operands))
+}
+
+/// The file of -P, which goes when this ends.
+struct PidFile(PathBuf);
+impl PidFile {
+    fn new(path: &Path) -> io::Result<Self> {
+        // Nobody sees the file before it is complete.
+        let id = std::process::id();
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{id}"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&name)?;
+        let done = writeln!(file, "{id}").and_then(|()| std::fs::rename(&name, path));
+        if let Err(e) = done {
+            let _ = std::fs::remove_file(&name);
+            return Err(e);
+        }
+        Ok(Self(path.to_owned()))
+    }
+}
+impl Drop for PidFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
-use std::{
-    ffi::OsStr,
-    fs::File,
-    io::{IsTerminal, Read},
-    os::fd::AsFd,
-    os::unix::ffi::OsStrExt,
-    time::{Duration, Instant},
-};
-
-fn size(s: &OsStr) -> io::Result<u64> {
-    if s.as_bytes().starts_with(b"@") {
-        return Ok(std::fs::metadata(OsStr::from_bytes(&s.as_bytes()[1..]))?.len());
-    }
-    if s == "0" {
-        return Ok(0);
-    }
-    if let Some(bu_human::BlockSize::Fixed(n, _)) = s.to_str().and_then(bu_human::parse) {
-        if let Ok(v) = u64::try_from(n.get()) {
-            return Ok(v);
-        }
-    }
-    if let Some((whole, tail)) = s.to_str().and_then(|v| v.split_once('.')) {
-        let end = tail
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(tail.len());
-        let (fraction, suffix) = tail.split_at(end);
-        if !fraction.is_empty() && whole.bytes().all(|b| b.is_ascii_digit()) {
-            let power = match suffix.to_ascii_uppercase().as_str() {
-                "K" => 1,
-                "M" => 2,
-                "G" => 3,
-                "T" => 4,
-                "P" => 5,
-                "E" => 6,
-                _ => return Err(io::Error::other("invalid size")),
-            };
-            let scale = 1024u64.pow(power);
-            // Work right to left so even long fractions need no large denominator.
-            let part = fraction
-                .bytes()
-                .rev()
-                .fold(0, |n, digit| (n + u64::from(digit - b'0') * scale) / 10);
-            if let Some(n) = whole
-                .parse::<u64>()
-                .ok()
-                .and_then(|n| n.checked_mul(scale))
-                .and_then(|n| n.checked_add(part))
-            {
-                return Ok(n);
+fn run(o: &Options, operands: &[&OsStr]) -> u8 {
+    let output = match &o.output {
+        _ if o.discard => None,
+        Some(path) => match File::create(path) {
+            Ok(file) => Some(file),
+            Err(e) => {
+                complain(&[path.as_os_str().as_encoded_bytes()], &e);
+                return 2;
             }
-        }
+        },
+        None => match io::stdout().as_fd().try_clone_to_owned() {
+            Ok(fd) => Some(File::from(fd)),
+            Err(e) => {
+                complain(&[b"standard output"], &e);
+                return 32;
+            }
+        },
+    };
+    if !o.watch.is_empty() {
+        let layout = layout(o);
+        let shown = shown(o);
+        return watch::run(o, &layout, shown).unwrap_or_else(|e| {
+            let _ = writeln!(io::stderr(), "pv: {e}");
+            2
+        });
     }
-    Err(io::Error::other("invalid size"))
+    let total = o
+        .size
+        .filter(|&n| n > 0)
+        .or_else(|| copy::total(o, operands));
+    let Some(store) = &o.store else {
+        return transfer(o, o.name.as_deref(), total, &mut 0, |shared| {
+            Copy::new(o, shared, output, total, false).all(operands)
+        });
+    };
+    let (file, again) = match stage(store) {
+        Ok(files) => files,
+        Err(e) => {
+            complain(&[store.as_os_str().as_encoded_bytes()], &e);
+            return 2;
+        }
+    };
+    let mut drawn = 0;
+    let status = transfer(o, Some(b"(input)"), total, &mut drawn, |shared| {
+        Copy::new(o, shared, Some(file), total, true).all(operands)
+    });
+    if status & 32 != 0 {
+        return status;
+    }
+    let total = again.metadata().ok().map(|m| m.len());
+    let total = o
+        .size
+        .filter(|_| o.stop)
+        .or(total)
+        .filter(|_| o.item.is_none());
+    status
+        | transfer(o, o.name.as_deref(), total, &mut drawn, |shared| {
+            Copy::new(o, shared, output, total, false).one(store.as_os_str(), again)
+        })
 }
 
-fn clock(t: u64) -> String {
-    format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
+/// The file of -U, to write and to read again. A dash is a scratch file
+/// that has no name any more.
+fn stage(path: &Path) -> io::Result<(File, File)> {
+    if path != Path::new("-") {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        return Ok((file, File::open(path)?));
+    }
+    let mut random = [0; 8];
+    bu_sys::random_bytes(&mut random)?;
+    let name = format!("pv.{:016x}", u64::from_ne_bytes(random));
+    let (scratch, file) = bu_sys::ScratchFile::create(std::env::temp_dir().join(name))?;
+    let again = File::open(scratch.path())?;
+    drop(scratch);
+    Ok((file, again))
 }
 
-fn units(mut n: f64) -> String {
-    for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] {
-        if n < 1024. {
-            let precision = usize::from(n < 100. && unit != "B");
-            return format!("{n:4.precision$}{unit:>3}");
-        }
-        n /= 1024.;
+fn shown(o: &Options) -> bool {
+    !o.quiet && (o.force || o.numeric || io::stderr().is_terminal())
+}
+
+fn layout(o: &Options) -> Layout<'_> {
+    Layout {
+        pieces: &o.pieces,
+        units: o.units,
+        style: o.style,
+        gauge: o.gauge,
+        width: o
+            .width
+            .or_else(|| bu_sys::terminal_columns(io::stderr().as_fd()).map(usize::from))
+            .filter(|&w| w > 0)
+            .unwrap_or(80),
     }
-    format!("{n:.1} EiB")
+}
+
+/// How often -W looks for the first byte.
+const POLL: Duration = Duration::from_millis(50);
+
+/// Do the work on another thread, and show how it goes until it is done.
+/// `drawn` is how long the line before was.
+fn transfer(
+    o: &Options,
+    name: Option<&[u8]>,
+    total: Option<u64>,
+    drawn: &mut usize,
+    work: impl FnOnce(&Shared) -> u8 + Send,
+) -> u8 {
+    let shared = Shared::default();
+    let mut meter = Meter::new(o, name, total, &shared);
+    meter.drawn = *drawn;
+    let status = std::thread::scope(|scope| {
+        let (sender, done) = mpsc::channel();
+        let shared = &shared;
+        scope.spawn(move || {
+            let _ = sender.send(work(shared));
+        });
+        let mut next = Instant::now() + o.interval;
+        let mut waiting = o.wait;
+        let status = loop {
+            if o.wait && waiting {
+                // The first interval starts with the first byte.
+                waiting = shared.first.get().is_none();
+                next = shared.first.get().copied().unwrap_or_else(Instant::now) + o.interval;
+            }
+            let pause = next.saturating_duration_since(Instant::now());
+            let pause = if waiting { pause.min(POLL) } else { pause };
+            match done.recv_timeout(pause) {
+                Ok(status) => break status,
+                Err(mpsc::RecvTimeoutError::Timeout) if waiting => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    meter.tick(false);
+                    next = (next + o.interval).max(Instant::now());
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break 1,
+            }
+        };
+        meter.tick(true);
+        meter.stats();
+        status
+    });
+    *drawn = meter.drawn;
+    status
 }
 
 struct Meter<'a> {
-    fields: Vec<&'a str>,
+    options: &'a Options,
+    name: Option<&'a [u8]>,
     total: Option<u64>,
+    shared: &'a Shared,
+    shown: bool,
     start: Instant,
-    last: Duration,
-    previous: u64,
-    copied: u64,
+    /// The amounts at earlier times, back to the start of the window.
+    history: VecDeque<(Duration, u64)>,
+    rates: Vec<f64>,
+    highest: f64,
+    /// The bytes at the last step, and how many steps there were.
+    bytes: u64,
+    steps: usize,
+    drawn: usize,
 }
 
-impl Meter<'_> {
-    fn show(&mut self, done: bool) -> io::Result<()> {
+impl<'a> Meter<'a> {
+    fn new(o: &'a Options, name: Option<&'a [u8]>, total: Option<u64>, shared: &'a Shared) -> Self {
+        Self {
+            options: o,
+            name,
+            total,
+            shared,
+            shown: shown(o),
+            start: Instant::now(),
+            history: VecDeque::from([(Duration::ZERO, 0)]),
+            rates: Vec::new(),
+            highest: 0.,
+            bytes: 0,
+            steps: 0,
+            drawn: 0,
+        }
+    }
+
+    fn tick(&mut self, done: bool) {
+        let o = self.options;
+        let first = self.shared.first.get();
+        if o.wait {
+            match first {
+                Some(first) => self.start = *first,
+                None if !done => return,
+                None => {}
+            }
+        }
         let elapsed = self.start.elapsed();
-        let interval = elapsed - self.last;
-        if !done && interval < Duration::from_secs(1) {
-            return Ok(());
+        let moved = self.shared.moved.load(Relaxed);
+        let (before, amount) = self.history.back().copied().unwrap_or_default();
+        let speed = |amount: u64, time: Duration| amount as f64 / time.as_secs_f64().max(1e-9);
+        let mut rate = speed(moved - amount, elapsed.saturating_sub(before));
+        // A copy that ends before the first interval has no rate to speak of.
+        if !done || !self.rates.is_empty() {
+            self.rates.push(rate);
         }
-        let mut row = Vec::new();
-        let has = |name| self.fields.is_empty() || self.fields.contains(&name);
-        let rate = if done {
-            self.copied as f64 / elapsed.as_secs_f64().max(1e-9)
-        } else {
-            (self.copied - self.previous) as f64 / interval.as_secs_f64()
+        self.history.push_back((elapsed, moved));
+        while self
+            .history
+            .get(1)
+            .is_some_and(|(time, _)| *time + o.window <= elapsed)
+        {
+            self.history.pop_front();
+        }
+        let (before, amount) = self.history.front().copied().unwrap_or_default();
+        let average = speed(moved - amount, elapsed.saturating_sub(before));
+        self.highest = self.highest.max(rate);
+        if done {
+            rate = speed(moved, elapsed);
+        }
+        let opened = self.shared.opened.load(Relaxed) || !done;
+        if !self.shown || !opened || elapsed < o.delay {
+            return;
+        }
+        let bytes = self.shared.bytes.load(Relaxed);
+        if bytes > self.bytes {
+            self.bytes = bytes;
+            self.steps += 1;
+        }
+        let recent = self
+            .shared
+            .recent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let capacity = o.buffer.unwrap_or(copy::BUFFER) as u64;
+        let reading = Reading {
+            name: self.name,
+            done,
+            moved,
+            total: self.total,
+            elapsed,
+            rate,
+            average,
+            highest: Some(self.highest),
+            steps: self.steps,
+            buffer: self.shared.waiting.load(Relaxed).min(capacity) * 100 / capacity,
+            last: &recent.bytes,
+            line: &recent.line,
         };
-        if has("bytes") {
-            row.push(units(self.copied as f64))
-        }
-        if has("timer") {
-            row.push(clock(elapsed.as_secs()))
-        }
-        if has("rate") {
-            row.push(format!("[{}/s]", units(rate)))
-        }
-        if let Some(total) = self.total.filter(|&n| n > 0) {
-            if has("progress") {
-                let pct = self.copied as u128 * 100 / total as u128;
-                let width = bu_sys::terminal_columns(io::stderr().as_fd())
-                    .filter(|&w| w > 0)
-                    .unwrap_or(80) as usize;
-                let fixed = row.iter().map(|s| s.len() + 1).sum::<usize>()
-                    + if has("eta") { 12 } else { 0 };
-                let span = width.saturating_sub(fixed + 7);
-                let fill = span * pct.min(100) as usize / 100;
-                let mut bar = "=".repeat(fill.saturating_sub(1));
-                if fill > 0 {
-                    bar.push('>')
-                }
-                row.push(format!("[{bar:<span$}] {pct:3}%"))
-            }
-            if has("eta") && self.copied > 0 {
-                let left = total.saturating_sub(self.copied) as f64 * elapsed.as_secs_f64()
-                    / self.copied as f64;
-                row.push(if done {
-                    " ".repeat(11)
-                } else {
-                    format!("ETA {}", clock(left as u64))
-                })
-            }
-        } else if has("progress") {
-            let pos = (elapsed.as_secs() % 36).abs_diff(18) as usize;
-            row.push(format!("[{}<=>{}]", " ".repeat(pos), " ".repeat(18 - pos)))
-        }
-        self.previous = self.copied;
-        self.last = elapsed;
-        let mut err = io::stderr().lock();
-        write!(err, "{}\r{}", row.join(" "), if done { "\n" } else { "" })?;
-        err.flush()
-    }
-}
-
-/// The reference's line for an input it cannot open; the name stays raw bytes.
-fn open_failure(path: &OsStr, e: &io::Error) -> Vec<u8> {
-    [
-        b"pv: failed to read file: ",
-        path.as_bytes(),
-        b": ",
-        bu_diag::file_error(e).as_bytes(),
-        b"\n",
-    ]
-    .concat()
-}
-
-fn run(mut p: Parsed) -> io::Result<u8> {
-    if p.operands.is_empty() {
-        p.operands.push(OsStr::new("-"))
-    }
-    let mut display = io::stderr().is_terminal();
-    let mut fields = Vec::new();
-    let mut total = None;
-    for o in p.options {
-        match o.name {
-            "size" => total = Some(size(o.value.unwrap())?),
-            "force" => display = true,
-            "quiet" => display = false,
-            name => fields.push(name),
-        }
-    }
-    if total.is_none() {
-        total = p.operands.iter().try_fold(0u64, |sum, path| {
-            let m = if *path == "-" {
-                File::from(io::stdin().as_fd().try_clone_to_owned().ok()?)
-                    .metadata()
-                    .ok()?
-            } else {
-                std::fs::metadata(path).ok()?
-            };
-            if m.is_file() {
-                sum.checked_add(m.len())
-            } else {
-                None
-            }
-        })
-    }
-    let mut meter = Meter {
-        fields,
-        total,
-        start: Instant::now(),
-        last: Duration::ZERO,
-        previous: 0,
-        copied: 0,
-    };
-    let mut buf = vec![0; 65536];
-    let mut out = io::stdout().lock();
-    let mut status = 0;
-    for path in p.operands {
-        let mut input = if path == "-" {
-            File::from(bu_sys::stdin()?.as_fd().try_clone_to_owned()?)
+        let layout = layout(o);
+        let mut line = if o.numeric {
+            (layout.numbers(&reading) + "\n").into_bytes()
         } else {
-            match File::open(path) {
-                Ok(f) => f,
-                Err(e) => {
-                    let _ = io::stderr().write_all(&open_failure(path, &e));
-                    status |= 2;
-                    continue;
-                }
-            }
+            let mut line = layout.line(&reading);
+            let columns = columns(&line);
+            // Blanks cover what is left of a longer line.
+            line.resize(line.len() + self.drawn.saturating_sub(columns), b' ');
+            self.drawn = columns;
+            line.push(b'\r');
+            line
         };
-        loop {
-            if display {
-                let next = meter.last + Duration::from_secs(1);
-                let wait = next.saturating_sub(meter.start.elapsed());
-                if !bu_sys::screen::poll_input(Some(input.as_fd()), wait)? {
-                    meter.show(false)?;
-                    continue;
-                }
-            }
-            let n = match input.read(&mut buf) {
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => {
-                    bu_diag::Diagnostics("pv").operand(path, bu_diag::file_error(&e));
-                    status |= 16;
-                    break;
-                }
-            };
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n])?;
-            out.flush()?;
-            meter.copied += n as u64;
-            if display {
-                meter.show(false)?
-            }
+        if done && !o.numeric {
+            line.push(b'\n');
         }
+        let _ = io::stderr().write_all(&line);
     }
-    if display {
-        meter.show(true)?
+
+    /// The line of -v.
+    fn stats(&self) {
+        if !self.options.stats {
+            return;
+        }
+        let rates = &self.rates;
+        let line = if rates.is_empty() {
+            "rate not measured\n".to_owned()
+        } else {
+            let scale = self.options.units.scale() as f64;
+            let mean = rates.iter().sum::<f64>() / rates.len() as f64;
+            let square = rates.iter().map(|r| (r - mean).powi(2)).sum::<f64>();
+            let spread = (square / rates.len() as f64).sqrt() * scale;
+            let low = rates.iter().copied().fold(f64::INFINITY, f64::min) * scale;
+            let high = rates.iter().copied().fold(0., f64::max) * scale;
+            let unit = self.options.units.rate();
+            format!(
+                "rate min/avg/max/mdev = {low:.3}/{:.3}/{high:.3}/{spread:.3} {unit}\n",
+                mean * scale
+            )
+        };
+        let _ = io::stderr().write_all(line.as_bytes());
     }
-    Ok(status)
 }
