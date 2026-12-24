@@ -345,7 +345,7 @@ The following settings are accepted and change nothing. Some say what is so in a
 .SH SESSION LOGS
 sudo can keep what a command reads and writes, and when, in a directory for each command. sudoreplay(8) lists and plays these logs, and those of the original. The record of the command in the authentication log and in logfile gets the ID of its log as TSID.
 .PP
-sudo stays behind while a command is logged, as sudo(8) says under TERMINALS. A command in a terminal then runs on a new pseudo\-terminal, also with use_pty off. What it reads from or writes to a file or a pipe goes through sudo, and the command itself has a pipe there. When sudo cannot make a log, the command does not run. When it cannot write any more, for example on a full disk, it ends the command. For sudoedit, the log is that of the editor.
+sudo stays behind while a command is logged, as sudo(8) says under TERMINALS. A command in a terminal then runs on a new pseudo\-terminal, also with use_pty off. What it reads from or writes to a file or a pipe goes through sudo, and the command itself has a pipe there. When sudo cannot write what came out of it, for example to a full disk, it says so, and its status is 1. sudo reads ahead, so the log of stdin can have more than the command read. If stdin is a file, the next program goes on where the command stopped, as in a loop of the shell over the lines of a file. What sudo has taken from a pipe is gone, as in the original, so give a command that needs no input </dev/null there. When sudo cannot make a log, or start what writes it, the command does not run. When it cannot write the log any more, for example on a full disk, it ends the command. For sudoedit, the log is that of the editor.
 .TP
 .B log_input, log_output
 Log what a command reads: ttyin and stdin. Log what it writes: ttyout, stdout, and stderr. Off by default. log_output also keeps what the terminal echoes, so typed text can be in it too.
@@ -354,7 +354,7 @@ Log what a command reads: ttyin and stdin. Log what it writes: ttyout, stdout, a
 Log one stream. ttyin and ttyout are the keyboard and the screen of the command. The others are its standard streams that are no terminal. A later log_input or log_output counts for all of its streams.
 .TP
 .B log_passwords
-Put passwords that are typed at the terminal into the log of ttyin. On by default. With !log_passwords, what is typed becomes stars as long as the last line on the screen has a question for a password, up to the end of the typed line. That is only a guess at what a password is.
+Put passwords that are typed at the terminal into the log of ttyin. On by default. With !log_passwords, what is typed becomes stars, up to the end of the typed line, if the last piece of output or the last line on the screen has a question for a password. That is only a guess at what a password is.
 .TP
 .B passprompt_regex
 The questions for a password that !log_passwords looks for: a list of extended regular expressions, to which += adds one and from which \-= takes one. (?i) in front of one leaves the case of letters out of it. The default is [Pp]assword[: ]*. An expression that is wrong is a mistake for which sudo refuses everyone, as MISTAKES says.
@@ -385,7 +385,7 @@ The owner and the group of the logs. The default is root, and with iolog_user th
 .B ignore_iolog_errors
 Run a command without its log if sudo cannot make the log, and let it go on if sudo cannot write it. Off by default.
 .PP
-These things are safer here than in the original. sudo refuses to put a log where somebody other than root, or than iolog_user, could change a directory on the way. A directory for all, such as /tmp, has to have the sticky bit. iolog_mode never lets the group or others change a directory of the logs, though the original does. If the file seq is lost or damaged, the next free number counts, and the original starts at 1 again and overwrites the first logs. When the log cannot be written any more, the original ends a command in a terminal, but lets one without a terminal go on.
+These things are safer here than in the original. sudo refuses to put a log where somebody other than root, or than iolog_user, could change a directory on the way. A directory for all, such as /tmp, has to have the sticky bit. iolog_mode never lets the group or others change a directory of the logs, though the original does. If the file seq is lost or damaged, the number after the highest one of all logs in iolog_dir is next, or a free one if that was the last, and the original starts at 1 again and overwrites the first logs. sudo refuses a file seq that has another name, because that can be the name of a file elsewhere. Input from a file that a logged command leaves unread is there for the next program, and the original takes it. When the log cannot be written any more, the original ends a command in a terminal, but lets one without a terminal go on.
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error. A missing file is one, and sudo names it and goes on.
 .SH MISTAKES

@@ -103,6 +103,8 @@ DATE is as for date(1), such as "10:01 am 9/17/2009", "17 Sep 2009", "2009\-09\-
 .TP
 .I /var/log/sudo\-io/00/00/01
 The log of the session 000001. It has the files log and log.json, about the command, timing, with each event, and stdin, stdout, stderr, ttyin, and ttyout.
+.PP
+All files of a log but log and log.json are compressed, or none is, and timing tells which. The original looks at each file, so it shows a compressed file that the command wrote into an uncompressed log as the text in it, and sudoreplay shows the bytes that were written.
 .SH EXIT STATUS
 0 for success, and 1 for an error or a session in which nothing was logged. In a list, a log that cannot be read does not count as an error.
 .SH EXAMPLES

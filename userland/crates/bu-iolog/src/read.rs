@@ -14,6 +14,8 @@ use std::{
 const TICK: Duration = Duration::from_millis(100);
 /// More than the arguments and the environments of a command can have.
 const HEAD: u64 = 1 << 26;
+/// How a file of gzip(1) starts: RFC 1952.
+const GZIP: [u8; 2] = [31, 139];
 /// No line of `timing` is longer.
 const LINE: usize = 4096;
 
@@ -93,6 +95,9 @@ impl Info {
 
 /// One log, read from the start.
 pub struct Reader {
+    dir: PathBuf,
+    /// Whether the files are compressed, once that is known.
+    packed: Option<bool>,
     timing: Source,
     streams: [Option<Source>; 5],
 }
@@ -109,10 +114,25 @@ impl Reader {
                 opened => Some(opened?),
             };
         }
+        let mut timing = source(timing.clone())?;
+        timing.start(None)?;
         Ok(Self {
-            timing: source(timing.clone())?,
+            dir: dir.to_owned(),
+            packed: None,
+            timing,
             streams,
         })
+    }
+    /// Whether the files of the log are compressed. All of them are, or none, and
+    /// `timing` tells: its text starts with a digit. The bytes of a stream do not,
+    /// since the command can have written a compressed file.
+    fn packed(&mut self) -> io::Result<bool> {
+        if let Some(packed) = self.packed {
+            return Ok(packed);
+        }
+        let mut first = [0];
+        File::open(self.dir.join("timing"))?.read_exact(&mut first)?;
+        Ok(*self.packed.insert(first[0] == GZIP[0]))
     }
     /// The next event. The error is a line that is not right, or what went wrong
     /// in reading it.
@@ -134,9 +154,13 @@ impl Reader {
         mut count: usize,
         mut show: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
+        let packed = self.packed()?;
         let Some(source) = &mut self.streams[stream as usize] else {
             return Ok(());
         };
+        if count > 0 && source.feed.is_none() {
+            source.start(Some(packed))?;
+        }
         while count > 0 {
             let bytes = source.fill()?;
             if bytes.is_empty() {
@@ -157,7 +181,10 @@ struct Source {
     /// The `timing` that says when a log is complete.
     live: Option<PathBuf>,
     complete: bool,
-    feed: Receiver<io::Result<Vec<u8>>>,
+    /// Whether the log is compressed, if the file itself does not say so.
+    packed: Option<bool>,
+    /// What the thread reads, once there is one.
+    feed: Option<Receiver<io::Result<Vec<u8>>>>,
     /// How much has come out of it.
     used: u64,
     chunk: Vec<u8>,
@@ -166,9 +193,11 @@ struct Source {
 impl Source {
     fn open(path: PathBuf, live: Option<PathBuf>) -> io::Result<Self> {
         let complete = live.as_deref().is_none_or(complete);
-        let file = File::open(&path)?;
+        // Whether it is there, and can be read.
+        File::open(&path)?;
         Ok(Self {
-            feed: start(file, 0),
+            feed: None,
+            packed: None,
             path,
             live,
             complete,
@@ -177,10 +206,19 @@ impl Source {
             at: 0,
         })
     }
+    /// Read it, without what has come out of it already.
+    fn start(&mut self, packed: Option<bool>) -> io::Result<()> {
+        self.packed = packed;
+        self.feed = Some(start(File::open(&self.path)?, packed, self.used)?);
+        Ok(())
+    }
     /// What comes next, which is empty at the end.
     fn fill(&mut self) -> io::Result<&[u8]> {
         while self.at == self.chunk.len() {
-            let end = match self.feed.recv() {
+            let Some(feed) = &self.feed else {
+                break;
+            };
+            let end = match feed.recv() {
                 Ok(Ok(chunk)) => {
                     self.used += chunk.len() as u64;
                     (self.chunk, self.at) = (chunk, 0);
@@ -199,7 +237,7 @@ impl Source {
             if !self.complete {
                 std::thread::sleep(TICK);
             }
-            self.feed = start(File::open(&self.path)?, self.used);
+            self.start(self.packed)?;
         }
         Ok(&self.chunk[self.at..])
     }
@@ -228,19 +266,23 @@ fn complete(timing: &Path) -> bool {
 }
 
 /// Read a file in another thread, without the bytes that are known already.
-fn start(file: File, skip: u64) -> Receiver<io::Result<Vec<u8>>> {
+fn start(
+    file: File,
+    packed: Option<bool>,
+    skip: u64,
+) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (sender, feed) = sync_channel(4);
-    std::thread::spawn(move || {
+    std::thread::Builder::new().spawn(move || {
         let mut out = Feed { sender, skip };
-        if let Err(e) = unpack(file, &mut out) {
+        if let Err(e) = unpack(file, packed, &mut out) {
             let _ = out.sender.send(Err(e));
         }
-    });
-    feed
+    })?;
+    Ok(feed)
 }
-fn unpack(file: File, out: &mut Feed) -> io::Result<()> {
+fn unpack(file: File, packed: Option<bool>, out: &mut Feed) -> io::Result<()> {
     let mut input = BufReader::with_capacity(1 << 16, file);
-    if input.fill_buf()?.starts_with(&[31, 139]) {
+    if packed != Some(false) && input.fill_buf()?.starts_with(&GZIP) {
         bu_flate::decode(&mut input, out, Format::Gzip, &mut Work::default()).map(drop)
     } else {
         io::copy(&mut input, out).map(drop)

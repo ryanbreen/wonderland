@@ -688,18 +688,23 @@ impl Call<'_> {
             env: &env,
         };
         let tape = self.tape(db, &permit, &scene)?;
-        self.allowed()?;
+        // Nothing follows in the log of an editor that does not start.
+        let over = |status| {
+            self.untape(tape.as_deref());
+            status
+        };
+        self.allowed().map_err(over)?;
 
         let mut drafts = Vec::new();
         for file in &files {
             match work.draft(Path::new(file)) {
                 Ok(draft) => drafts.push(draft),
-                Err(Bar::Nowhere) => return Err(fail(&[Bar::Nowhere.text().as_bytes()])),
+                Err(Bar::Nowhere) => return Err(over(fail(&[Bar::Nowhere.text().as_bytes()]))),
                 Err(bar) => say(&[file.as_bytes(), b": ", bar.text().as_bytes()]),
             }
         }
         if drafts.is_empty() {
-            return Ok(1);
+            return Ok(over(1));
         }
         let start = Start {
             name: name(),
@@ -721,7 +726,7 @@ impl Call<'_> {
         };
         let ran = work.run(&editor, &drafts, &start);
         self.untape(tape.as_deref());
-        let job::Outcome { end, told, late } = ran.map_err(|e| {
+        let job::Outcome { end, told, late, lost } = ran.map_err(|e| {
             let status = fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()]);
             // The editor may have saved something before that.
             for draft in &drafts {
@@ -734,7 +739,10 @@ impl Call<'_> {
         // tells it by a status above 128. One that was told to end can do the
         // same, and then end with any status.
         let whole = told.is_none() && !late && end.is_ok_and(|code| code <= 128);
-        let mut good = true;
+        let mut good = lost.is_none();
+        if let Some(why) = lost {
+            say(&[why.as_bytes()]);
+        }
         for draft in &drafts {
             good &= work.install(draft, whole);
         }

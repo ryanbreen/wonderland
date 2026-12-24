@@ -50,6 +50,9 @@ pub struct Outcome {
     /// could not be written. It may have caught that and ended as if nothing had
     /// happened.
     pub late: bool,
+    /// Why a stream of the caller did not get or give all that the command wrote
+    /// or read. The command itself had a pipe there and does not know.
+    pub lost: Option<String>,
 }
 
 /// The signals that go on to the command, unless the caller ignores them.
@@ -109,11 +112,17 @@ pub fn terminal() -> Option<File> {
 /// Run the command. `keyboard` is false for a command that starts in the
 /// background, which reads nothing from its standard input.
 pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
-    let end = follow(start, tty, keyboard)?.end;
+    let Outcome { end, lost, .. } = follow(start, tty, keyboard)?;
     if let Some(tell) = start.ended {
         tell(end);
     }
-    end.or_else(|sig| input::die(sig))
+    match lost {
+        Some(why) => {
+            super::complain(start.name, &[why.as_bytes()]);
+            Ok(1)
+        }
+        None => end.or_else(|sig| input::die(sig)),
+    }
 }
 
 /// The same, where the caller of this says what comes after the end.
@@ -186,7 +195,7 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
     };
     let ended = relay.work();
     relay.cook();
-    taps.finish();
+    let lost = taps.finish();
     let end = match ended? {
         (EXITED, code) => Ok(code),
         (_, sig) => Err(sig.into()),
@@ -195,6 +204,7 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
         end,
         told: relay.told,
         late: relay.over,
+        lost,
     })
 }
 
@@ -420,16 +430,21 @@ impl Relay<'_> {
     /// The last output, after the command has ended or stopped.
     fn finish(&mut self) {
         let mut copied = 0;
+        let mut blocked = false;
         while copied < REST {
-            self.put();
-            if !self.output.is_empty() {
-                // A terminal that takes nothing for a while loses the rest.
+            if !blocked {
+                self.put();
+            }
+            if !blocked && !self.output.is_empty() {
+                // A terminal that takes nothing for a while loses the rest, and
+                // the log still gets it.
                 let mut fds = [Ready::new(self.tty.as_fd(), false, true)];
                 match wait_ready(&mut fds, Some(GRACE)) {
-                    Ok(0) => return,
-                    Err(e) if !transient(&e) => return,
-                    _ => continue,
+                    Ok(0) => blocked = true,
+                    Err(e) if !transient(&e) => blocked = true,
+                    _ => {}
                 }
+                continue;
             }
             let mut buffer = [0; 8192];
             match self.master.read(&mut buffer) {
@@ -505,7 +520,9 @@ fn watch(
     mask.restore()?;
     let mut command = start.command();
     redirect(&mut command, &slave, keyboard)?;
-    taps.connect(&mut command);
+    if !taps.connect(&mut command) {
+        return Ok(());
+    }
     let terminal = slave.as_raw_fd();
     let child = match shell::fork()? {
         Fork::Child => {

@@ -138,6 +138,81 @@ def test_which_streams_are_logged():
     (LOGS / "seq").write_text("-\n")
     run(SUDO, "echo", "b")
     assert (log_of("00/00/01")["stdout"], log_of("00/00/02")["stdout"]) == (b"a\n", b"b\n")
+    policy("log_output, iolog_file=%{user}/%{seq}")
+    run(SUDO, "echo", "a")
+    run(SUDO, "echo", "b", uid=2001)
+    for word in ("c", "d"):
+        (LOGS / "seq").unlink(missing_ok=True)
+        run(SUDO, "echo", word)
+    logs = {str(file.parent.relative_to(LOGS)): text(file) for file in LOGS.rglob("stdout")}
+    assert logs == {"root/00/00/01": b"a\n", "ua/00/00/02": b"b\n", "root/00/00/03": b"c\n", "root/00/00/04": b"d\n"}, logs
+
+
+def test_the_streams_of_the_caller():
+    policy("log_input, log_output")
+    # A shell reads its next line where the command stopped.
+    put("/srv/lines", "".join(f"{number}\n" for number in range(30000)))
+    script = f"for x in 1 2 3; do read a; echo $a; {SUDO} true; {SUDO} head -c 2 -; done; {SUDO} wc -l; cat"
+    with open("/srv/lines") as lines:
+        # head(1) reads 2 bytes here, and nothing ahead of them.
+        found = run("sh", "-c", script, stdin=lines)
+    assert found == (0, b"0\n1\n2\n3\n4\n5\n29994\n", b""), found
+    # Neither a file that cannot take the output nor one without input is lost.
+    with open("/dev/full", "wb") as full:
+        for name, more in (("output", ""), ("error", ">&2")):
+            pipes = {"stdout": full if name == "output" else subprocess.PIPE,
+                     "stderr": full if name == "error" else subprocess.PIPE}
+            done = subprocess.run([SUDO, "sh", "-c", f"echo example {more}"], stdin=subprocess.DEVNULL, **pipes)
+            assert done.returncode == 1, name
+            if name == "output":
+                assert done.stderr == b"sudo: unable to write to standard output: No space left on device\n", done
+            t = Terminal("/bin/sh", "-c", f"exec {SUDO} sh -c 'echo example {more}' {1 + (name == 'error')}>/dev/full")
+            assert (b"unable to write to standard output: No space" in t.end(1)) == (name == "output"), name
+    directory = os.open("/", os.O_RDONLY)
+    status, out, err = run(SUDO, "cat", stdin=directory)
+    assert status == 1 and b"Is a directory" in err, (status, out, err)
+    assert run(SUDO, "true", stdin=directory)[0] == 0
+    os.close(directory)
+
+
+def test_a_command_never_runs_without_its_log():
+    policy("log_input, log_output, command_timeout=1m")
+    after = Path("/srv/after")
+    outcomes = set()
+    for terminal in (False, True):
+        for room in range(1, 9):
+            after.unlink(missing_ok=True)
+            crowd = []
+            try:
+                # The container has a limit, and nothing new starts at it.
+                while True:
+                    done = threading.Event()
+                    thread = threading.Thread(target=done.wait)
+                    crowd.append((done, thread))
+                    thread.start()
+            except RuntimeError:
+                crowd.pop()
+
+            def leave(some):
+                for done, thread in some:
+                    done.set()
+                    thread.join()
+
+            leave(crowd[:room])
+            try:
+                if terminal:
+                    t = Terminal("/bin/sh", "-c", f"exec {SUDO} sh -c 'echo > /srv/after' < /dev/null")
+                    t.end()
+                    status = t.child.returncode
+                else:
+                    status = run(SUDO, "sh", "-c", "echo > /srv/after")[0]
+            finally:
+                leave(crowd[room:])
+            assert after.exists() == (status == 0), (terminal, room, status)
+            outcomes.add((terminal, status))
+    assert outcomes == {(False, 0), (False, 1), (True, 0), (True, 1)}, outcomes
+    # Each log says that nothing follows.
+    assert all(os.stat(file).st_mode & 0o222 == 0 for file in LOGS.rglob("timing"))
 
 
 def test_passwords():
@@ -148,6 +223,11 @@ def test_passwords():
         t = Terminal(SUDO, "sh", "-c", script, uid=2001)
         t.expect(b"Password: ").send(b"secret\r").expect(b"name: ").send(b"plain\r").end(0)
         assert log_of()["ttyin"] == typed, (settings, log_of())
+    # The question can be a line of its own.
+    policy("log_input, !log_passwords")
+    t = Terminal(SUDO, "sh", "-c", "stty -echo; echo 'Enter password:'; read x; stty echo; echo name:; read y", uid=2001)
+    t.expect(b"password:\r\n").send(b"secret\r").expect(b"name:\r\n").send(b"plain\r").end(0)
+    assert log_of()["ttyin"] == b"******\rplain\r", log_of()
 
 
 def test_a_log_that_cannot_be_written():
@@ -176,6 +256,8 @@ def test_a_log_that_cannot_be_written():
     start = time.monotonic()
     err = run(SUDO, "sh", "-c", script)[2]
     assert err == b"sudo: unable to write to I/O log file: No space left on device\n", err
+    # Nothing follows in that log.
+    assert os.stat("/small/io/00/00/01/timing").st_mode & 0o222 == 0
     shutil.rmtree("/small/io")
     seen = Terminal(SUDO, "sh", "-c", script, uid=2001).end()
     assert b"sudo: unable to write to I/O log file: No space left on device" in seen, seen[-200:]
@@ -220,6 +302,11 @@ def test_sudoedit():
     lists = [run(reader, "-l")[1] for reader in READERS]
     assert lists[0] == lists[1] and lists[0].endswith(b" ; COMMAND=/srv/editor -- /srv/file\n"), lists
     assert b"saved\r\n" in log_of()["ttyout"]
+    # No editor starts here, and the log says so.
+    status, _, err = run(SUDO, "-e", "/dev/null", uid=2001, env={"SUDO_EDITOR": "/srv/editor"})
+    assert status == 1 and b"/dev/null: " in err, (status, err)
+    assert os.stat(LOGS / "00/00/02/timing").st_mode & 0o222 == 0
+    assert run(REPLAY, "-F", "-n", "000002") == (1, b"Replaying sudo session: /srv/editor -- /dev/null\r\n", b"")
 
 
 def hand(name, timing, head="1000000000:al:bo::/dev/tty1:24:80", **streams):
@@ -281,6 +368,15 @@ def test_playing_what_is_still_written():
     assert child.wait(10) == 0
     out = player.communicate(timeout=10)[0]
     assert player.returncode == 0 and out.endswith(b"echo ba\nb\n\r\n"), out
+
+
+def test_a_compressed_file_in_a_log():
+    for settings in ("log_output", "log_output, !compress_io"):
+        policy(settings)
+        packed = run(SUDO, "sh", "-c", "echo hello | gzip -n")[1]
+        assert packed[:2] == b"\x1f\x8b"
+        status, out, err = run(REPLAY, "-n", "000001")
+        assert status == 0 and out.endswith(b"gzip -n" + packed + b"\r\n"), (settings, out, err)
 
 
 def test_faults_in_a_log():

@@ -7,7 +7,7 @@ use std::{
     fs::{File, Permissions},
     io::{self, Write},
     os::unix::fs::PermissionsExt,
-    sync::Mutex,
+    sync::{Mutex, MutexGuard},
     time::Instant,
 };
 
@@ -113,16 +113,17 @@ impl Tape {
         self.streams[stream as usize]
     }
     fn with(&self, act: impl FnOnce(&mut Inner) -> io::Result<()>) {
-        // A thread that ended in the middle of a write leaves a log that lacks
-        // the end, as after any failure.
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = self.lock();
         if inner.done || inner.failed.is_some() {
             return;
         }
-        if let Err(e) = act(&mut inner) {
-            let why = bu_diag::file_error(&e);
-            inner.failed = Some(format!("unable to write to I/O log file: {why}"));
-        }
+        let done = act(&mut inner);
+        inner.note_failure(done);
+    }
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // A thread that ended in the middle of a write leaves a log that lacks
+        // the end, as after any failure.
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// What the command read or wrote.
     pub fn data(&self, stream: Stream, bytes: &[u8]) {
@@ -166,26 +167,42 @@ impl Tape {
     }
     /// Why the log could not be written.
     pub fn failure(&self) -> Option<String> {
-        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.failed.clone()
+        self.lock().failed.clone()
     }
     /// Whether the command may go on.
     pub fn good(&self) -> bool {
         self.lenient || self.failure().is_none()
     }
-    /// Write what is left, and mark the log as complete.
-    pub fn finish(&self) {
-        self.with(|inner| {
-            inner.done = true;
-            inner.flush()?;
+    /// Write what is left, and mark the log as complete. One that could not be
+    /// written gets the mark too, since nothing will follow. The answer is why
+    /// that happened, the first time that this is called.
+    pub fn finish(&self) -> Option<String> {
+        let mut inner = self.lock();
+        if std::mem::replace(&mut inner.done, true) {
+            return None;
+        }
+        let written = match inner.failed {
+            Some(_) => Ok(()),
+            None => inner.flush(),
+        };
+        let mark = || {
             let timing = &inner.timing.file;
             let mode = timing.metadata()?.permissions().mode();
             timing.set_permissions(Permissions::from_mode(mode & 0o444))
-        });
+        };
+        let marked = mark();
+        inner.note_failure(written.and(marked));
+        inner.failed.clone()
     }
 }
 
 impl Inner {
+    fn note_failure(&mut self, done: io::Result<()>) {
+        if let Err(e) = done {
+            let why = bu_diag::file_error(&e);
+            self.failed = Some(format!("unable to write to I/O log file: {why}"));
+        }
+    }
     fn record(&mut self, stream: Stream, bytes: &[u8]) -> io::Result<()> {
         let Some(file) = &mut self.files[stream as usize] else {
             return Ok(());
@@ -247,7 +264,12 @@ struct Hidden {
     on: bool,
 }
 impl Hidden {
+    /// A question counts anywhere in what came last, since a line break can
+    /// follow it. One that came in parts counts on the last line.
     fn show(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.on && bytes.iter().all(|b| matches!(b, b'\r' | b'\n')) {
+            return Ok(());
+        }
         let end = bytes.iter().rposition(|b| matches!(b, b'\n'));
         if let Some(end) = end {
             self.line.clear();
@@ -260,7 +282,9 @@ impl Hidden {
         self.on = false;
         for prompt in &self.prompts {
             // A search that gives up says nothing, so the input stays out.
-            self.on |= prompt.is_match_bytes(&self.line).unwrap_or(true);
+            for text in [&self.line[..], bytes] {
+                self.on = self.on || prompt.is_match_bytes(text).unwrap_or(true);
+            }
         }
         Ok(())
     }
@@ -298,10 +322,16 @@ fn passwords_get_stars() {
     assert!(on(b"x\r\nPassword: "));
     assert!(!on(b"pass"));
     assert!(on(b"pass\nPIN: "));
-    assert!(!on(b"Password: \r\nname: "));
+    assert!(on(b"Password: \r\nname: "));
+    assert!(!on(b"\r\nname: "));
     // A question can come in two parts, and the echo of a character after it.
     hidden.show(b"pass").unwrap();
     hidden.show(b"word:").unwrap();
     hidden.show(b"*").unwrap();
     assert!(hidden.on);
+    // Its line break can come later, but the one after the answer ends it.
+    hidden.show(b"\r\n").unwrap();
+    assert_eq!(hidden.cover(b"ab\r"), b"**\r");
+    hidden.show(b"\r\n").unwrap();
+    assert!(!hidden.on);
 }

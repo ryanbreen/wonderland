@@ -4,6 +4,7 @@
 use bu_sys::{accounts::lock_whole_file, Entry};
 use bu_time::{Timestamp, Zone};
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{File, Permissions},
     io::{self, Read, Write},
@@ -172,7 +173,8 @@ impl Place<'_> {
             file => file.map_err(failed)?,
         };
         let meta = file.metadata().map_err(failed)?;
-        if !meta.is_file() || !self.trusts(meta.uid()) {
+        // Another name could be that of a file which has nothing to do with this.
+        if !meta.is_file() || meta.nlink() != 1 || !self.trusts(meta.uid()) {
             return Err(failed(io::ErrorKind::PermissionDenied.into()));
         }
         // One sudo after the other. The end of this function lets the next go on,
@@ -181,19 +183,16 @@ impl Place<'_> {
         let mut text = Vec::new();
         let read = entry().open_read_nofollow().map_err(failed)?;
         (&read).take(16).read_to_end(&mut text).map_err(failed)?;
-        let there = |number: u64| {
-            let name = path(number);
-            let entry = Entry {
-                parent: Some(dir),
-                name: Path::new(&name),
-            };
-            entry.status().is_ok()
-        };
         let next = match value(&text) {
             Some(before) if before < last => before + 1,
             Some(_) => 1,
             // Without the number, no log is lost while there is room.
-            None => (1..=last).find(|&number| !there(number)).unwrap_or(1),
+            None => {
+                let used = used(&way.path).map_err(|why| format!("unable to number a log: {why}"))?;
+                let highest = used.range(..=last).next_back().copied().unwrap_or(0);
+                let free = || (1..=last).find(|number| !used.contains(number)).unwrap_or(1);
+                if highest < last { highest + 1 } else { free() }
+            }
         };
         let path = path(next);
         file.set_len(0).map_err(failed)?;
@@ -232,6 +231,37 @@ fn path(mut number: u64) -> String {
     }
     let pair = |at: usize| String::from_utf8_lossy(&digits[at..at + 2]).into_owned();
     format!("{}/{}/{}", pair(0), pair(2), pair(4))
+}
+/// The numbers of the logs below a directory, whatever else is in their paths.
+fn used(root: &Path) -> Result<BTreeSet<u64>, String> {
+    let mut out = BTreeSet::new();
+    let mut open = vec![PathBuf::new()];
+    while let Some(dir) = open.pop() {
+        let failed = |e| format!("{}: {}", root.join(&dir).display(), text(&e));
+        let entries = match std::fs::read_dir(root.join(&dir)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            entries => entries.map_err(failed)?,
+        };
+        let mut log = false;
+        for entry in entries {
+            let entry = entry.map_err(failed)?;
+            if entry.file_type().map_err(failed)?.is_dir() {
+                open.push(dir.join(entry.file_name()));
+            } else {
+                log = true;
+            }
+        }
+        out.extend(numbered(dir.as_os_str().as_bytes()).filter(|_| log));
+    }
+    Ok(out)
+}
+/// The last `00/00/01` in a path.
+fn numbered(path: &[u8]) -> Option<u64> {
+    path.windows(8).rev().find_map(|part| {
+        let digits = [&part[..2], &part[3..5], &part[6..]].concat();
+        let upper = digits.iter().all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
+        value(&digits).filter(|_| upper && part[2] == b'/' && part[5] == b'/')
+    })
 }
 fn value(text: &[u8]) -> Option<u64> {
     let text = std::str::from_utf8(text.strip_suffix(b"\n").unwrap_or(text)).ok()?;
@@ -408,7 +438,9 @@ mod tests {
             time: Timestamp::new(0, 0).unwrap(),
             zone: &Zone::utc(),
         };
-        place.make(&names).map(|home| home.id)
+        let home = place.make(&names)?;
+        let _ = place.create(&home.dir, "log");
+        Ok(home.id)
     }
 
     #[test]
@@ -423,8 +455,19 @@ mod tests {
         assert_eq!(id("%{seq}", 3), "000003");
         assert_eq!(id("%{seq}", 3), "000001");
         std::fs::write(io.join("seq"), "b-d").unwrap();
-        // 2 is free, since that log had another place.
-        assert_eq!(id("%{seq}", 3), "000002");
+        // Each log counts, whatever its place. With no number above them left, a
+        // free one is next.
+        assert_eq!(id("%{seq}", 9), "000004");
+        std::fs::remove_dir_all(io.join("00/00/03")).unwrap();
+        std::fs::remove_file(io.join("seq")).unwrap();
+        assert_eq!(id("b-%{seq}.log", 4), "b-00/00/03.log");
+        std::fs::remove_file(io.join("seq")).unwrap();
+        std::fs::write(root.join("mine"), "text").unwrap();
+        std::fs::hard_link(root.join("mine"), io.join("seq")).unwrap();
+        assert!(at(&root, "%{seq}", 9).unwrap_err().ends_with("seq: Permission denied"));
+        assert_eq!(std::fs::read(root.join("mine")).unwrap(), b"text");
+        std::fs::remove_file(io.join("seq")).unwrap();
+        assert_eq!(id("%{seq}", 9), "000005");
         assert_eq!(id("//%{command}//%{runas_user}-%{runas_group}/", 3), "sh//root-wheel");
         let names = [id("x/XXXXXX", 3), id("x/XXXXXX", 3)];
         assert!(names[0] != names[1] && names.iter().all(|name| name.len() == 8));
@@ -439,6 +482,8 @@ mod tests {
 
     #[test]
     fn numbers_have_36_digits() {
+        assert_eq!(numbered(b"al/26/12/24/00/0A/01"), Some(10 * 36 * 36 + 1));
+        assert_eq!((numbered(b"00/00/0a"), numbered(b"000/00/01"), numbered(b"0/00/01")), (None, Some(1), None));
         assert_eq!((path(1), path(LAST)), ("00/00/01".into(), "ZZ/ZZ/ZZ".into()));
         assert_eq!(value(b"00000Z\n"), Some(35));
         for bad in [&b""[..], b"000001x", b"-1", b"0 1", b"\xff"] {

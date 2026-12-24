@@ -67,17 +67,15 @@ pub fn stand_by(
     };
     let taps = taps.start();
     let late = timeout.map(|timeout| Instant::now() + timeout);
-    if let Some(timeout) = timeout {
-        // It wakes the wait below, which looks at the time itself.
-        ring(timeout)?;
-    }
     let wait = || mask.suspend_without(watched);
     let outcome = taps.and_then(|taps| {
-        let outcome = supervise(child, counts, late, tape.map(Arc::as_ref), wait);
-        if outcome.is_ok() {
-            taps.finish();
+        if let Some(timeout) = timeout {
+            // It wakes the wait, which looks at the time itself.
+            ring(timeout)?;
         }
-        outcome
+        let mut outcome = supervise(child, counts, late, tape.map(Arc::as_ref), wait)?;
+        outcome.lost = taps.finish();
+        Ok(outcome)
     });
     if outcome.is_err() {
         // The child does not go on without its sudo.
@@ -154,6 +152,7 @@ fn supervise(
                 told,
                 // It can have ended while sudo was stopped.
                 late: over || due(late),
+                lost: None,
             });
         }
         if changed.is_some() {

@@ -236,7 +236,9 @@ impl Start<'_> {
             Session::Same => return self.replace(self.command()),
             Session::Taped(taps) => {
                 let mut command = self.command();
-                taps.connect(&mut command);
+                if !taps.connect(&mut command) {
+                    return 1;
+                }
                 return self.replace(command);
             }
             Session::New => self.supervise(),

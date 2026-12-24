@@ -968,11 +968,16 @@ impl Call<'_> {
             env: &env,
         };
         let tape = self.tape(db, &permit, &scene)?;
+        // Nothing follows in the log of a command that does not start.
+        let over = |status| {
+            self.untape(tape.as_deref());
+            status
+        };
         self.regroup(&mut target.account, group);
-        self.allowed()?;
+        self.allowed().map_err(over)?;
         if request.background {
             match shell::fork()
-                .map_err(|e| fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()]))?
+                .map_err(|e| over(fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()])))?
             {
                 Fork::Parent(_) => return Ok(0),
                 Fork::Child => {}
@@ -982,7 +987,7 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self.open(path, &permit.digests)?;
+        let (file, _open) = self.open(path, &permit.digests).map_err(over)?;
         let start = Start {
             name: name(),
             account: &target.account,
@@ -1005,17 +1010,20 @@ impl Call<'_> {
         let wanted = self.defaults.use_pty || tape.is_some();
         let waits = self.defaults.mail_always || self.defaults.log_exit_status || tape.is_some();
         match job::terminal().filter(|_| wanted) {
-            Some(tty) => Ok(start.run(Session::Job(tty, !request.background))),
+            Some(tty) => Ok(over(start.run(Session::Job(tty, !request.background)))),
             None if waits || start.timeout.is_some() => {
                 let run = |taps| {
                     start.run(Session::Taped(taps));
                     1
                 };
-                let end = wait::stand_by(run, start.timeout, start.tape)
-                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?
-                    .end;
+                let failed = |e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]);
+                let ran = wait::stand_by(run, start.timeout, start.tape);
+                let job::Outcome { end, lost, .. } = ran.map_err(|e| over(failed(e)))?;
                 tell(end);
-                end.or_else(|sig| input::die(sig))
+                match lost {
+                    Some(why) => Err(fail(&[why.as_bytes()])),
+                    None => end.or_else(|sig| input::die(sig)),
+                }
             }
             None => {
                 // This returns only when the command could not start.

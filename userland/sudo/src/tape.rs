@@ -136,13 +136,10 @@ impl Call<'_> {
         owner
     }
 
-    /// Complete the log, and say so if that did not go as it should.
+    /// Complete the log, and say so if that did not go as it should. Every way
+    /// out after `tape` comes through here, and a second time does nothing.
     pub fn untape(&self, tape: Option<&Tape>) {
-        let Some(tape) = tape else {
-            return;
-        };
-        tape.finish();
-        if let Some(why) = tape.failure() {
+        if let Some(why) = tape.and_then(Tape::finish) {
             say(&[why.as_bytes()]);
             self.tell(Matter::Other, Some(why.as_bytes()));
         }
