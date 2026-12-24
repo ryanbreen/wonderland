@@ -32,20 +32,48 @@ struct Key {
     place: Place,
     login: Option<(Vec<u8>, Vec<u8>)>,
     options: Vec<crate::options::Given>,
-    /// Whether a connection without TLS gets some: --ssl and --ssl-reqd.
-    tls: Vec<crate::options::Given>,
+    tls: Upgrade,
+}
+/// Whether a connection without TLS gets some.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Upgrade {
+    No,
+    /// If the server can.
+    Try,
+    Must,
+}
+impl Upgrade {
+    /// As in the reference, --ssl-reqd counts before --ssl, and --ssl before
+    /// --ftp-ssl-control, whatever their order.
+    pub(crate) fn read(opts: &Options) -> Self {
+        if opts.has("ssl-reqd") {
+            Self::Must
+        } else if opts.has("ssl") {
+            Self::Try
+        } else if opts.has("ftp-ssl-control") {
+            Self::Must
+        } else {
+            Self::No
+        }
+    }
 }
 const SHAPE: &[&str] = &["login-options", "oauth2-bearer", "sasl-authzid", "sasl-ir"];
 impl Key {
     /// Whether a connection with this key serves a transfer with another one.
-    /// Without TLS, that is up to the options about TLS only if the transfer
-    /// asks for it.
+    /// The other options about TLS count only if the transfer asks for TLS. One
+    /// that does not ask can use a connection with TLS, so that its login does
+    /// not go over a new one in the clear.
     fn serves(&self, other: &Self, secure: bool) -> bool {
-        let same = self.place == other.place && self.tls == other.tls;
-        self.name == other.name
+        let fits = match other.tls {
+            Upgrade::No => self.place.bare_eq(&other.place),
+            // The reference takes any connection without TLS here, even if the
+            // server has TLS. This one asked for it before.
+            Upgrade::Try => self.place == other.place && (secure || self.tls == other.tls),
+            Upgrade::Must => self.place == other.place && secure,
+        };
+        fits && self.name == other.name
             && self.login == other.login
             && self.options == other.options
-            && (same || !secure && other.tls.is_empty() && self.place.bare_eq(&other.place))
     }
 }
 
@@ -101,7 +129,11 @@ impl Talk {
             place: Place::new(opts, url, path, true)?,
             login: login::find(opts, url)?,
             options: opts.uses(SHAPE).collect(),
-            tls: opts.uses(&["ssl", "ssl-reqd"]).collect(),
+            tls: if secure {
+                Upgrade::Must
+            } else {
+                Upgrade::read(opts)
+            },
         };
         let mut waiting = this.pool.1.iter();
         let serves = |talk: &Self| !talk.bound && talk.key.serves(&key, talk.secure);

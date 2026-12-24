@@ -6,7 +6,7 @@ use super::{
     options::Options,
     output::FULL,
     sasl::{self, Login, Turn},
-    talk::{failed, Talk, URL, WEIRD},
+    talk::{failed, Talk, Upgrade, URL, WEIRD},
     trace,
     transfer::{sending, transport, Try},
     Result,
@@ -107,9 +107,10 @@ fn greet(
             .map(|fields| fields[1].as_bytes().to_vec());
         hello = node.unwrap_or_else(|| b"localhost".to_vec());
     }
-    let must = opts.has("ssl-reqd");
+    let tls = Upgrade::read(opts);
+    let must = tls == Upgrade::Must;
     let mut offered = extend(this, &hello, must, talk)?;
-    if !talk.secure && (must || opts.has("ssl")) {
+    if !talk.secure && tls != Upgrade::No {
         if talk.flags & TLS == 0 {
             if must {
                 return Err(failed(64, "STARTTLS not supported.".into()));

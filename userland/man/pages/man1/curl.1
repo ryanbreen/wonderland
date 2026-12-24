@@ -571,7 +571,7 @@ of the user.
 .B \-\-ssl, \-\-ssl\-reqd, \-\-ftp\-ssl\-control, \-\-ftp\-ssl\-ccc, \-\-ftp\-ssl\-ccc\-mode MODE
 FTP over TLS is unsupported, so the second and the third end an FTP transfer with
 status 64 before any login. The first goes on without TLS. None of them matters
-for HTTPS.
+for HTTPS. The first three count for mail too.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
@@ -611,8 +611,15 @@ gives another command.
 secures the connection of a smtp URL with STARTTLS before it sends anything
 else, and ends with status 64 when the server cannot.
 .B \-\-ssl
-goes on without TLS then. A server that says more than its go-ahead before TLS
-starts ends the transfer.
+goes on without TLS then.
+.B \-\-ftp\-ssl\-control
+is like
+.B \-\-ssl\-reqd
+here, but
+.B \-\-ssl
+overrides it, before or after it. A server that says more than its go-ahead
+before TLS starts ends the transfer. A later mail with the same login can go over
+a connection that has TLS, even if it does not ask for TLS.
 .PP
 With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5,
 PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with

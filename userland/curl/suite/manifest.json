@@ -5698,6 +5698,156 @@
       }
     },
     {
+      "id": "smtp-tls-control",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ftp-ssl-control",
+        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "mail"
+    },
+    {
+      "id": "smtp-tls-control-absent",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ftp-ssl-control",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "mail"
+    },
+    {
+      "id": "smtp-tls-control-try",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl",
+        "--ftp-ssl-control",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "mail"
+    },
+    {
+      "id": "smtp-tls-control-next",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "--no-progress-meter",
+        "-k",
+        "--ftp-ssl-control",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "mail"
+    },
+    {
+      "id": "smtp-tls-kept",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "mail"
+    },
+    {
       "id": "smtps-mail",
       "argv": [
         "--no-progress-meter",
