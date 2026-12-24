@@ -185,6 +185,11 @@ impl Volume<'_> {
             return Ok(false);
         }
         let named = word(&inode, 26) != 0;
+        // A checksum that fits shows that the count of links is what the system
+        // wrote. Without one, the full check settles what a directory names.
+        if !named && !self.disk.has_sums() && self.is_live(n, &inode)? {
+            return Ok(false);
+        }
         let id = |low, high| word(&inode, low) | word(&inode, high) << 16;
         said.push(format!(
             "{} orphaned inode {n} (uid={}, gid={}, mode=0{:o}, size={})",

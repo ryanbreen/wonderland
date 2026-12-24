@@ -247,11 +247,6 @@ impl Volume<'_> {
         put32(&mut self.disk.sb, 16, free);
         Ok(())
     }
-    /// Whether the bitmap says that an inode is in use.
-    pub fn marked(&mut self, n: usize) -> Result<bool> {
-        let map = self.stored((n - 1) / self.disk.ipg, Of::Inodes)?.map;
-        Ok(bit(&map, (n - 1) % self.disk.ipg))
-    }
     /// Take an inode that a repair removed out of the bitmap and the counts,
     /// unless the bitmap is damaged.
     pub fn free_inode(&mut self, n: usize, directory: bool) -> Result<bool> {

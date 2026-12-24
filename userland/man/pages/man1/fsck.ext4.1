@@ -68,7 +68,8 @@ the check stops with status 4.
 .PP
 When a damaged journal may give up a block that a file has now, copying the older
 contents there could destroy the file. Then nothing is copied, the journal stays, and
-the check ends with status 4. The original copies the block. The journal is also left
+the check ends with status 4. The original copies the block. A file with a count of
+links of zero counts when a directory names it. The journal is also left
 when it asks for a feature that this check does not know, with status 8, and when the
 image has been mounted since the check began.
 .SH REPAIRS
@@ -97,8 +98,8 @@ with # and their number as the name, a missing
 and one that is no directory. When a file there has the name already, ~ and a number
 follow. The original makes a second entry with the same name.
 .IP \(bu 2
-a file with a count of links of zero that a directory names and the map of inodes has
-in use: it gets its count back, where the original deletes it
+a file with a count of links of zero that a directory names: it gets its count back,
+as LINK COUNTS OF ZERO says
 .IP \(bu 2
 wrong counts of links, wrong maps of blocks and inodes, and wrong totals and
 checksums of a group or of the volume
@@ -112,6 +113,19 @@ check is a full one, and the status is 4. When blocks could be freed that someth
 still uses, the maps are not repaired, and the check says that it ends there. On a
 terminal, control characters in the names of files and in the label of the volume
 are spelled out.
+.SH "LINK COUNTS OF ZERO"
+An inode with a count of links of zero is a file all the same when a directory names
+it, or when one that cannot be read might, whatever the map of inodes says. It gets its
+count and its place in the map back. The original removes the name and frees the blocks.
+.PP
+Only a time of deletion in the inode shows that the file was deleted: then the name
+goes. A deleted file without that time that still has its name comes back here, and can
+be deleted again. If its blocks belong to another file by now, they are claimed twice,
+and both files are left as they are, with status 4.
+.PP
+A file in the list of files that were open is deleted when its count is zero and the
+checksum of the inode fits. On a volume without checksums it is kept when a directory
+names it.
 .SH "EXIT STATUS"
 .TP
 .B 0

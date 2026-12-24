@@ -302,13 +302,9 @@ impl Volume<'_> {
                 return Ok(false);
             }
         }
-        if word(inode, 26) == 0 && n >= first {
+        // Where only the count of links is wrong, that is set right with the others.
+        if n >= first && !self.is_live(n, inode)? {
             if mode(inode) != 0 && long(inode, 20) == 0 {
-                if self.is_named(n)? {
-                    // Only the count of links is wrong, and that is set right with
-                    // the others.
-                    return Ok(true);
-                }
                 let text = format!("Deleted inode {n} has zero dtime.");
                 if self.ask(Problem::new(text))? {
                     put32(inode, 20, self.time);
@@ -367,12 +363,22 @@ impl Volume<'_> {
         }
         Ok(true)
     }
-    /// Whether an inode without links or a time of deletion is a file all the
-    /// same: its bitmap says that it is in use, and a directory names it, or one
-    /// that could cannot be read.
-    fn is_named(&mut self, n: usize) -> Result<bool> {
-        if !self.marked(n)? {
+    /// Whether an inode says that it is no file, or that it was deleted. A small
+    /// number in the place of that time is the next one in the chain of orphans,
+    /// and some of those are files that were being cut short.
+    fn is_gone(&self, inode: &[u8]) -> bool {
+        word(inode, 26) == 0 && (mode(inode) == 0 || long(inode, 20) > self.inodes())
+    }
+    /// Whether an inode is a file. One without links is, unless it has a time of
+    /// deletion, when a directory names it, or one that cannot be read might. What
+    /// its bitmap says does not count: a file kept by mistake can be deleted again,
+    /// and one deleted by mistake is gone.
+    pub fn is_live(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        if self.is_gone(inode) {
             return Ok(false);
+        }
+        if word(inode, 26) != 0 {
+            return Ok(true);
         }
         let named = self.names()?;
         Ok(named[n] != 0 || named[0] != 0)
@@ -730,6 +736,8 @@ impl Volume<'_> {
     }
     fn read_names(&mut self) -> Result<Vec<u8>> {
         let mut named = vec![0; self.inodes() + 1];
+        // The inodes that are directories, or were.
+        let mut found = vec![false; named.len()];
         let bytes = self.disk.inode_bytes();
         for g in 0..self.count() {
             let group = self.group(g);
@@ -738,10 +746,14 @@ impl Volume<'_> {
             }
             let table = self.run(group.table, self.disk.table)?;
             for (i, inode) in table.chunks_exact(bytes).take(self.disk.ipg).enumerate() {
-                if kind(inode) != 2 || word(inode, 26) == 0 {
+                if kind(inode) != 2 {
                     continue;
                 }
                 let n = g * self.disk.ipg + i + 1;
+                found[n] = true;
+                if self.is_gone(inode) {
+                    continue;
+                }
                 let mut entries = Vec::new();
                 // What cannot be read names nothing.
                 let Ok(runs) = self.disk.map(self.f, n, inode) else {
@@ -759,12 +771,21 @@ impl Volume<'_> {
                         }
                     }
                 }
-                for entry in entries.iter().filter(|entry| entry.inode != 0) {
+                for entry in &entries {
+                    // Its own "." does not show that anything leads to it.
+                    if entry.inode == 0 || entry.inode == n {
+                        continue;
+                    }
                     if let Some(kinds) = named.get_mut(entry.inode) {
                         *kinds |= 1 << (entry.kind & 7);
                     }
                 }
             }
+        }
+        // The names in one whose own type is damaged, or whose group says that it
+        // was never used, are missing as well.
+        if (1..named.len()).any(|n| named[n] & 1 << 2 != 0 && !found[n]) {
+            named[0] = 1;
         }
         Ok(named)
     }

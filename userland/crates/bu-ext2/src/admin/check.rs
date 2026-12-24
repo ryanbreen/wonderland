@@ -770,7 +770,10 @@ pub(super) mod tests {
     /// A volume of 4 MiB with one file of two blocks, /file, inode 12. Gives
     /// the place of the inode and that of the type in the directory entry.
     pub(in crate::admin) fn volume(name: &str) -> (File, usize, usize) {
-        let mut f = image(name, Format::default());
+        volume_of(name, Format::default())
+    }
+    fn volume_of(name: &str, options: Format) -> (File, usize, usize) {
+        let mut f = image(name, options);
         let sb = read(&mut f, 1024, 1024).unwrap();
         let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
         let root = long(&read(&mut f, table + word(&sb, 88) + 40, 4).unwrap(), 0) * 1024;
@@ -817,6 +820,30 @@ pub(super) mod tests {
         let plan = options.plan().unwrap();
         plan.write(&mut f, Medium::Fresh).unwrap();
         f
+    }
+
+    /// With a journal of 1 MiB.
+    fn journaled() -> Format<'static> {
+        Format {
+            compat: JOURNAL,
+            journal: Some(1024),
+            ..Format::default()
+        }
+    }
+    /// The blocks of the journal.
+    fn journal_of(f: &mut File) -> Vec<usize> {
+        let disk = Disk::open(f, How::default()).unwrap();
+        let table = long(&read(f, 2048, 32).unwrap(), 8) * 1024;
+        let inode = read(f, table + 7 * word(&disk.sb, 88), 128).unwrap();
+        let runs = disk.map(f, 8, &inode).unwrap();
+        let runs = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
+        runs.flat_map(|run| run.block..run.block + run.count)
+            .collect()
+    }
+    /// Write words of the journal, which begin with their highest byte.
+    fn put_words(f: &mut File, block: usize, at: usize, words: &[u32]) {
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
+        write(f, block * 1024 + at, &bytes).unwrap();
     }
 
     #[test]
@@ -885,6 +912,11 @@ pub(super) mod tests {
     fn a_file_whose_links_were_lost_keeps_its_data() {
         let (mut f, node, _) = volume("links");
         write(&mut f, node + 26, &[0; 2]).unwrap();
+        // Its bit in the bitmap was lost as well.
+        let map = long(&read(&mut f, 2048, 32).unwrap(), 4) * 1024;
+        let bits = read(&mut f, map + 1, 1).unwrap()[0];
+        assert_eq!(bits & 1 << 3, 1 << 3);
+        write(&mut f, map + 1, &[bits & !(1 << 3)]).unwrap();
         // Whoever only looks changes nothing, whatever the answers are.
         let before = read(&mut f, 0, 4 << 20).unwrap();
         let report = check(&mut f, true, Mode::Read, TIME, |_, _| Ok(true)).unwrap();
@@ -892,33 +924,49 @@ pub(super) mod tests {
         assert!(read(&mut f, 0, 4 << 20).unwrap() == before);
         assert!(repair(&mut f).unwrap().modified);
         assert_eq!(read(&mut f, node + 26, 2).unwrap(), [1, 0]);
+        assert_eq!(read(&mut f, map + 1, 1).unwrap(), [bits]);
         assert_eq!(read(&mut f, 3000 * 1024, 2000).unwrap(), [b'x'; 2000]);
         assert!(!repair(&mut f).unwrap().repaired);
+        // With a time of deletion it was deleted, and its name is the mistake.
+        write(&mut f, node + 26, &[0; 2]).unwrap();
+        write(&mut f, node + 20, &(TIME as u32).to_le_bytes()).unwrap();
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, node + 26, 2).unwrap(), [0; 2]);
+        assert_eq!(read(&mut f, map + 1, 1).unwrap()[0] & 1 << 3, 0);
+    }
+
+    #[test]
+    fn an_old_block_is_not_copied_over_a_file_whose_links_were_lost() {
+        let (mut f, node, _) = volume_of("old", journaled());
+        let places = journal_of(&mut f);
+        write(&mut f, 1024 + 96, &[2 | 4]).unwrap();
+        write(&mut f, node + 26, &[0; 2]).unwrap();
+        let magic = 0xc03b_3998;
+        // The first transaction has an older copy of a block of the file. In the
+        // second, the list that gives the block up is damaged.
+        put_words(&mut f, places[0], 24, &[1, 1]);
+        put_words(&mut f, places[1], 0, &[magic, 1, 1, 3000, 8 | 2]);
+        put_words(&mut f, places[2], 0, &[0x6c6c_6c6c; 256]);
+        put_words(&mut f, places[3], 0, &[magic, 2, 1, 0]);
+        put_words(&mut f, places[4], 0, &[magic, 5, 2, 21, 7]);
+        put_words(&mut f, places[5], 0, &[magic, 2, 2, 0]);
+        let before = all(&mut f);
+        assert!(repair(&mut f).is_err());
+        assert!(all(&mut f) == before);
+        // Once the file was deleted, the copy goes to its place.
+        write(&mut f, node + 20, &(TIME as u32).to_le_bytes()).unwrap();
+        let _ = repair(&mut f);
+        assert_eq!(read(&mut f, 3000 * 1024, 1024).unwrap(), [b'l'; 1024]);
     }
 
     #[test]
     fn a_block_given_up_stays_after_the_numbers_begin_again() {
         const AT: usize = 4000 * 1024;
-        let options = Format {
-            compat: JOURNAL,
-            journal: Some(1024),
-            ..Format::default()
-        };
-        let mut f = image("wrap", options);
+        let mut f = image("wrap", journaled());
         assert!(!repair(&mut f).unwrap().repaired);
-        let disk = Disk::open(&mut f, How::default()).unwrap();
-        let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
-        let inode = read(&mut f, table + 7 * 128, 128).unwrap();
-        let runs = disk.map(&mut f, 8, &inode).unwrap();
-        let runs = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
-        let places: Vec<usize> = runs
-            .flat_map(|run| run.block..run.block + run.count)
-            .collect();
-        // Words of the journal, which begin with their highest byte.
-        let put = |f: &mut File, block, at, words: &[u32]| {
-            let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_be_bytes()).collect();
-            write(f, places[block] * 1024 + at, &bytes).unwrap();
-        };
+        let places = journal_of(&mut f);
+        let put =
+            |f: &mut File, block: usize, at, words: &[u32]| put_words(f, places[block], at, words);
         let magic = 0xc03b_3998;
         for (kind, left) in [(5, b'n'), (9, b'l')] {
             write(&mut f, 1024 + 96, &[2 | 4]).unwrap();

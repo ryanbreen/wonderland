@@ -599,9 +599,24 @@ impl Volume<'_> {
             let data = self.logged(log, copy)?;
             self.stage(target, data);
         }
-        let found = self.has_data_in(&loose);
+        // The log can have newer descriptors and directories, too.
+        let table = self.table.clone();
+        let found = self.staged_table().and_then(|()| self.has_data_in(&loose));
         self.disk.staged.clear();
+        self.table = table;
+        self.named = None;
         found
+    }
+    /// Read the descriptors of all groups again, with what is staged.
+    fn staged_table(&mut self) -> Result<()> {
+        let (size, len) = (self.disk.size, self.disk.desc);
+        for g in 0..self.count() {
+            let at = self.disk.descriptor_offset(g);
+            let block = self.block(at / size)?;
+            self.table[g * len..][..len].copy_from_slice(&block[at % size..][..len]);
+        }
+        self.named = None;
+        Ok(())
     }
     fn has_data_in(&mut self, blocks: &BTreeSet<usize>) -> Result<bool> {
         if blocks.is_empty() {
@@ -609,11 +624,7 @@ impl Volume<'_> {
         }
         let bytes = self.disk.inode_bytes();
         for g in 0..self.count() {
-            // The log can have a newer descriptor, too.
-            let at = self.disk.descriptor_offset(g);
-            let block = self.block(at / self.disk.size)?;
-            let descriptor = &block[at % self.disk.size..][..self.disk.desc];
-            let group = self.disk.described(g, descriptor);
+            let group = self.group(g);
             if group.says(INODES_UNUSED) {
                 continue;
             }
@@ -624,11 +635,12 @@ impl Volume<'_> {
             };
             let table = self.run(group.table, self.disk.table)?;
             for (i, inode) in table.chunks_exact(bytes).take(used).enumerate() {
-                if word(inode, 26) == 0 || !matches!(mode(inode) >> 12, 8 | 10) {
+                let n = g * self.disk.ipg + i + 1;
+                if !matches!(mode(inode) >> 12, 8 | 10) || !self.is_live(n, inode)? {
                     continue;
                 }
                 // Of a damaged file, nothing can be told.
-                let Ok(runs) = self.disk.map(self.f, g * self.disk.ipg + i + 1, inode) else {
+                let Ok(runs) = self.disk.map(self.f, n, inode) else {
                     return Ok(true);
                 };
                 let mut runs = runs.iter().filter(|run| matches!(run.place, Use::Data(_)));
