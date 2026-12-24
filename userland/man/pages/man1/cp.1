@@ -26,7 +26,8 @@ xattr, only gives a message with all, and goes unmentioned with -a. Use
 directories get the default permissions instead of those of the source.
 .TP
 .B \-\-parents, \-x
-Recreate the source path under DEST. Use -x to stay on one filesystem.
+Recreate the source path under DEST. A directory of that path that is there already
+keeps its own attributes. Use -x to stay on one filesystem.
 .TP
 .B \-l, \-s, \-\-attributes\-only
 Make hard links, make symbolic links or copy metadata without transferring
@@ -96,7 +97,10 @@ and others get only the permissions that both had, because each now has other
 members; the original gives a different group all that the first one had. A
 directory keeps its sticky bit then, and the original drops it. While a copy that keeps the
 mode is written over an existing file, that file is open to its owner alone; the
-original leaves it as open as it was. A backup that would replace a file
+original leaves it as open as it was. An existing directory is closed until the end to
+those whom the source directory keeps out, and the original leaves that as it was too. When
+another file takes the name of a new directory during the copy, cp leaves that file alone
+and fails. A backup that would replace a file
 that the same command just made, or an earlier backup of its own, is
 refused; the original replaces it. So is a
 backup that would replace or move a link through which SOURCE was named.

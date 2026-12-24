@@ -1,10 +1,13 @@
 //! One engine per invocation. Pass final destination names (including the
 //! basename when targeting a directory). As with bu-walk, callers must keep
 //! the trees stable against concurrent renames during path-based operations.
+//! Attributes are the exception: they go to the file that was made or opened,
+//! whatever has its name by then.
 #![forbid(unsafe_code)]
 mod attributes;
 mod backup;
 mod failure;
+mod target;
 mod tree;
 pub use backup::Backup;
 pub use bu_walk::Follow;
@@ -20,6 +23,7 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+use target::Target;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Preserve {
@@ -372,21 +376,18 @@ impl Engine {
     /// A default ACL (acl(5)) limits both. Nobody else gets more meanwhile, and
     /// the write bits that the umask takes away stay away also under an ACL. A
     /// parent can also give a directory its own set-group-ID bit, which stays.
-    fn create_directory(&self, path: &Path, m: &Metadata) -> io::Result<u32> {
+    fn create_directory(&self, path: &Path, m: &Metadata) -> io::Result<(u32, Id)> {
         let mode = self.options.directory_mode(m) & !(self.umask & 0o022);
         let closed = self.closed();
         fs::DirBuilder::new()
             .mode(if closed { 0o700 } else { mode | 0o700 })
             .create(path)?;
-        self.unlisted(path);
-        let mut new = fs::metadata(path)?.mode();
-        if new & 0o700 != 0o700 {
-            fs::set_permissions(path, fs::Permissions::from_mode(new & 0o7777 | 0o700))?;
-        }
+        let made = self.accessible(path)?;
+        let mut new = made.mode();
         if closed {
             new = new & 0o2000 | self.allowed(path, mode | 0o700);
         }
-        Ok((new | 0o1000) & mode | new & 0o2000)
+        Ok(((new | 0o1000) & mode | new & 0o2000, id(&made)))
     }
 
     /// The name that messages show for a path that can be in the stage.
@@ -462,29 +463,32 @@ impl Engine {
             }
             dirs.push((from, to, meta));
         }
-        // Keep new parents accessible until their children are in place.
-        // Apply source timestamps last, including on existing parents.
+        // Keep new parents accessible until their children are in place, and
+        // apply source timestamps last. A parent that is there already is no
+        // copy, so it stays as it is, which runs of Debian 13's cp do too.
         let mut restore = Vec::new();
         let result = (|| {
             for (from, to, meta) in dirs.iter().rev() {
-                let mode = if to.is_dir() {
-                    None
-                } else {
-                    let made = self.create_directory(to, meta);
-                    let bits = made.map_err(cannot("make directory", to))?;
-                    if let Some(report) = self.options.report {
-                        report(from, to, None, Action::Parent)
-                    }
-                    Some(bits)
-                };
-                restore.push((from, to, meta, mode));
+                if to.is_dir() {
+                    continue;
+                }
+                let made = self.create_directory(to, meta);
+                let (bits, id) = made.map_err(cannot("make directory", to))?;
+                if let Some(report) = self.options.report {
+                    report(from, to, None, Action::Parent)
+                }
+                restore.push((from, to, meta, bits, id));
             }
             self.operand(src, dst, &mut confirm, false)
         })();
-        for (from, to, meta, mode) in restore.into_iter().rev() {
-            self.finish(from, to, meta, mode)?;
+        // Finish them all, because each can be closed to others until then.
+        let mut failure = None;
+        for (from, to, meta, mode, id) in restore.into_iter().rev() {
+            if let Err(e) = self.leave(from, to, meta, Some(mode), id) {
+                failure.get_or_insert(e);
+            }
         }
-        result
+        failure.map_or(result, Err)
     }
 
     /// Use when the caller already knows rename would cross devices.
@@ -986,10 +990,14 @@ impl Engine {
                 self.clear(dst)?
             }
             if !exists || self.options.remove_destination {
-                let (_, made) = self.new_file(dst, m).map_err(refused)?;
-                return self.finish(src, dst, m, made);
+                let (to, made) = self.new_file(dst, m).map_err(refused)?;
+                return self.finish(src, &to, m, made);
             }
-            return self.attributes(src, dst, m);
+            if self.finished(None) {
+                return Ok(());
+            }
+            let to = Target::existing(dst).map_err(|e| self.unreached(dst, e))?;
+            return self.finish(src, &to, m, None);
         }
         if operation == Operation::AttributesOnly
             && exists
@@ -1015,13 +1023,13 @@ impl Engine {
                 failed(e, || format!("cannot create hard link {to} to {from}"))
             });
         }
-        let made = if m.is_symlink() {
+        let (to, made) = if m.is_symlink() {
             let link = fs::read_link(src).map_err(cannot("read symbolic link", src))?;
             if exists {
                 self.clear(dst)?
             }
             unix::symlink(link, dst).map_err(refused)?;
-            None
+            (Target::link(dst), None)
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
             if exists {
                 self.clear(dst)?;
@@ -1029,18 +1037,31 @@ impl Engine {
             let (permissions, made) = self.new_mode(dst, m);
             bu_sys::make_node(dst, (m.mode() & bu_sys::S_IFMT) | permissions, m.rdev())
                 .map_err(refused)?;
-            self.unlisted(dst);
-            made
+            if self.finished(made) {
+                return Ok(());
+            }
+            let to = Target::node(dst, m).map_err(|e| self.unreached(dst, e))?;
+            self.unlisted(&to);
+            (to, made)
         } else {
             if !m.is_file() && !stream(m) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             let mut input = open(src)?;
+            // Where links are not followed, one can still have come in between.
+            if m.is_file() && self.options.follow == Follow::Physical {
+                let from = input.metadata().map_err(cannot("stat", src))?;
+                if id(&from) != id(m) {
+                    let from = bu_quote::diagnostic(src);
+                    let text = format!("{from} was replaced before it was copied");
+                    return Err(said(io::ErrorKind::Other, text));
+                }
+            }
             if exists && replace {
                 self.clear(dst)?
             }
             let create = || self.new_file(dst, m).map_err(refused);
-            let transfer = |input: &mut File, output: &mut File, holes| {
+            let transfer = |input: &mut File, output: &File, holes| {
                 transfer(input, output, holes).map_err(|(reading, e)| {
                     failed(e, || match reading {
                         true => format!("error reading {}", bu_quote::diagnostic(src)),
@@ -1048,24 +1069,25 @@ impl Engine {
                     })
                 })
             };
-            let (mut output, made) = if exists && !replace {
+            let (to, made) = if exists && !replace {
                 match OpenOptions::new().write(true).open(dst) {
-                    Ok(mut file) => {
+                    Ok(file) => {
                         let target = file.metadata()?;
                         if id(&target) == id(m) {
                             return Err(invalid("invalid destination"));
                         }
                         if stream(&target) {
-                            return transfer(&mut input, &mut file, false);
+                            return transfer(&mut input, &file, false);
                         }
                         if !target.is_file() {
                             return Err(invalid("invalid destination"));
                         }
+                        let to = Target::new(dst, file.into());
                         if self.options.preserve.mode {
-                            self.close(dst, &target);
+                            self.close(&to, &target);
                         }
-                        file.set_len(0)?;
-                        (file, None)
+                        to.file()?.set_len(0)?;
+                        (to, None)
                     }
                     Err(_) if self.options.force => {
                         self.clear(dst)?;
@@ -1076,10 +1098,10 @@ impl Engine {
             } else {
                 create()?
             };
-            transfer(&mut input, &mut output, self.holes(m))?;
-            made
+            transfer(&mut input, to.file()?, self.holes(m))?;
+            (to, made)
         };
-        self.finish(src, dst, m, made)
+        self.finish(src, &to, m, made)
     }
 
     /// The mode to make a new file with, and the one for when it is complete, if
@@ -1093,12 +1115,13 @@ impl Engine {
         let own = opts.preserve.mode || matches!(opts.operation, Operation::Install { .. });
         (0o600, (!own).then(|| self.allowed(dst, mode)))
     }
-    fn new_file(&self, dst: &Path, m: &Metadata) -> io::Result<(File, Option<u32>)> {
+    fn new_file<'a>(&self, dst: &'a Path, m: &Metadata) -> io::Result<(Target<'a>, Option<u32>)> {
         let (mode, made) = self.new_mode(dst, m);
         let mut options = OpenOptions::new();
         let file = options.write(true).create_new(true).mode(mode).open(dst)?;
-        self.unlisted(dst);
-        Ok((file, made))
+        let to = Target::new(dst, file.into());
+        self.unlisted(&to);
+        Ok((to, made))
     }
 }
 
@@ -1106,7 +1129,7 @@ impl Engine {
 // on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
-fn transfer(input: &mut File, output: &mut File, holes: bool) -> Result<(), (bool, io::Error)> {
+fn transfer(input: &mut File, mut output: &File, holes: bool) -> Result<(), (bool, io::Error)> {
     let writing = |e| (false, e);
     let mut buffer = [0; 65536];
     let mut length = 0;

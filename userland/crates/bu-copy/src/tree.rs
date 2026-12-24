@@ -1,6 +1,7 @@
 use super::*;
 use bu_walk::{walk, Disk, Event, FileSystem, Node};
 use std::cell::Cell;
+use target::Target;
 
 pub(super) fn parent(path: &Path) -> &Path {
     path.parent()
@@ -139,14 +140,17 @@ impl Engine {
                             backup = Some(saved);
                         }
                     }
-                    let restore = match existing {
+                    let (restore, made) = match existing {
                         Some(existing) if id(&existing) == id(&m) => {
                             return Err(same_file(path, &out))
                         }
-                        Some(existing) if existing.is_dir() => None,
+                        Some(existing) if existing.is_dir() => {
+                            self.narrow(path, &out, &m, id(&existing))?;
+                            (None, id(&existing))
+                        }
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let mode = self.create_directory(&out, &m).or_else(|e| {
+                            let (mode, id) = self.create_directory(&out, &m).or_else(|e| {
                                 if let Some(saved) = &backup {
                                     fs::rename(saved, &out)?
                                 }
@@ -155,18 +159,18 @@ impl Engine {
                             if let Some(saved) = backup {
                                 self.backups.insert(entry(&saved)?);
                             }
-                            created.insert(id(&fs::metadata(&out)?));
-                            Some(mode)
+                            created.insert(id);
+                            (Some(mode), id)
                         }
                     };
-                    stack.push((m, restore));
+                    stack.push((m, restore, made));
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
                         report(path, &out, None, Action::Copy);
                     }
                 }
                 Event::Leave => {
-                    let (m, restore) = stack.pop().expect("unpaired walk event");
-                    self.finish(path, &out, &m, restore)?;
+                    let (m, restore, id) = stack.pop().expect("unpaired walk event");
+                    self.leave(path, &out, &m, restore, id)?;
                 }
                 Event::Leaf(node) => {
                     let m = if node.symlink {
@@ -180,8 +184,8 @@ impl Engine {
                     if lookup(&out)?.is_none() {
                         let m = fs::metadata(path)?;
                         let made = self.create_directory(&out, &m);
-                        let made = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
-                        self.finish(path, &out, &m, Some(made))?;
+                        let (mode, id) = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.leave(path, &out, &m, Some(mode), id)?;
                     }
                 }
                 _ => return Err(invalid("cycle or traversal boundary")),
@@ -237,9 +241,7 @@ impl Engine {
             }
         }
         let stage = parent(dst).join(format!(".bu-copy-{}", std::process::id()));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&stage)
+        self.private(&stage)
             .map_err(|e| self.cannot_create(src, dst, m, e))?;
         let links = std::mem::take(&mut self.links);
         let moved = |e| self.cannot_create(src, dst, m, e);
@@ -274,7 +276,7 @@ impl Engine {
             // mode. Open them for cleanup in preorder, without following links.
             walk(&Disk, &stage, Default::default(), |path, event| {
                 if matches!(event, Ok(Event::Enter)) {
-                    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+                    let _ = Target::directory(path).and_then(|to| to.chmod(0o700));
                 }
             });
             fs::remove_dir_all(&stage)?;

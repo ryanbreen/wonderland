@@ -156,6 +156,142 @@ fn a_copy_is_closed_until_it_is_finished() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Copy a source with a pipe in it, or that is one, and act while the first of
+/// the data is in `out` and the copy waits for more.
+fn during(
+    options: Options,
+    [pipe, source, dest, out]: [&Path; 4],
+    act: impl FnOnce(),
+) -> std::io::Result<bu_copy::Outcome> {
+    std::thread::scope(|scope| {
+        let copying = scope.spawn(|| Engine::new(options).run(source, dest, |_| Ok(true)));
+        let mut input = fs::OpenOptions::new().write(true).open(pipe).unwrap();
+        input.write_all(b"secret").unwrap();
+        while fs::read(out).unwrap_or_default() != b"secret" {
+            assert!(!copying.is_finished());
+            std::thread::yield_now();
+        }
+        act();
+        drop(input);
+        copying.join().unwrap()
+    })
+}
+
+fn tree_of(pipe: &Path) -> Options {
+    assert!(pipe.exists());
+    Options {
+        copy_contents: true,
+        preserve: Preserve::BASIC,
+        ..Options::recursive()
+    }
+}
+
+/// Whoever owns the directory can put a link to a file of someone else in place
+/// of the copy, which must not get the owner, the mode, or the times.
+#[test]
+fn a_link_in_place_of_a_copy_leads_to_no_change() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-swapped-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [tree, dest, moved, other] = ["tree", "dest", "moved", "other"].map(|n| dir.join(n));
+    let pipe = tree.join("pipe");
+    fs::create_dir(&tree).unwrap();
+    bu_sys::make_node(&pipe, 0o010600, 0).unwrap();
+    let chmod = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    chmod(&pipe, 0o644).unwrap();
+    chmod(&tree, 0o755).unwrap();
+    let state = |path: &Path| {
+        let now = fs::metadata(path).unwrap();
+        (now.permissions().mode() & 0o7777, now.modified().unwrap())
+    };
+    let swap = || {
+        fs::rename(&dest, &moved).unwrap();
+        std::os::unix::fs::symlink(&other, &dest).unwrap();
+    };
+    let basic = Options {
+        preserve: Preserve::BASIC,
+        ..Options::default()
+    };
+    for (options, old, mode) in [
+        (basic.clone(), false, 0o644),
+        (basic, true, 0o644),
+        (Options::install(), false, 0o755),
+    ] {
+        fs::write(&other, "other").unwrap();
+        chmod(&other, 0o600).unwrap();
+        bu_sys::set_file_times(&other, (1, 0), (1, 0), false).unwrap();
+        let before = state(&other);
+        if old {
+            fs::write(&dest, "old").unwrap();
+        }
+        during(options, [&pipe, &pipe, &dest, &dest], swap).unwrap();
+        assert_eq!(state(&other), before);
+        assert_eq!(state(&moved).0, mode);
+        for path in [&dest, &moved, &other] {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    for old in [false, true] {
+        fs::create_dir(&other).unwrap();
+        chmod(&other, 0o700).unwrap();
+        let before = state(&other);
+        if old {
+            fs::create_dir(&dest).unwrap();
+        }
+        let out = dest.join("pipe");
+        let error = during(tree_of(&pipe), [&pipe, &tree, &dest, &out], swap).unwrap_err();
+        let text = error.to_string();
+        assert!(
+            text.contains("Another file has taken its name"),
+            "{old} {text}"
+        );
+        assert_eq!(state(&other), before);
+        assert_eq!(state(&moved.join("pipe")).0, 0o644);
+        fs::remove_file(&dest).unwrap();
+        fs::remove_dir_all(&moved).unwrap();
+        fs::remove_dir(&other).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a private directory keeps from others stays from them in an old copy
+/// of it too, also before the end. One that people use stays open to them.
+#[test]
+fn an_old_directory_is_no_more_open_than_its_source() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-narrow-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [tree, dest] = ["tree", "dest"].map(|n| dir.join(n));
+    let (pipe, out) = (tree.join("pipe"), dest.join("pipe"));
+    fs::create_dir(&tree).unwrap();
+    bu_sys::make_node(&pipe, 0o010600, 0).unwrap();
+    let chmod = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    let mut list = Acl::from_mode(0o700);
+    list.put(USER, 1000, 5);
+    list.put(bu_acl::MASK, UNDEFINED, 5);
+    for (keep, source, old, listed, between, after) in [
+        (true, 0o700, 0o755, false, 0o700, 0o700),
+        (true, 0o750, 0o777, false, 0o750, 0o750),
+        (true, 0o755, 0o755, false, 0o755, 0o755),
+        (true, 0o755, 0o700, false, 0o700, 0o755),
+        (true, 0o750, 0o750, true, 0o700, 0o750),
+        (false, 0o700, 0o755, false, 0o755, 0o755),
+    ] {
+        chmod(&tree, source).unwrap();
+        fs::create_dir(&dest).unwrap();
+        chmod(&dest, old).unwrap();
+        // macOS, FreeBSD, and some file systems keep no such lists.
+        if !listed || acl::set(&dest, false, true, &list.encode()).is_ok() {
+            let mut options = tree_of(&pipe);
+            options.preserve.mode = keep;
+            let check = || assert_eq!(mode(&dest), between, "{source:o} {old:o}");
+            during(options, [&pipe, &tree, &dest, &out], check).unwrap();
+            assert_eq!(mode(&dest), after, "{source:o} {old:o}");
+        }
+        fs::remove_dir_all(&dest).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The source of a move has the only copy of its attributes. The reference
 /// gives a message and removes it.
 #[test]

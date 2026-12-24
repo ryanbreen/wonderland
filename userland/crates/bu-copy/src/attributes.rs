@@ -10,6 +10,7 @@ use bu_acl::{Acl, GROUP, GROUP_OBJ, OTHER, UNDEFINED, USER};
 use bu_sys::acl;
 use bu_xattr::native;
 use std::os::unix::ffi::OsStrExt;
+use target::Target;
 
 const SET_ID: u32 = 0o6000;
 /// The permissions of the group and of others.
@@ -78,7 +79,10 @@ fn whole(read: impl Fn(&mut [u8]) -> io::Result<usize>) -> io::Result<Vec<u8>> {
 /// The list of a file, or the default list of a directory. A file system that
 /// keeps no lists has none.
 fn list(path: &Path, default: bool) -> io::Result<Option<Acl>> {
-    match acl::get(path, default, true) {
+    decode(acl::get(path, default, true))
+}
+pub(super) fn decode(value: io::Result<Option<Vec<u8>>>) -> io::Result<Option<Acl>> {
+    match value {
         Ok(Some(value)) => {
             let list = Acl::decode(&value).filter(|list| list.check().is_ok());
             list.ok_or(io::ErrorKind::InvalidData.into()).map(Some)
@@ -95,11 +99,17 @@ fn shared(list: &Acl) -> (u16, u16) {
 }
 
 /// The copy has another group than its source. That group was among the others
-/// before, and the group of the source is among them now.
+/// before, and the group of the source is among them now. Someone in the new
+/// group can be in one that the list names too, and has the permissions of both
+/// (acl(5)), so the new group gets no more than any of those.
 fn part(list: &mut Acl) {
     let (group, other) = shared(list);
-    list.put(GROUP_OBJ, UNDEFINED, group & other);
-    list.put(OTHER, UNDEFINED, group & other);
+    let both = group & other;
+    let mask = list.mask().unwrap_or(7);
+    let named = list.0.iter().filter(|entry| entry.tag == GROUP);
+    let least = named.fold(both, |least, entry| least & entry.perm & mask);
+    list.put(GROUP_OBJ, UNDEFINED, least);
+    list.put(OTHER, UNDEFINED, both);
 }
 
 /// The permissions of the group and of others where the list is lost. Those
@@ -119,18 +129,10 @@ fn without(list: &Acl) -> u32 {
     u32::from(group << 3 | other)
 }
 
-fn mode(path: &Path) -> io::Result<u32> {
-    Ok(fs::metadata(path)?.mode() & 0o7777)
-}
-fn chmod(path: &Path, bits: u32) -> io::Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(bits))
-}
-
-/// Take away a list of macOS, which a new file gets from its directory, and
-/// which can let others in whatever the mode is. /dev/null never has one.
-fn unlist(_path: &Path) -> io::Result<()> {
+/// Take away a list of macOS.
+fn unlist(_to: &Target) -> io::Result<()> {
     #[cfg(target_os = "macos")]
-    acl::copy_extended(Path::new("/dev/null"), _path)?;
+    _to.copy_extended(None)?;
     Ok(())
 }
 
@@ -154,22 +156,107 @@ impl Engine {
     /// Close an old destination that gets the source's permissions, before
     /// anything of the source is in it. An owner other than us keeps the file
     /// as it is, and the copy fails when the permissions are due.
-    pub(super) fn close(&self, dst: &Path, old: &Metadata) {
+    pub(super) fn close(&self, to: &Target, old: &Metadata) {
         let bits = if old.is_dir() { 0o700 } else { 0o600 };
         if old.mode() & 0o7777 != bits {
-            let _ = chmod(dst, bits);
+            let _ = to.chmod(bits);
         }
-        let _ = unlist(dst);
+        let _ = unlist(to);
     }
 
-    /// Take the list of its directory from a new file whose list is to come.
-    /// Nobody else reaches what is staged, and there a directory's refusal
-    /// of attributes has to count.
-    pub(super) fn unlisted(&self, dst: &Path) {
-        let install = matches!(self.options.operation, Operation::Install { .. });
-        if self.stage.is_none() && (self.options.preserve.mode || install) {
-            let _ = unlist(dst);
+    /// Take from an old directory the permissions that its source does not
+    /// give, before anything of the source is in it. One that is as open as
+    /// its source stays so, because people can be using it. `close` says what
+    /// happens to a directory of another owner.
+    pub(super) fn narrow(&self, src: &Path, dst: &Path, m: &Metadata, id: Id) -> io::Result<()> {
+        let keep = self.options.preserve;
+        if !keep.mode {
+            return Ok(());
         }
+        let to = match Target::again(dst, id) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+            result => result.map_err(|e| self.unreached(dst, e))?,
+        };
+        let now = to.metadata().map_err(|e| self.unreached(dst, e))?;
+        // Without the group's bits a list gives those whom it names nothing.
+        let mut left = match (list(src, false), to.list(false)) {
+            (Ok(theirs), Ok(ours)) if theirs == ours => m.mode() & SHARED,
+            (Ok(Some(theirs)), Ok(None)) => without(&theirs),
+            (Ok(Some(theirs)), Ok(Some(_))) => without(&theirs) & 0o007,
+            (Ok(None), Ok(Some(_))) => m.mode() & 0o007,
+            _ => 0,
+        };
+        if keep.ownership && now.gid() != m.gid() {
+            let both = left >> 3 & left;
+            left = both << 3 | both;
+        }
+        let unlike = {
+            #[cfg(target_os = "macos")]
+            let unlike = !to.same_extended(src).unwrap_or(false);
+            #[cfg(not(target_os = "macos"))]
+            let unlike = false;
+            unlike
+        };
+        if unlike {
+            left = 0;
+        }
+        let bits = now.mode() & 0o7777;
+        if bits & SHARED & !left != 0 {
+            let _ = to.chmod(bits & (left | !SHARED));
+        }
+        if unlike {
+            let _ = unlist(&to);
+        }
+        Ok(())
+    }
+
+    /// The name leads to nothing that can get attributes.
+    pub(super) fn unreached(&self, dst: &Path, e: io::Error) -> io::Error {
+        failed(e, || format!("cannot access {}", self.shown(dst)))
+    }
+
+    /// Whether a new file loses the list that it gets from its directory,
+    /// because its own is to come. Nobody else reaches what is staged, and there
+    /// a directory's refusal of attributes has to count.
+    fn relists(&self) -> bool {
+        let install = matches!(self.options.operation, Operation::Install { .. });
+        self.stage.is_none() && (self.options.preserve.mode || install)
+    }
+    pub(super) fn unlisted(&self, to: &Target) {
+        if self.relists() {
+            let _ = unlist(to);
+        }
+    }
+
+    /// Give a directory that was just made all of its owner's permissions, and
+    /// no list of macOS while its own is to come. Return what it was made with.
+    pub(super) fn accessible(&self, path: &Path) -> io::Result<Metadata> {
+        let made = fs::symlink_metadata(path)?;
+        let owned = made.mode() & 0o700 == 0o700;
+        if made.is_dir() && owned && !(cfg!(target_os = "macos") && self.relists()) {
+            return Ok(made);
+        }
+        let to = Target::directory(path)?;
+        self.unlisted(&to);
+        let made = to.metadata()?;
+        if !owned {
+            to.chmod(made.mode() & 0o7777 | 0o700)?;
+        }
+        Ok(made)
+    }
+
+    /// Make the private directory for a move to `dst`. On macOS it gets a list
+    /// from the directory above it, which can let others in whatever the mode
+    /// is. What that list denies stays, because a refusal of attributes has to
+    /// count there.
+    pub(super) fn private(&self, stage: &Path) -> io::Result<()> {
+        fs::DirBuilder::new().mode(0o700).create(stage)?;
+        #[cfg(target_os = "macos")]
+        if let Err(e) = Target::directory(stage).and_then(|to| to.deny_extended()) {
+            let _ = fs::remove_dir(stage);
+            return Err(e);
+        }
+        Ok(())
     }
 
     fn warn(&self, error: &io::Error) {
@@ -180,22 +267,41 @@ impl Engine {
 
     /// Leave a copy that cannot be finished to its owner alone, and without
     /// the set-ID bits of an old destination.
-    fn unfinished(&self, dst: &Path, m: &Metadata, error: io::Error) -> io::Error {
+    fn unfinished(&self, to: &Target, m: &Metadata, error: io::Error) -> io::Error {
         if !m.is_symlink() {
             let bits = match self.options.preserve.mode {
                 true => m.mode() & 0o700,
-                false => mode(dst).unwrap_or(0) & !SET_ID,
+                false => to.mode().unwrap_or(0) & !SET_ID,
             };
-            if mode(dst).is_ok_and(|now| now != bits) {
-                let _ = chmod(dst, bits);
+            if to.mode().is_ok_and(|now| now != bits) {
+                let _ = to.chmod(bits);
             }
         }
         error
     }
 
-    /// Finish a destination that was there before, or that has its mode.
-    pub(super) fn attributes(&self, src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
-        self.finish(src, dst, m, None)
+    /// Whether `finish` changes nothing.
+    pub(super) fn finished(&self, made: Option<u32>) -> bool {
+        let keep = self.options.preserve;
+        let install = matches!(self.options.operation, Operation::Install { .. });
+        let kept = keep.mode || keep.ownership || keep.timestamps || keep.xattr != Xattr::No;
+        !install && !kept && made.is_none()
+    }
+
+    /// Finish the directory that had the name `dst` and `id` before.
+    pub(super) fn leave(
+        &self,
+        src: &Path,
+        dst: &Path,
+        m: &Metadata,
+        made: Option<u32>,
+        id: Id,
+    ) -> io::Result<()> {
+        if self.finished(made) {
+            return Ok(());
+        }
+        let to = Target::again(dst, id).map_err(|e| self.unreached(dst, e))?;
+        self.finish(src, &to, m, made)
     }
 
     /// Finish a destination. `made` is the mode of a new one that does not get
@@ -203,7 +309,7 @@ impl Engine {
     pub(super) fn finish(
         &self,
         src: &Path,
-        dst: &Path,
+        to: &Target,
         m: &Metadata,
         made: Option<u32>,
     ) -> io::Result<()> {
@@ -212,24 +318,25 @@ impl Engine {
         if keep.timestamps {
             let accessed = (m.atime(), m.atime_nsec());
             let modified = (m.mtime(), m.mtime_nsec());
-            let set = bu_sys::set_file_times(dst, accessed, modified, m.is_symlink());
-            if let Err(e) = set {
-                let e = failed(e, || format!("preserving times for {}", self.shown(dst)));
+            if let Err(e) = to.set_times(accessed, modified) {
+                let e = failed(e, || {
+                    format!("preserving times for {}", self.shown(to.path))
+                });
                 if !install && self.stage.is_none() {
-                    return Err(self.unfinished(dst, m, e));
+                    return Err(self.unfinished(to, m, e));
                 }
                 self.warn(&e);
             }
         }
         if let Operation::Install { mode, owner, group } = self.options.operation {
             if owner.is_some() || group.is_some() {
-                unix::chown(dst, owner, group)
+                to.chown(owner, group)
                     .map_err(|e| io::Error::new(e.kind(), OwnershipError(e)))?;
             }
-            return self.permissions(src, dst, m, mode, false);
+            return self.permissions(src, to, m, mode, false);
         }
-        let owned = !keep.ownership || self.owner(dst, m)?;
-        let copied = self.extended(src, dst, m);
+        let owned = !keep.ownership || self.owner(to, m)?;
+        let copied = self.extended(src, to, m);
         if m.is_symlink() || self.stage.is_some() && copied.is_err() {
             return copied;
         }
@@ -242,10 +349,10 @@ impl Engine {
             (false, false) => 0o777,
         };
         if keep.mode {
-            self.permissions(src, dst, m, m.mode() & limit, !owned)?;
+            self.permissions(src, to, m, m.mode() & limit, !owned)?;
         } else if keep.ownership || made.is_some() {
-            let refused = |e| self.refused(dst, e);
-            let now = fs::metadata(dst).map_err(refused)?;
+            let refused = |e| self.refused(to, e);
+            let now = to.metadata().map_err(refused)?;
             let mut bits = made.unwrap_or(now.mode() & 0o7777) & limit;
             if !owned && made.is_some() && now.gid() != m.gid() {
                 let mut list = Acl::from_mode(bits);
@@ -253,7 +360,7 @@ impl Engine {
                 bits = bits & !SHARED | list.mode_bits() & SHARED;
             }
             if bits != now.mode() & 0o7777 {
-                chmod(dst, bits).map_err(refused)?;
+                to.chmod(bits).map_err(refused)?;
             }
         }
         copied
@@ -261,33 +368,28 @@ impl Engine {
 
     /// Give a destination the owner and the group of its source, or say that
     /// it has another one now. Only root expects to be able to.
-    fn owner(&self, dst: &Path, m: &Metadata) -> io::Result<bool> {
-        let link = m.is_symlink();
-        if self.options.preserve.mode && !link {
-            let now = fs::metadata(dst).map_err(|e| self.refused(dst, e))?;
+    fn owner(&self, to: &Target, m: &Metadata) -> io::Result<bool> {
+        if self.options.preserve.mode && !m.is_symlink() {
+            let now = to.metadata().map_err(|e| self.refused(to, e))?;
             let moves = (now.uid(), now.gid()) != (m.uid(), m.gid());
             // An attribute needs write permission too.
             if moves && now.mode() & (SET_ID | SHARED) != 0 || now.mode() & 0o200 == 0 {
-                self.close(dst, &now);
+                self.close(to, &now);
             }
         }
-        let give = |user, group| match link {
-            true => unix::lchown(dst, user, group),
-            false => unix::chown(dst, user, group),
-        };
-        let Err(e) = give(Some(m.uid()), Some(m.gid())) else {
+        let Err(e) = to.chown(Some(m.uid()), Some(m.gid())) else {
             return Ok(true);
         };
         // A user can give a file to the other groups that they are in.
-        let _ = give(None, Some(m.gid()));
+        let _ = to.chown(None, Some(m.gid()));
         let denied = [io::ErrorKind::PermissionDenied, io::ErrorKind::InvalidInput];
         if denied.contains(&e.kind()) && bu_sys::user_ids().1 != 0 {
             return Ok(false);
         }
-        let to = self.shown(dst);
-        let e = failed(e, || format!("failed to preserve ownership for {to}"));
+        let name = self.shown(to.path);
+        let e = failed(e, || format!("failed to preserve ownership for {name}"));
         if self.stage.is_none() {
-            return Err(self.unfinished(dst, m, e));
+            return Err(self.unfinished(to, m, e));
         }
         self.warn(&e);
         Ok(false)
@@ -295,7 +397,7 @@ impl Engine {
 
     /// Copy the extended attributes. `Preserve::xattr` and the kind of copy say
     /// which failure counts, and the others do not stop the rest.
-    fn extended(&self, src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
+    fn extended(&self, src: &Path, target: &Target, m: &Metadata) -> io::Result<()> {
         let level = self.options.preserve.xattr;
         // FreeBSD reaches them through an open file, and a FIFO would block.
         let opens = m.is_file() || m.is_dir() || !cfg!(target_os = "freebsd");
@@ -312,7 +414,7 @@ impl Engine {
                 self.warn(&e);
             }
         };
-        let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+        let (from, to) = (bu_quote::diagnostic(src), self.shown(target.path));
         let names = match whole(|buffer| native::list(src, link, buffer)) {
             Ok(names) => names,
             Err(e) if unsupported(&e) => return Ok(()),
@@ -335,7 +437,7 @@ impl Engine {
                     continue;
                 }
             };
-            match native::set(dst, link, name, &value) {
+            match target.set_attribute(name, &value) {
                 Ok(()) => (),
                 Err(e) if unsupported(&e) => lost = Some(e),
                 Err(e) => problem(name, e, format!("setting attribute {shown} for {to}")),
@@ -358,12 +460,12 @@ impl Engine {
     }
 
     /// The permissions could not be changed.
-    fn refused(&self, dst: &Path, e: io::Error) -> io::Error {
+    fn refused(&self, to: &Target, e: io::Error) -> io::Error {
         let what = match self.options.operation {
             Operation::Install { .. } => "cannot change permissions of",
             _ => "preserving permissions for",
         };
-        failed(e, || format!("{what} {}", self.shown(dst)))
+        failed(e, || format!("{what} {}", self.shown(to.path)))
     }
 
     /// Give a destination the mode `bits` and the access control lists of its
@@ -372,15 +474,15 @@ impl Engine {
     fn permissions(
         &self,
         src: &Path,
-        dst: &Path,
+        to: &Target,
         m: &Metadata,
         bits: u32,
         parted: bool,
     ) -> io::Result<()> {
-        let result = self.lists(src, dst, m, bits, parted);
-        let (bits, lost) = result.map_err(|e| self.unfinished(dst, m, self.refused(dst, e)))?;
-        let done = chmod(dst, bits).and(lost.map_or(Ok(()), Err));
-        match done.map_err(|e| self.refused(dst, e)) {
+        let result = self.lists(src, to, m, bits, parted);
+        let (bits, lost) = result.map_err(|e| self.unfinished(to, m, self.refused(to, e)))?;
+        let done = to.chmod(bits).and(lost.map_or(Ok(()), Err));
+        match done.map_err(|e| self.refused(to, e)) {
             Err(e) if self.stage.is_some() => self.warn(&e),
             result => return result,
         }
@@ -393,7 +495,7 @@ impl Engine {
     fn lists(
         &self,
         src: &Path,
-        dst: &Path,
+        to: &Target,
         m: &Metadata,
         bits: u32,
         parted: bool,
@@ -402,23 +504,23 @@ impl Engine {
         let mut lost = None;
         if m.is_dir() {
             if let Some(list) = list(src, true)? {
-                match acl::set(dst, true, true, &list.encode()) {
+                match to.set_list(true, &list) {
                     Err(e) if unsupported(&e) => lost = Some(e),
                     result => result?,
                 }
-            } else if list(dst, true)?.is_some() {
-                acl::remove(dst, true, true)?;
+            } else if to.list(true)?.is_some() {
+                to.remove_list(true)?;
             }
         }
         let kept = if install { None } else { list(src, false)? };
         let mut wanted = kept.unwrap_or_else(|| Acl::from_mode(bits));
-        if parted && fs::metadata(dst)?.gid() != m.gid() {
+        if parted && to.metadata()?.gid() != m.gid() {
             part(&mut wanted);
         }
         let mut open = wanted.mode_bits() & SHARED;
         let mut set = false;
         if !wanted.is_minimal() {
-            match acl::set(dst, false, true, &wanted.encode()) {
+            match to.set_list(false, &wanted) {
                 Err(e) if unsupported(&e) => {
                     open = without(&wanted);
                     lost = Some(e);
@@ -429,20 +531,20 @@ impl Engine {
                 }
             }
         }
-        if !set && list(dst, false)?.is_some() {
+        if !set && to.list(false)?.is_some() {
             // The bits of the group are the list's mask until it goes, and the
             // group's own right after.
-            let now = mode(dst)?;
+            let now = to.mode()?;
             if now & SHARED != 0 {
-                chmod(dst, now & !SHARED)?;
+                to.chmod(now & !SHARED)?;
             }
-            acl::remove(dst, false, true)?;
+            to.remove_list(false)?;
         }
         #[cfg(target_os = "macos")]
         if install {
-            unlist(dst)?;
+            unlist(to)?;
         } else {
-            match acl::copy_extended(src, dst) {
+            match to.copy_extended(Some(src)) {
                 // What the list denied cannot be told from the mode.
                 Err(e) if unsupported(&e) => {
                     open = 0;
@@ -468,6 +570,12 @@ mod tests {
             part(&mut list);
             assert_eq!(list.mode_bits() & SHARED, parted, "{mode:o}");
         }
+        // Someone in the new group can be in the one that the list refuses.
+        let mut list = Acl::from_mode(0o644);
+        list.put(GROUP, 1000, 0);
+        list.put(bu_acl::MASK, UNDEFINED, 4);
+        part(&mut list);
+        assert_eq!(shared(&list), (0, 4));
         for (mode, tag, perm, mask, left) in [
             (0o640, USER, 7, 7, 0o40),
             (0o664, USER, 7, 4, 0o44),
