@@ -447,7 +447,8 @@ fn screen(
                 vi.key(key, &mut out);
                 // What the command said counts more, such as why it did not write the file.
                 let copied = vi.editor.checkpoint_recovery();
-                if let Some(e) = copied.err().filter(|_| !vi.said) {
+                let known = std::mem::replace(&mut vi.uncopied, copied.is_err());
+                if let Some(e) = copied.err().filter(|_| !vi.said && !known) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
@@ -490,7 +491,7 @@ fn screen(
                     if !vi.inserting {
                         active.bell();
                     }
-                    vi.key(Key::Escape, &mut io::sink());
+                    vi.key(Key::Byte(3), &mut io::sink());
                 } else {
                     screen = Some(resume()?);
                 }

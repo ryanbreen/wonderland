@@ -369,6 +369,12 @@ impl Editor {
                 writeln!(out, "{}", here.display()).map_err(|_| WRITE)?;
             }
             More::Nothing => {}
+            // They are off already.
+            More::Refused(COLORS | PLUGINS)
+                if args.rsplit(|b| *b == b' ').next() == Some(b"off") =>
+            {
+                ()
+            }
             More::Refused(why) => return Err(why),
         }
         Ok(())

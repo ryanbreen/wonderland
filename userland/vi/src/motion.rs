@@ -565,7 +565,8 @@ impl Visual {
         let below = (here.row + around).min(end);
         let bottom = self.top + height - 1;
         // The last line can be alone on the screen.
-        if above < self.top && self.top.min(here.row) < end {
+        let alone = self.top == end && here.row == end;
+        if above < self.top && !alone {
             self.top = if self.top - above > (height / 2).saturating_sub(2).max(1) {
                 here.row.saturating_sub((height - 1) / 2).max(1)
             } else {

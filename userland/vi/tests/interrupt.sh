@@ -7,9 +7,10 @@ printf 'one\ntwo\n' >doc
 # without sending an Escape that could hide a lost interrupt.
 result=$(TERM=xterm /pty 2000 '[{"wait":"one","row":1,"col":1},
  {"send":"Ahello"},{"wait":"onehello","row":1,"col":1},
- {"signal":2},{"wait":"[Modified]","row":24,"col":1},
+ {"signal":2},{"wait":"1,8 ","row":24,"any_col":true},
  {"send":":q!"},{"wait":":q!","row":24,"col":1},
- {"signal":2},{"wait":"[Modified]","row":24,"col":1},
+ {"signal":2},{"wait":"1,8 ","row":24,"any_col":true},
+ {"signal":2},{"wait":"Type  :qa!","row":24,"col":1},
  {"send":":wq\r"},{"exit":true}]' /editor tty doc)
 printf '%s\n' "$result"
 test "$(printf '%s\n' "$result" | head -1)" = 'status 0'

@@ -1,0 +1,621 @@
+a+b aab a\\+b	:s+a\\+b+X+\r
+a|b ab	:s|a\\|b|X|\r
+a.b axb	:s.a\\.b.X.\r
+a*b aab	:s*a\\*b*X*\r
+a#b	:s#a\\#b#X#\r
+a?b ab	0?a\\?b\rrZ
+zz a?b ab	$?a\\?b\rrZ
+a&b	:s&a\\&b&X\\&Y&\r
+a~b	:s~a\\~b~X\\~Y~\r
+a^b$c	:s/a^b$c/X/\r
+a^b$c	:s/\\va^b$c/X/\r
+a^b$c	:s/\\v(a)^b/X/\r
+ab\ncd\nef\ngh	:%s/\\n//\r
+ab\ncd\nef\ngh	:1,2s/\\n//\r
+ab\ncd\nef\ngh	:%s/b\\nc/X/\r
+ab\ncd\nef\ngh	:%s/\\n/,/\r
+ab\ncd\nef\ngh	:%s/\\n/,/g\r
+ab\ncd\nef\ngh	:%s/\\n[ce]/,/g\r
+ab\ncb\nef\ngh	:%s/b\\n/,/\r
+ab\ncb\neb\ngh	:%s/b\\n./,/\r
+a b\nc d	:%s/ /\\r/\r
+hello world foo	:s/\\(\\w\\+\\) \\(\\w\\+\\)/\\u\\1 \\U\\2\\E x/\r
+HELLO WORLD	:s/HELLO/\\u\\L&/\r
+HELLO WORLD	:s/HELLO/\\L\\u&/\r
+hello world	:s/\\w\\+/\\u&/g\r
+abc	:s/x*/-/g\r
+abc	:s/b*/-/g\r
+aXb	:s/x/y/i\r
+aXb	:s/b/\\0\\0/\r
+aXb	:s/b/\\\\n/\r
+aXb	:s/b/x\\ty/\r
+aXb	:s/b/\\/x/\r
+aXb aXb\naXb aXb	:s/b/Q/g\rj:&\r
+aXb aXb\naXb aXb	:s/b/Q/g\rj:&&\r
+aXb aXb\naXb aXb	:s/b/Q/g\rjg&
+aXb aXb\naXb aXb	:s/b/Q/g\ru/X\r:~\r
+aXb aXb\naXb aXb	:s/b/Q/g\ru/X\r:%s//~/\r
+aXb aXb\naXb aXb	:s/b/Q/g\ru/X\r:%&r\r
+aXb aXb\naXb aXb	:s/b/Q/g\ru/X\r:%s\r
+aXb aXb\naXb aXb	:s/b/Q\r
+aXb aXb\naXb aXb	:%s/b\r
+aXb aXb\naXb aXb	:%s/b/x/n\r
+aXb aXb\naXb aXb	:%s/b/x/ | s/a/Z/\r
+aXb aXb\naXb aXb	:%s/b/x|y/\r
+foobar barfoo	:%s/\\(foo\\)\\@<!bar/X/g\r
+foobar barfoo	:%s/foo\\(bar\\)\\@!/X/g\r
+foobar barfoo	:%s/foo\\zsbar/X/g\r
+foobar barfoo	:%s/\\<bar/X/g\r
+foobar barfoo	:%s/\\vbar|foo/<&>/g\r
+foobar barfoo	:%s/\\v<\\w+>/<&>/g\r
+a.b.c	:%s/\\V./x/\r
+a.b.c	:%s/\\V.\\.c/x/\r
+xaaay	:%s/a\\{-1,}/x/\r
+xaaay	:%s/a\\{2}/x/\r
+xaaay	:%s/\\va{2,3}/x/\r
+a[b]c	:%s/a[b/x/\r
+a[b]c	:%s/[b/x/\r
+a[b]c	:%s/a\\[b]/x/\r
+a[b]c	:%s/[]b]/x/g\r
+a b  c	:%s/\\s\\+/_/g\r
+fooBar	:%s/\\u/_\\l&/\r
+fooBar	:%s/\\(o\\)\\1/<\\1>/\r
+a/b/c	:%s#/#\\\\/#g\r
+ab	:s/a\\|b/<&>/g\r
+ab	:s/\\%(a\\)\\(b\\)/<\\1>/g\r
+foobar	:s/\\%[foobar]/X/\r
+function	:s/fu\\%[nction]/X/\r
+a\\tb	:s/\\t/X/\r
+ab	:s/$/X/g\r
+ab	:s/^/X/g\r
+   ab  	:s/\\s*$//\r
+a  b	:s/ */-/g\r
+a[b/x/	:s/a[b/x/\r
+a[b]c	/[b\rrZ
+a[b]c	/a[b\rrZ
+a[b]c	/\\[b\rrZ
+a?bc	:s?a\\?b?X?\r
+a?bc	:s?b?X\\?Y?\r
+a/bc	:s?a/b?X?\r
+hello	:s/ell/\\u&\\lX/\r
+hello world	:s/\\(hello\\) \\(world\\)/\\U\\1 \\u\\2/\r
+hello world	:s/\\(hello\\) \\(world\\)/\\u\\U\\1\\e \\2/\r
+hello world	:s/\\(hello\\) \\(world\\)/\\l\\U\\1\\E \\2/\r
+hello world	:s/\\(hello\\) \\(world\\)/\\u\\1\\U\\2/\r
+a\nb\nc	:g/a\\|c/s/$/!/\r
+a\nb\nc	:g/b/d\r
+a\nb\nc	:v/b/d\r
+a\nb\nc	:g!/b/normal Ax\r
+a\nb\nc	:g/./m0\r
+a\nb\nc	:g/./t.\r
+a\nb\nc	:g/./normal ihi \r
+a\nb\nc	:g/b/-1j\r
+a\nb\nc\nd\ne	:/b/,/d/d\r
+a\nb\nc\nd\ne	:/b/+1,$-1d\r
+a\nb\nc\nd\ne	:2;+1d\r
+a\nb\nc\nd\ne	:,+2d\r
+a\nb\nc\nd\ne	:3,1d\r
+a\nb\nc\nd\ne	:2,3>\r
+a\nb\nc\nd\ne	:2,3normal >>\r
+a\nb\nc\nd\ne	:%norm A;\r
+a\nb\nc\nd\ne	:2normal dd\r
+c\nb\na\nb	:sort\r
+c\nb\na\nb	:sort u\r
+c\nb\na\nb	:sort!\r
+c10\nb9\na2\nb1	:sort n\r
+c10\nb9\na2\nxx	:sort n\r
+c10\nb9\na2\nb1	:sort /./\r
+c10\nb9\na2\nb1	:sort /\\d/ r\r
+B\na\nC\nb	:sort i\r
+B\na\nC\nb	:sort\r
+0x1F\n12\n0x0A	:sort x\r
+1.5\n1.25\n-3	:sort f\r
+b1\na10\nb01	:%sort nu\r
+abc def	:center 20\r
+abc def	:right 20\r
+   abc def	:left\r
+   abc def	:left 4\r
+abc def	:ce\r
+abc def	:ri\r
+\\tabc\\tdef	:retab 4\r
+\\tabc\\tdef	:set et|retab\r
+        abc	:retab!\r
+a\nb\nc	:2ka\r:'ad\r
+a\nb\nc	:2mark b\rG:'bd\r
+abc abc	:s/abc/X/|s/abc/Y/\r
+abc abc	:s/\\vabc (abc)/\\1-\\0/\r
+abc	:s/b/\\r/\ru
+abc	:s/b/^M/\r
+abc abc abc	:s/abc/X/g|undo\r
+aaa	:s/a/b/c\ry
+aaa	:s/a/b/gc\rynq
+aaa	:s/a/b/gc\ryl
+aaa	:s/a/b/gc\rna
+aaa	:s/a/b/gc\ry\x1b
+aaa aaa\naaa	:%s/a/b/gc\rnyynya
+aaa\naaa	:%s/a/bb/c\rynx
+aaa\naaa	:%s/a/bb/gc\rl.
+aaa\naaa	:%s/a\\n/X\\rY/gc\ryyyyyx
+b1\nb1\na10\nb01	:sort nu\r
+Ab\nab\nAB\nc	:sort iu\r
+b\n\na\n\n	:sort\r
+b 2\na 1\nb 1	:2,3sort\r
+b 2\na 1\nb 1	G:sort\r
+-5 x\n3\n-10	:sort n\r
+a1b2\na1b1\na0b9	:sort /b/\r
+a1b2\na1b1\na0b9	:sort /b/ n\r
+a1b2\na1b1\na0b9	:sort n /b/\r
+a1b2\na1b1\na0b9	:sort /b\\d/ rn\r
+ a  b  	:center 20\r
+ a  b  	:right 20\r
+abc def	:center 4\r
+\n	:center 20\r
+a\nb\n	:%right 10\r
+a \tb	:retab 4\r
+a \tb	:set ts=4\r:retab 8\r
+a       b	:retab!\r
+a       b  c	:retab! 4\r
+a      b	:retab!\r
+	:retab\r
+a\tb c	:set et\r:retab\r:s/$/\\t/\r
+abc	:map X dw\rX
+abc abc abc	:map x w\rxx:unmap x\rx
+abc abc abc	:nnoremap x dw\rx.
+abc abc abc	:nmap d w\r:nnoremap e d\r:nmap f ew\rd
+abc abc abc	:inoremap jk <Esc>\rAxjkx
+abc abc abc	:inoremap jk <Esc>\rAxjx\x1b
+abc abc abc	:map <Space> :s/abc/X/<CR>\r2
+abc abc abc	:nmap <Leader>w dw\r\\w
+abc abc abc	:onoremap x iw\rdxwyxP
+abc abc abc	:vnoremap x U\rviwxww
+abc abc abc	:cnoremap jj abc\r:s/jj/X/\r
+abc abc abc	:nnoremap Y y$\rwY$p
+abc abc abc	:iab hw hello world\rAhw hw\x1b
+abc abc abc	:iab hw a<CR>b\rAhw x\x1b
+abc abc abc	:cab S s/abc/Q/\r:S\r
+abc abc abc	:map q x\\|dw\rqq
+abc abc abc	:map <C-a> x\r\x01
+abc abc abc	:nnoremap j gj\rjj
+abc abc abc	:nnoremap xx dw\r:nnoremap x x\rxx
+a\nb\nc	:map x j\r2xrZ
+a\nb\nc	:%normal Aq\ru
+a\nb\nc	:%normal Aq\r1G.u
+a b c\nd e f	:%normal wx\r
+a b c\nd e f	w:normal x\r
+a b c\nd e f	:normal wx|s/e/Q/\r
+a b c\nd e f	:normal ihello\rx
+a b c\nd e f	:normal d\rx
+a b c\nd e f	qqxq:%normal @q\r
+a b c\nd e f	x:%normal .\r
+a b c\nd e f	:g/./normal wdwAx\ru
+a b c\nd e f	:nmap x w\r:normal! x\r:normal xx\rrZ
+a b c\nd e f	:normal rXjrY\r
+a b c d	:s/b/X/\rw.
+a b c b d	:s/b/X/\ru&w.
+a\nb\nc\nd	2Gdd:earlier 1\r
+a\nb\nc\nd	dddd:earlier 2\r:later 1\r
+a\nb\nc\nd	ddddddg-g-g+
+a\nb\nc\nd	dddddd:undo 0\r
+a\nb\nc\nd	:2mark a\r:delmarks a\r:'ad\r
+a\nb\nc\nd	:2mark a\r:delm!\r:'ad\r
+a\nb\nc\nd	:d|d|d\r
+a\nb\nc\nd	:3|d\r
+a\nb\nc\nd	:2,3j|s/ /-/\r
+a\nb\nc\nd	:2,3move 0\r
+a\nb\nc\nd	:1,2co$\r
+a\nb\nc\nd	yy:$put\r
+a\nb\nc\nd	yy:0put\r
+a\nb\nc\nd	:2,3y x\r:$put x\r
+a\nb\nc\nd	:2,3y X\r:1y X\r:$put x\r
+a\nb\nc\nd	:norm! Gddggp\r
+a b c d	:s/b/x/|&&|&&\r
+a.b	:s/%/x/|s/b/%/\r
+abc	:s/c*/-/g\r
+abc	:s/$/-/g\r
+abc\n\nd	:%s/^/-/g\r
+abc\n\nd	:%s/$/-/g\r
+abc\n\nd	:%s/^$/-/\r
+abc\n\nd	:%s/\\n\\n/-/\r
+abc\n\nd	:%s/\\n\\+/-/g\r
+abc\n\nd	:%s/c\\n*/-/g\r
+a\nb\nc\nd	:%s/\\na\\=/-/g\r
+a b\nc d	:%s/b\\_s*c/X/\r
+a b\nc d	:%s/b\\_.*d/X/\r
+foo(bar, baz)	:s/(\\zs[^)]*\\ze)/X/\r
+foo(bar, baz)	:s/\\v\\(([^,]*), ([^)]*)\\)/(\\2, \\1)/\r
+foo bar foo bar	:s/\\v(foo) bar \\1/X/\r
+foo bar foo bar	:s/\\(foo\\).*\\zs\\1/X/\r
+foo.bar	:s/\\V./X/|s/\\Va\\.r/Y/\r
+foo.bar	:s/\\Mo./X/|s/\\Mb\\.r/Y/\r
+Foo foo FOO	:s/\\cfoo/X/g\r
+Foo foo FOO	:s/foo/X/gi\r
+Foo foo FOO	:s/foo\\C/X/g	ic
+Foo foo FOO	:s/foo/X/gI\r	ic
+Foo foo FOO	:s/Foo/X/g\r	ic scs
+Foo foo FOO	:s/\\Foo/X/g\r	ic scs
+Foo foo FOO	:s/\\u\\+/X/g\r	ic
+Foo foo FOO	:s/[A-Z]\\+/X/g\r	ic
+Foo foo FOO	:s/[[:upper:]]\\+/X/g\r
+Foo foo FOO	:s/\\%x46/X/g\r
+Foo foo FOO	:s/\\%d70\\|\\%u006f/X/g\r
+one two three	:s/\\v<\\w/\\u&/g\r
+one two three	:s/\\v\\w+$/<&>/\r
+one two three	:s/\\vtwo@<=/X/\r
+one two three	:s/\\v(two )@<=three/X/\r
+one two three	:s/\\v(two )@<!t\\w+/X/g\r
+one two three	:s/\\v(o)@=n/X/|s/\\vt(w)@!/Q/g\r
+one two three	:s/\\v%(one|two)\\s*/X/g\r
+one two three	:s/\\v.{-}t/X/\r
+one two three	:s/\\v(o|on|one)/X/\r
+one two three	:s/\\v(o|on|one) /X/\r
+one two three	:s/\\v[^ ]+@>\\w/X/\r
+one two three	:s/\\ve{,2}$/X/\r
+one two three	:s/e\\{2,}$/X/\r
+one two three	:s/\\v\\k+ \\K+/X/\r
+one two three	:s/.*two\\&.*o/X/\r
+one two three	:s/\\%5c./X/\r
+one two three	:s/\\%>5c./X/g\r
+one two three	:s/\\%<5v./X/g\r
+one two three	w:s/\\%#./X/\r
+one two three	wma:s/\\%'a./X/|s/\\%<'a./Y/g\r
+one two three	wviw\x1b:s/\\%V./X/g\r
+one two three\nfour	:%s/\\%2l./X/g\r
+one two three\nfour	:%s/\\%^./X/g|%s/.\\%$/Y/g\r
+one\ttwo	:s/\\t/\\\\t/\r
+one\ttwo	:s/\\s/ /\r
+one\ttwo	:s/[\\t]/_/\r
+one\ttwo	:s/[^\\t]/_/g\r
+one-two]	:s/[]-]/_/g\r
+one-two]	:s/[a-n]/_/g\r
+one-two]	:s/[-n]/_/g\r
+one^two	:s/[t^]/_/g\r
+one[two	:s/[[]/_/g\r
+one\\two	:s/[\\\\]/_/g\r
+one\\two	:s/\\\\/_/g\r
+one/two	:s/[/]/_/g\r
+one/two	:s/\\//_/g\r
+one/two/x	:s+/+\\/+g\r
+a*b	:s/a*b/X/|s/*/Y/\r
+a*b	:s/\\*/X/\r
+a*b*	:s/^*/X/\r
+*b*	:s/^*b/X/\r
+a+b=c	:s/\\v\\+/X/|s/\\v\\=/Y/\r
+a+b=c	:s/b=/X/\r
+ab=	:s/ab\\=/X/\r
+aaa	:s/a\\?/X/\r
+(a)	:s/\\((\\)a/\\1/\r
+(a)	:s/(a)/x/\r
+{a}	:s/{a}/x/\r
+{a}	:s/\\v\\{a\\}/x/\r
+a|b	:s/a|b/x/\r
+<b>x</b>	:s/<\\([^>]*\\)>\\(.*\\)<\\/\\1>/\\2/\r
+2024-01-02	:s/\\v(\\d+)-(\\d+)-(\\d+)/\\3.\\2.\\1/\r
+2024-01-02	:s/\\d\\{2}$/&&/\r
+key = value	:s/\\s*=\\s*/=/\r
+trailing   	:s/\\s\\+$//\r
+a,b,c	:s/,/\\r/g\r
+a,b,c	:s/,\\([^,]*\\)$/;\\1/\r
+aXbXc	:s/X\\{-}/-/g\r
+aabb	:s/\\(a\\|b\\)\\{2}/<\\1>/g\r
+aabb	:s/\\(a*\\)*b/<\\1>/\r
+aabb	:s/\\(a*\\)\\+/<\\1>/\r
+abab	:s/\\(ab\\)*/<\\1>/\r
+caf\\u00e9 x	:s/f./X/\r
+caf\\u00e9 \\u00c9x	:s/\\%u00e9/X/g\r	ic
+caf\\u00e9 x	:s/\\w\\+/X/\r
+caf\\u00e9 x	:s/\\<\\k\\+\\>/X/\r
+caf\\u00e9 x	:s/[[:alpha:]]\\+/X/\r
+caf\\u00e9 x	:s/\\a\\+/X/\r
+\\u4e2d\\u6587abc	:s/\\<abc/X/\r
+end	:s/\\%[ena]d/X/\r
+if(a)	:s/\\v^(\\s*)if\\(/\\1while (/\r
+abc	:s/b/[&]/|s/\\[/{/|s/]/}/\r
+abc	:s/b/\\&/\r
+abc	:s/b/\\~/\r
+abc	:s/b/a\\\\b/\r
+abc	:s/z/x/e|s/a/x/\r
+abc	:s/z/x/|s/a/x/\r
+abc abc	:s/b/X/2\r
+abc\nabc\nabc\nabc	:s/b/X/ 3\r
+abc\nabc\nabc\nabc	:2s/b/X/g 2\r
+abc\nabc\nabc\nabc	:2,3s/b/X/|1s//Y/\r
+abc\nabc\nabc\nabc	/c\r:%s//X/\r
+abc\nabc\nabc\nabc	:%s/b/X/\ru:%s//Y/\r
+abc abc	:nmap S :%s//g<Left><Left>\rSb/Q\r
+aaa bbb	:s/a/x/g\r:s/b/~~/\r
+aaa bbb	:s/a/x/g\r:s/b/~~/&\r
+aaa bbb	:s/a\\|b/x/&&\r
+aaa bbb	:&\r
+aaa\nbbb\naaa	:g/a/s//x/g\r
+aaa\nbbb\naaa	:g/a/s/a/x/g|s/x/y/\r
+aaa\nbbb\naaa	:g/a/+1d\r
+aaa\nbbb\naaa	:g/a/d|put\r
+aaa\nbbb\naaa	:g#a#d\r
+aaa\nbbb\naaa	:g/a\\n/j\r
+aaa\nbbb\naaa	:g/^/m0|s/$/;/\r
+aaa\nbbb\naaa	:g/a/y A\r"ap
+aaa\nbbb\naaa	:%g/b/normal ohi\r
+aaa\nbbb\naaa	:v/b/s/^/# /\r
+aaa\nbbb\naaa	/b/;/a/\rx
+aaa\nbbb\naaa	/b\\nrx\r
+aaa\nbbb\naaa	/b\\na/e\rrX
+aaa\nbbb\naaa	/a\\_.*b\rrX
+one two one two	/two/e\rrX
+one two one two	/two/s+1\rrX
+one two one two	$?two?e\rrX
+one two one two	d/two/e\r
+one two one two	/\\vtwo|one\rrX
+one two one two	/\\ctWO\rrX
+one two one two	/two\rrXnrYNrZ
+two one two one two	/two/e\rrX
+two one two one two	ll/two/e\rrX
+two one two one two	w/two/e\rnrX
+two one two one two	$?two?e\rnrX
+two one two one two	$b?two?e\rrX
+two one two one two	$?two\rrX
+two one two one two	/two/e\rNrX
+two one two one two	3/two/e\rrX
+two one two one two	/two/b+1\rnrX
+ababababab	/abab\rnrX
+ababababab	$?abab\rnrX
+ababababab	$?aba\rnrX
+ababababab	ll/aba\rrX
+ababababab	2/aba\rrX
+aaa bbb	/a*\rrX
+aaa bbb	/b*\rrX
+aaa bbb	/x*\rnrX
+aaa\nbbb	/$\rnrX
+aaa\nbbb	/^\rnrX
+aaa\nbbb	?$\rnrX
+aaa\nbbb	?^\rnrX
+aaa\n\nbbb	/^$\rrX:s/^/Y/\r
+aaa\nbbb	/a$\rrX
+aaa\nbbb	/a\\n\rrX
+aaa\nbbb	/a\\nb\\zsb\rrX
+aaa\nbbb\nccc	/b\\nc/e+1\rrX
+aaa\nbbb\nccc	G?b\\nc?e\rrX
+aaa\nbbb\nccc	/\\n\\zsb\rrX
+Foo foo FOO	:s/[[:upper:]]\\+/X/g\r	ic
+Foo foo FOO	:s/[[:lower:]]\\+/X/g\r	ic
+Foo foo FOO	:s/\\l\\+/X/g\r	ic
+foo bar	:s/\\(\\(o\\)*\\)*b/<\\1\\2>/\r
+aab ab b	:s/\\(a\\|\\)*b/<\\1>/g\r
+aab ab b	:s/\\(a\\{-}\\)\\{2}b/<\\1>/g\r
+aab	/a\\+\rrX
+xaab	/a\\+\rnrX
+one Two	/two\rrX	ic
+one Two one	/one/;/two/\rrX	ic
+one Two one	/one/;?o?e\rrX	ic
+a/b/c	/a\\/b\rrX
+b a/b/c	/a\\/b/e\rrX
+b a/b/c	/\\/b/e\r//\rrX
+b a/b/c b	/b\r//e\rrX
+b x b c b	/x\r?b?\rrX
+b x b c b	*rX
+b x b c b	*2#rX
+foo.x foo.x fooyx	wv$h\x1b*rX
+foo foobar foo	g*rX
+foo foobar foo	*rX
+foo foobar foo	$#rX
+a? b a?	wh*rX
+a\\b x a\\b	l*rX
+a/b x / a/b	l*rX
+a?b x ? a?b	l#rX
+one\ntwo\none	/two/+1\rrX
+one\ntwo\none	G?two?-\rrX
+one\ntwo\none	/two/;+1\rrX
+one\ntwo\none	/two/+0\rrX
+two one two one two	w/two/b+1\rnrX
+two one two one two	w/two/s-1\rnrX
+two one two one two	$?two?s+1\rnrX
+two one two one two	$?two?e-1\rnrX
+two one two one two	/two/e+1\rnrX
+two one two one two	/two/e+1\rNrX
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqq	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqj	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqip	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	Vjgq	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwj	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwwx	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	jgqG	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3gqq	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqap	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqjx	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqgq	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3jgqj	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG.u	tw=20
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqq	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqj	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqip	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	Vjgq	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwj	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwwx	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	jgqG	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3gqq	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqap	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqjx	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqgq	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3jgqj	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG.u	tw=20 ai
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqq	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqj	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqip	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	Vjgq	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwj	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gwwx	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	jgqG	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3gqq	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqap	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqjx	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqgq	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3jgqj	tw=0
+the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	gqG.u	tw=0
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqG	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqip	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqj	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	5jgqj	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	8jgqG	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	3jgqj	tw=20
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqG	tw=20 ai
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqip	tw=20 ai
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	gqj	tw=20 ai
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	5jgqj	tw=20 ai
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	8jgqG	tw=20 ai
+# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	3jgqj	tw=20 ai
+foo bar foo\nbar foo\nx = 1\n	/foo\rggcgnX\x1b
+foo bar foo\nbar foo\nx = 1\n	/foo\rggcgnX\x1b.
+foo bar foo\nbar foo\nx = 1\n	/foo\rggcgnX\x1b..
+foo bar foo\nbar foo\nx = 1\n	/foo\rgnd
+foo bar foo\nbar foo\nx = 1\n	/foo\rgNd
+foo bar foo\nbar foo\nx = 1\n	/foo\rGgNd
+foo bar foo\nbar foo\nx = 1\n	/foo\rggwgnd
+foo bar foo\nbar foo\nx = 1\n	/foo\rggdgN
+foo bar foo\nbar foo\nx = 1\n	/foo\rgglgnd
+foo bar foo\nbar foo\nx = 1\n	G\x0fX
+foo bar foo\nbar foo\nx = 1\n	G\x0f\tX
+foo bar foo\nbar foo\nx = 1\n	/foo\rn\x0fX
+foo bar foo\nbar foo\nx = 1\n	/foo\rn\x0f\x0fX
+foo bar foo\nbar foo\nx = 1\n	3G1G2G\x0f\x0fx
+foo bar foo\nbar foo\nx = 1\n	3G1G2G\x0f\x0f\tx
+foo bar foo\nbar foo\nx = 1\n	3G1G2G2\x0fx
+foo bar foo\nbar foo\nx = 1\n	xGxg;x
+foo bar foo\nbar foo\nx = 1\n	xjxGxg;g;x
+foo bar foo\nbar foo\nx = 1\n	xjxGxg;g;g,x
+foo bar foo\nbar foo\nx = 1\n	xg;x
+foo bar foo\nbar foo\nx = 1\n	xG$xgg2g;x
+foo bar foo\nbar foo\nx = 1\n	Gg;x
+foo bar foo\nbar foo\nx = 1\n	!!sort\r
+foo bar foo\nbar foo\nx = 1\n	!jsort\rx
+foo bar foo\nbar foo\nx = 1\n	!Gsort\r.
+foo bar foo\nbar foo\nx = 1\n	j!ksort\rx
+foo bar foo\nbar foo\nx = 1\n	:set si sw=4\roif x {\ry\x1b
+foo bar foo\nbar foo\nx = 1\n	rXg;x
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j\x01	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	jw\x01	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x01	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j4w5\x01	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x18	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j2w9\x01	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j10\x18	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j5w5\x18	nf=bin,octal,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j\x01	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	jw\x01	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x01	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j4w5\x01	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x18	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j2w9\x01	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j10\x18	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j5w5\x18	nf=bin,hex
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j\x01	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	jw\x01	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x01	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j4w5\x01	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j3w\x18	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j2w9\x01	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j10\x18	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	j5w5\x18	nf=
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	ox\x1bjoy\x1bg;g;x
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	5Gx3Gx1Gxg;g;g;g;x
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	5Gx3Gx1Gxg;g;g,x
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	5Gx3Gx1G2g;x
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	/line\r\x0fx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	Ggg\x0fx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	G3G\x0f\x0f\tx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	mzGgg`z\x0f\x0fx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	Gyygg\x0fp
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!!tr a-z A-Z\r
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!!tr a-z A-Z\rjj.
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!jtr a-z A-Z\rG.
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2!!tr a-z A-Z\r
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!!cat\ru
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	VjtrX!
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	Vj!sort -r\r
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!}sort\rx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	!kcat\rx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	G!!echo a; echo b\rx
+one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	:2,3!tac\rx
+@pages	\x04	so=5
+@pages	\x15	so=5
+@pages	\x06	so=5
+@pages	\x02	so=5
+@pages	\x05	so=5
+@pages	\x19	so=5
+@pages	H	so=5
+@pages	L	so=5
+@pages	M	so=5
+@pages	3H	so=5
+@pages	3L	so=5
+@pages	zt	so=5
+@pages	zb	so=5
+@pages	dH	so=5
+@pages	dL	so=5
+@pages	4\x05	so=5
+@pages	\x05\x05k	so=5
+@pages	\x06k	so=5
+@pages	30Gzz\x04	so=5
+@pages	30Gzz\x15	so=5
+@pages	30Gzz\x06	so=5
+@pages	30Gzz\x02	so=5
+@pages	30Gzz\x05	so=5
+@pages	30Gzz\x19	so=5
+@pages	30GzzH	so=5
+@pages	30GzzL	so=5
+@pages	30GzzM	so=5
+@pages	30Gzz3H	so=5
+@pages	30Gzz3L	so=5
+@pages	30Gzzzt	so=5
+@pages	30Gzzzb	so=5
+@pages	30GzzdH	so=5
+@pages	30GzzdL	so=5
+@pages	30Gzz4\x05	so=5
+@pages	30Gzz\x05\x05k	so=5
+@pages	30Gzz\x06k	so=5
+@pages	60Gzt\x04	so=5
+@pages	60Gzt\x15	so=5
+@pages	60Gzt\x06	so=5
+@pages	60Gzt\x02	so=5
+@pages	60Gzt\x05	so=5
+@pages	60Gzt\x19	so=5
+@pages	60GztH	so=5
+@pages	60GztL	so=5
+@pages	60GztM	so=5
+@pages	60Gzt3H	so=5
+@pages	60Gzt3L	so=5
+@pages	60Gztzt	so=5
+@pages	60Gztzb	so=5
+@pages	60GztdH	so=5
+@pages	60GztdL	so=5
+@pages	60Gzt4\x05	so=5
+@pages	60Gzt\x05\x05k	so=5
+@pages	60Gzt\x06k	so=5
+@pages	G\x04	so=5
+@pages	G\x15	so=5
+@pages	G\x06	so=5
+@pages	G\x02	so=5
+@pages	G\x05	so=5
+@pages	G\x19	so=5
+@pages	GH	so=5
+@pages	GL	so=5
+@pages	GM	so=5
+@pages	G3H	so=5
+@pages	G3L	so=5
+@pages	Gzt	so=5
+@pages	Gzb	so=5
+@pages	GdH	so=5
+@pages	GdL	so=5
+@pages	G4\x05	so=5
+@pages	G\x05\x05k	so=5
+@pages	G\x06k	so=5
+abc\ndef\nghi	:99\rx
+abc\ndef\nghi	:+20\rx
+abc\ndef\nghi	:2,99\rx
+abc\ndef\nghi	:99d\rx
+abc abc	:nmap Z dw\r:nunmap dw\rZix\x1b
+abc abc	:nmap Z dw\r:nmap Y dw\r:nunmap dw\rYix\x1b
+abc abc	:nmap Z dw\r:nmap Y dw\r:nunmap dw\rZix\x1b
+abc abc	:ab zz qq\r:una qq\rAzz \x1b
+abc abc	:nmap Z dw\r:nmap dw x\r:nunmap dw\rZix\x1b
+abc abc	:nmap Z dw\r:nmap dw x\r:nunmap dw\r:nunmap dw\rZix\x1b

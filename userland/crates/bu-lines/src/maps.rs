@@ -322,14 +322,16 @@ impl Editor {
         }
         if how.remove {
             let mut known = false;
-            for place in places {
+            for &place in &places {
                 let table = tables.get_mut(place).ok_or(TABLE)?;
                 known |= table.remove(&from).is_some();
-                if how.short && !known {
-                    // The name was written out as it was typed.
-                    let before = table.len();
-                    table.retain(|_, to| to.keys != from);
-                    known = table.len() < before;
+            }
+            if !known {
+                // The name can also have become its keys as it was typed.
+                for &place in &places {
+                    let before = tables[place].len();
+                    tables[place].retain(|_, to| to.keys != from);
+                    known |= tables[place].len() < before;
                 }
             }
             return match (known, how.short) {

@@ -95,6 +95,8 @@ pub struct Visual {
     pub failed: bool,
     pub register: Option<u8>,
     pub redraw: bool,
+    /// Whether it was said that no copy of the unsaved text can be kept.
+    pub uncopied: bool,
     pub alert: bool,
     pub cols: usize,
     pub show_match: Option<Pos>,
@@ -416,6 +418,14 @@ impl Visual {
             return self.reply(&key);
         }
         if matches!(key, Key::Escape | Key::Byte(3)) {
+            let nothing = self.idle() && self.count == 0 && self.register.is_none();
+            let how = match self.editor.buffer.modified() {
+                true => "Type  :qa!  and press <Enter> to abandon all changes and exit vi",
+                false => "Type  :qa  and press <Enter> to exit vi",
+            };
+            if key == Key::Byte(3) && nothing && self.anchor.is_none() {
+                self.say(how);
+            }
             self.reset();
             self.unselect();
             return Ok(());
@@ -1001,6 +1011,14 @@ impl Visual {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
             _ => self.run_command(line, out),
+        };
+        let result = match result {
+            // A line past the end alone is the last one.
+            Err(bu_lines::ADDRESS) if name.trim_ascii().is_empty() && !line.contains(&b'-') => {
+                self.editor.buffer.focus(self.end());
+                Ok(())
+            }
+            other => other,
         };
         self.editor.remember_command(line);
         let note = self.editor.take_note();
