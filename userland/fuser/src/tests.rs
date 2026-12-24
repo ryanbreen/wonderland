@@ -80,7 +80,10 @@ fn verbose_long_label_breaks_the_line() {
     expected.extend_from_slice(name);
     expected.extend_from_slice(b":\n                     runner    F.... worker\n");
     assert_eq!(status, 0);
-    assert_eq!(String::from_utf8_lossy(&err), String::from_utf8_lossy(&expected));
+    assert_eq!(
+        String::from_utf8_lossy(&err),
+        String::from_utf8_lossy(&expected)
+    );
 }
 struct Failing(std::io::ErrorKind);
 impl std::io::Write for Failing {

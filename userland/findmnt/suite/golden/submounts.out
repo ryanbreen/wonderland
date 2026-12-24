@@ -1,0 +1,4 @@
+TARGET          SOURCE          FSTYPE OPTIONS
+/srv            /dev/sda3       ext4   rw,data=ordered
+├─/srv          over            tmpfs  rw
+└─/srv/deep dir /dev/sda3[/sub] ext4   ro

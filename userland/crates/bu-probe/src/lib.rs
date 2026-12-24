@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod devices;
 pub mod entry;
+pub mod tags;
 mod target;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};

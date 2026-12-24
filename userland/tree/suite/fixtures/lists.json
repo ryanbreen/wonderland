@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "path": "list",
+      "kind": "file",
+      "text": "a/b/c\na/d\ne -> f\nz/\n",
+      "mtime": 1577934245
+    },
+    {
+      "path": "tabs",
+      "kind": "file",
+      "text": "a\n\tb\n\t\tc\n\td\ne\n",
+      "mtime": 1577934245
+    },
+    {
+      "path": "links",
+      "kind": "file",
+      "text": "a/b\nd/up -> ../a/b\nd/top -> /etc/x\ne\n",
+      "mtime": 1577934245
+    },
+    {
+      "path": "below",
+      "kind": "file",
+      "text": "first -> ../target\nfirst/child\nlast/child\nlast -> ../target\n",
+      "mtime": 1577934245
+    }
+  ]
+}
