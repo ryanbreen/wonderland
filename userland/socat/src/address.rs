@@ -569,20 +569,7 @@ fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
     let name = &a.words[0];
     let file = path(name);
-    if o.on("unlink") || o.on("unlink-early") {
-        remove_early(file)?;
-    }
-    let kind = file.metadata().ok().map(|m| m.file_type());
-    if a.kind == Kind::Gopen && kind.is_some_and(|k| k.is_socket()) {
-        return socket::local_client(ctx, a, way);
-    }
     let create = a.kind == Kind::Create;
-    if create && way.reading && !o.on("rdwr") {
-        ctx.log.say(
-            Warning,
-            "address is opened in read-write mode but only supports write-only",
-        );
-    }
     let (read, write) = if o.on("rdonly") {
         (true, false)
     } else if o.on("wronly") || create {
@@ -592,6 +579,21 @@ fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     } else {
         (way.reading, way.writing)
     };
+    if way.reading && !read {
+        // The original empties the file and then finds out.
+        return Err(fail(format!(
+            "{}:{}: a file that is only written cannot be read",
+            a.name,
+            show(name)
+        )));
+    }
+    if o.on("unlink") || o.on("unlink-early") {
+        remove_early(file)?;
+    }
+    let kind = file.metadata().ok().map(|m| m.file_type());
+    if a.kind == Kind::Gopen && kind.is_some_and(|k| k.is_socket()) {
+        return socket::local_client(ctx, a, way);
+    }
     // GOPEN adds to a file that is there and creates one that is not.
     let creat = o.on("creat") || create || a.kind == Kind::Gopen && write && !o.unset("creat");
     let append = match o.number("append") {
@@ -723,11 +725,17 @@ fn pipe(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         format!("opening FIFO \"{}\" for reading and writing", show(name)),
     );
     let get = |read: bool, write: bool| {
-        File::options()
+        let opened = File::options()
             .read(read)
             .write(write)
             .open(file)
-            .map_err(|e| open_error(name, if read && write { 2 } else { u32::from(write) }, e))
+            .map_err(|e| open_error(name, if read && write { 2 } else { u32::from(write) }, e))?;
+        let kind = opened.metadata()?.file_type();
+        if write && (kind.is_file() || kind.is_block_device()) {
+            // The original writes over what is there.
+            return Err(fail(format!("PIPE:{}: not a named pipe", show(name))));
+        }
+        Ok(opened)
     };
     let mut end = End::default();
     if way.reading && way.writing {

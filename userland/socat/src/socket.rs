@@ -183,11 +183,20 @@ fn bind(fd: BorrowedFd<'_>, address: SocketAddr) -> Result<()> {
     })
 }
 
+/// An empty value, as of a variable that is not set, names no address. Taking
+/// every one instead could open a service to the whole network.
+fn bind_text(o: &Options) -> Result<Option<&[u8]>> {
+    match o.text("bind") {
+        Some(b"") => Err(fail("option \"bind\": the address is empty")),
+        text => Ok(text),
+    }
+}
+
 /// The address that a socket of this kind uses for itself, if an option
 /// names one.
 fn local_address(a: &Address, remote: SocketAddr, protocol: &[u8]) -> Result<Option<SocketAddr>> {
     let o = &a.options;
-    let (host, own_port) = o.text("bind").map_or((None, None), host_and_port);
+    let (host, own_port) = bind_text(o)?.map_or((None, None), host_and_port);
     let chosen = own_port.or(o.text("sourceport"));
     if host.is_none() && chosen.is_none() {
         return Ok(None);
@@ -259,7 +268,7 @@ pub(super) fn stream(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
 }
 
 /// Try as often as retry and forever ask, and with fork go on from each
-/// connection in a new process.
+/// connection in a new process, one after each interval.
 fn retrying<T>(
     ctx: &mut Context,
     a: &Address,
@@ -269,12 +278,18 @@ fn retrying<T>(
     let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
     let retries = o.number("retry").unwrap_or(0).max(0);
     let mut left = retries;
+    if o.on("fork") {
+        ctx.guard()?;
+    }
     loop {
+        ctx.wait_for_room(o)?;
         ctx.last_attempt = left == 0 && !o.on("forever");
         match attempt(ctx) {
             Ok(value) => {
                 if o.on("fork") && !ctx.fork_for(o)? {
+                    drop(value);
                     left = retries;
+                    ctx.pause(interval)?;
                     continue;
                 }
                 return Ok(value);
@@ -307,7 +322,12 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
             sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         }
         set_options(fd.as_fd(), o, false)?;
-        bind_client(fd.as_fd(), a, address, b"tcp")?;
+        if let Err(e) = bind_client(fd.as_fd(), a, address, b"tcp") {
+            // The local address can be of the version that comes next.
+            ctx.log.say(Notice, &e.text);
+            last = Some(show(&e.text).into_owned());
+            continue;
+        }
         match sys::set_remote(fd.as_fd(), address, o.time("connect-timeout")) {
             Ok(()) => {
                 let stream = TcpStream::from(fd);
@@ -369,10 +389,16 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
             None => bu_inet::service(b"socks", b"tcp").unwrap_or(1080),
         },
     };
-    let mut stream = reach(ctx, a, &w[0], server, &a.name)?;
-    let refused = |e: io::Error| fail(format!("{}: {}", a.name, bu_inet::reason(&e)));
+    let stream = reach(ctx, a, &w[0], server, &a.name)?;
+    let limit = o.time("connect-timeout").map(|t| Instant::now() + t);
+    let mut talk = Talk {
+        ctx,
+        stream,
+        limit,
+        stopped: None,
+    };
     let address = |only: Versions| resolve(&only, host, target).map(|list| list[0]);
-    match a.kind {
+    let done = match a.kind {
         Kind::Socks4 | Kind::Socks4a => {
             let name = o.text("socksuser").map(<[u8]>::to_vec).or_else(|| {
                 use std::os::unix::ffi::OsStringExt;
@@ -386,7 +412,7 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
             } else {
                 Place::Address(address(Versions::Only(Family::V4))?)
             };
-            socks::four(&mut stream, place, &name.unwrap_or_default()).map_err(refused)?;
+            socks::four(&mut talk, place, &name.unwrap_or_default())
         }
         Kind::Socks5 => {
             let login = o.text("socks5username").zip(o.text("socks5password"));
@@ -394,7 +420,7 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
                 Some(ip) => Place::Address(SocketAddr::new(ip, target)),
                 None => Place::Name(bare, target),
             };
-            socks::five(&mut stream, place, login, false).map_err(refused)?;
+            socks::five(&mut talk, place, login, false)
         }
         _ => {
             let to = if o.on("resolve") {
@@ -404,9 +430,16 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
             } else {
                 [host, format!(":{target}").as_bytes()].concat()
             };
-            tunnel(&mut stream, o, &to).map_err(refused)?;
+            tunnel(&mut talk, o, &to)
         }
+    };
+    let Talk {
+        stream, stopped, ..
+    } = talk;
+    if let Some(stopped) = stopped {
+        return Err(stopped);
     }
+    done.map_err(|e| fail(format!("{}: {}", a.name, bu_inet::reason(&e))))?;
     ctx.log.say(
         Notice,
         format!(
@@ -417,8 +450,38 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     Ok(stream.into())
 }
 
+/// The connection to a proxy that has yet to answer. A signal or the limit
+/// ends the wait for it.
+struct Talk<'a> {
+    ctx: &'a mut Context,
+    stream: TcpStream,
+    limit: Option<Instant>,
+    /// Why there is no answer any more.
+    stopped: Option<Failure>,
+}
+impl Read for Talk<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.ctx.readable(self.stream.as_fd(), self.limit) {
+            Ok(true) => self.stream.read(buf),
+            Ok(false) => Err(io::Error::other("Connection timed out")),
+            Err(e) => {
+                self.stopped = Some(e);
+                Err(io::ErrorKind::Other.into())
+            }
+        }
+    }
+}
+impl Write for Talk<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.stream.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Ask an HTTP proxy for a connection (RFC 9110, section 9.3.6).
-fn tunnel(stream: &mut TcpStream, o: &Options, to: &[u8]) -> io::Result<()> {
+fn tunnel(stream: &mut (impl Read + Write), o: &Options, to: &[u8]) -> io::Result<()> {
     let version = o.text("http-version").unwrap_or(b"1.0");
     let mut ask = [b"CONNECT ", to, b" HTTP/", version, b"\r\n"].concat();
     if let Some(login) = o.text("proxy-auth") {
@@ -477,7 +540,7 @@ fn base64(data: &[u8]) -> Vec<u8> {
 fn passive(ctx: &Context, a: &Address, protocol: &[u8]) -> Result<(SocketAddr, bool)> {
     let number = port(&a.words[0], protocol)?;
     let versions = versions(ctx, a)?;
-    if let Some(name) = a.options.text("bind") {
+    if let Some(name) = bind_text(&a.options)? {
         let (host, own_port) = host_and_port(name);
         if own_port.is_some() {
             // The port to listen on is the address's own argument.
@@ -497,7 +560,8 @@ fn passive(ctx: &Context, a: &Address, protocol: &[u8]) -> Result<(SocketAddr, b
 }
 
 /// The peers that range and lowport let in.
-struct Guard {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Guard {
     range: Option<Cidr>,
     low: bool,
 }
@@ -515,23 +579,32 @@ impl Guard {
             low: o.on("lowport"),
         })
     }
-    fn admits(&self, ctx: &mut Context, peer: SocketAddr) -> bool {
-        let reason = if self.range.is_some_and(|range| !within(range, peer.ip())) {
-            "range option"
+    /// The option that turns PEER away.
+    pub fn refusal(&self, peer: SocketAddr) -> Option<&'static str> {
+        if self.range.is_some_and(|range| !within(range, peer.ip())) {
+            Some("range")
         } else if self.low && peer.port() > 1023 {
-            "lowport option"
+            Some("lowport")
         } else {
-            return true;
-        };
-        ctx.log.say(
-            Warning,
-            format!("refusing connection from {} due to {reason}", shown(peer)),
-        );
-        false
+            None
+        }
     }
-    fn filter(&self) -> Filter {
-        self.range.map_or(Filter::Any, Filter::Range)
+    fn admits(&self, ctx: &mut Context, peer: SocketAddr) -> bool {
+        let option = self.refusal(peer);
+        if let Some(option) = option {
+            refuse(ctx, peer, option);
+        }
+        option.is_none()
     }
+}
+pub(super) fn refuse(ctx: &mut Context, peer: SocketAddr, option: &str) {
+    ctx.log.say(
+        Warning,
+        format!(
+            "refusing connection from {} due to {option} option",
+            shown(peer)
+        ),
+    );
 }
 /// ADDRESS/BITS, ADDRESS:MASK, or an IPv6 address in brackets with /BITS.
 fn parse_range(text: &[u8]) -> Option<Cidr> {
@@ -620,8 +693,19 @@ fn listen(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     let (stream, peer) = accept(ctx, a, listener.as_fd(), &here, |ctx| {
         let (stream, peer) = match listener.accept() {
             Ok(connection) => connection,
-            // The peer has already given up.
-            Err(e) if e.kind() == io::ErrorKind::ConnectionAborted => return Ok(None),
+            // The peer has already given up, or accept(2) passes on an error
+            // of the network that belongs to that one connection.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::NetworkDown
+                        | io::ErrorKind::NetworkUnreachable
+                        | io::ErrorKind::HostUnreachable
+                ) =>
+            {
+                return Ok(None)
+            }
             Err(e) => return Err(fail(format!("accept(): {}", bu_inet::reason(&e)))),
         };
         ctx.log.say(
@@ -682,7 +766,7 @@ fn multicast(socket: &UdpSocket, o: &Options) -> Result<()> {
 
 pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
-    let make = |address: SocketAddr, shared: bool| -> Result<UdpSocket> {
+    let make = |address: SocketAddr, shared: bool, both: bool| -> Result<UdpSocket> {
         let fd = sys::create(address, sys::Kind::Datagram)?;
         if shared || o.on("reuseaddr") {
             sys::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
@@ -690,15 +774,21 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
                 sys::set(fd.as_fd(), Setting::ReusePort, 1)?;
             }
         }
+        if both {
+            // An option can still say otherwise.
+            sys::set(fd.as_fd(), Setting::OnlySix, 0)?;
+        }
         set_options(fd.as_fd(), o, false)?;
         Ok(UdpSocket::from(fd))
     };
     if matches!(a.kind, Kind::UdpConnect | Kind::Send | Kind::Exchange) {
         let list = resolve(&versions(ctx, a)?, &a.words[0], port(&a.words[1], b"udp")?)?;
-        let peer = list[0];
+        // The first that the local address, if there is one, can reach.
+        let fits = |peer: &&SocketAddr| local_address(a, **peer, b"udp").is_ok();
+        let peer = *list.iter().find(fits).unwrap_or(&list[0]);
         ctx.log
             .say(Notice, format!("opening connection to {}", shown(peer)));
-        let socket = make(peer, false)?;
+        let socket = make(peer, false, false)?;
         bind_client(socket.as_fd(), a, peer, b"udp")?;
         multicast(&socket, o)?;
         if a.kind == Kind::UdpConnect {
@@ -709,7 +799,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         let from = if a.kind == Kind::Send {
             Filter::Only(peer)
         } else {
-            Guard::new(o)?.filter()
+            Filter::Guard(Guard::new(o)?)
         };
         return Ok(packets(
             Datagram::Udp(socket),
@@ -722,10 +812,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
     let guard = Guard::new(o)?;
     let (address, both) = passive(ctx, a, b"udp")?;
     let bound = || -> Result<UdpSocket> {
-        let socket = make(address, a.kind == Kind::UdpListen && o.on("fork"))?;
-        if both {
-            sys::set(socket.as_fd(), Setting::OnlySix, 0)?;
-        }
+        let socket = make(address, a.kind == Kind::UdpListen && o.on("fork"), both)?;
         bind(socket.as_fd(), address)?;
         multicast(&socket, o)?;
         Ok(socket)
@@ -741,7 +828,7 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
         return Ok(packets(
             Datagram::Udp(socket),
             None,
-            guard.filter(),
+            Filter::Guard(guard),
             None,
             way,
         ));
@@ -805,7 +892,16 @@ pub(super) fn datagram(ctx: &mut Context, a: &Address, way: Use) -> Result<End> 
             ),
         );
         if listens {
-            sys::set_remote(socket.as_fd(), peer, None)?;
+            if let Err(e) = sys::set_remote(socket.as_fd(), peer, None) {
+                // Anyone can send a packet that names a sender without a way
+                // back. That ends nobody else's service.
+                ctx.log.say(
+                    Warning,
+                    format!("connect({}): {}", shown(peer), bu_inet::reason(&e)),
+                );
+                let _ = socket.recv_from(&mut buf);
+                continue;
+            }
         }
         if o.on("fork") && !ctx.fork_for(o)? {
             if listens {
@@ -959,6 +1055,7 @@ pub(super) fn local_client(ctx: &mut Context, a: &Address, way: Use) -> Result<E
 
 /// Send datagrams to a name, and receive them from it.
 fn unix_datagram(ctx: &mut Context, a: &Address, name: &Local, way: Use) -> Result<End> {
+    let made = ctx.cleanups.len();
     let socket = match a.options.text("bind") {
         Some(own) => {
             let own = Local::new(own, a.hidden);
@@ -968,9 +1065,14 @@ fn unix_datagram(ctx: &mut Context, a: &Address, name: &Local, way: Use) -> Resu
     };
     // A connected socket also finds out now that no one is there, and hears
     // no one else.
-    name.address()
+    if let Err(e) = name
+        .address()
         .and_then(|address| socket.connect_addr(&address))
-        .map_err(|e| unix_failure(a, name, &e))?;
+    {
+        // The next attempt makes its own name again.
+        ctx.cleanups.drain(made..).for_each(|entry| entry.remove());
+        return Err(unix_failure(a, name, &e));
+    }
     Ok(packets(
         Datagram::Unix(socket),
         None,

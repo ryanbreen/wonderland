@@ -13,7 +13,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     os::{
-        fd::{AsFd, AsRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::{
             ffi::{OsStrExt, OsStringExt},
             net::UnixStream,
@@ -29,9 +29,10 @@ pub(super) struct Program {
     pub id: i32,
 }
 impl Program {
-    /// Let the program end, for at most GRACE, and stop it after that. Fails
-    /// if the program did.
-    pub fn finish(&self, ctx: &mut Context, grace: Duration) -> Result<()> {
+    /// Let the program end, for at most GRACE. After that, one that still
+    /// OWES an answer is stopped. One that has all its input and only works
+    /// on it goes on by itself. Fails if the program did.
+    pub fn finish(&self, ctx: &mut Context, grace: Duration, owes: bool) -> Result<()> {
         let end = Instant::now() + grace;
         loop {
             match shell::wait(self.id, false, false) {
@@ -39,7 +40,12 @@ impl Program {
                 // Someone else has waited for it.
                 Err(_) => return Ok(()),
                 Ok(None) if Instant::now() >= end => {
-                    let _ = bu_sys::signal::kill(self.id, bu_sys::signal::SIGTERM);
+                    if owes {
+                        let _ = bu_sys::signal::kill(self.id, bu_sys::signal::SIGTERM);
+                    } else {
+                        ctx.log
+                            .say(Warning, format!("child {} is still running", self.id));
+                    }
                     return Ok(());
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -309,6 +315,18 @@ fn shell_command(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsStr
     }
 }
 
+/// A copy of a descriptor with a number that is not one of TAKEN.
+fn copy_beside(fd: BorrowedFd<'_>, taken: [i32; 2]) -> Result<OwnedFd> {
+    let mut held = Vec::new();
+    loop {
+        let copy = shell::duplicate_owned(fd)?;
+        if !taken.contains(&copy.as_raw_fd()) {
+            return Ok(copy);
+        }
+        held.push(copy);
+    }
+}
+
 /// What the new process does before it is the program. STDIO are its
 /// descriptors for input and output, where it does not keep socat's.
 fn become_program(
@@ -325,12 +343,17 @@ fn become_program(
                 .ok_or_else(|| fail(format!("{name}: no such descriptor")))
         };
         let numbers = [target("fdin", 0)?, target("fdout", 1)?];
-        // Neither may be in the way of the other's place.
+        // Nothing that is in use here may have one of these numbers, for what
+        // takes the number would close it, and the other way round.
         let mut copies = [None, None];
         for (copy, fd) in copies.iter_mut().zip(&stdio) {
             if let Some(fd) = fd {
-                *copy = Some(shell::duplicate_owned(fd.as_fd())?);
+                *copy = Some(copy_beside(fd.as_fd(), numbers)?);
             }
+        }
+        drop(stdio);
+        if let Target::File(file) = &mut ctx.log.target {
+            *file = copy_beside(file.as_fd(), numbers)?.into();
         }
         for (copy, number) in copies.iter().zip(numbers) {
             if let Some(copy) = copy {
@@ -358,16 +381,12 @@ fn become_program(
         if let Some(mask) = o.number("umask") {
             bu_sys::replace_umask(mask as u32);
         }
-        if let Some(dir) = o.text("chdir") {
-            change_directory(dir)?;
-        }
         take_identity(o)
     })();
     let variables = match prepared {
         Ok(variables) => variables,
         Err(failure) => return failure,
     };
-    drop(stdio);
     if a.kind == Kind::Exec {
         run(ctx, a, variables)
     } else {
@@ -389,6 +408,11 @@ pub(super) fn replace_socat(ctx: &mut Context, a: &Address, end: End) -> Failure
         (Ok(input), Ok(output)) => {
             // Someone has to remove the entries that socat made.
             if ctx.cleanups.is_empty() || a.kind != Kind::Exec {
+                if let Some(dir) = a.options.text("chdir") {
+                    if let Err(failure) = change_directory(dir) {
+                        return failure;
+                    }
+                }
                 become_program(ctx, a, [input, output], false)
             } else {
                 fail("option nofork cannot be used with an address that has to clean up")

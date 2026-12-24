@@ -6,6 +6,7 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -163,6 +164,117 @@ class Relay(unittest.TestCase):
                 got = run(*args)
                 self.assertEqual((got[0], got[1]), (code, b""), got)
                 self.assertTrue(any(line in text for text in got[2]), got)
+
+    def test_files_are_not_overwritten_by_mistake(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            file = Path(work) / "archive"
+            file.write_bytes(b"keep")
+            for args in (
+                ["-u", f"CREATE:{file}", "-"],
+                ["-u", f"OPEN:{file},wronly,trunc,unlink-early", "-"],
+                ["-u", "-", f"PIPE:{file}"],
+                ["-", f"PIPE:{file}"],
+            ):
+                with self.subTest(args=args):
+                    self.assertEqual(run(*args, data=b"new")[:2], (1, b""))
+                    self.assertEqual(file.read_bytes(), b"keep")
+
+    @unittest.skipUnless(sys.platform == "linux", "needs a file that fails with EIO")
+    def test_a_failed_read_is_not_the_end(self):
+        # No page of memory is at 0, which read(2) reports as EIO.
+        got = run("-u", "OPEN:/proc/self/mem", "-")
+        self.assertEqual(got[:2], (1, b""), got)
+
+    def test_a_program_that_writes_before_it_reads(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script = Path(work) / "both.py"
+            script.write_text(
+                "import sys\n"
+                "sys.stdout.buffer.write(bytes(1000000))\n"
+                "sys.stdout.flush()\n"
+                "print(len(sys.stdin.buffer.read()), file=sys.stderr)\n"
+            )
+            for how in ("", ",pipes"):
+                with self.subTest(how=how):
+                    got = subprocess.run(
+                        [SOCAT, "-t5", "-", f"EXEC:{sys.executable} {script}{how}"],
+                        input=bytes(1000000), capture_output=True, timeout=20,
+                    )
+                    self.assertEqual((got.stdout, got.stderr), (bytes(1000000), b"1000000\n"))
+
+    def test_a_consumer_finishes_its_work(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            script, done = Path(work) / "slow", Path(work) / "done"
+            script.write_text(f"#!/bin/sh\ncat >/dev/null\nsleep 0.5\necho yes >{done}\n")
+            script.chmod(0o700)
+            code, _, lines = run("-t0.1", "-u", "-", f"EXEC:{script}", data=b"x")
+            self.assertEqual((code, len(lines)), (0, 1), lines)
+            self.assertIn("is still running", lines[0])
+            limit = time.monotonic() + 5
+            while not (done.exists() and done.read_text()):
+                self.assertLess(time.monotonic(), limit)
+                time.sleep(0.02)
+
+    def test_programs_get_their_directory_and_descriptors(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            got = run("-u", f"SYSTEM:pwd,chdir={os.path.relpath(work)}", "-")
+            self.assertEqual(got[:2], (0, os.path.realpath(work).encode() + b"\n"), got)
+        for number in range(3, 10):
+            with self.subTest(number=number):
+                got = run("-", f"SYSTEM:cat <&{number},fdin={number}", data=b"in")
+                self.assertEqual(got, (0, b"in", []))
+                got = run("-u", f"SYSTEM:echo out >&{number},fdout={number}", "-")
+                self.assertEqual(got, (0, b"out\n", []))
+
+    def test_a_forking_client_keeps_its_limit(self):
+        with listener(socket.AF_INET, (HOST, 0)) as server:
+            port = server.getsockname()[1]
+            self.server(f"TCP4:{HOST}:{port},fork,max-children=2,interval=0.05", "EXEC:cat")
+            peers = [server.accept()[0] for _ in range(2)]
+            server.settimeout(0.4)
+            with self.assertRaises(TimeoutError):
+                server.accept()
+            # The place of a client that has gone is free again.
+            peers.pop().close()
+            server.settimeout(5)
+            peers.append(server.accept()[0])
+            for peer in peers:
+                peer.close()
+
+    def test_options_that_turn_packets_away(self):
+        port = free_port(socket.SOCK_DGRAM)
+        for args in (
+            ["-0", "-u", f"UDP-LISTEN:{port},ipv6only=1", "-"],
+            ["-u", f"UDP4-RECV:{port},lowport", "-"],
+        ):
+            with self.subTest(args=args):
+                proc = subprocess.Popen(
+                    [SOCAT, "-T1", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                )
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    for _ in range(5):
+                        time.sleep(0.1)
+                        try:
+                            sock.sendto(b"x", (HOST, port))
+                        except ConnectionRefusedError:
+                            pass
+                proc.terminate()
+                self.assertEqual(proc.communicate(timeout=5)[0], b"")
+
+    def test_a_datagram_client_tries_again_with_its_name(self):
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            path, own = work + "/server", work + "/own"
+            proc = subprocess.Popen(
+                [SOCAT, "-u", "-", f"UNIX-SENDTO:{path},bind={own},retry=50,interval=0.05"],
+                stdin=subprocess.PIPE,
+            )
+            time.sleep(0.3)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+                sock.bind(path)
+                sock.settimeout(5)
+                proc.communicate(b"hi", timeout=5)
+                self.assertEqual(sock.recvfrom(9), (b"hi", own))
+            self.assertEqual((proc.returncode, os.path.exists(own)), (0, False))
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

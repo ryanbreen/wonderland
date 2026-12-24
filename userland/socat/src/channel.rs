@@ -1,14 +1,14 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{log::*, options::Options, program::Program};
+use super::{log::*, options::Options, program::Program, socket::Guard};
 use bu_inet::Cidr;
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpStream, UdpSocket},
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
-        unix::net::UnixDatagram,
+        unix::{fs::FileTypeExt, net::UnixDatagram},
     },
     rc::Rc,
 };
@@ -53,17 +53,7 @@ impl Datagram {
 pub(super) enum Filter {
     Any,
     Only(SocketAddr),
-    Range(Cidr),
-}
-impl Filter {
-    pub fn admits(&self, peer: Option<&Peer>) -> bool {
-        match (self, peer) {
-            (Self::Any, _) => true,
-            (Self::Only(a), Some(Peer::Udp(b))) => a == b,
-            (Self::Range(range), Some(Peer::Udp(peer))) => within(*range, peer.ip()),
-            _ => false,
-        }
-    }
+    Guard(Guard),
 }
 /// Whether ADDRESS is in RANGE. An IPv6 socket shows an IPv4 peer as a mapped
 /// address, which counts as the IPv4 one.
@@ -109,6 +99,9 @@ impl Line {
     }
     /// DATA with the line ends of TO in place of the ones of SELF.
     pub fn convert(self, to: Self, data: &[u8]) -> Vec<u8> {
+        if self == to && self != Self::CrNl {
+            return data.to_vec();
+        }
         let end: &[u8] = match to {
             Self::Nl => b"\n",
             Self::Cr => b"\r",
@@ -139,17 +132,22 @@ pub(super) struct Reader {
     pub first: Option<Vec<u8>>,
     /// That packet is all there is.
     pub once: bool,
+    terminal: bool,
 }
 pub(super) enum Input {
     Data(usize),
     End,
     /// Nothing for this transfer.
     Nothing,
+    /// A packet that an option turns away, and the option.
+    Refused(SocketAddr, &'static str),
 }
 impl Reader {
     pub fn new(way: Way) -> Self {
+        let terminal = matches!(&way, Way::Stream(file) if file.is_terminal());
         Self {
             way,
+            terminal,
             line: Line::Nl,
             follow: false,
             escape: None,
@@ -192,13 +190,24 @@ impl Reader {
             }
             _ if self.once => 0,
             Way::Stream(file) => match file.read(buf) {
-                // The other side of a terminal has closed.
-                Err(e) if e.raw_os_error() == Some(5) => 0,
+                // EIO: the other side of a terminal has closed. Anywhere else
+                // it is a real failure.
+                Err(e) if self.terminal && e.raw_os_error() == Some(5) => 0,
                 result => result?,
             },
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
-                if !from.admits(peer.as_ref()) || n == 0 && !self.null_eof {
+                match (from, &peer) {
+                    (Filter::Any, _) => {}
+                    (Filter::Only(a), Some(Peer::Udp(b))) if a == b => {}
+                    (Filter::Guard(guard), Some(Peer::Udp(peer))) => {
+                        if let Some(option) = guard.refusal(*peer) {
+                            return Ok(Input::Refused(*peer, option));
+                        }
+                    }
+                    _ => return Ok(Input::Nothing),
+                }
+                if n == 0 && !self.null_eof {
                     return Ok(Input::Nothing);
                 }
                 n
@@ -241,18 +250,24 @@ pub(super) struct Writer {
     pub way: Option<Way>,
     pub line: Line,
     pub shut: Shut,
-    /// The most that one write takes without holding up the other way.
-    pub chunk: usize,
+    /// The most that one write takes without holding up the other way, once
+    /// poll(2) has said that there is room. None never has to wait.
+    pub chunk: Option<usize>,
 }
 impl Writer {
     pub fn new(way: Way, shut: Shut) -> Self {
         let chunk = match &way {
-            Way::Stream(file) => match file.metadata() {
-                Ok(m) if m.is_file() => usize::MAX,
-                // poll(2) says that this much fits in a pipe.
-                _ => 4096,
-            },
-            Way::Packets { .. } => usize::MAX,
+            Way::Stream(file) => {
+                let linux = cfg!(any(target_os = "linux", target_os = "breenix"));
+                match file.metadata().map(|m| m.file_type()) {
+                    Ok(kind) if kind.is_file() => None,
+                    // PIPE_BUF, and the low-water mark of a socket.
+                    Ok(kind) if kind.is_fifo() && !linux => Some(512),
+                    _ if !linux => Some(2048),
+                    _ => Some(4096),
+                }
+            }
+            Way::Packets { .. } => Some(usize::MAX),
         };
         Self {
             way: Some(way),
@@ -275,7 +290,9 @@ impl Writer {
     }
     pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match &mut self.way {
-            Some(Way::Stream(file)) => file.write(&data[..data.len().min(self.chunk)]),
+            Some(Way::Stream(file)) => {
+                file.write(&data[..data.len().min(self.chunk.unwrap_or(usize::MAX))])
+            }
             Some(Way::Packets { socket, to, .. }) => {
                 socket.send(data, to.as_ref())?;
                 Ok(data.len())

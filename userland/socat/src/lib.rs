@@ -171,6 +171,7 @@ impl Context {
     }
     /// Wait until max-children lets another connection in.
     fn wait_for_room(&mut self, o: &Options) -> Result<()> {
+        self.collect();
         let Some(most) = o.number("max-children") else {
             return Ok(());
         };
@@ -182,7 +183,8 @@ impl Context {
             self.pause(Duration::from_millis(20))?;
         }
     }
-    /// Start a process for a connection. True in the new one.
+    /// Start a process for a connection. True in the new one. When the system
+    /// has no room for one, the connection is lost, but not the service.
     fn fork_for(&mut self, _: &Options) -> Result<bool> {
         match shell::fork() {
             Ok(Fork::Child) => {
@@ -196,7 +198,18 @@ impl Context {
                 self.children.push(id);
                 Ok(false)
             }
-            Err(e) => Err(fail(format!("fork(): {}", bu_inet::reason(&e)))),
+            Err(e) => {
+                let text = format!("fork(): {}", bu_inet::reason(&e));
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+                ) {
+                    return Err(fail(text));
+                }
+                self.log.say(Warning, text);
+                self.pause(Duration::from_millis(100))?;
+                Ok(false)
+            }
         }
     }
     /// What the first process made stays its own.

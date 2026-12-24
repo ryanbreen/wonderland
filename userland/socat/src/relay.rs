@@ -123,6 +123,12 @@ pub(super) fn transfer(
         lane(left.reader, right.writer),
         lane(right.reader, left.writer),
     ];
+    if settings.idle.is_none() && lanes.iter().flatten().count() == 1 {
+        // Nothing else has to go on while a write waits.
+        for lane in lanes.iter_mut().flatten() {
+            lane.writer.chunk = None;
+        }
+    }
     ctx.guard()?;
     ctx.log.settle();
     let result = run(ctx, settings, &mut lanes);
@@ -133,7 +139,8 @@ pub(super) fn transfer(
     // A program whose output has ended is about to end. One that only takes
     // the data gets the time that an answer would have, and one that has not
     // finished its answer has had that time.
-    let grace = if !lanes.iter().flatten().all(|l| l.ended) {
+    let all = lanes.iter().flatten().all(|l| l.ended);
+    let grace = if !all {
         Duration::ZERO
     } else if lanes.iter().flatten().count() == 1 {
         settings.grace
@@ -142,7 +149,7 @@ pub(super) fn transfer(
     };
     let mut result = Ok(());
     for program in programs {
-        result = program.finish(ctx, grace).and(result);
+        result = program.finish(ctx, grace, !all).and(result);
     }
     for lane in lanes.iter().flatten() {
         lane.writer.hang_up();
@@ -169,23 +176,21 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
         let now = Instant::now();
         let held = lanes.iter().flatten().any(Lane::pending);
         let ended = lanes.iter().flatten().any(|l| l.ended);
-        // Data that is still on its way out never runs out of time.
+        let quiet = now - last;
         let mut wait = Duration::from_secs(1);
-        if !held {
-            let quiet = now - last;
-            if ended {
-                if quiet >= settings.grace {
-                    return Ok(());
-                }
-                wait = wait.min(settings.grace - quiet);
+        // Data that is still on its way out is not cut off by -t.
+        if ended && !held {
+            if quiet >= settings.grace {
+                return Ok(());
             }
-            if let Some(limit) = settings.idle {
-                if quiet >= limit {
-                    ctx.log.say(Notice, "inactivity timeout triggered");
-                    return Ok(());
-                }
-                wait = wait.min(limit - quiet);
+            wait = wait.min(settings.grace - quiet);
+        }
+        if let Some(limit) = settings.idle {
+            if quiet >= limit {
+                ctx.log.say(Notice, "inactivity timeout triggered");
+                return Ok(());
             }
+            wait = wait.min(limit - quiet);
         }
         let mut fds = Vec::with_capacity(2);
         let mut ready = [false; 2];
@@ -229,6 +234,10 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                     continue;
                 }
                 last = Instant::now();
+                if lane.pending() && lane.writer.chunk.is_some() {
+                    // A write without room would hold up the other way.
+                    continue;
+                }
             }
             if lane.pending() {
                 match lane.writer.write(&lane.held[lane.sent..]) {
@@ -274,6 +283,10 @@ fn take(
     let size = match lane.reader.read(buf) {
         Ok(Input::Data(size)) => size,
         Ok(Input::Nothing) => return Ok(false),
+        Ok(Input::Refused(peer, option)) => {
+            super::socket::refuse(ctx, peer, option);
+            return Ok(false);
+        }
         Ok(Input::End) if lane.reader.follow && !lane.reader.ready() => {
             lane.rest = Some(Instant::now() + Duration::from_secs(1));
             return Ok(false);
