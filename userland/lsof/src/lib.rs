@@ -18,6 +18,7 @@ use std::{
     fs,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -67,16 +68,23 @@ fn unknown(p: &Proc, id: u32, file: &File, skipped: bool) -> Option<Vec<u8>> {
     }
     let fd = file.fd.trim_end_matches(['r', 'w', 'u']);
     let link = p.process(id).join("fd").join(fd);
+    Some(protocol(&link).unwrap_or_else(|| b"can't identify protocol".to_vec()))
+}
+/// The name of a socket's protocol, which Linux keeps in an extended attribute.
+#[cfg(not(target_os = "breenix"))]
+fn protocol(link: &Path) -> Option<Vec<u8>> {
     let mut name = [0; 64];
-    let known = matches!(
-        bu_sys::xattr::path::get(&link, false, b"system.sockprotoname", &mut name),
-        Ok(n) if n > 0
-    );
-    if !known {
-        return Some(b"can't identify protocol".to_vec());
+    let read = bu_sys::xattr::path::get(link, false, b"system.sockprotoname", &mut name);
+    if !matches!(read, Ok(n) if n > 0) {
+        return None;
     }
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     Some([b"protocol: ", &name[..end]].concat())
+}
+/// bu-sys has no extended attributes for Breenix, so the protocol stays unnamed.
+#[cfg(target_os = "breenix")]
+fn protocol(_link: &Path) -> Option<Vec<u8>> {
+    None
 }
 
 /// What a listing has found so far of the things it was asked for.
