@@ -23,6 +23,17 @@ pub enum Translit {
 }
 
 impl Translit {
+    /// Whether an entry stands for these characters and more after them.
+    pub fn goes_on(&self, text: &[char]) -> bool {
+        let (Self::File(file), Some(&first)) = (self, text.first()) else {
+            return false;
+        };
+        entries(file, u32::from(first)).any(|n| {
+            let mut from = from(file, n);
+            text.iter().all(|&c| from.next() == Some(u32::from(c))) && from.next().is_some()
+        })
+    }
+
     /// Write what stands for the first characters of `text`, and return how
     /// many of them that is. Without a result, nothing can stand for them.
     pub fn replace(&self, text: &[char], to: &mut Encoder, out: &mut Vec<u8>) -> Option<usize> {
@@ -34,25 +45,13 @@ impl Translit {
                 return encode(to, known.map(|&b| u32::from(b)), out).then_some(1);
             }
         };
-        let from = |n| wide(file, FROM, file.word_at(FROM_INDEX, n).unwrap_or(0));
-        // The entries are in the order of their characters.
         let first = u32::from(first);
-        let (mut low, mut high) = (0, file.word(COUNT) as usize);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if from(middle).next().unwrap_or(0) < first {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
         // The one that takes most of the text comes first.
-        let mut entries: Vec<(usize, usize)> = (low..file.word(COUNT) as usize)
-            .take_while(|&n| from(n).next() == Some(first))
+        let mut entries: Vec<(usize, usize)> = entries(file, first)
             .filter_map(|n| {
-                let count = from(n).count();
+                let count = from(file, n).count();
                 let start = text.get(..count)?;
-                let is_same = from(n).eq(start.iter().map(|&c| u32::from(c)));
+                let is_same = from(file, n).eq(start.iter().map(|&c| u32::from(c)));
                 is_same.then_some((count, n))
             })
             .collect();
@@ -88,6 +87,26 @@ impl Translit {
         let missing = file.words(MISSING).take(length);
         (length != 0 && encode(to, missing, out)).then_some(1)
     }
+}
+
+/// The characters that an entry stands for.
+fn from(file: &File, entry: usize) -> impl Iterator<Item = u32> + '_ {
+    wide(file, FROM, file.word_at(FROM_INDEX, entry).unwrap_or(0))
+}
+
+/// The entries that start with a character. All are in the order of theirs.
+fn entries(file: &File, first: u32) -> impl Iterator<Item = usize> + '_ {
+    let count = file.word(COUNT) as usize;
+    let (mut low, mut high) = (0, count);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if from(file, middle).next().unwrap_or(0) < first {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    (low..count).take_while(move |&n| from(file, n).next() == Some(first))
 }
 
 /// The characters of an element from a place in it to the next zero.

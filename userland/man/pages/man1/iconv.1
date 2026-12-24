@@ -16,9 +16,10 @@ and LANG supplies its default. The C locale uses ASCII.
 .SH OPTIONS
 .TP
 .B \-f FROM, \-\-from\-code=FROM
-Decode the input in FROM. For UTF\-16 and UTF\-32, a leading byte order
-mark sets the order. Without one, use little endian. An explicit LE or
-BE suffix makes any mark part of the input text.
+Decode the input in FROM. For UTF\-16 and UTF\-32, a byte order mark at the
+start of a FILE sets the order. A FILE without one has the order of the FILE
+before it, and the first FILE is little endian then. An explicit LE or BE suffix
+makes any mark part of the input text.
 .TP
 .B \-t TO, \-\-to\-code=TO
 Encode the result in TO. UTF\-16 and UTF\-32 output begins with a byte
@@ -70,7 +71,7 @@ Korean. CP949, also called UHC, adds the other syllables of modern Hangul.
 ISO\-2022\-JP and Big5\-HKSCS depend on what came before. The state goes on from
 one FILE to the next, and the output returns to ASCII at its end.
 .PP
-In four places this differs from the iconv of the GNU C library:
+In five places this differs from the iconv of the GNU C library:
 .IP \(bu 2
 With \-c, bytes that are no character in CP932 count as lost data, as they do in
 the other encodings. There the exit status is zero.
@@ -83,6 +84,9 @@ the other encodings. There each is a question mark.
 .IP \(bu
 When the second character of a pair in Big5\-HKSCS cannot be written, the position in
 the message is that of the pair. There it is the one after it.
+.IP \(bu
+In UTF\-16 and UTF\-32 the mark of each FILE sets its order. There only that of the
+first FILE does, and a FILE in the other order becomes other characters.
 .SH LIMITS
 Only the encodings that \-l lists are here: ASCII, UTF\-8, UTF\-16, UTF\-32,
 ISO 8859, Windows code pages 1250 to 1258, IBM code pages 437, 850, and 866,

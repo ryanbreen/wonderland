@@ -120,15 +120,13 @@ impl Converter {
             if pos == 0 && self.detect && bytes.len() >= self.from.charset.unit_size() {
                 let width = self.from.charset.unit_size();
                 let starts = |set| Decoder::new(set).next(bytes) == Ok((Some('\u{feff}'), width));
-                let big = if width == 2 {
-                    Charset::Utf16(true)
-                } else {
-                    Charset::Utf32(true)
+                // A file without a mark has the order of the one before it.
+                let orders = match width {
+                    2 => [Charset::Utf16(false), Charset::Utf16(true)],
+                    _ => [Charset::Utf32(false), Charset::Utf32(true)],
                 };
-                if starts(big) {
-                    self.from.charset = big;
-                }
-                if starts(self.from.charset) {
+                if let Some(order) = orders.into_iter().find(|&set| starts(set)) {
+                    self.from.charset = order;
                     bytes = &bytes[width..];
                     pos += width as u64;
                 }
@@ -146,12 +144,13 @@ impl Converter {
                         if self.to.push(c, text) || is_tag(c) {
                             true
                         } else if let Some(translit) = &self.translit {
-                            let rest = &bytes[length..];
-                            if count > 0 && rest.len() < AHEAD * 4 {
+                            let (chars, ended) = ahead(&self.from, c, &bytes[length..]);
+                            // What comes next can change this. Nothing else waits
+                            // for it, as it can be the answer to the output.
+                            if count > 0 && ended && translit.goes_on(&chars) {
                                 self.from = before;
                                 break;
                             }
-                            let chars = ahead(&self.from, c, rest);
                             match translit.replace(&chars, &mut self.to, text) {
                                 Some(used) => {
                                     replaced = true;
@@ -213,18 +212,20 @@ impl Converter {
 /// The most characters that one replacement stands for.
 const AHEAD: usize = 8;
 
-/// A character and those after it.
-fn ahead(from: &Decoder, first: char, mut rest: &[u8]) -> Vec<char> {
+/// A character and those after it, and whether the bytes ended before AHEAD.
+fn ahead(from: &Decoder, first: char, mut rest: &[u8]) -> (Vec<char>, bool) {
     let mut from = from.clone();
     let mut chars = vec![first];
     while chars.len() < AHEAD {
-        let Ok((c, length)) = from.next(rest) else {
-            break;
-        };
-        chars.extend(c);
-        rest = &rest[length..];
+        match from.next(rest) {
+            Ok((c, length)) => {
+                chars.extend(c);
+                rest = &rest[length..];
+            }
+            Err(e) => return (chars, e == Error::Short),
+        }
     }
-    chars
+    (chars, false)
 }
 
 /// The tags of Unicode change nothing that is seen, so a set that lacks them
