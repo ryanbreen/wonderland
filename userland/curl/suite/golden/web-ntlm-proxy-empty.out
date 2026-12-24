@@ -1,0 +1,9 @@
+connection 1, request 1
+POST http://h.test/a HTTP/1.1
+Host: h.test
+Proxy-Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Accept: */*
+Proxy-Connection: Keep-Alive
+Content-Length: 0
+Content-Type: application/x-www-form-urlencoded
+

@@ -473,6 +473,27 @@
       ],
       "source": "manual"
     },
+    {
+      "id": "huge-numbers",
+      "argv": [
+        "BEGIN{printf \"%d %i %x %c|\\n\",2^70,-2^64,2^60,65.9; printf \"%d %5.1f\\n\",-log(0),-log(0); print 2^53+1,1e17,-2^63,1e300*1e300}"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "operand-order",
+      "argv": [
+        "BEGIN{i=1; a[i++]=i++; for(k in a) print k,a[k]; $(i++)=i; print $0,i; x=1; print x (x=2) x; s=\"ab\"; s=s s; s=s x s; print s; t=t t \"z\"; t=t t; print t}"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "field-edits",
+      "argv": [
+        "function f(r,n){r=$0; $2=\"f\"; n=NF; $0=r; return n} BEGIN{for(n=split(\"a b c|one|p q r s\",r,\"|\");i++<n;){$0=r[i]; k=$1; $4=\"4\"; print; print f(),$2,k,NF; NF=2; print; gsub(/[a-m]/,\"<&>\"); print $1,NF}}"
+      ],
+      "source": "gnu"
+    },
     {"id": "non-decimal", "argv": ["--non-decimal-data", "{print $1+1,$2+0,$3+0}"], "source": "gnu"},
     {"id": "pretty-print", "argv": ["--pretty-print=-", "# Count the words.\n# Twice.\n\nfunction add(list, word,   n) { # one more\n\tn = ++list[word]; return n+0 }\nBEGIN { FS=\":\"; if (!x) print \"a\\tb\\\"é\", 0x1F, .50; else if (y>1) { z = a b*2 } else z = -a^2\nfor(;;) break\nfor(i=0;i<3;i++) { continue } # counted\nwhile (i) # until 0\n i--\ndo { j++ } while (j<2)\nfor (k in list) delete list[k]\nswitch (x) { case 1: print \"one\"; break\ncase /re/: default: printf(\"%s\\n\", x) > \"/dev/stderr\" }\n}\n# match a path\n/a\\/b/ && $1 ~ \"x\" y || !($2 in list), /end/ { print add(list,$1) | \"sort\"; next }\n$1\n{ gsub(/a/,\"b\"); n = split($0,w); \"date\" | getline d; $2 = (a = 1) ? length : $NF-1; getline line < \"f\" }\nEND { print (1)(2), a \" \" -b, @f(3); exit n+1 }\n# the end\n"], "source": "gnu"},
     {"id": "profile", "argv": ["--profile=/dev/stdout", "function f(x){return x+1} /a/ {n=f(n)} END{print n}"], "source": "gnu", "stdout_prefix_bytes": 27},
@@ -500,6 +521,12 @@
     {"id": "indirect-pattern", "argv": ["BEGIN{f=\"int\"} @f($0)>1 {print}\n@f($0)", "a", "b"], "source": "gnu", "fixture": "edit"},
     {"id": "namespace-local", "argv": ["@namespace \"n\"\nfunction f(x, i){for (i in x) s=s i; return s (i in x) n::i}\nfunction g(x){x=x n::x; return x}\nBEGIN{x=9; i=4; y[7]; print f(y), g(3), x, s}"], "source": "gnu"},
     {"id": "namespace-print", "argv": ["-o-", "# top\nBEGIN{x=1; print n::x}\n# own\n@namespace \"own\" # it\n# rule\nBEGIN{x=awk::x; f=\"own::twice\"; print @f(4), NR, A_1}\n@namespace \"n\"\nfunction twice(n, i){for (i in y) awk::t++; return own::twice(n) i}\n@namespace \"awk\"\nfunction plain(a){return own::x a}\n"], "source": "gnu"},
-    {"id": "identifiers", "argv": ["-v", "x=7", "-v", "n::y=a", "function f(a){return a} BEGIN{i=\"identifiers\"; print PROCINFO[i][\"x\"], PROCINFO[i][\"n::y\"], PROCINFO[i][\"i\"], PROCINFO[i][\"f\"], PROCINFO[i][\"ENVIRON\"], PROCINFO[i][\"sin\"]}"], "source": "gnu"}
+    {"id": "identifiers", "argv": ["-v", "x=7", "-v", "n::y=a", "function f(a){return a} BEGIN{i=\"identifiers\"; print PROCINFO[i][\"x\"], PROCINFO[i][\"n::y\"], PROCINFO[i][\"i\"], PROCINFO[i][\"f\"], PROCINFO[i][\"ENVIRON\"], PROCINFO[i][\"sin\"]}"], "source": "gnu"},
+    {"id": "tables", "argv": ["BEGIN{x=1; SYMTAB[\"x\"]=5; SYMTAB[\"x\"]++; a[1]=2; SYMTAB[\"a\"][2]=3; print x, a[2], length(SYMTAB[\"a\"]); f=\"split\"; print @f(\"a:b:c\", r, \":\", s), r[3], s[1]; f=\"gsub\"; $0=\"aXa\"; print @f(@/a/,\"b\"), $0; f=\"asort\"; print @f(a), a[1]; y=3; y/=0}"], "source": "gnu"},
+    {"id": "pattern-line", "argv": ["BEGIN{x=1}\n\n{y=1}\n\n$(-1)"], "source": "gnu"},
+    {"id": "default-order", "argv": ["BEGIN{a[\"x\"]=3; a[\"y\"]=\"b\"; a[10]=1; n=asort(a,b,o); print n,b[1],b[2],b[3]; n=asorti(a,b,\"\"); print n,b[1],b[2],b[3]; n=asorti(a,b,\"@ind_str_desc\"); print n,b[1],b[2],b[3]}"], "source": "gnu"},
+    {"id": "non-decimal-input", "argv": ["--non-decimal-data", "{print $1+0,$2+0,$3+0,$4+0,$5+0,$6+0; n=split($0,a); print $1,$2==16,typeof($3),a[2]+0; $7=1; print; getline x; print x+1, x}"], "source": "gnu"},
+    {"id": "bignum-printf", "argv": ["-M", "BEGIN{x=2^1024; printf \"%d\\n%x\\n%#o %.3e %g %u\\n\",x,x+255,2^70,-x,x,-x; printf \"%+d|%.25d|%#030x|%-25d|\\n\",2^70,2^70,2^70,2^70} {printf \"%d %x %.0f %s\\n\",$1,$1,$1,$1+1; printf \"%.31g %.3g\\n\",2^100+1,1250*1}"], "source": "gnu"},
+    {"id": "stray-bytes", "argv": ["BEGIN{FS=\"\\251\"} NR==1{print NF; print $1; print $2; n=split($0,a,\"\\251\",s); print n, a[1], length(s); RS=\"\\251\"} NR>1{print NR, $0}"], "source": "gnu"}
   ]
 }

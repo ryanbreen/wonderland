@@ -231,9 +231,25 @@ fn alpn(protocol: &Option<Vec<u8>>) -> Vec<u8> {
     protocol.as_ref().map(list).unwrap_or_default()
 }
 
+/// A stream that tells whether this host has its other end, which is all that
+/// the fixture talks to.
+pub trait Local: Read + Write {
+    fn local(&self) -> io::Result<bool>;
+}
+impl Local for TcpStream {
+    fn local(&self) -> io::Result<bool> {
+        Ok(self.peer_addr()?.ip().is_loopback())
+    }
+}
+impl<S: Local> Local for Server<S> {
+    fn local(&self) -> io::Result<bool> {
+        self.stream.local()
+    }
+}
+
 /// The server's end of a connection.
-pub struct Server {
-    stream: TcpStream,
+pub struct Server<S = TcpStream> {
+    stream: S,
     tx: Traffic,
     rx: Traffic,
     pending: io::Cursor<Vec<u8>>,
@@ -244,7 +260,7 @@ pub struct Server {
     /// Whether the client showed a certificate and proved that it has the key.
     pub known: bool,
 }
-impl Server {
+impl<S: Read + Write> Server<S> {
     /// Write a record for each part, all at once.
     pub fn write_records(&mut self, parts: &[&[u8]]) -> io::Result<()> {
         let mut out = Vec::new();
@@ -258,7 +274,7 @@ impl Server {
         self.tx.send(&mut self.stream, 21, &[1, 0])
     }
 }
-impl Read for Server {
+impl<S: Read + Write> Read for Server<S> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         while !self.closed && self.pending.position() as usize == self.pending.get_ref().len() {
             match self.rx.recv(&mut self.stream, false)? {
@@ -271,7 +287,7 @@ impl Read for Server {
         self.pending.read(out)
     }
 }
-impl Write for Server {
+impl<S: Read + Write> Write for Server<S> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let n = data.len().min(16384);
         self.tx.send(&mut self.stream, 23, &data[..n])?;
@@ -297,8 +313,8 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
 }
 
 /// Answer one handshake.
-pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
-    ensure(stream.peer_addr()?.ip().is_loopback())?;
+pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
+    ensure(stream.local()?)?;
     let own = Identity::read(&identity(), &key()).map_err(io::Error::other)?;
     let own = site.identity.unwrap_or(&own);
     let mut hs = Handshake::default();
@@ -398,13 +414,13 @@ pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
     })
 }
 
-fn accept_older(
-    mut stream: TcpStream,
+fn accept_older<S: Local>(
+    mut stream: S,
     site: &Site,
     own: &Identity,
     mut hs: Handshake,
     client: Offer,
-) -> io::Result<Server> {
+) -> io::Result<Server<S>> {
     hs.older = true;
     let scheme = own.scheme(&client.schemes, false);
     let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
