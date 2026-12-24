@@ -722,7 +722,7 @@ impl<'a> Reader<'a> {
                     return Ok(());
                 }
                 // The account that works on the logs makes the folder, too.
-                let before = enter(&mut self.report, rule.user)?;
+                let before = enter(self.report, rule.user)?;
                 let made = make(&dir, mode, o);
                 leave(before).map_err(|e| format!("error switching back: {}", why(&e)))?;
                 made?;

@@ -91,19 +91,18 @@ impl Settings<'_> {
     fn apply(&mut self, wanted: &[Assignment]) -> io::Result<bool> {
         // What this kernel has not got is skipped without a word. Without
         // /proc/sys that would be everything.
-        if self.system || wanted.iter().any(|wanted| is_pattern(&wanted.key)) {
-            if !wanted.is_empty() {
-                match fs::read_dir(self.root.join(PROC)).map(|mut names| names.next()) {
-                    Ok(Some(_)) => (),
-                    Ok(None) => {
-                        diagnostic(&[b"/proc/sys has no keys"]);
-                        return Ok(false);
-                    }
-                    Err(e) => {
-                        let why = super::reason(&e);
-                        diagnostic(&[b"cannot open directory /proc/sys: ", why.as_bytes()]);
-                        return Ok(false);
-                    }
+        let whole = self.system || wanted.iter().any(|wanted| is_pattern(&wanted.key));
+        if whole && !wanted.is_empty() {
+            match fs::read_dir(self.root.join(PROC)).map(|mut names| names.next()) {
+                Ok(Some(_)) => (),
+                Ok(None) => {
+                    diagnostic(&[b"/proc/sys has no keys"]);
+                    return Ok(false);
+                }
+                Err(e) => {
+                    let why = super::reason(&e);
+                    diagnostic(&[b"cannot open directory /proc/sys: ", why.as_bytes()]);
+                    return Ok(false);
                 }
             }
         }
