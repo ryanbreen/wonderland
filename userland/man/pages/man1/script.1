@@ -17,10 +17,38 @@ Add output after the existing recording.
 Omit the start and finish messages on the terminal.
 .TP
 .B \-e
-Return the recorded command's exit status.
+Return the recorded command's exit status. Without it, script returns 0 when
+the session ends, even when the shell could not start.
 .TP
 .B \-T TIMING
 Save a separate record of the delays and byte counts for scriptreplay.
+.TP
+.B \-t[TIMING]
+Do the same in the classic format, on standard error when no file is attached.
+.TP
+.B \-O FILE
+Name the output log.
+.TP
+.B \-I FILE
+Save the input in FILE.
+.TP
+.B \-B FILE
+Save input and output together in FILE.
+.TP
+.B \-m FORMAT
+Write the timing record in the classic or the advanced format.
+.TP
+.B \-E WHEN
+Echo input on the terminal: always, never, or auto.
+.TP
+.B \-o SIZE
+Stop when the logs pass SIZE bytes. K, M, and G multiply by powers of 1024.
+.TP
+.B \-f
+Write each record to the log as soon as it arrives.
+.TP
+.B \-\-force
+Let the default log, typescript, be a link.
 .PP
 Input logs made with -I or -B can include passwords typed while echo
 was off. Use an output log alone when recording a demonstration.
@@ -28,7 +56,9 @@ was off. Use an output log alone when recording a demonstration.
 .TP
 .B SHELL
 The shell to run. Without it, script runs /bin/sh, whatever shell the
-account has in /etc/passwd.
+account has in /etc/passwd. When the named file is missing or not executable,
+script looks for the last part of its name in PATH. When that fails too, the
+terminal and the log both say why, and the session ends with status 1.
 .SH EXAMPLE
 .EX
 script -q -c 'stty size' -T demo.time demo.out

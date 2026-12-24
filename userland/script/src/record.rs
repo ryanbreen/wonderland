@@ -1,5 +1,5 @@
 //! script(1) on a private controlling PTY. The parent alone writes logs.
-use crate::{log::Logs, options::Options, platform};
+use crate::{log::Logs, options::Options, platform, shell};
 use bu_sys::{handlers::caught, launch, signal::*, terminal::*};
 use std::{
     ffi::OsString,
@@ -30,10 +30,6 @@ impl Drop for Raw {
     }
 }
 
-// The account's shell in /etc/passwd plays no part, as in util-linux.
-fn shell() -> OsString {
-    std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into())
-}
 fn transient(e: &io::Error) -> bool {
     matches!(
         e.kind(),
@@ -149,13 +145,13 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
         attrs.c_lflag &= !lflag::ECHO;
     }
     bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &attrs)?;
-    let shell = shell();
+    let shell = shell::name();
     let mut command = if let Some((prog, args)) = o.program.split_first() {
         let mut cmd = Command::new(prog);
         cmd.args(args);
         cmd
     } else {
-        let mut cmd = Command::new(&shell);
+        let mut cmd = shell::command(&shell);
         if let Some(text) = o.command {
             cmd.arg("-c").arg(text);
         } else {
@@ -174,8 +170,20 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
     }
     logs.begin(&o, &shell, size)?;
     let raw = outer.map(Raw::enter).transpose()?;
-    let mut child = command.spawn()?;
+    let started = command.spawn();
     drop(command);
+    let mut child = match started {
+        Ok(child) => child,
+        Err(e) => {
+            // The session is the message, with the status of a shell that failed.
+            let program = o.program.first().unwrap_or(&shell);
+            let text = shell::failure("script", program, &e);
+            io::stdout().write_all(&text)?;
+            logs.record(false, &text)?;
+            drop(raw);
+            return end(&o, logs, 1);
+        }
+    };
     let outcome = pump(&mut master, &mut child, &mut logs, attrs.c_cc[cc::VEOF]);
     drop(raw);
     drop(master);
@@ -201,6 +209,11 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
             0
         }
     };
+    end(&o, logs, code)
+}
+
+/// Finish the logs and tell so. The result is the exit status.
+fn end(o: &Options<'_>, mut logs: Logs, code: i32) -> io::Result<u8> {
     logs.finish(code)?;
     if !o.quiet {
         if let Some(limit) = o.limit.filter(|_| logs.exceeded()) {

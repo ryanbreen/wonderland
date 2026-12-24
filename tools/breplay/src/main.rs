@@ -95,11 +95,16 @@ impl Reason {
 }
 
 // The recorder's child uses the host shell and its own nested PTY.
-// Only the explicit SHELL fixture selects this profile.
+// Only the explicit SHELL fixture selects this profile. A SHELL that is not
+// there still needs the terminal, and the search in PATH that follows it.
 fn recorder_shell(program: &str, case: &Case) -> bool {
     matches!(program, "script" | "scriptlive")
         && (case.id == "default-shell"
-            || case.env.get("SHELL").is_some_and(|path| path == "/bin/sh"))
+            || case.env.get("SHELL").is_some_and(|shell| {
+                shell == "/bin/sh"
+                    || shell == "nosuchsh"
+                    || shell.as_bytes().starts_with(b"/nonexistent/")
+            }))
 }
 
 fn identity(program: &str) -> bool {
@@ -252,7 +257,10 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         || matches!(
             (program, case.id.as_str()),
-            ("vi", "filter-lines") | ("ex", "filter") | ("nano", "speller")
+            ("vi", "filter-lines")
+                | ("ex", "filter")
+                | ("nano", "speller")
+                | ("script" | "scriptlive", "shell-by-name")
         )
 }
 
