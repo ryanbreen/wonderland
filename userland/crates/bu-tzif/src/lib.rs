@@ -68,6 +68,18 @@ impl Zone {
             &self.changes[i - 1].1
         }
     }
+    /// Add the leap seconds before a time. Compare on the same time scale,
+    /// including the correction already in force just before each leap.
+    fn corrected(&self, t: i64) -> i64 {
+        let mut correction = 0;
+        for &(at, count) in &self.leaps {
+            if t + correction < at {
+                break;
+            }
+            correction = i64::from(count)
+        }
+        t + correction
+    }
     fn change(&mut self, t: i64, k: Kind) {
         if self.changes.last().is_some_and(|(s, _)| *s == t) {
             self.changes.pop();

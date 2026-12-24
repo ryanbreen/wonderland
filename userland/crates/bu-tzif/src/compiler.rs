@@ -108,7 +108,15 @@ impl Options {
             total += delta;
             z.leaps.push((at, total));
         }
-        let opening = self.lo.map(|lo| (lo, z.at(lo).clone()));
+        // The range counts leap seconds, as the times in the file do. The type
+        // at its start comes from the full expansion.
+        let opening = self.lo.map(|lo| {
+            let n = z.changes.partition_point(|(t, _)| z.corrected(*t) <= lo);
+            let kind = n.checked_sub(1).map_or(&z.initial, |i| &z.changes[i].1);
+            (lo, kind.clone())
+        });
+        // Leap seconds can move a change at the start of the range into it.
+        let explicit = self.redundant.max(self.lo);
         if self.hi.is_none() {
             if let Some(start) = z.footer_start {
                 let kind = z.at(start).clone();
@@ -117,7 +125,7 @@ impl Options {
                 z.changes.retain(|(t, _)| {
                     *t <= start
                         || self.fat && *t < fat_until
-                        || self.redundant.is_some_and(|end| *t < end)
+                        || explicit.is_some_and(|end| *t <= end)
                 });
                 // Even an unchanged type can mark a new era. Dropping
                 // that marker would apply the footer to earlier years.
@@ -128,20 +136,11 @@ impl Options {
                 }
             }
         }
-        // Compare on the same time scale, including the correction
-        // already in force just before each leap.
-        let mut next = z.leaps.iter().peekable();
-        let mut correction = 0;
-        for (time, _) in &mut z.changes {
-            while let Some(&&(at, count)) = next.peek() {
-                if *time + correction < at {
-                    break;
-                }
-                correction = i64::from(count);
-                next.next();
-            }
-            *time += correction;
+        let mut changes = std::mem::take(&mut z.changes);
+        for (time, _) in &mut changes {
+            *time = z.corrected(*time)
         }
+        z.changes = changes;
         // The placeholder leads the list of types.
         if self.lo.or(self.hi).is_some() {
             z.order.retain(|kind| *kind != Kind::unknown());

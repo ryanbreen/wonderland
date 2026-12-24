@@ -144,20 +144,22 @@ fn transition(s: &str, y: i64, offset: i64) -> Result<i64> {
 }
 impl Zone {
     pub(super) fn extend(&mut self, spec: &str, through: i64) -> Result<()> {
-        let (mut names, dates) = spec.split_once(',').unwrap_or((spec, "M3.2.0,M11.1.0"));
-        let std = kind(&mut names, false, 0)?;
+        // A quoted name can hold a comma, so read the names first.
+        let mut rest = spec;
+        let std = kind(&mut rest, false, 0)?;
         let last = self.changes.last().map(|p| p.0);
         self.footer_start = last;
         if last.is_none() {
             self.initial = std.clone()
         }
-        if names.is_empty() {
+        if rest.is_empty() || rest.starts_with(',') {
             return Ok(());
         }
-        let dst = kind(&mut names, true, std.offset + 3600)?;
-        if !names.is_empty() {
-            return Err(BAD);
-        }
+        let dst = kind(&mut rest, true, std.offset + 3600)?;
+        let dates = match rest {
+            "" => "M3.2.0,M11.1.0",
+            _ => rest.strip_prefix(',').ok_or(BAD)?,
+        };
         let (begin, end) = dates.split_once(',').ok_or(BAD)?;
         let first = last.map_or(-10001, |t| {
             civil(t.clamp(midnight(-10000, 1, 1), midnight(10001, 1, 1))).0 - 1
