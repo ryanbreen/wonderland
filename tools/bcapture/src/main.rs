@@ -613,6 +613,11 @@ impl Oracle {
                         cmd.arg("/peer").arg(self.name()).arg(&peer.id);
                     }
                     if let Some(script) = script {
+                        // The terminal's status goes first and the tree last,
+                        // so the recorder runs the driver.
+                        if tree {
+                            cmd.arg("/tree").arg(&case.id);
+                        }
                         cmd.arg("/pty")
                             .arg(case.timeout.as_millis().to_string())
                             .arg(&script.json);

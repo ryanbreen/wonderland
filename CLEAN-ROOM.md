@@ -74,28 +74,28 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,248 cases. bcapture records the 7,366 marked
-`"source":"gnu"`, and the 882 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 8,558 cases. bcapture records the 7,664 marked
+`"source":"gnu"`, and the 894 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 7,720 rows, for 561 commands.
+The ORACLE files hold 8,024 rows, for 561 commands.
 
-- 7,613 rows name a pinned reference program:
-  - 7,055 by a container image's SHA-256 ID (`sha256:...`);
+- 7,909 rows name a pinned reference program:
+  - 7,351 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
-  299 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 7,314 name the reference without a note.
-- 94 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
+  304 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 7,605 name the reference without a note.
+- 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 13 of 7,720 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, and
-  `vi`), name the reference `none`. They are Breenix-only cases with no reference
-  golden, so their goldens are not a reference's output. 13 of 13 say why after
+- 14 of 8,024 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+  `zip`), name the reference `none`. They are Breenix-only cases with no reference
+  golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-563 of 8,248 cases have no ORACLE row (563 of the 882 marked `manual`).
+569 of 8,558 cases have no ORACLE row (569 of the 894 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

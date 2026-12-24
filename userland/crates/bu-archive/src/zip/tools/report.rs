@@ -358,15 +358,24 @@ impl Progress {
         self.added.0 += 1;
         self.added.1 += e.size;
         let mut line = String::new();
+        let sealed = e.flags & crypt::ENCRYPTED != 0;
+        let packed = e.compressed - if sealed { crypt::HEADER } else { 0 };
         if self.report.verbose {
-            line = format!("\t(in={}) (out={})", e.size, e.compressed);
+            // Info-ZIP's -v starts the dots of a file that is only stored.
+            let stored = item.method() == Method::Store && e.kind == FILE && e.size > 0;
+            let space = if stored && self.dots.is_none() {
+                " "
+            } else {
+                ""
+            };
+            line = format!("{space}\t(in={}) (out={packed})", e.size);
         }
         let how = match e.method {
             8 => "deflated",
             12 => "bzipped",
             _ => "stored",
         };
-        line.push_str(&format!(" ({how} {}%)\n", percent(e.size, e.compressed)));
+        line.push_str(&format!(" ({how} {}%)\n", percent(e.size, packed)));
         self.report.say(&[line.as_bytes()])
     }
     pub fn written(&mut self, e: &Member) {

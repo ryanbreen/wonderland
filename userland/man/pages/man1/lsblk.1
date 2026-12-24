@@ -48,3 +48,6 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH HOSTS
+lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported
+there, except with \-\-sysroot: it says so and exits with status 1.

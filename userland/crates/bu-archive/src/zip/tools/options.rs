@@ -37,6 +37,8 @@ Choose what is stored:
   -k  use MS-DOS 8.3 names and attributes
   -l, -ll  convert the line ends of text to CR LF, or back
   -X  leave out times in seconds and owners
+  -e, -P PASSWORD  encrypt files. -e asks for the password; other users can
+      see the one behind -P. This old method is weak
   -c, -z  read comments for the entries, or for the archive
 
 Choose the output:
@@ -45,6 +47,7 @@ Choose the output:
   -g  grow the archive
   -s SIZE  split into volumes of SIZE, such as 100m; 0 joins them
   -sv  report each volume
+  -sp, -sb  wait for Enter before each new volume, and ring the bell
   -b DIR  put the temporary file in DIR
   -o  give the archive the time of its newest entry
   -T, -TT COMMAND  test the new archive before keeping it
@@ -128,6 +131,7 @@ const OPTIONS: &[Entry] = &[
     Entry("dv", "display-volume", Toggle, "show volume numbers"),
     Entry("D", "no-dir-entries", Flag, "no entries for directories"),
     Entry("DF", "difference-archive", Flag, "write only changed files"),
+    Entry("e", "encrypt", Flag, "encrypt entries, ask for password"),
     Entry("f", "freshen", Flag, "replace older entries"),
     Entry("F", "fix", Flag, "repair an archive"),
     Entry("FF", "fixfix", Flag, "salvage an archive"),
@@ -155,14 +159,22 @@ const OPTIONS: &[Entry] = &[
     Entry("o", "latest-time", Flag, "use the newest entry's time"),
     Entry("O", "output-file", Value, "write a new archive"),
     Entry("p", "paths", Flag, "store names with directories"),
+    Entry(
+        "P",
+        "password",
+        Value,
+        "encrypt entries, option value is password",
+    ),
     Entry("q", "quiet", Flag, "say less"),
     Entry("r", "recurse-paths", Flag, "recurse into directories"),
     Entry("R", "recurse-patterns", Flag, "match patterns below here"),
     Entry("RE", "regex", Flag, "allow [list] in patterns"),
     Entry("s", "split-size", Value, "bytes in each volume"),
+    Entry("sb", "split-bell", Flag, "ring the bell for each volume"),
     Entry("sc", "show-command", Flag, "show the command line"),
     Entry("sf", "show-files", Toggle, "list the entries to work on"),
     Entry("so", "show-options", Flag, "list the options"),
+    Entry("sp", "split-pause", Flag, "wait before each volume"),
     Entry(
         "su",
         "show-unicode",
@@ -258,6 +270,7 @@ pub(super) struct Options {
     pub log: Option<Vec<u8>>,
     pub tester: Option<Vec<u8>>,
     pub unicode: Unicode,
+    pub password: Option<Vec<u8>>,
     /// The options as typed, for -sc and the hint of an empty result.
     pub typed: Vec<Vec<u8>>,
 }
@@ -394,6 +407,7 @@ impl Options {
             log: None,
             tester: None,
             unicode: Unicode::Warn,
+            password: None,
             typed: Vec::new(),
         };
         let words = ["ZIPOPT", "ZIP"]
@@ -498,6 +512,12 @@ impl Options {
                         } else {
                             rest.strip_prefix(b"=").unwrap_or(rest).to_vec()
                         };
+                        if id == "P" {
+                            // Neither the log nor a message shows it.
+                            let last = o.typed.last_mut().expect("the option was typed");
+                            last.truncate(last.len() - value.len());
+                            last.extend(b"***");
+                        }
                         o.value(id, value)?;
                         break;
                     }
@@ -572,6 +592,13 @@ impl Options {
             "j" => {
                 self.flags.remove("p");
             }
+            // The last of these two counts.
+            "q" => {
+                self.flags.remove("v");
+            }
+            "v" => {
+                self.flags.remove("q");
+            }
             _ => {}
         }
         if let [level @ b'0'..=b'9'] = *id.as_bytes() {
@@ -605,6 +632,10 @@ impl Options {
         self.flags.insert(id);
         match id {
             "b" => self.temp = Some(path(&value).to_owned()),
+            "P" if value.is_empty() => {
+                return Err(wrong(&[b"zero length password not allowed"]));
+            }
+            "P" => self.password = Some(value),
             "O" => self.out = Some(value),
             "lf" => self.log = Some(value),
             "TT" => self.tester = Some(value),

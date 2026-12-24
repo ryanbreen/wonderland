@@ -20,3 +20,7 @@ Edit a caller-owned offline database.
 .TP
 .B \-f, \-\-force
 Accept an existing name or allocate if the ID is taken.
+.SH FILES
+.TP
+.I /var/log/auth.log
+One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, groupadd warns, and its exit status is still that of the change.

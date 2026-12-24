@@ -1,0 +1,2 @@
+{prog}: option '--threads' requires an argument
+{prog}: Try '{prog} --help' for more information.
