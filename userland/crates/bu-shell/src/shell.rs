@@ -4,12 +4,16 @@ use crate::{
     edit::Editing,
     input::Host,
     jobs::{Jobs, Terminal},
-    parser::is_name,
+    parser::{is_name, Dialect},
     pattern::Charset,
     quote,
     script::Script,
+    toggles::{Toggle, Toggles},
     traps::Traps,
+    variables::Item,
+    Program,
 };
+pub use crate::variables::{Value, Variable};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
     screen::poll_input,
@@ -17,6 +21,7 @@ use bu_sys::{
     signal::SIGINT,
 };
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashMap},
     ffi::CString,
     io::{self, Write},
@@ -38,6 +43,8 @@ pub enum Unwind {
     Abort,
     /// The same from inside `eval` or a file, where `command` cannot stop it.
     Fatal,
+    /// An error that ends the rest of a line of bash's, and not the script.
+    Discard,
     /// The user interrupted a command of an interactive shell, or a command
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
@@ -45,11 +52,28 @@ pub enum Unwind {
 
 pub type Flow<T = ()> = Result<T, Unwind>;
 
-#[derive(Clone, Debug, Default)]
-pub struct Variable {
-    pub value: Option<Bytes>,
+/// A function, and what bash knows about it besides.
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub body: Rc<Command>,
+    /// The text of the body, to print it.
+    pub source: Rc<[u8]>,
+    /// The file that it is from.
+    pub file: Rc<[u8]>,
     pub export: bool,
     pub readonly: bool,
+    /// Whether it has the traps for DEBUG and RETURN of its caller.
+    pub trace: bool,
+}
+
+/// A function or a file that runs, for `FUNCNAME` and the like.
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub name: Bytes,
+    /// Where its commands are from.
+    pub file: Rc<[u8]>,
+    /// The line of the command that called it.
+    pub line: usize,
 }
 
 /// What a function call puts back when it ends.
@@ -71,7 +95,8 @@ pub struct Frame {
 pub type Options = [bool; OPTIONS.len()];
 
 /// Option letters, with the names `set -o` uses.
-pub const OPTIONS: [(u8, &str); 15] = [
+/// The ones after `vi` are only bash's.
+pub const OPTIONS: [(u8, &str); 27] = [
     (b'a', "allexport"),
     (b'e', "errexit"),
     (b'h', "hashall"),
@@ -87,7 +112,21 @@ pub const OPTIONS: [(u8, &str); 15] = [
     (b'v', "verbose"),
     (b'x', "xtrace"),
     (0, "vi"),
+    (b'B', "braceexpand"),
+    (b'E', "errtrace"),
+    (b'T', "functrace"),
+    (b'H', "histexpand"),
+    (0, "history"),
+    (0, "interactive-comments"),
+    (b'k', "keyword"),
+    (b't', "onecmd"),
+    (b'P', "physical"),
+    (0, "posix"),
+    (b'p', "privileged"),
+    (0, "emacs"),
 ];
+/// How many of them psh has.
+const POSIX_OPTIONS: usize = 15;
 
 /// Places in `OPTIONS` of the settings that change what the shell does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +146,13 @@ pub enum Opt {
     Verbose = 12,
     XTrace = 13,
     Vi = 14,
+    BraceExpand = 15,
+    ErrTrace = 16,
+    FuncTrace = 17,
+    Comments = 20,
+    OneCommand = 22,
+    Physical = 23,
+    Posix = 24,
 }
 
 /// A descriptor to restore. It has no copy if the number was closed.
@@ -116,16 +162,50 @@ pub struct Saved {
 }
 
 pub struct Shell {
+    pub program: &'static Program,
+    /// Whether the program is bash.
+    pub bash: bool,
+    /// The settings of `shopt`.
+    pub toggles: Toggles,
+    /// The statuses of the last pipeline, for `PIPESTATUS`.
+    pub statuses: Vec<i32>,
+    /// The state of `RANDOM`.
+    pub random: Cell<u64>,
+    /// When the shell started, and what `SECONDS` was then.
+    pub started: (Instant, i64),
+    /// When the shell started, in seconds since the epoch.
+    pub born: i64,
+    /// How many subshells this process is inside.
+    pub subshells: usize,
+    /// The functions and files that run, the innermost last.
+    pub calls: Vec<Call>,
+    /// The arrays that the arguments of the current commands assign. A word
+    /// for one has the name, a NUL, a plus sign if it adds to the array, and
+    /// the place in this list.
+    pub compounds: Vec<Vec<Item>>,
+    /// The ends of the pipes to process substitutions, which the command with
+    /// the words closes.
+    pub ends: Vec<i32>,
+    /// The shell's ends of the pipes to coprocesses.
+    pub coprocesses: Vec<i32>,
+    /// How many commands this shell read, for the prompt.
+    pub entries: usize,
+    /// The command that runs, for `BASH_COMMAND`.
+    pub running: Option<Rc<[u8]>>,
+    /// The last word of the last command, for `$_`.
+    pub last_word: Bytes,
     /// `$0`.
     pub name: Bytes,
     /// What a message names: the script, or the file that `.` reads.
     pub source: Bytes,
     pub line: usize,
+    /// The line that the action of a trap such as ERR is for.
+    pub fixed_line: Option<usize>,
     pub parameters: Vec<Bytes>,
     pub variables: HashMap<Bytes, Variable>,
     /// Environment entries that are not variables, which pass through.
     pub foreign: Vec<CString>,
-    pub functions: HashMap<Bytes, Rc<Command>>,
+    pub functions: HashMap<Bytes, Function>,
     pub aliases: BTreeMap<Bytes, Bytes>,
     pub options: Options,
     pub status: i32,
@@ -145,8 +225,6 @@ pub struct Shell {
     /// What a signal asked for while the shell read a line.
     pub unwind: Option<Unwind>,
     pub editing: Editing,
-    /// What the groups of the last `=~` matched, after the whole match.
-    pub matches: Vec<Bytes>,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
     /// Remembered command paths and their use counts.
@@ -190,7 +268,7 @@ fn stack_address() -> usize {
 }
 
 impl Shell {
-    pub fn new(name: Bytes, parameters: Vec<Bytes>) -> Self {
+    pub fn new(program: &'static Program, name: Bytes, parameters: Vec<Bytes>) -> Self {
         // Leave room below the deepest level for the system calls it makes.
         let stack = sys::limit(Limit::Stack)
             .ok()
@@ -198,10 +276,29 @@ impl Shell {
             .map_or(8 << 20, |soft| soft.min(8 << 20)) as usize;
         let mut options = [false; OPTIONS.len()];
         options[Opt::HashAll as usize] = true;
+        options[Opt::BraceExpand as usize] = program.bash;
+        options[Opt::Comments as usize] = program.bash;
+        let pid = std::process::id();
         Self {
+            program,
+            bash: program.bash,
+            toggles: Toggles::default(),
+            statuses: vec![0],
+            random: Cell::new(first_random(pid)),
+            started: (Instant::now(), 0),
+            born: crate::prompt::now(),
+            subshells: 0,
+            calls: Vec::new(),
+            compounds: Vec::new(),
+            ends: Vec::new(),
+            coprocesses: Vec::new(),
+            entries: 0,
+            running: None,
+            last_word: Bytes::new(),
             source: name.clone(),
             name,
             line: 0,
+            fixed_line: None,
             parameters,
             variables: HashMap::new(),
             foreign: Vec::new(),
@@ -209,7 +306,7 @@ impl Shell {
             aliases: BTreeMap::new(),
             options,
             status: 0,
-            pid: std::process::id(),
+            pid,
             background: None,
             jobs: Jobs::default(),
             control: false,
@@ -219,7 +316,6 @@ impl Shell {
             trapped: None,
             unwind: None,
             editing: Editing::default(),
-            matches: Vec::new(),
             substituted: None,
             hashed: BTreeMap::new(),
             saved: Vec::new(),
@@ -251,13 +347,67 @@ impl Shell {
         self.options[index] = on;
     }
 
+    /// The options that this shell has.
+    pub fn known_options(&self) -> &'static [(u8, &'static str)] {
+        if self.bash {
+            &OPTIONS
+        } else {
+            &OPTIONS[..POSIX_OPTIONS]
+        }
+    }
+
+    /// Whether the shell differs from POSIX where bash does.
+    pub fn lenient(&self) -> bool {
+        self.bash && !self.option(Opt::Posix)
+    }
+
+    /// The value of `SECONDS`.
+    pub fn seconds(&self) -> i64 {
+        let (start, first) = self.started;
+        first.wrapping_add(start.elapsed().as_secs() as i64)
+    }
+    pub fn start_seconds(&mut self, value: i64) {
+        self.started = (Instant::now(), value);
+    }
+
+    /// The functions and files that run, the innermost first.
+    pub fn call_names(&self) -> Vec<Bytes> {
+        let inside = self.calls.iter().any(|call| call.name != b"source");
+        if !inside {
+            return Vec::new();
+        }
+        self.calls_with(|call| call.name.clone(), b"main".to_vec())
+    }
+    pub fn call_sources(&self) -> Vec<Bytes> {
+        self.calls_with(|call| call.file.to_vec(), self.name.clone())
+    }
+    pub fn call_lines(&self) -> Vec<Bytes> {
+        self.calls_with(|call| call.line.to_string().into(), b"0".to_vec())
+    }
+    /// The calls, and the script itself if there is one.
+    fn calls_with(&self, get: impl Fn(&Call) -> Bytes, script: Bytes) -> Vec<Bytes> {
+        let own = !self.from_string && !self.from_stdin;
+        let calls = self.calls.iter().rev().map(get);
+        calls.chain(own.then_some(script)).collect()
+    }
+
+    /// The file that commands are from now.
+    pub fn file(&self) -> Rc<[u8]> {
+        match self.calls.last() {
+            Some(call) => call.file.clone(),
+            None if self.from_string => (*b"environment").into(),
+            None if self.from_stdin => (*b"main").into(),
+            None => self.name[..].into(),
+        }
+    }
+
     /// The value of `$-`.
     pub fn flags(&self) -> Bytes {
         let mut flags: Bytes = OPTIONS
-            .iter()
+            .into_iter()
             .zip(self.options)
             .filter(|((letter, _), on)| *on && *letter != 0)
-            .map(|((letter, _), _)| *letter)
+            .map(|((letter, _), _)| letter)
             .collect();
         flags.extend(self.interactive.then_some(b'i'));
         flags.sort_unstable_by_key(|letter| (letter.is_ascii_uppercase(), *letter));
@@ -273,12 +423,11 @@ impl Shell {
             let (name, value) = (name.into_vec(), value.into_vec());
             if is_name(&name) {
                 let variable = Variable {
-                    value: Some(value),
                     export: true,
-                    readonly: false,
+                    ..Variable::new(value)
                 };
                 self.variables.insert(name, variable);
-            } else {
+            } else if !self.import_function(&name, &value) {
                 self.foreign
                     .extend(CString::new([&name[..], b"=", &value].concat()));
             }
@@ -289,11 +438,22 @@ impl Shell {
     /// Set the variables that a shell starts with.
     pub fn set_startup_variables(&mut self) {
         let (real, effective) = bu_sys::user_ids();
-        let prompt: &[u8] = if effective == 0 { b"# " } else { b"$ " };
+        let prompt: &[u8] = match effective {
+            _ if self.bash => b"\\s-\\v\\$ ",
+            0 => b"# ",
+            _ => b"$ ",
+        };
         self.set_default("IFS", b" \t\n");
         self.set_default("OPTIND", b"1");
         if !self.variables.contains_key(&b"PATH"[..]) {
-            self.set_default("PATH", crate::builtins::STANDARD_PATH);
+            // That of bash has the current directory too, where anyone could
+            // have put a program.
+            let path: &[u8] = if self.bash {
+                b"/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
+            } else {
+                crate::builtins::STANDARD_PATH
+            };
+            self.set_default("PATH", path);
         }
         self.set_default("PPID", sys::parent_id().to_string().as_bytes());
         // Scripts test PS1 to see whether a user is there.
@@ -305,6 +465,9 @@ impl Shell {
                 self.set_default(name, value);
             }
         }
+        if self.bash {
+            self.set_bash_variables();
+        }
         // Keep an inherited PWD that names this directory without dots.
         let inherited = self.value(b"PWD").filter(|pwd| is_current(pwd));
         let pwd = inherited.or_else(|| {
@@ -314,18 +477,15 @@ impl Shell {
         match pwd {
             Some(pwd) => {
                 let variable = self.variable(b"PWD");
-                variable.value = Some(pwd);
+                variable.value = Value::Text(pwd);
                 variable.export = true;
             }
             None => drop(self.variables.remove(&b"PWD"[..])),
         }
     }
 
-    fn set_default(&mut self, name: &str, value: &[u8]) {
-        let variable = Variable {
-            value: Some(value.to_vec()),
-            ..Default::default()
-        };
+    pub fn set_default(&mut self, name: &str, value: &[u8]) {
+        let variable = Variable::new(value.to_vec());
         self.variables.insert(name.into(), variable);
     }
 
@@ -333,43 +493,9 @@ impl Shell {
         self.variables.entry(name.to_vec()).or_default()
     }
 
-    pub fn value(&self, name: &[u8]) -> Option<Bytes> {
-        if name == b"LINENO" {
-            return Some(self.line.to_string().into());
-        }
-        self.variables.get(name)?.value.clone()
-    }
-
     /// What a character is, by the variables of the shell itself.
     pub fn charset(&self) -> Charset {
-        Charset::named(|name| self.variables.get(name.as_bytes())?.value.as_ref())
-    }
-
-    /// Set a variable. An assignment to a read-only one ends a script.
-    pub fn assign(&mut self, name: &[u8], value: Bytes) -> Flow {
-        if !self.try_assign(name, value) {
-            return Err(self.abort());
-        }
-        Ok(())
-    }
-
-    pub fn try_assign(&mut self, name: &[u8], value: Bytes) -> bool {
-        let all = self.option(Opt::AllExport);
-        if self.variables.get(name).is_some_and(|v| v.readonly) {
-            self.error_about(name, "readonly variable");
-            return false;
-        }
-        let variable = self.variable(name);
-        variable.value = Some(value);
-        variable.export |= all;
-        if name == b"PATH" {
-            self.hashed.clear();
-        }
-        if name == b"OPTIND" {
-            // The next `getopts` starts over, even at the same number.
-            self.getopts.1 = 0;
-        }
-        true
+        Charset::named(|name| self.variables.get(name.as_bytes())?.text())
     }
 
     /// The status of an error that ends the shell.
@@ -377,18 +503,21 @@ impl Shell {
         // The reference reports 127 for `-c`, which here means only that a
         // command was not found.
         self.status = 1;
-        Unwind::Abort
+        if self.lenient() {
+            Unwind::Discard
+        } else {
+            Unwind::Abort
+        }
     }
 
-    /// The exported variables as environment entries.
-    pub fn environment(&self) -> Vec<CString> {
-        let exported = self.variables.iter().filter_map(|(name, variable)| {
-            let value = variable.value.as_ref().filter(|_| variable.export)?;
-            CString::new([&name[..], b"=", value].concat()).ok()
-        });
-        let mut entries: Vec<_> = exported.chain(self.foreign.iter().cloned()).collect();
-        entries.sort_unstable();
-        entries
+    /// The same for `${name?}` and `set -u`, which end a script of bash too.
+    pub fn fail_expansion(&mut self) -> Unwind {
+        let unwind = self.abort();
+        if self.lenient() && !self.interactive {
+            self.status = if self.from_string { 127 } else { 1 };
+            return Unwind::Exit;
+        }
+        unwind
     }
 
     /// Write a message to standard error, naming the script and line.
@@ -417,7 +546,11 @@ impl Shell {
         let status = self.status;
         self.set_option(Opt::XTrace as usize, false);
         let prompt = self.value(b"PS4").unwrap_or_default();
-        let prompt = self.expand_prompt(prompt);
+        let prompt = if self.bash {
+            self.expand_shown_prompt(prompt)
+        } else {
+            self.expand_prompt(prompt)
+        };
         self.set_option(Opt::XTrace as usize, true);
         self.status = status;
         let mut text = prompt?;
@@ -442,9 +575,20 @@ impl Shell {
             if i > 0 {
                 text.push(b' ');
             }
-            text.extend(quote::word(word));
+            // The elements of an array have a trace of their own.
+            let name = word.split(|&b| b == 0).next();
+            text.extend(self.quoted(name.unwrap_or(word)));
         }
         self.trace(&text)
+    }
+
+    /// Text as a word that reads back as the same. Only psh leaves control
+    /// characters as they are.
+    pub fn quoted(&self, text: &[u8]) -> Bytes {
+        if self.lenient() && quote::has_controls(text, self.charset()) {
+            return quote::ansi(text, self.charset());
+        }
+        quote::word(text)
     }
 
     /// Close the shell's own descriptors, which only this process needs.
@@ -462,15 +606,36 @@ impl Shell {
     pub fn enter_child(&mut self, muted: bool) {
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
+        for fd in self.coprocesses.drain(..) {
+            sys::close(fd);
+        }
         self.trace_scope = None;
-        self.traps.enter_child(muted);
+        let kept = self.kept_traps(false);
+        self.traps.enter_child(muted, &kept);
         self.interactive = false;
         self.control = false;
         self.terminal = Terminal::default();
         self.jobs.inherited = true;
         self.loops = 0;
         self.trapped = None;
+        self.subshells += 1;
+        self.random.set(first_random(std::process::id()));
     }
+
+    /// Close the ends of pipes to process substitutions that came since.
+    pub fn close_ends(&mut self, since: usize) {
+        for fd in self.ends.drain(since..) {
+            sys::close(fd);
+        }
+    }
+}
+
+/// Where a shell's random numbers start. They only need to differ between
+/// processes, and `SRANDOM` has the numbers that nobody can guess.
+fn first_random(pid: u32) -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.unwrap_or_default();
+    (now.as_micros() as u64 ^ u64::from(pid) << 16) % 0x7fff_fffe + 1
 }
 
 /// Whether an absolute path without dot components is the current directory.
@@ -530,9 +695,14 @@ impl Shell {
     /// session.
     pub fn prompt(&mut self, first: bool) -> Bytes {
         let prompt = self.value(if first { b"PS1" } else { b"PS2" });
-        let prompt = self.expand_prompt(prompt.unwrap_or_default());
         let prompt = prompt.unwrap_or_default();
-        if first && prompt.contains(&b'!') {
+        let prompt = if self.bash {
+            self.expand_shown_prompt(prompt)
+        } else {
+            self.expand_prompt(prompt)
+        };
+        let prompt = prompt.unwrap_or_default();
+        if first && !self.lenient() && prompt.contains(&b'!') {
             return self.number_prompt(&prompt);
         }
         prompt
@@ -588,7 +758,19 @@ impl Shell {
 }
 
 impl Host for Shell {
+    fn dialect(&self) -> Dialect {
+        Dialect {
+            bash: self.bash,
+            groups: self.toggles.is(Toggle::ExtGlob),
+            braces: self.option(Opt::BraceExpand),
+            tildes: self.lenient(),
+        }
+    }
+
     fn alias(&self, name: &[u8]) -> Option<Bytes> {
+        if self.lenient() && !self.toggles.is(Toggle::ExpandAliases) {
+            return None;
+        }
         self.aliases.get(name).cloned()
     }
 

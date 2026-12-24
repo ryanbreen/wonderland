@@ -1,11 +1,12 @@
 //! Redirection, POSIX.1-2024 XCU 2.7. Each change is recorded, so the shell
 //! can undo it after a built-in or compound command.
 use crate::{
-    ast::{Bytes, Redirect, Target},
+    ast::{Bytes, List, Redirect, Target, Word},
+    expand,
     shell::{Flow, Opt, Saved, Shell, Unwind},
 };
 use bu_diag::file_error;
-use bu_sys::shell as sys;
+use bu_sys::shell::{self as sys, Fork};
 use std::{
     ffi::{CString, OsStr},
     fs::{self, File, OpenOptions},
@@ -19,6 +20,11 @@ use std::{
 /// A pipe holds this much without a reader.
 const PIPE_ROOM: usize = 4096;
 
+/// Process substitutions use the numbers from this one down. A script with
+/// more of them at once than there are numbers here gets others.
+const LAST_END: i32 = 63;
+const FIRST_END: i32 = 20;
+
 impl Shell {
     /// Apply redirections in order. False means that one failed and its error
     /// is written. The caller undoes them with `restore`.
@@ -31,32 +37,101 @@ impl Shell {
         Ok(true)
     }
 
+    /// The name after an operator. Where bash is not strict, it is one field
+    /// of an ordinary word, and there is none after an error.
+    fn redirect_name(&mut self, word: &Word) -> Flow<Option<Bytes>> {
+        if !self.lenient() {
+            return self.expand_text(word).map(Some);
+        }
+        let mut fields = Vec::new();
+        self.expand_fields(word, &mut fields)?;
+        if fields.len() == 1 {
+            return Ok(fields.pop());
+        }
+        self.error_about(&expand::written_all(&word.0), "ambiguous redirect");
+        Ok(None)
+    }
+
+    /// The first free number for `{name}`, and the variable that gets it.
+    fn choose_number(&mut self, name: &[u8], file: i32) -> Flow<bool> {
+        let number = match sys::duplicate(file, sys::FIRST_COPY) {
+            Ok(number) => number,
+            Err(error) => {
+                self.error_about(name, &file_error(&error));
+                return Ok(false);
+            }
+        };
+        // The commands of the script can use it too.
+        let kept = self.report(number, sys::replace(number, number));
+        if !kept || !self.try_assign(name, number.to_string().into()) {
+            sys::close(number);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     fn redirect_one(&mut self, redirect: &Redirect) -> Flow<bool> {
         let input = matches!(
             &redirect.target,
             Target::Read(_)
                 | Target::ReadWrite(_)
-                | Target::Here(_)
+                | Target::Here { .. }
+                | Target::Text(_)
                 | Target::Duplicate { output: false, .. }
         );
         let fd = redirect.fd.unwrap_or(if input { 0 } else { 1 });
+        let both = |shell: &mut Self, done: bool| Ok(done && shell.duplicate(2, b"1"));
         let opened = match &redirect.target {
-            Target::Here(body) => {
+            Target::Here { body, .. } => {
                 let text = match body.get() {
                     Some(word) => self.expand_text(word)?,
                     None => Vec::new(),
                 };
                 here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
             }
-            Target::Duplicate { word, .. } => {
-                let name = self.expand_text(word)?;
-                return Ok(self.duplicate(fd, &name));
+            Target::Text(word) => {
+                let mut text = self.expand_text(word)?;
+                text.push(b'\n');
+                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+            }
+            Target::Duplicate { word, output } => {
+                let Some(name) = self.redirect_name(word)? else {
+                    return Ok(false);
+                };
+                if let Some(variable) = &redirect.variable {
+                    return self.duplicate_chosen(variable, &name);
+                }
+                let number = name.strip_suffix(b"-").unwrap_or(&name);
+                let number = number.iter().all(u8::is_ascii_digit);
+                if !number && *output && redirect.fd.is_none() && self.lenient() {
+                    // An older form of `&>`.
+                    let target = Target::Both {
+                        word: Word(vec![crate::ast::Part::Quoted(name)]),
+                        append: false,
+                    };
+                    return self.redirect_one(&Redirect {
+                        fd: None,
+                        variable: None,
+                        target,
+                    });
+                }
+                return match name.strip_suffix(b"-").filter(|n| self.bash && !n.is_empty()) {
+                    // `n-` moves the descriptor.
+                    Some(from) => Ok(self.duplicate(fd, from) && {
+                        let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
+                        from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
+                    }),
+                    None => Ok(self.duplicate(fd, &name)),
+                };
             }
             Target::Read(word)
             | Target::Write { word, .. }
             | Target::Append(word)
+            | Target::Both { word, .. }
             | Target::ReadWrite(word) => {
-                let name = self.expand_text(word)?;
+                let Some(name) = self.redirect_name(word)? else {
+                    return Ok(false);
+                };
                 loop {
                     match self.open(&redirect.target, &name) {
                         // Opening a FIFO can wait for a long time.
@@ -75,6 +150,10 @@ impl Shell {
             }
         };
         match opened {
+            Ok(file) if redirect.variable.is_some() => {
+                let name = redirect.variable.as_deref().unwrap_or_default();
+                self.choose_number(name, file.as_raw_fd())
+            }
             Ok(file) => {
                 let from = file.into_raw_fd();
                 // The file can open on the very number it is meant for.
@@ -86,7 +165,11 @@ impl Shell {
                     sys::close(from);
                     done
                 };
-                Ok(self.report(fd, done))
+                let done = self.report(fd, done);
+                if let Target::Both { .. } = redirect.target {
+                    return both(self, done);
+                }
+                Ok(done)
             }
             Err((name, error)) => {
                 let reason = if error.get_ref().is_some() {
@@ -96,6 +179,74 @@ impl Shell {
                 };
                 self.error_about(&name, &reason);
                 Ok(false)
+            }
+        }
+    }
+
+    /// `{name}>&number` and `{name}>&-`.
+    fn duplicate_chosen(&mut self, variable: &[u8], name: &[u8]) -> Flow<bool> {
+        let number = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
+        if name == b"-" {
+            let value = self.value(variable).unwrap_or_default();
+            let Some(fd) = number(&value) else {
+                self.error_about(variable, "ambiguous redirect");
+                return Ok(false);
+            };
+            // Like the opening, the closing lasts.
+            let scope = self.saved.len();
+            let done = self.duplicate(fd, b"-");
+            self.keep(scope);
+            return Ok(done);
+        }
+        let from = name.strip_suffix(b"-").unwrap_or(name);
+        let Some(fd) = number(from).filter(|fd| sys::access(*fd).is_ok()) else {
+            self.error_about(name, "ambiguous redirect");
+            return Ok(false);
+        };
+        let done = self.choose_number(variable, fd)?;
+        if done && from.len() < name.len() {
+            return Ok(self.duplicate(fd, b"-"));
+        }
+        Ok(done)
+    }
+
+    /// Start the commands of `<(...)` or `>(...)`, and return a name for the
+    /// other end of their pipe.
+    pub fn process(&mut self, list: &List, read: bool) -> Flow<String> {
+        let (reader, writer) = self.pipe()?;
+        let (own, other, stream) = if read {
+            (reader, writer, 1)
+        } else {
+            (writer, reader, 0)
+        };
+        let mut job = self.new_job(std::rc::Rc::default());
+        match self.spawn(Some((&mut job, false)))? {
+            Fork::Child => {
+                drop(own);
+                self.close_ends(0);
+                let _ = sys::replace(other.as_raw_fd(), stream);
+                drop(other);
+                self.finish_child(|shell| shell.list(list, true));
+            }
+            Fork::Parent(pid) => job.join(pid),
+        }
+        self.finish_process(job);
+        drop(other);
+        let free = |fd: &i32| sys::access(*fd).is_err();
+        let number = (FIRST_END..=LAST_END).rev().find(free);
+        let kept = match number {
+            Some(number) => sys::replace(own.as_raw_fd(), number).map(|()| number),
+            None => sys::duplicate(own.as_raw_fd(), LAST_END)
+                .and_then(|number| sys::replace(number, number).map(|()| number)),
+        };
+        match kept {
+            Ok(number) => {
+                self.ends.push(number);
+                Ok(format!("/dev/fd/{number}"))
+            }
+            Err(error) => {
+                self.error_about(b"process substitution", &file_error(&error));
+                Err(self.abort())
             }
         }
     }
@@ -175,6 +326,13 @@ impl Shell {
         self.report(fd, done)
     }
 
+    /// Read from a pipe until `restore`.
+    pub fn take_input(&mut self, reader: std::os::fd::OwnedFd) -> bool {
+        let done = self.save(0);
+        let done = done.and_then(|()| sys::replace(reader.as_raw_fd(), 0));
+        self.report(0, done)
+    }
+
     /// Copy a descriptor before it changes.
     fn save(&mut self, fd: i32) -> io::Result<()> {
         // A script can name a number that the shell uses itself.
@@ -234,7 +392,7 @@ fn here_document(text: &Bytes) -> io::Result<File> {
     }
     let directory = std::env::temp_dir();
     for attempt in 0.. {
-        let name = format!("psh-here-{}-{attempt}", std::process::id());
+        let name = format!("bu-shell-here-{}-{attempt}", std::process::id());
         let path = directory.join(name);
         let mut options = OpenOptions::new();
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);

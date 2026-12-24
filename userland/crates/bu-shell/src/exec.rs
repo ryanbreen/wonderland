@@ -8,8 +8,10 @@ use crate::{
     parser::{Parser, SyntaxError},
     quote,
     script::Script,
-    shell::{write_all, Flow, Frame, Opt, Shell, Unwind, Variable},
-    traps::Session,
+    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
+    toggles::Toggle,
+    traps::{Session, DEBUG, ERR, RETURN},
+    variables::Item as Member,
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_sys::shell::{self as sys, Fork};
@@ -38,7 +40,7 @@ pub enum Found {
 
 /// What a command that is not a special built-in runs.
 enum Run {
-    Function(Rc<Command>),
+    Function(Function),
     Builtin(&'static Builtin),
     File,
 }
@@ -49,6 +51,8 @@ pub enum Lookup {
     All,
     /// `command` skips functions, and a special built-in is then ordinary.
     NoFunctions,
+    /// `builtin` skips files too.
+    Builtins,
 }
 
 impl Shell {
@@ -92,6 +96,7 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
+                    self.entries += usize::from(kept);
                     self.jobs.warned = self.jobs.warned.saturating_sub(1);
                     // The last command of `-c` can take the shell's place.
                     let tail = label == "-c" && input.ended();
@@ -100,7 +105,12 @@ impl Shell {
                         // `command` excuses an error of `eval` or `.`, but not
                         // one in the commands that they run.
                         Err(Unwind::Abort) => return Err(Unwind::Fatal),
+                        // The status is that of the error.
+                        Err(Unwind::Discard) => {}
                         result => result?,
+                    }
+                    if self.option(Opt::OneCommand) && label.is_empty() {
+                        return Err(Unwind::Exit);
                     }
                 }
                 Err(error) => {
@@ -196,13 +206,45 @@ impl Shell {
         if self.traps.handles_any() {
             self.run_traps()?;
         }
-        if self.status != 0 && self.option(Opt::ErrExit) && !self.guarded {
-            return Err(Unwind::Exit);
+        if self.status != 0 && !self.guarded {
+            if self.traps.pseudo {
+                self.run_pseudo(ERR)?;
+            }
+            if self.option(Opt::ErrExit) {
+                return Err(Unwind::Exit);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remember the status of a command that is a pipeline of its own.
+    fn alone(&mut self) {
+        self.statuses.clear();
+        self.statuses.push(self.status);
+    }
+
+    /// Run the action for DEBUG before a command.
+    fn before(&mut self, command: &Command) -> Flow {
+        if let (Some(text), None) = (&command.text, &self.trapped) {
+            self.running = Some(text.clone());
+        }
+        if self.traps.pseudo {
+            self.run_pseudo(DEBUG)?;
         }
         Ok(())
     }
 
     fn pipeline(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
+        if let Some(standard) = pipeline.timed {
+            let start = self.start_clock();
+            let result = self.answer(pipeline, false);
+            self.stop_clock(start, standard);
+            return result;
+        }
+        self.answer(pipeline, tail)
+    }
+
+    fn answer(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
         if pipeline.bang {
             self.guard(|shell| shell.stages(pipeline, false))?;
             self.status = (self.status == 0).into();
@@ -216,8 +258,49 @@ impl Shell {
             self.text.clone_from(&pipeline.text);
             return self.command(only, tail);
         }
+        if self.toggles.is(Toggle::LastPipe) && !self.control {
+            return self.last_here(pipeline);
+        }
         let job = self.launch_pipeline(pipeline, true)?;
-        self.finish_foreground(job)?;
+        let statuses = self.finish_foreground(job)?;
+        self.statuses = statuses;
+        self.check()
+    }
+
+    /// Run a pipeline whose last command is run by the shell itself, for
+    /// `shopt -s lastpipe`.
+    fn last_here(&mut self, pipeline: &Pipeline) -> Flow {
+        let Some((last, others)) = pipeline.commands.split_last() else {
+            return Ok(());
+        };
+        self.line = others[0].line;
+        let (reader, writer) = self.pipe()?;
+        let end = reader.as_raw_fd();
+        let mut job = self.new_job(pipeline.text.clone());
+        self.start_stages(&mut job, others.len(), true, Some(writer), &|shell, i| {
+            // A reader here would hide the end of the last command.
+            sys::close(end);
+            shell.command(&others[i], true)
+        })?;
+        let scope = self.saved.len();
+        let result = if self.take_input(reader) {
+            // The pipeline has the errors of its commands.
+            self.guard(|shell| shell.command(last, false))
+        } else {
+            self.status = FAILURE.into();
+            Ok(())
+        };
+        self.restore(scope);
+        let status = self.status;
+        let mut statuses = self.finish_foreground(job)?;
+        result?;
+        statuses.push(status);
+        self.status = status;
+        if self.option(Opt::PipeFail) {
+            let failed = statuses.iter().rfind(|status| **status != 0);
+            self.status = failed.copied().unwrap_or(0);
+        }
+        self.statuses = statuses;
         self.check()
     }
 
@@ -230,19 +313,21 @@ impl Shell {
         })
     }
 
-    /// Start processes that are joined by pipes.
+    /// Start processes that are joined by pipes. The last one writes to
+    /// `output`, if there is one.
     pub fn start_stages(
         &mut self,
         job: &mut Job,
         count: usize,
         foreground: bool,
+        mut output: Option<OwnedFd>,
         run: &dyn Fn(&mut Shell, usize) -> Flow,
     ) -> Flow {
         let detached = !foreground && !self.control;
         let mut input: Option<OwnedFd> = None;
         for i in 0..count {
             let (reader, writer) = if i + 1 == count {
-                (None, None)
+                (None, output.take())
             } else {
                 let (reader, writer) = self.pipe()?;
                 (Some(reader), Some(writer))
@@ -269,7 +354,7 @@ impl Shell {
     }
 
     /// A pipe whose ends stay clear of the standard descriptors.
-    fn pipe(&mut self) -> Flow<(OwnedFd, OwnedFd)> {
+    pub fn pipe(&mut self) -> Flow<(OwnedFd, OwnedFd)> {
         let result = std::io::pipe().and_then(|(reader, writer)| {
             let mut ends = [OwnedFd::from(reader), OwnedFd::from(writer)];
             // Keep each low end until both have moved, or it would be reused.
@@ -330,6 +415,10 @@ impl Shell {
         let pid = match self.spawn(None)? {
             Fork::Child => {
                 drop(reader);
+                self.close_ends(0);
+                if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
+                    self.set_option(Opt::ErrExit as usize, false);
+                }
                 self.substitutions += 1;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
@@ -375,17 +464,30 @@ impl Shell {
     }
 
     pub fn command(&mut self, command: &Command, tail: bool) -> Flow {
-        self.line = command.line;
+        self.line = self.fixed_line.unwrap_or(command.line);
+        let ends = self.ends.len();
         if let Kind::Simple(simple) = &command.kind {
-            self.simple(simple, &command.redirects, tail)?;
+            self.before(command)?;
+            let result = self.simple(simple, &command.redirects, tail);
+            if self.ends.len() > ends {
+                self.close_ends(ends);
+            }
+            if self.bash {
+                self.alone();
+            }
+            result?;
             return self.check();
         }
         if command.redirects.is_empty() {
-            return self.compound(&command.kind, tail);
+            let result = self.compound(command, tail);
+            if self.ends.len() > ends {
+                self.close_ends(ends);
+            }
+            return result;
         }
         let scope = self.saved.len();
         let result = match self.redirect(&command.redirects) {
-            Ok(true) => self.compound(&command.kind, false),
+            Ok(true) => self.compound(command, false),
             Ok(false) => {
                 self.status = FAILURE.into();
                 self.check()
@@ -393,11 +495,12 @@ impl Shell {
             Err(error) => Err(error),
         };
         self.restore(scope);
+        self.close_ends(ends);
         result
     }
 
-    fn compound(&mut self, kind: &Kind, tail: bool) -> Flow {
-        match kind {
+    fn compound(&mut self, command: &Command, tail: bool) -> Flow {
+        match &command.kind {
             Kind::Simple(_) => unreachable!("the caller ran it"),
             Kind::Brace(list) => self.list(list, tail),
             Kind::Subshell(list) => {
@@ -409,10 +512,19 @@ impl Shell {
                 }
                 let text = self.text.clone();
                 let job = self.launch(1, text, true, &|shell, _| shell.list(list, true))?;
-                self.finish_foreground(job)?;
+                let statuses = self.finish_foreground(job)?;
+                self.statuses = statuses;
+                if let (Some(text), None) = (&command.text, &self.trapped) {
+                    self.running = Some(text.clone());
+                }
                 self.check()
             }
-            Kind::For { name, words, body } => {
+            Kind::For {
+                name,
+                words,
+                body,
+                menu,
+            } => {
                 let line = self.line;
                 let mut values = Vec::new();
                 match words {
@@ -424,8 +536,15 @@ impl Shell {
                     None => values.clone_from(&self.parameters),
                 }
                 if !self.check_name("", name) {
+                    if self.lenient() {
+                        self.status = 1;
+                        return Ok(());
+                    }
                     self.status = TROUBLE.into();
                     return Err(Unwind::Abort);
+                }
+                if *menu {
+                    return self.menu(command, name, &values, body);
                 }
                 if values.is_empty() {
                     self.status = 0;
@@ -434,17 +553,18 @@ impl Shell {
                     let mut text = [b"for ", &name[..], b" in"].concat();
                     for value in &values {
                         text.push(b' ');
-                        text.extend(quote::word(value));
+                        text.extend(self.quoted(value));
                     }
                     text
                 });
                 self.looped(|shell| {
                     for value in values {
                         shell.line = line;
+                        shell.before(command)?;
                         if let Some(header) = &header {
                             shell.trace(header)?;
                         }
-                        shell.assign(name, value)?;
+                        shell.assign_loop(name, value)?;
                         if shell.iteration(body)? {
                             break;
                         }
@@ -452,6 +572,15 @@ impl Shell {
                     Ok(())
                 })
             }
+            Kind::Count { parts, body } => self.count(command, parts, body),
+            Kind::Arith(parts) => {
+                self.before(command)?;
+                let value = self.arithmetic(parts)?;
+                self.status = value.map_or(1, |value| (value == 0).into());
+                self.alone();
+                self.check()
+            }
+            Kind::Coprocess { name, body } => self.coprocess(name, body),
             Kind::Loop {
                 until,
                 condition,
@@ -490,47 +619,186 @@ impl Shell {
                 Ok(())
             }
             Kind::Case { word, arms } => {
+                self.before(command)?;
                 let text = self.expand_text(word)?;
                 if self.option(Opt::XTrace) {
-                    self.trace(&[b"case ", &quote::word(&text)[..], b" in"].concat())?;
+                    self.trace(&[b"case ", &self.quoted(&text)[..], b" in"].concat())?;
                 }
-                let mut matched = false;
+                // Whether the commands of the next arm run without a match.
+                let mut falls = false;
+                let mut any = false;
                 for arm in arms {
+                    let mut matched = std::mem::take(&mut falls);
                     for pattern in &arm.patterns {
                         matched = matched || self.expand_pattern(pattern)?.matches(&text);
                     }
                     if matched {
+                        any = true;
                         if arm.body.0.is_empty() {
                             self.status = 0;
                         }
                         self.list(&arm.body, false)?;
-                        if !arm.fall_through {
-                            break;
+                        match arm.end {
+                            ArmEnd::Leave => break,
+                            ArmEnd::Continue => falls = true,
+                            ArmEnd::Test => {}
                         }
                     }
                 }
-                if !matched {
+                if !any {
                     self.status = 0;
                 }
                 Ok(())
             }
             Kind::Test(condition) => {
+                self.before(command)?;
                 self.status = self.condition(condition)?;
+                self.alone();
                 self.check()
             }
-            Kind::Function { name, body } => {
-                let special = builtins::find(name).is_some_and(|b| b.special);
+            Kind::Function { name, body, source } => {
+                let special = builtins::find(name).is_some_and(|b| b.special) && !self.lenient();
                 if special {
                     self.error(&[b"`", &name[..], b"': is a special builtin"].concat());
                 }
-                if special || !self.check_name("", name) {
+                if special || !self.lenient() && !self.check_name("", name) {
                     self.status = TROUBLE.into();
                     return Err(Unwind::Abort);
                 }
-                self.functions.insert(name.clone(), body.clone());
+                if self.functions.get(name).is_some_and(|f| f.readonly) {
+                    self.error_about(name, "readonly function");
+                    self.status = 1;
+                    return Ok(());
+                }
+                let function = Function {
+                    body: body.clone(),
+                    source: source.clone(),
+                    file: self.file(),
+                    export: self.option(Opt::AllExport),
+                    readonly: false,
+                    trace: false,
+                };
+                self.functions.insert(name.clone(), function);
                 self.status = 0;
                 Ok(())
             }
+        }
+    }
+
+    /// Expand and evaluate an expression that is a command. An error writes a
+    /// message and gives nothing.
+    fn arithmetic(&mut self, parts: &[Part]) -> Flow<Option<i64>> {
+        if self.option(Opt::XTrace) {
+            let text = self.expand_subscript(parts)?;
+            self.trace(&[b"(( ", text.trim_ascii(), b" ))"].concat())?;
+        }
+        match self.calculate_for(parts)? {
+            Ok(value) => Ok(Some(value)),
+            Err(message) if message.ends_with(crate::arith::UNBOUND) => {
+                Err(self.arithmetic_error(&message, b""))
+            }
+            Err(message) => {
+                if !message.is_empty() {
+                    self.error(&[b"((: ", &message[..]].concat());
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// `for ((first; condition; step))`.
+    fn count(&mut self, command: &Command, parts: &[Vec<Part>; 3], body: &List) -> Flow {
+        let line = self.line;
+        let [first, condition, step] = parts;
+        let part = |shell: &mut Self, parts: &[Part]| {
+            shell.line = line;
+            if let (Some(_), None) = (&command.text, &shell.trapped) {
+                let text = crate::expand::written_all(parts);
+                shell.running = Some([b"((", &text[..], b"))"].concat().into());
+            }
+            if shell.traps.pseudo {
+                shell.run_pseudo(DEBUG)?;
+            }
+            shell.arithmetic(parts)
+        };
+        if !first.is_empty() && part(self, first)?.is_none() {
+            self.status = 1;
+            return Ok(());
+        }
+        self.status = 0;
+        self.looped(|shell| loop {
+            if !condition.is_empty() {
+                let status = shell.status;
+                match part(shell, condition)? {
+                    Some(0) => return Ok(()),
+                    Some(_) => shell.status = status,
+                    None => {
+                        shell.status = 1;
+                        return Ok(());
+                    }
+                }
+            }
+            if shell.iteration(body)? {
+                return Ok(());
+            }
+            let status = shell.status;
+            if !step.is_empty() && part(shell, step)?.is_none() {
+                shell.status = 1;
+                return Ok(());
+            }
+            shell.status = status;
+        })
+    }
+
+    /// `select`: show the words with their numbers, and run the body for each
+    /// answer.
+    fn menu(&mut self, command: &Command, name: &[u8], words: &[Bytes], body: &List) -> Flow {
+        self.status = 0;
+        if words.is_empty() {
+            return Ok(());
+        }
+        self.before(command)?;
+        let menu = self.numbered(words);
+        let mut shown = false;
+        self.looped(|shell| loop {
+            if !std::mem::replace(&mut shown, true) {
+                shell.error_text(&menu);
+            }
+            let prompt = shell.value(b"PS3").unwrap_or_else(|| b"#? ".to_vec());
+            shell.error_text(&prompt);
+            let status = shell.status;
+            let reply = [b"read".to_vec(), b"-r".to_vec()];
+            if builtins::read(shell, &reply)? != 0 {
+                let ended = write_all(1, b"\n").is_ok();
+                shell.status = i32::from(ended);
+                return Ok(());
+            }
+            shell.status = status;
+            let answer = shell.value(b"REPLY").unwrap_or_default();
+            let answer = answer.trim_ascii();
+            if answer.is_empty() {
+                shown = false;
+                continue;
+            }
+            let number = std::str::from_utf8(answer).ok();
+            let number = number.and_then(|n| n.parse::<usize>().ok());
+            let word = number.and_then(|n| words.get(n.checked_sub(1)?));
+            shell.assign(name, word.cloned().unwrap_or_default())?;
+            if shell.iteration(body)? {
+                return Ok(());
+            }
+        })
+    }
+
+    /// Give the variable of a loop its next value. A name reference gets a
+    /// new target.
+    fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow {
+        match self.variables.get_mut(name) {
+            Some(variable) if variable.reference => {
+                variable.value = crate::shell::Value::Text(value);
+                Ok(())
+            }
+            _ => self.assign(name, value),
         }
     }
 
@@ -560,11 +828,14 @@ impl Shell {
     fn simple(&mut self, simple: &Simple, redirects: &[Redirect], tail: bool) -> Flow {
         self.substituted = None;
         let mut words = Vec::new();
+        let compounds = self.compounds.len();
         for argument in &simple.words {
-            if argument.assignment {
-                words.push(self.expand_text(&argument.word)?);
-            } else {
-                self.expand_fields(&argument.word, &mut words)?;
+            match argument {
+                Argument::Word(word) => self.expand_fields(word, &mut words)?,
+                Argument::Assignment(assignment) => {
+                    let word = self.assignment_word(assignment, &words)?;
+                    words.push(word);
+                }
             }
         }
         let scope = self.saved.len();
@@ -585,20 +856,129 @@ impl Shell {
             self.status = self.substituted.unwrap_or(0);
             return Ok(());
         }
+        let last = if self.bash { words.last().cloned() } else { None };
         let result = self.run_words(words, &simple.assignments, redirects, Lookup::All, tail);
+        self.last_word = last.unwrap_or_default();
         self.restore(scope);
+        self.compounds.truncate(compounds);
         result
+    }
+
+    /// The word for an assignment that is an argument, as of `declare`.
+    fn assignment_word(&mut self, assignment: &Assignment, words: &[Bytes]) -> Flow<Bytes> {
+        let mut word = assignment.name.clone();
+        if let Some(subscript) = &assignment.subscript {
+            word.push(b'[');
+            word.extend(self.expand_subscript(subscript)?);
+            word.push(b']');
+        }
+        match &assignment.value {
+            Assigned::Word(value) => {
+                word.extend(if assignment.append { &b"+="[..] } else { b"=" });
+                word.extend(self.expand_text(value)?);
+            }
+            Assigned::Array { elements, .. } => {
+                let maps = |word: &Bytes| word.starts_with(b"-") && word.contains(&b'A');
+                let map = words.iter().any(maps) || self.is_map(&assignment.name);
+                let items = self.members(elements, map)?;
+                if self.option(Opt::XTrace) {
+                    let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
+                    let values = items.iter().map(|item| match &item.subscript {
+                        Some(key) => {
+                            let sign: &[u8] = if item.append { b"+=" } else { b"=" };
+                            let key = quote::single(key);
+                            [b"[", &key[..], b"]", sign, &quote::single(&item.value)].concat()
+                        }
+                        None => quote::single(&item.value),
+                    });
+                    let values = values.collect::<Vec<_>>().join(&b' ');
+                    self.trace(&[&word[..], sign, b"(", &values, b")"].concat())?;
+                }
+                let sign = if assignment.append { "+" } else { "" };
+                word.extend(format!("\0{sign}{}", self.compounds.len()).bytes());
+                self.compounds.push(items);
+            }
+        }
+        Ok(word)
+    }
+
+    /// Expand the elements of an array.
+    pub fn members(&mut self, elements: &[Element], map: bool) -> Flow<Vec<Member>> {
+        let mut items = Vec::new();
+        let mut fields = Vec::new();
+        for element in elements {
+            match element {
+                Element::Word(word) if map => fields.push(self.expand_text(word)?),
+                Element::Word(word) => self.expand_fields(word, &mut fields)?,
+                Element::Keyed {
+                    subscript,
+                    append,
+                    value,
+                } => items.push(Member {
+                    subscript: Some(self.expand_subscript(subscript)?),
+                    append: *append,
+                    value: self.expand_text(value)?,
+                }),
+            }
+            items.extend(fields.drain(..).map(|value| Member {
+                subscript: None,
+                append: false,
+                value,
+            }));
+        }
+        Ok(items)
     }
 
     fn assign_all(&mut self, assignments: &[Assignment]) -> Flow {
         for assignment in assignments {
-            let value = self.expand_text(&assignment.value)?;
-            if self.option(Opt::XTrace) {
-                self.trace(&[&assignment.name[..], b"=", &quote::word(&value)].concat())?;
-            }
-            self.assign(&assignment.name, value)?;
+            self.assign_one(assignment)?;
         }
         Ok(())
+    }
+
+    fn assign_one(&mut self, assignment: &Assignment) -> Flow {
+        let trace = self.option(Opt::XTrace);
+        let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
+        match (&assignment.value, &assignment.subscript) {
+            (Assigned::Array { elements, source }, subscript) => {
+                if subscript.is_some() {
+                    let name = [&assignment.name[..], b"[...]"].concat();
+                    self.error_about(&name, "cannot assign list to array member");
+                    return Err(self.abort());
+                }
+                let name = self.follow(&assignment.name).0;
+                let items = self.members(elements, self.is_map(&name))?;
+                if trace {
+                    self.trace(&[&assignment.name[..], sign, source].concat())?;
+                }
+                self.put_array(&name, items, assignment.append)
+            }
+            (Assigned::Word(value), None) if !assignment.append => {
+                let value = self.expand_text(value)?;
+                if trace {
+                    self.trace(&[&assignment.name[..], b"=", &self.quoted(&value)].concat())?;
+                }
+                self.assign(&assignment.name, value)
+            }
+            (Assigned::Word(value), subscript) => {
+                let key = match subscript {
+                    Some(subscript) => Some(self.expand_subscript(subscript)?),
+                    None => None,
+                };
+                let value = self.expand_text(value)?;
+                if trace {
+                    let mut text = assignment.name.clone();
+                    if let Some(key) = &key {
+                        text.extend([b"[", &key[..], b"]"].concat());
+                    }
+                    text.extend(sign);
+                    text.extend(self.quoted(&value));
+                    self.trace(&text)?;
+                }
+                let place = self.place(&assignment.name, key.as_deref())?;
+                self.put(&place, value, assignment.append)
+            }
+        }
     }
 
     /// Run an expanded command. The caller restores its redirections.
@@ -611,8 +991,9 @@ impl Shell {
         tail: bool,
     ) -> Flow {
         let scope = self.saved.len();
-        let builtin = builtins::find(&words[0]);
-        let special = builtin.is_some_and(|b| b.special) && lookup == Lookup::All;
+        let builtin = builtins::known(&words[0], self);
+        let special =
+            builtin.is_some_and(|b| b.special) && lookup == Lookup::All && !self.lenient();
         let function = self
             .functions
             .get(&words[0])
@@ -622,6 +1003,11 @@ impl Shell {
             Some(body) => Run::Function(body),
             None => builtin.map_or(Run::File, Run::Builtin),
         };
+        if let (Run::File, Lookup::Builtins) = (&run, lookup) {
+            self.error_about(&[b"builtin: ", &words[0][..]].concat(), "not a shell builtin");
+            self.status = 1;
+            return Ok(());
+        }
         if assignments.is_empty() {
             self.trace_command(&words)?;
         }
@@ -678,9 +1064,9 @@ impl Shell {
             self.variable(&assignment.name).export = true;
         }
         match run {
-            Run::Function(body) => {
+            Run::Function(function) => {
                 let given = assignments.iter().map(|a| a.name.clone()).collect();
-                self.call(&body, words.to_vec(), given)
+                self.call(&function, words.to_vec(), given)
             }
             Run::Builtin(builtin) => {
                 self.status = (builtin.run)(self, words)?;
@@ -693,7 +1079,7 @@ impl Shell {
         }
     }
 
-    fn put_back(&mut self, name: Bytes, variable: Option<Variable>) {
+    pub fn put_back(&mut self, name: Bytes, variable: Option<Variable>) {
         if name == b"PATH" {
             self.hashed.clear();
         }
@@ -710,13 +1096,28 @@ impl Shell {
         Ok(())
     }
 
-    fn call(&mut self, body: &Command, mut words: Vec<Bytes>, given: Vec<Bytes>) -> Flow {
+    pub fn call(
+        &mut self,
+        function: &Function,
+        mut words: Vec<Bytes>,
+        given: Vec<Bytes>,
+    ) -> Flow {
         use crate::input::Host;
         if self.deep() {
             self.error_about(&words[0], "functions are nested too deeply");
             return Err(self.abort());
         }
-        words.remove(0);
+        let name = words.remove(0);
+        let line = self.line;
+        if self.bash {
+            self.calls.push(Call {
+                name,
+                file: function.file.clone(),
+                line,
+            });
+        }
+        let fixed = self.fixed_line.take();
+        let traps = self.traps.pseudo.then(|| self.set_aside_pseudo(function.trace));
         let parameters = std::mem::replace(&mut self.parameters, words);
         let loops = std::mem::take(&mut self.loops);
         self.returns += 1;
@@ -725,7 +1126,27 @@ impl Shell {
             temporary: self.temporary.len(),
             ..Frame::default()
         });
-        let result = self.command(body, false);
+        let mut result = Ok(());
+        if self.traps.pseudo {
+            // The function itself is a command to DEBUG.
+            result = self.run_pseudo(DEBUG);
+        }
+        if result.is_ok() {
+            result = self.command(&function.body, false);
+        }
+        if self.traps.pseudo && matches!(result, Ok(()) | Err(Unwind::Return)) {
+            if let Err(unwind) = self.run_pseudo(RETURN) {
+                result = Err(unwind);
+            }
+        }
+        if let Some(traps) = traps {
+            self.bring_back_pseudo(traps);
+        }
+        self.fixed_line = fixed;
+        if self.bash {
+            self.calls.pop();
+            self.line = line;
+        }
         let frame = self.frames.pop().unwrap_or_default();
         for (name, variable) in frame.outer.into_iter().rev() {
             self.put_back(name, variable);
@@ -760,13 +1181,19 @@ impl Shell {
             }
             if let Fork::Parent(pid) = result? {
                 job.join(pid);
-                return self.finish_foreground(job);
+                return self.finish_foreground(job).map(|_| ());
             }
         }
         self.finish_child(|shell| {
             if !shell.redirect(redirects)? {
                 shell.status = FAILURE.into();
                 return Ok(());
+            }
+            let handler = shell.functions.get(&b"command_not_found_handle"[..]);
+            let handler = handler.filter(|_| shell.bash && matches!(found, Found::Nothing));
+            if let Some(handler) = handler.cloned() {
+                let words = [&[b"command_not_found_handle".to_vec()], words].concat();
+                return shell.call(&handler, words, Vec::new());
             }
             shell.execute(words, found)
         })
@@ -799,6 +1226,24 @@ impl Shell {
     /// Replace the process with a command, or set the status that says why
     /// not.
     pub fn execute(&mut self, words: &[Bytes], found: Found) -> Flow {
+        if let (Found::Path(path), true) = (&found, self.bash) {
+            // The program finds its own name in `_`.
+            let own = Variable {
+                export: true,
+                ..Variable::new(path.clone())
+            };
+            self.variables.insert(b"_".to_vec(), own);
+        }
+        let environment = self.environment();
+        self.execute_with(words, found, &environment)
+    }
+
+    pub fn execute_with(
+        &mut self,
+        words: &[Bytes],
+        found: Found,
+        environment: &[CString],
+    ) -> Flow {
         let path = match found {
             Found::Path(path) => path,
             Found::Denied(path) => {
@@ -819,10 +1264,9 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         };
-        let environment = self.environment();
         let session = self.traps.enter(Session::default());
         self.traps.leave(true);
-        let error = sys::execute(&own_path, &arguments, &environment);
+        let error = sys::execute(&own_path, &arguments, environment);
         self.traps.leave(false);
         // execve(2) ENOEXEC, which is 8 on these targets.
         const ENOEXEC: i32 = 8;
@@ -865,8 +1309,9 @@ impl Shell {
             self.status = CANNOT_EXECUTE.into();
             return Ok(());
         }
-        self.traps.enter_child(false);
-        let mut shell = Shell::new(path.to_vec(), words[1..].to_vec());
+        self.traps.enter_child(false, &[]);
+        let mut shell = Shell::new(self.program, path.to_vec(), words[1..].to_vec());
+        shell.set_option(Opt::Posix as usize, self.option(Opt::Posix));
         for (name, variable) in std::mem::take(&mut self.variables) {
             if variable.export {
                 let readonly = false;
@@ -898,6 +1343,49 @@ fn read_nothing() {
         if null != 0 {
             sys::close(null);
         }
+    }
+}
+
+/// Read the lines of `select` back as columns, down and then across.
+impl Shell {
+    fn numbered(&self, words: &[Bytes]) -> Bytes {
+        let charset = self.charset();
+        let digits = words.len().to_string().len();
+        let width = |word: &Bytes| charset.units(word).count();
+        let longest = words.iter().map(width).max().unwrap_or(0) + digits + 2;
+        let columns = self.value(b"COLUMNS");
+        let columns = columns.and_then(|c| std::str::from_utf8(&c).ok()?.parse().ok());
+        let columns: usize = columns.filter(|&c| c > 0).unwrap_or(80);
+        let across = (columns / (longest + 2)).max(1);
+        let mut rows = words.len().div_ceil(across);
+        // A list that fits in one row is still a column.
+        if rows == 1 {
+            rows = words.len();
+        }
+        let mut text = Vec::new();
+        for row in 0..rows {
+            let mut place = 0;
+            let mut end = 0;
+            for (i, word) in words.iter().enumerate().skip(row).step_by(rows) {
+                while end > 0 && end < place {
+                    // As far as the next column, in tabs where they fit.
+                    let next = (end / 8 + 1) * 8;
+                    if next <= place {
+                        text.push(b'\t');
+                        end = next;
+                    } else {
+                        text.push(b' ');
+                        end += 1;
+                    }
+                }
+                text.extend(format!("{:digits$}) ", i + 1).bytes());
+                text.extend(word);
+                end = place + digits + 2 + width(word);
+                place += longest + 2;
+            }
+            text.push(b'\n');
+        }
+        text
     }
 }
 

@@ -2,6 +2,7 @@
 //! context, so a command substitution is parsed where it stands.
 use crate::{
     ast::*,
+    braces,
     condition::MATCHES,
     input::{Host, Input},
 };
@@ -26,8 +27,26 @@ const KEYWORDS: [&str; 17] = [
     "then", "until", "while",
 ];
 
-pub fn is_keyword(name: &[u8]) -> bool {
-    name == b"]]" || KEYWORDS.iter().any(|k| k.as_bytes() == name)
+/// The reserved words that only bash has. `time` is one only at the start of
+/// a pipeline.
+const BASH_KEYWORDS: [&str; 4] = ["coproc", "function", "select", "time"];
+
+pub fn is_keyword(name: &[u8], bash: bool) -> bool {
+    let is = |k: &&str| k.as_bytes() == name;
+    name == b"]]" || KEYWORDS.iter().any(is) || bash && BASH_KEYWORDS.iter().any(is)
+}
+
+/// What the text can have besides the language of POSIX.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Dialect {
+    /// The language of bash.
+    pub bash: bool,
+    /// Groups such as `@(a|b)` in ordinary words.
+    pub groups: bool,
+    /// `{a,b}` and `{1..5}`.
+    pub braces: bool,
+    /// Tilde prefixes after the equals sign of a word like `a=~`.
+    pub tildes: bool,
 }
 
 pub fn is_name(name: &[u8]) -> bool {
@@ -64,6 +83,14 @@ enum Mode {
     Pattern,
     /// The operand of `=~`, where parentheses can too.
     Regex,
+    /// The pattern of `${x/pattern/text}`, up to the slash or brace, which
+    /// stays.
+    Match,
+    /// A part of `${x:offset:length}`, up to the colon or brace, which stays.
+    Slice,
+    /// A part of `for ((;;))`, up to the semicolon or parenthesis, which
+    /// stays.
+    Count,
     /// A subscript, up to its bracket.
     Index,
     /// Up to the two closing parentheses.
@@ -73,7 +100,15 @@ enum Mode {
 impl Mode {
     /// Whether the text is as in double quotes.
     fn is_quoted(self) -> bool {
-        !matches!(self, Self::Word | Self::Brace | Self::Pattern | Self::Regex)
+        !matches!(
+            self,
+            Self::Word | Self::Brace | Self::Pattern | Self::Regex | Self::Match | Self::Index
+        )
+    }
+
+    /// Whether the text is an arithmetic expression.
+    fn is_arithmetic(self) -> bool {
+        matches!(self, Self::Arith | Self::Slice | Self::Count)
     }
 }
 
@@ -95,13 +130,23 @@ struct Pending {
     body: Rc<OnceCell<Word>>,
 }
 
+/// A word that is the source itself, for a parser that prints commands.
+fn raw(text: &[u8]) -> Vec<Part> {
+    vec![Part::Raw(text.to_vec())]
+}
+
 pub struct Parser<'a> {
     input: &'a mut Input,
     host: &'a mut dyn Host,
     pending: Vec<Pending>,
+    dialect: Dialect,
+    /// Whether words are only their source.
+    keeps: bool,
+    /// Where the first line of the last loop or `case` ends.
+    header: usize,
 }
 
-fn push(parts: &mut Vec<Part>, byte: u8) {
+pub fn push(parts: &mut Vec<Part>, byte: u8) {
     if let Some(Part::Lit(text)) = parts.last_mut() {
         text.push(byte);
     } else {
@@ -111,11 +156,32 @@ fn push(parts: &mut Vec<Part>, byte: u8) {
 
 impl<'a> Parser<'a> {
     pub fn new(input: &'a mut Input, host: &'a mut dyn Host) -> Self {
+        let dialect = host.dialect();
         Self {
             input,
             host,
             pending: Vec::new(),
+            dialect,
+            keeps: false,
+            header: 0,
         }
+    }
+
+    /// A parser whose words are only their source, to print commands.
+    pub fn keeping(input: &'a mut Input, host: &'a mut dyn Host) -> Self {
+        Self {
+            keeps: true,
+            ..Self::new(input, host)
+        }
+    }
+
+    /// A word that began at `start`, or its source.
+    fn finish(&self, start: usize, parts: Vec<Part>) -> Word {
+        Word(if self.keeps {
+            raw(self.input.slice(start))
+        } else {
+            parts
+        })
     }
 
     fn at(&mut self, n: usize) -> Option<u8> {
@@ -200,7 +266,8 @@ impl<'a> Parser<'a> {
 
     /// The operator at the current position, the longest one first.
     fn operator(&mut self) -> Option<&'static str> {
-        const OPERATORS: [&str; 18] = [
+        const OPERATORS: [&str; 23] = [
+            "<<<", ";;&", "&>>", "&>", "|&", // Only bash has these five.
             "<<-", "&&", "||", ";;", ";&", "<<", ">>", "<&", ">&", "<>", ">|", "&", "|", ";", "<",
             ">", "(", ")",
         ];
@@ -208,7 +275,8 @@ impl<'a> Parser<'a> {
         if !ends_word(first) {
             return None;
         }
-        OPERATORS.into_iter().find(|op| {
+        let skipped = if self.dialect.bash { 0 } else { 5 };
+        OPERATORS.into_iter().skip(skipped).find(|op| {
             op.bytes()
                 .enumerate()
                 // A byte is examined only after the one before it matched.
@@ -228,10 +296,15 @@ impl<'a> Parser<'a> {
     /// The reserved word at the current position.
     fn keyword(&mut self) -> Option<&'static str> {
         self.skip_blank();
-        KEYWORDS.into_iter().find(|word| {
-            word.bytes().enumerate().all(|(i, b)| self.at(i) == Some(b))
-                && self.at(word.len()).is_none_or(ends_word)
-        })
+        // The last of these is `time`, which `pipeline` looks for.
+        let own = if self.dialect.bash { 3 } else { 0 };
+        let words = KEYWORDS.into_iter().chain(BASH_KEYWORDS.into_iter().take(own));
+        words.into_iter().find(|word| self.is_word(word))
+    }
+
+    /// Whether this word is at the current position.
+    fn is_word(&mut self, word: &str) -> bool {
+        self.is_at(0, word.as_bytes()) && self.at(word.len()).is_none_or(ends_word)
     }
 
     fn expect(&mut self, word: &str) -> Parsed<()> {
@@ -321,7 +394,7 @@ impl<'a> Parser<'a> {
         let mut list = List::default();
         loop {
             self.linebreak()?;
-            let closes = matches!(self.operator(), Some(")" | ";;" | ";&"))
+            let closes = matches!(self.operator(), Some(")" | ";;" | ";&" | ";;&"))
                 || matches!(
                     self.keyword(),
                     Some("}" | "do" | "done" | "elif" | "else" | "esac" | "fi" | "then")
@@ -365,17 +438,55 @@ impl<'a> Parser<'a> {
         let start = self.input.pos;
         self.aliases();
         let mut bang = false;
-        while self.keyword() == Some("!") {
-            self.skip(1);
-            bang = !bang;
+        let mut timed = None;
+        loop {
+            if self.keyword() == Some("!") {
+                self.skip(1);
+                bang = !bang;
+            } else if self.dialect.bash && self.is_word("time") {
+                self.skip(4);
+                self.skip_blank();
+                let standard = self.is_word("-p");
+                self.skip(if standard { 2 } else { 0 });
+                timed = Some(standard);
+            } else {
+                break;
+            }
         }
-        let mut commands = vec![self.command()?];
-        while self.take("|") {
+        self.skip_blank();
+        // bash allows both words alone.
+        let alone = self.dialect.bash
+            && (bang || timed.is_some())
+            && matches!(self.at(0), None | Some(b'\n' | b';' | b'&' | b')'));
+        let mut commands = vec![if alone {
+            Command {
+                line: self.input.line,
+                kind: Kind::Simple(Simple::default()),
+                redirects: Vec::new(),
+                text: None,
+            }
+        } else {
+            self.command()?
+        }];
+        loop {
+            if self.take("|&") {
+                if let Some(command) = commands.last_mut() {
+                    let word = Word(vec![Part::Lit(b"1".to_vec())]);
+                    command.redirects.push(Redirect {
+                        fd: Some(2),
+                        variable: None,
+                        target: Target::Duplicate { word, output: true },
+                    });
+                }
+            } else if !self.take("|") {
+                break;
+            }
             self.linebreak()?;
             commands.push(self.command()?);
         }
         Ok(Pipeline {
             bang,
+            timed,
             commands,
             text: first_line(self.input.slice(start)),
         })
@@ -410,6 +521,7 @@ impl<'a> Parser<'a> {
         self.nest()?;
         let aliased = self.aliases();
         let line = self.input.line;
+        let whole = self.input.pos;
         let kind = if let Some(word) = self.keyword() {
             match word {
                 "{" => {
@@ -418,7 +530,21 @@ impl<'a> Parser<'a> {
                     self.expect("}")?;
                     Kind::Brace(body)
                 }
-                "for" => self.for_loop()?,
+                "for" | "select" => self.for_loop(word)?,
+                "function" => {
+                    self.skip(word.len());
+                    self.skip_blank();
+                    let start = self.input.pos;
+                    if self.word(Mode::Word)?.is_empty() {
+                        return self.unexpected();
+                    }
+                    let name = self.input.slice(start).to_vec();
+                    if self.take("(") && !self.take(")") {
+                        return self.unexpected();
+                    }
+                    return self.function(line, name);
+                }
+                "coproc" => self.coprocess()?,
                 "case" => self.case()?,
                 "[[" => Kind::Test(self.test()?),
                 "if" => self.conditional()?,
@@ -434,6 +560,8 @@ impl<'a> Parser<'a> {
                 }
                 _ => return self.unexpected(),
             }
+        } else if let Some(kind) = self.arithmetic_command()? {
+            kind
         } else if self.take("(") {
             let body = self.some_commands()?;
             if !self.take(")") {
@@ -443,6 +571,16 @@ impl<'a> Parser<'a> {
         } else {
             return self.simple(line, aliased);
         };
+        let text = match &kind {
+            Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => Some(self.input.slice(whole)),
+            Kind::For { .. } | Kind::Case { .. } => Some(self.input.between(whole, self.header)),
+            Kind::Count { .. } => Some(&b""[..]),
+            _ => None,
+        };
+        let text = text.filter(|_| self.dialect.bash).map(|text| match kind {
+            Kind::Case { .. } => [text, b" "].concat().into(),
+            _ => text.into(),
+        });
         let mut redirects = Vec::new();
         while let Some(redirect) = self.redirect()? {
             redirects.push(redirect);
@@ -451,10 +589,55 @@ impl<'a> Parser<'a> {
             line,
             kind,
             redirects,
+            text,
         })
     }
 
+    /// `((expression))`, or nothing if this is not one.
+    fn arithmetic_command(&mut self) -> Parsed<Option<Kind>> {
+        if !self.dialect.bash || self.at(0) != Some(b'(') || self.at(1) != Some(b'(') {
+            return Ok(None);
+        }
+        Ok(self.arithmetic(2)?.map(Kind::Arith))
+    }
+
+    /// Whether a compound command starts here.
+    fn is_compound(&mut self) -> bool {
+        let keyword = matches!(
+            self.keyword(),
+            Some("{" | "[[" | "case" | "for" | "if" | "until" | "while" | "select")
+        );
+        keyword || self.operator() == Some("(")
+    }
+
+    fn coprocess(&mut self) -> Parsed<Kind> {
+        self.skip(6);
+        self.skip_blank();
+        let mut name = b"COPROC".to_vec();
+        if !self.is_compound() {
+            // The first word is a name if a compound command follows it.
+            let mark = self.input.mark();
+            let start = self.input.pos;
+            let word = self.word(Mode::Word);
+            let first = self.input.slice(start).to_vec();
+            if word.is_ok() && is_name(&first) && self.is_compound() {
+                name = first;
+                self.input.keep(mark);
+            } else {
+                self.input.rewind(mark);
+            }
+        }
+        let body = Rc::new(self.command()?);
+        Ok(Kind::Coprocess { name, body })
+    }
+
     fn do_group(&mut self) -> Parsed<List> {
+        if self.dialect.bash && self.keyword() == Some("{") {
+            self.skip(1);
+            let body = self.some_commands()?;
+            self.expect("}")?;
+            return Ok(body);
+        }
         self.expect("do")?;
         let body = self.some_commands()?;
         self.expect("done")?;
@@ -482,22 +665,29 @@ impl<'a> Parser<'a> {
         Ok(Kind::If { arms, otherwise })
     }
 
-    fn for_loop(&mut self) -> Parsed<Kind> {
-        self.skip(3);
+    fn for_loop(&mut self, word: &str) -> Parsed<Kind> {
+        self.skip(word.len());
         self.skip_blank();
+        let menu = word == "select";
+        if self.dialect.bash && !menu && self.is_at(0, b"((") {
+            return self.count();
+        }
         let start = self.input.pos;
         if self.word(Mode::Word)?.is_empty() {
             return self.unexpected();
         }
         let name = self.input.slice(start).to_vec();
+        let mut header = self.input.pos;
         let mut words = None;
         if !self.take(";") {
             self.newlines()?;
             if self.keyword() == Some("in") {
                 self.skip(2);
+                header = self.input.pos;
                 let mut list = Vec::new();
                 while let Some(word) = self.operand()? {
                     list.push(word);
+                    header = self.input.pos;
                 }
                 words = Some(list);
                 if !self.take(";") && !self.newline()? {
@@ -507,7 +697,35 @@ impl<'a> Parser<'a> {
         }
         self.linebreak()?;
         let body = self.do_group()?;
-        Ok(Kind::For { name, words, body })
+        self.header = header;
+        Ok(Kind::For {
+            name,
+            words,
+            body,
+            menu,
+        })
+    }
+
+    /// The rest of `for ((first; condition; step))`.
+    fn count(&mut self) -> Parsed<Kind> {
+        self.skip(2);
+        let mut parts: [Vec<Part>; 3] = Default::default();
+        for (i, part) in parts.iter_mut().enumerate() {
+            let start = self.input.pos;
+            *part = self.word(Mode::Count)?;
+            if self.keeps {
+                *part = raw(self.input.slice(start));
+            }
+            let end: &[u8] = if i < 2 { b";" } else { b"))" };
+            if !self.is_at(0, end) {
+                return self.unexpected();
+            }
+            self.skip(end.len());
+        }
+        self.take(";");
+        self.linebreak()?;
+        let body = self.do_group()?;
+        Ok(Kind::Count { parts, body })
     }
 
     fn case(&mut self) -> Parsed<Kind> {
@@ -517,6 +735,7 @@ impl<'a> Parser<'a> {
         };
         self.newlines()?;
         self.expect("in")?;
+        let header = self.input.pos;
         let mut arms = Vec::new();
         loop {
             self.newlines()?;
@@ -538,18 +757,25 @@ impl<'a> Parser<'a> {
                 return self.unexpected();
             }
             let body = self.commands()?;
-            let fall_through = self.take(";&");
-            let ended = fall_through || self.take(";;");
+            let end = if self.take(";&") {
+                Some(ArmEnd::Continue)
+            } else if self.take(";;&") {
+                Some(ArmEnd::Test)
+            } else {
+                self.take(";;").then_some(ArmEnd::Leave)
+            };
+            let ended = end.is_some();
             arms.push(Arm {
                 patterns,
                 body,
-                fall_through,
+                end: end.unwrap_or(ArmEnd::Leave),
             });
             if !ended {
                 break;
             }
         }
         self.expect("esac")?;
+        self.header = header;
         Ok(Kind::Case { word, arms })
     }
 
@@ -622,11 +848,16 @@ impl<'a> Parser<'a> {
         if self.ends_test() {
             return self.test_error(Needs::Expression);
         }
-        let Some(left) = self.operand()? else {
+        let start = self.input.pos;
+        let mut left = self.word(Mode::Word)?;
+        if left.is_empty() {
             return self.test_error(Needs::Expression);
-        };
-        if let [Part::Lit(text)] = &left.0[..] {
-            if let [b'-', operator] = text[..] {
+        }
+        mark_tildes(&mut left, false);
+        let source = self.input.slice(start);
+        let left = self.finish(start, left);
+        {
+            if let [b'-', operator] = source[..] {
                 if UNARY.contains(&operator) {
                     let word = self.test_operand("unary", Mode::Word)?;
                     self.newlines()?;
@@ -670,12 +901,13 @@ impl<'a> Parser<'a> {
         if self.ends_test() {
             return self.test_error(Needs::Operand(operator));
         }
+        let start = self.input.pos;
         let mut parts = self.word(mode)?;
         if parts.is_empty() {
             return self.test_error(Needs::Operand(operator));
         }
         mark_tildes(&mut parts, false);
-        Ok(Word(parts))
+        Ok(self.finish(start, parts))
     }
 
     /// Report the token here, which `[[` cannot have.
@@ -718,12 +950,15 @@ impl<'a> Parser<'a> {
     fn simple(&mut self, line: usize, aliased: bool) -> Parsed<Command> {
         let mut simple = Simple::default();
         let mut redirects = Vec::new();
+        let whole = self.input.pos;
         // Whether the command is still `export`, `readonly`, `local`, or `command`.
         let mut declares = false;
+        let mut end = whole;
         loop {
             self.skip_blank();
             if let Some(redirect) = self.redirect()? {
                 redirects.push(redirect);
+                end = self.input.pos;
                 continue;
             }
             if self.input.after_alias()
@@ -732,45 +967,58 @@ impl<'a> Parser<'a> {
             {
                 self.aliases();
             }
+            if simple.words.is_empty() || declares {
+                if let Some(assignment) = self.assignment(declares)? {
+                    if simple.words.is_empty() {
+                        simple.assignments.push(assignment);
+                    } else {
+                        simple.words.push(Argument::Assignment(assignment));
+                    }
+                    end = self.input.pos;
+                    continue;
+                }
+            }
             let start = self.input.pos;
             let mut parts = self.word(Mode::Word)?;
             if parts.is_empty() {
                 break;
             }
-            if simple.words.is_empty() {
-                if let Some((name, value)) = split_assignment(&mut parts) {
-                    simple.assignments.push(Assignment { name, value });
-                    continue;
+            if simple.words.is_empty()
+                && simple.assignments.is_empty()
+                && redirects.is_empty()
+                && self.take("(")
+            {
+                let name = self.input.slice(start);
+                let end = name.iter().take_while(|&&b| !ends_word(b)).count();
+                let name = name[..end].to_vec();
+                if !self.take(")") {
+                    return self.unexpected();
                 }
-                if simple.assignments.is_empty() && redirects.is_empty() && self.take("(") {
-                    let name = self.input.slice(start);
-                    let end = name.iter().take_while(|&&b| !ends_word(b)).count();
-                    let name = name[..end].to_vec();
-                    return self.function(line, name);
-                }
+                return self.function(line, name);
             }
-            let plain = match &parts[..] {
-                [Part::Lit(text)] => &text[..],
-                _ => b"",
-            };
-            let assignment = declares && {
-                let end = match &parts[0] {
-                    Part::Lit(text) => text.iter().position(|&b| b == b'='),
-                    _ => None,
+            end = self.input.pos;
+            if declares || simple.words.len() < 2 {
+                let plain = match &parts[..] {
+                    [Part::Lit(text)] => &text[..],
+                    _ => b"",
                 };
-                let name = end.and_then(|end| self.input.slice(start).get(..end));
-                name.is_some_and(is_name)
-            };
-            declares = match plain {
-                b"export" | b"readonly" | b"local" => declares || simple.words.is_empty(),
-                b"command" => simple.words.is_empty(),
-                _ => declares && is_declaration(&simple.words),
-            };
-            mark_tildes(&mut parts, assignment);
-            simple.words.push(Argument {
-                word: Word(parts),
-                assignment,
-            });
+                let first = simple.words.is_empty();
+                declares = match plain {
+                    b"export" | b"readonly" | b"local" => declares || first,
+                    b"declare" | b"typeset" if self.dialect.bash => declares || first,
+                    b"command" => first,
+                    b"builtin" if self.dialect.bash => first,
+                    _ => declares && is_declaration(&simple.words),
+                };
+            }
+            if self.dialect.braces {
+                parts = braces::parse(parts);
+            }
+            mark_tildes(&mut parts, false);
+            if self.dialect.tildes {
+                mark_value_tilde(&mut parts);
+            }
+            simple.words.push(Argument::Word(self.finish(start, parts)));
         }
         if simple.words.is_empty()
             && simple.assignments.is_empty()
@@ -779,17 +1027,134 @@ impl<'a> Parser<'a> {
         {
             return self.unexpected();
         }
+        let text = self
+            .dialect
+            .bash
+            .then(|| self.input.between(whole, end).into());
         Ok(Command {
             line,
             kind: Kind::Simple(simple),
             redirects,
+            text,
         })
     }
 
-    fn function(&mut self, line: usize, name: Bytes) -> Parsed<Command> {
-        if !self.take(")") {
-            return self.unexpected();
+    /// `NAME=value`, where nothing up to the equals sign is quoted. In an
+    /// operand, a value with alternatives in braces makes ordinary words.
+    fn assignment(&mut self, operand: bool) -> Parsed<Option<Assignment>> {
+        let mut len = 0;
+        while self.at(len).is_some_and(name_byte) {
+            len += 1;
         }
+        if len == 0 || self.at(0).is_some_and(|b| b.is_ascii_digit()) {
+            return Ok(None);
+        }
+        let bash = self.dialect.bash;
+        let start = self.input.pos;
+        let mark = match self.at(len) {
+            Some(b'=') => None,
+            Some(b'+') if bash && self.at(len + 1) == Some(b'=') => None,
+            Some(b'[') if bash => Some(self.input.mark()),
+            _ => return Ok(None),
+        };
+        let mark = match mark {
+            None if operand && self.dialect.braces => Some(self.input.mark()),
+            mark => mark,
+        };
+        self.skip(len);
+        let name = self.input.slice(start).to_vec();
+        let subscript = if self.at(0) == Some(b'[') {
+            self.subscript()
+        } else {
+            Some(None)
+        };
+        let append = self.at(0) == Some(b'+') && self.at(1) == Some(b'=');
+        let found = subscript.filter(|_| append || self.at(0) == Some(b'='));
+        let Some(subscript) = found else {
+            mark.into_iter().for_each(|mark| self.input.rewind(mark));
+            return Ok(None);
+        };
+        self.skip(1 + usize::from(append));
+        let value = if bash && self.at(0) == Some(b'(') {
+            self.array()?
+        } else {
+            let start = self.input.pos;
+            let mut parts = self.word(Mode::Word)?;
+            if operand && self.dialect.braces && braces::has_any(&parts) {
+                mark.into_iter().for_each(|mark| self.input.rewind(mark));
+                return Ok(None);
+            }
+            // The value has tilde prefixes at its start and after each colon.
+            mark_tildes_at(&mut parts, true, true);
+            Assigned::Word(self.finish(start, parts))
+        };
+        mark.into_iter().for_each(|mark| self.input.keep(mark));
+        Ok(Some(Assignment {
+            name,
+            subscript,
+            append,
+            value,
+        }))
+    }
+
+    /// The subscript at a bracket, if it is one.
+    fn subscript(&mut self) -> Option<Option<Vec<Part>>> {
+        self.skip(1);
+        let start = self.input.pos;
+        let parts = self.word(Mode::Index).ok()?;
+        if !self.keeps {
+            return Some(Some(parts));
+        }
+        let text = self.input.slice(start);
+        Some(Some(raw(&text[..text.len() - 1])))
+    }
+
+    /// The elements between the parentheses of `a=(...)`.
+    fn array(&mut self) -> Parsed<Assigned> {
+        let line = self.input.line;
+        let start = self.input.pos;
+        self.skip(1);
+        let mut elements = Vec::new();
+        loop {
+            self.newlines()?;
+            let Some(b) = self.at(0) else {
+                return self.unclosed(line, ')');
+            };
+            if b == b')' {
+                self.skip(1);
+                return Ok(Assigned::Array {
+                    elements,
+                    source: self.input.slice(start).into(),
+                });
+            }
+            if b == b'[' {
+                let mark = self.input.mark();
+                let subscript = self.subscript().flatten();
+                let append = self.at(0) == Some(b'+') && self.at(1) == Some(b'=');
+                let assigned = append || self.at(0) == Some(b'=');
+                if let Some(subscript) = subscript.filter(|_| assigned) {
+                    self.input.keep(mark);
+                    self.skip(1 + usize::from(append));
+                    let start = self.input.pos;
+                    let mut parts = self.word(Mode::Word)?;
+                    mark_tildes_at(&mut parts, true, true);
+                    elements.push(Element::Keyed {
+                        subscript,
+                        append,
+                        value: self.finish(start, parts),
+                    });
+                    continue;
+                }
+                self.input.rewind(mark);
+            }
+            match self.operand()? {
+                Some(word) => elements.push(Element::Word(word)),
+                None => return self.unexpected(),
+            }
+        }
+    }
+
+    fn function(&mut self, line: usize, name: Bytes) -> Parsed<Command> {
         if name.iter().any(|b| b"'\"\\$`".contains(b)) {
             let mut message = b"`".to_vec();
             message.extend(name);
@@ -797,39 +1162,109 @@ impl<'a> Parser<'a> {
             return self.fail(message);
         }
         self.linebreak()?;
-        let compound = matches!(
-            self.keyword(),
-            Some("{" | "[[" | "case" | "for" | "if" | "until" | "while")
-        );
-        if !compound && self.operator() != Some("(") {
+        if !self.is_compound() {
             return self.unexpected();
         }
+        let start = self.input.pos;
         let body = self.command()?;
+        let source: &[u8] = if self.dialect.bash {
+            self.input.slice(start)
+        } else {
+            b""
+        };
         Ok(Command {
             line,
             kind: Kind::Function {
                 name,
                 body: Rc::new(body),
+                source: source.into(),
             },
             redirects: Vec::new(),
+            text: None,
         })
     }
 
     /// A word that is not a command name or assignment.
     fn operand(&mut self) -> Parsed<Option<Word>> {
         self.skip_blank();
+        let start = self.input.pos;
         let mut parts = self.word(Mode::Word)?;
+        if self.dialect.braces {
+            parts = braces::parse(parts);
+        }
         mark_tildes(&mut parts, false);
-        Ok((!parts.is_empty()).then_some(Word(parts)))
+        Ok((!parts.is_empty()).then(|| self.finish(start, parts)))
+    }
+
+    /// Whether `<(` or `>(` is here.
+    fn is_process(&mut self) -> bool {
+        self.dialect.bash
+            && matches!(self.at(0), Some(b'<' | b'>'))
+            && self.at(1) == Some(b'(')
+    }
+
+    /// The length of `{name}` before a redirection, if it is here.
+    fn redirect_name(&mut self) -> usize {
+        if !self.dialect.bash || self.at(0) != Some(b'{') {
+            return 0;
+        }
+        let mut len = 1;
+        while self.at(len).is_some_and(name_byte) {
+            len += 1;
+        }
+        let named = len > 1
+            && !self.at(1).is_some_and(|b| b.is_ascii_digit())
+            && self.at(len) == Some(b'}')
+            && matches!(self.at(len + 1), Some(b'<' | b'>'));
+        if named {
+            len + 1
+        } else {
+            0
+        }
+    }
+
+    /// The word after `&>`, `&>>`, or `<<<`.
+    fn bash_redirect(&mut self) -> Parsed<Option<Target>> {
+        if !self.dialect.bash {
+            return Ok(None);
+        }
+        let Some(operator @ ("&>" | "&>>" | "<<<")) = self.operator() else {
+            return Ok(None);
+        };
+        self.skip(operator.len());
+        let Some(word) = self.operand()? else {
+            return self.unexpected();
+        };
+        Ok(Some(match operator {
+            "<<<" => Target::Text(word),
+            _ => Target::Both {
+                word,
+                append: operator == "&>>",
+            },
+        }))
     }
 
     fn redirect(&mut self) -> Parsed<Option<Redirect>> {
         self.skip_blank();
+        if self.at(0) == Some(b'&') {
+            return Ok(self.bash_redirect()?.map(|target| Redirect {
+                fd: None,
+                variable: None,
+                target,
+            }));
+        }
+        let mut variable = None;
+        let named = self.redirect_name();
+        if named > 0 {
+            let start = self.input.pos;
+            self.skip(named);
+            variable = Some(self.input.slice(start)[1..named - 1].to_vec());
+        }
         let mut digits = 0;
         while self.at(digits).is_some_and(|b| b.is_ascii_digit()) {
             digits += 1;
         }
-        if !matches!(self.at(digits), Some(b'<' | b'>')) {
+        if !matches!(self.at(digits), Some(b'<' | b'>')) || digits == 0 && self.is_process() {
             return Ok(None);
         }
         let start = self.input.pos;
@@ -841,6 +1276,13 @@ impl<'a> Parser<'a> {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(i32::MAX)
         });
+        if let Some(target) = self.bash_redirect()? {
+            return Ok(Some(Redirect {
+                fd,
+                variable,
+                target,
+            }));
+        }
         let Some(operator) = self.operator() else {
             return Ok(None);
         };
@@ -848,8 +1290,14 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         if operator.starts_with("<<") {
             let line = self.input.line;
+            let start = self.input.pos;
             let Some((delimiter, quoted)) = self.delimiter()? else {
                 return self.unexpected();
+            };
+            let written = if self.keeps {
+                self.input.slice(start).to_vec()
+            } else {
+                Vec::new()
             };
             let body = Rc::new(OnceCell::new());
             self.pending.push(Pending {
@@ -859,8 +1307,15 @@ impl<'a> Parser<'a> {
                 line,
                 body: body.clone(),
             });
-            let target = Target::Here(body);
-            return Ok(Some(Redirect { fd, target }));
+            return Ok(Some(Redirect {
+                fd,
+                variable,
+                target: Target::Here {
+                    body,
+                    delimiter: written,
+                    strip: operator == "<<-",
+                },
+            }));
         }
         let Some(word) = self.operand()? else {
             return self.unexpected();
@@ -878,7 +1333,11 @@ impl<'a> Parser<'a> {
                 output: operator == ">&",
             },
         };
-        Ok(Some(Redirect { fd, target }))
+        Ok(Some(Redirect {
+            fd,
+            variable,
+            target,
+        }))
     }
 
     /// A here-document's delimiter, where only quotes are special.
@@ -984,7 +1443,9 @@ impl<'a> Parser<'a> {
                     text.push(b'\n');
                 }
             }
-            let part = if pending.quoted {
+            let part = if self.keeps {
+                Part::Raw(text)
+            } else if pending.quoted {
                 Part::Quoted(text)
             } else {
                 let mut input = Input::inner(text, first);
@@ -1003,6 +1464,17 @@ impl<'a> Parser<'a> {
         Ok(Word(vec![Part::Double(self.word(Mode::Here)?)]))
     }
 
+    /// The text of `$'...'` up to the quote that ends the input.
+    pub fn escapes(&mut self) -> Option<Bytes> {
+        self.ansi_quoted().ok()
+    }
+
+    /// Read a subscript up to the bracket that ends the input.
+    pub fn whole_subscript(&mut self) -> Option<Vec<Part>> {
+        let parts = self.word(Mode::Index).ok()?;
+        self.at(0).is_none().then_some(parts)
+    }
+
     /// Read input that is a single word.
     pub fn whole_word(&mut self) -> Option<Word> {
         let mut parts = self.word(Mode::Word).ok()?;
@@ -1018,9 +1490,13 @@ impl<'a> Parser<'a> {
         let mut parts = Vec::new();
         let mut depth = 0;
         let mut hidden = false;
+        // The `?` of `a ? b : c` whose colon is still to come.
+        let mut choices = 0;
         loop {
             let Some(b) = self.at(0) else {
                 return match mode {
+                    Mode::Word if depth > 0 => self.unclosed(opened, ')'),
+                    Mode::Count => self.unclosed(opened, ')'),
                     Mode::Word | Mode::Here => Ok(parts),
                     Mode::Double => self.unclosed(opened, '"'),
                     Mode::Pattern | Mode::Regex if depth == 0 => Ok(parts),
@@ -1030,7 +1506,52 @@ impl<'a> Parser<'a> {
                 };
             };
             match (b, mode) {
-                (_, Mode::Word) if ends_word(b) => return Ok(parts),
+                (b'<' | b'>', Mode::Word) if depth == 0 && self.is_process() => {
+                    self.nest()?;
+                    let list = Rc::new(self.substitution()?);
+                    let read = b == b'<';
+                    parts.push(Part::Process { list, read });
+                }
+                (b'(', Mode::Word)
+                    if self.dialect.groups && (depth > 0 || opens_group(&parts)) =>
+                {
+                    depth += 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
+                (b')', Mode::Word) if depth > 0 => {
+                    depth -= 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
+                (_, Mode::Word) if depth == 0 && ends_word(b) => return Ok(parts),
+                (b'}' | b'/', Mode::Match) => return Ok(parts),
+                (b'}', Mode::Slice) if !hidden => return Ok(parts),
+                (b':', Mode::Slice) if !hidden && depth == 0 => {
+                    if choices == 0 {
+                        return Ok(parts);
+                    }
+                    choices -= 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
+                (b'?', Mode::Slice) => {
+                    choices += 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
+                (b';', Mode::Count) if !hidden && depth == 0 => return Ok(parts),
+                (b')', Mode::Count) if !hidden && depth == 0 => return Ok(parts),
+                (b'[', Mode::Index) => {
+                    depth += 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
+                (b']', Mode::Index) if depth > 0 => {
+                    depth -= 1;
+                    self.skip(1);
+                    push(&mut parts, b);
+                }
                 (b'(', Mode::Pattern | Mode::Regex)
                     if depth > 0 || mode == Mode::Regex || opens_group(&parts) =>
                 {
@@ -1052,16 +1573,16 @@ impl<'a> Parser<'a> {
                     self.skip(1);
                     return Ok(parts);
                 }
-                (b']', Mode::Index) if !hidden => {
+                (b']', Mode::Index) => {
                     self.skip(1);
                     return Ok(parts);
                 }
-                (b'(', Mode::Arith) if !hidden => {
+                (b'(', _) if !hidden && mode.is_arithmetic() => {
                     depth += 1;
                     self.skip(1);
                     push(&mut parts, b);
                 }
-                (b')', Mode::Arith) if !hidden => {
+                (b')', _) if !hidden && mode.is_arithmetic() => {
                     if depth == 0 {
                         if self.at(1) != Some(b')') {
                             return self.unexpected();
@@ -1073,7 +1594,7 @@ impl<'a> Parser<'a> {
                     depth -= 1;
                     push(&mut parts, b);
                 }
-                (b'\\', Mode::Arith) if matches!(self.raw(1), Some(b'(' | b')' | b'\'')) => {
+                (b'\\', _) if mode.is_arithmetic() && matches!(self.raw(1), Some(b'(' | b')' | b'\'')) => {
                     let next = self.raw(1).unwrap_or(b);
                     self.skip(2);
                     push(&mut parts, b);
@@ -1081,11 +1602,11 @@ impl<'a> Parser<'a> {
                 }
                 // Quotes around a number in an expression have no effect,
                 // but a parenthesis or bracket inside them does not end it.
-                (b'"', Mode::Arith | Mode::Index) => {
+                (b'"', _) if mode.is_arithmetic() => {
                     self.skip(1);
                     hidden = !hidden;
                 }
-                (b'\'', Mode::Arith) if !hidden => {
+                (b'\'', _) if !hidden && mode.is_arithmetic() => {
                     let line = self.input.line;
                     self.skip(1);
                     push(&mut parts, b);
@@ -1154,6 +1675,7 @@ impl<'a> Parser<'a> {
         let simple = |name| {
             Part::Param(Box::new(Param {
                 name,
+                indirect: false,
                 op: Op::Value,
             }))
         };
@@ -1165,7 +1687,7 @@ impl<'a> Parser<'a> {
             Some(b'(') => {
                 let parts = if self.at(2) == Some(b'(') {
                     self.nest()?;
-                    self.arithmetic()?
+                    self.arithmetic(3)?
                 } else {
                     None
                 };
@@ -1177,6 +1699,17 @@ impl<'a> Parser<'a> {
             Some(b'\'') if !quoted => {
                 self.skip(2);
                 Part::Quoted(self.ansi_quoted()?)
+            }
+            // There are no translations, so this is a string like any other.
+            Some(b'"') if !quoted && self.dialect.bash => {
+                self.skip(1);
+                return Ok(());
+            }
+            // An older form of `$((...))`.
+            Some(b'[') if self.dialect.bash => {
+                self.nest()?;
+                self.skip(2);
+                Part::Arith(self.word(Mode::Index)?)
             }
             Some(b) if b.is_ascii_digit() => {
                 self.skip(2);
@@ -1224,23 +1757,27 @@ impl<'a> Parser<'a> {
         Ok(list)
     }
 
-    /// The expression of `$((...))`. As XCU 2.6.3 says, that comes first, and
-    /// text that does not have this form is a command substitution that
-    /// starts with a subshell.
-    fn arithmetic(&mut self) -> Parsed<Option<Vec<Part>>> {
+    /// The expression of `$((...))` or `((...))`, whose start has a length. As
+    /// XCU 2.6.3 says, that comes first, and text that does not have this form
+    /// is a command substitution that starts with a subshell.
+    fn arithmetic(&mut self, len: usize) -> Parsed<Option<Vec<Part>>> {
         let place = self.input.place();
         let known = place.and_then(|place| self.input.arithmetic.get(&place).copied());
         if let Some(found) = known {
             if !found {
                 return Ok(None);
             }
-            self.skip(3);
-            return self.word(Mode::Arith).map(Some);
+            self.skip(len);
+            let start = self.input.pos;
+            let parts = self.word(Mode::Arith)?;
+            return Ok(Some(self.expression(start, parts)));
         }
         let mark = self.input.mark();
         let outer = std::mem::take(&mut self.pending);
-        self.skip(3);
+        self.skip(len);
+        let start = self.input.pos;
         let parts = self.word(Mode::Arith).ok();
+        let parts = parts.map(|parts| self.expression(start, parts));
         self.pending = outer;
         // Text inside is read again with its outer command, and must not
         // be tried again each time.
@@ -1254,12 +1791,40 @@ impl<'a> Parser<'a> {
         Ok(parts)
     }
 
+    /// An expression that began at `start` and ended with two parentheses, or
+    /// its source.
+    fn expression(&self, start: usize, parts: Vec<Part>) -> Vec<Part> {
+        if !self.keeps {
+            return parts;
+        }
+        let text = self.input.slice(start);
+        raw(&text[..text.len() - 2])
+    }
+
     fn braced(&mut self, mode: Mode) -> Parsed<Part> {
         self.nest()?;
         let opened = self.input.line;
         let start = self.input.pos;
         let quoted = mode.is_quoted();
-        let param = |name, op| Ok(Part::Param(Box::new(Param { name, op })));
+        let bash = self.dialect.bash;
+        // `${!x}` is about the parameter that x names, but `${!}` and
+        // `${!-x}` are about `$!`.
+        let indirect = bash
+            && self.at(0) == Some(b'!')
+            && match self.at(1) {
+                Some(b'#' | b'@' | b'*') => self.at(2) == Some(b'}'),
+                next => next.is_some_and(name_byte),
+            };
+        let param = |name, op| {
+            Ok(Part::Param(Box::new(Param {
+                name,
+                indirect,
+                op,
+            })))
+        };
+        if indirect {
+            self.skip(1);
+        }
         // `${#x}` is a length, but `${#}` and `${#-x}` are about `$#`.
         if self.at(0) == Some(b'#') && self.at(1).is_some_and(|b| b != b'}') {
             let mut len = 1;
@@ -1272,7 +1837,7 @@ impl<'a> Parser<'a> {
                 Some(b) if is_special(b) => len = 2,
                 _ => {}
             }
-            let subscript = self.at(len) == Some(b'[') && self.is_at(1, MATCHES);
+            let subscript = self.at(len) == Some(b'[') && (bash || self.is_at(1, MATCHES));
             if len > 1 && (subscript || self.at(len) == Some(b'}')) {
                 self.skip(1);
                 if let Some(name) = self.parameter()? {
@@ -1287,6 +1852,22 @@ impl<'a> Parser<'a> {
         let Some(name) = self.parameter()? else {
             return self.bad(start, opened);
         };
+        if indirect {
+            let names = self.at(0).filter(|b| b"@*".contains(b));
+            if let (Name::Var(_), Some(every)) = (&name, names) {
+                if self.at(1) == Some(b'}') {
+                    self.skip(2);
+                    return param(name, Op::Names(every));
+                }
+            }
+            if matches!(name, Name::Elements(..)) {
+                if self.at(0) != Some(b'}') {
+                    return self.bad(start, opened);
+                }
+                self.skip(1);
+                return param(name, Op::Keys);
+            }
+        }
         let colon = self.at(0) == Some(b':');
         let Some(action) = self.at(colon.into()) else {
             return self.unclosed(opened, '}');
@@ -1331,8 +1912,81 @@ impl<'a> Parser<'a> {
                     },
                 )
             }
+            _ if bash => match self.bash_operation(action, colon)? {
+                Some(op) => param(name, op),
+                None => self.bad(start, opened),
+            },
             _ => self.bad(start, opened),
         }
+    }
+
+    /// The operations of `${...}` that only bash has.
+    fn bash_operation(&mut self, action: u8, colon: bool) -> Parsed<Option<Op>> {
+        let opened = self.input.line;
+        if colon {
+            self.skip(1);
+            let offset = self.word(Mode::Slice)?;
+            let mut length = None;
+            if self.at(0) == Some(b':') {
+                self.skip(1);
+                length = Some(self.word(Mode::Slice)?);
+            }
+            if self.at(0) != Some(b'}') {
+                return Ok(None);
+            }
+            self.skip(1);
+            return Ok(Some(Op::Slice { offset, length }));
+        }
+        self.skip(1);
+        let next = self.at(0);
+        Ok(Some(match action {
+            b'/' => {
+                let place = match next {
+                    Some(b'/') => Place::Every,
+                    Some(b'#') => Place::Start,
+                    Some(b'%') => Place::End,
+                    _ => Place::First,
+                };
+                self.skip(usize::from(place != Place::First));
+                let mut pattern = Vec::new();
+                // A slash that comes first belongs to the pattern.
+                if self.at(0) == Some(b'/') && place != Place::First {
+                    self.skip(1);
+                    push(&mut pattern, b'/');
+                }
+                pattern.extend(self.word(Mode::Match)?);
+                mark_tildes(&mut pattern, false);
+                let mut text = Vec::new();
+                match self.at(0) {
+                    Some(b'/') => {
+                        self.skip(1);
+                        text = self.word(Mode::Brace)?;
+                        mark_tildes(&mut text, false);
+                    }
+                    Some(_) => self.skip(1),
+                    None => return self.unclosed(opened, '}'),
+                }
+                Op::Replace {
+                    place,
+                    pattern: Word(pattern),
+                    text: Word(text),
+                }
+            }
+            b'^' | b',' | b'~' => {
+                let all = next == Some(action);
+                self.skip(all.into());
+                Op::Case {
+                    letter: action,
+                    all,
+                    pattern: Word(self.word(Mode::Brace)?),
+                }
+            }
+            b'@' if self.at(1) == Some(b'}') && next.is_some_and(|b| b"UuLQEPAKak".contains(&b)) => {
+                self.skip(2);
+                Op::Transform(next.unwrap_or(b'Q'))
+            }
+            _ => return Ok(None),
+        }))
     }
 
     fn is_at(&mut self, start: usize, text: &[u8]) -> bool {
@@ -1354,16 +2008,17 @@ impl<'a> Parser<'a> {
         }
         if name_byte(b) {
             let name = self.name();
-            if name != MATCHES || self.at(0) != Some(b'[') {
+            let subscripts = self.dialect.bash || name == MATCHES;
+            if !subscripts || self.at(0) != Some(b'[') {
                 return Ok(Some(Name::Var(name)));
             }
             self.skip(1);
             let every = self.at(0).filter(|b| b"@*".contains(b));
             if let Some(every) = every.filter(|_| self.at(1) == Some(b']')) {
                 self.skip(2);
-                return Ok(Some(Name::Elements(every)));
+                return Ok(Some(Name::Elements(name, every)));
             }
-            return Ok(Some(Name::Element(self.word(Mode::Index)?)));
+            return Ok(Some(Name::Element(name, self.word(Mode::Index)?)));
         }
         if is_special(b) {
             self.skip(1);
@@ -1381,6 +2036,7 @@ impl<'a> Parser<'a> {
         let text = self.input.slice(start).to_vec();
         Ok(Part::Param(Box::new(Param {
             name: Name::Special(b'?'),
+            indirect: false,
             op: Op::Bad(text),
         })))
     }
@@ -1520,37 +2176,38 @@ fn single<T>(mut list: Vec<T>) -> Result<T, Vec<T>> {
     }
 }
 
-/// Whether the words so far are `export`, `readonly`, `local`, or those
-/// after `command`.
+/// Whether the words so far are a declaration utility such as `export`, or
+/// those after `command`.
 fn is_declaration(words: &[Argument]) -> bool {
     words.iter().take(2).any(|argument| {
-        matches!(&argument.word.0[..],
-            [Part::Lit(text)] if matches!(&text[..], b"export" | b"readonly" | b"local"))
+        let Argument::Word(word) = argument else {
+            return false;
+        };
+        let (Some(Part::Lit(text)), 1) = (word.0.first(), word.0.len()) else {
+            return false;
+        };
+        matches!(
+            &text[..],
+            b"export" | b"readonly" | b"local" | b"declare" | b"typeset"
+        )
     })
-}
-
-/// Split `NAME=value`, where the name and equals sign are not quoted.
-fn split_assignment(parts: &mut Vec<Part>) -> Option<(Bytes, Word)> {
-    let Part::Lit(text) = &mut parts[0] else {
-        return None;
-    };
-    let end = text.iter().position(|&b| b == b'=')?;
-    if !is_name(&text[..end]) {
-        return None;
-    }
-    let name = text[..end].to_vec();
-    text.drain(..=end);
-    if text.is_empty() {
-        parts.remove(0);
-    }
-    // The value has tilde prefixes at its start and after each colon.
-    mark_tildes_at(parts, true, true);
-    Some((name, Word(std::mem::take(parts))))
 }
 
 /// Find the tilde prefixes in a word. An assignment operand keeps its name.
 fn mark_tildes(parts: &mut Vec<Part>, assignment: bool) {
     mark_tildes_at(parts, !assignment, assignment);
+}
+
+/// Find the tilde prefixes in an ordinary word that looks like an assignment,
+/// which bash expands too.
+fn mark_value_tilde(parts: &mut Vec<Part>) {
+    let Some(Part::Lit(text)) = parts.first() else {
+        return;
+    };
+    let end = text.iter().position(|&b| b == b'=');
+    if end.is_some_and(|end| is_name(&text[..end])) {
+        mark_tildes(parts, true);
+    }
 }
 
 fn mark_tildes_at(parts: &mut Vec<Part>, mut start: bool, colons: bool) {

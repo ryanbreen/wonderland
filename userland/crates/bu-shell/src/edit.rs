@@ -3,7 +3,7 @@ use crate::{
     ast::{Bytes, Name, Op, Part},
     input::Input,
     parser::Parser,
-    pattern::{self, Charset, Pattern},
+    pattern::{Charset, Pattern},
     quote,
     shell::{write_all, Flow, Opt, Shell},
 };
@@ -450,6 +450,8 @@ impl Shell {
             return;
         }
         let name = match (self.value(b"HISTFILE"), self.value(b"HOME")) {
+            // The history of bash stays in memory.
+            _ if self.bash => return,
             (Some(name), _) => name,
             (None, Some(home)) if !home.is_empty() => [&home[..], b"/.sh_history"].concat(),
             _ => return,
@@ -542,7 +544,8 @@ impl Helper<'_> {
                 (Name::Var(name), Op::Value) => self.0.value(name).is_some(),
                 _ => false,
             },
-            Part::Command(_) | Part::Arith(_) => false,
+            Part::Command(_) | Part::Arith(_) | Part::Brace(_) => false,
+            Part::Process { .. } | Part::Raw(_) => false,
         })
     }
 }
@@ -567,7 +570,7 @@ impl Host for Helper<'_> {
         let Ok(text) = self.0.expand_path(&word) else {
             return Vec::new();
         };
-        let found = pattern::glob(&text, self.0.charset());
+        let found = self.0.found_paths(&text);
         let directory = |path: &Bytes| fs::metadata(OsStr::from_bytes(path)).map(|m| m.is_dir());
         let mark = |path: Bytes| (directory(&path).unwrap_or(false), path);
         let marked = found.into_iter().map(mark);

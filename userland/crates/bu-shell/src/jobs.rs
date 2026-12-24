@@ -129,7 +129,12 @@ pub struct Job {
     /// Whether the user heard of its end. It leaves the list at the next
     /// prompt, so that `wait` still finds it before that.
     told: bool,
+    /// A process substitution, which is a job only to `wait`.
+    hidden: bool,
 }
+
+/// The number of the first hidden job. The numbers of others are below it.
+const FIRST_HIDDEN: usize = usize::MAX / 2;
 
 impl Job {
     fn state(&self) -> State {
@@ -181,6 +186,11 @@ impl Job {
     fn running(&self) -> Vec<i32> {
         let running = self.processes.iter().filter(|p| p.state == State::Running);
         running.map(|process| process.pid).collect()
+    }
+    /// The status of each process, for `PIPESTATUS`.
+    pub fn statuses(&self) -> Vec<i32> {
+        let states = self.processes.iter().map(|process| process.state);
+        states.map(State::status).collect()
     }
     fn note(&mut self, pid: i32, state: State) {
         for process in self.processes.iter_mut().filter(|p| p.pid == pid) {
@@ -237,10 +247,14 @@ impl Jobs {
             }
         }
         if job.number == 0 {
-            job.number = self.list.iter().map(|job| job.number).max().unwrap_or(0) + 1;
+            let first = if job.hidden { FIRST_HIDDEN } else { 0 };
+            let alike = self.list.iter().filter(|other| other.hidden == job.hidden);
+            job.number = alike.map(|job| job.number).max().unwrap_or(first) + 1;
         }
         let number = job.number;
-        self.touch(number);
+        if !job.hidden {
+            self.touch(number);
+        }
         let place = self.list.partition_point(|other| other.number < number);
         self.list.insert(place, job);
         number
@@ -513,6 +527,7 @@ impl Shell {
             modes: None,
             changed: false,
             told: false,
+            hidden: false,
         }
     }
 
@@ -525,7 +540,7 @@ impl Shell {
         run: &dyn Fn(&mut Shell, usize) -> Flow,
     ) -> Flow<Job> {
         let mut job = self.new_job(text);
-        let result = self.start_stages(&mut job, count, foreground, run);
+        let result = self.start_stages(&mut job, count, foreground, None, run);
         if let Err(unwind) = result {
             self.take_terminal(&mut job);
             return Err(unwind);
@@ -607,8 +622,9 @@ impl Shell {
         }
     }
 
-    /// Wait for the job that has the shell's place, and set the status.
-    pub fn finish_foreground(&mut self, mut job: Job) -> Flow {
+    /// Wait for the job that has the shell's place, and set the status. The
+    /// result has the status of each process.
+    pub fn finish_foreground(&mut self, mut job: Job) -> Flow<Vec<i32>> {
         let control = job.group.is_some();
         while job.state() == State::Running {
             let mut pids = job.running();
@@ -647,7 +663,7 @@ impl Shell {
                 return Err(Unwind::Interrupt);
             }
         }
-        Ok(())
+        Ok(job.statuses())
     }
 
     /// Take the terminal back from a job that stopped or ended.
@@ -682,6 +698,21 @@ impl Shell {
         if self.interactive {
             self.error_text(format!("[{number}] {pid}\n").as_bytes());
         }
+    }
+
+    /// Let the commands of a process substitution run beside the shell. Those
+    /// that ended before are only of interest while `$!` names them.
+    pub fn finish_process(&mut self, mut job: Job) {
+        let last = self.background.replace(job.id());
+        self.drop_ended(|job| job.hidden && Some(job.id()) != last);
+        job.hidden = true;
+        self.jobs.add(job);
+    }
+
+    /// How many jobs there are, for the prompt.
+    pub fn job_count(&self) -> usize {
+        let shown = |job: &&Job| !job.hidden && !job.ended();
+        self.jobs.list.iter().filter(shown).count()
     }
 
     /// See which jobs have changed, without waiting.
@@ -734,7 +765,7 @@ impl Shell {
 
     fn changes(&mut self) -> Bytes {
         let mut text = Vec::new();
-        for job in self.jobs.list.iter().filter(|job| job.changed) {
+        for job in self.jobs.list.iter().filter(|job| job.changed && !job.hidden) {
             if job.state() != State::Running {
                 text.extend(self.jobs.line(job, false));
             }
@@ -806,7 +837,7 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let mut status = 0;
     let mut chosen = Vec::new();
     if ids.is_empty() {
-        chosen.extend(0..shell.jobs.list.len());
+        chosen.extend((0..shell.jobs.list.len()).filter(|&i| !shell.jobs.list[i].hidden));
     }
     for id in ids {
         match shell.find_job("jobs", id) {
@@ -968,7 +999,9 @@ pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.poll_jobs();
     if args.len() == 1 {
         shell.jobs.disown();
-        let numbers: Vec<_> = shell.jobs.list.iter().map(|job| job.number).collect();
+        let last = shell.background;
+        let own = |job: &&Job| !job.hidden || Some(job.id()) == last;
+        let numbers: Vec<_> = shell.jobs.list.iter().filter(own).map(|job| job.number).collect();
         for number in numbers {
             if let Err(signal) = shell.wait_job(number, None) {
                 return Ok(128 + signal);
@@ -1019,7 +1052,11 @@ pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    const SYNOPSIS: &str = "[-s signal | -signal] pid | job_id ... or kill -l [status ...]";
+    let synopsis = if shell.bash {
+        "[-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]"
+    } else {
+        "[-s signal | -signal] pid | job_id ... or kill -l [status ...]"
+    };
     let invalid = |shell: &Shell, word: &[u8]| {
         shell.error(&[b"kill: ", word, b": invalid signal specification"].concat());
         Ok(1)
@@ -1029,6 +1066,7 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     match words.first().and_then(|word| word.strip_prefix(b"-")) {
         None | Some(b"" | b"-") => {}
         Some(b"l") => return list_signals(shell, &words[1..]),
+        Some(b"L") if shell.bash => return list_signals(shell, &words[1..]),
         Some(b"s" | b"n") => {
             let Some(name) = words.get(1) else {
                 let subject = [b"kill: ", &words[0][..]].concat();
@@ -1053,7 +1091,7 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         words = &words[1..];
     }
     if words.is_empty() {
-        return Ok(usage(shell, "kill", SYNOPSIS));
+        return Ok(usage(shell, "kill", synopsis));
     }
     let mut status = 0;
     for word in words {
@@ -1107,7 +1145,9 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn list_signals(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
     let mut text = String::new();
     let mut status = 0;
-    if words.is_empty() {
+    if words.is_empty() && shell.lenient() {
+        text = traps::signal_table();
+    } else if words.is_empty() {
         text = traps::named()
             .map(traps::name)
             .collect::<Vec<_>>()

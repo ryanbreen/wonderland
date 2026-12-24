@@ -62,14 +62,52 @@ pub fn run_with_args(
             return diag.error("missing ‘]’", TROUBLE);
         }
     }
-    match evaluate(&expr) {
+    match decide(&expr, &mut |_, _| None) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
-        Err(e) => diag.error(e, TROUBLE),
+        Err(e) => diag.error(e.to_string(), TROUBLE),
     }
 }
 
-type Condition = Result<bool, String>;
+/// Decide an expression. A shell can answer for unary operators itself: `own`
+/// gets the operator and its operand, and gives nothing for the others.
+pub fn decide(args: &[&[u8]], own: Own) -> Result<bool, Wrong> {
+    evaluate(args, own)
+}
+
+type Own<'a> = &'a mut dyn FnMut(&[u8], &[u8]) -> Option<bool>;
+
+/// Why an expression has no value. A shell has other words for some.
+#[derive(Debug)]
+pub enum Wrong {
+    /// The expression ends where it needs an operand.
+    Ends,
+    /// It ends after an operator, with the word before that if there is one.
+    EndsAfter(Vec<u8>, Option<Vec<u8>>),
+    Integer(Vec<u8>),
+    Unary(Vec<u8>),
+    Binary(Vec<u8>),
+    Extra(Vec<u8>),
+    Parenthesis,
+    Depth,
+}
+
+impl std::fmt::Display for Wrong {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Ends => f.write_str("argument expected"),
+            Self::EndsAfter(op, _) => write!(f, "missing argument after {}", quote(op)),
+            Self::Integer(word) => write!(f, "invalid integer {}", quote(word)),
+            Self::Unary(op) => write!(f, "{}: unary operator expected", quote(op)),
+            Self::Binary(op) => write!(f, "{}: binary operator expected", quote(op)),
+            Self::Extra(word) => write!(f, "extra argument {}", quote(word)),
+            Self::Parenthesis => f.write_str("missing ‘)’"),
+            Self::Depth => f.write_str("too many nested groups"),
+        }
+    }
+}
+
+type Condition = Result<bool, Wrong>;
 
 fn quote(s: &[u8]) -> String {
     String::from_utf8(Style::Locale.quote_bytes(s)).expect("locale quoting escapes invalid bytes")
@@ -115,7 +153,7 @@ pub fn unary(op: &[u8], arg: &[u8]) -> Condition {
         }
         b"-b" | b"-c" | b"-d" | b"-e" | b"-f" | b"-g" | b"-G" | b"-k" | b"-N" | b"-O" | b"-p"
         | b"-s" | b"-S" | b"-u" => {}
-        _ => return Err(format!("{}: unary operator expected", quote(op))),
+        _ => return Err(Wrong::Unary(op.to_vec())),
     }
     let Ok(f) = fs::metadata(OsStr::from_bytes(arg)) else {
         return Ok(false);
@@ -140,19 +178,19 @@ pub fn unary(op: &[u8], arg: &[u8]) -> Condition {
 }
 
 // Compare signs and significant digits so integer size is limited only by argv.
-fn decimal(input: &[u8]) -> Result<(bool, &str), String> {
+fn decimal(input: &[u8]) -> Result<(bool, &str), Wrong> {
     let s = std::str::from_utf8(input)
-        .map_err(|_| format!("invalid integer {}", quote(input)))?
+        .map_err(|_| Wrong::Integer(input.to_vec()))?
         .trim_ascii();
     let magnitude = s.strip_prefix(['+', '-']).unwrap_or(s);
     if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("invalid integer {}", quote(input)));
+        return Err(Wrong::Integer(input.to_vec()));
     }
     let digits = magnitude.trim_start_matches('0');
     Ok((s.starts_with('-') && !digits.is_empty(), digits))
 }
 
-fn compare(a: &[u8], b: &[u8]) -> Result<Ordering, String> {
+fn compare(a: &[u8], b: &[u8]) -> Result<Ordering, Wrong> {
     let (neg_a, x) = decimal(a)?;
     let (neg_b, y) = decimal(b)?;
     let magnitude = (x.len(), x).cmp(&(y.len(), y));
@@ -192,37 +230,42 @@ fn pair(a: &[u8], op: &[u8], b: &[u8]) -> Condition {
     })
 }
 
-fn evaluate(args: &[&[u8]]) -> Condition {
+/// Apply a unary operator of the shell, or one that every `test` has.
+fn apply(op: &[u8], arg: &[u8], own: Own) -> Condition {
+    own(op, arg).map_or_else(|| unary(op, arg), Ok)
+}
+
+fn evaluate(args: &[&[u8]], own: Own) -> Condition {
     // Short expressions use argument count to resolve operator-like strings.
     match args {
         [] => return Ok(false),
         [s] => return Ok(!s.is_empty()),
         [b"!", s] => return Ok(s.is_empty()),
         [left, op] if binary(op) && !left.starts_with(b"-") => {
-            return Err(format!("missing argument after {}", quote(op)))
+            return Err(Wrong::EndsAfter(op.to_vec(), Some(left.to_vec())))
         }
-        [op, s] => return unary(op, s),
+        [op, s] => return apply(op, s, own),
         [a, op, b] if binary(op) => return pair(a, op, b),
-        [b"!", rest @ ..] if args.len() <= 4 => return Ok(!evaluate(rest)?),
+        [b"!", rest @ ..] if args.len() <= 4 => return Ok(!evaluate(rest, own)?),
         [b"(", s, b")"] => return Ok(!s.is_empty()),
         [_, op, _] if !matches!(*op, b"-a" | b"-o") => {
-            return Err(format!("{}: binary operator expected", quote(op)))
+            return Err(Wrong::Binary(op.to_vec()))
         }
         _ => {}
     }
-    let mut words = Words(args);
+    let mut words = Words(args, own);
     let value = words.expression(0)?;
     if let Some(arg) = words.0.first() {
-        return Err(format!("extra argument {}", quote(arg)));
+        return Err(Wrong::Extra(arg.to_vec()));
     }
     Ok(value)
 }
 
-struct Words<'a>(&'a [&'a [u8]]);
+struct Words<'a, 'b>(&'a [&'a [u8]], Own<'b>);
 
-impl<'a> Words<'a> {
-    fn take(&mut self) -> Result<&'a [u8], String> {
-        let (word, rest) = self.0.split_first().ok_or("argument expected")?;
+impl<'a> Words<'a, '_> {
+    fn take(&mut self) -> Result<&'a [u8], Wrong> {
+        let (word, rest) = self.0.split_first().ok_or(Wrong::Ends)?;
         self.0 = rest;
         Ok(word)
     }
@@ -278,19 +321,19 @@ impl<'a> Words<'a> {
             }
             _ if first == b"(" => {
                 if depth >= 256 {
-                    return Err("too many nested groups".into());
+                    return Err(Wrong::Depth);
                 }
                 let group = self.expression(depth + 1)?;
                 if !self.eat(b")") {
-                    return Err("missing ‘)’".into());
+                    return Err(Wrong::Parenthesis);
                 }
                 group
             }
             _ if first.starts_with(b"-") && first.len() == 2 => {
                 let arg = self
                     .take()
-                    .map_err(|_| format!("missing argument after {}", quote(first)))?;
-                unary(first, arg)?
+                    .map_err(|_| Wrong::EndsAfter(first.to_vec(), None))?;
+                apply(first, arg, self.1)?
             }
             _ => !first.is_empty(),
         };

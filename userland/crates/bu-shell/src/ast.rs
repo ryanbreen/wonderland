@@ -18,11 +18,40 @@ pub enum Part {
     Command(Rc<List>),
     Arith(Vec<Part>),
     Double(Vec<Part>),
+    /// `{a,b}` or `{1..5}`, which makes several words of its word.
+    Brace(Brace),
+    /// `<(...)` or `>(...)`, whose value is the name of a file.
+    Process {
+        list: Rc<List>,
+        /// Whether the command that has the word reads from the list.
+        read: bool,
+    },
+    /// The source of a word. Only a parser that prints commands makes it.
+    Raw(Bytes),
+}
+
+#[derive(Debug)]
+pub enum Brace {
+    List(Vec<Vec<Part>>),
+    /// Numbers with at least so many digits.
+    Numbers {
+        first: i64,
+        last: i64,
+        step: i64,
+        width: usize,
+    },
+    Letters {
+        first: u8,
+        last: u8,
+        step: i64,
+    },
 }
 
 #[derive(Debug)]
 pub struct Param {
     pub name: Name,
+    /// `${!name}`, where the value names another parameter.
+    pub indirect: bool,
     pub op: Op,
 }
 
@@ -31,10 +60,11 @@ pub enum Name {
     Var(Bytes),
     Positional(usize),
     Special(u8),
-    /// `BASH_REMATCH` with a subscript, which is an arithmetic expression.
-    Element(Vec<Part>),
-    /// `BASH_REMATCH` with `@` or `*` as its subscript.
-    Elements(u8),
+    /// An element of an array. The subscript is an arithmetic expression, or
+    /// the key of an associative array.
+    Element(Bytes, Vec<Part>),
+    /// An array with `@` or `*` as its subscript.
+    Elements(Bytes, u8),
 }
 
 #[derive(Debug)]
@@ -52,8 +82,40 @@ pub enum Op {
         longest: bool,
         pattern: Word,
     },
+    /// `${x:offset:length}`.
+    Slice {
+        offset: Vec<Part>,
+        length: Option<Vec<Part>>,
+    },
+    /// `${x/pattern/text}`.
+    Replace {
+        place: Place,
+        pattern: Word,
+        text: Word,
+    },
+    /// `${x^}`, `${x^^}`, `${x,}`, `${x,,}`, `${x~}`, and `${x~~}`.
+    Case {
+        letter: u8,
+        all: bool,
+        pattern: Word,
+    },
+    /// `${x@Q}` and the other letters.
+    Transform(u8),
+    /// `${!a[@]}`, the subscripts of an array.
+    Keys,
+    /// `${!prefix@}`, the names that begin with the name.
+    Names(u8),
     /// The text between the braces, reported when it is expanded.
     Bad(Bytes),
+}
+
+/// Where `${x/pattern/text}` replaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    First,
+    Every,
+    Start,
+    End,
 }
 
 #[derive(Debug, Default)]
@@ -111,6 +173,8 @@ pub struct AndOr {
 #[derive(Debug)]
 pub struct Pipeline {
     pub bang: bool,
+    /// The keyword `time`, with true for `time -p`.
+    pub timed: Option<bool>,
     pub commands: Vec<Command>,
     /// The first line of the source, which names a job.
     pub text: Rc<[u8]>,
@@ -121,6 +185,8 @@ pub struct Command {
     pub line: usize,
     pub kind: Kind,
     pub redirects: Vec<Redirect>,
+    /// The source of a simple command, for `BASH_COMMAND`.
+    pub text: Option<Rc<[u8]>>,
 }
 
 #[derive(Debug)]
@@ -133,6 +199,19 @@ pub enum Kind {
         /// Without words it runs over the positional parameters.
         words: Option<Vec<Word>>,
         body: List,
+        /// `select`, which asks for each word.
+        menu: bool,
+    },
+    /// `for ((first; condition; step))`.
+    Count {
+        parts: [Vec<Part>; 3],
+        body: List,
+    },
+    /// `((expression))`.
+    Arith(Vec<Part>),
+    Coprocess {
+        name: Bytes,
+        body: Rc<Command>,
     },
     Case {
         word: Word,
@@ -150,6 +229,8 @@ pub enum Kind {
     Function {
         name: Bytes,
         body: Rc<Command>,
+        /// The source of the definition, to print it.
+        source: Rc<[u8]>,
     },
     Test(Condition),
 }
@@ -183,27 +264,63 @@ pub struct Simple {
 #[derive(Debug)]
 pub struct Assignment {
     pub name: Bytes,
-    pub value: Word,
+    pub subscript: Option<Vec<Part>>,
+    /// `+=` in the place of `=`.
+    pub append: bool,
+    pub value: Assigned,
 }
 
 #[derive(Debug)]
-pub struct Argument {
-    pub word: Word,
+pub enum Assigned {
+    Word(Word),
+    /// `(...)`, the elements of an array.
+    Array {
+        elements: Vec<Element>,
+        /// Their text, with the parentheses.
+        source: Rc<[u8]>,
+    },
+}
+
+#[derive(Debug)]
+pub enum Element {
+    Word(Word),
+    /// `[subscript]=value`.
+    Keyed {
+        subscript: Vec<Part>,
+        append: bool,
+        value: Word,
+    },
+}
+
+#[derive(Debug)]
+pub enum Argument {
+    Word(Word),
     /// An assignment operand of `export` or `readonly`, which is one field.
-    pub assignment: bool,
+    Assignment(Assignment),
 }
 
 #[derive(Debug)]
 pub struct Arm {
     pub patterns: Vec<Word>,
     pub body: List,
+    pub end: ArmEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ArmEnd {
+    /// `;;`, or none.
+    Leave,
     /// `;&` continues with the next arm's commands.
-    pub fall_through: bool,
+    Continue,
+    /// `;;&` tests the patterns after it.
+    Test,
 }
 
 #[derive(Debug)]
 pub struct Redirect {
     pub fd: Option<i32>,
+    /// `{name}` before the operator, which gets the number.
+    pub variable: Option<Bytes>,
     pub target: Target,
 }
 
@@ -215,15 +332,21 @@ impl Redirect {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
                 Part::Param(_) | Part::Command(_) | Part::Arith(_) => false,
+                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) => false,
             })
+        }
+        if self.variable.is_some() {
+            return false;
         }
         match &self.target {
             Target::Read(word)
             | Target::Write { word, .. }
             | Target::Append(word)
             | Target::ReadWrite(word)
+            | Target::Both { word, .. }
+            | Target::Text(word)
             | Target::Duplicate { word, .. } => plain(&word.0),
-            Target::Here(body) => body.get().is_none_or(|word| plain(&word.0)),
+            Target::Here { body, .. } => body.get().is_none_or(|word| plain(&word.0)),
         }
     }
 }
@@ -243,6 +366,18 @@ pub enum Target {
         word: Word,
         output: bool,
     },
+    /// `&>` and `&>>`, for standard output and standard error.
+    Both {
+        word: Word,
+        append: bool,
+    },
     /// The body follows the next newline, after the redirection is parsed.
-    Here(Rc<OnceCell<Word>>),
+    Here {
+        body: Rc<OnceCell<Word>>,
+        /// The delimiter as it was written, and whether tabs are stripped.
+        delimiter: Bytes,
+        strip: bool,
+    },
+    /// `<<<`, a word that is the text.
+    Text(Word),
 }

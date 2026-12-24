@@ -6,6 +6,7 @@ use bu_bytes::Unit;
 use bu_locale::Class;
 use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path};
 
+#[derive(Clone)]
 enum Token {
     One(Unit),
     Any,
@@ -22,6 +23,7 @@ enum Token {
     },
 }
 
+#[derive(Clone)]
 enum Element {
     Range(Unit, Unit),
     Class(Class),
@@ -147,6 +149,28 @@ fn tokens(chars: &[Char], range: Range<usize>, closings: &[usize], depth: usize)
     tokens
 }
 
+/// The same tokens for text that is reversed.
+fn reversed(tokens: &[Token]) -> Vec<Token> {
+    let turn = |token: &Token| match token {
+        Token::Group { kind, options } => Token::Group {
+            kind: *kind,
+            options: options.iter().map(|tokens| reversed(tokens)).collect(),
+        },
+        token => token.clone(),
+    };
+    tokens.iter().rev().map(turn).collect()
+}
+
+/// A character without its case.
+fn fold(unit: Unit) -> Unit {
+    let Unit::Scalar(c) = unit else { return unit };
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(lower), None) => Unit::Scalar(lower),
+        _ => unit,
+    }
+}
+
 /// Where a match of the tokens can end in the text, when it can start in the
 /// places of `at`. Each place is before the character with its number.
 fn ends(tokens: &[Token], text: &[Unit], mut at: Vec<bool>) -> Vec<bool> {
@@ -220,7 +244,31 @@ fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Vec<bool>) 
     }
 }
 
-pub struct Pattern(Vec<Token>, Charset);
+pub struct Pattern {
+    tokens: Vec<Token>,
+    charset: Charset,
+    /// Whether the case of letters does not matter.
+    folds: bool,
+}
+
+/// What a pattern can have, and what it does with letters.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rules {
+    pub charset: Charset,
+    /// Groups such as `@(a|b)`.
+    pub groups: bool,
+    pub folds: bool,
+}
+
+/// How pathnames are found.
+#[derive(Clone, Debug, Default)]
+pub struct Paths {
+    pub rules: Rules,
+    /// Patterns match names that begin with a period.
+    pub dots: bool,
+    /// `**` matches directories at any depth.
+    pub deep: bool,
+}
 
 /// A character and whether quoting makes it literal.
 type Char = (Unit, bool);
@@ -321,25 +369,42 @@ fn marked(text: &Text, charset: Charset) -> Vec<Char> {
 }
 
 impl Pattern {
-    pub fn new(text: &Text, charset: Charset) -> Self {
-        Self::from_chars(&marked(text, charset), charset)
+    pub fn new(text: &Text, rules: Rules) -> Self {
+        Self::from_chars(marked(text, rules.charset), rules)
     }
 
-    /// A pattern that can also have the groups of `[[ ]]`.
-    pub fn extended(text: &Text, charset: Charset) -> Self {
-        let chars = marked(text, charset);
-        let tokens = tokens(&chars, 0..chars.len(), &closings(&chars), 0);
-        Self(tokens, charset)
+    fn from_chars(mut chars: Vec<Char>, rules: Rules) -> Self {
+        let folds = rules.folds;
+        if folds {
+            // The names of classes are in lower case already.
+            chars.iter_mut().for_each(|(unit, _)| *unit = fold(*unit));
+        }
+        let groups = rules.groups && chars.iter().any(|c| *c == (Unit::Scalar('('), false));
+        let closings = if groups { closings(&chars) } else { Vec::new() };
+        Self {
+            tokens: tokens(&chars, 0..chars.len(), &closings, 0),
+            charset: rules.charset,
+            folds,
+        }
     }
 
-    fn from_chars(chars: &[Char], charset: Charset) -> Self {
-        Self(tokens(chars, 0..chars.len(), &[], 0), charset)
+    fn units<'a>(&self, text: &'a [u8]) -> impl DoubleEndedIterator<Item = Unit> + 'a {
+        let folds = self.folds;
+        let units = self.charset.units(text);
+        units.map(move |unit| if folds { fold(unit) } else { unit })
+    }
+
+    fn has_groups(&self) -> bool {
+        self.tokens.iter().any(|t| matches!(t, Token::Group { .. }))
     }
 
     /// The whole pattern as text, when it has no special characters.
     fn literal(&self) -> Option<Vec<u8>> {
+        if self.folds {
+            return None;
+        }
         let mut text = bu_bytes::ByteString::default();
-        for token in &self.0 {
+        for token in &self.tokens {
             let Token::One(unit) = token else { return None };
             text.push_unit(*unit);
         }
@@ -355,9 +420,10 @@ impl Pattern {
         reversed: bool,
         mut accept: impl FnMut(usize) -> bool,
     ) {
-        let count = self.0.len();
-        let token = |i: usize| &self.0[if reversed { count - 1 - i } else { i }];
-        // A position stands for the tokens before it. `*` also matches an empty string, so reaching it reaches the next one.
+        let count = self.tokens.len();
+        let token = |i: usize| &self.tokens[if reversed { count - 1 - i } else { i }];
+        // A position stands for the tokens before it. `*` also matches an
+        // empty string, so reaching it reaches the next one.
         let reach = |states: &mut [bool]| {
             for i in 0..count {
                 if states[i] && matches!(token(i), Token::Many) {
@@ -407,62 +473,280 @@ impl Pattern {
                 quoted = false;
             }
         }
-        Self::from_chars(&chars, charset)
+        let rules = Rules {
+            charset,
+            ..Rules::default()
+        };
+        Self::from_chars(chars, rules)
     }
 
     pub fn matches(&self, text: &[u8]) -> bool {
         if let Some(own) = self.literal() {
             return own == text;
         }
-        if self.0.iter().any(|t| matches!(t, Token::Group { .. })) {
-            let units: Vec<_> = self.1.units(text).collect();
+        if self.has_groups() {
+            let units: Vec<_> = self.units(text).collect();
             let mut at = vec![false; units.len() + 1];
             at[0] = true;
-            return ends(&self.0, &units, at)[units.len()];
+            return ends(&self.tokens, &units, at)[units.len()];
         }
         let mut whole = false;
-        self.scan(self.1.units(text), false, |len| {
+        self.scan(self.units(text), false, |len| {
             whole = len == text.len();
             false
         });
         whole
     }
 
-    /// Remove the shortest or longest part that matches at one end.
-    pub fn trim<'a>(&self, text: &'a [u8], suffix: bool, longest: bool) -> &'a [u8] {
-        let mut found = 0;
+    /// The length of the shortest or longest part that matches at one end.
+    fn part(&self, text: &[u8], suffix: bool, longest: bool) -> Option<usize> {
+        let mut found = None;
         let accept = |len| {
-            found = len;
+            found = Some(len);
             !longest
         };
+        if self.has_groups() {
+            let mut units: Vec<_> = self.units(text).collect();
+            let turned;
+            let mut tokens = &self.tokens;
+            if suffix {
+                units.reverse();
+                turned = reversed(&self.tokens);
+                tokens = &turned;
+            }
+            let mut at = vec![false; units.len() + 1];
+            at[0] = true;
+            let ends = ends(tokens, &units, at);
+            let mut ends = ends.into_iter().enumerate().filter(|(_, end)| *end);
+            let end = if longest { ends.last() } else { ends.next() };
+            // The width of the text itself, which can have another case.
+            let own = self.charset.units(text);
+            return end.map(|(count, _)| {
+                if suffix {
+                    own.rev().take(count).map(Unit::width).sum()
+                } else {
+                    own.take(count).map(Unit::width).sum()
+                }
+            });
+        }
+        if self.folds && !text.is_ascii() {
+            // The scan counts the bytes that it sees, which must be the text's.
+            let mut ends = vec![0];
+            let mut total = 0;
+            let mut widths: Vec<_> = self.charset.units(text).map(Unit::width).collect();
+            let count = widths.len();
+            if suffix {
+                widths.reverse();
+            }
+            for width in widths {
+                total += width;
+                ends.push(total);
+            }
+            let units: Vec<_> = self.units(text).collect();
+            let fits = |len: &usize| {
+                self.matches_units(if suffix {
+                    &units[count - len..]
+                } else {
+                    &units[..*len]
+                })
+            };
+            let len = if longest {
+                (0..=count).rev().find(fits)
+            } else {
+                (0..=count).find(fits)
+            };
+            return len.map(|len| ends[len]);
+        }
         if suffix {
-            self.scan(self.1.units(text).rev(), true, accept);
+            self.scan(self.units(text).rev(), true, accept);
+        } else {
+            self.scan(self.units(text), false, accept);
+        }
+        found
+    }
+
+    fn matches_units(&self, units: &[Unit]) -> bool {
+        let mut at = vec![false; units.len() + 1];
+        at[0] = true;
+        ends(&self.tokens, units, at)[units.len()]
+    }
+
+    /// Remove the shortest or longest part that matches at one end.
+    pub fn trim<'a>(&self, text: &'a [u8], suffix: bool, longest: bool) -> &'a [u8] {
+        let found = self.part(text, suffix, longest).unwrap_or(0);
+        if suffix {
             &text[..text.len() - found]
         } else {
-            self.scan(self.1.units(text), false, accept);
             &text[found..]
         }
+    }
+
+    /// The length of the longest prefix that matches.
+    pub fn prefix(&self, text: &[u8]) -> Option<usize> {
+        self.part(text, false, true)
+    }
+
+    /// Where the longest suffix that matches starts.
+    pub fn suffix(&self, text: &[u8]) -> Option<usize> {
+        let len = self.part(text, true, true)?;
+        Some(text.len() - len)
+    }
+
+    /// The first place from `start` on where the pattern matches some text,
+    /// and where the longest match there ends.
+    pub fn find(&self, text: &[u8], start: usize) -> Option<(usize, usize)> {
+        if let Some(own) = self.literal() {
+            let at = find_text(&text[start..], &own)?;
+            return Some((start + at, start + at + own.len()));
+        }
+        // A pattern of single characters has only one length to try.
+        let single = |t: &Token| !matches!(t, Token::Many | Token::Group { .. });
+        let fixed = self.tokens.iter().all(single);
+        let first = self.tokens.first().filter(|token| single(token));
+        let mut at = start;
+        while at < text.len() {
+            let rest = &text[at..];
+            let width = self.charset.first(rest);
+            let unit = self.units(rest).next()?;
+            if first.is_none_or(|token| token.matches(unit)) {
+                let end = if fixed {
+                    self.fits(rest)
+                } else {
+                    self.prefix(rest)
+                };
+                if let Some(end) = end.filter(|&end| end > 0) {
+                    return Some((at, at + end));
+                }
+            }
+            at += width;
+        }
+        None
+    }
+
+    /// The length of the text that single characters match from its start.
+    fn fits(&self, text: &[u8]) -> Option<usize> {
+        let mut len = 0;
+        let mut units = self.units(text).zip(self.charset.units(text));
+        for token in &self.tokens {
+            let (unit, own) = units.next().filter(|(unit, _)| token.matches(*unit))?;
+            debug_assert!(self.folds || unit == own);
+            len += own.width();
+        }
+        Some(len)
+    }
+}
+
+fn find_text(text: &[u8], own: &[u8]) -> Option<usize> {
+    let (&first, rest) = own.split_first()?;
+    let mut from = 0;
+    loop {
+        from += text[from..].iter().position(|&b| b == first)?;
+        if text[from + 1..].starts_with(rest) {
+            return Some(from);
+        }
+        from += 1;
     }
 }
 
 /// Whether a field can name more than itself.
-pub fn is_active(text: &Text) -> bool {
-    text.bytes()
-        .iter()
-        .enumerate()
-        .any(|(i, b)| b"*?[".contains(b) && !text.is_quoted(i))
+pub fn is_active(text: &Text, groups: bool) -> bool {
+    let bytes = text.bytes();
+    let opens = |i: usize| groups && bytes.get(i + 1) == Some(&b'(');
+    bytes.iter().enumerate().any(|(i, b)| {
+        (b"*?[".contains(b) || b"+@!".contains(b) && opens(i)) && !text.is_quoted(i)
+    })
 }
 
 /// The existing paths that match, sorted. The list can be empty.
-pub fn glob(text: &Text, charset: Charset) -> Vec<Vec<u8>> {
+pub fn glob(text: &Text, how: &Paths) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
     // Paths still to extend, with the place in the text each has reached.
     let mut paths = vec![(Vec::new(), 0)];
     while let Some((prefix, start)) = paths.pop() {
-        walk(prefix, text, start, charset, &mut paths, &mut found);
+        walk(prefix, text, start, how, &mut paths, &mut found);
     }
     found.sort_unstable();
+    if how.deep {
+        // Two `**` can reach the same file in more than one way.
+        found.dedup();
+    }
     found
+}
+
+/// Whether a pattern asks for a period at the start of a name.
+fn starts_with_dot(tokens: &[Token]) -> bool {
+    match tokens.first() {
+        Some(Token::One(Unit::Scalar('.'))) => true,
+        Some(Token::Group { kind, options }) => {
+            *kind != '!' && options.iter().any(|tokens| starts_with_dot(tokens))
+        }
+        _ => false,
+    }
+}
+
+/// Where the component of a pathname pattern at `start` ends. A slash in a
+/// group is part of the group.
+fn component(text: &Text, start: usize, groups: bool) -> usize {
+    let bytes = text.bytes();
+    let mut depth = 0;
+    for i in start..bytes.len() {
+        let quoted = text.is_quoted(i);
+        match bytes[i] {
+            b'/' if depth == 0 => return i,
+            b'(' if groups && !quoted => depth += 1,
+            b')' if groups && !quoted && depth > 0 => depth -= 1,
+            _ => {}
+        }
+    }
+    if depth > 0 {
+        return component(text, start, false);
+    }
+    bytes.len()
+}
+
+/// Extend a path by any number of directories, for `**`.
+fn descend(
+    prefix: Vec<u8>,
+    how: &Paths,
+    end: usize,
+    last: bool,
+    paths: &mut Vec<(Vec<u8>, usize)>,
+    found: &mut Vec<Vec<u8>>,
+) {
+    let path = |name: &[u8]| Path::new(std::ffi::OsStr::from_bytes(name)).to_owned();
+    if !last {
+        // The slash after `**` belongs to each of the directories.
+        paths.push((prefix.clone(), end + 1));
+    } else if !prefix.is_empty() {
+        found.push(prefix.clone());
+    }
+    let mut waiting = vec![prefix];
+    while let Some(prefix) = waiting.pop() {
+        let directory = if prefix.is_empty() { b"." } else { &prefix[..] };
+        let Ok(entries) = fs::read_dir(path(directory)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.as_bytes().starts_with(b".") && !how.dots {
+                continue;
+            }
+            let mut next = prefix.clone();
+            next.extend(name.as_bytes());
+            // A link to a directory is a name here, and not a way in.
+            let inside = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if last {
+                found.push(next.clone());
+            }
+            if inside {
+                next.push(b'/');
+                if !last {
+                    paths.push((next.clone(), end + 1));
+                }
+                waiting.push(next);
+            }
+        }
+    }
 }
 
 /// Extend a path by one component.
@@ -470,10 +754,11 @@ fn walk(
     mut prefix: Vec<u8>,
     text: &Text,
     mut start: usize,
-    charset: Charset,
+    how: &Paths,
     paths: &mut Vec<(Vec<u8>, usize)>,
     found: &mut Vec<Vec<u8>>,
 ) {
+    let charset = how.rules.charset;
     let bytes = text.bytes();
     while bytes.get(start) == Some(&b'/') {
         prefix.push(b'/');
@@ -486,21 +771,31 @@ fn walk(
         }
         return;
     }
-    let end = bytes[start..]
-        .iter()
-        .position(|&b| b == b'/')
-        .map_or(bytes.len(), |i| start + i);
+    let end = component(text, start, how.rules.groups);
+    let quoted = (start..end).any(|i| text.is_quoted(i));
+    if how.deep && &bytes[start..end] == b"**" && !quoted {
+        return descend(prefix, how, end, end == bytes.len(), paths, found);
+    }
     let chars: Vec<Char> = charset
         .unit_indices(&bytes[start..end])
         .map(|(i, unit)| (unit, text.is_quoted(start + i)))
         .collect();
-    let pattern = Pattern::from_chars(&chars, charset);
+    // Only `**` and groups are special without these.
+    let plain = !chars.iter().any(|(unit, quoted)| {
+        !quoted && unit.scalar().is_some_and(|c| "*?[\\+@!".contains(c))
+    });
+    let pattern = Pattern::from_chars(chars, how.rules);
+    if plain && how.rules.folds {
+        prefix.extend(&bytes[start..end]);
+        paths.push((prefix, end));
+        return;
+    }
     if let Some(name) = pattern.literal() {
         prefix.extend(name);
         paths.push((prefix, end));
         return;
     }
-    let dot = matches!(pattern.0.first(), Some(Token::One(Unit::Scalar('.'))));
+    let dot = how.dots || starts_with_dot(&pattern.tokens);
     let directory = if prefix.is_empty() { b"." } else { &prefix[..] };
     let Ok(entries) = fs::read_dir(path(directory)) else {
         return;

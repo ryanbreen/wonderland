@@ -50,6 +50,22 @@ fn position(input: &mut &[u8]) -> io::Result<Option<usize>> {
     Ok(None)
 }
 
+/// What a shell has for its built-in.
+pub struct Shell<'a> {
+    /// That of the variables of the shell.
+    pub charset: Charset,
+    pub bash: Option<Bash<'a>>,
+}
+
+/// What only the built-in of bash has. It also has `%(format)T` and `%Q`.
+pub struct Bash<'a> {
+    /// A time in seconds, in a format of strftime(3). The time -1 is now, and
+    /// -2 is when the shell started.
+    pub time: &'a dyn Fn(i64, &str) -> Vec<u8>,
+    /// Write a message.
+    pub report: &'a dyn Fn(&str),
+}
+
 // Separate counters allow an explicit index and a sequential conversion
 // in the same pass. A new pass starts after the highest referenced value.
 struct Arguments<'a> {
@@ -58,6 +74,7 @@ struct Arguments<'a> {
     used: usize,
     failed: bool,
     shell: bool,
+    bash: Option<&'a Bash<'a>>,
     charset: Charset,
 }
 
@@ -118,15 +135,25 @@ impl<'a> Arguments<'a> {
         } else {
             return value;
         };
-        self.failed = true;
-        DIAG.error(
-            format_args!(
-                "{}: {reason}",
-                String::from_utf8(Style::Locale.quote_in(bytes, self.charset))
-                    .expect("locale quoting escapes invalid bytes")
-            ),
-            1,
-        );
+        if let Some(bash) = self.bash {
+            let shown = String::from_utf8_lossy(bytes);
+            if value.is_empty() {
+                (bash.report)(&format!("warning: {shown}: {reason}"));
+            } else if !bytes.is_empty() {
+                self.failed = true;
+                (bash.report)(&format!("{shown}: invalid number"));
+            }
+        } else {
+            self.failed = true;
+            DIAG.error(
+                format_args!(
+                    "{}: {reason}",
+                    String::from_utf8(Style::Locale.quote_in(bytes, self.charset))
+                        .expect("locale quoting escapes invalid bytes")
+                ),
+                1,
+            );
+        }
         if value.is_empty() {
             if !matches!(kind, 'd' | 'i') {
                 return u64::MAX.to_string();
@@ -154,6 +181,29 @@ impl<'a> Arguments<'a> {
         }
     }
 
+    /// The rest of `%(format)T`, after the parenthesis.
+    fn time(
+        &mut self,
+        bash: &Bash,
+        input: &mut &[u8],
+        index: Option<usize>,
+    ) -> io::Result<Vec<u8>> {
+        let end = input.windows(2).position(|pair| pair == b")T");
+        let Some(end) = end else {
+            return Err(invalid("`(': invalid time format specification"));
+        };
+        let format = String::from_utf8_lossy(&input[..end]);
+        *input = &input[end + 2..];
+        let next = index.unwrap_or(self.next);
+        let time = if next < self.values.len() {
+            self.numeric(index, 'd').parse().unwrap_or(-1)
+        } else {
+            self.get(index);
+            -1
+        };
+        Ok((bash.time)(time, &format))
+    }
+
     fn field(&mut self, out: &mut impl Write, input: &mut &[u8]) -> io::Result<bool> {
         let original = *input;
         let index = position(input)?;
@@ -176,6 +226,13 @@ impl<'a> Arguments<'a> {
         } else {
             None
         };
+        if let (Some(rest), Some(bash)) = (input.strip_prefix(b"("), self.bash) {
+            *input = rest;
+            let mut data = self.time(bash, input, index)?;
+            data.truncate(precision.unwrap_or(data.len()));
+            pad(out, &data, width, flags.contains('-'))?;
+            return Ok(true);
+        }
         // All integer conversions already use the widest supported type.
         while input.first().is_some_and(|b| b"hlLjzt".contains(b)) {
             *input = &input[1..];
@@ -186,7 +243,15 @@ impl<'a> Arguments<'a> {
         } else {
             '\0'
         };
+        let bash = self.bash.is_some();
         let bad = || {
+            if bash && kind == '\0' {
+                let spec = String::from_utf8_lossy(original);
+                return invalid(format!("`%{spec}': missing format character"));
+            }
+            if bash {
+                return invalid(format!("`{kind}': invalid format character"));
+            }
             invalid(format!(
                 "%{}: invalid conversion specification",
                 std::str::from_utf8(&original[..original.len() - input.len()])
@@ -227,6 +292,11 @@ impl<'a> Arguments<'a> {
                 data.truncate(precision.unwrap_or(data.len()));
                 pad(out, &data, width, left)?;
                 return result;
+            }
+            'Q' if bash => {
+                let value = self.get(index).unwrap_or_default();
+                let value = &value[..precision.unwrap_or(value.len()).min(value.len())];
+                pad(out, &backslashes(value, self.charset), width, left)?;
             }
             'c' | 's' => {
                 let value = self.get(index).unwrap_or_default();
@@ -382,10 +452,12 @@ fn render(
     out: &mut impl Write,
     format: &[u8],
     mut values: &[OsString],
-    shell: bool,
+    own: Option<&Shell>,
     charset: Charset,
 ) -> io::Result<bool> {
     let mut failed = false;
+    let shell = own.is_some();
+    let bash = own.and_then(|own| own.bash.as_ref());
     loop {
         let mut args = Arguments {
             values,
@@ -393,6 +465,7 @@ fn render(
             used: 0,
             failed,
             shell,
+            bash,
             charset,
         };
         let mut input = format;
@@ -436,19 +509,42 @@ fn render(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    run(argv, false, Charset::of_locale())
+    run(argv, None, Charset::of_locale())
 }
 
 /// The built-in of a shell. The GNU command refuses flags that a conversion
 /// of text does not use, a width or a precision for `%b`, and a quote alone as
 /// a number, and it warns about text that it leaves out. It also stops at `\c`
-/// in the format, and has another style for `%q`. CHARSET is that of the
-/// variables of the shell.
-pub fn builtin(argv: impl Iterator<Item = OsString>, charset: Charset) -> ExitCode {
-    run(argv, true, charset)
+/// in the format, and has another style for `%q`.
+pub fn builtin(argv: impl Iterator<Item = OsString>, shell: &Shell) -> ExitCode {
+    run(argv, Some(shell), shell.charset)
 }
 
-fn run(argv: impl Iterator<Item = OsString>, shell: bool, charset: Charset) -> ExitCode {
+/// The text that the built-in writes for a format and its values, and whether
+/// it is without errors.
+pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, bool) {
+    let mut text = Vec::new();
+    let result = render(&mut text, format.as_bytes(), values, Some(shell), shell.charset);
+    let failed = result.unwrap_or_else(|error| {
+        complain(&error, Some(shell));
+        true
+    });
+    (text, !failed)
+}
+
+/// Report an error of the format.
+fn complain(error: &io::Error, shell: Option<&Shell>) {
+    match shell.and_then(|shell| shell.bash.as_ref()) {
+        Some(bash) => (bash.report)(&error.to_string()),
+        None => drop(DIAG.error(error, 1)),
+    }
+}
+
+fn run(
+    argv: impl Iterator<Item = OsString>,
+    own: Option<&Shell>,
+    charset: Charset,
+) -> ExitCode {
     if let Err(err) = bu_sys::default_sigpipe() {
         return DIAG.error(err, 1);
     }
@@ -464,7 +560,7 @@ fn run(argv: impl Iterator<Item = OsString>, shell: bool, charset: Charset) -> E
         &args
     };
     let Some((format, values)) = args.split_first() else {
-        return if shell {
+        return if own.is_some() {
             DIAG.error("usage: printf format [arguments]", TROUBLE)
         } else {
             DIAG.usage("missing operand", FAILURE)
@@ -472,11 +568,11 @@ fn run(argv: impl Iterator<Item = OsString>, shell: bool, charset: Charset) -> E
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        match render(out, format.as_bytes(), values, shell, charset) {
+        match render(out, format.as_bytes(), values, own, charset) {
             Ok(status) => failed = status,
             Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
                 // A malformed later field does not discard earlier output.
-                DIAG.error(err, 1);
+                complain(&err, own);
                 failed = true;
             }
             Err(err) => return Err(err),

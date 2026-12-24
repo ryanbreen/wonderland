@@ -1,6 +1,6 @@
 //! Script text, read one line at a time so that a command runs before the
 //! shell reads the next one.
-use crate::ast::Bytes;
+use crate::{ast::Bytes, parser::Dialect};
 use std::{
     collections::{HashMap, VecDeque},
     io,
@@ -8,6 +8,7 @@ use std::{
 
 /// What the parser needs from the shell.
 pub trait Host {
+    fn dialect(&self) -> Dialect;
     fn alias(&self, name: &[u8]) -> Option<Bytes>;
     /// Read the next line of standard input. `first` is false inside a
     /// command, for the secondary prompt. An editor can give several lines.
@@ -360,6 +361,9 @@ impl Input {
 
     pub fn slice(&self, start: usize) -> &[u8] {
         &self.buf[start..self.pos]
+    }
+    pub fn between(&self, start: usize, end: usize) -> &[u8] {
+        &self.buf[start..end]
     }
 
     /// The line that holds an offset, for a syntax error.

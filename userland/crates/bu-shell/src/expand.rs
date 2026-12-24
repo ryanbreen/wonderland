@@ -1,0 +1,1084 @@
+//! Word expansions, POSIX.1-2024 XCU 2.6. Each byte of a word remembers
+//! whether it was quoted and whether fields split there.
+use crate::{
+    arith,
+    ast::*,
+    braces,
+    condition::MATCHES,
+    input::Input,
+    operations,
+    parser::{is_name, Parser},
+    pattern::{self, Charset, Paths, Pattern, Rules},
+    quote,
+    shell::{Flow, Opt, Shell, Value},
+    toggles::Toggle,
+    variables::{split_reference, Key},
+};
+use bu_bytes::ByteSlice;
+
+/// The byte is literal in a pattern.
+const QUOTED: u8 = 1;
+/// The byte came from an unquoted expansion, so it can separate fields.
+const SPLIT: u8 = 2;
+/// Not a byte of the result, but a quoted empty string, which keeps its field.
+const EMPTY: u8 = 4;
+
+#[derive(Clone, Default)]
+pub struct Text {
+    bytes: Bytes,
+    flags: Vec<u8>,
+}
+
+impl Text {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+    pub fn is_quoted(&self, index: usize) -> bool {
+        self.flags[index] & QUOTED != 0
+    }
+    fn push(&mut self, byte: u8, flags: u8) {
+        self.bytes.push(byte);
+        self.flags.push(flags);
+    }
+    fn extend(&mut self, bytes: &[u8], flags: u8) {
+        self.bytes.extend_from_slice(bytes);
+        self.flags.resize(self.bytes.len(), flags);
+    }
+    fn mark_empty(&mut self) {
+        self.push(0, EMPTY);
+    }
+    /// Quote removal.
+    fn without_marks(mut self) -> Self {
+        if self.flags.contains(&EMPTY) {
+            let mut flags = self.flags.iter();
+            self.bytes.retain(|_| flags.next() != Some(&EMPTY));
+            self.flags.retain(|&f| f != EMPTY);
+        }
+        self
+    }
+    fn range(&self, start: usize, end: usize) -> Self {
+        Self {
+            bytes: self.bytes[start..end].to_vec(),
+            flags: self.flags[start..end].to_vec(),
+        }
+    }
+}
+
+/// The fields of one word so far.
+struct Output {
+    fields: Vec<Text>,
+    text: Text,
+    /// False where a word stays one field, as in an assignment.
+    splits: bool,
+}
+
+impl Output {
+    fn new(splits: bool) -> Self {
+        Self {
+            fields: Vec::new(),
+            text: Text::default(),
+            splits,
+        }
+    }
+    fn next_field(&mut self) {
+        self.fields.push(std::mem::take(&mut self.text));
+    }
+}
+
+/// The characters of `IFS`.
+struct Separators {
+    blank: Bytes,
+    other: Vec<Bytes>,
+    charset: Charset,
+}
+
+impl Separators {
+    fn new(ifs: Option<&[u8]>, charset: Charset) -> Self {
+        let ifs = ifs.unwrap_or(b" \t\n");
+        let mut own = Self {
+            blank: Vec::new(),
+            other: Vec::new(),
+            charset,
+        };
+        for (start, unit) in charset.unit_indices(ifs) {
+            let text = &ifs[start..start + unit.width()];
+            match text {
+                [b @ (b' ' | b'\t' | b'\n')] => own.blank.push(*b),
+                _ => own.other.push(text.to_vec()),
+            }
+        }
+        own
+    }
+    fn is_blank(&self, text: &Text, i: usize) -> bool {
+        text.flags.get(i) == Some(&SPLIT) && self.blank.contains(&text.bytes[i])
+    }
+    /// The length of the separator here that is not white space.
+    fn other(&self, text: &Text, i: usize) -> Option<usize> {
+        // Quoted bytes cannot complete a separator.
+        let found = self.other.iter().find(|s| {
+            let flags = text.flags[i..].iter().take(s.len());
+            text.bytes[i..].starts_with(s) && flags.into_iter().all(|&f| f == SPLIT)
+        })?;
+        // A lone byte in IFS does not match inside a character.
+        let whole =
+            text.bytes[i].is_ascii() || self.charset == Charset::Bytes || text.bytes.is_boundary(i);
+        whole.then_some(found.len())
+    }
+
+    fn split(&self, text: &Text, fields: &mut Vec<Text>) {
+        let skip = |mut i| {
+            while self.is_blank(text, i) {
+                i += 1;
+            }
+            i
+        };
+        let len = text.bytes.len();
+        let mut i = skip(0);
+        while i < len {
+            let start = i;
+            while i < len && !self.is_blank(text, i) && self.other(text, i).is_none() {
+                i += 1;
+            }
+            fields.push(text.range(start, i));
+            i = skip(i);
+            if let Some(width) = self.other(text, i) {
+                i = skip(i + width);
+            }
+        }
+    }
+}
+
+/// The result of one part, for the rule that `"$@"` can be no field at all.
+#[derive(PartialEq)]
+enum Produced {
+    Something,
+    NoParameters,
+}
+
+/// What a parameter stands for.
+enum Values {
+    One(Option<Bytes>),
+    /// The list of `@` or `*`.
+    Every(u8, Vec<Bytes>),
+}
+
+impl arith::Variables for Shell {
+    fn value(&mut self, name: &[u8]) -> Result<Option<Bytes>, Bytes> {
+        let value = Shell::value(self, name);
+        if value.is_none() && self.option(Opt::NoUnset) {
+            return Err([name, arith::UNBOUND].concat());
+        }
+        Ok(value)
+    }
+    fn assign(&mut self, name: &[u8], value: i64) -> Result<(), Bytes> {
+        // The message is already written.
+        self.try_assign(name, value.to_string().into())
+            .then_some(())
+            .ok_or_else(Vec::new)
+    }
+    fn is_array(&self, name: &[u8]) -> bool {
+        self.bash || name == MATCHES
+    }
+    fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes> {
+        let name = self.follow(name).0;
+        // The message is already written.
+        self.read_key(&name, subscript).map_err(|_| Vec::new())
+    }
+    fn element(&mut self, name: &[u8], key: &Key) -> Result<Option<Bytes>, Bytes> {
+        let name = self.follow(name).0;
+        let value = Shell::element(self, &name, key);
+        if value.is_none() && self.option(Opt::NoUnset) {
+            return Err([&name, &b"["[..], &key.text(), b"]", arith::UNBOUND].concat());
+        }
+        Ok(value)
+    }
+    fn assign_element(&mut self, name: &[u8], key: &Key, value: i64) -> Result<(), Bytes> {
+        let place = crate::variables::Place {
+            name: self.follow(name).0,
+            key: Some(key.clone()),
+        };
+        let status = self.status;
+        let result = self.put(&place, value.to_string().into(), false);
+        self.status = status;
+        result.map_err(|_| Vec::new())
+    }
+    fn deep(&self) -> bool {
+        crate::input::Host::deep(self)
+    }
+}
+
+/// Whether a word is quoted text that makes exactly one field.
+fn is_one_field(word: &Word) -> bool {
+    let single = |part: &Part| match part {
+        Part::Lit(_) | Part::Quoted(_) | Part::Command(_) | Part::Arith(_) => true,
+        Part::Param(param) => {
+            let plain = matches!(param.name, Name::Var(_) | Name::Positional(_));
+            plain && !param.indirect && matches!(param.op, Op::Value | Op::Length)
+        }
+        _ => false,
+    };
+    matches!(&word.0[..], [Part::Double(parts)] if parts.iter().all(single))
+}
+
+impl Shell {
+    /// Expand a command word into fields, with field splitting and pathname
+    /// expansion.
+    pub fn expand_fields(&mut self, word: &Word, fields: &mut Vec<Bytes>) -> Flow {
+        if let [Part::Lit(text)] = &word.0[..] {
+            if !text.iter().any(|b| b"*?[+@!".contains(b)) {
+                fields.push(text.clone());
+                return Ok(());
+            }
+        }
+        if is_one_field(word) {
+            fields.push(self.expand_text(word)?);
+            return Ok(());
+        }
+        if word.0.iter().any(|part| matches!(part, Part::Brace(_))) {
+            return braces::expand(word, |parts| self.word_fields(parts, fields));
+        }
+        self.word_fields(&word.0.iter().collect::<Vec<_>>(), fields)
+    }
+
+    /// Expand the parts of a word without braces.
+    fn word_fields(&mut self, parts: &[&Part], fields: &mut Vec<Bytes>) -> Flow {
+        let mut out = Output::new(true);
+        for part in parts {
+            self.part(part, 0, &mut out)?;
+        }
+        out.next_field();
+        let mut split = Vec::new();
+        if out.fields.iter().any(|field| field.flags.contains(&SPLIT)) {
+            let ifs = self.value(b"IFS");
+            let separators = Separators::new(ifs.as_deref(), self.charset());
+            for field in &out.fields {
+                separators.split(field, &mut split);
+            }
+        } else {
+            split = out.fields;
+            split.retain(|field| !field.bytes.is_empty());
+        }
+        for field in split {
+            let field = field.without_marks();
+            let groups = self.toggles.is(Toggle::ExtGlob);
+            if !self.option(Opt::NoGlob) && pattern::is_active(&field, groups) {
+                let found = self.found_paths(&field);
+                if !found.is_empty() {
+                    fields.extend(found);
+                    continue;
+                }
+                if self.toggles.is(Toggle::FailGlob) {
+                    self.error(&[b"no match: ", field.bytes()].concat());
+                    return Err(self.abort());
+                }
+                if self.toggles.is(Toggle::NullGlob) {
+                    continue;
+                }
+            }
+            fields.push(field.bytes);
+        }
+        Ok(())
+    }
+
+    /// What a pattern outside `[[ ]]` can have.
+    pub fn rules(&self) -> Rules {
+        Rules {
+            charset: self.charset(),
+            groups: self.toggles.is(Toggle::ExtGlob),
+            folds: self.toggles.is(Toggle::NoCaseMatch),
+        }
+    }
+
+    /// The files that a pattern names, without those that `GLOBIGNORE` does.
+    pub fn found_paths(&self, field: &Text) -> Vec<Bytes> {
+        let mut how = Paths {
+            rules: Rules {
+                folds: self.toggles.is(Toggle::NoCaseGlob),
+                ..self.rules()
+            },
+            dots: self.toggles.is(Toggle::DotGlob),
+            deep: self.toggles.is(Toggle::GlobStar),
+        };
+        let ignored = self.value(b"GLOBIGNORE").filter(|_| self.bash);
+        let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
+            return pattern::glob(field, &how);
+        };
+        how.dots = true;
+        let charset = how.rules.charset;
+        let ignored = ignored.split(|&b| b == b':');
+        let ignored: Vec<_> = ignored.map(|text| Pattern::plain(text, charset)).collect();
+        let mut found = pattern::glob(field, &how);
+        found.retain(|path| !ignored.iter().any(|pattern| pattern.matches(path)));
+        found
+    }
+
+    /// Expand a word that stays one field.
+    pub fn expand_text(&mut self, word: &Word) -> Flow<Bytes> {
+        Ok(self.expand_one(&word.0, 0)?.bytes)
+    }
+
+    /// Expand a word that can be a pathname pattern.
+    pub fn expand_path(&mut self, word: &Word) -> Flow<Text> {
+        self.expand_one(&word.0, 0)
+    }
+
+    pub fn expand_pattern(&mut self, word: &Word) -> Flow<Pattern> {
+        let text = self.expand_one(&word.0, 0)?;
+        Ok(Pattern::new(&text, self.rules()))
+    }
+
+    /// Expand a subscript, which is an expression or the key of a map.
+    pub fn expand_subscript(&mut self, parts: &[Part]) -> Flow<Bytes> {
+        Ok(self.expand_one(parts, 0)?.bytes)
+    }
+
+    fn expand_one(&mut self, parts: &[Part], flags: u8) -> Flow<Text> {
+        let mut out = Output::new(false);
+        for part in parts {
+            self.part(part, flags, &mut out)?;
+        }
+        Ok(out.text.without_marks())
+    }
+
+    /// Expand the text of a prompt as if in a here-document.
+    pub fn expand_prompt(&mut self, text: Bytes) -> Flow<Bytes> {
+        if !text.iter().any(|b| b"$`\\".contains(b)) {
+            return Ok(text);
+        }
+        let mut input = Input::fragment(text.clone(), self.line);
+        match Parser::new(&mut input, self).here_text() {
+            Ok(word) => {
+                // A command in the prompt must not change `$?`.
+                let (status, substituted) = (self.status, self.substituted);
+                let prompt = self.expand_text(&word);
+                (self.status, self.substituted) = (status, substituted);
+                prompt
+            }
+            Err(_) => Ok(text),
+        }
+    }
+
+    /// Expand one part. `flags` describe its literal text: `QUOTED` inside
+    /// double quotes, or `SPLIT` in the word of an unquoted `${x-word}`.
+    fn part(&mut self, part: &Part, flags: u8, out: &mut Output) -> Flow<Produced> {
+        let quoted = flags & QUOTED != 0;
+        let result = if quoted { QUOTED } else { SPLIT };
+        match part {
+            Part::Lit(text) => out.text.extend(text, flags),
+            Part::Quoted(text) => {
+                out.text.extend(text, QUOTED);
+                if text.is_empty() {
+                    out.text.mark_empty();
+                }
+            }
+            Part::Tilde(user) => {
+                let home = if user.is_empty() {
+                    self.value(b"HOME")
+                } else {
+                    bu_sys::shell::home_directory(user)
+                };
+                match home {
+                    Some(home) => {
+                        out.text.extend(&home, QUOTED);
+                        if home.is_empty() {
+                            out.text.mark_empty();
+                        }
+                    }
+                    None => {
+                        out.text.push(b'~', flags);
+                        out.text.extend(user, flags);
+                    }
+                }
+            }
+            Part::Double(parts) => {
+                let before = (out.fields.len(), out.text.bytes.len());
+                let mut none = false;
+                for part in parts {
+                    none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
+                }
+                if before == (out.fields.len(), out.text.bytes.len()) {
+                    if none {
+                        return Ok(Produced::NoParameters);
+                    }
+                    out.text.mark_empty();
+                }
+            }
+            Part::Command(list) => {
+                let text = self.substitute(list)?;
+                out.text.extend(&text, result);
+            }
+            Part::Arith(parts) => {
+                let value = self.calculate(parts)?;
+                out.text.extend(value.to_string().as_bytes(), result);
+            }
+            Part::Param(param) => return self.param(param, flags, out),
+            Part::Process { list, read } => {
+                let name = self.process(list, *read)?;
+                out.text.extend(name.as_bytes(), QUOTED);
+            }
+            // Only a word that makes several has these.
+            Part::Brace(_) | Part::Raw(_) => out.text.extend(&written(part), flags),
+        }
+        Ok(Produced::Something)
+    }
+
+    /// Expand an arithmetic expression and evaluate it.
+    pub fn calculate(&mut self, parts: &[Part]) -> Flow<i64> {
+        self.calculate_for(parts)?
+            .map_err(|message| self.arithmetic_error(&message, b""))
+    }
+
+    /// The same, with the error of the expression as a message.
+    pub fn calculate_for(&mut self, parts: &[Part]) -> Flow<Result<i64, Bytes>> {
+        if let [Part::Lit(text)] = parts {
+            return Ok(arith::evaluate(text, self));
+        }
+        let text = self.expand_one(parts, 0)?;
+        let made: Vec<_> = text.flags.iter().map(|&f| f == SPLIT).collect();
+        Ok(arith::evaluate_expanded(&text.bytes, &made, self))
+    }
+
+    /// Evaluate a subscript to read an element. One that is out of range
+    /// writes a message and has no key.
+    pub fn read_key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
+        if self.is_map(name) || !self.bash && subscript.is_empty() {
+            return self.key(name, subscript).map(Some);
+        }
+        if subscript.trim_ascii().is_empty() {
+            return self.key(name, subscript).map(Some);
+        }
+        let index = self.evaluate_text(subscript, b"")?;
+        let key = self.index(name, index).map(Key::Index);
+        if key.is_none() && self.bash {
+            self.error_about(name, "bad array subscript");
+        }
+        Ok(key)
+    }
+
+    /// The value of an element for `${name[subscript]}`.
+    fn read_element(&mut self, name: &[u8], subscript: &[Part]) -> Flow<Option<Bytes>> {
+        let name = self.follow(name).0;
+        let subscript = self.expand_subscript(subscript)?;
+        let key = self.read_key(&name, &subscript)?;
+        Ok(key.and_then(|key| self.element(&name, &key)))
+    }
+
+    /// The value of a parameter other than the lists.
+    fn parameter(&mut self, name: &Name) -> Flow<Option<Bytes>> {
+        Ok(match name {
+            Name::Element(name, subscript) => return self.read_element(name, subscript),
+            Name::Elements(..) => None,
+            Name::Var(name) => self.value(name),
+            Name::Positional(0) => Some(self.name.clone()),
+            Name::Positional(n) => self.parameters.get(n - 1).cloned(),
+            Name::Special(b) => Some(match b {
+                b'#' => self.parameters.len().to_string().into(),
+                b'?' => self.status.to_string().into(),
+                b'$' => self.pid.to_string().into(),
+                b'!' => match self.background {
+                    Some(pid) => pid.to_string().into(),
+                    None => return Ok(None),
+                },
+                _ => self.flags(),
+            }),
+        })
+    }
+
+    fn param(&mut self, param: &Param, flags: u8, out: &mut Output) -> Flow<Produced> {
+        match &param.op {
+            Op::Bad(text) => {
+                self.error(&[b"${", &text[..], b": bad substitution"].concat());
+                return Err(self.abort());
+            }
+            Op::Keys => {
+                let Name::Elements(name, every) = &param.name else {
+                    return Ok(Produced::Something);
+                };
+                let keys = self.elements(name).into_iter().map(|(key, _)| key.text());
+                return self.emit(*every, keys.collect(), flags, out);
+            }
+            Op::Names(every) => {
+                let Name::Var(prefix) = &param.name else {
+                    return Ok(Produced::Something);
+                };
+                let set = |name: &&Bytes| {
+                    let set = |v: &crate::shell::Variable| !matches!(v.value, Value::Unset);
+                    name.starts_with(prefix) && self.variables.get(*name).is_some_and(set)
+                };
+                let mut names: Vec<_> = self.variables.keys().filter(set).cloned().collect();
+                names.sort_unstable();
+                return self.emit(*every, names, flags, out);
+            }
+            _ => {}
+        }
+        if !param.indirect {
+            return self.operate(&param.name, &param.op, flags, out);
+        }
+        // For a name reference, this is the name that it has.
+        if let Name::Var(name) = &param.name {
+            let reference = self.variables.get(name).filter(|v| v.reference);
+            if let Some(target) = reference.and_then(|v| v.text()).cloned() {
+                let result = if flags & QUOTED != 0 { QUOTED } else { SPLIT };
+                out.text.extend(&target, result);
+                return Ok(Produced::Something);
+            }
+        }
+        let value = match &param.name {
+            Name::Special(b'@' | b'*') => Some(self.parameters.join(&b' ')),
+            name => self.parameter(name)?,
+        };
+        let Some(value) = value else {
+            if matches!(param.op, Op::Test { .. }) {
+                return self.operate(&Name::Var(Vec::new()), &param.op, flags, out);
+            }
+            self.error_about(&spelled(&param.name), "invalid indirect expansion");
+            return Err(self.abort());
+        };
+        let Some(name) = self.named(&value)? else {
+            self.error_about(&value, "invalid variable name");
+            return Err(self.abort());
+        };
+        self.operate(&name, &param.op, flags, out)
+    }
+
+    /// The parameter that a string names.
+    fn named(&mut self, text: &[u8]) -> Flow<Option<Name>> {
+        if !text.is_empty() && text.iter().all(u8::is_ascii_digit) {
+            let number = std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
+            return Ok(Some(Name::Positional(number.unwrap_or(usize::MAX))));
+        }
+        if let [b] = text {
+            if b"@*#?-$!".contains(b) {
+                return Ok(Some(Name::Special(*b)));
+            }
+        }
+        Ok(match split_reference(text) {
+            None => None,
+            Some((name, None)) => Some(Name::Var(name.to_vec())),
+            Some((name, Some([every @ (b'@' | b'*')]))) => {
+                Some(Name::Elements(name.to_vec(), *every))
+            }
+            Some((name, Some(subscript))) => {
+                let real = self.follow(name).0;
+                let subscript = self.subscript_text(&real, subscript)?;
+                Some(Name::Element(name.to_vec(), vec![Part::Quoted(subscript)]))
+            }
+        })
+    }
+
+    /// What a parameter stands for before its operation.
+    fn values(&mut self, name: &Name, op: &Op) -> Flow<Values> {
+        Ok(match name {
+            Name::Special(b @ (b'@' | b'*')) => {
+                let mut list = self.parameters.clone();
+                if let Op::Slice { .. } = op {
+                    list.insert(0, self.name.clone());
+                }
+                Values::Every(*b, list)
+            }
+            Name::Elements(name, b) => Values::Every(*b, self.element_values(name)),
+            name => Values::One(self.parameter(name)?),
+        })
+    }
+
+    /// Expand a parameter with its operation.
+    fn operate(&mut self, name: &Name, op: &Op, flags: u8, out: &mut Output) -> Flow<Produced> {
+        let quoted = flags & QUOTED != 0;
+        let result = if quoted { QUOTED } else { SPLIT };
+        if let (Op::Length, Name::Elements(name, _)) = (op, name) {
+            let count = self.element_count(name).to_string();
+            out.text.extend(count.as_bytes(), result);
+            return Ok(Produced::Something);
+        }
+        let values = self.values(name, op)?;
+        if let Op::Test {
+            colon,
+            action,
+            word,
+        } = op
+        {
+            let missing = match &values {
+                Values::One(None) => true,
+                Values::One(Some(value)) => *colon && value.is_empty(),
+                Values::Every(_, list) => {
+                    let blank = list.len() == 1 && list[0].is_empty();
+                    list.is_empty() || *colon && blank
+                }
+            };
+            match (action, missing) {
+                (b'+', true) => return Ok(Produced::Something),
+                (b'+', false) | (b'-', true) => {
+                    let flags = if quoted { QUOTED } else { SPLIT };
+                    for part in &word.0 {
+                        self.part(part, flags, out)?;
+                    }
+                    return Ok(Produced::Something);
+                }
+                (b'=', true) => {
+                    let place = match name {
+                        Name::Var(name) if !name.is_empty() => Some(self.place(name, None)?),
+                        Name::Element(name, subscript) => {
+                            let subscript = self.expand_subscript(subscript)?;
+                            Some(self.place(name, Some(&subscript))?)
+                        }
+                        _ => None,
+                    };
+                    let Some(place) = place else {
+                        let name = [b"$", &spelled(name)[..]].concat();
+                        self.error_about(&name, "cannot assign in this way");
+                        return Err(self.abort());
+                    };
+                    let value = self.expand_one(&word.0, flags & QUOTED)?.bytes;
+                    self.put(&place, value, false)?;
+                    let value = self.place_value(&place).unwrap_or_default();
+                    out.text.extend(&value, result);
+                    return Ok(Produced::Something);
+                }
+                (_, true) => {
+                    let mut message = self.expand_one(&word.0, flags & QUOTED)?.bytes;
+                    if word.0.is_empty() {
+                        message = if *colon {
+                            b"parameter null or not set".to_vec()
+                        } else {
+                            b"parameter not set".to_vec()
+                        };
+                    }
+                    self.error(&[&spelled(name)[..], b": ", &message].concat());
+                    return Err(self.fail_expansion());
+                }
+                _ => {}
+            }
+        }
+        match values {
+            Values::One(value) => {
+                if value.is_none() && self.option(Opt::NoUnset) && !matches!(op, Op::Test { .. }) {
+                    let mut text = spelled(name);
+                    if matches!(name, Name::Positional(_) | Name::Special(_)) {
+                        text.insert(0, b'$');
+                    }
+                    self.error_about(&text, "unbound variable");
+                    return Err(self.fail_expansion());
+                }
+                let value = match op {
+                    Op::Transform(letter) => self.transform_one(name, value, *letter)?,
+                    _ => {
+                        let mut value = vec![value.unwrap_or_default()];
+                        self.change(op, &mut value)?;
+                        value.pop()
+                    }
+                };
+                out.text.extend(&value.unwrap_or_default(), result);
+                Ok(Produced::Something)
+            }
+            Values::Every(_, list) if matches!(op, Op::Length) => {
+                out.text.extend(list.len().to_string().as_bytes(), result);
+                Ok(Produced::Something)
+            }
+            Values::Every(every, mut list) => {
+                match op {
+                    Op::Transform(letter) => list = self.transform_every(name, list, *letter)?,
+                    Op::Slice { offset, length } => {
+                        list = self.slice_list(name, list, offset, length.as_deref())?;
+                    }
+                    _ => self.change(op, &mut list)?,
+                }
+                self.emit(every, list, flags, out)
+            }
+        }
+    }
+
+    /// Put the words of a list in the output.
+    fn emit(&mut self, every: u8, values: Vec<Bytes>, flags: u8, out: &mut Output) -> Flow<Produced> {
+        let quoted = flags & QUOTED != 0;
+        let result = if quoted { QUOTED } else { SPLIT };
+        if values.is_empty() {
+            return Ok(if every == b'@' && out.splits {
+                Produced::NoParameters
+            } else {
+                Produced::Something
+            });
+        }
+        let separate = out.splits && (every == b'@' || !quoted);
+        let ifs = self.value(b"IFS").unwrap_or_else(|| b" ".to_vec());
+        let joint = match every {
+            b'@' => b" ",
+            _ => &ifs[..self.charset().first(&ifs)],
+        };
+        for (i, value) in values.iter().enumerate() {
+            if i > 0 && separate {
+                out.next_field();
+            } else if i > 0 {
+                out.text.extend(joint, result);
+            }
+            out.text.extend(value, result);
+            if separate && quoted && value.is_empty() {
+                out.text.mark_empty();
+            }
+        }
+        Ok(Produced::Something)
+    }
+
+    /// Apply an operation to each value.
+    fn change(&mut self, op: &Op, values: &mut [Bytes]) -> Flow {
+        match op {
+            Op::Length => {
+                for value in values {
+                    *value = self.charset().units(value).count().to_string().into();
+                }
+            }
+            Op::Trim {
+                suffix,
+                longest,
+                pattern,
+            } => {
+                let pattern = self.expand_pattern(pattern)?;
+                for value in values {
+                    *value = pattern.trim(value, *suffix, *longest).to_vec();
+                }
+            }
+            Op::Slice { offset, length } => {
+                let offset = self.calculate(offset)?;
+                let length = match length {
+                    Some(length) => Some(self.calculate(length)?),
+                    None => None,
+                };
+                for value in values {
+                    match operations::slice(value, offset, length, self.charset()) {
+                        Ok(part) => *value = part,
+                        Err(length) => return Err(self.negative_length(length)),
+                    }
+                }
+            }
+            Op::Replace {
+                place,
+                pattern,
+                text,
+            } => {
+                let pattern = self.expand_pattern(pattern)?;
+                let pieces = self.replacement(text)?;
+                for value in values {
+                    *value = operations::replace(value, *place, &pattern, &pieces);
+                }
+            }
+            Op::Case {
+                letter,
+                all,
+                pattern,
+            } => {
+                let pattern = match &pattern.0[..] {
+                    [] => None,
+                    _ => Some(self.expand_pattern(pattern)?),
+                };
+                let charset = self.charset();
+                for value in values {
+                    *value =
+                        operations::change_case(value, *letter, *all, pattern.as_ref(), charset);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn negative_length(&mut self, length: i64) -> crate::shell::Unwind {
+        self.error_about(length.to_string().as_bytes(), "substring expression < 0");
+        self.abort()
+    }
+
+    /// `${array[@]:offset:length}` and `${@:offset:length}`. The offset is a
+    /// subscript, and the length counts elements.
+    fn slice_list(
+        &mut self,
+        name: &Name,
+        list: Vec<Bytes>,
+        offset: &[Part],
+        length: Option<&[Part]>,
+    ) -> Flow<Vec<Bytes>> {
+        let offset = self.calculate(offset)?;
+        let length = match length {
+            Some(length) => Some(self.calculate(length)?),
+            None => None,
+        };
+        if let Some(length) = length.filter(|length| *length < 0) {
+            return Err(self.negative_length(length));
+        }
+        let count = length.map_or(usize::MAX, |length| length as usize);
+        let indexes = match name {
+            Name::Elements(name, _) if !self.is_map(name) => {
+                let elements = self.elements(name).into_iter();
+                let indexes = elements.map(|(key, _)| match key {
+                    Key::Index(index) => index,
+                    Key::Name(_) => 0,
+                });
+                indexes.collect()
+            }
+            _ => (0..list.len() as u64).collect::<Vec<_>>(),
+        };
+        let end = indexes.last().map_or(0, |last| *last as i64 + 1);
+        let start = if offset < 0 { offset + end } else { offset };
+        if start < 0 {
+            return Ok(Vec::new());
+        }
+        let kept = indexes.into_iter().zip(list);
+        let kept = kept.filter(|(index, _)| *index as i64 >= start);
+        Ok(kept.map(|(_, value)| value).take(count).collect())
+    }
+
+    /// The replacement of `${name/pattern/text}`, in pieces. What the pattern
+    /// matched goes between them, which `&` stands for.
+    fn replacement(&mut self, word: &Word) -> Flow<Vec<Bytes>> {
+        let text = self.expand_one(&word.0, 0)?;
+        if !self.toggles.is(Toggle::PatSub) {
+            return Ok(vec![text.bytes]);
+        }
+        let mut pieces = vec![Vec::new()];
+        let mut i = 0;
+        while let Some(&b) = text.bytes.get(i) {
+            let plain = !text.is_quoted(i);
+            let next = text.bytes.get(i + 1).filter(|_| plain && b == b'\\');
+            i += 1;
+            if plain && b == b'&' {
+                pieces.push(Vec::new());
+                continue;
+            }
+            let byte = match next {
+                Some(b'&' | b'\\') => {
+                    i += 1;
+                    text.bytes[i - 1]
+                }
+                _ => b,
+            };
+            pieces.last_mut().into_iter().for_each(|p| p.push(byte));
+        }
+        Ok(pieces)
+    }
+
+    /// The attributes of a variable, for `${name@a}` and `${name@A}`.
+    fn attributes(&self, name: &Name) -> Option<String> {
+        let (Name::Var(name) | Name::Element(name, _) | Name::Elements(name, _)) = name else {
+            return Some(String::new());
+        };
+        self.with_variable(name, |v| v.attributes())
+    }
+
+    fn variable_name(&self, name: &Name) -> Option<Bytes> {
+        match name {
+            Name::Var(name) | Name::Element(name, _) | Name::Elements(name, _) => {
+                Some(self.follow(name).0)
+            }
+            _ => None,
+        }
+    }
+
+    /// `${name@letter}` for one value.
+    fn transform_one(&mut self, name: &Name, value: Option<Bytes>, letter: u8) -> Flow<Option<Bytes>> {
+        let charset = self.charset();
+        if letter == b'a' {
+            return Ok(self.attributes(name).map(Into::into));
+        }
+        if letter == b'A' {
+            let Some(own) = self.variable_name(name) else {
+                return Ok(value.map(|value| quote::always(&value, charset)));
+            };
+            let attributes = self.attributes(name).unwrap_or_default();
+            if value.is_none() && attributes.is_empty() {
+                return Ok(None);
+            }
+            let mut text = own;
+            if !attributes.is_empty() {
+                text.splice(0..0, format!("declare -{attributes} ").bytes());
+            }
+            if let Some(value) = value {
+                text.push(b'=');
+                text.extend(quote::always(&value, charset));
+            }
+            return Ok(Some(text));
+        }
+        match value {
+            Some(value) => self.transform(value, letter).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn transform(&mut self, value: Bytes, letter: u8) -> Flow<Bytes> {
+        let charset = self.charset();
+        Ok(match letter {
+            b'Q' | b'K' | b'k' => quote::always(&value, charset),
+            b'U' => operations::change_case(&value, b'^', true, None, charset),
+            b'u' => operations::change_case(&value, b'^', false, None, charset),
+            b'L' => operations::change_case(&value, b',', true, None, charset),
+            b'E' => {
+                let mut source = Vec::new();
+                let mut bytes = value.iter();
+                while let Some(&b) = bytes.next() {
+                    source.extend((b == b'\'').then_some(b'\\'));
+                    source.push(b);
+                    source.extend(bytes.next().filter(|_| b == b'\\'));
+                }
+                source.push(b'\'');
+                let mut input = Input::fragment(source, self.line);
+                Parser::new(&mut input, self).escapes().unwrap_or(value)
+            }
+            b'P' => self.expand_shown_prompt(value)?,
+            _ => value,
+        })
+    }
+
+    /// `${array[@]@letter}` and `${@@letter}`.
+    fn transform_every(&mut self, name: &Name, list: Vec<Bytes>, letter: u8) -> Flow<Vec<Bytes>> {
+        let charset = self.charset();
+        let array = match name {
+            Name::Elements(name, _) => Some(self.follow(name).0),
+            _ => None,
+        };
+        match (letter, array) {
+            (b'A', None) => {
+                let words = list.iter().map(|value| quote::always(value, charset));
+                let words: Vec<_> = words.collect();
+                Ok(vec![[&b"set -- "[..], &words.join(&b' ')].concat()])
+            }
+            (b'A', Some(array)) => {
+                let text = self.with_variable(&array, |v| v.declaration(&array, charset));
+                Ok(text.into_iter().collect())
+            }
+            (b'a', _) => {
+                let attributes = self.attributes(name).unwrap_or_default();
+                Ok(list.iter().map(|_| attributes.clone().into()).collect())
+            }
+            (b'K' | b'k', Some(array)) => {
+                let is_map = self.is_map(&array);
+                let elements = self.elements(&array);
+                if letter == b'k' {
+                    let words = elements.into_iter().flat_map(|(key, value)| [key.text(), value]);
+                    return Ok(words.collect());
+                }
+                let mut text = Vec::new();
+                for (i, (key, value)) in elements.into_iter().enumerate() {
+                    if i > 0 && !is_map {
+                        text.push(b' ');
+                    }
+                    match key {
+                        Key::Index(index) => text.extend(index.to_string().bytes()),
+                        Key::Name(key) => text.extend(quote::key(&key, charset)),
+                    }
+                    text.push(b' ');
+                    text.extend(quote::value(&value, charset));
+                    if is_map {
+                        text.push(b' ');
+                    }
+                }
+                Ok(vec![text])
+            }
+            _ => {
+                let values = list.into_iter();
+                values.map(|value| self.transform(value, letter)).collect()
+            }
+        }
+    }
+
+    /// Report a name that cannot be a variable.
+    pub fn check_name(&mut self, command: &str, name: &[u8]) -> bool {
+        if is_name(name) {
+            return true;
+        }
+        let mut message = Vec::new();
+        if !command.is_empty() {
+            message.extend(command.as_bytes());
+            message.extend(b": ");
+        }
+        message.push(b'`');
+        message.extend(name);
+        message.extend(b"': not a valid identifier");
+        self.error(&message);
+        false
+    }
+
+    /// Split a line for `read` into at most `count` fields. The last one
+    /// keeps the separators inside it. `escaped` marks literal bytes.
+    pub fn split_line(&self, line: &[u8], escaped: &[bool], count: usize) -> Vec<Bytes> {
+        let ifs = self.value(b"IFS");
+        let separators = Separators::new(ifs.as_deref(), self.charset());
+        let flags = escaped.iter().map(|&e| if e { QUOTED } else { SPLIT });
+        let text = Text {
+            bytes: line.to_vec(),
+            flags: flags.collect(),
+        };
+        let len = line.len();
+        let skip = |mut i| {
+            while separators.is_blank(&text, i) {
+                i += 1;
+            }
+            i
+        };
+        let mut fields = Vec::new();
+        let mut i = skip(0);
+        while i < len && fields.len() + 1 < count {
+            let start = i;
+            while i < len && !separators.is_blank(&text, i) && separators.other(&text, i).is_none()
+            {
+                i += 1;
+            }
+            fields.push(line[start..i].to_vec());
+            i = skip(i);
+            if let Some(width) = separators.other(&text, i) {
+                i = skip(i + width);
+            }
+        }
+        if i < len {
+            let mut end = len;
+            while end > i && separators.is_blank(&text, end - 1) {
+                end -= 1;
+            }
+            // One field with a final separator drops it, as splitting does.
+            let mut rest = Vec::new();
+            separators.split(&text.range(i, end), &mut rest);
+            if let [only] = &rest[..] {
+                end = i + only.bytes.len();
+            }
+            fields.push(line[i..end].to_vec());
+        }
+        fields
+    }
+}
+
+fn spelled(name: &Name) -> Bytes {
+    match name {
+        Name::Var(name) => name.clone(),
+        Name::Positional(n) => n.to_string().into(),
+        Name::Special(b) => vec![*b],
+        Name::Element(name, subscript) => {
+            [&name[..], b"[", &written_all(subscript), b"]"].concat()
+        }
+        Name::Elements(name, every) => [&name[..], b"[", &[*every], b"]"].concat(),
+    }
+}
+
+/// About how a word was written, for a message.
+pub fn written_all(parts: &[Part]) -> Bytes {
+    parts.iter().flat_map(written).collect()
+}
+
+fn written(part: &Part) -> Bytes {
+    match part {
+        Part::Lit(text) | Part::Quoted(text) | Part::Raw(text) => text.clone(),
+        Part::Tilde(user) => [b"~", &user[..]].concat(),
+        Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
+        Part::Param(param) => match (&param.name, &param.op) {
+            (Name::Var(_) | Name::Special(_), Op::Value) if !param.indirect => {
+                [&b"$"[..], &spelled(&param.name)].concat()
+            }
+            (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
+        },
+        Part::Command(_) => b"$(...)".to_vec(),
+        Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
+        Part::Process { read, .. } => if *read { b"<(...)" } else { b">(...)" }.to_vec(),
+        Part::Brace(Brace::List(list)) => {
+            let words: Vec<_> = list.iter().map(|parts| written_all(parts)).collect();
+            [&b"{"[..], &words.join(&b','), b"}"].concat()
+        }
+        Part::Brace(Brace::Numbers { first, last, .. }) => format!("{{{first}..{last}}}").into(),
+        Part::Brace(Brace::Letters { first, last, .. }) => {
+            [b"{", &[*first][..], b"..", &[*last], b"}"].concat()
+        }
+    }
+}

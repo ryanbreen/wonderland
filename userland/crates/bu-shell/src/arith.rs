@@ -1,14 +1,18 @@
 //! Arithmetic expansion: C's signed integer expressions on 64-bit values,
 //! POSIX.1-2024 XCU 2.6.4.
-use crate::{ast::Bytes, condition::MATCHES};
+use crate::{ast::Bytes, variables::Key};
 
 /// The variables an expression reads and assigns.
 pub trait Variables {
     /// The value, or an error when `set -u` rejects an unset name.
     fn value(&mut self, name: &[u8]) -> Result<Option<Bytes>, Bytes>;
     fn assign(&mut self, name: &[u8], value: i64) -> Result<(), Bytes>;
-    /// An element of `BASH_REMATCH`, the one name with subscripts.
-    fn matched(&self, index: i64) -> Option<Bytes>;
+    /// Whether the name can have a subscript.
+    fn is_array(&self, name: &[u8]) -> bool;
+    /// What a subscript stands for. There is none if it is out of range.
+    fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes>;
+    fn element(&mut self, name: &[u8], key: &Key) -> Result<Option<Bytes>, Bytes>;
+    fn assign_element(&mut self, name: &[u8], key: &Key, value: i64) -> Result<(), Bytes>;
     /// Whether another level of nesting no longer fits on the stack.
     fn deep(&self) -> bool;
 }
@@ -19,8 +23,17 @@ pub const UNBOUND: &[u8] = b": unbound variable";
 /// A value can be an expression that names other variables, or itself.
 const MAX_DEPTH: usize = 64;
 
+/// A variable or an element. A subscript that is out of range has no key.
+enum Target {
+    Whole(Bytes),
+    Element(Bytes, Option<Key>),
+}
+
 struct Reader<'a> {
     text: &'a [u8],
+    /// Which bytes came from expansions, where a bracket ends no subscript.
+    /// It is empty if there are none.
+    made: &'a [bool],
     pos: usize,
     /// The current token, for a message.
     token: usize,
@@ -55,12 +68,24 @@ const OPERATORS: [(&str, u8); 19] = [
 const POWER: u8 = 12;
 
 pub fn evaluate(text: &[u8], variables: &mut dyn Variables) -> Value {
-    evaluate_at(text, variables, 0)
+    evaluate_at(text, &[], variables, 0)
 }
 
-fn evaluate_at(text: &[u8], variables: &mut dyn Variables, depth: usize) -> Value {
+/// Evaluate text after its expansions. `made` says which bytes came from them.
+pub fn evaluate_expanded(text: &[u8], made: &[bool], variables: &mut dyn Variables) -> Value {
+    evaluate_at(text, made, variables, 0)
+}
+
+fn evaluate_at(
+    text: &[u8],
+    made: &[bool],
+    variables: &mut dyn Variables,
+    depth: usize,
+) -> Value {
+    let start = text.len() - text.trim_ascii_start().len();
     let mut reader = Reader {
-        text: text.trim_ascii_start(),
+        text: &text[start..],
+        made: made.get(start..).unwrap_or_default(),
         pos: 0,
         token: 0,
         variables,
@@ -156,16 +181,18 @@ impl Reader<'_> {
         if let Some(name) = self.name() {
             let start = self.pos;
             self.pos += name.len();
+            let subscript = self.subscript(&name)?;
             if let Some(operator) = self.assigns() {
+                let target = self.target(name, subscript, live)?;
                 self.token = self.pos;
                 self.pos += operator.len() + 1;
                 let mut value = self.assignment(live)?;
                 if live {
                     if !operator.is_empty() {
-                        let old = self.variable(&name)?;
+                        let old = self.read(&target)?;
                         value = self.apply(operator, old, value)?;
                     }
-                    self.variables.assign(&name, value)?;
+                    self.write(&target, value)?;
                 }
                 return Ok(value);
             }
@@ -265,7 +292,9 @@ impl Reader<'_> {
                 if let Some(name) = self.name() {
                     self.token = self.pos;
                     self.pos += name.len();
-                    return self.step(&name, step, live);
+                    let subscript = self.subscript(&name)?;
+                    let target = self.target(name, subscript, live)?;
+                    return self.step(&target, step, live);
                 }
                 // Without a name these are two signs.
                 self.pos = start;
@@ -294,16 +323,15 @@ impl Reader<'_> {
         if let Some(name) = self.name() {
             self.token = self.pos;
             self.pos += name.len();
-            if name == MATCHES && self.text.get(self.pos) == Some(&b'[') {
-                return self.element(live);
-            }
+            let subscript = self.subscript(&name)?;
+            let target = self.target(name, subscript, live)?;
             for (operator, step) in [("++", 1), ("--", -1)] {
                 if self.take(operator) {
-                    let new = self.step(&name, step, live)?;
+                    let new = self.step(&target, step, live)?;
                     return Ok(new.wrapping_sub(step));
                 }
             }
-            return if live { self.variable(&name) } else { Ok(0) };
+            return if live { self.read(&target) } else { Ok(0) };
         }
         match self.peek() {
             Some(b) if b.is_ascii_digit() => self.number(),
@@ -316,35 +344,83 @@ impl Reader<'_> {
         }
     }
 
-    /// The value of an element, from its bracket on.
-    fn element(&mut self, live: bool) -> Value {
-        let name = self.token;
-        self.pos += 1;
-        let empty = self.starts("]");
-        let index = if empty { 0 } else { self.comma(live)? };
-        if empty || !self.take("]") {
-            self.token = name;
-            return self.fail("bad array subscript");
+    /// Read the subscript after a name, if there is one. Quotes in it that
+    /// were in the source have done their work.
+    fn subscript(&mut self, name: &[u8]) -> Result<Option<Bytes>, Bytes> {
+        if self.text.get(self.pos) != Some(&b'[') || !self.variables.is_array(name) {
+            return Ok(None);
         }
-        match self.variables.matched(index).filter(|_| live) {
-            Some(text) => self.contents(&text),
-            None => Ok(0),
+        let made = |i: usize| self.made.get(i).copied().unwrap_or(false);
+        let (mut depth, mut quote) = (0, None);
+        let mut subscript = Vec::new();
+        for i in self.pos + 1..self.text.len() {
+            let b = self.text[i];
+            match b {
+                _ if made(i) => {}
+                _ if quote == Some(b) => {
+                    quote = None;
+                    continue;
+                }
+                _ if quote.is_some() => {}
+                b'\'' | b'"' => {
+                    quote = Some(b);
+                    continue;
+                }
+                b'[' => depth += 1,
+                b']' if depth == 0 => {
+                    if subscript.is_empty() {
+                        break;
+                    }
+                    self.pos = i + 1;
+                    return Ok(Some(subscript));
+                }
+                b']' => depth -= 1,
+                _ => {}
+            }
+            subscript.push(b);
         }
+        self.token = self.pos - name.len();
+        self.fail("bad array subscript")
     }
 
-    fn step(&mut self, name: &[u8], step: i64, live: bool) -> Value {
+    fn target(&mut self, name: Bytes, subscript: Option<Bytes>, live: bool) -> Result<Target, Bytes> {
+        Ok(match subscript {
+            Some(subscript) => {
+                let key = if live {
+                    self.variables.key(&name, &subscript)?
+                } else {
+                    None
+                };
+                Target::Element(name, key)
+            }
+            None => Target::Whole(name),
+        })
+    }
+
+    fn step(&mut self, target: &Target, step: i64, live: bool) -> Value {
         if !live {
             return Ok(0);
         }
-        let value = self.variable(name)?.wrapping_add(step);
-        self.variables.assign(name, value)?;
+        let value = self.read(target)?.wrapping_add(step);
+        self.write(target, value)?;
         Ok(value)
     }
 
-    fn variable(&mut self, name: &[u8]) -> Value {
-        match self.variables.value(name)? {
-            Some(text) => self.contents(&text),
-            None => Ok(0),
+    fn read(&mut self, target: &Target) -> Value {
+        let text = match target {
+            Target::Whole(name) => self.variables.value(name)?,
+            Target::Element(name, Some(key)) => self.variables.element(name, key)?,
+            Target::Element(_, None) => None,
+        };
+        text.map_or(Ok(0), |text| self.contents(&text))
+    }
+
+    fn write(&mut self, target: &Target, value: i64) -> Result<(), Bytes> {
+        match target {
+            Target::Whole(name) => self.variables.assign(name, value),
+            Target::Element(name, Some(key)) => self.variables.assign_element(name, key, value),
+            // The message is already written.
+            Target::Element(_, None) => Err(Vec::new()),
         }
     }
 
@@ -356,7 +432,7 @@ impl Reader<'_> {
         if self.depth == MAX_DEPTH {
             return self.fail("expression recursion level exceeded");
         }
-        evaluate_at(text, self.variables, self.depth + 1)
+        evaluate_at(text, &[], self.variables, self.depth + 1)
     }
 
     fn number(&mut self) -> Value {
@@ -418,7 +494,7 @@ fn digit(b: u8, radix: i64) -> Option<i64> {
 }
 
 /// A decimal value that does not start with 0, which is the usual variable.
-fn plain_number(text: &str) -> Option<i64> {
+pub fn plain_number(text: &str) -> Option<i64> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     if digits.starts_with('0') && digits.len() > 1 || digits.starts_with('+') {
         return None;

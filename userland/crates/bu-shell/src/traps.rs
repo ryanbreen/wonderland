@@ -4,7 +4,7 @@ use crate::{
     builtins::{failed, letters, usage, write_out},
     input::{Host, Input},
     quote,
-    shell::{Flow, Shell, Unwind},
+    shell::{Flow, Opt, Shell, Unwind},
 };
 use bu_diag::TROUBLE;
 use bu_sys::{
@@ -20,6 +20,11 @@ use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
 /// The condition `EXIT` in the place of a signal number.
 const EXIT: i32 = 0;
 const SIGNALS: RangeInclusive<i32> = 1..=64;
+/// The conditions that only bash has.
+pub const DEBUG: i32 = 65;
+pub const ERR: i32 = 66;
+pub const RETURN: i32 = 67;
+const PSEUDO: [(i32, &str); 3] = [(DEBUG, "DEBUG"), (ERR, "ERR"), (RETURN, "RETURN")];
 
 /// These end a shell. One with an action for EXIT runs it first.
 const FATAL: [i32; 8] = [
@@ -72,6 +77,10 @@ pub struct Traps {
     exiting: bool,
     /// Whether a signal that ends the shell waits, as with an action for EXIT.
     held: bool,
+    /// Whether there is an action for a condition that only bash has.
+    pub pseudo: bool,
+    /// The ones of those whose action runs.
+    busy: Vec<i32>,
 }
 
 /// The name of a condition without its prefix. A real-time signal is named
@@ -81,6 +90,9 @@ pub fn name(number: i32) -> Cow<'static, str> {
     let (first, last) = (*range.start(), *range.end());
     if number == EXIT {
         return "EXIT".into();
+    }
+    if let Some((_, name)) = PSEUDO.iter().find(|(own, _)| *own == number) {
+        return (*name).into();
     }
     if range.contains(&number) {
         return match (number - first, last - number) {
@@ -95,6 +107,21 @@ pub fn name(number: i32) -> Cow<'static, str> {
         return number.to_string().into();
     }
     name.strip_prefix("SIG").unwrap_or(name).into()
+}
+
+/// The numbers and names of the signals in five columns.
+pub fn signal_table() -> String {
+    let mut text = String::new();
+    let last = named().last();
+    for (i, number) in named().enumerate() {
+        let end = if i % 5 == 4 || Some(number) == last {
+            '\n'
+        } else {
+            '\t'
+        };
+        text += &format!("{number:2}) SIG{}{end}", name(number));
+    }
+    text
 }
 
 /// The signals that have names here, in order.
@@ -132,7 +159,7 @@ fn real_time(name: &[u8]) -> Option<i32> {
 /// action for SIGKILL and SIGSTOP too, but to set one here is not an error.
 fn reserved(number: i32) -> bool {
     let mut action = Sigaction::default_action();
-    !matches!(number, EXIT | SIGKILL | SIGSTOP)
+    !matches!(number, EXIT | SIGKILL | SIGSTOP | DEBUG..=RETURN)
         && sigaction(number, None, Some(&mut action)).is_err()
 }
 
@@ -168,6 +195,8 @@ impl Default for Traps {
             set: SignalSet::default(),
             exiting: false,
             held: false,
+            pseudo: false,
+            busy: Vec::new(),
         }
     }
 }
@@ -304,11 +333,14 @@ impl Traps {
     }
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach
-    /// it.
-    pub fn enter_child(&mut self, muted: bool) {
+    /// it. The conditions of `kept` keep their actions.
+    pub fn enter_child(&mut self, muted: bool, kept: &[i32]) {
         let own = std::mem::take(&mut self.actions);
-        let ignored = own.iter().filter(|(_, action)| action.is_empty());
-        self.actions = ignored.map(|(&n, _)| (n, Bytes::new())).collect();
+        let ignored = own
+            .iter()
+            .filter(|(number, action)| action.is_empty() || kept.contains(number));
+        self.actions = ignored.map(|(&n, action)| (n, action.clone())).collect();
+        self.find_pseudo();
         self.inherited = Some(own);
         self.session = Session::default();
         self.children = false;
@@ -332,9 +364,20 @@ impl Traps {
         self.inherited = Some(self.actions.clone());
     }
 
+    fn find_pseudo(&mut self) {
+        self.pseudo = self.actions.range(DEBUG..).next().is_some();
+    }
+
     /// Set the action of a condition, or go back to the default without one.
     fn set(&mut self, number: i32, action: Option<&[u8]>) {
         self.inherited = None;
+        if number >= DEBUG {
+            match action {
+                Some(action) => self.actions.insert(number, action.to_vec()),
+                None => self.actions.remove(&number),
+            };
+            return self.find_pseudo();
+        }
         if number != EXIT && self.locked && self.starts_ignored(number) {
             return;
         }
@@ -430,7 +473,9 @@ impl Shell {
             };
             let action = self.traps.actions.get(&number);
             if let Some(action) = action.filter(|action| !action.is_empty()).cloned() {
+                let statuses = self.statuses.clone();
                 self.run_action(action)?;
+                self.statuses = statuses;
                 continue;
             }
             match number {
@@ -446,6 +491,58 @@ impl Shell {
         Ok(())
     }
 
+    /// The conditions whose actions a function or a subshell has too.
+    pub fn kept_traps(&self, trace: bool) -> Vec<i32> {
+        let mut kept = Vec::new();
+        kept.extend(self.option(Opt::ErrTrace).then_some(ERR));
+        if trace || self.option(Opt::FuncTrace) {
+            kept.extend([DEBUG, RETURN]);
+        }
+        kept
+    }
+
+    /// Take away the actions that a function does not have.
+    pub fn set_aside_pseudo(&mut self, trace: bool) -> Vec<(i32, Bytes)> {
+        let kept = self.kept_traps(trace);
+        let mut aside = Vec::new();
+        for (number, _) in PSEUDO.iter().filter(|(number, _)| !kept.contains(number)) {
+            if let Some(action) = self.traps.actions.remove(number) {
+                aside.push((*number, action));
+            }
+        }
+        self.traps.find_pseudo();
+        aside
+    }
+
+    /// Put them back, except where the function set others.
+    pub fn bring_back_pseudo(&mut self, aside: Vec<(i32, Bytes)>) {
+        for (number, action) in aside {
+            self.traps.actions.entry(number).or_insert(action);
+        }
+        self.traps.find_pseudo();
+    }
+
+    /// Run the action for DEBUG, ERR, or RETURN. It does not cause itself.
+    pub fn run_pseudo(&mut self, number: i32) -> Flow {
+        if self.traps.busy.contains(&number) || self.deep() {
+            return Ok(());
+        }
+        let action = self.traps.actions.get(&number);
+        let Some(action) = action.filter(|action| !action.is_empty()).cloned() else {
+            return Ok(());
+        };
+        self.traps.busy.push(number);
+        let fixed = self.fixed_line.replace(self.line);
+        let statuses = self.statuses.clone();
+        let last_word = self.last_word.clone();
+        let result = self.run_action(action);
+        self.last_word = last_word;
+        self.statuses = statuses;
+        self.fixed_line = fixed;
+        self.traps.busy.pop();
+        result
+    }
+
     fn run_action(&mut self, action: Bytes) -> Flow {
         let (status, line) = (self.status, self.line);
         let outer = self.trapped.replace((status, self.returns));
@@ -457,7 +554,7 @@ impl Shell {
         self.line = line;
         match result {
             // An error of the action's syntax is written, and no more.
-            Ok(()) | Err(Unwind::Abort) => {
+            Ok(()) | Err(Unwind::Abort | Unwind::Discard) => {
                 self.status = status;
                 Ok(())
             }
@@ -502,32 +599,48 @@ impl Shell {
 
 /// The `trap` built-in.
 pub fn trap(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    const SYNOPSIS: &str = "[-p] [[action] condition ...]";
-    let Ok((letters, words)) = letters(shell, args, b"p", SYNOPSIS) else {
-        return Err(failed(shell, TROUBLE));
+    let (known, synopsis): (&[u8], _) = if shell.bash {
+        (b"lp", "[-lp] [[arg] signal_spec ...]")
+    } else {
+        (b"p", "[-p] [[action] condition ...]")
+    };
+    let Ok((letters, words)) = letters(shell, args, known, synopsis) else {
+        return failed(shell, TROUBLE);
+    };
+    let (bash, lenient) = (shell.bash, shell.lenient());
+    if letters.contains(&b'l') {
+        return write_out(shell, b"trap", signal_table().as_bytes());
+    }
+    let parse = |word: &[u8]| {
+        let upper = word.to_ascii_uppercase();
+        let own = PSEUDO.iter().find(|(_, name)| name.as_bytes() == upper);
+        let own = own.filter(|_| bash).map(|(number, _)| *number);
+        own.or_else(|| parse(word))
     };
     let invalid = |shell: &Shell, word: &[u8]| {
         shell.error(&[b"trap: ", word, b": invalid signal specification"].concat());
     };
     let show = |number: i32, action: Option<&Bytes>| {
         let action = action.map_or(b"-".to_vec(), |action| quote::single(action));
-        [
-            b"trap -- ",
-            &action[..],
-            b" ",
-            name(number).as_bytes(),
-            b"\n",
-        ]
-        .concat()
+        let prefix = if lenient && SIGNALS.contains(&number) {
+            "SIG"
+        } else {
+            ""
+        };
+        let name = format!(" {prefix}{}\n", name(number));
+        [b"trap -- ", &action[..], name.as_bytes()].concat()
     };
     if words.is_empty() {
         let mut list = shell.traps.listed();
         let mut text = Vec::new();
         // With -p, also what is in its default state. KILL and STOP
         // cannot leave it, so they are not listed.
-        for number in std::iter::once(EXIT).chain(named()) {
+        let all = !letters.is_empty() && !lenient;
+        let pseudo = PSEUDO.iter().map(|(number, _)| *number);
+        for number in std::iter::once(EXIT).chain(named()).chain(pseudo) {
             let action = list.remove(&number);
-            if action.is_some() || !letters.is_empty() && ![SIGKILL, SIGSTOP].contains(&number) {
+            let unset = all && number < DEBUG && ![SIGKILL, SIGSTOP].contains(&number);
+            if action.is_some() || unset {
                 text.extend(show(number, action.as_ref()));
             }
         }
@@ -539,7 +652,11 @@ pub fn trap(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         for word in words {
             match parse(word) {
                 Some(number) => {
-                    let line = show(number, list.get(&number));
+                    let action = list.get(&number);
+                    if lenient && action.is_none() {
+                        continue;
+                    }
+                    let line = show(number, action);
                     status = write_out(shell, b"trap", &line)?.max(status);
                 }
                 None => {
@@ -560,8 +677,8 @@ pub fn trap(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         (Some(&words[0][..]).filter(|a| *a != b"-"), &words[1..])
     };
     if conditions.is_empty() {
-        usage(shell, "trap", SYNOPSIS);
-        return Err(failed(shell, TROUBLE));
+        usage(shell, "trap", synopsis);
+        return failed(shell, TROUBLE);
     }
     let mut status = 0;
     for word in conditions {

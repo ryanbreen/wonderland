@@ -2,7 +2,7 @@
 use crate::{
     ast::Bytes,
     builtins::{letters, write_out},
-    shell::{is_current, Flow, Shell},
+    shell::{is_current, Flow, Opt, Shell},
 };
 use bu_diag::file_error;
 use std::{
@@ -46,7 +46,8 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
-    let follow = letters.iter().rfind(|b| b"LP".contains(b)) == Some(&b'P');
+    let last = letters.iter().rfind(|b| b"LP".contains(b));
+    let follow = last.map_or(shell.option(Opt::Physical), |letter| *letter == b'P');
     let fail = |shell: &Shell, reason: &str| {
         shell.error(&[b"cd: ", reason.as_bytes()].concat());
         Ok(1)
@@ -153,7 +154,8 @@ pub fn pwd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
-    let current = if letters.last() == Some(&b'P') {
+    let last = letters.last();
+    let current = if last.map_or(shell.option(Opt::Physical), |letter| *letter == b'P') {
         physical()
     } else {
         logical(shell)

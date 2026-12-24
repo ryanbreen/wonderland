@@ -197,6 +197,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bash"
+version = "0.1.0"
+dependencies = [
+ "bu-shell",
+]
+
+[[package]]
 name = "battery"
 version = "0.1.0"
 dependencies = [
@@ -1499,6 +1506,23 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-utmp",
+]
+
+[[package]]
+name = "bu-shell"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-fmt",
+ "bu-lines",
+ "bu-locale",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+ "printf",
+ "test",
 ]
 
 [[package]]
@@ -5384,16 +5408,8 @@ dependencies = [
 name = "psh"
 version = "0.1.1"
 dependencies = [
- "bu-bytes",
- "bu-diag",
- "bu-fmt",
- "bu-lines",
- "bu-locale",
- "bu-regex",
- "bu-screen",
+ "bu-shell",
  "bu-sys",
- "printf",
- "test",
 ]
 
 [[package]]

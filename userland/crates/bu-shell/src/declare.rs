@@ -1,0 +1,736 @@
+//! The built-ins of bash(1) that make and describe variables: `declare`,
+//! `typeset`, `local`, `export`, `readonly`, and `unset`.
+use crate::{
+    ast::{Assigned, Bytes, Kind},
+    builtins::{failed, usage, write_out},
+    input::Input,
+    options,
+    parser::{is_name, Parser},
+    shell::{Flow, Shell, Value, Variable},
+    toggles::Toggle,
+    variables::{split_reference, Item, Letters, Place},
+};
+
+/// What the letters ask for.
+#[derive(Default)]
+struct Wanted {
+    on: Bytes,
+    off: Bytes,
+    /// Whether a name belongs to the function that runs.
+    local: bool,
+    /// The built-in's own name, for messages.
+    command: String,
+}
+
+impl Wanted {
+    fn has(&self, letter: u8) -> bool {
+        self.on.contains(&letter)
+    }
+    fn drops(&self, letter: u8) -> bool {
+        self.off.contains(&letter)
+    }
+    fn says(&self, shell: &Shell, name: &[u8], reason: &str) {
+        shell.error_about(&[self.command.as_bytes(), b": ", name].concat(), reason);
+    }
+}
+
+/// The value of an operand.
+enum Given {
+    Nothing,
+    Text(Bytes),
+    List(Vec<Item>),
+}
+
+struct Operand {
+    name: Bytes,
+    subscript: Option<Bytes>,
+    append: bool,
+    value: Given,
+}
+
+/// Take an operand apart, or nothing if its name is not one.
+fn operand(shell: &mut Shell, word: &[u8]) -> Option<Operand> {
+    let (target, append, value) = if let Some(end) = word.iter().position(|&b| b == 0) {
+        // `simple` left the elements in a list of the shell.
+        let place = &word[end + 1..];
+        let append = place.starts_with(b"+");
+        let place = std::str::from_utf8(&place[usize::from(append)..]).ok()?;
+        let items = shell.compounds.get_mut(place.parse::<usize>().ok()?)?;
+        (&word[..end], append, Given::List(std::mem::take(items)))
+    } else {
+        let open = word.iter().position(|&b| b == b'[');
+        let mut equals = word.iter().position(|&b| b == b'=');
+        if let Some(open) = open.filter(|&open| equals.is_none_or(|equals| open < equals)) {
+            let after = |mark: &[u8]| word[open..].windows(mark.len()).position(|w| w == mark);
+            let end = match (after(b"]="), after(b"]+=")) {
+                (Some(a), Some(b)) => Some(a.min(b + 1)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b + 1),
+                (None, None) => None,
+            };
+            equals = end.map(|end| open + end + 1);
+        }
+        match equals {
+            None => (word, false, Given::Nothing),
+            Some(equals) => {
+                let append = equals > 0 && word[equals - 1] == b'+';
+                let value = word[equals + 1..].to_vec();
+                let target = &word[..equals - usize::from(append)];
+                (target, append, Given::Text(value))
+            }
+        }
+    };
+    let (name, subscript) = split_reference(target)?;
+    Some(Operand {
+        name: name.to_vec(),
+        subscript: subscript.map(<[u8]>::to_vec),
+        append,
+        value,
+    })
+}
+
+/// Read the letters. Those after a plus sign take an attribute away.
+fn options<'a>(
+    shell: &Shell,
+    args: &'a [Bytes],
+    known: &[u8],
+    removes: &[u8],
+    synopsis: &str,
+) -> Result<(Wanted, &'a [Bytes]), i32> {
+    let mut wanted = Wanted {
+        command: String::from_utf8_lossy(&args[0]).into_owned(),
+        ..Wanted::default()
+    };
+    let mut rest = &args[1..];
+    while let Some(word) = rest.first() {
+        if word == b"--" {
+            rest = &rest[1..];
+            break;
+        }
+        let (letters, known, into) = match word.split_first() {
+            Some((b'-', letters)) => (letters, known, &mut wanted.on),
+            Some((b'+', letters)) if !removes.is_empty() => (letters, removes, &mut wanted.off),
+            _ => break,
+        };
+        if letters.is_empty() {
+            break;
+        }
+        into.extend(letters);
+        if let Some(bad) = letters.iter().find(|letter| !known.contains(letter)) {
+            let reason = [b": ", &word[..1], &[*bad], b": invalid option"].concat();
+            shell.error(&[&args[0][..], &reason].concat());
+            return Err(usage(shell, &wanted.command, synopsis));
+        }
+        rest = &rest[1..];
+    }
+    Ok((wanted, rest))
+}
+
+/// `declare`, `typeset`, and `local`.
+pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let local = args[0] == b"local";
+    let synopsis = if local {
+        "[option] name[=value] ..."
+    } else {
+        "[-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]"
+    };
+    let (mut wanted, names) =
+        match options(shell, args, b"aAcfFgiIlnprtux", b"aAcilnrtux", synopsis) {
+            Ok(found) => found,
+            Err(status) => return Ok(status),
+        };
+    if local && shell.frames.is_empty() {
+        shell.error(b"local: can only be used in a function");
+        return Ok(1);
+    }
+    if wanted.has(b'f') || wanted.has(b'F') {
+        return functions(shell, &wanted, names);
+    }
+    if wanted.has(b'p') && !names.is_empty() {
+        return describe(shell, &wanted, names);
+    }
+    if names.is_empty() {
+        let attributes = |b: &u8| !b"pgI".contains(b);
+        let plain = !wanted.on.iter().any(attributes);
+        if plain && !wanted.has(b'p') {
+            return if local {
+                list_local(shell)
+            } else {
+                options::list_all(shell, "declare")
+            };
+        }
+        return list(shell, &wanted, "declare");
+    }
+    wanted.local = !shell.frames.is_empty() && !wanted.has(b'g');
+    let mut status = 0;
+    for word in names {
+        if local && word == b"-" {
+            let options = shell.options;
+            if let Some(frame) = shell.frames.last_mut() {
+                frame.options.get_or_insert(options);
+            }
+            continue;
+        }
+        let set = if wanted.has(b'g') {
+            let end = word.iter().take_while(|b| !b"[+=\0".contains(b)).count();
+            shell.at_global(&word[..end], |shell| apply(shell, &wanted, word))?
+        } else {
+            apply(shell, &wanted, word)?
+        };
+        status |= i32::from(!set);
+    }
+    Ok(status)
+}
+
+pub fn export(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let synopsis = "[-fn] [name[=value] ...] or export -p";
+    let (mut wanted, names) = match options(shell, args, b"fnp", b"", synopsis) {
+        Ok(found) => found,
+        Err(status) => return failed(shell, status as u8),
+    };
+    let remove = wanted.has(b'n');
+    let of_functions = wanted.has(b'f');
+    let letters = std::mem::take(&mut wanted.on);
+    let into = if remove { &mut wanted.off } else { &mut wanted.on };
+    into.push(b'x');
+    if of_functions {
+        wanted.on.extend([b'f', b'p'].iter().filter(|b| letters.contains(b)));
+        return functions(shell, &wanted, names);
+    }
+    attribute(shell, &wanted, names)
+}
+
+pub fn readonly(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let synopsis = "[-aAf] [name[=value] ...] or readonly -p";
+    let (mut wanted, names) = match options(shell, args, b"aAfp", b"", synopsis) {
+        Ok(found) => found,
+        Err(status) => return failed(shell, status as u8),
+    };
+    wanted.on.push(b'r');
+    if wanted.has(b'f') {
+        return functions(shell, &wanted, names);
+    }
+    wanted.on.retain(|&b| b != b'p');
+    attribute(shell, &wanted, names)
+}
+
+/// `export` and `readonly` with their letters as those of `declare`.
+fn attribute(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
+    if names.is_empty() {
+        let command = if shell.lenient() {
+            "declare"
+        } else {
+            &wanted.command
+        };
+        return list(shell, wanted, command);
+    }
+    let mut valid = true;
+    for word in names {
+        valid &= apply(shell, wanted, word)?;
+    }
+    if valid {
+        Ok(0)
+    } else {
+        failed(shell, 1)
+    }
+}
+
+/// List the variables that have one of the attributes.
+fn list(shell: &mut Shell, wanted: &Wanted, command: &str) -> Flow<i32> {
+    let letters: Vec<_> = wanted.on.iter().filter(|b| !b"pgI".contains(b)).collect();
+    let mut names: Vec<_> = shell.variables.keys().cloned().collect();
+    names.sort_unstable();
+    let mut text = Vec::new();
+    for name in names {
+        let (attributes, line) = shell.declaration(&name, command).unwrap_or_default();
+        if letters.is_empty() || letters.iter().any(|b| attributes.as_bytes().contains(b)) {
+            text.extend(line);
+            text.push(b'\n');
+        }
+    }
+    write_out(shell, wanted.command.as_bytes(), &text)
+}
+
+/// `local` without names.
+fn list_local(shell: &mut Shell) -> Flow<i32> {
+    let outer = shell.frames.last().map(|frame| &frame.outer);
+    let mut names: Vec<_> = outer.into_iter().flatten().map(|(n, _)| n.clone()).collect();
+    names.sort_unstable();
+    let mut text = Vec::new();
+    for name in names {
+        text.extend(options::assignment_line(shell, &name).unwrap_or_default());
+    }
+    write_out(shell, b"local", &text)
+}
+
+/// `declare -p` with names.
+fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
+    let mut status = 0;
+    let mut text = Vec::new();
+    for name in names {
+        match shell.declaration(name, "declare") {
+            Some((_, line)) => text.extend([&line[..], b"\n"].concat()),
+            None => {
+                wanted.says(shell, name, "not found");
+                status = 1;
+            }
+        }
+    }
+    Ok(write_out(shell, wanted.command.as_bytes(), &text)?.max(status))
+}
+
+/// `declare -f`, `declare -F`, `export -f`, and `readonly -f`.
+fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
+    let attributes = |b: &u8| b"rtx".contains(b);
+    let changes = wanted.on.iter().any(attributes) || wanted.off.iter().any(attributes);
+    let only_names = wanted.has(b'F');
+    let line = |name: &[u8], function: &crate::shell::Function| {
+        let letters = [
+            (function.readonly, 'r'),
+            (function.trace, 't'),
+            (function.export, 'x'),
+        ];
+        let letters = letters.into_iter().filter(|(on, _)| *on);
+        let letters: String = letters.map(|(_, letter)| letter).collect();
+        [b"declare -f", letters.as_bytes(), b" ", name, b"\n"].concat()
+    };
+    let mut text = Vec::new();
+    if names.is_empty() {
+        let mut names: Vec<_> = shell.functions.keys().cloned().collect();
+        names.sort_unstable();
+        for name in names {
+            let function = &shell.functions[&name];
+            let chosen = !changes
+                || function.export && wanted.has(b'x')
+                || function.readonly && wanted.has(b'r')
+                || function.trace && wanted.has(b't');
+            if !chosen {
+                continue;
+            }
+            let line = line(&name, function);
+            if !only_names {
+                text.extend(shell.function_text(&name));
+            }
+            if only_names || changes {
+                text.extend(line);
+            }
+        }
+        return write_out(shell, wanted.command.as_bytes(), &text);
+    }
+    let mut status = 0;
+    for name in names {
+        if name.contains(&b'=') && !only_names {
+            shell.error_about(wanted.command.as_bytes(), "cannot use `-f' to make functions");
+            return Ok(1);
+        }
+        let Some(function) = shell.functions.get_mut(name) else {
+            if changes {
+                wanted.says(shell, name, "not a function");
+            }
+            status = 1;
+            continue;
+        };
+        if changes {
+            if function.readonly && wanted.drops(b'r') {
+                wanted.says(shell, name, "readonly function");
+                status = 1;
+                continue;
+            }
+            for (letter, flag) in [
+                (b'x', &mut function.export),
+                (b'r', &mut function.readonly),
+                (b't', &mut function.trace),
+            ] {
+                *flag = (*flag || wanted.has(letter)) && !wanted.drops(letter);
+            }
+        } else if only_names {
+            text.extend([&name[..], b"\n"].concat());
+        } else {
+            text.extend(shell.function_text(name));
+        }
+    }
+    Ok(write_out(shell, wanted.command.as_bytes(), &text)?.max(status))
+}
+
+/// Give a variable its attributes and its value. False means that this is an
+/// error, whose message is written.
+fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
+    let Some(mut operand) = operand(shell, word) else {
+        let word = word.split(|&b| b == 0).next().unwrap_or(word);
+        let start = [wanted.command.as_bytes(), b": `", word].concat();
+        shell.error(&[&start[..], b"': not a valid identifier"].concat());
+        return Ok(false);
+    };
+    let reference = wanted.has(b'n') || wanted.drops(b'n');
+    if wanted.local && !shell.make_local(&wanted.command, &operand.name, wanted.has(b'I')) {
+        return Ok(false);
+    }
+    if !reference {
+        let (name, subscript) = shell.follow(&operand.name);
+        operand.name = name;
+        operand.subscript = operand.subscript.or(subscript);
+    }
+    let name = &operand.name;
+    if name.is_empty() {
+        return Ok(false);
+    }
+    let old = shell.variables.get(name);
+    let own = old.is_some_and(|v| v.own.is_some());
+    let changes = |b: &u8| b"aAinluc".contains(b);
+    let changes = !matches!(operand.value, Given::Nothing)
+        || wanted.drops(b'r')
+        || wanted.on.iter().any(changes)
+        || wanted.off.iter().any(changes);
+    if old.is_some_and(|v| v.readonly) && changes {
+        wanted.says(shell, name, "readonly variable");
+        return Ok(false);
+    }
+    let kind = old.map(|v| (v.is_array(), matches!(v.value, Value::Map(_))));
+    let reason = match kind {
+        Some((true, false)) if wanted.has(b'A') => "cannot convert indexed to associative array",
+        Some((true, true)) if wanted.has(b'a') => "cannot convert associative to indexed array",
+        Some((true, _)) if wanted.has(b'n') => "reference variable cannot be an array",
+        Some((true, _)) if wanted.drops(b'a') || wanted.drops(b'A') => {
+            "cannot destroy array variables in this way"
+        }
+        _ => "",
+    };
+    if !reason.is_empty() {
+        wanted.says(shell, name, reason);
+        return Ok(false);
+    }
+    if wanted.has(b'n') && !refers(shell, wanted, &operand) {
+        return Ok(false);
+    }
+    let name = operand.name;
+    if matches!(&operand.value, Given::Text(text) if text.starts_with(b"(")) {
+        let array = kind.is_some_and(|(array, _)| array);
+        if operand.subscript.is_none() && (array || wanted.has(b'a') || wanted.has(b'A')) {
+            let map = wanted.has(b'A') || kind == Some((true, true));
+            operand.value = compound(shell, operand.value, map)?;
+        }
+    }
+    let variable = shell.variable(&name);
+    if !own {
+        let list = operand.subscript.is_some() || matches!(operand.value, Given::List(_));
+        if wanted.has(b'A') {
+            variable.make_array(true);
+        } else if wanted.has(b'a') || list {
+            variable.make_array(false);
+        }
+    }
+    for (letter, flag) in [
+        (b'i', &mut variable.integer),
+        (b'n', &mut variable.reference),
+        (b't', &mut variable.trace),
+        (b'x', &mut variable.export),
+    ] {
+        *flag = (*flag || wanted.has(letter)) && !wanted.drops(letter);
+    }
+    let cases = [
+        (b'l', Letters::Lower),
+        (b'u', Letters::Upper),
+        (b'c', Letters::Capital),
+    ];
+    let mut chosen = cases.iter().filter(|(letter, _)| wanted.has(*letter));
+    if let Some((_, letters)) = chosen.next() {
+        // Two at once are none.
+        variable.letters = chosen.next().is_none().then_some(*letters);
+    }
+    let dropped = |letters| {
+        let mut cases = cases.iter();
+        cases.any(|(letter, own)| *own == letters && wanted.drops(*letter))
+    };
+    variable.letters = variable.letters.filter(|letters| !dropped(*letters));
+    match operand.value {
+        Given::Nothing => {}
+        Given::Text(text) if wanted.has(b'n') => variable.value = Value::Text(text),
+        Given::Text(text) => {
+            let place = match &operand.subscript {
+                Some(subscript) => {
+                    let subscript = shell.subscript_text(&name, subscript)?;
+                    shell.place(&name, Some(&subscript))?
+                }
+                None => Place {
+                    name: name.clone(),
+                    key: None,
+                },
+            };
+            shell.put(&place, text, operand.append)?;
+        }
+        Given::List(items) => shell.put_array(&name, items, operand.append)?,
+    }
+    if wanted.has(b'r') {
+        shell.variable(&name).readonly = true;
+    }
+    Ok(true)
+}
+
+/// Whether a value can be the target of a name reference.
+fn refers(shell: &Shell, wanted: &Wanted, operand: &Operand) -> bool {
+    let own;
+    let target = match &operand.value {
+        Given::Text(text) => text,
+        Given::List(_) => {
+            wanted.says(shell, &operand.name, "reference variable cannot be an array");
+            return false;
+        }
+        Given::Nothing => {
+            let variable = shell.variables.get(&operand.name);
+            let value = variable.and_then(Variable::text).filter(|v| !v.is_empty());
+            let Some(value) = value else { return true };
+            own = value.clone();
+            &own
+        }
+    };
+    let Some((name, _)) = split_reference(target) else {
+        let reason = b"': invalid variable name for name reference";
+        let start = [wanted.command.as_bytes(), b": `", target].concat();
+        shell.error(&[&start[..], reason].concat());
+        return false;
+    };
+    if name == operand.name {
+        let reason = "nameref variable self references not allowed";
+        wanted.says(shell, name, reason);
+        return false;
+    }
+    true
+}
+
+/// The elements of text such as `(1 2)`, which `declare -a` reads like the
+/// source of an array. A command in it does not run.
+fn compound(shell: &mut Shell, value: Given, map: bool) -> Flow<Given> {
+    let Given::Text(text) = value else {
+        return Ok(value);
+    };
+    let mut input = Input::fragment([b"a=", &text[..]].concat(), shell.line);
+    let parsed = Parser::new(&mut input, shell).complete_command();
+    let ended = input.ended();
+    let list = parsed.ok().flatten().filter(|list| ended && list.0.len() == 1);
+    let command = list.and_then(|mut list| {
+        let mut pipeline = list.0.pop()?.and_or.first;
+        pipeline.commands.pop()
+    });
+    let Some(Kind::Simple(mut simple)) = command.map(|command| command.kind) else {
+        return Ok(Given::Text(text));
+    };
+    let alone = simple.words.is_empty() && simple.assignments.len() == 1;
+    match simple.assignments.pop().filter(|_| alone).map(|a| a.value) {
+        Some(Assigned::Array { elements, .. }) if !crate::variables::any_runs(&elements) => {
+            shell.members(&elements, map).map(Given::List)
+        }
+        _ => Ok(Given::Text(text)),
+    }
+}
+
+/// `unset` as bash has it.
+pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let synopsis = "[-f] [-v] [-n] [name ...]";
+    let (wanted, names) = match options(shell, args, b"fvn", b"", synopsis) {
+        Ok(found) => found,
+        Err(status) => return failed(shell, status as u8),
+    };
+    if wanted.has(b'f') && wanted.has(b'v') {
+        shell.error(b"unset: cannot simultaneously unset a function and a variable");
+        return failed(shell, 1);
+    }
+    let mut valid = true;
+    for word in names {
+        if wanted.has(b'f') {
+            valid &= unset_function(shell, word);
+            continue;
+        }
+        let Some((name, subscript)) = split_reference(word) else {
+            if !wanted.has(b'v') {
+                valid &= unset_function(shell, word);
+                continue;
+            }
+            shell.error(&[b"unset: `", &word[..], b"': not a valid identifier"].concat());
+            valid = false;
+            continue;
+        };
+        let mut subscript = subscript.map(<[u8]>::to_vec);
+        let mut name = name.to_vec();
+        if !wanted.has(b'n') {
+            let (target, own) = shell.follow(&name);
+            name = target;
+            subscript = subscript.or(own);
+        }
+        let Some(variable) = shell.variables.get(&name) else {
+            if !wanted.has(b'v') && !wanted.has(b'n') && subscript.is_none() {
+                valid &= unset_function(shell, word);
+            }
+            continue;
+        };
+        if variable.readonly {
+            let subject = [b"unset: ", &name[..]].concat();
+            shell.error_about(&subject, "cannot unset: readonly variable");
+            valid = false;
+            continue;
+        }
+        let Some(subscript) = subscript else {
+            shell.remove_variable(&name);
+            continue;
+        };
+        if !variable.is_array() {
+            if subscript == b"0" {
+                shell.remove_variable(&name);
+            } else {
+                let subject = [b"unset: ", &name[..]].concat();
+                shell.error_about(&subject, "not an array variable");
+                valid = false;
+            }
+            continue;
+        }
+        if matches!(&subscript[..], b"@" | b"*") && !shell.is_map(&name) {
+            shell.variable(&name).value = Value::List(Default::default());
+            continue;
+        }
+        let subscript = shell.subscript_text(&name, &subscript)?;
+        let place = shell.place(&name, Some(&subscript))?;
+        shell.remove_element(&place);
+    }
+    if valid {
+        Ok(0)
+    } else {
+        failed(shell, 1)
+    }
+}
+
+fn unset_function(shell: &mut Shell, name: &[u8]) -> bool {
+    if shell.functions.get(name).is_some_and(|f| f.readonly) {
+        let subject = [b"unset: ", name].concat();
+        shell.error_about(&subject, "cannot unset: readonly function");
+        return false;
+    }
+    shell.functions.remove(name);
+    true
+}
+
+impl Shell {
+    /// The attributes of a variable, and the command that makes it again.
+    fn declaration(&self, name: &[u8], command: &str) -> Option<(String, Bytes)> {
+        let charset = self.charset();
+        let make = |v: &Variable| {
+            let text = v.declaration(name, charset);
+            let attributes = v.attributes();
+            if command == "declare" {
+                return (attributes, text);
+            }
+            // POSIX lists them with the command that sets the attribute.
+            let end = text.iter().skip(8).position(|&b| b == b' ').unwrap_or(0) + 8;
+            let kept: String = attributes.chars().filter(|c| "aA".contains(*c)).collect();
+            let kept = if kept.is_empty() {
+                String::new()
+            } else {
+                format!(" -{kept}")
+            };
+            let line = [command.as_bytes(), kept.as_bytes(), &text[end..]].concat();
+            (attributes, line)
+        };
+        let variable = self.variables.get(name)?;
+        if variable.reference {
+            return Some(make(variable));
+        }
+        self.with_variable(name, make)
+    }
+
+    /// Keep a variable to the function that runs. False means that it cannot
+    /// be, and a message says why.
+    pub fn make_local(&mut self, command: &str, name: &[u8], inherit: bool) -> bool {
+        let Some(depth) = self.frames.len().checked_sub(1) else {
+            return false;
+        };
+        let old = self.variables.get(name).cloned();
+        if old.as_ref().is_some_and(|variable| variable.readonly) {
+            let subject = [command.as_bytes(), b": ", name].concat();
+            self.error_about(&subject, "readonly variable");
+            return false;
+        }
+        // In `x=1 local x` the name keeps that value, and what the caller gets
+        // back is the variable from before the assignment.
+        let frame = &mut self.frames[depth];
+        let assigned = self.temporary[frame.temporary..]
+            .iter_mut()
+            .filter_map(|entry| entry.take_if(|(known, _)| known == name))
+            .reduce(|oldest, _| oldest);
+        if frame.outer.iter().any(|(known, _)| known == name) {
+            return true;
+        }
+        let given = assigned.is_some() || frame.given.iter().any(|known| known == name);
+        let old = assigned.map_or(old, |(_, before)| before);
+        frame.outer.push((name.to_vec(), old));
+        if name == b"OPTIND" {
+            frame.getopts = Some(self.getopts.clone());
+            self.getopts.1 = 0;
+        }
+        if name == b"PATH" {
+            self.hashed.clear();
+        }
+        let inherit = inherit || self.toggles.is(Toggle::LocalInherit);
+        if !given && !inherit {
+            // It has no value yet. It still goes to the environment.
+            let variable = self.variable(name);
+            *variable = Variable {
+                export: variable.export,
+                ..Variable::default()
+            };
+        }
+        true
+    }
+
+    /// Do something with the variable that is outside every function.
+    fn at_global<T>(&mut self, name: &[u8], run: impl FnOnce(&mut Self) -> T) -> T {
+        let place = self.frames.iter().enumerate().find_map(|(i, frame)| {
+            let entry = frame.outer.iter().position(|(known, _)| known == name)?;
+            Some((i, entry))
+        });
+        let Some((frame, entry)) = place else {
+            return run(self);
+        };
+        let inner = self.variables.remove(name);
+        if let Some(outer) = self.frames[frame].outer[entry].1.take() {
+            self.variables.insert(name.to_vec(), outer);
+        }
+        let result = run(self);
+        self.frames[frame].outer[entry].1 = self.variables.remove(name);
+        if let Some(inner) = inner {
+            self.variables.insert(name.to_vec(), inner);
+        }
+        result
+    }
+
+    /// Remove a variable. One that is local to a calling function gives way
+    /// to the one outside it, which bash(1) describes under FUNCTIONS.
+    fn remove_variable(&mut self, name: &[u8]) {
+        let depth = self.frames.len();
+        let keeps = self.toggles.is(Toggle::LocalUnset);
+        let place = self.frames.iter().enumerate().rev().find_map(|(i, frame)| {
+            let entry = frame.outer.iter().position(|(known, _)| known == name)?;
+            Some((i, entry))
+        });
+        let outer = match place {
+            Some((frame, entry)) if frame + 1 < depth && !keeps => {
+                self.frames[frame].outer.remove(entry).1
+            }
+            _ => None,
+        };
+        if name == b"POSIXLY_CORRECT" && outer.is_none() {
+            options::set_posix(self, false);
+        }
+        self.put_back(name.to_vec(), outer);
+    }
+}
+
+/// Whether a word names a variable, for a built-in with names and elements.
+pub fn check_reference(shell: &Shell, command: &str, word: &[u8]) -> bool {
+    let valid = match split_reference(word) {
+        Some((name, subscript)) => is_name(name) && (shell.bash || subscript.is_none()),
+        None => false,
+    };
+    if !valid {
+        let start = [command.as_bytes(), b": `", word].concat();
+        shell.error(&[&start[..], b"': not a valid identifier"].concat());
+    }
+    valid
+}

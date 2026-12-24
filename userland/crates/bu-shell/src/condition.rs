@@ -4,8 +4,10 @@ use crate::{
     arith,
     ast::*,
     expand::Text,
-    pattern::{Charset, Pattern},
-    shell::{Flow, Opt, Shell, Variable, OPTIONS},
+    pattern::{Charset, Pattern, Rules},
+    shell::{Flow, Opt, Shell, Value, Variable},
+    toggles::Toggle,
+    variables::{split_reference, Key},
 };
 use bu_diag::TROUBLE;
 use bu_regex::{Options, Regex};
@@ -67,10 +69,15 @@ impl Shell {
                 };
                 let words = [shown(&left), operator.as_bytes(), shown(&written)];
                 self.trace_test(negated, &words)?;
+                // Groups need no `extglob` here.
+                let rules = Rules {
+                    groups: true,
+                    ..self.rules()
+                };
                 let found = match *operator {
                     "=~" => return self.search(&left, &written),
-                    "=" | "==" => Pattern::extended(&right, charset).matches(&left),
-                    "!=" => !Pattern::extended(&right, charset).matches(&left),
+                    "=" | "==" => Pattern::new(&right, rules).matches(&left),
+                    "!=" => !Pattern::new(&right, rules).matches(&left),
                     "<" => left[..] < *right.bytes(),
                     ">" => left[..] > *right.bytes(),
                     "-nt" | "-ot" | "-ef" => {
@@ -101,37 +108,50 @@ impl Shell {
         self.trace(&[start, &words.join(&b' '), b" ]]"].concat())
     }
 
-    fn unary(&self, operator: u8, text: &[u8]) -> bool {
+    pub fn unary(&self, operator: u8, text: &[u8]) -> bool {
         match operator {
-            b'o' => OPTIONS
+            b'o' => self
+                .known_options()
                 .iter()
                 .position(|(_, name)| name.as_bytes() == text)
                 .is_some_and(|index| self.is_set(index)),
-            // There are no name references.
-            b'R' => false,
+            b'R' => {
+                let variable = self.variables.get(text);
+                variable.is_some_and(|v| v.reference && v.text().is_some())
+            }
             b'a' => test_expr::unary(b"-e", text).unwrap_or(false),
             // `-t` with something else than a number.
             _ => test_expr::unary(&[b'-', operator], text).unwrap_or(false),
         }
     }
 
-    /// Whether the variable, the positional parameter, or the element of
-    /// `BASH_REMATCH` that this names is set.
-    fn has_value(&mut self, name: &[u8]) -> Flow<bool> {
+    /// Whether the variable, the positional parameter, or the element that
+    /// this names is set.
+    pub fn has_value(&mut self, name: &[u8]) -> Flow<bool> {
         if let Ok(Ok(number)) = std::str::from_utf8(name).map(str::parse::<usize>) {
             return Ok(number <= self.parameters.len());
         }
-        let subscript = name.strip_prefix(MATCHES);
-        let subscript = subscript.and_then(|text| text.strip_prefix(b"[")?.strip_suffix(b"]"));
-        Ok(match subscript {
-            Some(b"") => false,
-            Some(b"@" | b"*") => !self.matches().is_empty(),
-            Some(text) => {
-                let index = self.evaluate(text)?;
-                index.is_some_and(|index| self.matched(index).is_some())
+        let Some((name, subscript)) = split_reference(name) else {
+            return Ok(false);
+        };
+        let Some(subscript) = subscript.filter(|_| self.bash || name == MATCHES) else {
+            return Ok(subscript.is_none() && self.value(name).is_some());
+        };
+        let name = self.follow(name).0;
+        if self.is_map(&name) {
+            let key = self.subscript_text(&name, subscript)?;
+            if matches!(&key[..], b"@" | b"*") && !self.elements(&name).is_empty() {
+                return Ok(true);
             }
-            None => self.value(name).is_some(),
-        })
+            return Ok(self.element(&name, &Key::Name(key)).is_some());
+        }
+        if matches!(subscript, b"@" | b"*") {
+            return Ok(self.element_count(&name) > 0);
+        }
+        let subscript = self.subscript_text(&name, subscript)?;
+        let index = self.evaluate(&subscript)?;
+        let index = index.and_then(|index| self.index(&name, index));
+        Ok(index.is_some_and(|index| self.element(&name, &Key::Index(index)).is_some()))
     }
 
     fn compare(&mut self, left: &[u8], right: &[u8]) -> Flow<Option<Ordering>> {
@@ -150,7 +170,7 @@ impl Shell {
             Err(message) if message.is_empty() => Err(self.abort()),
             Err(message) if message.ends_with(arith::UNBOUND) => {
                 self.error(&message);
-                Err(self.abort())
+                Err(self.fail_expansion())
             }
             Err(message) => {
                 self.error(&[b"[[: ", &message[..]].concat());
@@ -167,6 +187,7 @@ impl Shell {
         let options = Options {
             charset: self.charset(),
             sed: true,
+            icase: self.toggles.is(Toggle::NoCaseMatch),
             ..Options::default()
         };
         let found = Regex::new_bytes(expression, options)
@@ -180,43 +201,22 @@ impl Shell {
                 return Ok(TROUBLE.into());
             }
         };
-        self.matches.clear();
+        let found = groups.is_some();
+        let groups = groups.into_iter().flatten();
+        let matched = groups.map(|group| group.map_or(&b""[..], |range| &text[range]).to_vec());
+        let matched: Vec<_> = matched.collect();
         if self.variables.get(MATCHES).is_none_or(|v| !v.readonly) {
-            self.variables.remove(MATCHES);
+            if found || self.bash {
+                let variable = Variable {
+                    value: Value::List((0..).zip(matched).collect()),
+                    ..Variable::default()
+                };
+                self.variables.insert(MATCHES.to_vec(), variable);
+            } else {
+                self.variables.remove(MATCHES);
+            }
         }
-        let Some(groups) = groups else {
-            return Ok(1);
-        };
-        for group in groups {
-            let matched = group.map_or(&b""[..], |range| &text[range]);
-            self.matches.push(matched.to_vec());
-        }
-        if !self.variables.contains_key(MATCHES) {
-            let variable = Variable {
-                value: self.matches.first().cloned(),
-                ..Variable::default()
-            };
-            self.variables.insert(MATCHES.to_vec(), variable);
-        }
-        Ok(0)
-    }
-
-    /// The elements of `BASH_REMATCH`. The variable has the first one, which
-    /// a script can change or unset.
-    pub fn matches(&self) -> Vec<Bytes> {
-        let Some(first) = self.value(MATCHES) else {
-            return Vec::new();
-        };
-        let rest = self.matches.iter().skip(1).cloned();
-        std::iter::once(first).chain(rest).collect()
-    }
-
-    /// One of those elements. A negative index counts from the end.
-    pub fn matched(&self, index: i64) -> Option<Bytes> {
-        let mut elements = self.matches();
-        let back = if index < 0 { elements.len() as i64 } else { 0 };
-        let index = usize::try_from(index.saturating_add(back)).ok()?;
-        elements.get_mut(index).map(std::mem::take)
+        Ok((!found).into())
     }
 }
 

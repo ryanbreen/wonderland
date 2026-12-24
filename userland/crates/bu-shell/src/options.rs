@@ -1,0 +1,321 @@
+//! Option settings, for `set` and for the shell's own command line.
+use crate::{
+    ast::Bytes,
+    builtins::{failed, write_out},
+    shell::{Flow, Opt, Options, Shell, Variable, OPTIONS},
+    toggles::{self, Toggle},
+};
+use bu_diag::TROUBLE;
+
+const SYNOPSIS: &str = "[-abCefhmnuvx] [-o option-name] [--] [arg ...]";
+const BASH_SYNOPSIS: &str = "[-abefhmntuvxBCEPT] [-o option-name] [--] [-] [arg ...]";
+
+/// These options of bash have no effect here, so they stay off.
+const MISSING: [&str; 5] = ["emacs", "histexpand", "history", "keyword", "privileged"];
+
+/// What the options said besides their settings.
+#[derive(Default)]
+pub struct Parsed {
+    /// The number of words that were options.
+    pub used: usize,
+    /// `--` was among them, so even no operands replace the parameters.
+    pub ended: bool,
+    /// `-o` or `+o` without a name asks for a list.
+    pub list: Option<bool>,
+    /// `-O` or `+O` without a name.
+    pub toggles: Option<bool>,
+    /// Letters only the command line has: `c`, `i`, `l`, and `s`.
+    pub invocation: Bytes,
+    /// The last setting of job control, which then starts or stops.
+    pub monitor: Option<bool>,
+}
+
+/// Apply option words. An error is a message without the shell's name.
+pub fn parse(shell: &mut Shell, words: &[Bytes], known: &[u8]) -> Result<Parsed, Bytes> {
+    let mut parsed = Parsed::default();
+    while let Some(word) = words.get(parsed.used) {
+        let (on, letters) = match word.split_first() {
+            Some((b'-', letters)) => (true, letters),
+            Some((b'+', letters)) => (false, letters),
+            _ => break,
+        };
+        if letters.is_empty() && on {
+            // A lone hyphen also ends the options, and stops tracing.
+            parsed.used += 1;
+            if known.is_empty() {
+                shell.set_option(Opt::Verbose as usize, false);
+                shell.set_option(Opt::XTrace as usize, false);
+            }
+            break;
+        }
+        if letters.is_empty() {
+            break;
+        }
+        parsed.used += 1;
+        if word == b"--" {
+            parsed.ended = true;
+            break;
+        }
+        for &letter in letters {
+            if letter == b'o' {
+                let Some(name) = words.get(parsed.used) else {
+                    parsed.list = Some(on);
+                    continue;
+                };
+                parsed.used += 1;
+                set_named(shell, name, on, &mut parsed)?;
+            } else if letter == b'O' && shell.bash && known.contains(&letter) {
+                let Some(name) = words.get(parsed.used) else {
+                    parsed.toggles = Some(on);
+                    continue;
+                };
+                parsed.used += 1;
+                toggles::set_named(shell, name, on)?;
+            } else if known.contains(&letter) {
+                if on || letter != b'c' {
+                    parsed.invocation.push(letter);
+                }
+            } else {
+                let index = shell
+                    .known_options()
+                    .iter()
+                    .position(|(own, _)| *own == letter && letter != 0);
+                let Some(index) = index else {
+                    let sign = &word[..1];
+                    return Err([sign, &[letter], b": invalid option"].concat());
+                };
+                change(shell, index, on, &mut parsed)?;
+            }
+        }
+    }
+    Ok(parsed)
+}
+
+/// The names of the options that are on, for `SHELLOPTS`.
+pub fn option_names(shell: &Shell) -> Bytes {
+    let options = shell.known_options().iter().enumerate();
+    let on = options.filter(|(index, _)| shell.is_set(*index));
+    let mut names: Vec<_> = on.map(|(_, (_, name))| *name).collect();
+    names.sort_unstable();
+    names.join(":").into()
+}
+
+fn index_of(shell: &Shell, name: &[u8]) -> Option<usize> {
+    let mut options = shell.known_options().iter();
+    options.position(|(_, own)| own.as_bytes() == name)
+}
+
+pub fn set_named(
+    shell: &mut Shell,
+    name: &[u8],
+    on: bool,
+    parsed: &mut Parsed,
+) -> Result<(), Bytes> {
+    let Some(index) = index_of(shell, name) else {
+        return Err([name, b": invalid option name"].concat());
+    };
+    change(shell, index, on, parsed)
+}
+
+/// Turn POSIX mode on or off, and the variable that stands for it.
+pub fn set_posix(shell: &mut Shell, on: bool) {
+    shell.set_option(Opt::Posix as usize, on);
+    if on {
+        let variable = shell.variables.entry(b"POSIXLY_CORRECT".to_vec());
+        variable.or_insert_with(|| Variable::new(b"y".to_vec()));
+    } else {
+        shell.variables.remove(&b"POSIXLY_CORRECT"[..]);
+    }
+    let toggles = &mut shell.toggles;
+    toggles.set(Toggle::ExpandAliases, on || shell.interactive);
+    toggles.set(Toggle::InheritErrExit, on);
+    toggles.set(Toggle::ShiftVerbose, on);
+}
+
+fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Result<(), Bytes> {
+    let name = OPTIONS[index].1;
+    if on && MISSING.contains(&name) {
+        return Err(format!("{name}: cannot turn on this option, which is not supported").into());
+    }
+    if index == Opt::Monitor as usize {
+        parsed.monitor = Some(on);
+    }
+    if index == Opt::Posix as usize {
+        set_posix(shell, on);
+    }
+    // An interactive shell that ran no commands could not be left.
+    if index != Opt::NoExec as usize || !shell.interactive {
+        shell.set_option(index, on);
+    }
+    Ok(())
+}
+
+/// Start or stop job control if an option of `set` asked for that.
+fn control(shell: &mut Shell, parsed: &Parsed) -> bool {
+    match parsed.monitor {
+        Some(false) => shell.stop_control(),
+        Some(true) if !shell.start_control() => {
+            shell.set_option(Opt::Monitor as usize, false);
+            shell.error(b"set: no terminal for job control");
+            return false;
+        }
+        _ => {}
+    }
+    true
+}
+
+/// One setting, as a row of the table or as the command that restores it.
+fn line(name: &str, on: bool, table: bool) -> String {
+    if table {
+        format!("{name:<15}\t{}\n", if on { "on" } else { "off" })
+    } else {
+        format!("set {}o {name}\n", if on { '-' } else { '+' })
+    }
+}
+
+/// `shopt -o`, which has the options of `set` for its own.
+pub fn shopt(shell: &mut Shell, names: &[Bytes], how: &Shown) -> Flow<i32> {
+    let mut status = 0;
+    let mut text = String::new();
+    let change = how.set || how.unset;
+    if names.is_empty() {
+        for (name, on) in settings(shell) {
+            if !(how.set && !on || how.unset && on) {
+                text += &line(name, on, !how.print);
+            }
+        }
+    }
+    for name in names {
+        let mut parsed = Parsed::default();
+        let result = match index_of(shell, name) {
+            None => Err([name, &b": invalid option name"[..]].concat()),
+            Some(_) if change => set_named(shell, name, how.set, &mut parsed),
+            Some(index) => {
+                let on = shell.is_set(index);
+                text += &line(OPTIONS[index].1, on, !how.print);
+                status |= i32::from(!on);
+                Ok(())
+            }
+        };
+        match result {
+            Ok(()) => status |= i32::from(!control(shell, &parsed)),
+            Err(message) => {
+                shell.error(&[b"shopt: ", &message[..]].concat());
+                status = 1;
+            }
+        }
+    }
+    if how.quiet {
+        return Ok(status);
+    }
+    Ok(write_out(shell, b"shopt", text.as_bytes())?.max(status))
+}
+
+/// The letters of `shopt` that say what to do with the names.
+pub struct Shown {
+    pub set: bool,
+    pub unset: bool,
+    pub print: bool,
+    pub quiet: bool,
+}
+
+/// The assignment that gives a variable its value, as a line, or nothing if
+/// it has none.
+pub fn assignment_line(shell: &Shell, name: &[u8]) -> Option<Bytes> {
+    let charset = shell.charset();
+    let variable = shell.variables.get(name)?;
+    let (array, value) = if variable.reference {
+        (None, variable.text().cloned())
+    } else {
+        let array = shell.with_variable(name, |v| v.is_array().then(|| v.written(charset)));
+        let array = array.filter(|_| shell.bash);
+        (array.flatten(), shell.value(name))
+    };
+    let value = match array {
+        Some(list) => list?,
+        None => {
+            let value = value?;
+            if value.is_empty() {
+                value
+            } else {
+                shell.quoted(&value)
+            }
+        }
+    };
+    Some([name, b"=", &value, b"\n"].concat())
+}
+
+/// `set` without operands: every variable, and in bash every function.
+pub fn list_all(shell: &mut Shell, command: &str) -> Flow<i32> {
+    let mut names: Vec<_> = shell.variables.keys().cloned().collect();
+    names.sort_unstable();
+    let mut text = Vec::new();
+    for name in names {
+        text.extend(assignment_line(shell, &name).unwrap_or_default());
+    }
+    if shell.lenient() {
+        let mut names: Vec<_> = shell.functions.keys().cloned().collect();
+        names.sort_unstable();
+        for name in names {
+            text.extend(shell.function_text(&name));
+        }
+    }
+    write_out(shell, command.as_bytes(), &text)
+}
+
+pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if args.len() == 1 {
+        return list_all(shell, "set");
+    }
+    let parsed = match parse(shell, &args[1..], b"") {
+        Ok(parsed) => parsed,
+        Err(message) => {
+            shell.error(&[b"set: ", &message[..]].concat());
+            if message.ends_with(b": invalid option") {
+                let synopsis = if shell.bash { BASH_SYNOPSIS } else { SYNOPSIS };
+                shell.error_text(format!("set: usage: set {synopsis}\n").as_bytes());
+                return failed(shell, TROUBLE);
+            }
+            return failed(shell, if shell.lenient() { 1 } else { TROUBLE });
+        }
+    };
+    if !control(shell, &parsed) {
+        return Ok(1);
+    }
+    let rest = &args[1 + parsed.used..];
+    if parsed.ended || !rest.is_empty() {
+        shell.parameters = rest.to_vec();
+    }
+    match parsed.list {
+        Some(table) => list(shell, table),
+        None => Ok(0),
+    }
+}
+
+/// Go back to earlier settings. Job control starts or stops with its own.
+pub fn restore(shell: &mut Shell, options: Options) {
+    let control = options[Opt::Monitor as usize];
+    let changed = shell.option(Opt::Monitor) != control;
+    shell.options = options;
+    if changed && !control {
+        shell.stop_control();
+    } else if changed && !shell.start_control() {
+        shell.set_option(Opt::Monitor as usize, false);
+    }
+}
+
+fn settings(shell: &Shell) -> Vec<(&'static str, bool)> {
+    let options = shell.known_options().iter().enumerate();
+    let mut settings: Vec<_> = options
+        .map(|(index, (_, name))| (*name, shell.is_set(index)))
+        .collect();
+    settings.sort_unstable();
+    settings
+}
+
+/// List the settings as a table, or as commands that restore them.
+pub fn list(shell: &mut Shell, table: bool) -> Flow<i32> {
+    let lines = settings(shell).into_iter();
+    let text: String = lines.map(|(name, on)| line(name, on, table)).collect();
+    write_out(shell, b"set", text.as_bytes())
+}
