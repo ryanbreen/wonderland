@@ -123,6 +123,13 @@ impl Shell {
             ..plain(text(&level.to_string()))
         };
         self.variables.insert(b"SHLVL".to_vec(), shown);
+        if !self.variables.contains_key(&b"COMP_WORDBREAKS"[..]) {
+            self.set_default("COMP_WORDBREAKS", crate::complete::BREAKS);
+        }
+        if self.interactive && !self.variables.contains_key(&b"MAILCHECK"[..]) {
+            self.set_default("MAILCHECK", b"60");
+            self.variable(b"MAILCHECK").integer = true;
+        }
         if !self.variables.contains_key(&b"HOSTNAME"[..]) {
             self.set_default("HOSTNAME", &crate::prompt::host_name());
         }
@@ -147,6 +154,7 @@ impl Shell {
             ("EPOCHREALTIME", Own::EpochRealTime),
             ("EPOCHSECONDS", Own::EpochSeconds),
             ("FUNCNAME", Own::Functions),
+            ("HISTCMD", Own::HistoryNumber),
             ("GROUPS", Own::Groups),
             ("LINENO", Own::Line),
             ("PIPESTATUS", Own::Statuses),
@@ -164,7 +172,7 @@ impl Shell {
                 readonly: list,
                 integer: matches!(
                     own,
-                    Own::Process | Own::Random | Own::Seconds | Own::StrongRandom
+                    Own::HistoryNumber | Own::Process | Own::Random | Own::Seconds | Own::StrongRandom
                 ),
                 own: Some(own),
                 ..Variable::default()

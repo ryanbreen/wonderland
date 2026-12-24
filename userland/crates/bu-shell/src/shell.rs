@@ -3,8 +3,11 @@ pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
     edit::Editing,
+    history::Past,
     input::Host,
+    interactive::Typing,
     jobs::{Jobs, Terminal},
+    mail::Mail,
     parser::{is_name, Dialect},
     pattern::Charset,
     quote,
@@ -153,10 +156,13 @@ pub enum Opt {
     BraceExpand = 15,
     ErrTrace = 16,
     FuncTrace = 17,
+    HistExpand = 18,
+    History = 19,
     Comments = 20,
     OneCommand = 22,
     Physical = 23,
     Posix = 24,
+    Emacs = 26,
 }
 
 /// A descriptor to restore. It has no copy if the number was closed.
@@ -193,6 +199,10 @@ pub struct Shell {
     pub coprocesses: Vec<crate::bash::Coprocess>,
     /// How many commands this shell read, for the prompt.
     pub entries: usize,
+    /// Whether a typed command runs, which the history has already.
+    pub runs_typed: bool,
+    /// Whether the commands of `PROMPT_COMMAND` run.
+    pub prompts: bool,
     /// The command that runs, for `BASH_COMMAND`.
     pub running: Option<Rc<[u8]>>,
     /// Whether the action for DEBUG has run for the command that a child of
@@ -237,6 +247,10 @@ pub struct Shell {
     /// Why a part of an arithmetic expression failed, after its message.
     pub failed_part: Option<Unwind>,
     pub editing: Editing,
+    /// The history of bash, and its editor of lines.
+    pub past: Past,
+    pub typing: Typing,
+    pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
     /// Remembered command paths and their use counts.
@@ -325,6 +339,8 @@ impl Shell {
             ends: Vec::new(),
             coprocesses: Vec::new(),
             entries: 0,
+            runs_typed: false,
+            prompts: false,
             running: None,
             announced: false,
             starts: false,
@@ -352,6 +368,9 @@ impl Shell {
             unwind: None,
             failed_part: None,
             editing: Editing::default(),
+            past: Past::default(),
+            typing: Typing::default(),
+            mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),
             saved: Vec::new(),
@@ -658,7 +677,7 @@ impl Shell {
 
     /// Tell the user at a prompt that the shell ends.
     pub fn say_exit(&self) {
-        if self.bash && self.starting {
+        if self.bash && (self.starting || self.prompts) {
             return;
         }
         let login = self.bash && self.toggles.is(Toggle::LoginShell);
@@ -892,8 +911,13 @@ impl Shell {
     /// POSIX lets this come after the other expansions, so that a command in
     /// the prompt can use `!`.
     fn number_prompt(&mut self, prompt: &[u8]) -> Bytes {
-        self.open_history();
-        let number = self.history().numbers().end.to_string();
+        let number = if self.bash {
+            self.history_number(true)
+        } else {
+            self.open_history();
+            self.history().numbers().end
+        };
+        let number = number.to_string();
         let mut out = Vec::new();
         let mut bytes = prompt.iter().copied().peekable();
         while let Some(b) = bytes.next() {
@@ -907,7 +931,7 @@ impl Shell {
     }
 
     /// Read a line that the terminal edits, if there is one.
-    fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+    pub fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
         let notify = first && self.notifies();
         if notify {
             self.traps.watch_children();
@@ -915,10 +939,10 @@ impl Shell {
         let mut prompts = self.interactive;
         loop {
             if prompts {
-                if first {
+                if first && !self.bash {
                     self.notify();
                 }
-                let prompt = self.prompt(first);
+                let prompt = self.plain_prompt(first);
                 self.error_text(&prompt);
             }
             let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
@@ -944,6 +968,7 @@ impl Host for Shell {
             groups: self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
+            no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
             charset: self.charset(),
         }
     }
@@ -955,16 +980,39 @@ impl Host for Shell {
         self.aliases.get(name).cloned()
     }
 
-    fn read_line(&mut self, first: bool) -> io::Result<Option<Bytes>> {
-        if self.interactive && self.edits() {
+    fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>> {
+        if self.bash {
+            self.read_command(first, starts)
+        } else if self.interactive && self.edits() {
             self.edit_line(first)
         } else {
             self.read_plain(first)
         }
     }
 
-    fn read_script(&mut self) -> io::Result<Option<Bytes>> {
-        self.script_line()
+    fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>> {
+        loop {
+            let Some(line) = self.script_line()? else {
+                return Ok(None);
+            };
+            // Only `set -o history` and `set -H` let a script have these.
+            let kept = self.option(Opt::History) || self.option(Opt::HistExpand);
+            if !self.bash || !kept || self.interactive {
+                return Ok(Some(line));
+            }
+            if let Ok(line) = self.expand_events(starts, line) {
+                self.record_line(starts, &line);
+                return Ok(Some(line));
+            }
+        }
+    }
+
+    fn repeat_line(&mut self, starts: bool, line: &[u8]) {
+        if self.bash {
+            self.error_text(line);
+            // They go in the history also while that is off.
+            self.record_as(starts, line, true);
+        }
     }
 
     fn line_read(&mut self, line: &[u8]) {
@@ -974,6 +1022,9 @@ impl Host for Shell {
     }
 
     fn is_saved(&self, lines: &[u8]) -> bool {
+        if self.bash {
+            return false;
+        }
         let command = lines.strip_suffix(b"\n").unwrap_or(lines);
         let history = self.history();
         let mut numbers = history.numbers();

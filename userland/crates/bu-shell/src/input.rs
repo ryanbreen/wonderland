@@ -11,10 +11,14 @@ pub trait Host {
     fn dialect(&self) -> Dialect;
     fn alias(&self, name: &[u8]) -> Option<Bytes>;
     /// Read the next line of standard input. `first` is false inside a
-    /// command, for the secondary prompt. An editor can give several lines.
-    fn read_line(&mut self, first: bool) -> io::Result<Option<Bytes>>;
+    /// command, for the secondary prompt, and `starts` is whether no line of
+    /// the same entry of the history came before. An editor can give several
+    /// lines.
+    fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>>;
     /// Read the next line of the script file that is running.
-    fn read_script(&mut self) -> io::Result<Option<Bytes>>;
+    fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>>;
+    /// A line of commands that `fc` runs again.
+    fn repeat_line(&mut self, starts: bool, line: &[u8]);
     /// Show each line of input for `set -v`.
     fn line_read(&mut self, line: &[u8]);
     /// Whether these lines are one command of the history.
@@ -265,11 +269,11 @@ impl Input {
                 (len > 0).then(|| rest[..len].to_vec())
             }
             Source::Stdin => {
-                let lines = host.read_line(self.buf.is_empty())?;
+                let lines = host.read_line(self.buf.is_empty(), starts)?;
                 self.whole = starts && lines.as_ref().is_some_and(|lines| host.is_saved(lines));
                 lines
             }
-            Source::Script => host.read_script()?,
+            Source::Script => host.read_script(starts)?,
             Source::Fragment(_) => None,
         };
         let mut lines = lines
@@ -277,6 +281,9 @@ impl Input {
             .flat_map(|lines| lines.split_inclusive(|&b| b == b'\n'));
         let line = lines.next().map(<[u8]>::to_vec);
         self.ahead.extend(lines.map(<[u8]>::to_vec));
+        if let Some(line) = line.as_ref().filter(|_| self.again) {
+            host.repeat_line(starts, line);
+        }
         Ok(line)
     }
 

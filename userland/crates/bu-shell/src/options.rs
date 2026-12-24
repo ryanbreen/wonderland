@@ -11,7 +11,7 @@ const SYNOPSIS: &str = "[-abCefhmnuvx] [-o option-name] [--] [arg ...]";
 const BASH_SYNOPSIS: &str = "[-abefhmntuvxBCEPT] [-o option-name] [--] [-] [arg ...]";
 
 /// These options of bash have no effect here, so they stay off.
-const MISSING: [&str; 5] = ["emacs", "histexpand", "history", "keyword", "privileged"];
+const MISSING: [&str; 2] = ["keyword", "privileged"];
 
 /// What the options said besides their settings.
 #[derive(Default)]
@@ -24,6 +24,8 @@ pub struct Parsed {
     pub list: Option<bool>,
     /// `-O` or `+O` without a name.
     pub toggles: Option<bool>,
+    /// The options that went off.
+    pub off: Vec<usize>,
     /// Letters only the command line has: `c`, `i`, `l`, and `s`.
     pub invocation: Bytes,
     /// The last setting of job control, which then starts or stops.
@@ -137,15 +139,29 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     if on && MISSING.contains(&name) {
         return Err(format!("{name}: cannot turn on this option, which is not supported").into());
     }
+    if !on {
+        parsed.off.push(index);
+    }
     if index == Opt::Monitor as usize {
         parsed.monitor = Some(on);
     }
     if index == Opt::Posix as usize {
         set_posix(shell, on);
     }
+    let turned = on && !shell.is_set(index);
+    if index == Opt::Vi as usize || index == Opt::Emacs as usize {
+        if shell.bash {
+            shell.choose_mode(index == Opt::Vi as usize, on);
+        }
+    } else if index == Opt::Comments as usize {
+        shell.toggles.set(Toggle::Comments, on);
+    }
     // An interactive shell that ran no commands could not be left.
     if index != Opt::NoExec as usize || !shell.interactive {
         shell.set_option(index, on);
+    }
+    if turned && index == Opt::History as usize && !shell.starting {
+        shell.load_history();
     }
     Ok(())
 }

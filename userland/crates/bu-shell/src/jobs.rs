@@ -4,6 +4,7 @@ use crate::{
     ast::Bytes,
     builtins::{letters, number, operands, usage, write_out},
     shell::{exit_status, Flow, Opt, Shell, Unwind},
+    toggles::Toggle,
     traps::{self, Session, Traps},
 };
 use bu_diag::{file_error, NOT_FOUND};
@@ -123,6 +124,8 @@ pub struct Job {
     processes: Vec<Process>,
     /// The first line of the command.
     text: Rc<[u8]>,
+    /// The directory of the shell when the job came to the list, for bash.
+    place: Bytes,
     pipefail: bool,
     /// Whether it has the terminal.
     terminal: bool,
@@ -535,6 +538,7 @@ impl Shell {
             group: None,
             processes: Vec::new(),
             text,
+            place: Bytes::new(),
             pipefail: self.option(Opt::PipeFail),
             terminal: false,
             modes: None,
@@ -637,7 +641,15 @@ impl Shell {
             let state = described(job.state());
             [b" ", state.as_bytes(), &commands.join(&b" | "[..])].concat()
         };
-        [start.as_bytes(), &text, ends, b"\n"].concat()
+        [start.as_bytes(), &text, ends, &self.job_place(job, b"  "), b"\n"].concat()
+    }
+
+    /// The directory of a job of bash that is not the one of the shell now.
+    fn job_place(&self, job: &Job, blanks: &[u8]) -> Bytes {
+        if job.place.is_empty() || job.place == self.shown_directory() {
+            return Bytes::new();
+        }
+        [blanks, b"(wd: ", &job.place, b")"].concat()
     }
 
     /// Say how a job of bash died, as its last command did. SIGTERM and a
@@ -732,7 +744,12 @@ impl Shell {
         }
         let state = job.state();
         self.status = state.status();
+        if self.toggles.is(Toggle::CheckWinSize) {
+            // The command can have changed the size of the screen.
+            self.follow_size(true);
+        }
         if let State::Stopped(_) = state {
+            job.place = self.shown_directory();
             let number = self.jobs.add(job);
             if self.interactive {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
@@ -781,8 +798,11 @@ impl Shell {
     }
 
     /// Let a started job run beside the shell.
-    pub fn finish_background(&mut self, job: Job) {
+    pub fn finish_background(&mut self, mut job: Job) {
         let pid = job.id();
+        if self.bash {
+            job.place = self.shown_directory();
+        }
         let number = self.jobs.add(job);
         self.background = Some(pid);
         self.status = 0;
@@ -870,6 +890,9 @@ impl Shell {
         {
             if job.state() != State::Running {
                 text.extend(self.job_line(job, false));
+                if !self.job_place(job, b"").is_empty() {
+                    text.extend([b"(wd now: ", &self.shown_directory()[..], b")\n"].concat());
+                }
             }
         }
         for job in &mut self.jobs.list {
@@ -1063,7 +1086,8 @@ pub fn fg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if !can_resume(shell, "fg", index) {
         return Ok(1);
     }
-    let line = [&shell.jobs.list[index].text, &b"\n"[..]].concat();
+    let job = &shell.jobs.list[index];
+    let line = [&job.text, &shell.job_place(job, b" ")[..], b"\n"].concat();
     write_out(shell, b"fg", &line)?;
     let mut job = shell.jobs.remove(index);
     job.terminal = shell.terminal.has_group(sys::own_group());
@@ -1105,7 +1129,14 @@ pub fn bg(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.error_about(b"bg", &reason);
             continue;
         }
-        let line = [format!("[{number}] ").as_bytes(), &job.text, b"\n"].concat();
+        let job = &shell.jobs.list[index];
+        let line = if shell.bash {
+            let start = format!("[{number}]{} ", shell.jobs.mark(job));
+            let place = shell.job_place(job, b"  ");
+            [start.as_bytes(), &job.text, b" &", &place, b"\n"].concat()
+        } else {
+            [format!("[{number}] ").as_bytes(), &job.text, b"\n"].concat()
+        };
         // The job writes only after its own line.
         status = write_out(shell, b"bg", &line)?.max(status);
         if let Err(error) = shell.jobs.list[index].resume() {

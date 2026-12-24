@@ -288,6 +288,8 @@ fn describe(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
         match shell.declaration(name, "declare") {
             Some((_, line)) => text.extend([&line[..], b"\n"].concat()),
             None => {
+                // The messages come in the order of the names.
+                write_out(shell, wanted.command.as_bytes(), &std::mem::take(&mut text))?;
                 wanted.says(shell, name, "not found");
                 status = 1;
             }

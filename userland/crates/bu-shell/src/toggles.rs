@@ -3,7 +3,7 @@ use crate::{
     ast::Bytes,
     builtins::{letters, write_out},
     options,
-    shell::{Flow, Shell},
+    shell::{Flow, Opt, Shell},
 };
 
 /// The settings that change what the shell does.
@@ -12,20 +12,33 @@ pub enum Toggle {
     CdableVars,
     /// The shell always checks the files that it remembers.
     CheckHash,
+    CheckWinSize,
+    CmdHist,
+    Comments,
+    DirExpand,
+    DirSpell,
     DotGlob,
     ExecFail,
     ExpandAliases,
     ExtGlob,
     FailGlob,
+    ForceIgnore,
     GlobStar,
+    HistAppend,
+    HistReedit,
+    HistVerify,
+    HostComplete,
     InheritErrExit,
     LastPipe,
+    LitHist,
     LocalInherit,
     LocalUnset,
     /// The shell itself sets it, and nothing can change it.
     LoginShell,
+    MailWarn,
     NoCaseGlob,
     NoCaseMatch,
+    NoEmptyCommands,
     NullGlob,
     PatSub,
     PromptVars,
@@ -55,8 +68,8 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("cdspell", false, Prompt),
     ("checkhash", false, Works(Toggle::CheckHash)),
     ("checkjobs", false, Prompt),
-    ("checkwinsize", true, Prompt),
-    ("cmdhist", true, Prompt),
+    ("checkwinsize", true, Works(Toggle::CheckWinSize)),
+    ("cmdhist", true, Works(Toggle::CmdHist)),
     ("compat31", false, Fixed),
     ("compat32", false, Fixed),
     ("compat40", false, Fixed),
@@ -65,8 +78,8 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("compat43", false, Fixed),
     ("compat44", false, Fixed),
     ("complete_fullquote", true, Prompt),
-    ("direxpand", false, Prompt),
-    ("dirspell", false, Prompt),
+    ("direxpand", false, Works(Toggle::DirExpand)),
+    ("dirspell", false, Works(Toggle::DirSpell)),
     ("dotglob", false, Works(Toggle::DotGlob)),
     ("execfail", false, Works(Toggle::ExecFail)),
     ("expand_aliases", false, Works(Toggle::ExpandAliases)),
@@ -74,25 +87,25 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("extglob", false, Works(Toggle::ExtGlob)),
     ("extquote", true, Fixed),
     ("failglob", false, Works(Toggle::FailGlob)),
-    ("force_fignore", true, Prompt),
+    ("force_fignore", true, Works(Toggle::ForceIgnore)),
     ("globasciiranges", true, Fixed),
     ("globskipdots", true, Fixed),
     ("globstar", false, Works(Toggle::GlobStar)),
     ("gnu_errfmt", false, Fixed),
-    ("histappend", false, Prompt),
-    ("histreedit", false, Prompt),
-    ("histverify", false, Prompt),
-    ("hostcomplete", true, Prompt),
+    ("histappend", false, Works(Toggle::HistAppend)),
+    ("histreedit", false, Works(Toggle::HistReedit)),
+    ("histverify", false, Works(Toggle::HistVerify)),
+    ("hostcomplete", true, Works(Toggle::HostComplete)),
     ("huponexit", false, Prompt),
     ("inherit_errexit", false, Works(Toggle::InheritErrExit)),
-    ("interactive_comments", true, Prompt),
+    ("interactive_comments", true, Works(Toggle::Comments)),
     ("lastpipe", false, Works(Toggle::LastPipe)),
-    ("lithist", false, Prompt),
+    ("lithist", false, Works(Toggle::LitHist)),
     ("localvar_inherit", false, Works(Toggle::LocalInherit)),
     ("localvar_unset", false, Works(Toggle::LocalUnset)),
     ("login_shell", false, Told(Toggle::LoginShell)),
-    ("mailwarn", false, Prompt),
-    ("no_empty_cmd_completion", false, Prompt),
+    ("mailwarn", false, Works(Toggle::MailWarn)),
+    ("no_empty_cmd_completion", false, Works(Toggle::NoEmptyCommands)),
     ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
     ("nocasematch", false, Works(Toggle::NoCaseMatch)),
     ("noexpand_translation", false, Fixed),
@@ -168,7 +181,9 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
     let known = match TOGGLES[index].2 {
         Works(_) => true,
         Prompt => !shell.interactive,
-        Fixed | Told(_) => false,
+        // Nothing can change it, and to ask for that is no error.
+        Told(_) => return Ok(()),
+        Fixed => false,
     };
     if !known && shell.toggles.all[index] != on {
         let state = if on { "on" } else { "off" };
@@ -176,6 +191,10 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
         return Err([name, reason.as_bytes()].concat());
     }
     shell.toggles.change(index, on);
+    if TOGGLES[index].2 == Works(Toggle::Comments) {
+        // It is an option of `set` as well.
+        shell.set_option(Opt::Comments as usize, on);
+    }
     Ok(())
 }
 

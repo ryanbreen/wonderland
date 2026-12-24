@@ -62,7 +62,9 @@ pub enum Lookup {
 impl Shell {
     /// Read and run commands to the end of the input.
     pub fn run(&mut self, input: &mut Input, label: &str) -> Flow {
-        let kept = self.interactive && (input.is_stdin() || input.again);
+        let typed = self.interactive && (input.is_stdin() || input.again);
+        // The history of bash gets each line when it is read.
+        let kept = typed && !self.bash;
         // How much of the entry the history has.
         let mut recorded = 0;
         loop {
@@ -71,6 +73,9 @@ impl Shell {
                 recorded = 0;
             }
             self.count_turn();
+            if typed && self.bash {
+                self.line = input.line.saturating_sub(1);
+            }
             let command = Parser::new(input, self).complete_command();
             if let Some(unwind) = self.unwind.take() {
                 input.resume();
@@ -101,11 +106,17 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
-                    self.entries += usize::from(kept);
+                    self.entries += usize::from(typed);
+                    if typed && self.bash {
+                        self.runs_typed = true;
+                        self.show_start_prompt();
+                    }
                     self.jobs.warned = self.jobs.warned.saturating_sub(1);
                     // The last command of `-c` can take the shell's place.
                     let tail = label == "-c" && input.ended();
-                    match self.list(&list, tail) {
+                    let result = self.list(&list, tail);
+                    self.runs_typed &= !typed;
+                    match result {
                         Err(Unwind::Abort) if self.interactive => {}
                         // `command` excuses an error of `eval` or `.`, but not
                         // one in the commands that they run.
@@ -124,6 +135,10 @@ impl Shell {
                     input.ran = true;
                     if !self.interactive {
                         return Err(Unwind::Abort);
+                    }
+                    // It ends a file, but not the session.
+                    if self.bash && !typed {
+                        return Ok(());
                     }
                 }
             }
@@ -145,10 +160,10 @@ impl Shell {
         if file {
             prefix.extend([b": ", &self.source[..]].concat());
         }
-        if !label.is_empty() {
+        if !label.is_empty() && (!own || self.prompts) {
             prefix.extend(format!(": {label}").as_bytes());
         }
-        let lines = file || !self.session;
+        let lines = file || !self.session || self.prompts;
         if lines {
             prefix.extend(format!(": line {}", error.line).as_bytes());
         }
@@ -1288,9 +1303,14 @@ impl Shell {
             let text = variable.as_ref().and_then(Variable::text);
             self.move_trace(text.map(Vec::as_slice));
         }
+        let size = name == b"HISTSIZE" || name == b"HISTFILESIZE";
+        let own = name.clone();
         match variable {
             Some(variable) => drop(self.variables.insert(name, variable)),
             None => drop(self.variables.remove(&name)),
+        }
+        if size {
+            self.follow_history(&own);
         }
     }
 

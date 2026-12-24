@@ -18,6 +18,7 @@ mod ast;
 mod bash;
 mod braces;
 mod builtins;
+mod complete;
 mod condition;
 mod declare;
 mod directory;
@@ -25,8 +26,12 @@ mod edit;
 mod exec;
 mod expand;
 mod fc;
+mod history;
 mod input;
+mod interactive;
 mod jobs;
+mod joined;
+mod mail;
 mod operations;
 mod options;
 mod parser;
@@ -185,6 +190,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         monitor,
         list,
         toggles,
+        off,
         ..
     } = parsed;
     if shell.bash {
@@ -268,13 +274,23 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         shell.set_option(Opt::Monitor as usize, on);
     }
+    let keeps = shell.bash && shell.interactive;
+    if keeps {
+        shell.start_history(!startup.no_editing, &off);
+    }
     shell.starting = true;
     let ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
+    if shell.bash && shell.option(Opt::History) {
+        shell.load_history();
+    }
     if ready.is_continue() {
         read_commands(shell, input, label);
     }
     shell.run_exit_trap();
+    if shell.bash {
+        shell.save_history();
+    }
     if shell.interactive {
         shell.hang_up();
     }

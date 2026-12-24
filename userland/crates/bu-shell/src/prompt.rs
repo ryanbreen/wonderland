@@ -19,6 +19,16 @@ pub struct Clock {
     times: [f64; 4],
 }
 
+/// What `\[` and `\]` become.
+const UNSEEN: u8 = 1;
+const SEEN: u8 = 2;
+
+/// A prompt without the marks around text that has no width.
+pub fn plain(prompt: &[u8]) -> Bytes {
+    let marks = |b: &&u8| ![UNSEEN, SEEN].contains(*b);
+    prompt.iter().filter(marks).copied().collect()
+}
+
 /// Seconds since the epoch.
 pub fn now() -> i64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -55,7 +65,7 @@ fn literal(out: &mut Bytes, text: &[u8]) {
 
 impl Shell {
     /// The working directory, with a tilde for the user's own.
-    fn shown_directory(&self) -> Bytes {
+    pub fn shown_directory(&self) -> Bytes {
         let pwd = self.value(b"PWD").unwrap_or_default();
         let home = self.value(b"HOME").filter(|home| home.len() > 1);
         let rest = home.as_ref().and_then(|home| pwd.strip_prefix(&home[..]));
@@ -108,7 +118,8 @@ impl Shell {
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
                 // These mark text without a width, for the editor of lines.
-                b'[' | b']' => Vec::new(),
+                b'[' => vec![UNSEEN],
+                b']' => vec![SEEN],
                 b'd' => time("%a %b %d"),
                 b't' => time("%H:%M:%S"),
                 b'T' => time("%I:%M:%S"),
@@ -147,11 +158,8 @@ impl Shell {
                         name.to_vec()
                     }
                 }
-                b'!' => {
-                    self.open_history();
-                    self.history().numbers().end.to_string().into()
-                }
-                b'#' => (self.entries + 1).to_string().into(),
+                b'!' => self.history_number(!self.runs_typed).to_string().into(),
+                b'#' => (self.entries + usize::from(!self.runs_typed)).to_string().into(),
                 b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),
                 b'$' => b"$".to_vec(),
                 b'0'..=b'7' => {

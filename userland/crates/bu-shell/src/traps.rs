@@ -12,7 +12,7 @@ use bu_sys::{
     signal::{
         self, kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGBUS,
         SIGCHLD, SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM,
-        SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIG_IGN,
+        SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
     },
 };
 use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
@@ -68,6 +68,8 @@ pub struct Traps {
     pub locked: bool,
     /// Whether the end of a child interrupts a wait.
     children: bool,
+    /// Whether a new size of the screen does.
+    window: bool,
     /// Whether another program is about to take the place of the shell.
     leaving: bool,
     /// The signals with a handler, in two forms.
@@ -198,6 +200,7 @@ impl Default for Traps {
             session: Session::default(),
             locked: true,
             children: false,
+            window: false,
             leaving: false,
             numbers: Vec::new(),
             set: SignalSet::default(),
@@ -255,6 +258,7 @@ impl Traps {
             SIGQUIT | SIGTERM if interactive => Action::Ignore,
             SIGTSTP | SIGTTIN | SIGTTOU if interactive && control => Action::Ignore,
             SIGCHLD if self.children => Action::Catch,
+            SIGWINCH if self.window => Action::Catch,
             _ if self.states[number as usize].muted || self.starts_ignored(number) => {
                 Action::Ignore
             }
@@ -338,6 +342,14 @@ impl Traps {
         }
     }
 
+    /// Let a new size of the screen interrupt a wait for a key from now on.
+    pub fn watch_window(&mut self) {
+        if !self.window {
+            self.window = true;
+            self.apply(SIGWINCH);
+        }
+    }
+
     /// Pass an ignored SIGCHLD on to the program that takes the shell's
     /// place, or take it back after that failed.
     pub fn leave(&mut self, leaving: bool) {
@@ -359,6 +371,7 @@ impl Traps {
         self.inherited = Some(own);
         self.session = Session::default();
         self.children = false;
+        self.window = false;
         self.exiting = false;
         if muted {
             for number in [SIGINT, SIGQUIT] {
@@ -449,13 +462,23 @@ impl Traps {
     /// signals reach the command too, so they wait for it.
     pub fn ending(&self) -> Option<i32> {
         self.pending().find(|number| {
-            !self.actions.contains_key(number) && ![SIGCHLD, SIGINT, SIGQUIT].contains(number)
+            !self.actions.contains_key(number)
+                && ![SIGCHLD, SIGINT, SIGQUIT, SIGWINCH].contains(number)
         })
     }
 
     /// A signal that interrupts `read` and the reading of commands.
     pub fn interrupting(&self) -> Option<i32> {
-        self.pending().find(|&number| number != SIGCHLD)
+        self.pending().find(|number| ![SIGCHLD, SIGWINCH].contains(number))
+    }
+
+    /// A signal that ends a line of commands. One with an action does not,
+    /// except for an interrupt.
+    pub fn interrupting_line(&self) -> Option<i32> {
+        self.pending().find(|number| {
+            *number == SIGINT
+                || ![SIGCHLD, SIGWINCH].contains(number) && !self.actions.contains_key(number)
+        })
     }
 
     /// A signal that interrupts `wait`. The end of a child does so only with
@@ -463,7 +486,8 @@ impl Traps {
     pub fn ending_wait(&self) -> Option<i32> {
         let action = self.actions.get(&SIGCHLD);
         let trapped = action.is_some_and(|action| !action.is_empty());
-        self.pending().find(|&number| number != SIGCHLD || trapped)
+        self.pending()
+            .find(|&number| number != SIGWINCH && (number != SIGCHLD || trapped))
     }
 
     /// The conditions to list, with their actions.
@@ -494,7 +518,7 @@ impl Shell {
                 continue;
             }
             match number {
-                SIGCHLD => {}
+                SIGCHLD | SIGWINCH => {}
                 SIGINT if self.interactive => {
                     self.error_text(b"\n");
                     self.status = 128 + SIGINT;
@@ -618,6 +642,7 @@ impl Shell {
         self.run_exit_trap();
         if number == SIGHUP {
             self.hang_up();
+            self.save_history();
         }
         self.release_terminal();
         let _ = sigaction(number, Some(&Sigaction::default_action()), None);

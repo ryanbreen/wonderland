@@ -1,0 +1,1055 @@
+//! The state of the line that is being edited, and the way from the keys to
+//! the commands.
+use crate::{
+    complete::{Kind, Matches, Menu, Pager},
+    functions::Function,
+    history::History,
+    keymap::{Binding, Keymap, Mode},
+    keys::{self, DELETE},
+    search::{Incremental, Plain},
+    settings::{Bell, Settings, Switch},
+    vi::Vi,
+};
+use bu_locale::{units, wcwidth};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    ops::Range,
+};
+
+/// What the editor asks of its caller while a command runs.
+pub trait Host {
+    /// The words that can stand at a place in the line.
+    fn matches(
+        &mut self,
+        line: &[u8],
+        point: usize,
+        kind: Kind,
+        settings: &Settings,
+    ) -> Option<Matches>;
+    /// The text of a match as the shell reads it back, inside a quote that
+    /// can be open. `_starts` is whether it is the start of a word.
+    fn quote(&mut self, text: &[u8], _quote: Option<u8>, _starts: bool) -> Vec<u8> {
+        text.to_vec()
+    }
+    /// The character that shows what kind of file this is.
+    fn kind_of(&mut self, _path: &[u8]) -> Option<u8> {
+        None
+    }
+    /// The home directory of a user, or of the one that types for no name.
+    fn home(&mut self, _user: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    /// The line after `!`, aliases, or all expansions of the shell. An error
+    /// is the message.
+    fn expand(
+        &mut self,
+        _line: &[u8],
+        _how: Expansion,
+        _history: &History,
+    ) -> Result<Option<Vec<u8>>, Vec<u8>> {
+        Ok(None)
+    }
+    /// The paths that a pattern matches.
+    fn glob(&mut self, _pattern: &[u8]) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+    /// Another spelling of the path, if there is one like it.
+    fn corrected(&mut self, _path: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    /// The version of the program, as `display-shell-version` shows it.
+    fn version(&self) -> Vec<u8> {
+        Vec::new()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Expansion {
+    History,
+    Alias,
+    Both,
+    Shell,
+}
+
+/// What the caller does next.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Draw the line, and give the editor another byte.
+    More,
+    /// The line is ready.
+    Accept,
+    /// The end of the input.
+    End,
+    /// Write this below the line, and draw both again.
+    Show(Vec<u8>),
+    /// Start again at the top of an empty screen, without the lines that
+    /// went off it if that is asked.
+    Clear(bool),
+    /// Draw the line again in its place.
+    Redraw,
+    /// Run a command of the shell that a key has. The editor reads and
+    /// writes the line again when it goes on.
+    Run(Vec<u8>),
+    /// Edit the line with an editor of files, and run the result.
+    Edit { vi: bool },
+    /// Write this below the line, or after what the last one wrote. The line
+    /// comes back only after more keys.
+    Print(Vec<u8>),
+    /// Read the init file again.
+    Init,
+}
+
+/// One change of the line, for undo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Insert { at: usize, len: usize },
+    Delete { at: usize, text: Vec<u8> },
+    Begin,
+    End,
+}
+
+/// What the next keys are for.
+#[derive(Clone, Debug, Default)]
+pub enum Pending {
+    #[default]
+    Nothing,
+    /// The next character goes into the line as it is.
+    Quoted,
+    /// The next character is one to find.
+    Find { back: bool },
+    /// The digits of a count.
+    Count,
+    Incremental(Box<Incremental>),
+    Plain(Box<Plain>),
+    /// A bracketed paste.
+    Paste(Vec<u8>),
+    Vi(crate::vi::Wait),
+    /// A list that needs an answer.
+    Pager(Pager),
+}
+
+/// Text that the terminal has marked until the next key.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Region(pub Range<usize>);
+
+/// Macros that run in one another.
+const MOST_MACROS: usize = 16;
+pub(crate) const MOST_KILLS: usize = 10;
+/// The longest text that a count can put.
+const MOST_PUT: usize = 1 << 20;
+/// How many characters in a row one undo takes back.
+const TOGETHER: usize = 20;
+
+#[derive(Default)]
+pub struct Editor {
+    pub settings: Settings,
+    pub(crate) emacs: Keymap,
+    pub(crate) insert: Keymap,
+    pub(crate) command: Keymap,
+    pub mode: Mode,
+    pub line: Vec<u8>,
+    pub point: usize,
+    pub mark: usize,
+    pub region: Region,
+    pub changes: Vec<Change>,
+    /// The place in the history of the line that shows. The new line comes
+    /// after the last one.
+    pub place: usize,
+    /// The new line and the changes of the lines that are not the current
+    /// one.
+    pub(crate) draft: Vec<u8>,
+    pub(crate) undone: BTreeMap<usize, Vec<Change>>,
+    /// The line after the next one, for `operate-and-get-next`.
+    pub(crate) next: Option<usize>,
+    pub(crate) overwrites: bool,
+    /// The count before a command.
+    pub count: Option<i64>,
+    negative: bool,
+    /// Whether the count has digits that the user typed.
+    typed: bool,
+    pub(crate) pending: Pending,
+    /// The keys of a sequence so far.
+    keys: Vec<u8>,
+    /// The start of a character.
+    partial: Vec<u8>,
+    /// Bytes that the user typed, and those of macros that run.
+    queue: VecDeque<u8>,
+    macros: Vec<VecDeque<u8>>,
+    /// The macro that is being recorded, and the last one.
+    recording: Option<Vec<u8>>,
+    recorded: Vec<u8>,
+    /// Whether the last recorded macro runs.
+    replays: bool,
+    expired: bool,
+    pub(crate) kills: Vec<Vec<u8>>,
+    /// Which of the kills the last yank put.
+    pub(crate) kill: usize,
+    /// The part of the line that the last yank put.
+    pub(crate) yanked: Range<usize>,
+    /// Whether the command before this one killed text, and whether this one
+    /// does.
+    pub(crate) after_kill: bool,
+    pub(crate) kills_now: bool,
+    /// The command before this one.
+    pub last: Option<Function>,
+    pub(crate) now: Option<Function>,
+    /// The argument that `yank-last-arg` put: how far back it is, and which
+    /// way the next one goes.
+    pub(crate) argument: Option<crate::text::Argument>,
+    pub(crate) searched: Vec<u8>,
+    pub(crate) plain: Vec<u8>,
+    /// Where the next search without increments starts.
+    pub(crate) plain_place: usize,
+    pub(crate) prefix: Vec<u8>,
+    pub(crate) menu: Option<Menu>,
+    /// Whether the last completion changed the line and left more than one
+    /// match.
+    pub(crate) completed: bool,
+    /// A change that waits until a list below the line is written.
+    pub(crate) later: Option<(Range<usize>, Vec<u8>)>,
+    pub(crate) vi: Vi,
+    /// Whether each byte is a character, as in the POSIX locale.
+    pub bytewise: bool,
+    /// Whether the variables follow the locale already.
+    located: bool,
+    /// The width and height of the screen, and the prompt, for the commands
+    /// that move by rows.
+    pub size: (usize, usize),
+    pub prompt: Vec<u8>,
+    bells: usize,
+    /// Text that a command has to write below the line.
+    pub(crate) news: Vec<u8>,
+    /// The special characters of the terminal that have bindings.
+    specials: Vec<u8>,
+    ready: bool,
+    /// The keymap that a binding without a name for one changes.
+    pub target: crate::init::Target,
+}
+
+/// What a command does besides its change of the line.
+pub(crate) enum Done {
+    Fine,
+    /// It failed, and the terminal sounds.
+    Bell,
+    Ask(Step),
+}
+pub(crate) use Done::{Ask, Bell as Alert, Fine};
+
+impl Editor {
+    /// Make the bindings, before the init file changes them.
+    pub fn prepare(&mut self) {
+        if !std::mem::replace(&mut self.ready, true) {
+            self.emacs = Keymap::new(Mode::Emacs);
+            self.insert = Keymap::new(Mode::Insert);
+            self.command = Keymap::new(Mode::Command);
+        }
+    }
+
+    /// Follow the locale, which has some variables of its own.
+    pub fn follow_locale(&mut self, bytewise: bool) {
+        if !std::mem::replace(&mut self.located, true) || self.bytewise != bytewise {
+            self.bytewise = bytewise;
+            self.settings.follow_locale(!bytewise);
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Whether the editor is in one of the two modes of vi.
+    pub fn is_vi(&self) -> bool {
+        self.mode != Mode::Emacs
+    }
+
+    pub fn set_vi(&mut self, on: bool) {
+        self.mode = if on { Mode::Insert } else { Mode::Emacs };
+    }
+
+    pub fn map(&self, mode: Mode) -> &Keymap {
+        match mode {
+            Mode::Emacs => &self.emacs,
+            Mode::Insert => &self.insert,
+            Mode::Command => &self.command,
+        }
+    }
+
+    pub fn map_mut(&mut self, mode: Mode) -> &mut Keymap {
+        self.prepare();
+        match mode {
+            Mode::Emacs => &mut self.emacs,
+            Mode::Insert => &mut self.insert,
+            Mode::Command => &mut self.command,
+        }
+    }
+
+    /// Bind the special characters of the terminal: erase, kill, literal
+    /// next, and erase word.
+    pub fn bind_specials(&mut self, specials: [Option<u8>; 4]) {
+        use Function::{
+            BackwardDeleteChar, QuotedInsert, SelfInsert, UnixLineDiscard, UnixWordRubout,
+            ViUnixWordRubout,
+        };
+        let functions = |mode| {
+            let word = if mode == Mode::Emacs {
+                UnixWordRubout
+            } else {
+                ViUnixWordRubout
+            };
+            [BackwardDeleteChar, UnixLineDiscard, QuotedInsert, word]
+        };
+        self.prepare();
+        if !self.settings.is(Switch::BindTtySpecialChars) {
+            return;
+        }
+        let now: Vec<u8> = specials.iter().map(|b| b.unwrap_or(0)).collect();
+        let before = std::mem::replace(&mut self.specials, now);
+        let before = if before.is_empty() {
+            vec![DELETE, 0x15, 0x16, 0x17]
+        } else {
+            before
+        };
+        if before == self.specials {
+            return;
+        }
+        for mode in [Mode::Emacs, Mode::Insert] {
+            let own = functions(mode);
+            let map = self.map_mut(mode);
+            for (key, function) in before.iter().zip(own) {
+                if *key != 0 && map.get(&[*key]) == Some(&Binding::Run(function)) {
+                    map.bind(&[*key], Binding::Run(SelfInsert));
+                }
+            }
+            for (key, function) in specials.iter().zip(own) {
+                // A key that starts longer sequences keeps doing that.
+                if let Some(key) = key.filter(|key| !map.goes_on(&[*key])) {
+                    map.bind(&[key], Binding::Run(function));
+                }
+            }
+        }
+    }
+
+    /// Begin a line with some text.
+    pub fn start(&mut self, text: &[u8], history: &mut History) {
+        self.prepare();
+        if self.is_vi() {
+            self.mode = Mode::Insert;
+        }
+        self.place = history.len();
+        self.draft.clear();
+        self.undone.clear();
+        self.load(text.to_vec(), Vec::new());
+        self.mark = 0;
+        self.region = Region::default();
+        self.overwrites = false;
+        self.pending = Pending::Nothing;
+        self.keys.clear();
+        self.partial.clear();
+        self.expired = false;
+        self.clear_count();
+        self.last = None;
+        self.after_kill = false;
+        self.menu = None;
+        self.vi.start();
+        if let Some(next) = self.next.take() {
+            if next < history.len() {
+                self.switch(next, history);
+            }
+        }
+    }
+
+    pub(crate) fn load(&mut self, text: Vec<u8>, changes: Vec<Change>) {
+        self.line = text;
+        self.changes = changes;
+        self.point = self.line.len();
+        self.region = Region::default();
+    }
+
+    pub(crate) fn clear_count(&mut self) {
+        (self.count, self.negative, self.typed) = (None, false, false);
+    }
+
+    /// The count of a command, which is one unless the user gave another.
+    pub(crate) fn times(&self) -> i64 {
+        self.count.unwrap_or(1)
+    }
+
+    /// Take a byte that the user typed.
+    pub fn push(&mut self, byte: u8) {
+        self.queue.push_back(byte);
+    }
+
+    /// Put a byte in the line that has no command here.
+    pub fn put_byte(&mut self, byte: u8) {
+        self.insert_text(&[byte]);
+    }
+
+    /// Give the bytes back that no command has read.
+    pub fn take_queue(&mut self) -> Vec<u8> {
+        self.queue.drain(..).collect()
+    }
+
+    /// How long the editor waits for more of a sequence, if the keys so far
+    /// are one already.
+    pub fn waits(&self) -> Option<i64> {
+        if !self.queue.is_empty() || self.keys.is_empty() {
+            return None;
+        }
+        if let Pending::Incremental(_) = self.pending {
+            return Some(self.settings.timeout);
+        }
+        let map = self.map(self.mode);
+        map.get(&self.keys).map(|_| self.settings.timeout)
+    }
+
+    /// The rest of a sequence did not come in time.
+    pub fn expire(&mut self) {
+        self.expired = true;
+    }
+
+    /// How often the terminal has to sound since the last call.
+    pub fn take_bells(&mut self) -> usize {
+        std::mem::take(&mut self.bells)
+    }
+
+    pub(crate) fn ring(&mut self) {
+        if self.settings.bell != Bell::None {
+            self.bells += 1;
+        }
+    }
+
+    pub fn take_news(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.news)
+    }
+
+    fn next_byte(&mut self) -> Option<u8> {
+        while let Some(text) = self.macros.last_mut() {
+            if let Some(byte) = text.pop_front() {
+                return Some(byte);
+            }
+            self.macros.pop();
+        }
+        self.replays = false;
+        let byte = self.queue.pop_front()?;
+        if let Some(recording) = &mut self.recording {
+            recording.push(byte);
+        }
+        Some(byte)
+    }
+
+    /// Put keys before those that wait, as if they came now.
+    pub(crate) fn push_back(&mut self, keys: &[u8]) {
+        if let Some(recording) = &mut self.recording {
+            let kept = recording.len().saturating_sub(keys.len());
+            if self.macros.is_empty() {
+                recording.truncate(kept);
+            }
+        }
+        if let Some(text) = self.macros.last_mut() {
+            keys.iter().rev().for_each(|&b| text.push_front(b));
+        } else {
+            keys.iter().rev().for_each(|&b| self.queue.push_front(b));
+        }
+    }
+
+    pub(crate) fn play(&mut self, text: &[u8]) {
+        if self.macros.len() >= MOST_MACROS {
+            self.macros.clear();
+            self.news
+                .extend(b"readline: maximum macro execution nesting level exceeded\n");
+            self.ring();
+            return;
+        }
+        self.macros.push(text.iter().copied().collect());
+    }
+
+    pub(crate) fn record(&mut self) -> bool {
+        if self.recording.is_some() {
+            return false;
+        }
+        self.recording = Some(Vec::new());
+        true
+    }
+
+    /// Play the last recorded macro. It cannot play itself.
+    pub(crate) fn replay(&mut self, count: usize) -> bool {
+        let text = self.recorded().filter(|_| !self.replays).map(<[u8]>::to_vec);
+        let Some(text) = text else {
+            self.macros.clear();
+            return false;
+        };
+        self.play(&text.repeat(count));
+        self.replays = true;
+        true
+    }
+
+    /// End a macro. The keys that did it are not a part.
+    pub(crate) fn stop_recording(&mut self, keys: usize) -> bool {
+        let Some(mut text) = self.recording.take() else {
+            return false;
+        };
+        text.truncate(text.len().saturating_sub(keys));
+        self.recorded = text;
+        true
+    }
+
+    /// The last macro, unless another one is being recorded.
+    pub(crate) fn recorded(&self) -> Option<&[u8]> {
+        (self.recording.is_none()).then_some(&self.recorded)
+    }
+
+    /// Forget macros and what the keys so far began.
+    pub(crate) fn drop_input(&mut self) {
+        self.macros.clear();
+        self.recording = None;
+        self.pending = Pending::Nothing;
+        self.vi.start();
+    }
+
+    /// Act on the keys typed so far, until one of them needs the caller.
+    pub fn step(&mut self, history: &mut History, host: &mut dyn Host) -> Step {
+        if let Some((range, text)) = self.later.take() {
+            self.replace(range, &text);
+        }
+        loop {
+            let done = if std::mem::take(&mut self.expired) && self.queue.is_empty() {
+                self.key_timeout(history, host)
+            } else if let Some(byte) = self.next_byte() {
+                self.byte(byte, history, host)
+            } else {
+                return self.report();
+            };
+            match done {
+                Fine => {}
+                Alert => self.ring(),
+                Ask(Step::More) => return self.report(),
+                Ask(step) => return step,
+            }
+            if !self.news.is_empty() {
+                return self.report();
+            }
+        }
+    }
+
+    /// Whether a list is on the screen in place of the line.
+    pub fn is_listing(&self) -> bool {
+        matches!(self.pending, Pending::Pager(_))
+    }
+
+    fn report(&mut self) -> Step {
+        if self.news.is_empty() {
+            Step::More
+        } else {
+            Step::Show(self.take_news())
+        }
+    }
+
+    /// Put the bytes of a character together.
+    fn gather(&mut self, byte: u8) -> Option<Vec<u8>> {
+        self.partial.push(byte);
+        if !self.bytewise && byte >= 0x80 {
+            if let Err(error) = std::str::from_utf8(&self.partial) {
+                if error.error_len().is_none() {
+                    return None;
+                }
+            }
+        }
+        Some(std::mem::take(&mut self.partial))
+    }
+
+    fn byte(&mut self, byte: u8, history: &mut History, host: &mut dyn Host) -> Done {
+        match std::mem::take(&mut self.pending) {
+            Pending::Nothing => self.key(byte, history, host),
+            Pending::Count => self.count_key(byte, history, host),
+            Pending::Paste(text) => self.paste(text, byte),
+            Pending::Pager(pager) => self.pager_key(pager, byte),
+            Pending::Quoted => match self.gather(byte) {
+                None => {
+                    self.pending = Pending::Quoted;
+                    Fine
+                }
+                Some(text) => {
+                    let done = self.insert_times(&text);
+                    self.finish(Function::QuotedInsert);
+                    done
+                }
+            },
+            Pending::Find { back } => match self.gather(byte) {
+                None => {
+                    self.pending = Pending::Find { back };
+                    Fine
+                }
+                Some(text) => {
+                    let done = self.find(&text, back);
+                    self.finish(Function::CharacterSearch);
+                    done
+                }
+            },
+            Pending::Incremental(search) => self.incremental(search, byte, history, host),
+            Pending::Plain(search) => self.plain_key(search, byte, history),
+            Pending::Vi(wait) => match self.gather(byte) {
+                None => {
+                    self.pending = Pending::Vi(wait);
+                    Fine
+                }
+                Some(text) => self.vi_character(wait, &text),
+            },
+        }
+    }
+
+    /// Find the command of a sequence of keys.
+    fn key(&mut self, byte: u8, history: &mut History, host: &mut dyn Host) -> Done {
+        if !self.partial.is_empty() {
+            // The rest of a character that inserts itself.
+            return match self.gather(byte) {
+                None => Fine,
+                Some(text) => self.type_text(&text),
+            };
+        }
+        self.keys.push(byte);
+        let map = self.map(self.mode);
+        let found = map.get(&self.keys).cloned();
+        if map.goes_on(&self.keys) {
+            return Fine;
+        }
+        let Some(binding) = found else {
+            return self.unknown(history, host);
+        };
+        let keys = std::mem::take(&mut self.keys);
+        self.act(binding, &keys, history, host)
+    }
+
+    fn key_timeout(&mut self, history: &mut History, host: &mut dyn Host) -> Done {
+        if let Pending::Incremental(search) = std::mem::take(&mut self.pending) {
+            return self.end_incremental(*search, history, host);
+        }
+        let keys = std::mem::take(&mut self.keys);
+        match self.map(self.mode).get(&keys).cloned() {
+            Some(binding) => self.act(binding, &keys, history, host),
+            None => {
+                self.keys = keys;
+                Fine
+            }
+        }
+    }
+
+    /// Nothing has these keys. The longest part that is a sequence itself
+    /// runs, and otherwise the keys are gone.
+    fn unknown(&mut self, history: &mut History, host: &mut dyn Host) -> Done {
+        let keys = std::mem::take(&mut self.keys);
+        for len in (1..keys.len()).rev() {
+            if let Some(binding) = self.map(self.mode).get(&keys[..len]).cloned() {
+                self.push_back(&keys[len..]);
+                return self.act(binding, &keys[..len], history, host);
+            }
+        }
+        self.clear_count();
+        self.vi.operator = None;
+        self.region = Region::default();
+        self.after_kill = false;
+        self.last = None;
+        Alert
+    }
+
+    fn act(
+        &mut self,
+        binding: Binding,
+        keys: &[u8],
+        history: &mut History,
+        host: &mut dyn Host,
+    ) -> Done {
+        match binding {
+            Binding::Run(function) => self.command(function, keys, history, host),
+            Binding::Macro(text) => {
+                self.play(&text);
+                Fine
+            }
+            Binding::Command(text) => {
+                self.region = Region::default();
+                Ask(Step::Run(text))
+            }
+        }
+    }
+
+    /// Run a command, and remember it for the next one.
+    pub(crate) fn command(
+        &mut self,
+        function: Function,
+        keys: &[u8],
+        history: &mut History,
+        host: &mut dyn Host,
+    ) -> Done {
+        self.region = Region::default();
+        self.kills_now = false;
+        self.now = Some(function);
+        let operator = self.vi.operator;
+        if operator.is_some_and(|operator| !Self::takes(operator, function)) {
+            self.vi.operator = None;
+            self.finish(function);
+            return Fine;
+        }
+        let done = self.run(function, keys, history, host);
+        if !matches!(self.pending, Pending::Nothing) || !self.partial.is_empty() {
+            // The next key has the rest of the command.
+            return done;
+        }
+        let done = match operator {
+            Some(operator) => {
+                self.vi.operator = None;
+                self.operate(operator, function, matches!(done, Fine))
+            }
+            None => done,
+        };
+        if self.vi.operator.is_none() {
+            self.finish(function);
+        }
+        done
+    }
+
+    /// A command that needed more keys is done.
+    pub(crate) fn finish(&mut self, function: Function) {
+        self.clear_count();
+        self.after_kill = std::mem::take(&mut self.kills_now);
+        self.last = Some(function);
+        self.now = None;
+        if !matches!(
+            function,
+            Function::SelfInsert | Function::BackwardDeleteChar
+        ) {
+            self.vi.replaced = 0;
+        }
+        if self.mode == Mode::Command {
+            self.settle();
+        }
+    }
+
+    // Counts.
+
+    /// Add a digit or a sign to the count.
+    /// `known` is whether the one of a sign alone counts as a digit.
+    pub(crate) fn digit(&mut self, key: u8, known: bool) -> Done {
+        if key == b'-' && self.typed {
+            return self.self_insert(&[key]);
+        }
+        self.pending = Pending::Count;
+        if !key.is_ascii_digit() {
+            (self.count, self.negative) = (Some(-1), true);
+            return Fine;
+        }
+        let size = self.count.filter(|_| self.typed || known).unwrap_or(0).abs();
+        let size = size.saturating_mul(10) + i64::from(key - b'0');
+        if size > i64::from(i32::MAX) {
+            self.clear_count();
+            self.pending = Pending::Nothing;
+            return Alert;
+        }
+        self.count = Some(if self.negative { -size } else { size });
+        self.typed = true;
+        Fine
+    }
+
+    /// A key after the start of a count.
+    fn count_key(&mut self, byte: u8, history: &mut History, host: &mut dyn Host) -> Done {
+        let sign = byte == b'-' && !self.typed && self.mode != Mode::Command;
+        if byte.is_ascii_digit() || sign {
+            return self.digit(byte, false);
+        }
+        self.key(byte, history, host)
+    }
+
+    pub(crate) fn universal(&mut self) -> Done {
+        self.count = Some(self.times().saturating_mul(4));
+        self.pending = Pending::Count;
+        Fine
+    }
+
+    // Characters and positions.
+
+    /// The length of the character at a place, with what combines with it.
+    pub(crate) fn after(&self, at: usize) -> usize {
+        let rest = &self.line[at..];
+        if self.bytewise || rest.is_empty() {
+            return rest.len().min(1);
+        }
+        let mut len = 0;
+        for (c, text) in units(&rest[..rest.len().min(256)]) {
+            if len > 0 && (wcwidth(c) != 0 || text.len() == 1) {
+                break;
+            }
+            len += text.len();
+        }
+        len
+    }
+
+    /// The length of the character before a place.
+    pub(crate) fn before(&self, at: usize) -> usize {
+        if self.bytewise {
+            return at.min(1);
+        }
+        let near = &self.line[at.saturating_sub(256)..at];
+        let start = near.iter().position(|b| b & 0xc0 != 0x80).unwrap_or(0);
+        let mut len = 0;
+        let all: Vec<_> = units(&near[start..]).collect();
+        for (c, text) in all.into_iter().rev() {
+            len += text.len();
+            if wcwidth(c) != 0 || text.len() == 1 {
+                break;
+            }
+        }
+        len
+    }
+
+    pub(crate) fn char_at(&self, at: usize) -> Option<char> {
+        let rest = &self.line[at..self.line.len().min(at + 4)];
+        if self.bytewise {
+            return rest.first().map(|&b| {
+                if b < 0x80 {
+                    b.into()
+                } else {
+                    char::REPLACEMENT_CHARACTER
+                }
+            });
+        }
+        units(rest).next().map(|(c, _)| c)
+    }
+
+    /// Go some characters on, or back with a negative count. The result is
+    /// false at an end of the line.
+    pub(crate) fn advance(&mut self, count: i64) -> bool {
+        for _ in 0..count.unsigned_abs() {
+            let step = if count > 0 {
+                self.after(self.point)
+            } else {
+                self.before(self.point)
+            };
+            if step == 0 {
+                return false;
+            }
+            if count > 0 {
+                self.point += step;
+            } else {
+                self.point -= step;
+            }
+        }
+        true
+    }
+
+    /// Put the cursor on a character, as the command mode of vi needs it.
+    pub(crate) fn settle(&mut self) {
+        if self.point >= self.line.len() && self.point > 0 {
+            self.point = self.line.len();
+            self.point -= self.before(self.point);
+        }
+    }
+
+    // Changes.
+
+    pub(crate) fn remember(&mut self, change: Change) {
+        self.changes.push(change);
+    }
+
+    pub(crate) fn insert_text(&mut self, text: &[u8]) {
+        if text.is_empty() {
+            return;
+        }
+        let at = self.point;
+        self.line.splice(at..at, text.iter().copied());
+        self.point += text.len();
+        if self.mark > at {
+            self.mark += text.len();
+        }
+        self.remember(Change::Insert {
+            at,
+            len: text.len(),
+        });
+    }
+
+    pub(crate) fn delete(&mut self, range: Range<usize>) -> Vec<u8> {
+        let at = range.start;
+        let text: Vec<u8> = self.line.splice(range, []).collect();
+        if text.is_empty() {
+            return text;
+        }
+        if self.point > at {
+            self.point = self.point.saturating_sub(text.len()).max(at);
+        }
+        self.mark = self.mark.min(self.line.len());
+        self.remember(Change::Delete {
+            at,
+            text: text.clone(),
+        });
+        text
+    }
+
+    /// Change a part of the line as one change.
+    pub(crate) fn replace(&mut self, range: Range<usize>, text: &[u8]) {
+        self.remember(Change::Begin);
+        self.delete(range.clone());
+        self.point = range.start;
+        self.insert_text(text);
+        self.remember(Change::End);
+    }
+
+    /// Take the last change back.
+    pub(crate) fn undo_one(&mut self) -> bool {
+        let mut depth = 0;
+        loop {
+            let Some(change) = self.changes.pop() else {
+                return depth > 0;
+            };
+            match change {
+                Change::End => depth += 1,
+                Change::Begin => depth -= 1,
+                Change::Insert { at, len } => {
+                    self.line.drain(at..at + len);
+                    self.point = at;
+                }
+                Change::Delete { at, text } => {
+                    self.point = at + text.len();
+                    self.line.splice(at..at, text);
+                }
+            }
+            if depth <= 0 {
+                self.mark = self.mark.min(self.line.len());
+                return true;
+            }
+        }
+    }
+
+    /// Put typed text in the line. Characters in a row are one change.
+    pub(crate) fn type_text(&mut self, text: &[u8]) -> Done {
+        let together = match self.changes.last() {
+            Some(Change::Insert { at, len }) => at + len == self.point && *len < TOGETHER,
+            _ => false,
+        };
+        if self.overwrites && self.mode != Mode::Command {
+            return self.overwrite(text);
+        }
+        let done = self.insert_times(text);
+        if together && text.len() <= 4 {
+            if let [.., Change::Insert { len, .. }, Change::Insert { len: new, .. }] =
+                self.changes.as_mut_slice()
+            {
+                *len += *new;
+                self.changes.pop();
+            }
+        }
+        self.finish(Function::SelfInsert);
+        done
+    }
+
+    /// Insert text as often as the count says.
+    pub(crate) fn insert_times(&mut self, text: &[u8]) -> Done {
+        let count = usize::try_from(self.times()).unwrap_or(0);
+        self.insert_text(&text.repeat(count.min(MOST_PUT / text.len().max(1))));
+        Fine
+    }
+
+    fn overwrite(&mut self, text: &[u8]) -> Done {
+        let vi = self.mode == Mode::Insert;
+        for _ in 0..self.times().clamp(0, 1 << 16) {
+            self.remember(Change::Begin);
+            let end = self.point + self.after(self.point);
+            let end = if self.line.get(self.point) == Some(&b'\n') {
+                self.point
+            } else {
+                end
+            };
+            self.delete(self.point..end);
+            self.insert_text(text);
+            self.remember(Change::End);
+            self.vi.replaced += usize::from(vi);
+        }
+        Fine
+    }
+
+    /// A key that inserts itself.
+    pub(crate) fn self_insert(&mut self, keys: &[u8]) -> Done {
+        let Some(&byte) = keys.last() else {
+            return Fine;
+        };
+        match self.gather(byte) {
+            None => Fine,
+            Some(text) => self.type_text(&text),
+        }
+    }
+
+    // A paste.
+
+    fn paste(&mut self, mut text: Vec<u8>, byte: u8) -> Done {
+        const END: &[u8] = b"\x1b[201~";
+        text.push(byte);
+        if !text.ends_with(END) {
+            self.pending = Pending::Paste(text);
+            return Fine;
+        }
+        text.truncate(text.len() - END.len());
+        text.iter_mut()
+            .filter(|b| **b == b'\r')
+            .for_each(|b| *b = b'\n');
+        let start = self.point;
+        self.insert_text(&text);
+        self.mark = start;
+        self.finish(Function::BracketedPasteBegin);
+        if self.settings.is(Switch::EnableActiveRegion) {
+            self.region = Region(start..self.point);
+        }
+        Fine
+    }
+
+    // What shows.
+
+    /// The prompt and the line with the cursor in it.
+    pub fn view(&self) -> (Vec<u8>, Vec<u8>, usize, Range<usize>) {
+        let region = self.region.0.clone();
+        match &self.pending {
+            Pending::Incremental(search) => {
+                let (line, point) = (self.line.clone(), self.point);
+                (search.prompt(), line, point, region)
+            }
+            Pending::Plain(search) => {
+                let line = search.text();
+                let end = line.len();
+                (self.full_prompt(), line, end, 0..0)
+            }
+            _ if self.count.is_some() => {
+                let count = format!("(arg: {}) ", self.times());
+                (count.into(), self.line.clone(), self.point, region)
+            }
+            _ => (self.full_prompt(), self.line.clone(), self.point, region),
+        }
+    }
+
+    /// The prompt with the string that shows the mode before its last line.
+    pub fn full_prompt(&self) -> Vec<u8> {
+        if !self.settings.is(Switch::ShowModeInPrompt) {
+            return self.prompt.clone();
+        }
+        let mode = match self.mode {
+            Mode::Emacs => &self.settings.emacs_text,
+            Mode::Insert => &self.settings.insert_text,
+            Mode::Command => &self.settings.command_text,
+        };
+        let last = self.prompt.iter().rposition(|&b| b == b'\n');
+        let start = last.map_or(0, |i| i + 1);
+        [&self.prompt[..start], mode, &self.prompt[start..]].concat()
+    }
+
+    /// The variables `READLINE_LINE` and `READLINE_POINT` after a command of
+    /// the shell, which can change them.
+    pub fn take_back(&mut self, line: Vec<u8>, point: usize, mark: usize) {
+        if line != self.line {
+            let end = self.line.len();
+            self.replace(0..end, &line);
+        }
+        self.point = point.min(self.line.len());
+        self.mark = mark.min(self.line.len());
+        self.clear_count();
+        self.last = None;
+    }
+
+    /// The keys in the form of an init file.
+    pub fn sequence(keys: &[u8]) -> String {
+        keys::show(keys, true)
+    }
+}
