@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "secret",
+      "mode": "0200",
+      "text": "secret\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "old",
+      "mode": "0644",
+      "text": "prior\n",
+      "mtime": 1000000000
+    }
+  ]
+}

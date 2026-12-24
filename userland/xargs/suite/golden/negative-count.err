@@ -1,0 +1,2 @@
+{prog}: value -1 for -P option should be >= 0
+Try '{prog} --help' for more information.
