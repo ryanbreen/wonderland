@@ -1,0 +1,16 @@
+connection 1, TLS 1.3, ALPN h2, request 1
+GET /a HTTP/2
+:method: GET
+:scheme: http
+:authority: h.test
+:path: /a
+accept: */*
+
+connection 2, TLS 1.3, ALPN h2, tunnel by HTTP/2 to h.test:443, TLS 1.3, ALPN h2, request 1
+GET /b HTTP/2
+:method: GET
+:scheme: https
+:authority: h.test
+:path: /b
+accept: */*
+

@@ -1,0 +1,13 @@
+[package]
+name = "bu-ntlm"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-hash = { path = "../bu-hash" }
+bu-mac = { path = "../bu-mac" }
+
+[lints]
+workspace = true
