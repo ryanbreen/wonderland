@@ -1,0 +1,3 @@
+undivert(`more')divert(1)x
+divert(2)y
+divert(0)undivert(2,1)undivert(`none')divnum

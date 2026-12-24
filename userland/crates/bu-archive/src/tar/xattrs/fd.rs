@@ -75,7 +75,8 @@ mod native {
 #[cfg(not(target_os = "breenix"))]
 use bu_sys::xattr as native;
 
-pub(super) use native::{get, remove, set};
+pub(super) use native::remove;
+pub(in crate::tar) use native::{get, set};
 
 pub(super) fn list(file: &File, names: &mut [u8]) -> Result<usize> {
     match native::list(file, names) {

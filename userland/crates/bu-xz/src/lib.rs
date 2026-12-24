@@ -70,7 +70,7 @@ pub struct Options {
     pub extreme: bool,
     pub threads: usize,
     pub threaded_one: bool,
-    /// Bytes. Zero selects unlimited decoding and a 256 MiB worker budget.
+    /// Bytes. Zero selects unlimited decoding and a 256 MiB budget for workers.
     pub memory: usize,
     pub check: u8,
     pub ignore_check: bool,
@@ -122,23 +122,50 @@ impl Options {
             (3 * self.dict()).max(MIB)
         }
     }
-    pub fn encoder_memory(self) -> usize {
-        if self.search.dict != 0 || self.search.finder.is_some() {
-            // xz(1), match finder memory estimates, rounded up.
-            let factor = match self.search.finder {
-                Some(FinderKind::Hc3 | FinderKind::Hc4) => 8,
-                _ => 12,
-            };
-            return self.dict() * factor + 2 * MIB;
-        }
-        let cost = if self.extreme {
-            [4, 13, 25, 48, 48, 94, 94, 186, 370, 674]
-        } else {
-            [3, 9, 17, 32, 48, 94, 94, 186, 370, 674]
+    /// What the preset and the chain options come to, for messages: whether the
+    /// mode is fast, the nice length, the match finder, and the depth. The
+    /// presets' values are those that the reference's -vv names.
+    pub fn settings(self) -> (bool, usize, FinderKind, usize) {
+        use FinderKind::{Bt4, Hc3, Hc4};
+        let (fast, nice, finder, depth) = match (self.level, self.extreme) {
+            (3 | 5, true) => (false, 192, Bt4, 0),
+            (_, true) => (false, 273, Bt4, 512),
+            (0, _) => (true, 128, Hc3, 4),
+            (1, _) => (true, 128, Hc4, 8),
+            (2, _) => (true, 273, Hc4, 24),
+            (3, _) => (true, 273, Hc4, 48),
+            (4, _) => (false, 16, Bt4, 0),
+            (5, _) => (false, 32, Bt4, 0),
+            _ => (false, 64, Bt4, 0),
         };
-        cost[self.level as usize] * MIB
+        let or = |given, preset| if given == 0 { preset } else { given };
+        (
+            self.search.fast.unwrap_or(fast),
+            or(self.search.nice, nice),
+            self.search.finder.unwrap_or(finder),
+            or(self.search.depth, depth),
+        )
     }
-    fn threaded(self) -> bool {
+    /// The memory that xz(1) says a match finder takes: the window, the chains
+    /// or trees, and a hash table with a power of two of entries. The parts
+    /// that do not grow are measured from the reference's messages.
+    pub fn encoder_memory(self) -> usize {
+        use FinderKind::{Bt2, Bt4, Hc3, Hc4};
+        let dict = self.dict();
+        let finder = self.settings().2;
+        let nodes = if matches!(finder, Hc3 | Hc4) { 4 } else { 8 };
+        let long = matches!(finder, Bt4 | Hc4);
+        let entries = (dict / 2).next_power_of_two();
+        let hash = match entries {
+            _ if matches!(finder, Bt2) => 1 << 16,
+            n if n <= 1 << 24 => n.max(1 << 16),
+            n if long => n / 2,
+            _ => 1 << 24,
+        };
+        let short = if long { 1 << 18 } else { 0 };
+        dict * nodes + hash * 4 + dict / 2 * 3 + short + MIB * 85 / 100
+    }
+    pub fn threaded(self) -> bool {
         self.threads != 1 || self.threaded_one
     }
     pub fn worker_memory(self) -> usize {
@@ -146,18 +173,25 @@ impl Options {
         self.encoder_memory()
             .saturating_add(block.saturating_mul(3))
     }
+    /// The threads that -T asks for, with one for each processor by default.
+    pub fn requested(self) -> usize {
+        if self.threads == 0 {
+            std::thread::available_parallelism().map_or(1, usize::from)
+        } else {
+            self.threads
+        }
+    }
     fn workers(self) -> usize {
-        let cpu = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(8);
-        let count = if self.threads == 0 { cpu } else { self.threads };
-        let per_worker = self.worker_memory();
         let budget = if self.memory == 0 {
             256 * MIB
         } else {
             self.memory
         };
-        count.min(cpu).min(budget / per_worker).max(1)
+        let most = Self { threads: 0, ..self }.requested();
+        self.requested()
+            .min(most)
+            .min(budget / self.worker_memory())
+            .max(1)
     }
 }
 

@@ -1,0 +1,13 @@
+can't find file to patch at input line 5
+Perhaps you used the wrong -p or --strip option?
+The text leading up to this was:
+--------------------------
+|Some words first.
+|
+|--- a/f	2026-01-02 03:04:05.000000000 +0000
+|+++ b/f	2026-01-03 03:04:05.500000000 +0000
+--------------------------
+File to patch: 
+Skip this patch? [y] 
+Skipping patch.
+2 out of 2 hunks ignored

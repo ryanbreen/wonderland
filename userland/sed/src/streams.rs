@@ -16,7 +16,7 @@ use std::{
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 #[derive(Debug)]
-pub struct FileFailure(pub Vec<u8>);
+pub struct FileFailure(pub Vec<u8>, pub u8);
 impl std::fmt::Display for FileFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("file error")
@@ -26,6 +26,7 @@ impl std::error::Error for FileFailure {}
 fn failure(action: &[u8], path: &[u8], error: io::Error) -> io::Error {
     io::Error::other(FileFailure(
         [action, path, b": ", bu_diag::file_error(&error).as_bytes()].concat(),
+        4,
     ))
 }
 
@@ -308,6 +309,18 @@ pub fn target(name: &ByteString, follow: bool) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Refuse to replace anything but a regular file. A missing file is reported when it opens.
+pub fn editable(path: &Path) -> io::Result<()> {
+    match fs::metadata(path) {
+        Ok(m) if !m.is_file() => Err(failure(
+            b"couldn't edit ",
+            path.as_os_str().as_bytes(),
+            io::Error::other("not a regular file"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub fn edit(
     path: &Path,
     suffix: &[u8],
@@ -315,9 +328,6 @@ pub fn edit(
     run: impl FnOnce(&mut io::BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
     let metadata = fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(io::Error::other("not a regular file"));
-    }
     let (guard, file) = bu_sys::ScratchFile::create(
         path.with_file_name(format!(".sed-{}-{index}", std::process::id())),
     )?;

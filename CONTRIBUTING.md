@@ -6,7 +6,8 @@ Pull requests merge here, with merge commits. Before you open one, run
 python3 scripts/check.py
 ```
 
-which runs the policy checks and the Python tests.
+which runs the policy checks and the Python tests. It needs Python 3.11 or later. The
+`python3` in Apple's developer tools is older.
 
 ## Conventions
 
@@ -28,6 +29,11 @@ Each command follows the conventions checklist:
 
 Versions are raised by the maintainers' bump (`scripts/bump-versions.py`), not by
 hand.
+
+After a capture, run `python3 scripts/reference-versions.py`. It rewrites
+[docs/compatibility.md](docs/compatibility.md) and `docs/compatibility.tsv`, which name the
+version of the original that each command is compared with. What the captures cannot say is
+in `scripts/reference-projects.tsv`.
 
 ## Commit messages
 

@@ -44,10 +44,31 @@ Compression:
       --patch-from=FILE      use FILE as a dictionary, for -d also
       --format=FORMAT        write zstd, gzip, xz, or lzma
 
+Dictionaries:
+      --train                make a dictionary from the inputs, one sample in
+                             each file, or one in each -BN bytes; write it to
+                             -o OUTPUT, or to a file named dictionary
+      --train-cover[=k=N,d=N,steps=N,split=N,shrink[=N]]
+                             count every string, and try more segment lengths
+      --train-fastcover[=k=N,d=N,f=N,steps=N,split=N,accel=N,shrink[=N]]
+                             the default, with settings
+      --train-legacy[=selectivity=N]
+                             use strings that one sample in 2^N has (default 9)
+      --maxdict=N            largest dictionary (default 112640)
+      --dictID=N             its ID (default: derived from its content)
+
+Measurements:
+  -b[N]                      time level N in memory, and write no output
+  -eN                        go on to level N
+  -iN                        measure for at least N seconds (default 3)
+  -S                         give a result for each file
+      --trace=FILE           add a line for each file to FILE, as CSV
+
 Frames:
   -C, --[no-]check           store or verify a checksum (the default)
       --[no-]content-size    store the original size (the default)
       --no-dictID            leave out the dictionary's ID
+      --[no-]mmap-dict       accepted, with no effect
       --stream-size=N        the exact size of standard input, for zstd frames;
                              0 is unknown
       --size-hint=N          the likely size of standard input

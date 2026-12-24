@@ -9,5 +9,5 @@ fn macos_refuses_counters_it_cannot_read() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
-    assert_eq!(err, "free: missing Shmem\n");
+    assert_eq!(err, "free: not supported on macOS\n");
 }

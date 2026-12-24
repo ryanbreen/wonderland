@@ -4,8 +4,8 @@
 mod patch;
 mod render;
 pub use patch::{
-    apply, apply_ed, apply_partial, merge, Applied, Merged, Outcome, Partial, PatchError,
-    PatchOptions, Placement,
+    apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,
+    Outcome, Partial, PatchError, PatchOptions, Placement, Style,
 };
 pub use render::{Format, IncompleteEd};
 use std::{borrow::Cow, collections::HashMap, ops::Range};

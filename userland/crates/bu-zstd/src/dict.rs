@@ -2,7 +2,7 @@
 use super::*;
 use crate::entropy::Tree;
 
-const DICTIONARY: u32 = 0xec30_a437;
+pub(super) const DICTIONARY: u32 = 0xec30_a437;
 
 /// Data that the encoder and the decoder both have before a frame starts.
 #[derive(Default)]

@@ -1,0 +1,13 @@
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- a/f	2026-01-02 03:04:05.000000000 +0000
+|+++ b/f	2026-01-03 03:04:05.500000000 +0000
+--------------------------
+patching file f
+Using Plan A...
+Reversed (or previously applied) patch detected!  Skipping patch.
+Hunk #1 ignored at 1.
+Hunk #2 ignored at 8.
+2 out of 2 hunks ignored -- saving rejects to file f.rej
+done
