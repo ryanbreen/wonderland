@@ -59,7 +59,10 @@
     {"id": "recursive-types", "argv": ["-R", "-t", "tmpfs", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "all-and-target", "argv": ["-a", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "no-target", "argv": [], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
-    {"id": "fake-not-mounted", "argv": ["--fake", "-v", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
+    {"id": "fake-not-mounted", "argv": ["--fake", "-v", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "recursive-literal", "argv": ["-R", "-f", "-c", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "recursive-literal-missing", "argv": ["-R", "-f", "-c", "./missing", "real"], "fixture": "real", "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "everywhere-literal-missing", "argv": ["-A", "-c", "missing"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
   ],
   "provenance": "The guest supervisor mounts a private memory filesystem, checks its device or detachment, and removes it. Ordinary subdirectory results come from bcapture --linux."
 }

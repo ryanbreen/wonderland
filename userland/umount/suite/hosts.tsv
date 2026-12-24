@@ -12,3 +12,6 @@ recursive-types	run	unprivileged
 all-and-target	run	unprivileged
 no-target	run	unprivileged
 fake-not-mounted	run	unprivileged
+recursive-literal	run	unprivileged
+recursive-literal-missing	run	unprivileged
+everywhere-literal-missing	run	unprivileged
