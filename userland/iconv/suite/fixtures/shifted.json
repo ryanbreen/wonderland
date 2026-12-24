@@ -1,13 +1,4 @@
-{
-  "format": 1,
-  "files": [
-    {
-      "path": "one",
-      "hex": "611b24423441"
-    },
-    {
-      "path": "two",
-      "hex": "3b7a1b2842620a"
-    }
-  ]
-}
+{"entries": [
+  {"path": "one", "kind": "file", "hex": "611b24423441"},
+  {"path": "two", "kind": "file", "hex": "3b7a1b2842620a"}
+]}
