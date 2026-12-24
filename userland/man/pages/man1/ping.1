@@ -87,6 +87,12 @@ At the end of \-w, the reference sends one more request, which it then counts
 as lost. This ping does not. With \-c, the reference can also run on after
 the time of \-w.
 .PP
+On Linux, the errors come from the error queue of the socket. Two kinds that
+the reference shows do not arrive there, so here they count only as lost
+packets: "Frag reassembly time exceeded", and unreachable destinations with a
+code above 15. "Parameter problem" and "Source Quench" come without the dump
+of the header that the reference adds.
+.PP
 The length in the line of an error is that of the ICMP message, whose quote
 of the request Linux passes on without its IPv4 header. The 20 bytes of a
 header without options are added there.
