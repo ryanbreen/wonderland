@@ -151,6 +151,7 @@
 =	text 138	foo bar foo\nbar foo\nx = 1\n
 =	text 139	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n
 =	text 140	abc\ndef\nghi
+=	text 141	one two three\nfoo bar baz\nthree four\nlast\tone
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -772,6 +773,148 @@ text 51	1	1		:nmap Z dw\r:nmap Y dw\r:nunmap dw\rZix\e	bc abc\n	1	1	a
 text 51	1	1		:ab zz qq\r:una qq\rAzz \e	abc abczz \n	1	10	
 text 51	1	1		:nmap Z dw\r:nmap dw x\r:nunmap dw\rZix\e	xabc\n	1	1	abc 
 text 51	1	1		:nmap Z dw\r:nmap dw x\r:nunmap dw\r:nunmap dw\rZix\e	bc abc\n	1	1	a
+text 141	1	1		ywG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		ywG$`]x	onetwo three\nfoo bar baz\nthree four\nlast\tone\n	1	4	 
+text 141	1	1		yiwG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yiwG$`]x	on two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	e
+text 141	1	1		yyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yyG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		yjG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yjG$`]x	one two three\nfoo bar ba\nthree four\nlast\tone\n	2	10	z
+text 141	1	1		ylpG$`[x	=	1	2	o
+text 141	1	1		ylpG$`]x	=	1	2	o
+text 141	1	1		ylPG$`[x	=	1	1	o
+text 141	1	1		ylPG$`]x	=	1	1	o
+text 141	1	1		yypG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yypG$`]x	one two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		yyPG$`[x	ne two three\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yyPG$`]x	one two thre\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		yy3pG$`[x	one two three\nne two three\none two three\none two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yy3pG$`]x	one two three\none two three\none two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	4	12	e
+text 141	1	1		xG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		xG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		dwG$`[x	wo three\nfoo bar baz\nthree four\nlast\tone\n	1	1	t
+text 141	1	1		dwG$`]x	wo three\nfoo bar baz\nthree four\nlast\tone\n	1	1	t
+text 141	1	1		ddG$`[x	oo bar baz\nthree four\nlast\tone\n	1	1	f
+text 141	1	1		ddG$`]x	oo bar baz\nthree four\nlast\tone\n	1	1	f
+text 141	1	1		djG$`[x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		djG$`]x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		cwXY\eG$`[x	Y two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		cwXY\eG$`]x	XYtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	3	 
+text 141	1	1		iabc\eG$`[x	bcone two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		iabc\eG$`]x	abcne two three\nfoo bar baz\nthree four\nlast\tone\n	1	4	o
+text 141	1	1		Aabc\eG$`[x	one two threebc\nfoo bar baz\nthree four\nlast\tone\n	1	14	a
+text 141	1	1		Aabc\eG$`]x	one two threeab\nfoo bar baz\nthree four\nlast\tone\n	1	15	c
+text 141	1	1		oab\eG$`[x	one two three\nb\nfoo bar baz\nthree four\nlast\tone\n	2	1	a
+text 141	1	1		oab\eG$`]x	one two three\na\nfoo bar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		Oab\rcd\eG$`[x	b\ncd\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		Oab\rcd\eG$`]x	ab\nc\none two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	d
+text 141	1	1		>>G$`[x	=	1	1	\t
+text 141	1	1		>>G$`]x	\tone two thre\nfoo bar baz\nthree four\nlast\tone\n	1	13	e
+text 141	1	1		>jG$`[x	one two three\n\tfoo bar baz\nthree four\nlast\tone\n	1	1	\t
+text 141	1	1		>jG$`]x	\tone two three\n\tfoo bar ba\nthree four\nlast\tone\n	2	11	z
+text 141	1	1		JG$`[x	one two threefoo bar baz\nthree four\nlast\tone\n	1	14	 
+text 141	1	1		JG$`]x	one two three foo bar ba\nthree four\nlast\tone\n	1	24	z
+text 141	1	1		3JG$`[x	one two threefoo bar baz three four\nlast\tone\n	1	14	 
+text 141	1	1		3JG$`]x	one two three foo bar baz three fou\nlast\tone\n	1	35	r
+text 141	1	1		~G$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		~G$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		3~G$`[x	NE two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		3~G$`]x	ON two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	E
+text 141	1	1		gUiwG$`[x	NE two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		gUiwG$`]x	ON two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	E
+text 141	1	1		guuG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		guuG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		rXG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		rXG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		3rXG$`[x	XX two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		3rXG$`]x	XX two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	X
+text 141	1	1		RXYZ\eG$`[x	YZ two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		RXYZ\eG$`]x	XYZtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	4	 
+text 141	1	1		wyiwPG$`[x	one wotwo three\nfoo bar baz\nthree four\nlast\tone\n	1	5	t
+text 141	1	1		wyiwPG$`]x	one twtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	7	o
+text 141	1	1		wywpG$`[x	one two wo three\nfoo bar baz\nthree four\nlast\tone\n	1	6	t
+text 141	1	1		wywpG$`]x	one ttwowo three\nfoo bar baz\nthree four\nlast\tone\n	1	9	 
+text 141	1	1		y$pG$`[x	one two threene two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		y$pG$`]x	oone two threne two three\nfoo bar baz\nthree four\nlast\tone\n	1	14	e
+text 141	1	1		yjpG$`[x	one two three\nne two three\nfoo bar baz\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yjpG$`]x	one two three\none two three\nfoo bar ba\nfoo bar baz\nthree four\nlast\tone\n	3	10	z
+text 141	1	1		v2wyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		v2wyG$`]x	one two hree\nfoo bar baz\nthree four\nlast\tone\n	1	9	t
+text 141	1	1		v2wdG$`[x	ree\nfoo bar baz\nthree four\nlast\tone\n	1	1	h
+text 141	1	1		v2wdG$`]x	ree\nfoo bar baz\nthree four\nlast\tone\n	1	1	h
+text 141	1	1		VjyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		VjyG$`]x	one two three\nfoo bar ba\nthree four\nlast\tone\n	2	10	z
+text 141	1	1		VjdG$`[x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		VjdG$`]x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		\x16jlyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		\x16jlyG$`]x	one two three\nfo bar baz\nthree four\nlast\tone\n	2	2	o
+text 141	1	1		\x16jldG$`[x	 two three\no bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		\x16jldG$`]x	e two three\n bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		\x16jlypG$`[x	onne two three\nffooo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		\x16jlypG$`]x	oonne two three\nffoo bar baz\nthree four\nlast\tone\n	2	3	o
+text 141	1	1		:2,3s/$/X/\rG$`[x	one two three\noo bar bazX\nthree fourX\nlast\tone\n	2	1	f
+text 141	1	1		:2,3s/$/X/\rG$`]x	one two three\nfoo bar bazX\nhree fourX\nlast\tone\n	3	1	t
+text 141	1	1		:m3\rG$`[x	foo bar baz\nthree four\nne two three\nlast\tone\n	3	1	o
+text 141	1	1		:m3\rG$`]x	foo bar baz\nthree four\nne two three\nlast\tone\n	3	1	o
+text 141	1	1		:t.\rG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		:t.\rG$`]x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		:2,3d\rG$`[x	one two three\nast\tone\n	2	1	l
+text 141	1	1		:2,3d\rG$`]x	one two three\nast\tone\n	2	1	l
+text 141	1	1		:2,3y\rG$`[x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		:2,3y\rG$`]x	one two three\nfoo bar baz\nthree fou\nlast\tone\n	3	9	r
+text 141	1	1		:2,3>\rG$`[x	one two three\nfoo bar baz\n\tthree four\nlast\tone\n	2	1	\t
+text 141	1	1		:2,3>\rG$`]x	one two three\n\tfoo bar baz\n\tthree fou\nlast\tone\n	3	10	r
+text 141	1	1		xuG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		xuG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		dduG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		dduG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yypuG$`[x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		yypuG$`]x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		x\x12G$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		x\x12G$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		iabc\euG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		iabc\euG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		S a\eG$`[x	a\nfoo bar baz\nthree four\nlast\tone\n	1	1	 
+text 141	1	1		S a\eG$`]x	 \nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		DG$`[x	\nfoo bar baz\nthree four\nlast\tone\n	1	1	one two three
+text 141	1	1		DG$`]x	\nfoo bar baz\nthree four\nlast\tone\n	1	1	one two three
+text 141	1	1		ggyGG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		ggyGG$`]x	one two three\nfoo bar baz\nthree four\nlast\ton\n	4	7	e
+text 141	1	1		!!tr a-z A-Z\rG$`[x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		!!tr a-z A-Z\rG$`]x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		xpG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		xpG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		ddpG$`[x	foo bar baz\nne two three\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		ddpG$`]x	foo bar baz\none two thre\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		qqxqG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		qqxqG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		yiwjviwpG$`[x	one two three\nne bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yiwjviwpG$`]x	one two three\non bar baz\nthree four\nlast\tone\n	2	3	e
+text 141	1	1		iab\rcd\eG$`[x	b\ncdone two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		iab\rcd\eG$`]x	ab\ncdne two three\nfoo bar baz\nthree four\nlast\tone\n	2	3	o
+text 141	1	1		A\eG$`[x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		A\eG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		ylgpG$`[x	=	1	2	o
+text 141	1	1		ylgpG$`]x	=	1	2	o
+text 141	1	1		yygpG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yygpG$`]x	one two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		:2r !echo hi\rG$`[x	one two three\nfoo bar baz\ni\nthree four\nlast\tone\n	3	1	h
+text 141	1	1		:2r !echo hi\rG$`]x	one two three\nfoo bar baz\ni\nthree four\nlast\tone\n	3	1	h
+text 141	1	1		J.G$`[x	one two three foo bar bazthree four\nlast\tone\n	1	26	 
+text 141	1	1		J.G$`]x	one two three foo bar baz three fou\nlast\tone\n	1	35	r
+text 141	1	1		x.G$`[x	 two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		x.G$`]x	 two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		dwj.G$`[x	two three\nar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		dwj.G$`]x	two three\nar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		g~~G$`[x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		g~~G$`]x	ONE TWO THRE\nfoo bar baz\nthree four\nlast\tone\n	1	12	E
+text 141	1	1		:normal x\rG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		:normal x\rG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		:g/o/s/o/0/\rG$`[x	0ne two three\nf0o bar baz\nthree f0ur\nast\t0ne\n	4	1	l
+text 141	1	1		:g/o/s/o/0/\rG$`]x	0ne two three\nf0o bar baz\nthree f0ur\nast\t0ne\n	4	1	l
+text 141	1	1		yy:2pu\rG$`[x	one two three\nfoo bar baz\nne two three\nthree four\nlast\tone\n	3	1	o
+text 141	1	1		yy:2pu\rG$`]x	one two three\nfoo bar baz\none two thre\nthree four\nlast\tone\n	3	12	e
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

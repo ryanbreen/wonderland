@@ -651,13 +651,7 @@ impl Editor {
             if !names.is_empty() && !names.contains(&name) {
                 continue;
             }
-            // These are there from the start.
-            let fresh = match name {
-                b'\'' | b'"' | b'[' => Ok((1, 0)),
-                b']' => Ok((self.buffer.len(), 0)),
-                _ => Err("Unset mark"),
-            };
-            let Ok((row, col)) = self.buffer.marked(name).or(fresh) else {
+            let Ok((row, col)) = self.buffer.marked(name) else {
                 continue;
             };
             let line = self.buffer.line(row).unwrap_or_default().trim_ascii_start();

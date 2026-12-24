@@ -67,6 +67,7 @@ impl Editor {
                 self.buffer.touch(row);
             }
         }
+        self.buffer.span_lines(lo, hi);
         Ok(())
     }
     pub fn arguments(&mut self, args: Vec<Vec<u8>>, recovering: bool) {

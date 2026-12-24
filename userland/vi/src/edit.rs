@@ -862,6 +862,7 @@ impl Visual {
                 }
                 self.change_case(self.pos, end, b'~')?;
                 self.editor.buffer.touch(self.pos.row);
+                self.span(self.pos, end);
                 self.pos = end;
             }
             (0, 1 | 24) => self.add(n, k == 24)?,

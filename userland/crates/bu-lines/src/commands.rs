@@ -538,7 +538,9 @@ impl Editor {
                     .ok_or("Nothing in the register")?
                     .0
                     .to_vec();
-                self.buffer.replace(hi, 0, data)
+                let last = hi + data.len();
+                self.buffer.replace(hi, 0, data);
+                self.buffer.span_lines(hi + 1, last);
             }
             b'j' => {
                 print = self.print_suffix(s)?;

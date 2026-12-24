@@ -225,8 +225,7 @@ impl Editor {
                 if !self.options.ex && !key.is_ascii_lowercase() {
                     return Err("Invalid mark character");
                 }
-                let id = self.buffer.marks.get(&take(s)?).ok_or(ADDRESS)?;
-                self.buffer.position(*id).ok_or(ADDRESS)?
+                self.buffer.marked(take(s)?).map_err(|_| ADDRESS)?.0
             }
             Some(b'/' | b'?') => {
                 let delim = take(s)?;

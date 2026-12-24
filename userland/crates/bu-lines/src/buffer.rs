@@ -71,6 +71,8 @@ pub struct Buffer {
     saved: u64,
     partial: bool,
     pending: Change,
+    /// What the command that runs changed, put in, or copied, for the marks [ and ].
+    span: Option<[(usize, usize); 2]>,
     /// While this is set every change is a part of one, whose edits up to a number are
     /// known.
     held: Option<usize>,
@@ -159,6 +161,9 @@ impl Buffer {
         }
     }
     pub(crate) fn yank(&mut self, lo: usize, hi: usize, reg: Option<u8>, deleted: bool) {
+        if !deleted {
+            self.span_lines(lo, hi);
+        }
         let text: Vec<_> = self.lines[lo - 1..hi]
             .iter()
             .map(|l| l.text.clone())
@@ -256,7 +261,14 @@ impl Buffer {
         self.marks.retain(|name, _| !which(*name));
     }
     pub fn marked(&self, key: u8) -> Result<(usize, usize)> {
-        let id = self.marks.get(&key).ok_or("Unset mark")?;
+        let Some(id) = self.marks.get(&key) else {
+            return match key {
+                // These are there from the start.
+                b'\'' | b'"' | b'[' if !self.is_empty() => Ok((1, 0)),
+                b']' if !self.is_empty() => Ok((self.len(), 0)),
+                _ => Err("Unset mark"),
+            };
+        };
         Ok((
             self.position(*id).ok_or("Deleted mark")?,
             self.columns.get(&key).copied().unwrap_or(0),
@@ -339,6 +351,14 @@ impl Buffer {
         Some((data, *shape))
     }
     pub fn finish(&mut self) -> bool {
+        let span = self.span.take();
+        let Some(edit) = self.pending.edits.last() else {
+            self.mark_span(span);
+            return false;
+        };
+        // Without more to go by, the lines that an edit put in are what changed.
+        let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
+        self.mark_span(span.or(Some(ends.map(|row| (row, 0)))));
         let Some(edit) = self.pending.edits.last() else {
             return false;
         };
@@ -355,6 +375,20 @@ impl Buffer {
         self.pending.number = self.made;
         self.undo.push(std::mem::take(&mut self.pending));
         true
+    }
+    /// Say where the command that runs worked, from its first character to its last.
+    pub fn span(&mut self, from: (usize, usize), to: (usize, usize)) {
+        self.span = Some([from, to]);
+    }
+    /// Say which lines the command that runs worked on.
+    pub fn span_lines(&mut self, lo: usize, hi: usize) {
+        let end = self.line(hi).map_or(0, <[u8]>::len);
+        self.span((lo, 0), (hi, end));
+    }
+    fn mark_span(&mut self, span: Option<[(usize, usize); 2]>) {
+        for (key, (row, col)) in b"[]".iter().zip(span.into_iter().flatten()) {
+            let _ = self.mark(*key, row.min(self.len()), col);
+        }
     }
     /// Make the changes that follow a part of the one that has started, or stop that.
     /// Returns whether they were before.
@@ -391,6 +425,7 @@ impl Buffer {
     pub(crate) fn travel(&mut self, steps: isize) -> Result<Travel> {
         let mut done = Err(if steps < 0 { OLDEST } else { NEWEST });
         let mut lines = 0;
+        let mut ends = None;
         for _ in 0..steps.unsigned_abs() {
             let next = if steps < 0 { self.undo() } else { self.redo() };
             let Ok(place) = next else {
@@ -400,6 +435,9 @@ impl Buffer {
             let Some(change) = gone.last() else {
                 break;
             };
+            let first = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
+            let last = change.edits.iter().map(|e| e.at + e.remove).max();
+            ends = Some([(first, 0), (last.unwrap_or(1).max(first), 0)]);
             lines += change
                 .edits
                 .iter()
@@ -412,6 +450,7 @@ impl Buffer {
                 ago: change.time.map_or(Duration::ZERO, |at| at.elapsed()),
             });
         }
+        self.mark_span(ends);
         done
     }
     fn reverse(&mut self, mut change: Change) -> Change {

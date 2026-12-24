@@ -438,6 +438,13 @@ fn screen(
                         }
                     }
                 }
+                if key == Key::Byte(26) && vi.idle() {
+                    // Ctrl-Z reaches the editor as a key.
+                    if let Some(active) = &mut screen {
+                        active.suspend(&tty, true)?;
+                    }
+                    continue;
+                }
                 let revision = (vi.editor.buffer.modified(), vi.editor.buffer.revision());
                 let mut out = ExOutput {
                     text: Vec::new(),

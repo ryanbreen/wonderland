@@ -197,6 +197,7 @@ impl Visual {
                 self.pos = from;
                 self.set_place(from);
                 self.change_case(a, b, op)?;
+                self.span(a, b);
                 if rows > self.editor.num("report") {
                     self.say(format!("{rows} lines changed"));
                 }
@@ -224,11 +225,16 @@ impl Visual {
         if op == b'y' {
             self.pos = from;
             self.report(rows, "yanked");
+            match lines {
+                true => self.editor.buffer.span_lines(from.row, to.row),
+                false => self.span(from, to),
+            }
             return Ok(());
         }
         self.set_place(from);
         self.pos = from;
         if !lines {
+            self.span(from, from);
             self.erase(from, to)?;
         } else if op == b'c' {
             let mut indent = self.line(from.row).to_vec();
@@ -269,6 +275,13 @@ impl Visual {
                 _ => format!("{rows} lines {what}"),
             });
         }
+    }
+
+    /// Set the marks [ and ] to the first and the last character up to a place.
+    pub(crate) fn span(&mut self, from: Pos, to: Pos) {
+        let last = prev(self.line(to.row), to.col.min(self.line(to.row).len()));
+        let to = (to.row, last).max((from.row, from.col));
+        self.editor.buffer.span((from.row, from.col), to);
     }
 
     /// Undoing the change that follows returns the cursor here.
@@ -358,10 +371,13 @@ impl Visual {
             return Err("No more lines");
         }
         let (joined, col) = self.editor.joined(from, to, plain);
+        let first = self.editor.joined(from, from + 1, plain).1;
+        let end = joined.len();
         let rows = to - from + 1;
         self.editor
             .buffer
             .edit(from - 1, rows, vec![joined.into()])?;
+        self.editor.buffer.span((from, first), (from, end));
         self.pos = Pos::new(from, col);
         Ok(())
     }
@@ -387,6 +403,7 @@ impl Visual {
             self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
         } else {
             self.insert(&character.repeat(n))?;
+            self.span(from, self.pos);
             self.pos.col = prev(self.line(self.pos.row), self.pos.col);
         }
         Ok(())
@@ -461,6 +478,7 @@ impl Visual {
                 }
                 let start = self.pos;
                 self.insert(&data.join(&b'\n').repeat(n))?;
+                self.span(start, self.pos);
                 if follow {
                     return Ok(());
                 }
@@ -479,6 +497,7 @@ impl Visual {
                 let lines: Vec<_> = (0..n).flat_map(|_| data.iter().cloned()).collect();
                 let count = lines.len();
                 self.editor.buffer.edit(at, 0, lines)?;
+                self.editor.buffer.span_lines(at + 1, at + count);
                 self.pos = if follow {
                     Pos::new((at + count + 1).min(self.end()), 0)
                 } else {
@@ -546,10 +565,12 @@ impl Visual {
             old
         };
         self.editor.buffer.edit(row - 1, old, changed)?;
+        let corner = Pos::new(row, columns.reach(self.line(row), left).0);
+        self.span(corner, Pos::new(row + data.len() - 1, end));
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)
         } else {
-            Pos::new(row, columns.reach(self.line(row), left).0)
+            corner
         };
         Ok(())
     }
@@ -778,7 +799,15 @@ impl Visual {
             let large = block.top != block.bottom;
             self.store(text, RegisterShape::Block(width), op, large)?;
         }
+        // The marks [ and ] are its corners, which are the same column after a deletion.
+        let right = match op {
+            b'd' | b'c' => block.left,
+            _ => block.right,
+        };
+        let last = columns.at_column(self.line(block.bottom), right);
+        let corners = ((from.row, from.col), (block.bottom, last));
         if op == b'y' {
+            self.editor.buffer.span(corners.0, corners.1);
             self.pos = from;
             self.report(block.bottom - block.top + 1, "yanked");
             return Ok(());
@@ -834,6 +863,7 @@ impl Visual {
         self.editor
             .buffer
             .edit(block.top - 1, changed.len(), changed)?;
+        self.editor.buffer.span(corners.0, corners.1);
         self.pos = match op {
             b'>' => from,
             _ => corner(self),

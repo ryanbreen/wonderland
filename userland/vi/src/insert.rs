@@ -913,6 +913,10 @@ impl Visual {
             }
         }
         let _ = self.editor.buffer.mark(b'^', self.pos.row, self.pos.col);
+        let start = self.insertion.start.min(self.pos);
+        self.editor
+            .buffer
+            .span((start.row, start.col), (self.pos.row, self.pos.col));
         if !text.is_empty() {
             self.insertion.last = text;
         }

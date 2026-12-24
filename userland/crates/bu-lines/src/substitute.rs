@@ -284,12 +284,18 @@ impl Editor {
     /// Put new text, with newlines between its lines, in the place of some lines.
     fn replace_lines(&mut self, changes: Vec<(usize, usize, Vec<u8>)>) {
         let mut moved = 0isize;
+        let first = changes.first().map(|change| change.0);
+        let mut last = 0;
         for (from, to, text) in changes {
             let lines: Vec<_> = text.split(|&b| b == b'\n').map(Text::from).collect();
             let at = (from - 1).saturating_add_signed(moved);
             let count = to + 1 - from;
             moved += lines.len() as isize - count as isize;
+            last = at + lines.len();
             self.buffer.replace(at, count, lines);
+        }
+        if let Some(first) = first {
+            self.buffer.span((first, 0), (last, 0));
         }
     }
 
