@@ -1,6 +1,6 @@
 //! -b: time levels in memory. The layouts were captured from zstd 1.5.7.
 use crate::options::{refuse, Bench, Mode, Options, Refusal};
-use bu_zstd::{decode_with, encode_with, list, Dictionary, Limits};
+use bu_zstd::{decode_with, encode_with, list, Dictionary, Limits, MAX_LEVEL};
 use std::{
     ffi::OsString,
     fs, io,
@@ -82,6 +82,8 @@ pub fn run(version: &str, o: &mut Options, b: Bench, dict: Option<&Dictionary>) 
     if inputs.is_empty() {
         return Err(refuse(15, "Error loading files"));
     }
+    // Each result is for one level, which --adapt would change.
+    o.adapt = None;
     let first = o.level;
     for input in &inputs {
         o.level = first;
@@ -149,7 +151,11 @@ fn measure(
             .ok_or_else(|| refuse(1, unknown))?;
         o.level = 0;
     }
-    let last = if restore { 0 } else { b.end.max(o.level) };
+    let last = if restore {
+        0
+    } else {
+        b.end.min(MAX_LEVEL).max(o.level)
+    };
     for level in o.level..=last {
         o.level = level;
         let mut packed: Vec<Vec<u8>> = pieces.iter().map(|p| p.to_vec()).collect();

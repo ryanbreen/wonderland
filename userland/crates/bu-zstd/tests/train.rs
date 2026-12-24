@@ -86,11 +86,14 @@ fn odd_samples_still_give_a_dictionary() {
             (x >> 56) as u8
         })
     };
-    let sets: [Vec<Vec<u8>>; 4] = [
+    let sets: [Vec<Vec<u8>>; 6] = [
         vec![b"x".to_vec(); 5],
         vec![vec![0; 5000]; 8],
         (0..40).map(|n| noise(n).collect()).collect(),
         (0..9).map(|n| vec![n; 131_072]).collect(),
+        // Longer than a block, with nothing in common, and with a lot.
+        (0..5).map(|n| noise(8000 + n).collect()).collect(),
+        (0..5).map(|n| records(3000 + n).concat()).collect(),
     ];
     for samples in sets {
         for size in [256, 112_640] {

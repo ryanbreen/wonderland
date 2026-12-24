@@ -370,10 +370,9 @@ impl Command {
                     let text = "Only one file can be specified with '--files' or '--files0'.";
                     return Err(text.into());
                 }
-                let list = option.value.map(OsStr::to_owned);
-                if let Some(Err(e)) = list.as_ref().map(File::open) {
-                    return Err(format!("{}: {}", shown(), bu_diag::file_error(&e)));
-                }
+                let open = |name: &OsStr| File::open(name).map(|file| (name.to_owned(), file));
+                let list = option.value.map(open).transpose();
+                let list = list.map_err(|e| format!("{}: {}", shown(), bu_diag::file_error(&e)))?;
                 self.names = Some((list, if key == "files" { b'\n' } else { 0 }));
             }
             "format" => {

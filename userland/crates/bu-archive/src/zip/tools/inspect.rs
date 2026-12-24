@@ -87,6 +87,8 @@ impl Archive {
         Ok(())
     }
     pub(super) fn split(&mut self, dest: &Path, a: &Args) -> Result<()> {
+        // As with the reference, no part repeats a program before the archive.
+        self.stub = 0;
         let overhead = 22 + self.comment.len() as u64;
         let mut groups: Vec<(u64, Vec<usize>)> = Vec::new();
         let mut order: Vec<_> = (0..self.items.len()).collect();

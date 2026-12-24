@@ -1,24 +1,25 @@
 //! --train and its relatives: read samples, and write the dictionary.
 use crate::options::{refuse, Options, Output, Refusal};
+use bu_sys::ScratchFile;
 use bu_zstd::{train, Training, SMALLEST};
 use std::{
     ffi::OsStr,
-    fs::{self, File},
+    fs::{self, File, OpenOptions, Permissions},
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, PermissionsExt},
+    },
+    path::PathBuf,
 };
 
-/// The start of a file that serves as its sample.
+/// The start of a file that serves as its sample without -B.
 const SAMPLE: usize = 128 << 10;
 /// The most sample data to load without -M.
 const LOADED: u64 = 2 << 30;
 
 pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
-    let size = if o.job == 0 {
-        SAMPLE
-    } else {
-        o.job.min(SAMPLE)
-    };
+    let size = if o.job == 0 { SAMPLE } else { o.job };
     let most = if o.memory == 0 { LOADED } else { o.memory };
     let mut left = most;
     let mut samples: Vec<Vec<u8>> = Vec::new();
@@ -103,15 +104,51 @@ pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
     };
     if matches!(o.output, Output::Stdout) {
         io::stdout().write_all(&made.data).map_err(unmade)?;
-    } else if fs::metadata(name).is_ok_and(|m| inputs.contains(&(m.dev(), m.ino()))) {
+    } else if !place(name, &made.data, &inputs).map_err(unmade)? {
         let text = b" is a sample; not overwritten\n";
         return Err(refuse(1, [b"zstd: ", name.as_bytes(), text].concat()));
-    } else {
-        fs::write(name, &made.data).map_err(unmade)?;
     }
     if o.display >= 2 {
         let head = format!("Save dictionary of size {} into file ", made.data.len());
         let _ = io::stderr().write_all(&[head.as_bytes(), name.as_bytes(), b" \n"].concat());
     }
     Ok(0)
+}
+
+/// Write a dictionary under a temporary name, and then give it its own. An older
+/// one stays whole until then, since files can depend on it. False means that
+/// the name leads to one of the samples.
+fn place(name: &OsStr, data: &[u8], samples: &[(u64, u64)]) -> io::Result<bool> {
+    let mut path = PathBuf::from(name);
+    let mut mode = None;
+    match OpenOptions::new().write(true).open(name) {
+        Ok(mut old) => {
+            let m = old.metadata()?;
+            if samples.contains(&(m.dev(), m.ino())) {
+                return Ok(false);
+            }
+            // A device or a pipe takes the data itself.
+            if !m.is_file() {
+                return old.write_all(data).map(|()| true);
+            }
+            path = fs::canonicalize(name)?;
+            mode = Some(m.mode() & 0o777);
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let temp = path.with_file_name(format!(".zstd-{}", std::process::id()));
+    let (guard, mut file) = ScratchFile::create_with_mode(temp, mode.unwrap_or(0o666))?;
+    let own = file.metadata()?;
+    // The cleanup would remove a dictionary that has the temporary name.
+    if fs::symlink_metadata(&path).is_ok_and(|m| (m.dev(), m.ino()) == (own.dev(), own.ino())) {
+        return Err(io::Error::other("reserved temporary path"));
+    }
+    file.write_all(data)?;
+    if let Some(mode) = mode {
+        file.set_permissions(Permissions::from_mode(mode))?;
+    }
+    file.sync_all()?;
+    fs::rename(guard.path(), &path)?;
+    Ok(true)
 }

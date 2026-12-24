@@ -506,6 +506,11 @@ fn stream_entry(
     let tail = descriptor(e, wide, out)?;
     Ok((local.len() as u64 + e.compressed + tail, wide))
 }
+/// Whether a copy keeps its descriptor: the check of a password depends on the
+/// flag.
+fn sealed(e: &Member) -> bool {
+    e.flags & (ENCRYPTED | DESCRIPTOR) == ENCRYPTED | DESCRIPTOR
+}
 /// §4.3.9, the sizes and the CRC behind the data. Returns its length.
 fn descriptor(e: &Member, wide: bool, out: &mut dyn Write) -> Result<u64> {
     out.write_all(MARKER)?;
@@ -644,9 +649,16 @@ impl Item {
             self.entry.size
         }
     }
+    /// The bytes that a copy takes in a new archive, with its headers.
     pub fn cost(&self) -> u64 {
         let e = &self.entry;
-        76 + (2 * e.name.len() + e.extra.len() + e.comment.len()) as u64
+        let tail = match (sealed(e), e.size.max(e.compressed) >= LIMIT) {
+            (false, _) => 0,
+            (true, false) => 16,
+            (true, true) => 24,
+        };
+        76 + tail
+            + (2 * e.name.len() + e.extra.len() + e.comment.len()) as u64
             + u64::from(e.local_extra.1)
             + e.compressed
     }
@@ -696,8 +708,7 @@ impl Item {
                 let mut fields = vec![0; e.local_extra.1 as usize];
                 f.read_exact(&mut fields)?;
                 let wide = e.size.max(e.compressed) >= LIMIT;
-                // The check of a password depends on the flag.
-                let sealed = e.flags & (ENCRYPTED | DESCRIPTOR) == ENCRYPTED | DESCRIPTOR;
+                let sealed = sealed(e);
                 if !sealed {
                     e.flags &= !DESCRIPTOR;
                 }
