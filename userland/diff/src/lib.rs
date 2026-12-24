@@ -395,6 +395,12 @@ fn header_path(path: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     out.into()
 }
 
+/// Whether a file is neither regular, nor a directory, nor a link. Opening one
+/// may wait for ever.
+fn special(m: &fs::Metadata) -> bool {
+    !m.is_file() && !m.is_dir() && !m.is_symlink()
+}
+
 /// What a report calls a file of this type.
 fn kind(m: &fs::Metadata) -> &'static str {
     use std::os::unix::fs::FileTypeExt;
@@ -428,6 +434,13 @@ impl Job<'_> {
     fn raw(&self, key: &str) -> Option<&std::ffi::OsStr> {
         self.p.options.iter().rev().find(|o| o.name == key)?.value
     }
+    fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
+        if self.has("no-dereference") {
+            fs::symlink_metadata(path)
+        } else {
+            fs::metadata(path)
+        }
+    }
     fn compare(
         &mut self,
         left: &Path,
@@ -436,14 +449,7 @@ impl Job<'_> {
         out: &mut impl Write,
     ) -> Result<u8> {
         let (a, b) = (left.as_os_str().as_bytes(), right.as_os_str().as_bytes());
-        let meta = |s: &Path| {
-            if self.has("no-dereference") {
-                fs::symlink_metadata(s)
-            } else {
-                fs::metadata(s)
-            }
-        };
-        let (ma, mb) = match (meta(left), meta(right)) {
+        let (ma, mb) = match (self.metadata(left), self.metadata(right)) {
             (Err(l), Err(r)) if a != b"-" && b != b"-" => {
                 report_error(&file_error(left, l));
                 return Err(file_error(right, r));
@@ -457,10 +463,17 @@ impl Job<'_> {
                 .map_err(|e| e.to_string().into_bytes())
         };
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
-            let special = |m: &fs::Metadata| !m.is_file() && !m.is_symlink();
+            let same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            // There is nothing to read, and so nothing to show side by side.
+            if same && special(ma) && !matches!(self.format, Format::SideBySide(_)) {
+                if self.has("report-identical-files") {
+                    emit(out, &[b"Files ", a, b" and ", b, b" are identical\n"])?;
+                }
+                return Ok(0);
+            }
             if da != db
                 || ma.is_symlink() != mb.is_symlink()
-                || !root && !da && (special(ma) || special(mb))
+                || !root && (special(ma) || special(mb))
             {
                 emit(
                     out,
@@ -478,7 +491,7 @@ impl Job<'_> {
                 )?;
                 return Ok(1);
             }
-            if da && (ma.dev(), ma.ino()) == (mb.dev(), mb.ino()) {
+            if da && same {
                 return Ok(0);
             }
         }
@@ -516,7 +529,7 @@ impl Job<'_> {
                     && name != Path::new("-")
                     && !name.is_symlink()
                     && (self.has("new-file") || left && self.has("unidirectional-new-file"))
-                    && matches!(meta(name),Err(e) if e.kind()==io::ErrorKind::NotFound)
+                    && matches!(self.metadata(name),Err(e) if e.kind()==io::ErrorKind::NotFound)
                 {
                     return Ok(Box::new(io::empty()));
                 }
@@ -737,11 +750,22 @@ impl Job<'_> {
             let dir = if l.is_some() { a } else { b };
             let assume_empty =
                 self.has("new-file") || l.is_none() && self.has("unidirectional-new-file");
-            if (l.is_none() || r.is_none())
-                && (!assume_empty
-                    || fs::symlink_metadata(dir.join(name))
-                        .is_ok_and(|m| !m.is_file() && !m.is_dir() && !m.is_symlink()))
-            {
+            let mut only = false;
+            if l.is_none() || r.is_none() {
+                only = !assume_empty;
+                if assume_empty {
+                    let path = dir.join(name);
+                    match self.metadata(&path) {
+                        Ok(m) => only = special(&m),
+                        Err(e) => {
+                            report_error(&file_error(&path, e));
+                            status = 2;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if only {
                 out.write_all(
                     &[
                         b"Only in ".as_slice(),

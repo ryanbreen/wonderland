@@ -42,8 +42,8 @@ Select ownership, inode number, or identity. -readable, -writable, and
 -executable test access.
 .TP
 .B \-mtime N, \-mmin N, \-newer FILE
-Compare modification age in days or minutes, or select entries changed
-more recently than FILE's modification time. Use a or c in place of m for
+Compare modification age in days or minutes, which may have a decimal part, or
+select entries changed more recently than FILE's modification time. Use a or c in place of m for
 access or status changes.
 .TP
 .B \-print, \-print0, \-printf FORMAT, \-ls
@@ -79,6 +79,9 @@ input is a terminal.
 .B \-fprint, \-fprint0, \-fprintf, \-fls
 Give an output file after the action name. For -fprintf the format follows
 the file name.
+.SH LIMITS
+An age is a decimal number. The original also reads one with an exponent, in
+hexadecimal, or as inf.
 .SH EXAMPLE
 .EX
 find . -type f -name '*.rs' -print

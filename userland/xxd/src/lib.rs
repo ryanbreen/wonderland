@@ -59,13 +59,12 @@ struct Config {
     name: Option<String>,
 }
 
-/// A count in decimal, octal, or hex. Whatever follows its digits is ignored,
-/// and text without digits is 0.
+/// A count in decimal, octal, or hex, which blanks and a sign may precede.
+/// Whatever follows its digits is ignored, and text without digits is 0.
 fn number(s: &str) -> i64 {
-    let (negative, s) = match s.strip_prefix('-') {
-        Some(s) => (true, s),
-        None => (false, s.strip_prefix('+').unwrap_or(s)),
-    };
+    let s = s.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, s) = sign(s, '-');
+    let s = if negative { s } else { sign(s, '+').1 };
     let (digits, base) = match s.strip_prefix("0x").or(s.strip_prefix("0X")) {
         Some(s) => (s, 16),
         None if s.starts_with('0') => (s, 8),
@@ -82,6 +81,18 @@ fn number(s: &str) -> i64 {
     } else {
         n
     }
+}
+/// Whether S starts with SIGN, and the rest.
+fn sign(s: &str, sign: char) -> (bool, &str) {
+    s.strip_prefix(sign).map_or((false, s), |rest| (true, rest))
+}
+/// The signs of a position, which may come before a number with one of its own:
+/// whether a plus and then a minus lead it, and its value.
+fn position(s: &str) -> (bool, bool, i64) {
+    let (plus, s) = sign(s, '+');
+    let (minus, s) = sign(s, '-');
+    let n = number(s);
+    (plus, minus, if minus { n.saturating_neg() } else { n })
 }
 
 /// The EBCDIC characters from 0x40 on. A point stands for none, except at 0x4b.
@@ -148,13 +159,26 @@ impl Config {
             let mut high = None;
             let mut after_pair = false;
             let mut junk = false;
+            let mut placed = false;
+            let mut file = file.map(io::BufWriter::new);
             while let Some(b) = reader.by_ref().bytes().next() {
                 let b = b?;
                 if let Some(x) = (b as char).to_digit(16) {
+                    if !std::mem::replace(&mut placed, true) {
+                        let start = u64::try_from(self.seek).map_err(|_| backwards())?;
+                        match &mut file {
+                            Some(file) => drop(file.seek(SeekFrom::Start(start))?),
+                            None => drop(io::copy(&mut io::repeat(0).take(start), out)?),
+                        }
+                    }
                     junk = false;
                     after_pair = high.is_some();
                     if let Some(a) = high.take() {
-                        out.write_all(&[(a * 16 + x) as u8])?
+                        let byte = [(a * 16 + x) as u8];
+                        match &mut file {
+                            Some(file) => file.write_all(&byte)?,
+                            None => out.write_all(&byte)?,
+                        }
                     } else {
                         high = Some(x)
                     }
@@ -169,7 +193,7 @@ impl Config {
                     junk = after_pair;
                 }
             }
-            return Ok(());
+            return file.map_or(Ok(()), |mut file| file.flush());
         }
         let mut pos = 0;
         // A row has an address, a bounded number of hex cells and
@@ -475,13 +499,15 @@ impl<R: Read> Read for Input<R> {
             .map_err(|e| failure(2, bu_diag::file_error(&e)))
     }
 }
-/// Where -s puts the start of the input.
-fn place(seek: i64, relative: bool) -> SeekFrom {
-    match u64::try_from(seek) {
+/// Where -s puts the start of the input, or `None` when it stays where it is.
+fn place((relative, from_end, seek): (bool, bool, i64)) -> io::Result<Option<SeekFrom>> {
+    Ok(Some(match u64::try_from(seek) {
+        Ok(0) if relative && !from_end => return Ok(None),
         _ if relative => SeekFrom::Current(seek),
+        _ if from_end => SeekFrom::End(seek),
         Ok(start) => SeekFrom::Start(start),
-        Err(_) => SeekFrom::End(seek),
-    }
+        Err(_) => return Err(unseekable()),
+    }))
 }
 /// Report a file that does not open, which its name may need as bytes.
 fn opening(status: u8, name: &std::ffi::OsStr, error: &io::Error) -> io::Error {
@@ -498,12 +524,12 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
     let automatic =
         bu_sys::isatty_fd(1) && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     cfg.color = automatic;
-    let mut relative = false;
+    let mut start = (true, false, 0);
     let mut limit = u64::MAX;
     let mut cols = None;
     let mut group = None;
     for o in p.options {
-        let v = o.value.unwrap_or_default().to_str().unwrap_or_default();
+        let v = &*o.value.unwrap_or_default().to_string_lossy();
         match o.name {
             "plain" | "postscript" => cfg.plain = true,
             "include" => cfg.include = true,
@@ -524,15 +550,15 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 }
             }
             "cols" => {
-                cols = Some(usize::try_from(number(v)).map_err(|_| columns())?);
+                cols = Some(usize::try_from(number(v) as i32).map_err(|_| columns())?);
             }
-            "groupsize" => group = usize::try_from(number(v)).ok(),
+            "groupsize" => group = usize::try_from(number(v) as i32).ok(),
             "len" => limit = u64::try_from(number(v)).unwrap_or(u64::MAX),
             "seek" => {
-                relative = v.starts_with('+');
-                cfg.seek = number(v.strip_prefix('+').unwrap_or(v));
+                start = position(v);
+                cfg.seek = start.2;
             }
-            "offset" => cfg.offset = number(v),
+            "offset" => cfg.offset = position(v).2,
             "name" => cfg.name = Some(identifier(o.value.unwrap())),
             _ => unreachable!(),
         }
@@ -595,21 +621,25 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 }
                 cfg.name = Some(n)
             }
-            if !cfg.reverse && cfg.seek != 0 {
-                let start = file
-                    .seek(place(cfg.seek, relative))
-                    .map_err(|_| unseekable())?;
-                cfg.offset = cfg.offset.wrapping_add(start as i64)
+            if !cfg.reverse {
+                if let Some(place) = place(start)? {
+                    let start = file.seek(place).map_err(|_| unseekable())?;
+                    cfg.offset = cfg.offset.wrapping_add(start as i64)
+                }
             }
             Box::new(Input(file))
         }
         _ => {
             let mut stdin = io::stdin().lock();
-            if !cfg.reverse && (cfg.seek != 0 || relative) {
-                // Another program may have read the start of the same file.
-                let mut file = File::from(stdin.as_fd().try_clone_to_owned()?);
-                let start = match file.seek(place(cfg.seek, relative)) {
+            // Another program may have read the start of the same file.
+            let mut file = File::from(stdin.as_fd().try_clone_to_owned()?);
+            if cfg.reverse {
+                // A file is read from its start, and a pipe from where it is.
+                let _ = file.rewind();
+            } else if let Some(place) = place(start)? {
+                let start = match file.seek(place) {
                     Ok(start) => start,
+                    Err(_) if start.1 => return Err(unseekable()),
                     Err(_) => {
                         let n = u64::try_from(cfg.seek).map_err(|_| unseekable())?;
                         if io::copy(&mut stdin.by_ref().take(n), &mut io::sink())? < n {
@@ -647,7 +677,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         }
         _ => None,
     };
-    if cfg.reverse && !cfg.plain {
+    if cfg.reverse {
         // Standard output may be a file too, whose addresses start where it is.
         if file.is_none() {
             let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
@@ -664,13 +694,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
     } else {
         Box::new(bu_sys::Stdout)
     };
-    bu_io::buffered(sink, |out| {
-        if cfg.reverse {
-            cfg.reverse(input, out, None)
-        } else {
-            cfg.dump(input.by_ref().take(limit), out)
-        }
-    })
+    bu_io::buffered(sink, |out| cfg.dump(input.by_ref().take(limit), out))
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {

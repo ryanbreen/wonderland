@@ -23,7 +23,8 @@ the status is then 2.
 .B \-q, \-s, \-r, \-N, \-P
 Just report differences, mention equal files, descend into directories, or
 compare missing files as empty. -P does this for missing first-side
-entries only.
+entries only. Below a directory, a device, FIFO, or socket is never opened, and one
+that a single side has is reported as only there, even with -N.
 .TP
 .B \-x GLOB, \-\-exclude=GLOB, \-X FILE, \-S NAME
 Exclude names by pattern or list, or start a directory comparison at NAME.

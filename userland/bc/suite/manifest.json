@@ -219,7 +219,10 @@
     {"id": "standard", "argv": ["-s"], "source": "gnu"},
     {"id": "all-limits", "argv": [], "source": "gnu"},
     {"id": "joined-files", "argv": ["f"], "fixture": "joined-files", "source": "gnu"},
-    {"id": "warned-extensions", "argv": ["-w"], "source": "gnu"}
+    {"id": "warned-extensions", "argv": ["-w"], "source": "gnu"},
+    {"id": "auto-after-blank-lines", "argv": [], "source": "gnu"},
+    {"id": "standard-compared", "argv": ["-s"], "source": "gnu"},
+    {"id": "void-replaced", "argv": [], "source": "gnu"}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(4173), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

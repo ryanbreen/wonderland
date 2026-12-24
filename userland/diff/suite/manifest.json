@@ -391,6 +391,10 @@
     {"id": "extra-operand", "argv": ["a", "b", "c"], "source": "gnu"},
     {"id": "two-widths", "argv": ["-y", "-W20", "-W30", "a", "b"], "source": "gnu"},
     {"id": "two-formats", "argv": ["--line-format=a", "--old-line-format=b", "a", "b"], "source": "gnu"},
-    {"id": "bad-expression", "argv": ["-I", "\\(", "a", "b"], "source": "gnu"}
+    {"id": "bad-expression", "argv": ["-I", "\\(", "a", "b"], "source": "gnu"},
+    {"id": "special-both", "argv": ["-r", "l/both", "r/both"], "fixture": "special", "source": "gnu"},
+    {"id": "special-new-file", "argv": ["-rN", "l/one", "r/one"], "fixture": "special", "source": "gnu"},
+    {"id": "special-one-side", "argv": ["-r", "l/one", "r/one"], "fixture": "special", "source": "gnu"},
+    {"id": "empty-zero", "argv": ["--new-group-format=[%.0dn %.0oN %.0xn %.0XN %.2dn]\n", "--unchanged-group-format=", "a", "b"], "fixture": "special", "source": "gnu"}
   ]
 }

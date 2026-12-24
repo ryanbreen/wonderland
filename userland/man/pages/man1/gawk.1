@@ -31,7 +31,8 @@ With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
 Request POSIX or traditional rules, which have no modules, no namespaces, and
-no lines that start with @. Sandbox mode blocks external commands,
+no lines that start with @. With \-c, a character that \ex or an octal escape names in
+a pattern stands for itself. Sandbox mode blocks external commands,
 redirections, and modules.
 .TP
 .B \-L[KIND], \-t

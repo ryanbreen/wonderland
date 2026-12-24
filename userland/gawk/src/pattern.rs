@@ -26,11 +26,14 @@ impl Pattern {
             icase,
             ..Default::default()
         };
-        let mut pattern = parser::regex_pattern(s, cfg.posix, warn);
+        let mut pattern = parser::regex_pattern(s, cfg, warn);
         if cfg.bytes {
             pattern = syntax(&pattern).into_bytes();
         }
-        Self::new(&pattern, options).map_err(|e| format!("{}: /{}/", e.regcomp(s), s.diagnostic()))
+        Self::new(&pattern, options).map_err(|e| {
+            let shown = parser::shown(s, cfg.posix);
+            format!("{}: /{}/", e.regcomp(&pattern), shown.diagnostic())
+        })
     }
     pub(super) fn new(pattern: &[u8], options: Options) -> Result<Self, bu_regex::Error> {
         let re = Regex::new_bytes(pattern, options)?;

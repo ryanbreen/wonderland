@@ -519,13 +519,21 @@ fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
         return None;
     }
     let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
-    let (mut n, mut i, mut places, mut digits) = (0., 2, 0i32, 0);
+    // The first digits, the power of two they are to be multiplied by, and
+    // whether a digit after them is not zero.
+    let (mut n, mut power, mut more) = (0u64, 0i64, false);
+    let (mut i, mut digits) = (2, 0);
     let mut point = false;
     loop {
         if let Some(d) = digit(i) {
-            n = n * 16. + f64::from(d);
+            if n >> 60 == 0 {
+                n = n << 4 | u64::from(d);
+            } else {
+                more |= d != 0;
+                power += 4;
+            }
             digits += 1;
-            places += i32::from(point);
+            power -= 4 * i64::from(point);
         } else if !point && rest.get(i) == Some(&b'.') {
             point = true;
         } else {
@@ -536,7 +544,6 @@ fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
     if digits == 0 {
         return None;
     }
-    let mut power = 0i32;
     if matches!(rest.get(i), Some(b'p' | b'P')) {
         let down = rest.get(i + 1) == Some(&b'-');
         let from = i + 1 + usize::from(matches!(rest.get(i + 1), Some(b'+' | b'-')));
@@ -546,14 +553,40 @@ fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
             .count();
         if len > 0 {
             i = from + len;
-            power = rest[from..i].iter().fold(0i32, |n, d| {
-                n.saturating_mul(10).saturating_add(i32::from(d - b'0'))
+            let n = rest[from..i].iter().fold(0i64, |n, d| {
+                n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
             });
-            power = if down { -power } else { power };
+            power = power.saturating_add(if down { -n } else { n });
         }
     }
-    let n = n * 2f64.powi(power.saturating_sub(places.saturating_mul(4)));
-    Some((signed(n), sign + i))
+    Some((signed(scaled(n | u64::from(more), power)), sign + i))
+}
+
+/// N times two to POWER, rounded once, half to even. The last bit of a number of
+/// more than 60 bits may stand for smaller ones.
+fn scaled(n: u64, power: i64) -> f64 {
+    let bits = i64::from(u64::BITS - n.leading_zeros());
+    // Where the highest bit ends up.
+    let top = power.saturating_add(bits - 1);
+    if n == 0 || top < -1075 {
+        return 0.;
+    }
+    if top > 1023 {
+        return f64::INFINITY;
+    }
+    // A double has 53 bits, and fewer below 2^-1022.
+    let drop = (bits - 53).max(-1074 - power).max(0);
+    let whole = 1u128 << drop;
+    let (kept, rest) = (u128::from(n) / whole, u128::from(n) % whole);
+    let up = 2 * rest > whole || 2 * rest == whole && kept & 1 == 1;
+    let (n, power) = ((kept + u128::from(up)) as f64, (power + drop) as i32);
+    // powi divides by a power of two for a negative one, which 2^1074 is too
+    // large for. Each step is exact.
+    if power < -1000 {
+        n * 2f64.powi(power + 100) * 2f64.powi(-100)
+    } else {
+        n * 2f64.powi(power)
+    }
 }
 
 /// The number at the start of S and its length, when it is one that the

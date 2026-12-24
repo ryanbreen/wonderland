@@ -11,7 +11,8 @@ so a dump can patch a file.
 .PP
 A flag counts by its first letter alone, so -ps and -plain are both -p. Give
 each flag an argument of its own. Numbers are decimal, octal after 0, or
-hexadecimal after 0x, and text without digits counts as 0.
+hexadecimal after 0x. Blanks and a sign may come first, and text without digits
+counts as 0.
 .SH OPTIONS
 .TP
 .B \-r, \-p, \-P
@@ -22,7 +23,9 @@ seek must have its addresses in order.
 .B \-s OFFSET, \-l N, \-o OFFSET
 Set the starting position, limit input length, or adjust displayed
 addresses. A negative position counts from the end, and one after a plus sign
-from where standard input is. With -r, -s moves the addresses.
+from where standard input is. -s 0 goes back to the start of standard input that is
+a file. With -r, -s moves the addresses, and with -r -p it is where the output
+starts.
 .TP
 .B \-a
 Show a run of rows of zeros as its first row and an asterisk. The last row of

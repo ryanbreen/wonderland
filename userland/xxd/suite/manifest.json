@@ -72,6 +72,9 @@
     {"id": "seek-too-far", "argv": ["-s", "300", "f"], "fixture": "letters", "source": "gnu"},
     {"id": "reverse-bits", "argv": ["-r", "-b"], "source": "gnu"},
     {"id": "reverse-loose", "argv": ["-r"], "source": "gnu"},
-    {"id": "reverse-back", "argv": ["-r"], "source": "gnu"}
+    {"id": "reverse-back", "argv": ["-r"], "source": "gnu"},
+    {"id": "seek-after-blanks", "argv": ["-s", " 2", "-l", "\t+4", "f"], "fixture": "letters", "source": "gnu"},
+    {"id": "seek-back-after-blanks", "argv": ["-s", " -5", "-c", " 3", "-g", " 1", "f"], "fixture": "letters", "source": "gnu"},
+    {"id": "reverse-plain-seek", "argv": ["-r", "-p", "-s", "3"], "source": "gnu"}
   ]
 }

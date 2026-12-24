@@ -46,9 +46,14 @@ pub(super) struct Format {
 
 const LIMIT: usize = 1_000_000;
 
-fn positional(input: &mut &str) -> Res<Option<usize>> {
+/// The position that a `$` ends, which awk's own formats, as opposed to
+/// gawk's, must not have.
+fn positional(input: &mut &str, traditional: bool) -> Res<Option<usize>> {
     let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
     if let Some(tail) = rest.strip_prefix('$') {
+        if traditional {
+            return Err("`$' is not permitted in awk formats".into());
+        }
         let n = match &input[..input.len() - rest.len()] {
             "" => 0,
             digits => digits.parse().unwrap_or(usize::MAX),
@@ -60,12 +65,17 @@ fn positional(input: &mut &str) -> Res<Option<usize>> {
     }
 }
 
-/// Read a size from INPUT, the end of a format of LEN bytes.
-fn size(input: &mut &str, len: usize) -> Res<Option<Size>> {
+/// Read a size from INPUT, the end of a format of LEN bytes. POSITIONS says
+/// whether a position there is one, and not text.
+fn size(input: &mut &str, len: usize, traditional: bool, positions: bool) -> Res<Option<Size>> {
     if let Some(rest) = input.strip_prefix('*') {
         let star = len - input.len();
         *input = rest;
-        let position = positional(input)?;
+        let position = if positions {
+            positional(input, traditional)?
+        } else {
+            None
+        };
         // The place is the end of the position.
         let at = position.map_or(star, |_| len - input.len() - 1);
         return Ok(Some(Size::Arg(position, at)));
@@ -96,14 +106,15 @@ impl Format {
                 input = rest;
                 continue;
             }
-            let position = positional(&mut input)?;
+            let position = positional(&mut input, traditional)?;
             let tail = input.trim_start_matches([' ', '-', '+', '0', '#', '\'']);
             let flags = input[..input.len() - tail.len()].to_owned();
             input = tail;
-            let width = size(&mut input, fmt.len())?.unwrap_or(Size::None);
+            let len = fmt.len();
+            let width = size(&mut input, len, traditional, true)?.unwrap_or(Size::None);
             let precision = if let Some(rest) = input.strip_prefix('.') {
                 input = rest;
-                size(&mut input, fmt.len())?.unwrap_or(Size::Fixed(0))
+                size(&mut input, len, traditional, !traditional)?.unwrap_or(Size::Fixed(0))
             } else {
                 Size::None
             };
@@ -160,9 +171,6 @@ impl Format {
                 ordered |= spec.position.is_none()
                     || sizes.iter().any(|size| matches!(size, Size::Arg(None, _)));
             }
-        }
-        if numbered && traditional {
-            return Err("`$' is not permitted in awk formats".into());
         }
         if numbered && ordered {
             return Err("must use `count$' on all formats or none".into());
@@ -417,7 +425,10 @@ impl Vm {
         }
         let n = v.num();
         if !n.is_finite() && (exact.is_none() || matches!(kind, b'a' | b'A')) {
-            let text = number(n);
+            let mut text = number(n).to_vec();
+            if kind.is_ascii_uppercase() && !(self.cfg.posix && kind == b'X') {
+                text.make_ascii_uppercase();
+            }
             if self.cfg.posix {
                 // As printf(3) writes them.
                 let text = text.strip_prefix(b"+").unwrap_or(&text);

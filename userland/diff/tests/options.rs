@@ -88,3 +88,42 @@ fn recursive_file_headers() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A link to a FIFO that one side has is reported, and not opened, which would wait
+/// for a writer.
+#[cfg(unix)]
+#[test]
+fn fifos_are_not_opened() {
+    let root = std::env::temp_dir().join(format!("diff-fifo-{}", std::process::id()));
+    for side in ["l", "r", "both"] {
+        fs::create_dir_all(root.join(side)).unwrap();
+    }
+    assert!(Command::new("mkfifo")
+        .arg(root.join("fifo"))
+        .status()
+        .unwrap()
+        .success());
+    for link in ["l/pipe", "both/pipe"] {
+        std::os::unix::fs::symlink("../fifo", root.join(link)).unwrap();
+    }
+    for (other, status, expected) in [("r", 1, "Only in l: pipe\n"), ("both", 0, "")] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_diff"))
+            .current_dir(&root)
+            .args(["-rN", "l", other])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let start = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if start.elapsed().as_secs() > 20 {
+                child.kill().unwrap();
+                panic!("diff waits for the FIFO");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(status));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

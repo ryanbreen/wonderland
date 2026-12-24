@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 pub enum Expr {
     Literal(String),
@@ -20,7 +20,6 @@ pub struct Function {
     pub params: Vec<Param>,
     pub locals: Vec<Param>,
     pub body: Vec<Step>,
-    pub void: bool,
 }
 /// A statement and the offset of its code, which run-time diagnostics name.
 pub struct Step {
@@ -32,11 +31,14 @@ pub enum Stmt {
     Block(Vec<Step>),
     If(Expr, Box<Step>, Option<Box<Step>>),
     Loop(Option<Expr>, At, At, Box<Step>),
-    Define(String, Rc<Function>),
+    /// A definition, and which of the notes are about it.
+    Define(String, Rc<Function>, Range<usize>),
     Return(Option<Expr>),
     Print(Vec<Expr>),
     Command(String),
-    Eval(Expr),
+    Text(String),
+    /// An expression, and whether its value is printed.
+    Eval(Expr, bool),
 }
 pub fn assignment(op: &str) -> bool {
     matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=")
@@ -262,9 +264,9 @@ struct Parser<'a> {
     end: usize,
     at: usize,
     notes: Vec<Note>,
-    is_void: &'a dyn Fn(&str) -> bool,
-    /// Void functions that these statements define.
-    voids: Vec<String>,
+    /// Whether the last definition of each function is of a void one. The calls
+    /// in its own body and after it follow that, even when it had an error.
+    voids: &'a mut HashMap<String, bool>,
     /// Inside a definition, and whether that is of a void function.
     function: Option<bool>,
     loops: usize,
@@ -279,15 +281,18 @@ struct Parser<'a> {
 }
 /// Parse the statements of `lexer`, whose end counts for line `end`. The notes
 /// are in the order of the statements and include the syntax errors.
-pub fn parse(lexer: &Lexer, end: usize, is_void: &dyn Fn(&str) -> bool) -> (Vec<Note>, Vec<Step>) {
+pub fn parse(
+    lexer: &Lexer,
+    end: usize,
+    voids: &mut HashMap<String, bool>,
+) -> (Vec<Note>, Vec<Step>) {
     let mut p = Parser {
         words: &lexer.tokens,
         rows: &lexer.rows,
         end,
         at: 0,
         notes: vec![],
-        is_void,
-        voids: vec![],
+        voids,
         function: None,
         loops: 0,
         compared: false,
@@ -368,9 +373,13 @@ impl<'a> Parser<'a> {
     fn mistake(&mut self, message: impl Into<String>) {
         self.note_at(self.row(), false, message)
     }
+    /// Whether the expression has no value.
+    fn void(&self, e: &Expr) -> bool {
+        matches!(e, Expr::Call(s, _) if self.voids.get(s) == Some(&true))
+    }
     /// Report `message` when the expression has no value.
     fn value(&mut self, e: &Expr, message: impl Into<String>) {
-        if matches!(e, Expr::Call(s, _) if (self.is_void)(s) || self.voids.contains(s)) {
+        if self.void(e) {
             self.mistake(message)
         }
     }
@@ -399,9 +408,8 @@ impl<'a> Parser<'a> {
                 return Ok(Expr::Array(name.into()));
             }
         }
-        let outer = std::mem::take(&mut self.compared);
         let e = self.expr(1)?;
-        if std::mem::replace(&mut self.compared, outer) {
+        if std::mem::take(&mut self.compared) {
             self.extension("comparison in argument");
         }
         self.value(&e, "void argument");
@@ -468,7 +476,9 @@ impl<'a> Parser<'a> {
         }
         Ok(Expr::Var(s.into()))
     }
+    /// Parse an expression, and leave in `compared` whether it is a comparison.
     fn expr(&mut self, min: u8) -> Result<Expr> {
+        self.compared = false;
         let first = self.peek();
         let mut x = match first {
             "(" => {
@@ -482,7 +492,7 @@ impl<'a> Parser<'a> {
                 self.at += 1;
                 let e = self.expr(9)?;
                 let row = self.rows[self.at - 1];
-                if matches!(&e, Expr::Call(s, _) if (self.is_void)(s) || self.voids.contains(s)) {
+                if self.void(&e) {
                     self.note_at(row, false, "void expression with unary -");
                 }
                 Expr::Unary(first.into(), Box::new(e), false)
@@ -549,6 +559,7 @@ impl<'a> Parser<'a> {
                 x = Expr::Unary(op.into(), Box::new(x), true);
                 continue;
             }
+            let left = self.compared;
             let y = self.expr(if p == 5 || p == 8 { p } else { p + 1 })?;
             if p == 5 {
                 self.value(&y, "Assignment of a void expression");
@@ -561,7 +572,7 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            self.compared = p == 4 || p != 5 && self.compared;
+            self.compared = p == 4 || p != 5 && (left || self.compared);
             x = Expr::Binary(op.into(), Box::new(x), Box::new(y))
         }
         Ok(x)
@@ -636,7 +647,6 @@ impl<'a> Parser<'a> {
             self.at += 1;
             return Ok(None);
         }
-        self.compared = false;
         let e = self.expr(1)?;
         self.value(&e, format!("{which} expression is void"));
         if self.compared && which != "second" {
@@ -661,7 +671,6 @@ impl<'a> Parser<'a> {
     }
     fn step(&mut self) -> Result<Step> {
         let at = self.code;
-        self.compared = false;
         Ok(Step {
             at,
             stmt: self.stmt()?,
@@ -672,6 +681,7 @@ impl<'a> Parser<'a> {
             self.at -= 1;
             return self.fail();
         }
+        let notes = self.notes.len();
         let void = self.eat("void");
         if void {
             self.extension("void functions");
@@ -694,8 +704,13 @@ impl<'a> Parser<'a> {
             self.extension("End of line required");
         } else {
             self.at += 1;
+            while self.peek() == "\n" {
+                self.extension("Too many end of lines");
+                self.at += 1;
+            }
         }
         self.long_name(name);
+        self.voids.insert(name.into(), void);
         if params.iter().any(|p| p.reference) {
             self.extension("Variable array parameter");
         }
@@ -720,17 +735,14 @@ impl<'a> Parser<'a> {
         self.need("}")?;
         self.code = outer;
         self.function = None;
-        if void {
-            self.voids.push(name.into());
-        }
         Ok(Stmt::Define(
             name.into(),
             Rc::new(Function {
                 params,
                 locals,
                 body,
-                void,
             }),
+            notes..self.notes.len(),
         ))
     }
     fn stmt(&mut self) -> Result<Stmt> {
@@ -738,9 +750,8 @@ impl<'a> Parser<'a> {
         let row = self.row();
         if let Some(text) = word.strip_prefix('"') {
             self.at += 1;
-            let text = Expr::Text(text.into());
-            self.code += size(&text);
-            return Ok(Stmt::Eval(text));
+            self.code += size(&Expr::Text(text.into()));
+            return Ok(Stmt::Text(text.into()));
         }
         if !matches!(
             word,
@@ -762,7 +773,8 @@ impl<'a> Parser<'a> {
                 self.extension("comparison in expression");
             }
             self.code += size(&e) + 1;
-            return Ok(Stmt::Eval(e));
+            let shown = !self.void(&e) && !matches!(&e, Expr::Binary(op, ..) if assignment(op));
+            return Ok(Stmt::Eval(e, shown));
         }
         self.at += 1;
         Ok(match word {

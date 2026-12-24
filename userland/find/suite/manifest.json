@@ -917,6 +917,10 @@
     {"id": "late-option", "argv": ["empty", "-warn", "-type", "d", "-maxdepth", "0"], "fixture": "late-option", "source": "gnu"},
     {"id": "name-slash", "argv": ["empty", "-warn", "-name", "a/b"], "fixture": "late-option", "source": "gnu"},
     {"id": "bad-regex", "argv": ["root", "-regex", "\\(a"], "source": "gnu"},
-    {"id": "reserved-format", "argv": ["root", "-printf", "%{x}"], "source": "gnu"}
+    {"id": "reserved-format", "argv": ["root", "-printf", "%{x}"], "source": "gnu"},
+    {"id": "point-first", "argv": ["empty", "-mtime", "-.5", "-mmin", "-600."], "fixture": "late-option", "source": "gnu"},
+    {"id": "blank-counts", "argv": ["empty", "-links", "+ 0", "-size", " +0c", "-o", "-size", "+ 0c"], "fixture": "late-option", "source": "gnu"},
+    {"id": "signed-depth", "argv": ["empty", "-maxdepth", "+1"], "fixture": "late-option", "source": "gnu"},
+    {"id": "large-depth", "argv": ["empty", "-maxdepth", "99999999999999999999"], "fixture": "late-option", "source": "gnu"}
   ]
 }

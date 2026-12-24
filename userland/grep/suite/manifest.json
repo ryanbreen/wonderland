@@ -848,6 +848,11 @@
     {"id": "obsolete-offsets", "argv": ["-ub", "b"], "source": "gnu"},
     {"id": "perl-group", "argv": ["-P", "(a"], "source": "gnu"},
     {"id": "perl-class", "argv": ["-P", "[z-a]"], "source": "gnu"},
-    {"id": "extra-close", "argv": ["a\\)"], "source": "gnu"}
+    {"id": "extra-close", "argv": ["a\\)"], "source": "gnu"},
+    {"id": "reversed-interval", "argv": ["-nE", "^{3,2}b$"], "source": "gnu"},
+    {"id": "oversized-interval", "argv": ["-E", "^{40000}b$"], "source": "gnu"},
+    {"id": "oversized-repeat", "argv": ["-E", "a{40000}"], "source": "gnu"},
+    {"id": "anchored-plus", "argv": ["-n", "^\\+b"], "source": "gnu"},
+    {"id": "blank-counts", "argv": ["-n", "-m", " 1", "-A", "\t+1", "a"], "source": "gnu"}
   ]
 }

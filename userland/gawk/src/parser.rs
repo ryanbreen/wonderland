@@ -91,7 +91,7 @@ type Parsed<T> = Result<T, String>;
 pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
     // The backslash at the end stands for nothing.
     let odd = s.iter().rev().take_while(|&&b| b == b'\\').count() % 2;
-    escapes(&s[..s.len() - odd], false, cfg.posix, |text| {
+    escapes(&s[..s.len() - odd], Kind::Text, cfg.posix, |text| {
         eprintln!("{}: warning: {text}", cfg.name());
     })
 }
@@ -99,7 +99,17 @@ pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
 /// The unknown escapes that a warning has named, of strings and of patterns.
 static NAMED: [[AtomicU64; 4]; 2] = [const { [const { AtomicU64::new(0) }; 4] }; 2];
 
-fn escapes(s: &[u8], ere: bool, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Text,
+    Pattern,
+    /// A pattern where a character that a number names stands for itself, as
+    /// --traditional has it.
+    Literal,
+}
+
+fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
+    let (ere, literal) = (kind != Kind::Text, kind == Kind::Literal);
     let mut out = Vec::with_capacity(s.len());
     let mut chars = s.iter().copied().peekable();
     let kind = if ere { "regexp escape" } else { "escape" };
@@ -135,7 +145,12 @@ fn escapes(s: &[u8], ere: bool, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
                     code = Some(code.unwrap_or(0) * radix + d);
                 }
                 match code {
-                    Some(v) => v as u8,
+                    Some(v) => {
+                        if literal && b"$()*+.?[\\]^{|}".contains(&(v as u8)) {
+                            out.push(b'\\');
+                        }
+                        v as u8
+                    }
                     None => {
                         warn("no hex digits in `\\x' escape sequence");
                         next
@@ -147,7 +162,7 @@ fn escapes(s: &[u8], ere: bool, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
             other => {
                 let plain = !ere || matches!(other, b'8' | b'9');
                 let bit = 1 << (other % 64);
-                if !(ere && b"$'()*+-.<>?BSW[]^`swy{|}\"\\".contains(&other))
+                if !(ere && b"$'()*+-.<>?BSW[]^`swy{|}\\".contains(&other))
                     && NAMED[usize::from(ere)][usize::from(other / 64)].fetch_or(bit, Relaxed) & bit
                         == 0
                 {
@@ -170,11 +185,24 @@ fn escapes(s: &[u8], ere: bool, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
     out
 }
 
+/// The part of a pattern that an error shows, which has the length of what
+/// the escapes in it stand for.
+pub(super) fn shown(s: &[u8], posix: bool) -> &[u8] {
+    let slashes = escapes(s, Kind::Pattern, posix, |_| {}).len();
+    let kept = s.windows(2).filter(|pair| pair == br"\/").count();
+    &s[..s.len().min(slashes + kept)]
+}
+
 // bu-regex uses POSIX bracket syntax. Quote escaped members as
 // single collating elements so even ']' and '-' retain literal meaning.
-pub(super) fn regex_pattern(s: &[u8], posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
+pub(super) fn regex_pattern(s: &[u8], cfg: &Config, warn: impl Fn(&str)) -> Vec<u8> {
+    let kind = if cfg.traditional && !cfg.posix {
+        Kind::Literal
+    } else {
+        Kind::Pattern
+    };
     // Both computed patterns and slash literals get one ERE escape pass.
-    let s = escapes(s, true, posix, warn);
+    let s = escapes(s, kind, cfg.posix, warn);
     let mut out = ByteString::default();
     let mut chars = s.units().peekable();
     let mut class = false;
@@ -396,11 +424,14 @@ impl<'a> Parser<'a> {
                     .lines_at
                     .partition_point(|&start| start <= self.source_len - body.len());
                 let text = raw(&body[..i]);
-                let plain = escapes(&text, ere, self.posix, |text| {
+                let kind = if ere { Kind::Pattern } else { Kind::Text };
+                let plain = escapes(&text, kind, self.posix, |text| {
                     let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
                     eprintln!("{name}: {place}: warning: {text}");
                 });
-                if ere && text.iter().any(|b| b"([{".contains(b)) {
+                // Without these, nothing can be wrong. An escape may stand
+                // for one of the others.
+                if ere && text.iter().any(|b| b"([{\\".contains(b)) {
                     let checked = super::pattern::Pattern::build(&text, self.cfg, false, |_| {});
                     if let Err(e) = checked {
                         return Err(format!("error: {e}"));
@@ -606,7 +637,17 @@ impl<'a> Parser<'a> {
             }
             "@" => {
                 self.pop();
-                let pattern = Expr::Regex(self.literal(true)?);
+                let pattern = self.literal(true).map_err(|err| {
+                    if !err.starts_with("error: ") {
+                        return err;
+                    }
+                    let line = self
+                        .lines_at
+                        .partition_point(|&start| start <= self.source_len - self.rest.len());
+                    let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
+                    format!("{err}\n{name}: {place}: fatal: could not make typed regex")
+                });
+                let pattern = Expr::Regex(pattern?);
                 Ok(Expr::Unary("@".into(), Box::new(pattern)))
             }
             "BEGINFILE" | "ENDFILE" if !self.traditional => {

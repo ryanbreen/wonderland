@@ -4,16 +4,22 @@ use Expr::*;
 
 fn number(s: &str) -> Result<Number> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    // Blanks and one more plus may stand between the comparison and the digits.
+    let digits = digits.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
     let n = digits.parse::<u64>().map_err(|_| String::new())?;
     Ok(Number(s.chars().next().unwrap(), i128::from(n)))
 }
 /// A count of periods of `unit` nanoseconds, and the nanoseconds of its decimal part.
 fn period(value: &str, unit: i128) -> Result<(Number, i128)> {
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-    let n = number(whole)?;
-    if !fraction.bytes().all(|b| b.is_ascii_digit()) || value.ends_with('.') {
+    if !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return Err(String::new());
     }
+    // Digits on one side of the point are enough.
+    let n = match whole {
+        "" | "+" | "-" if !fraction.is_empty() => number(&format!("{whole}0"))?,
+        _ => number(whole)?,
+    };
     let digits = &fraction[..fraction.len().min(18)];
     let part = digits.parse::<i128>().unwrap_or(0) * unit / 10i128.pow(digits.len() as u32);
     Ok((n, part))
@@ -161,11 +167,14 @@ impl<'a> Parser<'a> {
             }
             "-maxdepth" | "-mindepth" => {
                 let text = self.take(op)?;
-                let v = text.parse().map_err(|_| {
-                    format!(
+                if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(format!(
                         "Expected a positive decimal integer argument to {op}, but got ‘{text}’"
-                    )
-                })?;
+                    ));
+                }
+                let v = text
+                    .parse()
+                    .map_err(|_| format!("{text}: Numerical result out of range"))?;
                 if op == "-maxdepth" {
                     self.plan.max = v
                 } else {

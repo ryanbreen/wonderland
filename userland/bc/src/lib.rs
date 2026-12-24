@@ -16,6 +16,8 @@ use std::{
 };
 const DIM_MAX: i64 = 16_777_215;
 const EXPONENT_MAX: u64 = 2_147_483_649;
+/// What stops a statement. The message is empty, and says nothing, when `halt`
+/// ends the run.
 type Result<T> = std::result::Result<T, String>;
 fn num(n: impl ToString) -> N {
     n.to_string().parse().unwrap()
@@ -61,6 +63,7 @@ enum Flow {
 struct Machine {
     scopes: Vec<Scope>,
     functions: HashMap<String, Rc<Function>>,
+    voids: HashMap<String, bool>,
     scale: usize,
     ibase: u32,
     obase: u32,
@@ -371,7 +374,7 @@ impl Machine {
                 Flow::Return(v) => Ok(v),
                 Flow::Halt => {
                     self.halt = true;
-                    Ok(N::default())
+                    Err(String::new())
                 }
                 _ => Ok(N::default()),
             };
@@ -450,11 +453,11 @@ impl Machine {
             out.push(b);
             self.column += 1;
         }
-        self.output(&out);
+        self.output(&out)?;
         self.scopes[0].vars.insert("last".into(), n);
         Ok(())
     }
-    fn text(&mut self, s: &str) {
+    fn text(&mut self, s: &str) -> Result<()> {
         let bytes: Vec<_> = s.chars().map(|c| c as u8).collect();
         for b in &bytes {
             if *b == b'\n' {
@@ -463,16 +466,14 @@ impl Machine {
                 self.column += 1;
             }
         }
-        self.output(&bytes);
+        self.output(&bytes)
     }
     /// A failed write ends the run.
-    fn output(&mut self, bytes: &[u8]) {
-        if self.failed {
-            return;
-        }
-        if let Err(e) = io::stdout().write_all(bytes) {
+    fn output(&mut self, bytes: &[u8]) -> Result<()> {
+        io::stdout().write_all(bytes).map_err(|e| {
             self.write_failed(&e);
-        }
+            String::new()
+        })
     }
     fn write_failed(&mut self, error: &io::Error) {
         // The reference names dc, which shares its output code.
@@ -486,9 +487,6 @@ impl Machine {
     fn list(&mut self, body: &[Step]) -> Result<Flow> {
         for stmt in body {
             let flow = self.execute(stmt)?;
-            if self.halt {
-                return Ok(Flow::Halt);
-            }
             if !matches!(flow, Flow::Next) {
                 return Ok(flow);
             }
@@ -529,7 +527,7 @@ impl Machine {
                     }
                 }
             }
-            Stmt::Define(name, f) => {
+            Stmt::Define(name, f, _) => {
                 self.functions.insert(name.clone(), f.clone());
             }
             Stmt::Return(v) => {
@@ -549,15 +547,15 @@ BC_SCALE_MAX    = 2147483647\n\
 BC_STRING_MAX   = 2147483647\n\
 MAX Exponent    = 9223372036854775807\n\
 Number of vars  = 32767\n"
-                )),
-                "warranty" => self.text("Wonderland bc is supplied without warranty.\n"),
+                ))?,
+                "warranty" => self.text("Wonderland bc is supplied without warranty.\n")?,
                 _ => unreachable!(),
             },
             Stmt::Print(items) => {
                 for e in items {
                     if let Expr::Text(s) = e {
                         self.address += parser::size(e);
-                        self.text(&escaped(s))
+                        self.text(&escaped(s))?
                     } else {
                         let n = self.eval(e)?;
                         self.address += 1;
@@ -565,17 +563,12 @@ Number of vars  = 32767\n"
                     }
                 }
             }
-            Stmt::Eval(Expr::Text(s)) => self.text(s),
-            Stmt::Eval(e) => {
+            Stmt::Text(s) => self.text(s)?,
+            Stmt::Eval(e, shown) => {
                 let n = self.eval(e)?;
-                let silent = match e {
-                    Expr::Binary(op, ..) => parser::assignment(op),
-                    Expr::Call(s, _) => self.functions.get(s).is_some_and(|f| f.void),
-                    _ => false,
-                };
-                if !silent && !self.halt {
+                if *shown {
                     self.display(n)?;
-                    self.text("\n")
+                    self.text("\n")?
                 }
             }
         }
@@ -651,10 +644,11 @@ Number of vars  = 32767\n"
         if lexer.tokens.iter().any(|s| s == "quit") {
             return Ok(true);
         }
-        let functions = &self.functions;
-        let (notes, body) = parser::parse(&lexer, end, &|name| {
-            functions.get(name).is_some_and(|f| f.void)
-        });
+        let (notes, body) = parser::parse(&lexer, end, &mut self.voids);
+        let wrong: Vec<_> = notes
+            .iter()
+            .map(|note| self.strict || !note.extension)
+            .collect();
         let mut stop = !lexer.illegal.is_empty();
         for note in notes {
             let message = note.message;
@@ -669,12 +663,20 @@ Number of vars  = 32767\n"
             }
         }
         if stop {
+            // An error elsewhere on the line leaves a definition as it is.
+            for step in body.iter().filter(|_| lexer.illegal.is_empty()) {
+                if matches!(&step.stmt, Stmt::Define(.., notes) if !wrong[notes.clone()].contains(&true))
+                {
+                    self.execute(step)?;
+                }
+            }
             return Ok(false);
         }
         self.address = 0;
         self.function = "(main)".into();
         match self.list(&body) {
             Ok(Flow::Halt) => return Ok(true),
+            Err(_) if self.halt => return Ok(true),
             Err(msg) => self.runtime("error", &msg),
             _ => (),
         }
@@ -786,12 +788,14 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             bu_diag::version_line("bc", env!("CARGO_PKG_VERSION"))
         );
     }
+    let mut over = false;
     for path in opts.operands {
-        if m.file(path)? {
-            return Ok(u8::from(m.unavailable || m.failed).into());
+        over = m.file(path)?;
+        if over {
+            break;
         }
     }
-    if !m.file("-".as_ref())? {
+    if !over && !m.file("-".as_ref())? {
         m.unfinished();
     }
     if !m.failed {
@@ -799,7 +803,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             m.write_failed(&e);
         }
     }
-    Ok(u8::from(m.failed).into())
+    Ok(u8::from(m.unavailable || m.failed).into())
 }
 const HELP: &str = "Usage: bc [OPTIONS] [FILE]...
 Evaluate calculator statements in each file and then on standard input.

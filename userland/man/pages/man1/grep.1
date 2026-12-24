@@ -14,7 +14,10 @@ none, or 2 for trouble. A successful -q search takes precedence over
 earlier errors.
 .PP
 A repetition that starts an extended expression or one of its branches has
-nothing to repeat. A warning says so, and the search goes on without it.
+nothing to repeat. A warning says so, and the search goes on without it. An
+interval there that ends before it begins, as in {3,2}, is text, and one above
+32767 is an error. The original can find other text for -o, -w, and back
+references after such an interval than the lines it selects without them.
 .SH OPTIONS
 .TP
 .B \-e PATTERN, \-f FILE

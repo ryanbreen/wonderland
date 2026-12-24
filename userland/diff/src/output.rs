@@ -493,7 +493,7 @@ fn directive<'a>(
     }
     let n = number(*letter)?;
     let digits = match radix {
-        b'd' if precision == Some(0) && n == 0 => String::new(),
+        b'd' | b'o' | b'x' | b'X' if precision == Some(0) && n == 0 => String::new(),
         b'd' => format!("{n:0zeros$}"),
         b'o' => format!("{n:0zeros$o}"),
         b'x' => format!("{n:0zeros$x}"),
