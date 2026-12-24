@@ -1,0 +1,14 @@
+143
+a
+137
+
+Terminated
+Terminated
+Terminated
+bash: line N: N Done cat < /dev/null
+ N Killed | ( kill -N $BASHPID )
+bash: line N: N Killed ( kill -N $BASHPID )
+ N | ( kill -N $BASHPID )
+bash: line N: N Killed ( bash -c 'kill -N $$' )
+bash: line N: N Killed bash -c 'kill -N $$'
+main: line N: N Killed bash -c 'kill -N $$'

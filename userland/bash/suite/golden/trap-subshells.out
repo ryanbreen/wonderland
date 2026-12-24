@@ -1,0 +1,19 @@
+trap -- 'echo ex' EXIT
+trap -- 'echo usr' SIGUSR1
+trap -- 'echo err' ERR
+in
+z
+sub
+trap -- 'echo ex' EXIT
+trap -- 'echo usr' SIGUSR1
+trap -- 'echo err' ERR
+err
+err
+err
+err
+err
+err
+usr
+err
+USR1
+ex

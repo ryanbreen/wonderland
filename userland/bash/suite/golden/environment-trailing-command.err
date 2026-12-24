@@ -1,0 +1,2 @@
+{prog}: warning: f: ignoring function definition attempt
+{prog}: error importing function definition for `f'

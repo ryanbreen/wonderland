@@ -270,14 +270,40 @@ impl<R: Read> Read for Source<'_, R> {
 // GNU tar, --numeric-owner. Resolve local account names once and
 // fall back to the recorded number if the name isn't known here.
 #[derive(Default)]
-pub(super) struct Accounts(OnceCell<BTreeMap<Vec<u8>, u32>>);
+pub(super) struct Accounts {
+    /// Every name of the system's file, once it has been read as a whole.
+    #[cfg(any(test, not(target_os = "macos")))]
+    file: OnceCell<BTreeMap<Vec<u8>, u32>>,
+    /// What macOS answered for each name asked so far.
+    #[cfg(target_os = "macos")]
+    asked: std::cell::RefCell<BTreeMap<Vec<u8>, Option<u32>>>,
+}
 impl Accounts {
-    pub(super) fn resolve(&self, file: &str, name: &[u8], fallback: u32) -> u32 {
-        use std::io::BufRead;
+    pub(super) fn resolve(&self, table: Table, name: &[u8], fallback: u32) -> u32 {
         if name.is_empty() {
             return fallback;
         }
-        if let Some(ids) = self.0.get() {
+        #[cfg(not(target_os = "macos"))]
+        return self.resolve_in(if table == Table::Users { "/etc/passwd" } else { "/etc/group" }, name, fallback);
+        #[cfg(target_os = "macos")]
+        {
+            let mut asked = self.asked.borrow_mut();
+            if let Some(id) = asked.get(name) {
+                return id.unwrap_or(fallback);
+            }
+            // An archive chooses the names, so it does not choose the memory.
+            if asked.len() == 4096 {
+                asked.clear();
+            }
+            let id = table.id_of(name);
+            asked.insert(name.to_vec(), id);
+            id.unwrap_or(fallback)
+        }
+    }
+    #[cfg(any(test, not(target_os = "macos")))]
+    fn resolve_in(&self, file: &str, name: &[u8], fallback: u32) -> u32 {
+        use std::io::BufRead;
+        if let Some(ids) = self.file.get() {
             return ids.get(name).copied().unwrap_or(fallback);
         }
         let mut cache = BTreeMap::new();
@@ -321,7 +347,7 @@ impl Accounts {
         }
         let id = cache.get(name).copied().unwrap_or(fallback);
         if budget.is_some() {
-            self.0.get_or_init(|| cache);
+            self.file.get_or_init(|| cache);
         }
         id
     }
@@ -333,7 +359,7 @@ fn lookup_beyond_archive_extension_limit() {
     let mut table = File::create_new(&path).unwrap();
     table.write_all(&vec![b'\n'; EXT_LIMIT]).unwrap();
     table.write_all(b"late:x:42:42::/:/bin/sh\n").unwrap();
-    let id = Accounts::default().resolve(path.to_str().unwrap(), b"late", 7);
+    let id = Accounts::default().resolve_in(path.to_str().unwrap(), b"late", 7);
     std::fs::remove_file(path).unwrap();
     assert_eq!(id, 42);
 }
@@ -710,8 +736,8 @@ impl Root {
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let owner = if o.tar && restore_owner && !o.numeric {
             (
-                self.users.resolve("/etc/passwd", &e.user, e.uid),
-                self.groups.resolve("/etc/group", &e.group, e.gid),
+                self.users.resolve(Table::Users, &e.user, e.uid),
+                self.groups.resolve(Table::Groups, &e.group, e.gid),
             )
         } else if o.tar {
             (e.uid, e.gid)

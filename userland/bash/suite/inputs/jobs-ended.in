@@ -1,0 +1,1 @@
+false & sleep 0.2; jobs; (exit 3) & sleep 0.2; jobs; true & sleep 0.2; jobs; jobs; false | true & sleep 0.2; jobs; wait 999999; echo $?; wait abc; echo $?; (exit 3) & wait $!; echo $?; fg; echo $?; bg; echo $?

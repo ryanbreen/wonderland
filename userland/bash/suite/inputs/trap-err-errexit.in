@@ -1,0 +1,5 @@
+set -e
+trap 'echo ERR $?' ERR
+trap 'echo EXIT $?' EXIT
+f() { false; echo no; }
+f

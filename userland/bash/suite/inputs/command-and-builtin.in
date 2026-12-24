@@ -1,0 +1,6 @@
+command -v echo; command -V echo; command -x; echo $?
+command; echo $?
+command nope; echo $?
+command -- echo a
+builtin; echo $?; builtin nope; echo $?; builtin echo a; builtin -x; echo $?
+echo() { builtin echo "[$@]"; }; echo b; command echo c; builtin -- echo d

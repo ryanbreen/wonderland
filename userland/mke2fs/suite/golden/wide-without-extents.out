@@ -1,0 +1,2 @@
+Creating regular file disk
+Extents MUST be enabled for a 64-bit filesystem.  Pass -O extents to rectify.

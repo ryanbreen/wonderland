@@ -1,0 +1,272 @@
+//! The escapes of a prompt, which bash(1) lists under PROMPTING, and the
+//! times that the keyword `time` and `printf` write.
+use crate::{
+    ast::Bytes,
+    shell::{Flow, Shell},
+    toggles::Toggle,
+};
+use bu_sys::shell as sys;
+use bu_time::{Timestamp, Zone};
+use std::{
+    ffi::OsString,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// What `time` measures from: the clock, and the processor times so far.
+pub struct Clock {
+    start: Instant,
+    times: [f64; 4],
+}
+
+/// Seconds since the epoch.
+pub fn now() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| now.as_secs() as i64)
+}
+
+/// Format a time in the zone that `TZ` names.
+pub fn format_time(zone: Option<&[u8]>, seconds: i64, format: &str) -> Bytes {
+    let zone = zone.map(|zone| String::from_utf8_lossy(zone).into_owned());
+    let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
+    let format = if format.is_empty() { "%X" } else { format };
+    let text = Timestamp::new(seconds, 0).and_then(|time| zone.format(time, format));
+    text.unwrap_or_default().into()
+}
+
+/// The name of this machine.
+pub fn host_name() -> Bytes {
+    let fields = bu_sys::system_fields();
+    fields.map_or_else(|_| Bytes::new(), |[_, name, ..]| name.into_vec())
+}
+
+/// The last component of a path.
+fn base(path: &[u8]) -> &[u8] {
+    path.rsplit(|&b| b == b'/').next().unwrap_or(path)
+}
+
+/// Text that the expansions of a prompt leave as it is.
+fn literal(out: &mut Bytes, text: &[u8]) {
+    for &b in text {
+        out.extend(b"$`\\".contains(&b).then_some(b'\\'));
+        out.push(b);
+    }
+}
+
+impl Shell {
+    /// The working directory, with a tilde for the user's own.
+    fn shown_directory(&self) -> Bytes {
+        let pwd = self.value(b"PWD").unwrap_or_default();
+        let home = self.value(b"HOME").filter(|home| home.len() > 1);
+        let rest = home.as_ref().and_then(|home| pwd.strip_prefix(&home[..]));
+        match rest.filter(|rest| rest.is_empty() || rest.starts_with(b"/")) {
+            Some(rest) => [b"~", rest].concat(),
+            None => pwd,
+        }
+    }
+
+    /// Keep the last components of a directory, as `PROMPT_DIRTRIM` asks.
+    fn trimmed_directory(&self, shown: Bytes) -> Bytes {
+        let most = self.value(b"PROMPT_DIRTRIM");
+        let most = most.and_then(|n| std::str::from_utf8(&n).ok()?.parse::<usize>().ok());
+        let Some(most) = most.filter(|most| *most > 0) else {
+            return shown;
+        };
+        let start = usize::from(shown.starts_with(b"~"));
+        let parts: Vec<_> = shown[start..].split(|&b| b == b'/').skip(1).collect();
+        if parts.len() <= most {
+            return shown;
+        }
+        let kept = parts[parts.len() - most..].join(&b'/');
+        [&shown[..start], b"/.../", &kept].concat()
+    }
+
+    /// Replace the escapes of a prompt, and then expand the rest.
+    pub fn expand_shown_prompt(&mut self, text: Bytes) -> Flow<Bytes> {
+        if !text.contains(&b'\\') {
+            return self.expand_prompt(text);
+        }
+        let mut out = Vec::new();
+        let mut at = 0;
+        while let Some(&b) = text.get(at) {
+            at += 1;
+            if b != b'\\' {
+                out.push(b);
+                continue;
+            }
+            let Some(&letter) = text.get(at) else {
+                out.extend(b"\\\\");
+                break;
+            };
+            at += 1;
+            let zone = self.value(b"TZ");
+            let time = |format: &str| format_time(zone.as_deref(), now(), format);
+            let value: Bytes = match letter {
+                b'a' => vec![7],
+                b'e' => vec![0x1b],
+                b'n' => vec![b'\n'],
+                b'r' => vec![b'\r'],
+                b'\\' => vec![b'\\'],
+                // These mark text without a width, for the editor of lines.
+                b'[' | b']' => Vec::new(),
+                b'd' => time("%a %b %d"),
+                b't' => time("%H:%M:%S"),
+                b'T' => time("%I:%M:%S"),
+                b'@' => time("%I:%M %p"),
+                b'A' => time("%H:%M"),
+                b'D' if text.get(at) == Some(&b'{') => {
+                    let rest = &text[at + 1..];
+                    let end = rest.iter().position(|&b| b == b'}');
+                    let format = &rest[..end.unwrap_or(rest.len())];
+                    at += 1 + end.map_or(rest.len(), |end| end + 1);
+                    time(&String::from_utf8_lossy(format))
+                }
+                b'h' => {
+                    let host = host_name();
+                    let end = host.iter().position(|&b| b == b'.');
+                    host[..end.unwrap_or(host.len())].to_vec()
+                }
+                b'H' => host_name(),
+                b'j' => self.job_count().to_string().into(),
+                b'l' => {
+                    let name = bu_sys::identity::session::terminal_name(0);
+                    let name = name.map(|name| base(name.as_bytes()).to_vec());
+                    name.unwrap_or_else(|| b"tty".to_vec())
+                }
+                b's' => base(&self.name).to_vec(),
+                b'u' => self.user_name(),
+                b'v' => b"5.2".to_vec(),
+                b'V' => b"5.2.37".to_vec(),
+                b'w' => self.trimmed_directory(self.shown_directory()),
+                b'W' => {
+                    let shown = self.shown_directory();
+                    let name = base(&shown);
+                    if name.is_empty() {
+                        shown
+                    } else {
+                        name.to_vec()
+                    }
+                }
+                b'!' => {
+                    self.open_history();
+                    self.history().numbers().end.to_string().into()
+                }
+                b'#' => (self.entries + 1).to_string().into(),
+                b'$' if bu_sys::user_ids().1 == 0 => b"#".to_vec(),
+                b'$' => b"$".to_vec(),
+                b'0'..=b'7' => {
+                    let mut value = u32::from(letter - b'0');
+                    for _ in 0..2 {
+                        let Some(digit) = text.get(at).filter(|b| matches!(b, b'0'..=b'7')) else {
+                            break;
+                        };
+                        value = value * 8 + u32::from(digit - b'0');
+                        at += 1;
+                    }
+                    vec![value as u8]
+                }
+                other => vec![b'\\', other],
+            };
+            literal(&mut out, &value);
+        }
+        if !self.toggles.is(Toggle::PromptVars) {
+            // Take back what kept the text from its expansions.
+            let mut plain = Vec::new();
+            let mut bytes = out.into_iter().peekable();
+            while let Some(b) = bytes.next() {
+                let next = bytes.next_if(|next| b == b'\\' && b"$`\\".contains(next));
+                plain.push(next.unwrap_or(b));
+            }
+            return Ok(plain);
+        }
+        self.expand_prompt(out)
+    }
+
+    /// The name of the user, by the effective number.
+    fn user_name(&self) -> Bytes {
+        let uid = bu_sys::user_ids().1;
+        let name = bu_sys::owner_name(uid);
+        name.map_or_else(|| b"I have no name!".to_vec(), OsString::into_vec)
+    }
+
+    pub fn start_clock(&self) -> Clock {
+        Clock {
+            start: Instant::now(),
+            times: sys::times().unwrap_or_default(),
+        }
+    }
+
+    /// Write how long the commands since then took, as `TIMEFORMAT` says.
+    pub fn stop_clock(&mut self, clock: Clock, standard: bool) {
+        let real = clock.start.elapsed().as_secs_f64();
+        let now = sys::times().unwrap_or(clock.times);
+        let since = |i: usize| (now[i] - clock.times[i]).max(0.0);
+        let (user, system) = (since(0) + since(2), since(1) + since(3));
+        let format = if standard {
+            b"real %2R\nuser %2U\nsys %2S".to_vec()
+        } else {
+            let own = self.value(b"TIMEFORMAT");
+            own.unwrap_or_else(|| b"\nreal\t%3lR\nuser\t%3lU\nsys\t%3lS".to_vec())
+        };
+        if format.is_empty() {
+            return;
+        }
+        match written_times(&format, [real, user, system]) {
+            Ok(text) => self.error_text(&[&text[..], b"\n"].concat()),
+            Err(bad) => {
+                let reason = [b"TIMEFORMAT: `", &[bad][..], b"': invalid format character"];
+                self.error(&reason.concat());
+            }
+        }
+    }
+}
+
+/// Put the times into a format. The error is a letter that is none of its.
+fn written_times(format: &[u8], [real, user, system]: [f64; 3]) -> Result<Bytes, u8> {
+    let mut out = Vec::new();
+    let mut bytes = format.iter().copied().peekable();
+    while let Some(b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let digits = bytes.next_if(u8::is_ascii_digit);
+        let digits = digits.map_or(3, |digit| usize::from(digit - b'0').min(3));
+        let long = bytes.next_if_eq(&b'l').is_some();
+        let time = match bytes.next() {
+            Some(b'%') => {
+                out.push(b'%');
+                continue;
+            }
+            Some(b'P') => {
+                let share = if real > 0.0 {
+                    (user + system) / real * 100.0
+                } else {
+                    0.0
+                };
+                out.extend(format!("{share:.2}").bytes());
+                continue;
+            }
+            Some(b'R') => real,
+            Some(b'U') => user,
+            Some(b'S') => system,
+            Some(other) => return Err(other),
+            None => return Err(b'%'),
+        };
+        // Both drop the digits that they do not show.
+        let scale = 10_u64.pow(digits as u32);
+        let whole = (time * scale as f64 + 1e-6) as u64;
+        let (seconds, part) = (whole / scale, whole % scale);
+        let part = if digits > 0 {
+            format!(".{part:0digits$}")
+        } else {
+            String::new()
+        };
+        out.extend(if long {
+            format!("{}m{}{part}s", seconds / 60, seconds % 60).into_bytes()
+        } else {
+            format!("{seconds}{part}").into_bytes()
+        });
+    }
+    Ok(out)
+}

@@ -1,0 +1,49 @@
+bash <<'END'; echo "= $?"
+echo ${a b}
+echo next
+END
+bash <<'END'; echo "= $?"
+echo ${x@X}; echo same
+echo next
+END
+bash <<'END'; echo "= $?"
+(echo ${x@X}; echo same); echo $?
+f() { echo ${x@X}; }
+f
+echo next
+END
+bash <<'END'; echo "= $?"
+x=$(echo ${x@X}); echo $?
+eval 'echo ${x@X}'
+echo next
+END
+bash <<'END'; echo "= $?"
+echo ${x:1:-9}
+echo next1
+x=abc
+echo ${x:1:-9}
+echo next2 $?
+echo ${x:?no}
+echo next3
+END
+bash <<'END'; echo "= $?"
+echo ${!nope}
+echo next1 $?
+x='1 a'
+echo ${!x}
+echo next2 $?
+echo ${#x y}
+echo next3
+END
+bash <<'END'; echo "= $?"
+echo ${x?gone}; echo same
+echo next
+END
+bash <<'END'; echo "= $?"
+echo ${x!y}; echo same
+echo next $?
+END
+bash <<'END'; echo "= $?"
+set -u; echo $zz; echo same
+echo next
+END

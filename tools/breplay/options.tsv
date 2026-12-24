@@ -73,6 +73,7 @@ ifquery	--list --state	--list --state -a,--all --allow -v,--verbose
 #alias	sha512sum	cksum	@sha512sum	binary	-b	data	empty
 # Each #witness row gives a command, an option, and a reviewed case with its exact argv.
 # The case exits nonzero because the option took effect. Only that option is credited.
+#witness	bash	-e	command-errexit	-ec	a=(1); [[ ${a[0]} == 2 ]]; echo no
 #witness	tftpd	-l	listen-elsewhere	-l	-a	192.0.2.1:6969	.
 #witness	tftpd	-s	secure-one	-s	.	extra
 #witness	e2fsck	-y	repair	-fy	disk
@@ -88,7 +89,7 @@ fsck-fat,fsck.fat,fsck-msdos,fsck.msdos,fsck-vfat,fsck.vfat,dosfsck	-n -a -p -y 
 fatlabel,dosfslabel	-i -r	-i,--volume-id -r,--reset -c:,--codepage: -h,--help -V,--version
 mkfs-msdos,mkfs.msdos	-F -n -s	-F: -n: -s: -a -A -b: -c -C -D: -f: -g: -h: -i: -I -l: -m: -M: --mbr? --codepage: -r: -R: -S: -v --offset: --variant: --invariant --help
 mkfs-fat,mkfs.fat,mkfs-vfat,mkfs.vfat,mkdosfs	-F -n -s	-F: -n: -s: -a -A -b: -c -C -D: -f: -g: -h: -i: -I -l: -m: -M: --mbr? --codepage: -r: -R: -S: -v --offset: --variant: --invariant
-mke2fs,mkfs-ext2,mkfs.ext2	-t -L -m -b -N	-t: -L: -m: -b: -N: -c -C: -d: -D -e: -E: -F -g: -G: -i: -I: -j -J: -l: -M: -n -o: -O: -q -r: -S -T: -U: -v -V -z:
+mke2fs,mkfs-ext2,mkfs.ext2,mkfs-ext3,mkfs.ext3,mkfs-ext4,mkfs.ext4	-t -L -m -b -N	-t: -L: -m: -b: -N: -c -C: -d: -D -e: -E: -F -g: -G: -i: -I: -j -J: -l: -M: -n -o: -O: -q -r: -S -T: -U: -v -V -z:
 e2fsck,fsck-ext2,fsck.ext2	-f -y -n -p	-f -y -n -p -a -b: -B: -c -C: -d -D -E: -F -j: -k -l: -L: -r -t -v -V -z:
 #witness	fsck-minix	-a	auto	-a	disk
 #witness	fsck-minix	-r	repair	-r	disk
@@ -119,6 +120,7 @@ arch,logname,whoami	@no-args	@no-args
 awk,gawk	-F -f -v -i --csv -M -P	-F:,--field-separator: -f:,--file: -v:,--assign: -i:,--include: --csv,-k -M,--bignum -P,--posix -b,--characters-as-bytes -e:,--source: -E:,--exec: -l:,--load: -m: -r,--re-interval -S,--sandbox -t,--lint-old -W: -O,--optimize -c,--traditional -N,--use-lc-numeric --non-decimal-data,-n --pretty-print?,-o? --lint?,-L? --profile?,-p? -d?,--dump-variables? -g,--gen-pot -D?,--debug? -I,--trace -s,--no-optimize
 b2sum	-c --tag	-c,--check --tag -z,--zero --ignore-missing --quiet --status --strict -w,--warn -b,--binary -t,--text -l:,--length:
 base32,base64	-d -w	-d,--decode -i,--ignore-garbage -w:,--wrap:
+bash	-c -e -l -s -u -x -O --noprofile --posix @pipefail	-c -i -l,--login -s -r,--restricted -v,--verbose -x -D,--dump-strings -O: --debugger --dump-po-strings --init-file:,--rcfile: --noediting --noprofile --norc --posix --help --version -a -b -e -f -h -k -m -n -p -t -u -B -C -E -H -P -T @emacs @history @ignoreeof @interactive-comments @nolog @pipefail @vi
 basename	-s -a -z	-a,--multiple -s:,--suffix: -z,--zero
 basenc	--base64 --base64url --base16 --z85 -d -w	-d,--decode -i,--ignore-garbage -w:,--wrap: --base64 --base64url --base32 --base32hex --base16 --base2msbf --base2lsbf --z85 --base58
 bc	-l -q	-l,--mathlib -q,--quiet -i,--interactive -s,--standard -w,--warn

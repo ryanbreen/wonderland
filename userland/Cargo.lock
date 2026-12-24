@@ -197,6 +197,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bash"
+version = "0.1.0"
+dependencies = [
+ "bu-shell",
+]
+
+[[package]]
 name = "battery"
 version = "0.1.0"
 dependencies = [
@@ -303,6 +310,7 @@ dependencies = [
  "base64",
  "basename",
  "basenc",
+ "bash",
  "bc",
  "beep",
  "bits",
@@ -575,6 +583,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -1523,6 +1533,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-shell"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-fmt",
+ "bu-lines",
+ "bu-locale",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+ "printf",
+ "test",
+]
+
+[[package]]
 name = "bu-subid"
 version = "0.1.0"
 dependencies = [
@@ -1565,6 +1592,7 @@ dependencies = [
 name = "bu-syslog"
 version = "0.1.0"
 dependencies = [
+ "bu-sys",
  "bu-time",
 ]
 
@@ -1612,6 +1640,7 @@ name = "bu-tzif"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1659,6 +1688,7 @@ dependencies = [
  "base64",
  "basename",
  "basenc",
+ "bash",
  "battery",
  "bc",
  "beep",
@@ -1929,6 +1959,8 @@ dependencies = [
  "mkfifo",
  "mkfs",
  "mkfs-ext2",
+ "mkfs-ext3",
+ "mkfs-ext4",
  "mkfs-fat",
  "mkfs-minix",
  "mkfs-msdos",
@@ -3542,6 +3574,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3907,7 +3940,6 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-time",
- "libbreenix",
 ]
 
 [[package]]
@@ -4152,6 +4184,7 @@ name = "lastlog"
 version = "0.1.1"
 dependencies = [
  "bu-opt",
+ "bu-sys",
  "bu-utmp",
 ]
 
@@ -4769,6 +4802,20 @@ dependencies = [
 [[package]]
 name = "mkfs-ext2"
 version = "0.1.1"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext3"
+version = "0.1.0"
+dependencies = [
+ "mke2fs",
+]
+
+[[package]]
+name = "mkfs-ext4"
+version = "0.1.0"
 dependencies = [
  "mke2fs",
 ]
@@ -5427,16 +5474,8 @@ dependencies = [
 name = "psh"
 version = "0.1.1"
 dependencies = [
- "bu-bytes",
- "bu-diag",
- "bu-fmt",
- "bu-lines",
- "bu-locale",
- "bu-regex",
- "bu-screen",
+ "bu-shell",
  "bu-sys",
- "printf",
- "test",
 ]
 
 [[package]]
@@ -6146,7 +6185,6 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
- "bu-accounts",
  "bu-diag",
  "bu-inet",
  "bu-sys",

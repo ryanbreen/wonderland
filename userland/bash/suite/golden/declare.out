@@ -1,0 +1,27 @@
+declare -- x
+declare -- x="1"
+8
+0
+1
+declare -- ex="1"
+declare -a arr
+1
+1
+1
+2
+declare -- l="1"
+declare -i n="5"
+declare -- t="3"
+declare -- l="1"
+[] 2 []
+declare -a s=([0]="1" [1]="2")
+declare -a s2=([0]="5")
+declare -ai ia=([0]="2" [1]="4")
+7
+1
+declare -- q="Ab"
+1+1
+0
+declare -r zz="1"
+1
+1

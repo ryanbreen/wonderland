@@ -2,6 +2,7 @@
 //! The names and layouts are from nano(1), and from the files that the
 //! pinned nano 8.4 wrote.
 use super::*;
+use bu_sys::accounts::Table;
 
 /// The directory that -o keeps to does not hold a path.
 pub(super) fn allowed(path: &Path, o: &Config, read: bool) -> io::Result<()> {
@@ -196,15 +197,8 @@ pub(super) fn holder(path: &Path) -> Option<Result<Vec<u8>, Vec<u8>>> {
 }
 fn user_name() -> Vec<u8> {
     let uid = bu_sys::user_ids().1;
-    fs::read("/etc/passwd")
-        .ok()
-        .and_then(|text| {
-            text.split(|&c| c == 10).find_map(|line| {
-                let mut f = line.split(|&c| c == b':');
-                let name = f.next()?;
-                (f.nth(1)? == uid.to_string().as_bytes()).then(|| name.to_vec())
-            })
-        })
+    Table::Users
+        .name_of(uid)
         .or_else(|| env::var_os("USER").map(OsString::into_vec))
         .unwrap_or_default()
 }

@@ -1,0 +1,6 @@
+f a
+f () 
+{ 
+    echo "f $1"
+}
+none

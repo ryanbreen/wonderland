@@ -1,0 +1,5 @@
+printf 'a\0bcd' | { read -rN 2 x; echo "$x"; cat; }; echo
+printf 'a\0bcd' | { read -rn 2 x; echo "$x"; cat; }; echo
+printf '\0\0\0ab' | { read -rN 1 x; echo "$x"; cat; }; echo
+printf 'a\0b\nc\n' | { read -r x; echo "$x"; cat; }
+printf 'ab\0cd\0' | { read -rd '' x; echo "$x"; read -rd '' x; echo "$x"; }

@@ -1,9 +1,7 @@
 //! chroot(1), passwd(5), group(5). Resolve identities again inside the root.
 #![forbid(unsafe_code)]
 use bu_run::*;
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-use bu_sys::identity::parse::{Group, Passwd};
-use bu_sys::process;
+use bu_sys::{accounts, process};
 use std::{
     ffi::{CString, OsStr},
     fs, io,
@@ -24,30 +22,11 @@ fn id(s: &[u8]) -> Option<u32> {
         .filter(|&n| n != u32::MAX)
 }
 fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-    let passwd = fs::read("/etc/passwd").unwrap_or_default();
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-    let group = fs::read("/etc/group").unwrap_or_default();
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-    let groups = || group.split(|&c| c == b'\n').filter_map(Group::parse);
-    let gid_for = |s: &[u8]| {
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-        let number = bu_sys::identity::group_id(s);
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-        let number = groups().find(|g| g.fields[0] == s).map(|g| g.gid);
-        number.or_else(|| id(s))
-    };
+    let gid_for = |s: &[u8]| accounts::Table::Groups.id_of(s).or_else(|| id(s));
     let mut parts = spec.splitn(2, |&c| c == b':');
     let user = parts.next().unwrap();
     let group_name = parts.next().unwrap_or_default();
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-    let entry =
-        bu_sys::identity::user_by_name(user).or_else(|| bu_sys::identity::user_by_uid(id(user)?));
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-    let entry = passwd
-        .split(|&c| c == b'\n')
-        .filter_map(Passwd::parse)
-        .find(|p| p.fields[0] == user || Some(p.uid) == id(user));
+    let entry = accounts::user(user).or_else(|| accounts::user_by_id(id(user)?));
     let uid = if user.is_empty() {
         None
     } else {
@@ -90,32 +69,16 @@ fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
             }
             Some(groups)
         }
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
         None if uid.is_some() => Some(match &entry {
-            Some(account) => {
+            Some(user) => {
                 // The group that was asked for stands in for the account's own.
-                let groups = bu_sys::identity::Account {
-                    gid: gid.unwrap_or(account.gid),
-                    ..account.clone()
-                }
-                .group_list();
+                let groups = accounts::User { gid: gid.unwrap_or(user.gid), ..user.clone() }.group_ids();
                 #[cfg(target_os = "macos")]
-                let groups = groups.and_then(bu_sys::identity::limit_credential_groups);
-                groups.map_err(|_| "cannot determine group list")?
+                let groups = bu_sys::identity::limit_credential_groups(groups).map_err(|_| "cannot determine group list")?;
+                groups
             }
             None => Vec::new(),
         }),
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-        None if uid.is_some() => Some(
-            groups()
-                .filter(|g| {
-                    entry.as_ref().is_some_and(|p| {
-                        g.fields[3].split(|&c| c == b',').any(|n| n == p.fields[0])
-                    })
-                })
-                .map(|g| g.gid)
-                .collect(),
-        ),
         None => None,
     };
     Ok(Identity { uid, gid, groups })
@@ -206,11 +169,11 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<()> {
         }
         fail("chroot", msg, 125)
     });
-    if let Some(groups) = identity.groups {
-        process::setgroups(&groups)?;
-    }
     if let Some(gid) = identity.gid {
         process::setgid(gid)?;
+    }
+    if let Some(groups) = identity.groups {
+        process::setgroups(&groups)?;
     }
     if let Some(uid) = identity.uid {
         process::setuid(uid)?;

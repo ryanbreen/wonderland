@@ -1,0 +1,9 @@
+declare -u a; mapfile -t a <<< $'one\nTwo'; declare -p a
+declare -al b; mapfile -t b <<< $'ONE\nTwo'; declare -p b
+declare -ai c; mapfile -t c <<< $'1+2\n3*4\n'; declare -p c
+declare -ac d; mapfile -t d <<< $'oNE two\nTHREE'; declare -p d
+declare -ai e=(1 2 3 4); mapfile -t -O 1 -n 2 e <<< $'5+5\n6\n7'; declare -p e
+declare -au f; mapfile f <<< $'one'; declare -p f
+mapfile -O 18446744073709551615 g <<< x; echo $? ${#g[@]}
+mapfile -n -1 g <<< x; echo $?
+declare -r h; mapfile h <<< x; echo $?

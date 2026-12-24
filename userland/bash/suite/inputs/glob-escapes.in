@@ -1,0 +1,8 @@
+for f in 'star*' starx 'q?' qa 'b[a]' ba; do : > "$f"; done
+v='star\*'; echo $v; v='star*'; echo $v; v='s\tar*'; echo $v
+v='q\?'; echo $v; v='b\[a]'; echo $v; v='*\*'; echo $v
+echo star\* "star*" star"*"
+shopt -s nullglob; v='none\*'; echo $v; v='none*'; echo "[" $v "]"
+shopt -u nullglob; shopt -s failglob; v='star\*'; echo $v; echo $?
+v='star\**x'; echo $v; echo no
+echo $?

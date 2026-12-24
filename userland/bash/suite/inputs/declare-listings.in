@@ -1,0 +1,1 @@
+declare -i n=3; declare -a l=(1 2); declare -A m=([a]=1); declare -r ro=x; export ex=y; declare -n ref=n; declare -l lo=ABC; f() { :; }; declare -F; declare -A; declare -n; declare -l; declare -p n l m ro ex ref lo; declare -pn

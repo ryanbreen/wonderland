@@ -25,6 +25,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
 
+use bu_sys::accounts::Table;
 // cpio(5) kinds and the native stat(2) bits agree on the supported targets.
 use bu_sys::{
     S_IFBLK as BLOCK, S_IFCHR as CHAR, S_IFDIR as DIR, S_IFIFO as FIFO, S_IFLNK as SYM,

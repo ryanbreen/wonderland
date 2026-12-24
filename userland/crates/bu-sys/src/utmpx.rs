@@ -32,6 +32,29 @@ extern "C" {
     fn getutxent() -> *const Entry;
     fn endutxent();
 }
+/// The last login of an account: its time in seconds, terminal, and host. macOS
+/// keeps them where only getlastlogx(3) reads them.
+#[cfg(target_os = "macos")]
+pub fn last_login(uid: u32) -> Option<(i64, Vec<u8>, Vec<u8>)> {
+    #[repr(C)]
+    struct Record {
+        seconds: i64,
+        micros: i32,
+        padding: i32,
+        line: [u8; 32],
+        host: [u8; 256],
+    }
+    extern "C" {
+        fn getlastlogx(uid: u32, record: *mut Record) -> *mut Record;
+    }
+    let mut record = Record { seconds: 0, micros: 0, padding: 0, line: [0; 32], host: [0; 256] };
+    // SAFETY: getlastlogx(3) fills the caller's struct lastlogx, whose layout in
+    // utmpx.h this is, and returns null when there is no record.
+    let found = unsafe { !getlastlogx(uid, &mut record).is_null() };
+    let field = |s: &[u8]| s.split(|b| *b == 0).next().unwrap_or_default().to_vec();
+    found.then(|| (record.seconds, field(&record.line), field(&record.host)))
+}
+
 pub struct Session {
     pub kind: i16,
     pub seconds: i64,

@@ -1,0 +1,6 @@
+format	golden	x86_64
+large-blocks	golden	x86_64
+groups	golden	x86_64
+verbose	golden	x86_64
+block-maps	golden	x86_64
+group-sums	golden	x86_64

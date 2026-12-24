@@ -1,5 +1,6 @@
 //! zic(8) front end. Compile all zone data before publishing any files.
 use super::*;
+use bu_sys::accounts::Table;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
@@ -23,7 +24,7 @@ struct Options {
     /// Directories that are known to exist, and not to be links.
     ready: RefCell<HashSet<PathBuf>>,
 }
-fn identity(value: &[u8], source: &str) -> Result<Option<u32>> {
+fn identity(value: &[u8], table: Table) -> Result<Option<u32>> {
     if value.is_empty() {
         return Ok(None);
     }
@@ -37,14 +38,7 @@ fn identity(value: &[u8], source: &str) -> Result<Option<u32>> {
     if let Some(id) = parse(value) {
         return Ok(Some(id));
     }
-    let bytes = input(OsStr::new(source)).map_err(|_| "cannot read account database")?;
-    for row in bytes.split(|&c| c == b'\n') {
-        let mut f = row.split(|&c| c == b':');
-        if f.next() == Some(value) {
-            return parse(f.nth(1).ok_or(BAD)?).map(Some).ok_or(BAD);
-        }
-    }
-    Err("unknown owner or group")
+    table.id_of(value).map(Some).ok_or("unknown owner or group")
 }
 fn stamp(s: &str) -> Result<i64> {
     s.strip_prefix('@')
@@ -88,8 +82,8 @@ impl Options {
             }
             b'u' => {
                 let mut parts = arg.as_bytes().splitn(2, |&b| b == b':');
-                self.uid = identity(parts.next().unwrap_or_default(), "/etc/passwd")?;
-                self.gid = identity(parts.next().unwrap_or_default(), "/etc/group")?;
+                self.uid = identity(parts.next().unwrap_or_default(), Table::Users)?;
+                self.gid = identity(parts.next().unwrap_or_default(), Table::Groups)?;
             }
             _ => return Err("unknown option"),
         }

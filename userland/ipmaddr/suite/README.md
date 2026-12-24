@@ -18,8 +18,8 @@ is never mixed. bcapture records the reference's `ioctl: Operation not
 permitted` for these cases (`tools/bcapture/README.md`), because the refusal
 is the behavior the case pins. breplay lets this suite read `/proc` for the
 multicast tables. macOS and FreeBSD lack SIOCADDMULTI and SIOCDELMULTI as
-Linux defines them, so `hosts.tsv` declares the `add` and `del` cases
-unsupported there.
+Linux defines them, and the multicast tables, so `hosts.tsv` declares these
+cases unsupported there.
 
 ## Exceptions
 

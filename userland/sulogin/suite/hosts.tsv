@@ -5,3 +5,4 @@ locked-enter	unsupported	privileged
 force-timeout	unsupported	privileged
 force-end	unsupported	privileged
 force-shell	unsupported	privileged
+only-root	stderr	macos

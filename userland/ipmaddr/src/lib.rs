@@ -165,7 +165,8 @@ fn inet6_groups(text: &[u8], groups: &mut Groups) {
     }
 }
 
-fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<(), ()> {
+/// Whether the system has any of the tables asked for, or a usage mistake.
+fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<bool, ()> {
     let (mut family, mut device) = (Family::All, None::<Vec<u8>>);
     let mut words = words.iter().map(|w| w.as_bytes());
     while let Some(word) = words.next() {
@@ -200,12 +201,18 @@ fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<
         (Family::Inet, "/proc/net/igmp", inet_groups),
         (Family::Inet6, "/proc/net/igmp6", inet6_groups),
     ];
+    let mut known = false;
     for (kind, path, parse) in tables {
         if family == Family::All || family == kind {
             if let Ok(text) = system.read(Path::new(path)) {
+                known = true;
                 parse(&text, &mut groups);
             }
         }
+    }
+    // A kernel without IPv6 or multicast lacks a table. macOS and FreeBSD lack all.
+    if !known && cfg!(any(target_os = "macos", target_os = "freebsd")) {
+        return Ok(false);
     }
     for ((index, name), entries) in groups {
         if device.as_ref().is_some_and(|d| *d != name) {
@@ -218,13 +225,17 @@ fn show(words: &[OsString], system: &dyn System, out: &mut dyn Write) -> Result<
             let _ = writeln!(out, "{entry}");
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let usage = |err: &mut dyn Write| {
         let _ = err.write_all(USAGE.as_bytes());
         USAGE_STATUS
+    };
+    let unknown = |err: &mut dyn Write| {
+        let _ = writeln!(err, "{NAME}: the multicast addresses cannot be read on this system");
+        1
     };
     let mut args = args;
     while let Some(option) = args.first().map(|a| a.as_bytes()).filter(|a| a.len() > 1 && a[0] == b'-') {
@@ -243,8 +254,10 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         args = &args[1..];
     }
     let Some((command, rest)) = args.split_first() else {
-        let _ = show(&[], system, out);
-        return 0;
+        return match show(&[], system, out) {
+            Ok(false) => unknown(err),
+            _ => 0,
+        };
     };
     let command = command.as_bytes();
     let add = matches(command, "add");
@@ -264,7 +277,8 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
     }
     if matches(command, "show") || matches(command, "lst") || matches(command, "list") {
         return match show(rest, system, out) {
-            Ok(()) => 0,
+            Ok(true) => 0,
+            Ok(false) => unknown(err),
             Err(()) => usage(err),
         };
     }

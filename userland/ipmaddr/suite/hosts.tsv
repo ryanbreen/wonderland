@@ -25,3 +25,21 @@ del-refused	freebsd-unsupported	host lacks the facility
 delete-refused	run	unprivileged
 delete-refused	macos-unsupported	host lacks the facility
 delete-refused	freebsd-unsupported	host lacks the facility
+show-missing	macos-unsupported	host lacks the facility
+show-missing	freebsd-unsupported	host lacks the facility
+show-missing-family	macos-unsupported	host lacks the facility
+show-missing-family	freebsd-unsupported	host lacks the facility
+show-missing-link	macos-unsupported	host lacks the facility
+show-missing-link	freebsd-unsupported	host lacks the facility
+show-missing-inet6	macos-unsupported	host lacks the facility
+show-missing-inet6	freebsd-unsupported	host lacks the facility
+show-word-device	macos-unsupported	host lacks the facility
+show-word-device	freebsd-unsupported	host lacks the facility
+show-short	macos-unsupported	host lacks the facility
+show-short	freebsd-unsupported	host lacks the facility
+show-list	macos-unsupported	host lacks the facility
+show-list	freebsd-unsupported	host lacks the facility
+show-dash-device	macos-unsupported	host lacks the facility
+show-dash-device	freebsd-unsupported	host lacks the facility
+stats	macos-unsupported	host lacks the facility
+stats	freebsd-unsupported	host lacks the facility

@@ -2,7 +2,7 @@
 //! documentation: the superblock, the group descriptors, the bitmaps, and
 //! the checksums over them.
 use super::*;
-use crate::crc::{crc16, crc32c};
+use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
 
 /// What stops the reading of an image, in the words of the original, with the
 /// status that dumpe2fs leaves with.
@@ -40,6 +40,7 @@ const SHORT: Fault = Fault(
 );
 const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
 const FEATURES: Fault = Fault("Filesystem has unsupported feature(s)", 67);
+const READ_ONLY: Fault = Fault("Filesystem has unsupported read-only feature(s)", 68);
 const DESCRIPTOR: Fault = Fault("Block group descriptor size incorrect", 145);
 pub(super) const SUM: Fault = Fault("Superblock checksum does not match superblock", 152);
 const SUM_TYPE: Fault = Fault("Unknown checksum algorithm", 153);
@@ -59,26 +60,51 @@ const INODES: [Fault; 2] = [
 
 // Incompatible features.
 pub(super) const FILETYPE: usize = 1 << 1;
+pub(super) const NEEDS_RECOVERY: usize = 1 << 2;
 pub(super) const JOURNAL_DEVICE: usize = 1 << 3;
 const META_BG: usize = 1 << 4;
+pub(super) const EXTENTS: usize = 1 << 6;
 pub(super) const FLEX: usize = 1 << 9;
 pub(super) const WIDE: usize = 1 << 7;
 pub(super) const MMP: usize = 1 << 8;
 pub(super) const SEED: usize = 1 << 13;
 pub(super) const CASEFOLD: usize = 1 << 17;
-/// The incompatible features whose images can be read: these, recovery of the
-/// journal, extents, ea_inode, large_dir, inline_data, and encrypt.
-const READABLE: usize =
-    FILETYPE | META_BG | WIDE | MMP | SEED | CASEFOLD | 1 << 2 | 1 << 6 | FLEX | 7 << 14 | 1 << 10;
+/// The incompatible features whose images can be read: these, ea_inode,
+/// large_dir, inline_data, and encrypt.
+const READABLE: usize = FILETYPE
+    | META_BG
+    | WIDE
+    | MMP
+    | SEED
+    | CASEFOLD
+    | NEEDS_RECOVERY
+    | EXTENTS
+    | FLEX
+    | 7 << 14
+    | 1 << 10;
 // Features that only stop writers.
 pub(super) const SPARSE: usize = 1;
-const GROUP_SUMS: usize = 1 << 4;
+pub(super) const GROUP_SUMS: usize = 1 << 4;
 pub(super) const BIGALLOC: usize = 1 << 9;
 pub(super) const METADATA_SUMS: usize = 1 << 10;
+/// Those among them that a writer may leave alone: these, large_file,
+/// huge_file, dir_nlink, extra_isize, quota, read-only, project, shared_blocks,
+/// verity, and orphan_present.
+const WRITABLE: usize = SPARSE
+    | GROUP_SUMS
+    | BIGALLOC
+    | METADATA_SUMS
+    | 1 << 1
+    | 1 << 3
+    | 3 << 5
+    | 1 << 8
+    | 7 << 12
+    | 3 << 15;
 // Compatible features.
 pub(super) const JOURNAL: usize = 1 << 2;
 pub(super) const SPARSE_2: usize = 1 << 9;
 pub(super) const FAST_COMMIT: usize = 1 << 10;
+pub(super) const STABLE_INODES: usize = 1 << 11;
 pub(super) const ORPHAN_FILE: usize = 1 << 12;
 
 /// Flags of a group: its inodes, or its blocks, were never used, so that the
@@ -244,6 +270,13 @@ impl Disk {
     pub(super) fn restrict(&self) -> usize {
         long(&self.sb, 100)
     }
+    /// Refuse a feature that only a reader may pass over.
+    pub(super) fn writable(&self) -> Result<()> {
+        if self.restrict() & !WRITABLE != 0 {
+            return Err(READ_ONLY.into());
+        }
+        Ok(())
+    }
     pub(super) fn has_sums(&self) -> bool {
         self.restrict() & METADATA_SUMS != 0
     }
@@ -270,7 +303,7 @@ impl Disk {
     }
     /// Where the superblock of a group goes, if it holds one. The first block
     /// is never used where it holds 1024 bytes.
-    fn start(&self, g: usize) -> usize {
+    pub(super) fn start(&self, g: usize) -> usize {
         self.base(g) + usize::from(g == 0 && self.first == 0 && self.size == 1024)
     }
     /// The blocks of descriptors that follow each superblock, unless a meta
@@ -338,17 +371,7 @@ impl Disk {
                     0
                 }
         };
-        let own = (g as u32).to_le_bytes();
-        let expected = if self.has_sums() {
-            let state = crc32c(crc32c(self.seed, &own), &d[..30]);
-            let state = crc32c(crc32c(state, &[0, 0]), &d[32..]);
-            Some(state as usize & 0xffff)
-        } else if self.restrict() & GROUP_SUMS != 0 {
-            let state = crc16(crc16(0xffff, &self.sb[104..120]), &own);
-            Some(crc16(crc16(state, &d[..30]), &d[32..]) as usize)
-        } else {
-            None
-        };
+        let expected = self.group_sum(g, &d);
         Ok(Group {
             block_map: address(0, 32),
             inode_map: address(4, 36),
@@ -363,6 +386,16 @@ impl Disk {
             block_map_sum: number(24, 56),
             inode_map_sum: number(26, 58),
         })
+    }
+    /// The checksum that a descriptor should have, when descriptors have one.
+    fn group_sum(&self, g: usize, d: &[u8]) -> Option<usize> {
+        if self.has_sums() {
+            Some(group_sum(self.seed, g, d))
+        } else if self.restrict() & GROUP_SUMS != 0 {
+            Some(group_sum_16(&self.sb[104..120], g, d))
+        } else {
+            None
+        }
     }
     /// The blocks of a group, the last of which may be cut short.
     pub(super) fn span(&self, g: usize) -> std::ops::Range<usize> {
@@ -482,14 +515,7 @@ impl Disk {
         if !self.verifies() || inode.iter().all(|&b| b == 0) {
             return Ok(());
         }
-        let mut blank = inode.to_vec();
-        put(&mut blank, 0x7c, 0);
-        let long = inode.len() > 128 && word(inode, 128) >= 4;
-        if long {
-            put(&mut blank, 0x82, 0);
-        }
-        let mask = if long { u32::MAX } else { 0xffff };
-        if (crc32c(self.inode_seed(n, inode), &blank) & mask) as usize == inode_sum(inode) {
+        if inode_sum(self.seed, n, inode) == stored_sum(inode) {
             Ok(())
         } else {
             Err(INODE.into())
@@ -509,7 +535,7 @@ pub(super) fn superblock_sum(sb: &[u8]) -> usize {
     crc32c(u32::MAX, &sb[..1020]) as usize
 }
 /// The checksum that an inode carries. A small one has room for half of it.
-pub(super) fn inode_sum(inode: &[u8]) -> usize {
+pub(super) fn stored_sum(inode: &[u8]) -> usize {
     let high = if inode.len() > 128 && word(inode, 128) >= 4 {
         word(inode, 0x82)
     } else {

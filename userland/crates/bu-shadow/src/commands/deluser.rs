@@ -161,11 +161,17 @@ fn run(tool: &str, a: &Args) -> Done {
     }
     let uid = bu_sys::user_ids();
     let root = root_path(tool, a)?;
+    if !a.has("root") {
+        super::has_account_files()?;
+    }
     if !a.has("root") && uid != (0, 0) {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
     trusted(&root)?;
     let live = is_live(&root)?;
+    if live {
+        super::has_account_files()?;
+    }
     if uid.0 != uid.1 || live && uid.1 != 0 {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
