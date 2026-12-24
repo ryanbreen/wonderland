@@ -265,7 +265,8 @@ fn a_part_is_as_long_as_the_server_said() {
 /// An FTP server, which has every file that a client asks for. What the client
 /// said comes when it is gone. `lost` comes whole, but the server calls it a
 /// failure, `short` lacks bytes that the server counted, `halves` comes in two
-/// parts, of `none` nothing does, and `empty` has no bytes.
+/// parts, of `none` nothing does, and `empty` has no bytes. `shrinks` loses all
+/// of its bytes after the first try, and the server sends no part of it.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -307,13 +308,20 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
                         "150 file\r\n426 lost"
                     }
                     "RETR" if seen.ends_with("empty\r\n") => send(""),
+                    "RETR" if seen.ends_with("REST 4\r\nRETR shrinks\r\n") => send(""),
+                    "RETR" if seen.ends_with("shrinks\r\n") => {
+                        send("file");
+                        "150 file\r\n426 lost"
+                    }
                     "RETR" if seen.ends_with("REST 2\r\nRETR halves\r\n") => send("le"),
                     "RETR" if seen.ends_with("halves\r\n") => {
                         send("fi");
                         "150 file\r\n426 lost"
                     }
                     "RETR" => send("file"),
+                    "REST" if seen.contains("shrinks") => "502 no",
                     "REST" => "350 go on",
+                    "SIZE" if seen.ends_with("shrinks\r\n") => "550 no",
                     "SIZE" if seen.ends_with("lost\r\n") => "213 4",
                     "SIZE" if seen.ends_with("halves\r\n") => "213 4",
                     "SIZE" if seen.ends_with("none\r\n") => "213 4",
@@ -365,6 +373,7 @@ fn a_file_stays_when_ftp_brings_none_in_its_place() {
     };
     // What comes for a name that -A rejects goes again, and not the file here.
     assert_eq!(get("rejected", &["-A*.txt"]), (0, "mine".into()));
+    assert_eq!(get("rejected", &["-Rejected"]), (0, "mine".into()));
     assert_eq!(get("kept", &[]), (4, "mine".into()));
     // Nothing is what the server has here.
     assert_eq!(get("emptied", &[]), (0, String::new()));
@@ -376,17 +385,33 @@ fn an_archive_has_what_all_tries_over_ftp_got() {
     let (origin, _server) = files();
     let place = Place::new("tries");
     let dir = format!("-P{}", place.path(""));
-    for name in ["lost", "halves"] {
+    for (name, all) in [("lost", "file"), ("halves", "file"), ("shrinks", "")] {
         let url = format!("ftp://{origin}/{name}");
         let file = format!("--warc-file={}", place.path(name));
         let plain = ["-qt2", "-T4", "--waitretry=0", "--no-warc-compression"];
         assert_eq!(wget(&[&plain[..], &[&file, &dir, &url]].concat()), 0);
-        assert_eq!(place.read(name), "file");
+        assert_eq!(place.read(name), all);
         let text = place.read(&format!("{name}.warc"));
         let (_, record) = text.split_once(&format!("<{url}>")).unwrap();
         let (_, block) = record.split_once("\r\n\r\n").unwrap();
-        assert!(block.starts_with("file\r\n\r\nWARC/1.0\r\n"), "{block}");
+        let whole = format!("{all}\r\n\r\nWARC/1.0\r\n");
+        assert!(block.starts_with(&whole), "{block}");
     }
+}
+
+#[test]
+fn an_empty_file_over_ftp_has_the_name_that_the_message_gives() {
+    let (origin, _server) = files();
+    let place = Place::new("named");
+    place.put("empty", "mine");
+    // The archive ends with the messages.
+    let file = format!("--warc-file={}", place.path("log"));
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/empty");
+    let args = ["-nv", "-T4", "--no-warc-compression", &file, &dir, &url];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(place.names(), ["empty", "empty.1", "log.warc"]);
+    assert!(place.read("log.warc").contains("empty.1\" [1]"));
 }
 
 #[test]
@@ -400,6 +425,26 @@ fn a_file_that_stays_takes_no_listing() {
     assert_eq!(wget(&[&args[..], &[&url]].concat()), 0);
     assert!(server.try_recv().is_err());
     assert_eq!(place.read("f"), "mine");
+}
+
+#[test]
+fn a_file_that_the_listing_leaves_out_comes_all_the_same() {
+    let (origin, _) = files();
+    let place = Place::new("unlisted");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/f");
+    assert_eq!(wget(&["-q", "-r", "-nH", "-T4", &dir, &url]), 0);
+    assert_eq!(place.read("f"), "file");
+    // One that -R leaves out stays as it is.
+    place.put("f", "mine");
+    assert_eq!(wget(&["-q", "-r", "-nH", "-T4", "-Rf", &dir, &url]), 0);
+    assert_eq!(place.read("f"), "mine");
+}
+
+#[test]
+fn a_byte_outside_utf_8_is_its_number_in_a_message() {
+    let name = OsStr::from_bytes(b"caf\xe9 \xc3\xa9").to_owned();
+    assert_eq!(target::Name(name).to_string(), "caf\\351 \u{e9}");
 }
 
 #[test]
@@ -716,4 +761,101 @@ fn a_silent_address_does_not_hold_up_a_download() {
     let start = Instant::now();
     assert_eq!(opt.reach(b"a.test", &[silent, good]).unwrap().1, good);
     assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+/// A server or a proxy that logs connections in with NTLM. What comes is the
+/// number of each request's connection, its target, and the type of its
+/// message, which is 0 without one.
+fn guarded() -> (String, Arc<Mutex<Vec<(usize, String, u8)>>>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let origin = listener.local_addr().unwrap().to_string();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    std::thread::spawn(move || {
+        for (number, stream) in listener.incoming().enumerate() {
+            let seen = seen.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let mut input = BufReader::new(stream.try_clone().unwrap());
+                let mut known = false;
+                loop {
+                    let mut text = String::new();
+                    while !text.ends_with("\r\n\r\n") {
+                        if input.read_line(&mut text).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    let target = text.split(' ').nth(1).unwrap().to_owned();
+                    let token = text.split_once("Authorization: NTLM ").map(|(_, end)| {
+                        let token = end.lines().next().unwrap();
+                        auth::unbase64(token.as_bytes()).unwrap()
+                    });
+                    let kind = token.map_or(0, |token| token[8]);
+                    seen.lock().unwrap().push((number, target, kind));
+                    known |= kind == 3;
+                    let mut challenge = b"NTLMSSP\0\x02\0\0\0".to_vec();
+                    challenge.extend([0; 8]);
+                    challenge.extend([2, 2, 8, 0]);
+                    challenge.extend([7; 16]);
+                    let token = match kind {
+                        1 => String::from_utf8(auth::base64(&challenge)).unwrap(),
+                        _ => String::new(),
+                    };
+                    // The answer has to follow a long challenge on its connection.
+                    let body = "no".repeat(if kind == 1 { 40_000 } else { 1 });
+                    let reply = match known {
+                        true => "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nin".into(),
+                        false => format!(
+                            "HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=r\r\n\
+                             WWW-Authenticate: NTLM {token}\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        ),
+                    };
+                    stream.write_all(reply.as_bytes()).unwrap();
+                }
+            });
+        }
+    });
+    (origin, log)
+}
+
+#[test]
+fn a_connection_that_ntlm_logged_in_serves_its_user_alone() {
+    let place = Place::new("ntlm");
+    let dir = format!("-P{}", place.path(""));
+    let run = |args: &[&str], log: &Mutex<Vec<(usize, String, u8)>>| {
+        assert_eq!(wget(&[&["-qt1", "-T4", &dir], args].concat()), 0);
+        let mut log = log.lock().unwrap();
+        let seen = log.iter().map(|(line, target, kind)| {
+            let name = target.trim_start_matches("http://");
+            format!("{line} {name} {kind}")
+        });
+        let seen: Vec<_> = seen.collect();
+        log.clear();
+        seen
+    };
+    let (origin, log) = guarded();
+    let [a, b] = ["a", "b"].map(|name| format!("http://{origin}/{name}"));
+    let login = ["--user=u", "--password=p"];
+    // The user goes on with it, and an answer needs it also without -c.
+    let seen = run(&[&login[..], &[&a, &b]].concat(), &log);
+    assert_eq!(seen, ["0 /a 0", "0 /a 1", "0 /a 3", "0 /b 0"]);
+    let single = ["--no-http-keep-alive", &a, &b];
+    let seen = run(&[&login[..], &single].concat(), &log);
+    let want = ["1 /a 0", "2 /a 1", "2 /a 3", "3 /b 0", "4 /b 1", "4 /b 3"];
+    assert_eq!(seen, want);
+    // Another user of the same server starts over.
+    let other = b.replace("//", "//v:q@");
+    let seen = run(&[&login[..], &[&a, &other]].concat(), &log);
+    let want = ["5 /a 0", "5 /a 1", "5 /a 3", "6 /b 0", "6 /b 1", "6 /b 3"];
+    assert_eq!(seen, want);
+    // So does the same user for another server behind the same proxy.
+    let (proxy, log) = guarded();
+    let proxy = format!("-ehttp_proxy=http://{proxy}/");
+    let urls = [&*proxy, "http://one.test/a", "http://two.test/b"];
+    let seen = run(&[&login[..], &urls].concat(), &log);
+    let [one, two] = ["one.test/a", "two.test/b"];
+    let one = [0, 1, 3].map(|kind| format!("0 {one} {kind}"));
+    let two = [0, 1, 3].map(|kind| format!("1 {two} {kind}"));
+    assert_eq!(seen, [one, two].concat());
 }

@@ -87,10 +87,13 @@ pub enum Trust<'a> {
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
-    /// These, for a client that goes on without their word. The reason why no
-    /// one vouches for the server goes here, unless a session goes on, which
-    /// shows no certificate.
-    Noted(&'a Trust<'a>, &'a Cell<Option<Reason>>),
+    /// These, for a client that looks at all that is wrong before it sends
+    /// anything, and may go on. The doubts go here, unless a session goes on,
+    /// which shows no certificate. Only authorities vouch for a server then, and
+    /// a certificate that is trusted as such does not vouch for itself. It has
+    /// to be one for signatures, and SHA-224 is not enough for that of an
+    /// authority.
+    Noted(&'a Trust<'a>, &'a Cell<Doubts>),
 }
 
 /// What `Trust::Later` finds.
@@ -135,17 +138,11 @@ pub struct Settings<'a> {
     /// Take RSA keys and fields of 1024 bits, which are weak, and not from 2048 on.
     pub short: bool,
     /// What the authorities revoked. Then each of a chain has to have a list, or,
-    /// with `strict`, may not be in one.
+    /// with `Trust::Noted`, may not be in one.
     pub revoked: Option<&'a Revocations>,
     /// Leave it to the caller to refuse a certificate for another name, which
     /// `named` tells, so that it can say more about it.
     pub unnamed: bool,
-    /// Only authorities vouch for a server, and a certificate that is trusted
-    /// as such does not vouch for itself. It has to be one for signatures, and
-    /// SHA-224 is not enough for that of an authority. What is wrong with its
-    /// name or its dates is told before the lack of an authority, and the dates
-    /// of an authority count as such a lack.
-    pub strict: bool,
     /// Ask for the status of the server's certificate, which `status` tells.
     pub status: bool,
     /// Take this up again if the server still knows it.
@@ -193,7 +190,6 @@ impl Default for Settings<'_> {
             short: false,
             revoked: None,
             unnamed: false,
-            strict: false,
             status: false,
             session: None,
             early: None,
@@ -208,7 +204,7 @@ pub(super) struct Jury<'a> {
     who: Who<'a>,
     revoked: Option<Revocations>,
     lists: Option<&'a Revocations>,
-    doubt: Option<&'a Cell<Option<Reason>>>,
+    doubt: Option<&'a Cell<Doubts>>,
 }
 enum Who<'a> {
     Anyone,

@@ -1,0 +1,13 @@
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/sub/deep.html [58/58] -> "deep.html" [1]
+http://127.0.0.1:29417/robots.txt:
+{time}-{time}-{time} {time}:{time}:{time} ERROR 404: Not Found.
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/sub/leaf.html [5/5] -> "leaf.html" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/pic.png [4/4] -> "pic.png" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/ [291/291] -> "index.html" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/style.css [35/35] -> "style.css" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/page?n=1&m=2 [22/22] -> "page?n=1&m=2" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/notes.txt [6/6] -> "notes.txt" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/other/top.html [4/4] -> "top.html" [1]
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 8 files, 425 in {time}s ({rate})

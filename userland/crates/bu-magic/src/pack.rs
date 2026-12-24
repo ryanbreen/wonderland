@@ -1,5 +1,5 @@
 //! Compressed streams and archives.
-use crate::{date, le16, le32, Input, Match};
+use crate::{date, le16, le32, office, Input, Match};
 
 /// RFC 1952 section 2.3. The size in section 2.3.1 is that of the last member.
 pub fn gzip(input: &Input) -> Option<Match> {
@@ -72,7 +72,7 @@ pub fn gzip(input: &Input) -> Option<Match> {
             note(&format!("original size modulo 2^32 {size}"));
         }
     }
-    Some(Match::new(text, "application/gzip").extensions("gz/tgz"))
+    Some(Match::new(text, "application/gzip").extensions("gz/tgz/tpz/zabw/svgz/adz/kmy/xcfgz"))
 }
 
 /// Joe Tsai, BZIP2: Format Specification (2016-03-17), section 2.2.1: `BZh` and
@@ -113,7 +113,19 @@ pub fn zstd(head: &[u8]) -> Option<Match> {
         let text = format!("Zstandard dictionary (ID {})", le32(id, 0)?);
         return Some(Match::new(text, "application/x-std-dictionary"));
     }
-    let frame = rest.strip_prefix(b"\x28\xb5\x2f\xfd")?;
+    let (&version, frame) = rest.split_first()?;
+    let frame = frame.strip_prefix(b"\xb5\x2f\xfd")?;
+    // The number of the released format is the last of a row. Each earlier
+    // release had its own, and up to 0.6 the header was laid out differently.
+    let version = match version {
+        0x22..=0x26 => {
+            let text = format!("Zstandard compressed data (v0.{})", version - 0x20);
+            return Some(Match::new(text, MIME).extensions("zst"));
+        }
+        0x27 => "v0.7",
+        0x28 => "v0.8+",
+        _ => return None,
+    };
     // Section 3.1.1.1. The descriptor gives the size of the dictionary ID, and
     // a window descriptor sits between them unless the frame is one segment.
     let &descriptor = frame.first()?;
@@ -124,7 +136,7 @@ pub fn zstd(head: &[u8]) -> Option<Match> {
         2 => le16(frame, start)?.to_string(),
         _ => le32(frame, start)?.to_string(),
     };
-    let text = format!("Zstandard compressed data (v0.8+), Dictionary ID: {id}");
+    let text = format!("Zstandard compressed data ({version}), Dictionary ID: {id}");
     Some(Match::new(text, MIME).extensions("zst"))
 }
 
@@ -247,19 +259,47 @@ fn method(id: u16) -> String {
     name.to_owned()
 }
 
+/// The date and time words of MS-DOS, which APPNOTE section 4.4.6 uses too.
+pub fn dos_date(day: u16, time: u16) -> String {
+    const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    let month = usize::from(day >> 5 & 15).wrapping_sub(1).saturating_mul(3);
+    format!(
+        "{} {:02} {} {:02}:{:02}:{:02}",
+        MONTHS.get(month..month.saturating_add(3)).unwrap_or("?"),
+        day & 31,
+        1980 + (day >> 9),
+        time >> 11,
+        time >> 5 & 63,
+        2 * (time & 31),
+    )
+}
+
 /// APPNOTE sections 4.3.7 (local header), 4.3.12 (central directory), and
 /// 4.3.16 (end record). The directory describes the first member in full.
 pub fn zip(input: &Input) -> Option<Match> {
     const MIME: &str = "application/zip";
-    let describe = |text: String| Match::new(text, MIME).extensions("zip");
+    let describe = |text: String| Match::new(text, MIME);
     let version = |n: u16| format!("v{}.{}", (n & 0xff) / 10, (n & 0xff) % 10);
     if input.head.starts_with(b"PK\x05\x06") {
-        return Some(describe("Zip archive data (empty)".into()));
+        return Some(describe("Zip archive data (empty)".into()).extensions("zip/cbz"));
+    }
+    // Section 8.5.3 marks the first part of an archive in several parts, and
+    // 8.5.4 one that turned out to need only one part.
+    if matches!(input.head.first_chunk(), Some(b"PK\x07\x08" | b"PK00")) {
+        let text = "Zip multi-volume archive data, at least PKZIP v2.50 to extract";
+        return Some(describe(text.into()).extensions("zip/cbz"));
+    }
+    if let Some(answer) = office::zipped(input.head) {
+        return Some(answer);
     }
     let end = input
         .size
         .and_then(|size| input.slice(size.checked_sub(22)?, 22))
         .filter(|end| end.starts_with(b"PK\x05\x06"));
+    if end.is_some() && !input.head.starts_with(b"PK") {
+        // APPNOTE section 4.1.9 allows a program in front, which unpacks the rest.
+        return None;
+    }
     let entry = end
         .and_then(|end| input.slice(le32(&end, 16)?.into(), 46))
         .filter(|entry| entry.starts_with(b"PK\x01\x02"));
@@ -289,21 +329,12 @@ pub fn zip(input: &Input) -> Option<Match> {
             " OS X",
         ];
         let system = SYSTEMS.get(usize::from(word(4)? >> 8)).unwrap_or(&"");
-        // Section 4.4.6 uses the date and time words of MS-DOS.
-        let (time, day) = (word(12)?, word(14)?);
-        const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
-        let month = usize::from(day >> 5 & 15).wrapping_sub(1).saturating_mul(3);
-        let month = MONTHS.get(month..month.saturating_add(3)).unwrap_or("?");
         return Some(describe(format!(
             "Zip archive data, made by {}{system}, extract using at least {}, last modified \
-             {month} {:02} {} {:02}:{:02}:{:02}, uncompressed size {}, method={}",
+             {}, uncompressed size {}, method={}",
             version(word(4)?),
             version(word(6)?),
-            day & 31,
-            1980 + (day >> 9),
-            time >> 11,
-            time >> 5 & 63,
-            2 * (time & 31),
+            dos_date(word(14)?, word(12)?),
             le32(&entry, 24)?,
             method(word(10)?),
         )));
@@ -314,6 +345,18 @@ pub fn zip(input: &Input) -> Option<Match> {
         version(le16(header, 0)?),
         method(le16(header, 4)?),
     )))
+}
+
+/// A ZIP file that starts with something else, which no other test knows.
+pub fn zip_behind(input: &Input) -> Option<Match> {
+    if input.head.starts_with(b"PK") {
+        return None;
+    }
+    let end = input.slice(input.size?.checked_sub(22)?, 22)?;
+    end.starts_with(b"PK\x05\x06").then(|| {
+        let text = "Zip archive, with extra data prepended";
+        Match::new(text, "application/zip").extensions("zip/cbz")
+    })
 }
 
 #[test]
