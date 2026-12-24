@@ -926,6 +926,8 @@
     {"id": "regex-emacs-collating", "argv": [".", "-regex", "./a[[.+.]]b"], "fixture": "regex-emacs-collating", "source": "gnu"},
     {"id": "regex-emacs-braces", "argv": [".", "-regex", "./a\\{2\\}b"], "fixture": "regex-emacs-braces", "source": "gnu"},
     {"id": "regex-emacs-colon", "argv": [".", "-regex", "./a[[:]b"], "fixture": "regex-emacs-colon", "source": "gnu"},
-    {"id": "regex-emacs-plus", "argv": [".", "-regex", "./a[a+]+b"], "fixture": "regex-emacs-plus", "source": "gnu"}
+    {"id": "regex-emacs-plus", "argv": [".", "-regex", "./a[a+]+b"], "fixture": "regex-emacs-plus", "source": "gnu"},
+    {"id": "size-part-block", "argv": [".", "-type", "f", "-size", "-1M"], "fixture": "sizes", "source": "gnu"},
+    {"id": "type-several", "argv": ["root", "alias", "-type", "d,l"], "fixture": "tree", "source": "gnu"}
   ]
 }

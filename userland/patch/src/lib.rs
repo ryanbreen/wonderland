@@ -20,14 +20,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     for o in &parsed.options {
         match o.name {
-            "help" => return diag.help(HELP, 0),
-            "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+            "help" => return shown(diag.help(HELP, 0)),
+            "version" => return shown(diag.version(env!("CARGO_PKG_VERSION"), 0)),
             _ => {}
         }
     }
     match session::run(&parsed) {
         Ok(s) => ExitCode::from(s),
         Err(e) => diag.error(format!("**** {}", bu_diag::file_error(&e)), 2),
+    }
+}
+
+/// Every trouble of patch has status 2.
+fn shown(status: ExitCode) -> ExitCode {
+    if status == ExitCode::SUCCESS {
+        status
+    } else {
+        2.into()
     }
 }
 

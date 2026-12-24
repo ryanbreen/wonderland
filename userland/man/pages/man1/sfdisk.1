@@ -108,7 +108,9 @@ Write to a disk that is in use
 .TP
 .B \-N, \-\-partno N
 Change this partition alone, keeping the fields that the script omits. A size of
-+ extends it to the next partition or to the end of the disk. It wins over
++ extends it to the next partition or to the end of the disk. A start or a size with
+a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and
+"\-1M," moves its start back by 1 MiB. The data in the partition is not moved. \-N wins over
 \-\-append, and a disk without a table is refused
 .TP
 .B \-n, \-\-no\-act

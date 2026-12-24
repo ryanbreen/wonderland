@@ -3121,6 +3121,7 @@ dependencies = [
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -5082,6 +5083,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -6453,6 +6455,7 @@ dependencies = [
 name = "timeout"
 version = "0.1.5"
 dependencies = [
+ "bu-fmt",
  "bu-quote",
  "bu-run",
  "bu-sys",
@@ -6689,6 +6692,7 @@ dependencies = [
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 

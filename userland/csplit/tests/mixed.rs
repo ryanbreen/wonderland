@@ -15,3 +15,22 @@ fn numeric_cut_leaves_boundary_available_to_regex() {
     assert!(result.status.success());
     assert_eq!(kept, b"Chapter 1\na\nChapter 2\nb\n");
 }
+
+#[test]
+fn an_unused_number_leaves_a_file_alone() {
+    let dir = std::env::temp_dir().join(format!("csplit-unused-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("input"), "a\n").unwrap();
+    fs::write(dir.join("xx01"), "of another program").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_csplit"))
+        .current_dir(&dir)
+        .args(["-z", "--suppress-matched", "input", "1"])
+        .output()
+        .unwrap();
+    let left = fs::read(dir.join("xx01"));
+    let made = dir.join("xx00").exists();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(result.status.success());
+    assert!(result.stdout.is_empty() && !made);
+    assert_eq!(left.unwrap(), b"of another program");
+}

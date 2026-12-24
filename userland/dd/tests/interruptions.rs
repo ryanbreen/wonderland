@@ -107,24 +107,31 @@ fn a_read_error_leaves_its_place_in_the_output() {
     );
 }
 
-/// The reference drops the bytes that it read before the error.
+/// The reference drops the bytes that it read before the error, unless it pads
+/// them.
 #[test]
 fn what_a_pipe_gave_before_it_ran_dry_goes_out() {
-    let (input, mut keep) = std::io::pipe().unwrap();
-    keep.write_all(b"abc").unwrap();
-    let got = Command::new(env!("CARGO_BIN_EXE_dd"))
-        .args([
-            "iflag=fullblock,nonblock",
-            "bs=8",
-            "conv=noerror",
-            "status=none",
-        ])
-        .stdin(input)
-        .env("LC_ALL", "C")
-        .output()
-        .unwrap();
-    assert_eq!(got.stdout, b"abc");
-    assert_eq!(got.status.code(), Some(1));
+    for (conversion, expected) in [
+        ("conv=noerror", &b"abc"[..]),
+        ("conv=noerror,sync", b"abc\0\0\0\0\0"),
+        ("conv=sync", b"abc\0\0\0\0\0"),
+    ] {
+        let (input, mut keep) = std::io::pipe().unwrap();
+        keep.write_all(b"abc").unwrap();
+        let got = Command::new(env!("CARGO_BIN_EXE_dd"))
+            .args([
+                "iflag=fullblock,nonblock",
+                "bs=8",
+                conversion,
+                "status=none",
+            ])
+            .stdin(input)
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert_eq!(got.stdout, expected, "{conversion}");
+        assert_eq!(got.status.code(), Some(1));
+    }
 }
 
 /// The reference empties the output before it says that it copies nothing.

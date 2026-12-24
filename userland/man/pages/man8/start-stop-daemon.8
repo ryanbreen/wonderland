@@ -158,7 +158,10 @@ describes. EXTEND_TIMEOUT_USEC sets a new time to wait, and ERRNO ends the wait
 with a failure. The socket is in a new directory in /run, or else in TMPDIR or /tmp.
 With
 .B \-\-chroot
-these are below the new root directory.
+these are below the new root directory. If the socket cannot be made, the program is
+not started, and
+.B \-\-make\-pidfile
+writes nothing.
 .TP
 .BI \-\-notify\-timeout " SECONDS"
 Wait this long, and not 60 seconds.

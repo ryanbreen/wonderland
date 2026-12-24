@@ -374,6 +374,50 @@ struct Log {
     /// Whether the log was put aside, so that the steps after that are due.
     moved: bool,
 }
+/// Work with the rights of the account that `su` names. This gives the groups
+/// that `leave` needs, or nothing where the account is in effect already.
+fn enter(report: &mut Reporter, user: Option<(u32, u32)>) -> Result<Option<Vec<u32>>, String> {
+    use bu_sys::process::{setgroups, setresgid, setresuid};
+    let Some((uid, gid)) = user else {
+        return Ok(None);
+    };
+    let euid = bu_sys::user_ids().1;
+    if euid != 0 {
+        if euid == uid {
+            return Ok(None);
+        }
+        return Err(format!(
+            "error switching euid from {euid} to {uid}: Operation not permitted"
+        ));
+    }
+    report.tell(&format!(
+        "switching euid from 0 to {uid} and egid from {} to {gid} (pid {})",
+        bu_sys::effective_gid(),
+        std::process::id()
+    ));
+    let change = || {
+        let before = bu_sys::privilege::groups()?;
+        setgroups(&[gid])?;
+        setresgid(bu_sys::real_gid(), gid, bu_sys::real_gid())?;
+        setresuid(0, uid, 0)?;
+        Ok::<_, io::Error>(before)
+    };
+    change().map(Some).map_err(|e| {
+        let _ = setresgid(bu_sys::real_gid(), bu_sys::real_gid(), bu_sys::real_gid());
+        format!("error switching to user {uid}: {}", why(&e))
+    })
+}
+/// Take root back. Nothing can go on without it.
+fn leave(before: Option<Vec<u32>>) -> io::Result<()> {
+    use bu_sys::process::{setgroups, setresgid, setresuid};
+    if let Some(before) = before {
+        let gid = bu_sys::real_gid();
+        setresuid(0, 0, 0)?;
+        setresgid(gid, gid, gid)?;
+        setgroups(&before)?;
+    }
+    Ok(())
+}
 struct Runner<'a> {
     opts: &'a Options<'a>,
     report: Reporter,
@@ -385,53 +429,16 @@ struct Runner<'a> {
 }
 impl Runner<'_> {
     fn enter(&mut self, user: Option<(u32, u32)>) -> Step {
-        use bu_sys::process::{setgroups, setresgid, setresuid};
-        let Some((uid, gid)) = user else {
-            return Ok(());
-        };
-        let euid = bu_sys::user_ids().1;
-        if euid != 0 {
-            if euid == uid {
-                return Ok(());
-            }
-            return self.report.fail(&format!(
-                "error switching euid from {euid} to {uid}: Operation not permitted"
-            ));
-        }
-        self.report.tell(&format!(
-            "switching euid from 0 to {uid} and egid from {} to {gid} (pid {})",
-            bu_sys::effective_gid(),
-            std::process::id()
-        ));
-        let change = || {
-            let before = bu_sys::privilege::groups()?;
-            setgroups(&[gid])?;
-            setresgid(bu_sys::real_gid(), gid, bu_sys::real_gid())?;
-            setresuid(0, uid, 0)?;
-            Ok::<_, io::Error>(before)
-        };
-        match change() {
+        match enter(&mut self.report, user) {
             Ok(before) => {
-                self.groups = Some(before);
+                self.groups = before.or(self.groups.take());
                 Ok(())
             }
-            Err(e) => {
-                let _ = setresgid(bu_sys::real_gid(), bu_sys::real_gid(), bu_sys::real_gid());
-                self.report
-                    .fail(&format!("error switching to user {uid}: {}", why(&e)))
-            }
+            Err(message) => self.report.fail(&message),
         }
     }
-    /// Take root back. Nothing can go on without it.
     fn leave(&mut self) -> io::Result<()> {
-        use bu_sys::process::{setgroups, setresgid, setresuid};
-        if let Some(before) = self.groups.take() {
-            let gid = bu_sys::real_gid();
-            setresuid(0, 0, 0)?;
-            setresgid(gid, gid, gid)?;
-            setgroups(&before)?;
-        }
-        Ok(())
+        leave(self.groups.take())
     }
     /// Start a command: as the caller, or as the account of `su` for good.
     fn run<T>(

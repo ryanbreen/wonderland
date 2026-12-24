@@ -311,9 +311,11 @@ pub struct System {
 
 impl System {
     pub fn read(root: &Path, copy: bool, methods: Vec<Method>) -> io::Result<Self> {
+        // A copy may have the files of sysfs alone.
+        let absent = |e: &io::Error| copy && e.kind() == io::ErrorKind::NotFound;
         let mounts = if copy {
             match bu_mount::read(root.join("proc/self/mountinfo").as_os_str(), true) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+                Err(e) if absent(&e) => Vec::new(),
                 v => v?,
             }
         } else {
@@ -347,7 +349,11 @@ impl System {
                 entry: OnceCell::new(),
             });
         };
-        for d in devices::list(root)? {
+        let listed = match devices::list(root) {
+            Err(e) if absent(&e) => Vec::new(),
+            v => v?,
+        };
+        for d in listed {
             add(d.major.into(), d.minor.into(), d.name, d.bytes)
         }
         // /proc/partitions leaves out devices without a size.

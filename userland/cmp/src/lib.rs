@@ -226,6 +226,10 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
             directory = directory.or(Some(names[i]));
         } else {
             io::copy(&mut f.take(skip[i]), &mut io::sink()).map_err(fail)?;
+            // The place in a device can stay where it was.
+            if let (Some(place), Ok(at)) = (&mut places[i], f.stream_position()) {
+                place.2 = at;
+            }
         }
     }
     // The same bytes of the same file need no reading.

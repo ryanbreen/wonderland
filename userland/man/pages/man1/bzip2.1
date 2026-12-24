@@ -68,6 +68,12 @@ Use \-\- before a file name that begins with a dash.
 .SH EXIT STATUS
 Exit 0 on success, 1 for an option or file error, and 2 for invalid
 compressed data. Legacy randomised blocks are unsupported.
+.PP
+When a hangup, Ctrl\-C, or a termination signal comes while a file is converted or
+tested, bzip2 removes the unfinished output, says so, and exits 1. With \-c, or
+without a file, the signal ends the program. An output that \-f was to replace is
+still there, where the reference has removed it, and a signal that was ignored when
+bzip2 started, as after nohup(1), stays ignored, where the reference stops.
 .SH EXAMPLE
 .EX
 bzip2 -9k notes

@@ -72,28 +72,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut all = implicit_all;
     for o in parsed.options {
         match o.name {
-            "tabs" => {
-                let value = o.value.unwrap();
-                let Some(text) = value.to_str() else {
-                    return diag.error(
-                        format!(
-                            "tab size contains invalid character(s): ‘{}’",
-                            bu_diag::option_value(value)
-                        ),
-                        1,
-                    );
-                };
-                tabs.push(text);
-            }
+            "tabs" => tabs.push(o.value.unwrap().as_encoded_bytes()),
             "all" => all = true,
             "first-only" => first_only = true,
             _ => {}
         }
     }
     let initial = !all || first_only;
-    let stops = match bu_fmt::tabs::Stops::parse(&tabs.join(",")) {
+    let quote = |text: &[u8]| {
+        String::from_utf8(bu_quote::Style::Locale.quote_bytes(text))
+            .expect("locale quoting escapes malformed bytes")
+    };
+    let stops = match bu_fmt::tabs::Stops::parse(tabs, quote) {
         Ok(v) => v,
-        Err(e) => return diag.error(e, 1),
+        Err(errors) => {
+            for e in errors {
+                diag.error(e, 1);
+            }
+            return ExitCode::FAILURE;
+        }
     };
     let mut col = 0usize;
     let mut leading = true;

@@ -101,7 +101,7 @@ impl Door {
             let (mut client, peer) = match self.listeners[at].accept() {
                 Ok((client, SocketAddr::V4(peer))) => (client, peer),
                 Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
-                    eprintln!("sshd: accept: {e}");
+                    eprintln!("sshd: accept: {}", bu_diag::file_error(&e));
                     // Too many open files do not go away at once.
                     sleep(Duration::from_millis(100));
                     continue;
