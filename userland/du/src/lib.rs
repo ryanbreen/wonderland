@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_human::{BlockSize, Display, Scale};
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use bu_walk::{Disk, Event, FileSystem, Follow, Node, Options};
 use std::{
     cell::{Cell, RefCell},
@@ -95,6 +95,7 @@ struct Settings {
     time: Option<&'static str>,
     format: Vec<u8>,
     zone: Option<Zone>,
+    times: Option<Times>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -139,14 +140,9 @@ impl Settings {
             None => usage.count.to_string(),
         };
         write!(out, "{size}\t")?;
-        if let (Some(zone), Some(time)) = (&self.zone, usage.latest) {
-            for chunk in self.format.utf8_chunks() {
-                let stamp = zone
-                    .format(time, chunk.valid())
-                    .map_err(|_| io::Error::other("time out of range"))?;
-                out.write_all(stamp.as_bytes())?;
-                out.write_all(chunk.invalid())?;
-            }
+        if let (Some(zone), Some(times), Some(time)) = (&self.zone, &self.times, usage.latest) {
+            let stamp = zone.format_in(time, &self.format, times);
+            out.write_all(&stamp.map_err(|_| io::Error::other("time out of range"))?)?;
             out.write_all(b"\t")?;
         }
         out.write_all(path.as_os_str().as_bytes())?;
@@ -446,6 +442,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             Some(Display::Du.resolve(|k| vars.get(OsStr::new(k)).and_then(|s| s.to_str())));
     }
     if settings.time.is_some() {
+        settings.times = Some(Times::current());
         settings.zone =
             Some(Zone::load(env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc()));
         let env_style = env::var_os("TIME_STYLE");

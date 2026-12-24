@@ -5,7 +5,7 @@ mod details;
 mod help;
 mod options;
 use bu_proc::{Names, Proc, Stat};
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use columns::Column;
 use details::Details;
 use options::Options;
@@ -35,7 +35,7 @@ struct Row {
     pmem: f64,
     /// The kernel function a task waits in, empty where there is none to read.
     wchan: Vec<u8>,
-    short: String,
+    short: Vec<u8>,
     long: Vec<u8>,
     started: String,
     bsdstart: String,
@@ -63,6 +63,12 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
     let date = |t, fmt| {
         Timestamp::new(t, 0)
             .and_then(|v| zone.format(v, fmt))
+            .unwrap_or_default()
+    };
+    let times = Times::current();
+    let local = |t, fmt: &[u8]| {
+        Timestamp::new(t, 0)
+            .and_then(|v| zone.strftime(v, fmt, &times))
             .unwrap_or_default()
     };
     let today = date(now, "%Y%m%d");
@@ -220,16 +226,17 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             let pmem = rss as f64 * 100. / total.max(1) as f64;
             let start = boot.map_or(now - elapsed / 100, |b| b as i64 + f(22) / 100);
             let day = date(start, "%Y%m%d");
-            let short = date(
+            let short = local(
                 start,
                 if today == day {
-                    "%H:%M"
+                    b"%H:%M"
                 } else if today.get(..4) == day.get(..4) {
-                    "%b%d"
+                    b"%b%d"
                 } else {
-                    "%Y"
+                    b"%Y"
                 },
             );
+            // These two have English names in every locale.
             let started = date(start, if elapsed / 100 < 86400 { "%T" } else { "%b %e" });
             let bsdstart = date(
                 start,
@@ -239,17 +246,8 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                     "%b%d"
                 },
             );
-            // Only feed valid format spans to bu-time. Preserve literal non-UTF-8 bytes.
-            let mut long = Vec::new();
-            for chunk in opt
-                .date
-                .as_deref()
-                .unwrap_or(b"%a %b %e %T %Y")
-                .utf8_chunks()
-            {
-                long.extend(date(start, chunk.valid()).bytes());
-                long.extend(chunk.invalid());
-            }
+            let long = opt.date.as_deref().unwrap_or(b"%a %b %e %T %Y");
+            let long = local(start, long);
             let mut args = cmdline.clone();
             if args.is_empty() {
                 args = [b"[".as_slice(), &stat.comm, b"]"].concat();

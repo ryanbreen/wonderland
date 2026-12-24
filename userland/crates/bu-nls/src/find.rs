@@ -1,12 +1,11 @@
 //! Where the compiled files of a locale are, by its name.
-use crate::archive::{self, Archive};
+use crate::archive;
 use crate::format::{Category, File, CATEGORIES};
-use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 pub const SYSTEM: &str = "/usr/lib/locale";
 const ALIASES: &str = "/usr/share/locale/locale.alias";
@@ -97,7 +96,7 @@ pub fn aliases(text: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 
 /// The locales of the system, and those of LOCPATH.
 pub struct Locales {
-    archive: Option<Archive>,
+    archive: Option<fs::File>,
     path: Option<Vec<PathBuf>>,
 }
 
@@ -121,13 +120,18 @@ impl Default for Locales {
 
 impl Locales {
     pub fn new() -> Self {
+        Self::of(env::var_os("LOCPATH"))
+    }
+
+    /// The locales when LOCPATH has this value.
+    pub fn of(path: Option<OsString>) -> Self {
         // LOCPATH takes the place of the archive.
-        let path: Option<Vec<PathBuf>> = env::var_os("LOCPATH")
+        let path: Option<Vec<PathBuf>> = path
             .filter(|p| !p.is_empty())
             .map(|p| env::split_paths(&p).collect());
         let archive = match path {
             Some(_) => None,
-            None => Archive::open(&Path::new(SYSTEM).join(archive::NAME)).ok(),
+            None => fs::File::open(Path::new(SYSTEM).join(archive::NAME)).ok(),
         };
         Self { archive, path }
     }
@@ -159,9 +163,9 @@ impl Locales {
     fn archived(&self, name: &[u8], category: Category) -> Option<File> {
         let archive = self.archive.as_ref()?;
         let name = normalized(OsStr::from_bytes(name));
-        let entry = archive.locales.get(name.as_bytes())?;
+        let entry = archive::lookup(archive, name.as_bytes()).ok()??;
         let at = CATEGORIES.iter().position(|&c| c == category)?;
-        File::parse(category, archive.data(entry.place(at)).ok()?).ok()
+        File::parse(category, archive::part(archive, entry.place(at)).ok()?).ok()
     }
 
     fn in_directory(&self, name: &[u8], category: Category) -> Option<File> {

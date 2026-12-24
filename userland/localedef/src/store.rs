@@ -1,8 +1,8 @@
 //! What a compiled locale is written to: a directory, or the archive.
 use crate::Compiled;
-use locale::archive::{Archive, Builder, Categories};
-use locale::find;
-use locale::format::{self, CATEGORIES};
+use bu_nls::archive::{Archive, Builder, Categories};
+use bu_nls::find;
+use bu_nls::format::{self, CATEGORIES};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
@@ -426,7 +426,7 @@ mod tests {
     fn archive_keeps_what_a_change_does_not_name() {
         let dir = std::env::temp_dir().join(format!("localedef-store-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let path = dir.join(locale::archive::NAME);
+        let path = dir.join(bu_nls::archive::NAME);
         let aliases = dir.join("aliases");
         fs::write(&aliases, "# names\nsecond  bb_BB.utf8\nother cc_CC\n").unwrap();
         let big = cfg!(target_endian = "big");

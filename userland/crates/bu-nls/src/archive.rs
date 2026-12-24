@@ -5,6 +5,7 @@ use crate::format::{order, string, CATEGORIES};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::iter;
 use std::path::Path;
 
 pub const NAME: &str = "locale-archive";
@@ -18,6 +19,8 @@ const PARTS: usize = 13;
 /// The place of each category among the parts, in the order of CATEGORIES.
 const PART: [usize; 12] = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12];
 const ALL: usize = 6;
+/// The bytes of a locale in its table: a count, and the places of the parts.
+const RECORD: usize = 4 + 8 * PARTS;
 /// The sizes of the tables in a new archive: names, bytes of names, locales,
 /// and checksums.
 const SIZES: [u32; 4] = [907, 7500, 420, 2003];
@@ -46,6 +49,18 @@ pub struct Entry {
 }
 
 impl Entry {
+    fn new(record: &[u8], big: bool, size: u64) -> Option<Self> {
+        let mut words = record.as_chunks::<4>().0.iter().map(|&b| order(b, big));
+        words.next()?;
+        let mut parts = [(0, 0); PARTS];
+        for part in &mut parts {
+            *part = (words.next()?, words.next()?);
+            if u64::from(part.0) + u64::from(part.1) > size {
+                return None;
+            }
+        }
+        Some(Self { parts })
+    }
     /// The place of a category by its number in CATEGORIES.
     pub fn place(&self, category: usize) -> Place {
         self.parts[PART[category]]
@@ -63,10 +78,77 @@ impl Entry {
     }
 }
 
+fn read_at(mut file: &File, at: u64, data: &mut [u8]) -> io::Result<()> {
+    file.seek(SeekFrom::Start(at))?;
+    file.read_exact(data)
+}
+
+/// The words of the header, if this is an archive.
+fn header(file: &File, big: bool) -> io::Result<[u32; HEADER]> {
+    let mut bytes = [0; 4 * HEADER];
+    read_at(file, 0, &mut bytes)?;
+    let mut head = [0; HEADER];
+    for (word, &bytes) in head.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *word = order(bytes, big);
+    }
+    if head[0] != MAGIC {
+        return Err(invalid("bad magic value in archive header"));
+    }
+    Ok(head)
+}
+
+/// Find one locale by the hash of its name, without reading the tables.
+pub fn lookup(file: &File, name: &[u8]) -> io::Result<Option<Entry>> {
+    let big = cfg!(target_endian = "big");
+    let [_, _, names, _, slots, _, _, _, records, _, record_slots, ..] = header(file, big)?;
+    if slots <= 2 {
+        return Err(invalid("archive header is damaged"));
+    }
+    let wanted = hash(name);
+    // A damaged table without a free slot must not keep the search going.
+    for slot in probe(wanted, slots).take(slots as usize) {
+        let mut words = [0; 12];
+        read_at(file, u64::from(names) + 12 * u64::from(slot), &mut words)?;
+        let words = words.as_chunks::<4>().0;
+        let [hash, text, place] = [0, 1, 2].map(|n| order(words[n], big));
+        if text == 0 {
+            return Ok(None);
+        }
+        if hash != wanted {
+            continue;
+        }
+        let mut found = vec![0; name.len() + 1];
+        read_at(file, text.into(), &mut found)?;
+        if found.strip_suffix(b"\0") != Some(name) {
+            continue;
+        }
+        let end = u64::from(records) + u64::from(record_slots) * RECORD as u64;
+        if place < records || u64::from(place) >= end {
+            break;
+        }
+        let mut record = [0; RECORD];
+        read_at(file, place.into(), &mut record)?;
+        let entry = Entry::new(&record, big, file.metadata()?.len());
+        return entry
+            .map(Some)
+            .ok_or_else(|| invalid("archive header is damaged"));
+    }
+    Ok(None)
+}
+
+/// A part of the archive.
+pub fn part(file: &File, (at, size): Place) -> io::Result<Vec<u8>> {
+    if u64::from(at) + u64::from(size) > file.metadata()?.len() {
+        return Err(invalid("archive is damaged"));
+    }
+    let mut data = vec![0; size as usize];
+    read_at(file, at.into(), &mut data)?;
+    Ok(data)
+}
+
 /// An archive that is being read.
 pub struct Archive {
     file: File,
-    size: u64,
     pub locales: BTreeMap<Vec<u8>, Entry>,
 }
 
@@ -82,17 +164,12 @@ impl Archive {
 
     /// Read an archive whose tables have this order of bytes.
     pub fn read(mut file: File, big: bool) -> io::Result<Self> {
-        let short = |_| invalid("cannot read archive header");
-        let mut header = [0; 4 * HEADER];
-        file.read_exact(&mut header).map_err(short)?;
-        let mut head = [0; HEADER];
-        for (word, &bytes) in head.iter_mut().zip(header.as_chunks::<4>().0) {
-            *word = order(bytes, big);
-        }
-        if head[0] != MAGIC {
-            return Err(invalid("bad magic value in archive header"));
-        }
-        let [_, _, names, _, name_slots, _, _, _, records, _, record_slots, sums, _, _] = head;
+        let short = |e: io::Error| match e.kind() {
+            io::ErrorKind::InvalidData => e,
+            _ => invalid("cannot read archive header"),
+        };
+        let [_, _, names, _, name_slots, _, _, _, records, _, record_slots, sums, _, _] =
+            header(&file, big).map_err(short)?;
         if sums > MAX_TABLES {
             return Err(invalid("archive tables are too large"));
         }
@@ -100,36 +177,20 @@ impl Archive {
         file.rewind()?;
         file.read_exact(&mut tables).map_err(short)?;
         let size = file.metadata()?.len();
-        let words = |at: u64, count: usize| -> Option<Vec<u32>> {
-            let bytes = tables.get(usize::try_from(at).ok()?..)?.get(..4 * count)?;
-            Some(
-                bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|&b| order(b, big))
-                    .collect(),
-            )
-        };
         let record = |at: u32| -> Option<Entry> {
-            if at < records || u64::from(at) >= u64::from(records) + u64::from(record_slots) * 108 {
+            let end = u64::from(records) + u64::from(record_slots) * RECORD as u64;
+            if at < records || u64::from(at) >= end {
                 return None;
             }
-            let words = words(at.into(), 1 + 2 * PARTS)?;
-            let mut parts = [(0, 0); PARTS];
-            for (part, place) in parts.iter_mut().zip(words[1..].as_chunks::<2>().0) {
-                *part = (place[0], place[1]);
-                if u64::from(place[0]) + u64::from(place[1]) > size {
-                    return None;
-                }
-            }
-            Some(Entry { parts })
+            Entry::new(tables.get(at as usize..)?.get(..RECORD)?, big, size)
         };
         let mut locales = BTreeMap::new();
         for slot in 0..u64::from(name_slots) {
-            let at = u64::from(names) + 12 * slot;
-            let entry = words(at, 3).ok_or_else(|| invalid("archive header is damaged"))?;
-            let (name, place) = (entry[1], entry[2]);
+            let at = usize::try_from(u64::from(names) + 12 * slot).unwrap_or(usize::MAX);
+            let words = tables.get(at..).and_then(|t| t.first_chunk::<12>());
+            let words = words.ok_or_else(|| invalid("archive header is damaged"))?;
+            let words = words.as_chunks::<4>().0;
+            let (name, place) = (order(words[1], big), order(words[2], big));
             if name == 0 || place == 0 {
                 continue;
             }
@@ -139,11 +200,7 @@ impl Archive {
             };
             locales.insert(name.to_vec(), entry);
         }
-        Ok(Self {
-            file,
-            size,
-            locales,
-        })
+        Ok(Self { file, locales })
     }
 
     /// How many names have a part.
@@ -154,15 +211,8 @@ impl Archive {
             .count()
     }
 
-    pub fn data(&self, (at, size): Place) -> io::Result<Vec<u8>> {
-        if u64::from(at) + u64::from(size) > self.size {
-            return Err(invalid("archive is damaged"));
-        }
-        let mut data = vec![0; size as usize];
-        let mut file = &self.file;
-        file.seek(SeekFrom::Start(at.into()))?;
-        file.read_exact(&mut data)?;
-        Ok(data)
+    pub fn data(&self, place: Place) -> io::Result<Vec<u8>> {
+        part(&self.file, place)
     }
 }
 
@@ -283,7 +333,7 @@ impl Builder {
         let names_at = 4 * HEADER as u32;
         let text_at = names_at + 12 * name_slots;
         let records_at = text_at + text_size;
-        let sums_at = records_at + record_slots * (4 + 8 * PARTS as u32);
+        let sums_at = records_at + record_slots * RECORD as u32;
         let data_at = (sums_at + 20 * sum_slots).next_multiple_of(16);
         if u64::from(data_at) + self.data.len() as u64 > u64::from(u32::MAX) {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
@@ -295,7 +345,7 @@ impl Builder {
         for (name, &record) in &self.names {
             let hash = hash(name);
             let slot = free(hash, name_slots, |at| names[at] != [0; 3]);
-            let place = records_at + record as u32 * (4 + 8 * PARTS as u32);
+            let place = records_at + (record * RECORD) as u32;
             names[slot] = [hash, text_at + text.len() as u32, place];
             text.extend(name);
             text.push(0);
@@ -354,14 +404,19 @@ impl Builder {
     }
 }
 
-/// The slot for a hash: the first free one in steps that depend on it.
+/// The slots where a hash can be, in steps that depend on it. There are more
+/// than two slots.
+fn probe(hash: u32, slots: u32) -> impl Iterator<Item = u32> {
+    let step = u64::from(1 + hash % (slots - 2));
+    iter::successors(Some(hash % slots), move |&slot| {
+        Some(((u64::from(slot) + step) % u64::from(slots)) as u32)
+    })
+}
+
+/// The slot for a hash: the first free one.
 fn free(hash: u32, slots: u32, used: impl Fn(usize) -> bool) -> usize {
-    let step = 1 + hash % (slots - 2);
-    let mut slot = hash % slots;
-    while used(slot as usize) {
-        slot = (slot + step) % slots;
-    }
-    slot as usize
+    let mut slots = probe(hash, slots).map(|slot| slot as usize);
+    slots.find(|&slot| !used(slot)).unwrap_or(0)
 }
 
 /// The first prime from `n` on, so that the steps reach every slot.
@@ -414,6 +469,9 @@ mod tests {
         let archive = Archive::read(file.try_clone().unwrap(), cfg!(target_endian = "big")).ok()?;
         let mut count = 0;
         for (name, entry) in &archive.locales {
+            let found = lookup(file, name).ok().flatten();
+            assert!(found.is_none_or(|found| found.places() == entry.places()));
+            count += usize::from(found.is_some());
             for (n, category) in CATEGORIES.into_iter().enumerate() {
                 entry.shared(n);
                 let data = archive.data(entry.place(n)).ok()?;
@@ -439,7 +497,7 @@ mod tests {
             .unwrap();
         std::fs::remove_file(&path).unwrap();
         let good = archive();
-        assert_eq!(look(&mut file, &good), Some(24));
+        assert_eq!(look(&mut file, &good), Some(26));
         for length in [0, 3, 4, 55, 56, 900, good.len() - 100] {
             assert_eq!(look(&mut file, &good[..length]), None, "{length}");
         }

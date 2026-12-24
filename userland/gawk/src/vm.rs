@@ -19,7 +19,7 @@ use super::{
     ByteSlice, Flow, OsStringExt, Res,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     cmp::Ordering,
     collections::HashMap,
     rc::Rc,
@@ -76,6 +76,8 @@ pub(super) struct Vm {
     pub(super) ofmt: Rc<Format>,
     pub(super) icase: bool,
     lint: bool,
+    /// The words for dates, once a program asks for one.
+    pub(super) times: OnceCell<bu_time::Times>,
     /// Arithmetic must look at more than a double.
     exact: bool,
     /// The value that ++ or -- replaced.
@@ -236,6 +238,7 @@ impl Vm {
             ofmt: Rc::default(),
             icase: false,
             lint: false,
+            times: OnceCell::new(),
             exact: cfg.big,
             before: 0.,
             dynamic: HashMap::new(),

@@ -257,30 +257,19 @@ impl Listing<'_> {
         fields
     }
     fn time_text(&self, t: Timestamp) -> Option<OsString> {
-        let Some(raw) = self.o.style.as_ref().filter(|s| s.to_str().is_none()) else {
-            let text = self.style.format(&self.zone, t, self.now).ok()?;
-            return Some(text.into());
-        };
         use std::os::unix::ffi::OsStringExt;
-        let fmt = raw.as_encoded_bytes().strip_prefix(b"+")?;
-        let mut formats = fmt.splitn(2, |&b| b == b'\n');
-        let old = formats.next()?;
-        // Same half-year interval as TimeStyle, including subsecond boundaries.
-        let age = (i128::from(self.now.seconds()) - i128::from(t.seconds())) * 1_000_000_000
-            + i128::from(self.now.nanoseconds())
-            - i128::from(t.nanoseconds());
-        let recent = (0..15_778_476_000_000_000).contains(&age);
-        let pattern = if recent {
-            formats.next().unwrap_or(old)
-        } else {
-            old
+        let format = self.style.choose(t, self.now);
+        let write = |format, times| self.zone.format_in(t, format, times).ok();
+        let text = match (&self.aligned, month(format)) {
+            (Some(aligned), Some(at)) => {
+                let mut text = write(&format[..at], &self.times)?;
+                text.extend(write(b"%b", aligned)?);
+                text.extend(write(&format[at + 2..], &self.times)?);
+                text
+            }
+            _ => write(format, &self.times)?,
         };
-        let mut value = Vec::new();
-        for chunk in pattern.utf8_chunks() {
-            value.extend_from_slice(self.zone.format(t, chunk.valid()).ok()?.as_bytes());
-            value.extend_from_slice(chunk.invalid());
-        }
-        Some(OsString::from_vec(value))
+        Some(OsString::from_vec(text))
     }
     pub(super) fn render(
         &mut self,
@@ -306,8 +295,12 @@ impl Listing<'_> {
         }
         // The minor numbers of all devices end in one column, and so do the major ones.
         let metas = entries.iter().filter_map(|e| e.meta.as_ref());
-        let devices = metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
-        let minors = devices.map(|m| device(m.rdev()).1.to_string().len()).max().unwrap_or(0);
+        let devices =
+            metas.filter(|m| m.file_type().is_char_device() || m.file_type().is_block_device());
+        let minors = devices
+            .map(|m| device(m.rdev()).1.to_string().len())
+            .max()
+            .unwrap_or(0);
         let rows: Vec<_> = entries.iter().map(|e| self.fields(e, minors)).collect();
         let mut widths = vec![0; rows.first().map_or(0, Vec::len)];
         for fields in &rows {
@@ -453,4 +446,32 @@ fn columns(out: &mut impl Write, cells: &[Cell], o: &Options) -> io::Result<()> 
         break;
     }
     Ok(())
+}
+
+/// Where a format has the first abbreviated month without flags.
+fn month(format: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += format[at..].iter().position(|&b| b == b'%')?;
+        match format.get(at + 1)? {
+            b'b' => return Some(at),
+            _ => at += 2,
+        }
+    }
+}
+
+/// The words with spaces after each abbreviated month that is shorter than
+/// the longest one, or nothing if all have one width.
+pub(super) fn aligned(times: &Times) -> Option<Times> {
+    let widths = times.short_months.each_ref().map(|name| width(name));
+    let most = widths.into_iter().max()?;
+    if widths == [most; 12] {
+        return None;
+    }
+    let mut times = times.clone();
+    for (name, width) in times.short_months.iter_mut().zip(widths) {
+        name.to_mut()
+            .extend(std::iter::repeat_n(b' ', most - width));
+    }
+    Some(times)
 }

@@ -1,4 +1,5 @@
 use super::*;
+use bu_nls::times;
 use Error::Date as Bad;
 
 fn digits(s: &str) -> bool {
@@ -35,7 +36,9 @@ fn epoch(s: &str) -> Result<Timestamp> {
     let n = i128::from(number(whole)?) * BILLION + fraction(part, neg)?;
     Timestamp::from_nanos(if neg { -n } else { n })
 }
-fn named(s: &str, names: &[&str]) -> Option<i64> {
+/// Dates are read in English in every locale.
+fn named(s: &str, names: &[bu_nls::Text]) -> Option<i64> {
+    let s = s.as_bytes();
     names
         .iter()
         .position(|name| name.eq_ignore_ascii_case(s) || name[..3].eq_ignore_ascii_case(s))
@@ -45,7 +48,7 @@ fn month(s: &str) -> Option<i64> {
     if s == "sept" {
         Some(9)
     } else {
-        named(s, &MONTHS).map(|m| m + 1)
+        named(s, &times::C.months).map(|m| m + 1)
     }
 }
 fn weekday_name(s: &str) -> Option<i64> {
@@ -53,7 +56,7 @@ fn weekday_name(s: &str) -> Option<i64> {
         "tues" => Some(2),
         "wednes" => Some(3),
         "thur" | "thurs" => Some(4),
-        _ => named(s, &DAYS),
+        _ => named(s, &times::C.days),
     }
 }
 fn ordinal(s: &str) -> Option<i64> {

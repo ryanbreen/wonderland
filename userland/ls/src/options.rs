@@ -150,7 +150,12 @@ pub fn time_style(raw: &std::ffi::OsStr) -> Result<std::ffi::OsString, Refusal> 
     }
     const WORDS: [&str; 4] = ["full-iso", "long-iso", "iso", "locale"];
     let word = raw.to_str().unwrap_or("?");
-    let word = word.strip_prefix("posix-").unwrap_or(word);
+    let word = match word.strip_prefix("posix-") {
+        // In the POSIX locale these stand for its own format.
+        Some(_) if bu_nls::find::is_builtin(&bu_nls::current("LC_TIME").0) => "locale",
+        Some(word) => word,
+        None => word,
+    };
     let mut near = WORDS.into_iter().filter(|w| w.starts_with(word));
     let problem = match (WORDS.contains(&word), near.next(), near.next()) {
         (true, ..) => return Ok(word.into()),

@@ -1,0 +1,120 @@
+//! What the locale of the environment says of dates and numbers. The values
+//! come from the locales that the system has installed: the compiled files in
+//! /usr/lib/locale, alone or in the archive of many locales, or the lines of
+//! text in /usr/share/locale on macOS and FreeBSD (setlocale(3)).
+#![forbid(unsafe_code)]
+pub mod archive;
+pub mod find;
+pub mod format;
+pub mod numbers;
+pub mod times;
+
+use find::Locales;
+use format::{Category, File, CATEGORIES};
+pub use numbers::Numbers;
+use std::borrow::Cow;
+use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+use std::{env, fs};
+pub use times::{Era, Times};
+
+/// A value of a locale, in its character set.
+pub type Text = Cow<'static, [u8]>;
+
+const fn text(s: &'static str) -> Text {
+    Cow::Borrowed(s.as_bytes())
+}
+
+/// Where a program has its environment. A shell has its own variables.
+pub type Variables<'a> = dyn Fn(&str) -> Option<OsString> + 'a;
+
+/// The locale that the variables have for a category, and whether the
+/// variable of the category itself names it.
+pub fn current_in(get: &Variables, category: &str) -> (OsString, bool) {
+    for key in ["LC_ALL", category, "LANG"] {
+        if let Some(value) = get(key).filter(|value| !value.is_empty()) {
+            return (value, key == category);
+        }
+    }
+    ("POSIX".into(), false)
+}
+
+/// The same, with the environment of the process.
+pub fn current(category: &str) -> (OsString, bool) {
+    current_in(&|key| env::var_os(key), category)
+}
+
+/// Whether a locale has the values of C. No file is needed for it.
+fn is_plain(name: &OsStr) -> bool {
+    find::is_builtin(name) || find::normalized(name) == "C.utf8"
+}
+
+/// A category as the system has it.
+enum Values {
+    Compiled(File),
+    /// Lines of text, as macOS and FreeBSD have them.
+    Lines(Vec<u8>),
+}
+
+struct System<'a> {
+    get: &'a Variables<'a>,
+    locales: Locales,
+}
+
+impl System<'_> {
+    /// The file of a category in the way of macOS and FreeBSD.
+    fn path(&self, name: &OsStr, category: &str) -> PathBuf {
+        let mut path = match (self.get)("PATH_LOCALE").filter(|path| !path.is_empty()) {
+            Some(path) => PathBuf::from(path),
+            None => "/usr/share/locale".into(),
+        };
+        path.extend([name, OsStr::new(category)]);
+        path
+    }
+
+    fn load(&self, name: &OsStr, category: Category) -> Option<Values> {
+        match self.locales.load(name, category) {
+            Ok(file) => Some(Values::Compiled(file)),
+            Err(find::Missing::Invalid) => None,
+            Err(find::Missing::NotFound) => {
+                let data = fs::read(self.path(name, category.name)).ok()?;
+                Some(Values::Lines(data))
+            }
+        }
+    }
+
+    /// Whether every category names a locale that is there. A program stays in
+    /// the C locale if one does not. The locale of `values` has them all.
+    fn is_complete(&self, known: &OsStr, values: &Values) -> bool {
+        // The others do not exist on the systems that have lines of text.
+        let count = match values {
+            Values::Compiled(_) => CATEGORIES.len(),
+            Values::Lines(_) => 6,
+        };
+        CATEGORIES[..count].iter().all(|&category| {
+            let (name, _) = current_in(self.get, category.name);
+            name == known || is_plain(&name) || self.is_there(&name, category)
+        })
+    }
+
+    fn is_there(&self, name: &OsStr, category: Category) -> bool {
+        self.locales.load(name, category).is_ok() || self.path(name, category.name).exists()
+    }
+}
+
+/// The values of a category, or nothing if they are those of the C locale.
+fn values(get: &Variables, category: &str) -> Option<Values> {
+    let (name, _) = current_in(get, category);
+    if is_plain(&name) {
+        return None;
+    }
+    let system = System {
+        get,
+        locales: Locales::of(get("LOCPATH")),
+    };
+    let values = system.load(&name, Category::named(category.as_bytes())?)?;
+    system.is_complete(&name, &values).then_some(values)
+}
+
+#[cfg(test)]
+mod tests;
