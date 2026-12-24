@@ -403,10 +403,8 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         Ok(())
     })();
     drop(out);
-    if result.is_ok() || !same(&created, Path::new(&dest)) {
-        guard.keep()?;
-    }
     result?;
+    guard.keep()?;
     if !cmd.keep {
         if !same(&link, path) || !same(&created, Path::new(&dest)) {
             return Err(io::Error::other("File changed during conversion"));

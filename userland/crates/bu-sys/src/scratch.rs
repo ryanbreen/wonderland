@@ -8,7 +8,10 @@ use std::cell::UnsafeCell;
 use std::ffi::{c_char, CString};
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+use std::os::unix::{
+    ffi::OsStrExt,
+    fs::{MetadataExt, OpenOptionsExt},
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -26,7 +29,33 @@ static STATE: AtomicI32 = AtomicI32::new(IDLE);
 static OWNER: AtomicU32 = AtomicU32::new(0);
 static INSTALLED: Mutex<bool> = Mutex::new(false);
 
-struct Paths(UnsafeCell<Vec<CString>>);
+/// A file to remove. Another program can have put its own file at the path
+/// meanwhile, and that one stays.
+struct Held {
+    path: CString,
+    /// The device and inode.
+    id: (u64, u64),
+    /// The time of the last change and the length, once no descriptor holds the
+    /// file. From then on a new file can get the same inode.
+    settled: Option<(i64, i64, i64)>,
+}
+impl Held {
+    /// This allocates nothing, because the signal handler calls it.
+    fn in_place(&self) -> bool {
+        crate::Entry::status_of(&self.path).is_ok_and(|now| {
+            (now.st_dev, now.st_ino) == self.id
+                && self.settled.is_none_or(|settled| settled == state(&now))
+        })
+    }
+}
+fn state(status: &crate::Status) -> (i64, i64, i64) {
+    (status.st_mtime, status.st_mtime_nsec, status.st_size)
+}
+fn identity(file: &File) -> io::Result<(u64, u64)> {
+    file.metadata().map(|m| (m.dev(), m.ino()))
+}
+
+struct Paths(UnsafeCell<Vec<Held>>);
 // SAFETY: writers serialize with INSTALLED and hold EDITING throughout
 // mutation. Only the handler that takes IDLE can read the vector, so no
 // access overlaps a write. Std's locks are not documented as
@@ -44,11 +73,13 @@ extern "C" fn terminate(sig: i32) {
         // SAFETY: taking IDLE excludes an active editor. While STATE is
         // positive, edit returns Interrupted before touching PATHS.
         // A std lock is not documented as async-signal-safe.
-        for path in unsafe { &*PATHS.0.get() } {
-            // SAFETY: unlink(2) only reads the terminated string, which the
-            // frozen vector keeps alive. Std's remove_file can allocate,
-            // which a signal handler must not do.
-            unsafe { unlink(path.as_ptr()) };
+        for held in unsafe { &*PATHS.0.get() } {
+            if held.in_place() {
+                // SAFETY: unlink(2) only reads the terminated string, which the
+                // frozen vector keeps alive. Std's remove_file can allocate,
+                // which a signal handler must not do.
+                unsafe { unlink(held.path.as_ptr()) };
+            }
         }
     }
     let _ = set_disposition(sig, SIG_DFL);
@@ -68,7 +99,7 @@ impl Drop for Edit {
     }
 }
 
-fn edit<T>(action: impl FnOnce(&mut Vec<CString>) -> io::Result<T>) -> io::Result<T> {
+fn edit<T>(action: impl FnOnce(&mut Vec<Held>) -> io::Result<T>) -> io::Result<T> {
     let mut installed = INSTALLED.lock().unwrap();
     if !*installed {
         OWNER.store(std::process::id(), Ordering::Relaxed);
@@ -109,31 +140,75 @@ impl ScratchFile {
     pub fn create_with_mode(path: PathBuf, mode: u32) -> io::Result<(Self, File)> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true).mode(mode);
-        Self::register(path, |path| options.open(path))
+        Self::register(path, |path| {
+            let file = options.open(path)?;
+            Ok((identity(&file)?, file))
+        })
     }
 
     /// Create the file as `entry`, so that a change of a directory in its
     /// path cannot redirect it. Cleanup removes it by `path`.
     pub fn create_at(entry: &crate::Entry, path: PathBuf) -> io::Result<(Self, File)> {
-        Self::register(path, |_| entry.create_new(0o600))
+        Self::register(path, |_| {
+            let file = entry.create_new(0o600)?;
+            Ok((identity(&file)?, file))
+        })
     }
 
-    /// Open `path` for writing as File::create does, whatever it holds.
+    /// Open `path` for writing as File::create does, whatever it holds. If it
+    /// is a link, cleanup removes the link.
     pub fn overwrite(path: PathBuf) -> io::Result<(Self, File)> {
         // To open a FIFO can wait for its reader, and a signal must end that.
         let file = File::create(&path)?;
-        Self::register(path, |_| Ok(file))
+        Self::register(path, |path| {
+            let name = std::fs::symlink_metadata(path)?;
+            let id = if name.is_symlink() {
+                (name.dev(), name.ino())
+            } else {
+                identity(&file)?
+            };
+            Ok((id, file))
+        })
     }
 
     fn register(
         path: PathBuf,
-        open: impl FnOnce(&Path) -> io::Result<File>,
+        open: impl FnOnce(&Path) -> io::Result<((u64, u64), File)>,
     ) -> io::Result<(Self, File)> {
         let name = CString::new(path.as_os_str().as_bytes())?;
         edit(|paths| {
-            let file = open(&path)?;
-            paths.push(name);
+            let (id, file) = open(&path)?;
+            paths.push(Held {
+                path: name,
+                id,
+                settled: None,
+            });
             Ok((Self(path), file))
+        })
+    }
+
+    /// This program, or one that it ran, has put `file` at the path, and
+    /// cleanup removes that one.
+    pub fn adopt(&self, file: &File) -> io::Result<()> {
+        let id = identity(file)?;
+        edit(|paths| {
+            if let Some(i) = self.position(paths) {
+                paths[i].id = id;
+            }
+            Ok(())
+        })
+    }
+
+    /// The file is closed, and nothing here writes to it again. One that is
+    /// written later belongs to someone else, even if it gets the same inode.
+    pub fn settle(&self) -> io::Result<()> {
+        edit(|paths| {
+            if let Some(i) = self.position(paths) {
+                let held = &mut paths[i];
+                let now = crate::Entry::status_of(&held.path);
+                held.settled = now.ok().map(|now| state(&now)).or(held.settled);
+            }
+            Ok(())
         })
     }
 
@@ -144,26 +219,28 @@ impl ScratchFile {
     /// The file is complete, and stays.
     pub fn keep(self) -> io::Result<()> {
         edit(|paths| {
-            self.forget(paths);
+            if let Some(i) = self.position(paths) {
+                paths.swap_remove(i);
+            }
             Ok(())
         })
     }
 
-    /// Say whether the file was still to be removed. The newest is found first.
-    fn forget(&self, paths: &mut Vec<CString>) -> bool {
+    /// Where the file is listed, if it is still to be removed. The newest is
+    /// found first.
+    fn position(&self, paths: &[Held]) -> Option<usize> {
         let name = self.0.as_os_str().as_bytes();
-        let known = paths.iter().rposition(|p| p.as_bytes() == name);
-        known.map(|i| paths.swap_remove(i)).is_some()
+        paths.iter().rposition(|held| held.path.as_bytes() == name)
     }
 }
 
 impl Drop for ScratchFile {
     fn drop(&mut self) {
-        let _ = edit(|paths| {
-            if self.forget(paths) {
-                std::fs::remove_file(&self.0)?;
-            }
-            Ok(())
-        });
+        let _ = edit(
+            |paths| match self.position(paths).map(|i| paths.swap_remove(i)) {
+                Some(held) if held.in_place() => std::fs::remove_file(&self.0),
+                _ => Ok(()),
+            },
+        );
     }
 }

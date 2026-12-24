@@ -530,16 +530,11 @@ impl Run {
         })();
         let conversion = match result {
             Ok(c) => c,
-            Err(e) => {
-                if !fs::symlink_metadata(output).is_ok_and(|m| same(&created, &m)) {
-                    guard.keep()?;
-                }
-                if e.kind() == io::ErrorKind::AlreadyExists {
-                    self.exists(&dest);
-                    return Ok(());
-                }
-                return Err(e);
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                self.exists(&dest);
+                return Ok(());
             }
+            Err(e) => return Err(e),
         };
         guard.keep()?;
         if !same(&created, &fs::symlink_metadata(&dest)?) {

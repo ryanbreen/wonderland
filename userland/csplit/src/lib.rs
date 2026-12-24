@@ -11,7 +11,7 @@ use std::{
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     process::ExitCode,
 };
 
@@ -191,13 +191,24 @@ impl Outputs<'_> {
         self.created += 1;
         let result = action(&mut f);
         f.flush()?;
-        let len = f.get_ref().metadata()?.len();
-        drop(f);
+        let written = f.get_ref().metadata()?;
+        let len = written.len();
         if len == 0 && self.elide {
-            fs::remove_file(path)?;
+            // Another program's file at the path stays.
+            let now = fs::symlink_metadata(&path);
+            let id = |m: &fs::Metadata| (m.dev(), m.ino());
+            if now.is_ok_and(|now| now.is_symlink() || id(&now) == id(&written)) {
+                fs::remove_file(path)?;
+            }
             self.created -= 1;
             self.pieces.pop();
-        } else if !self.quiet {
+            return result;
+        }
+        drop(f);
+        if let Some(piece) = self.pieces.last() {
+            piece.settle()?;
+        }
+        if !self.quiet {
             writeln!(counts, "{len}")?;
         }
         result

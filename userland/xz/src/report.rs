@@ -263,7 +263,7 @@ impl Totals {
                 )?
             }
         }
-        Ok(())
+        out.flush()
     }
 }
 
