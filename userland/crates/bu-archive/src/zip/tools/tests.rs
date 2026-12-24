@@ -215,3 +215,59 @@ fn a_part_is_never_larger_than_its_limit() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Counts what an archive takes, without its bytes.
+struct Tally(u64);
+impl Write for Tally {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        self.0 += data.len() as u64;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_part_counts_offsets_beyond_4_gib() {
+    let path = std::env::temp_dir().join(format!("zipsplit-far-{}", std::process::id()));
+    let file = File::create(&path).unwrap();
+    // The data is a hole that every member shares.
+    file.set_len(1 << 32).unwrap();
+    let half = 1 << 31;
+    // Two halves push what follows them out of reach of 32 bits. A member of 4 GiB has
+    // the wide fields already.
+    for sizes in [&[half, half, 10, 10][..], &[10, half, half], &[1 << 32, 10]] {
+        let item = |&size: &u64| {
+            let item = Item::new(b"a".to_vec(), Input::Stdin, 0o100644, 946684800, 0);
+            let mut entry = item.unwrap().entry;
+            (entry.size, entry.compressed) = (size, size);
+            Item::original(entry)
+        };
+        let mut archive = Archive {
+            items: sizes.iter().map(item).collect(),
+            comment: b"note".to_vec(),
+            source: Some(Source::new(File::open(&path).unwrap()).unwrap()),
+            ..Default::default()
+        };
+        let all: Vec<usize> = (0..sizes.len()).collect();
+        let mut tally = Tally(0);
+        archive
+            .write(record::Output::Stream(&mut tally), &all)
+            .unwrap();
+        let source = archive.source.as_mut().unwrap();
+        let costs: Result<Vec<_>> = archive.items.iter().map(|i| i.cost(source)).collect();
+        let costs = costs.unwrap();
+        // The order in which a part gets its members does not matter.
+        for spare in [0, 1, 1000] {
+            let mut part = record::Part::default();
+            let mut take = |&i: &usize| part.take(i, &costs, 4, tally.0 + spare);
+            assert!(all.iter().rev().all(&mut take), "{sizes:?}");
+            assert_eq!(part.indices, all);
+        }
+        let mut part = record::Part::default();
+        let mut take = |&i: &usize| part.take(i, &costs, 4, tally.0 - 1);
+        assert!(!all.iter().all(&mut take), "{sizes:?}");
+    }
+    fs::remove_file(path).unwrap();
+}

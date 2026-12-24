@@ -180,6 +180,70 @@ fn header(e: &Member, wide: bool, place: Option<(u16, u64)>, extra: &[u8]) -> Re
     Ok(h)
 }
 
+/// Whether the end of an archive in one file needs ZIP64 records.
+fn long_end(count: u64, start: u64, size: u64, wide: bool) -> bool {
+    wide || count >= u16::MAX as u64 || start >= LIMIT || size >= LIMIT
+}
+/// What a copy of an entry takes in a new archive.
+pub(super) struct Cost {
+    /// The local header, the data, and what stands behind them.
+    data: u64,
+    /// The central header, with an offset of 32 bits.
+    central: u64,
+    wide: bool,
+}
+impl Cost {
+    pub fn total(&self) -> u64 {
+        self.data + self.central
+    }
+}
+/// Entries that go to one new archive, in the order of the old one.
+#[derive(Default)]
+pub(super) struct Part {
+    pub indices: Vec<usize>,
+    data: u64,
+    central: u64,
+    wide: bool,
+}
+impl Part {
+    /// Add an entry if the archive then has at most `limit` bytes.
+    pub fn take(&mut self, index: usize, costs: &[Cost], comment: usize, limit: u64) -> bool {
+        let new = &costs[index];
+        let (data, central) = (self.data + new.data, self.central + new.central);
+        let wide = self.wide || new.wide;
+        let count = self.indices.len() as u64 + 1;
+        let size = |central| {
+            let end = if long_end(count, data, central, wide) {
+                56 + 20 + 22
+            } else {
+                22
+            };
+            data + central + end + comment as u64
+        };
+        if size(central) > limit {
+            return false;
+        }
+        let at = self.indices.partition_point(|&i| i < index);
+        // An offset of 64 bits adds 8 bytes to a central header, and 4 more if it has
+        // no ZIP64 field yet. Only a limit this near needs to know how many there are.
+        if data >= LIMIT && size(central + 12 * count) > limit {
+            let (before, after) = self.indices.split_at(at);
+            let (mut offset, mut longer) = (0, central);
+            for &i in before.iter().chain([&index]).chain(after) {
+                if offset >= LIMIT {
+                    longer += if costs[i].wide { 8 } else { 12 };
+                }
+                offset += costs[i].data;
+            }
+            if size(longer) > limit {
+                return false;
+            }
+        }
+        self.indices.insert(at, index);
+        (self.data, self.central, self.wide) = (data, central, wide);
+        true
+    }
+}
 /// The records at the end of an archive in one file.
 fn finish(
     out: &mut dyn Write,
@@ -189,7 +253,7 @@ fn finish(
     wide: bool,
     comment: &[u8],
 ) -> Result<()> {
-    if wide || count >= u16::MAX as u64 || start >= LIMIT || size >= LIMIT {
+    if long_end(count, start, size, wide) {
         out.write_all(b"PK\x06\x06")?;
         out.write_all(&44u64.to_le_bytes())?;
         out.write_all(&[45, 3, 45, 0])?;
@@ -656,8 +720,7 @@ impl Item {
             self.entry.size
         }
     }
-    /// The bytes that a copy takes in a new archive, with its headers.
-    pub fn cost(&self, source: &mut Source) -> Result<u64> {
+    pub fn cost(&self, source: &mut Source) -> Result<Cost> {
         let e = &self.entry;
         let wide = e.size.max(e.compressed) >= LIMIT;
         let tail = match (sealed(e), wide) {
@@ -667,7 +730,11 @@ impl Item {
         };
         let local = header(e, wide, None, &kept_fields(e, source)?)?;
         let central = header(e, wide, Some((0, 0)), &without_zip64(&e.extra)?)?;
-        Ok((local.len() + central.len()) as u64 + tail + e.compressed)
+        Ok(Cost {
+            data: local.len() as u64 + e.compressed + tail,
+            central: central.len() as u64,
+            wide,
+        })
     }
     fn emit(
         &mut self,

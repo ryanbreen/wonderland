@@ -136,9 +136,7 @@ fn place(name: &OsStr, data: &[u8], samples: &[(u64, u64)]) -> io::Result<bool> 
         }
         // A link that leads to no file yet stays, and its target is made.
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            while let Ok(target) = fs::read_link(&path) {
-                path = path.parent().map(|dir| dir.join(&target)).unwrap_or(target);
-            }
+            path = crate::landing(&path);
         }
         Err(e) => return Err(e),
     }

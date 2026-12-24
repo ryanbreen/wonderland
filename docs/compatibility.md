@@ -53,7 +53,7 @@ the one that these cases were run from.
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | 4.10.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.8 | 3.10 | diffutils 1:3.8-4 | 49 | `cmp diff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 82 | `patch` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 85 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.08.2 | 1.07.1 | unknown (Homebrew) | 50 | `bc dc` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 3 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 57 | `m4` |
@@ -186,7 +186,7 @@ cases are to be captured again from Debian stable's.
 | `halt` | sysvinit 3.06 (2) | 3.14 |  |
 | `hd` | util-linux 2.38.1 (5) | 2.41.5 |  |
 | `hexdump` | util-linux 2.38.1 (7) | 2.41.5 |  |
-| `patch` | GNU patch 2.7.6 (82) | 2.8 |  |
+| `patch` | GNU patch 2.7.6 (85) | 2.8 |  |
 | `poweroff` | sysvinit 3.06 (1) | 3.14 |  |
 | `reboot` | sysvinit 3.06 (2) | 3.14 |  |
 | `reset` | GNU ncurses 6.4 (1) | 6.5+20250216 |  |

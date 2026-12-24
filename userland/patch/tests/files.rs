@@ -124,7 +124,7 @@ fn merge_with_context() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// The reference leaves the output empty in the first four runs.
+/// The reference leaves an older output empty in all runs but the last.
 #[test]
 fn an_output_that_stays() {
     use std::os::unix::fs::{symlink, PermissionsExt};
@@ -158,6 +158,13 @@ fn an_output_that_stays() {
     assert_eq!(run(&absent, &["-o", "kept"]), all_old(1));
     let refuse = ["--read-only=fail", "-o", "kept"];
     assert_eq!(run(&edit("f"), &refuse), all_old(1));
+    // The file that the command line names is not there. The reference returns 0 for a
+    // change of the mode alone.
+    let mode = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n";
+    let gone = "diff --git a/f b/f\ndeleted file mode 100644\n";
+    for delta in [mode, gone, &edit("f")] {
+        assert_eq!(run(delta, &["-o", "kept", "absent"]), all_old(1), "{delta}");
+    }
     // Another file's text does not replace a file whose own patch was refused.
     let both = edit("h") + &edit("l");
     assert_eq!(run(&both, &["-o", "h"]), all_old(1));

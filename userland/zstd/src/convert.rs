@@ -231,8 +231,10 @@ impl<'a> Run<'a> {
             streams.extend(open(io::stdin().as_fd().try_clone_to_owned()));
         }
         // What standard input holds goes to standard output unless -o is given.
+        // A test writes no results.
         let piped = matches!(self.o.output, Output::Beside) && !streams.is_empty();
-        if piped || matches!(self.o.output, Output::Stdout) {
+        let writes = piped || matches!(self.o.output, Output::Stdout);
+        if writes && self.o.mode != Mode::Test {
             streams.extend(open(io::stdout().as_fd().try_clone_to_owned()));
         }
         // A terminal or /dev/null can serve as several files. An input that was

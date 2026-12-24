@@ -177,7 +177,8 @@ Show a result for each file instead of one for all.
 Add a line of comma-separated values for each input to a file: sizes, settings, time, ratio, and speed.
 A new file gets a header first. Inputs and results in other formats get no line.
 The file must not be an input, a dictionary, or a result of the same run, standard output and pipes included:
-that is an error, and nothing is done. An input that is missing stays missing if the file has its name.
+that is an error, and nothing is done. With \-t, standard output is free for the lines, as there are no
+results. An input that is missing stays missing if the file has its name.
 Only a device such as /dev/null can be both. Other versions of zstd can mix the lines with the data.
 .SH FRAMES
 .TP

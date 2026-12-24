@@ -976,7 +976,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             continue;
         }
         if output.is_some() {
-            if !refused {
+            // A file that is not there gives no text, unless the patch makes it.
+            if !refused && (exists || creating || !bytes.is_empty()) {
                 combined.get_or_insert_default().extend(bytes);
             }
             continue;
@@ -1000,10 +1001,12 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 publish(&path, &source, exists.then_some(&target), time)?;
             }
         }
+        // A mode applies also when hunks are rejected, as in the reference.
+        let mut mode = mode.filter(|_| !dest_null && (exists || !failed));
         if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
+            mode = None;
             if exists {
                 fs::remove_file(&target)?;
-                mode = None;
                 removed.push(shown);
             }
         } else if bytes != source || !exists && !failed || mode.is_some() && target.is_symlink() {
@@ -1048,7 +1051,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             });
             replace(&target, &bytes, exists.then_some(&target), time)?;
         }
-        if let Some(bits) = mode.filter(|_| !failed && !dest_null) {
+        if let Some(bits) = mode {
             fs::set_permissions(&target, fs::Permissions::from_mode(bits))?;
         }
     }
@@ -1076,6 +1079,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                     }
                 } else if !regular || combined.is_some() {
                     write_output(path, &combined.unwrap_or_default()).map_err(created(name))?;
+                } else if status == 0 {
+                    // Every other reason has been given.
+                    let why = b", as no file was read for it";
+                    s.say(&[b"Not writing file ", &s.quoted(name), why])?;
+                    status = 1;
                 }
             }
             None => {}

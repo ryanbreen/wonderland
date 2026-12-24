@@ -476,6 +476,21 @@ fn a_trace_adds_nothing_to_a_file_that_the_run_needs() {
     let got = run(&["--trace=out", "-", "dict"], out.into());
     assert_eq!(got.status.code(), Some(1), "{got:?}");
     assert_eq!(dir.read("out"), b"");
+    // A test writes no results, so the trace can have standard output.
+    dir.zstd(&["-qf", "log", "-o", "good.zst"]);
+    for (args, inputs) in [
+        (&["-t", "--trace=/dev/stdout", "-", "good.zst"][..], 2),
+        (&["-t", "--trace=/dev/stdout", "-"], 1),
+        (&["-tc", "--trace=/dev/stdout", "good.zst"], 1),
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_zstd"));
+        cmd.args(args).current_dir(&dir.0);
+        cmd.stdin(fs::File::open(dir.0.join("good.zst")).unwrap());
+        let got = cmd.output().unwrap();
+        assert!(got.status.success(), "{got:?}");
+        let lines = got.stdout.iter().filter(|&&b| b == b'\n').count();
+        assert_eq!(lines, 1 + inputs, "{got:?}");
+    }
     // A pipe can hold only one of the two. Nothing opens it, or this would wait.
     let made = Command::new("mkfifo").arg(dir.0.join("pipe")).status();
     assert!(made.unwrap().success());

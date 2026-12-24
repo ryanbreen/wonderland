@@ -561,6 +561,9 @@
     {"id": "git-mode-link", "argv": ["-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "l"]},
     {"id": "git-mode-follow", "argv": ["-p1", "--follow-symlinks"], "source": "gnu", "fixture": "linked", "tree": ["f", "l"]},
     {"id": "git-mode-output", "argv": ["-p1", "-o", "-"], "source": "gnu", "fixture": "linked", "tree": ["f"]},
-    {"id": "git-mode-verbose", "argv": ["-p1", "-b", "--verbose"], "source": "gnu", "fixture": "linked", "tree": ["f", "f.orig"]}
+    {"id": "git-mode-verbose", "argv": ["-p1", "-b", "--verbose"], "source": "gnu", "fixture": "linked", "tree": ["f", "f.orig"]},
+    {"id": "git-mode-reject", "argv": ["-f", "-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "f.orig", "f.rej"]},
+    {"id": "git-mode-follow-reject", "argv": ["-f", "-p1", "--follow-symlinks"], "source": "gnu", "fixture": "linked", "tree": ["f", "l", "l.rej"]},
+    {"id": "git-create-remove", "argv": ["-E", "-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "new"]}
   ]
 }
