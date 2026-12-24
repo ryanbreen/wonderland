@@ -144,6 +144,17 @@
         "bt-missing-1b"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "descriptor-not-open",
+      "argv": [
+        "-a",
+        "-p",
+        "1",
+        "-d",
+        "99999"
+      ],
+      "source": "gnu"
     }
   ]
 }

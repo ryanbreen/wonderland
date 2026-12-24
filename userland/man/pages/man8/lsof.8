@@ -97,7 +97,9 @@ After its number a descriptor has r, w, or u for reading, writing, or both, and
 then a lock: R or W for a whole file, and r or w for a part. DEVICE of an
 Internet socket is its inode, and of a UNIX domain socket the kernel's address.
 .SH EXIT STATUS
-0 if everything asked for was found, and 1 if not or after an error.
+0 if everything asked for was found, and 1 if not or after an error. A process,
+user, command, or file name that selects nothing was not found. Descriptors that
+nothing has open do not count, as in other versions.
 .SH LIMITS
 Host names come from hosts(5) alone, without a query to a name server.
 The options \-b, \-e, \-E, \-S, and \-O, and the letters of \-f and +f that show the
