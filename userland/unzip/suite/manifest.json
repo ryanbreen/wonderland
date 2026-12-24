@@ -154,7 +154,7 @@
     {
       "id": "truncate",
       "argv": [
-        "-q",
+        "-tq",
         "-"
       ],
       "source": "manual",
@@ -162,7 +162,7 @@
         "seed": 1,
         "count": 3,
         "mutation": "truncate",
-        "status": 2,
+        "status": 9,
         "steps": 100000,
         "memory": 33554432
       }
@@ -170,7 +170,7 @@
     {
       "id": "length",
       "argv": [
-        "-q",
+        "-tq",
         "-"
       ],
       "source": "manual",
@@ -178,7 +178,7 @@
         "seed": 1,
         "count": 3,
         "mutation": "length",
-        "status": 2,
+        "status": 1,
         "steps": 100000,
         "memory": 33554432,
         "offset": 22
@@ -187,7 +187,7 @@
     {
       "id": "flip",
       "argv": [
-        "-q",
+        "-tq",
         "-"
       ],
       "source": "manual",
@@ -225,7 +225,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2001-1268-parent",
       "tree": [
         "dest",
@@ -240,7 +240,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2001-1269-rooted",
       "tree": [
         "dest",
@@ -255,7 +255,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2003-0282-split-dots",
       "tree": [
         "dest",
@@ -315,7 +315,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2014-8139-short-extra",
       "tree": [
         "dest",
@@ -330,7 +330,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2014-8140-extra-size",
       "tree": [
         "dest",
@@ -360,7 +360,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2014-9636-stored-size",
       "tree": [
         "dest",
@@ -390,7 +390,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2018-1000035-encrypted",
       "tree": [
         "dest",
@@ -448,7 +448,7 @@
         "-l",
         "a.zip"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2018-18384-list-sizes",
       "tree": [
         "dest",
@@ -458,12 +458,10 @@
     {
       "id": "cve-2021-4217-unicode-name",
       "argv": [
-        "-q",
-        "a.zip",
-        "-d",
-        "dest"
+        "-l",
+        "a.zip"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2021-4217-unicode-name",
       "tree": [
         "dest",
@@ -476,7 +474,7 @@
         "-lqq",
         "a.zip"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2022-0529-odd-name"
     },
     {
@@ -485,7 +483,7 @@
         "-p",
         "a.zip"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2022-0530-odd-local-name"
     },
     {
@@ -495,7 +493,7 @@
         "a.zip",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2005-4667-long-argument"
     },
     {
@@ -647,6 +645,77 @@
         "dest"
       ],
       "fixture": "damaged-link-sealed"
-    }
+    },
+    {"id": "test", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "tree"},
+    {"id": "test-quiet", "argv": ["-tq", "z.zip", "d/*"], "source": "gnu", "fixture": "tree"},
+    {"id": "test-silent", "argv": ["-tqq", "z.zip"], "source": "gnu", "fixture": "tree"},
+    {"id": "verbose", "argv": ["-v", "z.zip"], "source": "gnu", "fixture": "tree"},
+    {"id": "verbose-chosen", "argv": ["-vq", "z.zip", "numbers", "d/*"], "source": "gnu", "fixture": "tree"},
+    {"id": "exclude", "argv": ["z.zip", "-x", "d/*", "-d", "dest"], "source": "gnu", "fixture": "tree", "tree": ["dest"]},
+    {"id": "exclude-listed", "argv": ["-l", "z.zip", "*.txt", "-x", "hello.txt", "nosuch"], "source": "gnu", "fixture": "tree"},
+    {"id": "unmatched", "argv": ["-p", "z.zip", "hello.txt", "nosuch"], "source": "gnu", "fixture": "tree"},
+    {"id": "unmatched-all", "argv": ["-t", "z.zip", "nosuch"], "source": "gnu", "fixture": "tree"},
+    {"id": "show", "argv": ["-c", "z.zip", "d/u*", "hello.txt"], "source": "gnu", "fixture": "tree"},
+    {"id": "show-quiet", "argv": ["-cq", "z.zip", "d/u*", "hello.txt"], "source": "gnu", "fixture": "tree"},
+    {"id": "comment", "argv": ["-z", "z.zip"], "source": "gnu", "fixture": "tree"},
+    {"id": "late-option", "argv": ["-l", "z.zip", "-q"], "source": "gnu", "fixture": "tree"},
+    {"id": "fold", "argv": ["-lC", "z.zip", "HELLO*"], "source": "gnu", "fixture": "tree"},
+    {"id": "components", "argv": ["-lW", "z.zip", "d/*"], "source": "gnu", "fixture": "tree"},
+    {"id": "spelled", "argv": ["-l", "z", "hello.txt"], "source": "gnu", "fixture": "tree"},
+    {"id": "turned-off", "argv": ["-q-q", "-l", "z.zip", "hello.txt"], "source": "gnu", "fixture": "tree"},
+    {"id": "from-variable", "argv": ["z.zip", "hello.txt"], "source": "gnu", "fixture": "tree", "env": {"UNZIP": "-qq -l"}},
+    {"id": "from-second-variable", "argv": ["z.zip", "hello.txt"], "source": "gnu", "fixture": "tree", "env": {"UNZIPOPT": "-p"}},
+    {"id": "missing", "argv": ["-t", "absent"], "source": "gnu", "fixture": "tree"},
+    {"id": "missing-pattern", "argv": ["-l", "absent*"], "source": "gnu", "fixture": "tree"},
+    {"id": "like-zipinfo", "argv": ["-Z1", "z.zip", "d/*"], "source": "gnu", "fixture": "tree"},
+    {"id": "like-zipinfo-apart", "argv": ["-Z", "-2ht", "z.zip"], "source": "gnu", "fixture": "tree"},
+    {"id": "stamp", "argv": ["-T", "z.zip"], "source": "gnu", "fixture": "tree", "tree": [{"path": "z.zip", "mtime": true}]},
+    {"id": "no-directories", "argv": ["-j", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "tree", "tree": ["dest"]},
+    {"id": "keep", "argv": ["-n", "z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "replace", "argv": ["-o", "z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "update", "argv": ["-uo", "z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "freshen", "argv": ["-fo", "z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "freshen-listed", "argv": ["-f", "z.zip", "hello.txt"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "backup", "argv": ["-Bo", "z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "ask", "argv": ["z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "ask-end", "argv": ["z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "ask-all", "argv": ["z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "ask-none", "argv": ["z.zip"], "source": "gnu", "fixture": "present", "tree": [{"path": "hello.txt", "mtime": true}, {"path": "numbers", "mtime": true}, {"path": "d/unix.txt", "mtime": true}, "hello.txt~", "numbers~", "new", "d"]},
+    {"id": "damaged", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "damaged"},
+    {"id": "damaged-pipe", "argv": ["-p", "z.zip"], "source": "gnu", "fixture": "damaged"},
+    {"id": "damaged-extract", "argv": ["z.zip"], "source": "gnu", "fixture": "damaged"},
+    {"id": "unsupported", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "unsupported"},
+    {"id": "unsupported-extract", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "unsupported", "tree": ["dest"]},
+    {"id": "text", "argv": ["-a", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "text-members", "tree": ["dest"]},
+    {"id": "text-all", "argv": ["-aap", "z.zip"], "source": "gnu", "fixture": "text-members"},
+    {"id": "text-none", "argv": ["-bp", "z.zip"], "source": "gnu", "fixture": "text-members"},
+    {"id": "password", "argv": ["-P", "secret", "-t", "z.zip"], "source": "gnu", "fixture": "locked"},
+    {"id": "password-wrong", "argv": ["-P", "wrong", "-t", "z.zip"], "source": "gnu", "fixture": "locked"},
+    {"id": "password-none", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "locked"},
+    {"id": "comments", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "comments"},
+    {"id": "comments-verbose", "argv": ["-v", "z.zip"], "source": "gnu", "fixture": "comments"},
+    {"id": "names", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "names", "tree": ["dest"]},
+    {"id": "names-kept", "argv": ["-V^", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "names", "tree": ["dest"]},
+    {"id": "outside", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "outside", "tree": ["dest", "up", "b"]},
+    {"id": "lowercase", "argv": ["-L", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "cases", "tree": ["dest"]},
+    {"id": "lowercase-all", "argv": ["-LLl", "z.zip"], "source": "gnu", "fixture": "cases"},
+    {"id": "unicode-escaped", "argv": ["-Ul", "z.zip"], "source": "gnu", "fixture": "unicode"},
+    {"id": "unicode-ignored", "argv": ["-UUl", "z.zip"], "source": "gnu", "fixture": "unicode"},
+    {"id": "unicode", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "unicode"},
+    {"id": "methods", "argv": ["-v", "z.zip"], "source": "gnu", "fixture": "methods"},
+    {"id": "set-id", "argv": ["-K", "z.zip", "-d", "dest"], "source": "gnu", "fixture": "set-id", "tree": ["dest"]},
+    {"id": "set-id-cleared", "argv": ["z.zip", "-d", "dest"], "source": "gnu", "fixture": "set-id", "tree": ["dest"]},
+    {"id": "systems", "argv": ["z.zip", "*a*", "FAT.TXT", "RUN.EXE", "DIR", "-x", "*char*", "LABEL", "-d", "dest"], "source": "gnu", "fixture": "systems", "tree": ["dest"]},
+    {"id": "front", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "front"},
+    {"id": "short-directory", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "short-directory"},
+    {"id": "void", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "void"},
+    {"id": "no-archive", "argv": ["text.zip"], "source": "gnu", "fixture": "void"},
+    {"id": "no-archive-pipe", "argv": ["-p", "text.zip"], "source": "gnu", "fixture": "void"},
+    {"id": "several", "argv": ["-tqq", "x*.zip"], "source": "gnu", "fixture": "several"},
+    {"id": "several-one", "argv": ["-t", "y*.zip"], "source": "gnu", "fixture": "several"},
+    {"id": "option-unknown", "argv": ["-y", "z.zip"], "source": "manual", "fixture": "tree"},
+    {"id": "option-together", "argv": ["-n", "-f", "z.zip"], "source": "manual", "fixture": "tree"},
+    {"id": "option-pager", "argv": ["-M", "z.zip"], "source": "manual", "fixture": "tree"},
+    {"id": "help", "argv": ["-h"], "source": "manual", "fixture": "tree"}
   ]
 }

@@ -1,0 +1,559 @@
+//! What an archive says about itself, read so that one damaged part does not
+//! hide the rest. The other ZIP tools write archives, and refuse a damaged
+//! one as a whole; unzip reports each part and goes on with the next.
+//!
+//! Field numbers are those of PKWARE APPNOTE 6.3.10. What goes wrong in which
+//! words comes from captures of archives with one field changed.
+use super::*;
+use crate::zip::directory::{at, long, short, take, wide, DESCRIPTOR};
+use std::io::SeekFrom;
+
+/// The version of the format that a member may ask for, times ten.
+const VERSION: u16 = 63;
+/// An archive without its last record is none, or not whole.
+pub(super) const NO_END: &[u8] = b"  End-of-central-directory signature not found.  Either this file is not
+  a zipfile, or it constitutes one disk of a multi-part archive.  In the
+  latter case the central directory and zipfile comment will be found on
+  the last disk(s) of this archive.
+";
+
+pub(super) struct Found {
+    /// The member, whose name is the one to list, match, and extract.
+    pub entry: Member,
+    /// The name as the central directory has it.
+    raw: Vec<u8>,
+    /// Its place in the directory, from 1.
+    number: usize,
+    /// -L changed the case of the name.
+    pub lower: bool,
+    /// What to say before the member is used.
+    pub notes: Vec<Note>,
+    /// The directory has a Unicode name that is not for this member.
+    pub misnamed: Option<Note>,
+    /// The directory has extra fields for it.
+    pub extended: bool,
+    /// Why there is no way to its data.
+    pub flaw: Option<Note>,
+    /// Why this program can't unpack it.
+    pub unsupported: Option<String>,
+    /// Damage to an extra field, which only a test reports.
+    pub fields: Option<String>,
+    pub accessed: Option<i64>,
+    pub owner: Option<(u32, u32)>,
+}
+
+#[derive(Default)]
+pub(super) struct Survey {
+    pub entries: Vec<Found>,
+    pub comment: Vec<u8>,
+    pub notes: Vec<Note>,
+    /// Why there are no totals: the directory ends too early.
+    pub broken: Option<Note>,
+    /// How many members the last record gives.
+    pub count: u64,
+    /// The numbers of this volume and of the one where the directory starts.
+    pub volumes: (u32, u32),
+    /// The archive has no members and says so.
+    pub empty: bool,
+    /// Where the directory starts.
+    start: u64,
+    /// How far all offsets are off.
+    shift: i64,
+}
+
+/// The extra fields of a header, §4.5, as far as they can be read.
+#[derive(Default)]
+struct Fields<'a> {
+    zip64: Option<&'a [u8]>,
+    modified: Option<i64>,
+    accessed: Option<i64>,
+    owner: Option<(u32, u32)>,
+    unicode: Option<&'a [u8]>,
+    damage: Option<String>,
+}
+impl<'a> Fields<'a> {
+    fn read(mut data: &'a [u8]) -> Self {
+        let mut f = Self::default();
+        let time = |v: &[u8], i: usize| i64::from(long(v, i) as i32);
+        while data.len() >= 4 {
+            let (id, len) = (short(data, 0), usize::from(short(data, 2)));
+            let rest = &data[4..];
+            let Some((v, next)) = rest.split_at_checked(len) else {
+                f.damage = Some(format!(
+                    "EF block length ({len} bytes) exceeds remaining EF data ({} bytes)",
+                    rest.len()
+                ));
+                return f;
+            };
+            match (id, len) {
+                (1, _) => f.zip64 = f.zip64.or(Some(v)),
+                // §4.6, universal time. The flags say which times a local
+                // header has; a central one has at most the first.
+                (0x5455, 1..) => {
+                    let mut times = v[1..].chunks_exact(4);
+                    f.modified = (v[0] & 1 != 0).then(|| times.next()).flatten().map(|t| time(t, 0));
+                    f.accessed = (v[0] & 2 != 0).then(|| times.next()).flatten().map(|t| time(t, 0));
+                }
+                // Info-ZIP's old Unix field, and the one after it.
+                (0x5855, 8..) => {
+                    f.accessed = f.accessed.or(Some(time(v, 0)));
+                    f.modified = f.modified.or(Some(time(v, 4)));
+                    if len >= 12 {
+                        f.owner = f.owner.or(Some((short(v, 8).into(), short(v, 10).into())));
+                    }
+                }
+                (0x7855, 4..) => f.owner = Some((short(v, 0).into(), short(v, 2).into())),
+                (0x7875, 1..) if v[0] == 1 => f.owner = owner(&v[1..]).or(f.owner),
+                (0x7075, _) => f.unicode = Some(v),
+                _ => (),
+            }
+            data = next;
+        }
+        f
+    }
+    /// A size or an offset: §4.5.3 keeps those that need it in the extra field,
+    /// in the order of the header.
+    fn expand(&mut self, n: u32) -> u64 {
+        let wide_one = (n == u32::MAX)
+            .then_some(self.zip64.as_mut())
+            .flatten()
+            .and_then(|rest| take(rest, 8).ok());
+        wide_one.map_or(n.into(), |v| wide(v, 0))
+    }
+}
+
+/// Info-ZIP's Unix field of any width: the size of a number and the number,
+/// first for the user and then for the group.
+fn owner(mut v: &[u8]) -> Option<(u32, u32)> {
+    let mut id = || {
+        let len = take(&mut v, 1).ok()?[0];
+        let digits = take(&mut v, len.into()).ok()?;
+        let n = digits.iter().rev().try_fold(0u64, |n, &b| Some(n.checked_mul(256)? | u64::from(b)));
+        u32::try_from(n?).ok()
+    };
+    Some((id()?, id()?))
+}
+
+/// The methods that this program can't unpack, with the names that the
+/// reference has for some of them.
+fn unsupported(method: u16) -> Option<String> {
+    let name = match method {
+        0 | 8 | 12 | 14 | 95 => return None,
+        1 => "shrink",
+        2..=5 => "reduce",
+        6 => "implode",
+        7 => "tokenize",
+        9 => "deflate64",
+        10 => "DCL implode",
+        18 => "IBM/Terse",
+        19 => "IBM LZ77",
+        97 => "WavPack",
+        98 => "PPMd",
+        _ => return Some(format!("unsupported compression method {method}")),
+    };
+    Some(format!("`{name}' method not supported"))
+}
+
+/// The name in a Unicode field, §4.6.9. It counts only for the name whose
+/// checksum it has. -UU does without it. Like any name it can be any bytes.
+fn checked<'a>(
+    field: Option<&'a [u8]>,
+    raw: &[u8],
+    o: &Options,
+) -> std::result::Result<Option<&'a [u8]>, Note> {
+    let Some(field) = field.filter(|_| o.unicode < 2) else {
+        return Ok(None);
+    };
+    let name = field.split_at_checked(5).and_then(|(head, name)| {
+        let good = head[0] == 1 && long(head, 1) == bu_crc::crc32(0, raw);
+        name.split(|&b| b == 0).next().filter(|s| good && !s.is_empty())
+    });
+    let text = b"\nwarning:  Unicode Path checksum invalid\n";
+    name.map(Some).ok_or_else(|| Note(text.to_vec(), 0))
+}
+
+/// Characters outside ASCII as -U writes them.
+fn escaped(name: &[u8]) -> Vec<u8> {
+    let mut out = String::new();
+    for c in String::from_utf8_lossy(name).chars() {
+        match u32::from(c) {
+            0..0x80 => out.push(c),
+            n @ 0x80..0x1_0000 => out.push_str(&format!("#U{n:04x}")),
+            n => out.push_str(&format!("#L{n:06x}")),
+        }
+    }
+    out.into_bytes()
+}
+
+/// The next member of the directory, §4.3.12.
+fn member(data: &mut &[u8], number: usize, o: &Options) -> Option<Found> {
+    let h = take(data, 46).ok()?;
+    let raw = take(data, short(h, 28).into()).ok()?;
+    let extra = take(data, short(h, 30).into()).ok()?;
+    let comment = take(data, short(h, 32).into()).ok()?;
+    let mut fields = Fields::read(extra);
+    let size = fields.expand(long(h, 24));
+    let compressed = fields.expand(long(h, 20));
+    let offset = fields.expand(long(h, 42));
+    let (creator, needed) = (short(h, 4), short(h, 6));
+    let (flags, method) = (short(h, 8), short(h, 10));
+    let external = long(h, 38);
+    // §4.4.17 has no NUL in a name, and the reference reads up to one.
+    let mut name = raw.split(|&b| b == 0).next()?.to_vec();
+    let mut misnamed = None;
+    match checked(fields.unicode, raw, o) {
+        Ok(Some(better)) if o.unicode == 1 => name = escaped(better),
+        Ok(Some(better)) => name = better.to_vec(),
+        Ok(None) => (),
+        Err(note) => misnamed = Some(note),
+    }
+    let system = creator >> 8;
+    // The systems whose names -L changes, from a capture of all of them.
+    let lower = o.lower > 1 || o.lower == 1 && matches!(system, 0 | 2 | 4 | 9 | 10 | 15 | 17);
+    if lower {
+        name.make_ascii_lowercase();
+    }
+    let version = needed & 0xff;
+    let too_new = (version > VERSION).then(|| {
+        let (major, minor) = (version / 10, version % 10);
+        let (ours, part) = (VERSION / 10, VERSION % 10);
+        format!("need PK compat. v{major}.{minor} (can do v{ours}.{part})")
+    });
+    // §4.4.4: strong encryption, and a directory without its values.
+    let sealed = flags & (1 << 6 | 1 << 13) != 0;
+    let strong = sealed.then(|| "strong encryption is not supported".to_string());
+    let unix = external >> 16;
+    let link = matches!(system, 3 | 19) && unix & TYPE == SYM && size != 0;
+    let kind = if name.ends_with(b"/") {
+        DIR
+    } else if link {
+        SYM
+    } else {
+        FILE
+    };
+    Some(Found {
+        entry: Member {
+            creator,
+            needed,
+            attr: short(h, 36),
+            external,
+            extra: Vec::new(),
+            local_extra: (0, 0),
+            name,
+            comment: comment.to_vec(),
+            flags,
+            method,
+            offset,
+            compressed,
+            size,
+            crc: long(h, 16),
+            kind,
+            modified: fields.modified,
+            dos: long(h, 12),
+        },
+        raw: raw.to_vec(),
+        number,
+        lower,
+        notes: Vec::new(),
+        misnamed,
+        extended: !extra.is_empty(),
+        flaw: None,
+        unsupported: too_new.or(strong).or_else(|| unsupported(method)),
+        fields: fields.damage,
+        accessed: fields.accessed,
+        owner: fields.owner,
+    })
+}
+
+impl Survey {
+    /// None: there is no end record. `name` is for the notes.
+    pub fn read(
+        r: &mut (impl Read + Seek),
+        work: &mut Work,
+        name: &[u8],
+        o: &Options,
+    ) -> Result<Option<Self>> {
+        let mut s = Self::default();
+        let Some(end) = s.end(r, work, name)? else {
+            return Ok(None);
+        };
+        if !s.empty && o.mode != Mode::Comment {
+            s.central(r, work, end, o)?;
+        }
+        Ok(Some(s))
+    }
+
+    fn note(&mut self, status: u8, parts: &[&[u8]]) {
+        self.notes.push(Note(parts.concat(), status));
+    }
+
+    /// Find the last record, §4.3.16, and with it the directory. Gives the
+    /// end of the directory.
+    fn end(
+        &mut self,
+        r: &mut (impl Read + Seek),
+        work: &mut Work,
+        name: &[u8],
+    ) -> Result<Option<(u64, u16)>> {
+        let eof = r.seek(SeekFrom::End(0))?;
+        let tail_len = eof.min(22 + u64::from(u16::MAX));
+        work.charge(tail_len + 1)?;
+        r.seek(SeekFrom::Start(eof - tail_len))?;
+        let tail = bytes(r, tail_len, 22 + usize::from(u16::MAX))?;
+        // The comment should end with the file. Failing that, something was
+        // added behind the archive, and the last record in sight is meant.
+        let mut found = (0..tail.len().saturating_sub(21))
+            .rev()
+            .filter(|&i| tail[i..].starts_with(b"PK\x05\x06"));
+        let whole = |i: &usize| i + 22 + usize::from(short(&tail, i + 20)) == tail.len();
+        let Some(pos) = found.clone().find(whole).or_else(|| found.next()) else {
+            return Ok(None);
+        };
+        let h = &tail[pos..];
+        let len = usize::from(short(h, 20)).min(h.len() - 22);
+        self.comment = h[22..22 + len].to_vec();
+        let mut end = eof - tail_len + pos as u64;
+        let mut entries = u64::from(short(h, 10));
+        let mut size = u64::from(long(h, 12));
+        let mut start = u64::from(long(h, 16));
+        let mut volume = u32::from(short(h, 4));
+        let mut first = u32::from(short(h, 6));
+        let locator = match end {
+            20.. => at::<20>(r, end - 20)?,
+            _ => [0; 20],
+        };
+        if locator.starts_with(b"PK\x06\x07") {
+            // §4.3.14. With something in front of the archive the record is
+            // not where the locator says, but just before it.
+            let mut place = None;
+            for at in [Some(wide(&locator, 8)), (end - 20).checked_sub(56)] {
+                let Some(at) = at.filter(|n| n.checked_add(56).is_some_and(|e| e <= end)) else {
+                    continue;
+                };
+                let z = self::at::<56>(r, at)?;
+                if z.starts_with(b"PK\x06\x06") {
+                    place = Some((at, z));
+                    break;
+                }
+            }
+            let (at, z) = place.ok_or_else(|| bad("the Zip64 end record is damaged"))?;
+            if entries == u64::from(u16::MAX) {
+                // Only the low half counts below.
+                entries = wide(&z, 32);
+            }
+            if size == u64::from(u32::MAX) {
+                size = wide(&z, 40);
+            }
+            if start == u64::from(u32::MAX) {
+                start = wide(&z, 48);
+            }
+            if volume == u32::from(u16::MAX) {
+                volume = long(&z, 16);
+            }
+            if first == u32::from(u16::MAX) {
+                first = long(&z, 20);
+            }
+            end = at;
+        }
+        self.volumes = (volume, first);
+        self.count = entries;
+        let count = entries as u16;
+        if count == 0 && size == 0 {
+            self.empty = true;
+            self.note(1, &[b"warning [", name, b"]:  zipfile is empty\n"]);
+            return Ok(Some((end, 0)));
+        }
+        let shift = i128::from(end) - i128::from(start) - i128::from(size);
+        let place = i128::from(start) + shift;
+        let signed = |r: &mut _, at: i128| -> Result<bool> {
+            let at = u64::try_from(at).ok().filter(|n| n.saturating_add(4) <= end);
+            at.map_or(Ok(false), |at| Ok(&self::at::<4>(r, at)? == b"PK\x01\x02"))
+        };
+        let there = shift != 0 && (signed(r, place)? || !signed(r, start.into())?);
+        let shift = if there { shift } else { 0 };
+        self.shift = i64::try_from(shift).map_err(|_| bad("the end record is damaged"))?;
+        self.start = u64::try_from(i128::from(start) + shift)
+            .ok()
+            .filter(|n| *n <= end)
+            .ok_or_else(|| bad("the end record is damaged"))?;
+        let bytes = shift.unsigned_abs().to_string();
+        let bytes = bytes.as_bytes();
+        let anyway = b"  (attempting to process anyway)\n";
+        if shift > 0 {
+            let what = b" extra bytes at beginning or within zipfile\n";
+            self.note(1, &[b"warning [", name, b"]:  ", bytes, what, anyway]);
+        } else if shift < 0 {
+            let what = b" bytes in zipfile\n";
+            self.note(2, &[b"error [", name, b"]:  missing ", bytes, what, anyway]);
+        }
+        Ok(Some((end, count)))
+    }
+
+    /// Read the directory, §4.3.12. Its signatures count, and not the number
+    /// of members that the last record gives, which can be too low.
+    fn central(
+        &mut self,
+        r: &mut (impl Read + Seek),
+        work: &mut Work,
+        (end, count): (u64, u16),
+        o: &Options,
+    ) -> Result<()> {
+        let size = end - self.start;
+        work.charge(size)?;
+        r.seek(SeekFrom::Start(self.start))?;
+        let mut data = Vec::new();
+        r.take(size).read_to_end(&mut data)?;
+        let mut rest = &data[..];
+        while rest.starts_with(b"PK\x01\x02") {
+            let number = self.entries.len() + 1;
+            let Some(found) = member(&mut rest, number, o) else {
+                break;
+            };
+            self.entries.push(found);
+        }
+        if self.entries.len() as u16 != count || !rest.is_empty() && !rest.starts_with(b"PK\x05\x05")
+        {
+            let text = format!(
+                "error:  expected central file header signature not found (file #{}).
+  (please check that you have transferred or created the zipfile in the
+  appropriate BINARY mode and that you have compiled UnZip properly)
+",
+                self.entries.len() + 1
+            );
+            self.broken = Some(Note(text.into_bytes(), 3));
+        }
+        Ok(())
+    }
+
+    /// Find the data of each member behind its local header, §4.3.7. False: two
+    /// parts of the archive share bytes. That is how a small file unpacks to
+    /// an endless one, and no program writes such an archive.
+    pub fn locate(
+        &mut self,
+        r: &mut (impl Read + Seek),
+        work: &mut Work,
+        o: &Options,
+    ) -> Result<bool> {
+        let eof = r.seek(SeekFrom::End(0))?;
+        let mut order = Vec::new();
+        for (i, f) in self.entries.iter_mut().enumerate() {
+            let place = i128::from(f.entry.offset) + i128::from(self.shift);
+            // A place in front of the file is as bad as one behind it.
+            let place = u64::try_from(place).unwrap_or(eof);
+            f.entry.offset = place;
+            if place >= eof {
+                // The reference seeks to a block of 8192 bytes.
+                let text = format!(
+                    "file #{}:  bad zipfile offset (lseek):  {}\n",
+                    f.number,
+                    place & !8191
+                );
+                f.flaw = Some(Note(text.into_bytes(), 3));
+            } else {
+                order.push(i);
+            }
+        }
+        order.sort_unstable_by_key(|&i| self.entries[i].entry.offset);
+        let mut boundary = self.start;
+        for i in order.into_iter().rev() {
+            let f = &mut self.entries[i];
+            let offset = f.entry.offset;
+            if !f.starts(r)? {
+                continue;
+            }
+            let room = boundary.checked_sub(offset).is_some_and(|n| n >= 30);
+            if !room || !f.open(r, boundary, work, o)? {
+                return Ok(false);
+            }
+            boundary = offset;
+        }
+        Ok(true)
+    }
+}
+
+impl Found {
+    /// Is there a local header where the directory has it?
+    fn starts(&mut self, r: &mut (impl Read + Seek)) -> Result<bool> {
+        let place = self.entry.offset;
+        r.seek(SeekFrom::Start(place))?;
+        let mut mark = Vec::new();
+        r.take(4).read_to_end(&mut mark)?;
+        let good = mark == b"PK\x03\x04";
+        if !good {
+            let text = format!(
+                "file #{}:  bad zipfile offset (local header sig):  {place}\n",
+                self.number
+            );
+            self.flaw = Some(Note(text.into_bytes(), 2));
+        }
+        Ok(good)
+    }
+
+    /// Read the local header. Where it and the directory disagree, it is the one
+    /// that counts, as in the reference. False: the data go past `boundary`.
+    fn open(
+        &mut self,
+        r: &mut (impl Read + Seek),
+        boundary: u64,
+        work: &mut Work,
+        o: &Options,
+    ) -> Result<bool> {
+        let place = self.entry.offset;
+        let h = at::<30>(r, place)?;
+        let (len, extra_len) = (u64::from(short(&h, 26)), u64::from(short(&h, 28)));
+        work.charge(30 + len + extra_len)?;
+        let start = place + 30 + len + extra_len;
+        if start > boundary {
+            return Ok(false);
+        }
+        let name = bytes(r, len, u16::MAX.into())?;
+        let extra = bytes(r, extra_len, u16::MAX.into())?;
+        let mut fields = Fields::read(&extra);
+        if let Some(note) = checked(fields.unicode, &name, o).err() {
+            self.notes.push(note);
+        }
+        let e = &mut self.entry;
+        if name != self.raw {
+            let mut text = shown(&e.name, false);
+            text.extend_from_slice(b":  mismatching \"local\" filename (");
+            text.extend(shown(&name, false));
+            text.extend_from_slice(
+                b"),\n         continuing with \"central\" filename version\n",
+            );
+            self.notes.push(Note(text, 1));
+        }
+        // Whether the data are encrypted is for the directory to say.
+        let sealed = crypt::ENCRYPTED;
+        e.flags = short(&h, 6) & !sealed | e.flags & sealed;
+        e.method = short(&h, 8);
+        self.unsupported = self.unsupported.take().or_else(|| unsupported(e.method));
+        self.fields = self.fields.take().or(fields.damage.take());
+        // §4.4.4, bit 3: the real values follow the data, and only the
+        // directory has them in time.
+        if e.flags & DESCRIPTOR == 0 {
+            e.crc = long(&h, 14);
+            e.size = fields.expand(long(&h, 22));
+            e.compressed = fields.expand(long(&h, 18));
+        }
+        e.modified = e.modified.or(fields.modified);
+        self.accessed = self.accessed.or(fields.accessed);
+        self.owner = self.owner.or(fields.owner);
+        e.offset = start;
+        if e.compressed > boundary - start {
+            return Ok(false);
+        }
+        let head = if e.flags & crypt::ENCRYPTED != 0 { crypt::HEADER } else { 0 };
+        let packed = e.compressed.saturating_sub(head);
+        if e.method == 0 && e.size != packed && self.unsupported.is_none() {
+            let mut text = shown(&e.name, false);
+            let sizes = format!(
+                ":  ucsize {} <> csize {packed} for STORED entry\n         continuing with \"compressed\" size value\n",
+                e.size
+            );
+            text.extend(sizes.bytes());
+            self.notes.push(Note(text, 1));
+            e.size = packed;
+        }
+        Ok(true)
+    }
+}

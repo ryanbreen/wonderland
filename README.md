@@ -189,7 +189,7 @@ And some facts about the whole:
   why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
   only while the program has one thread, the function's documentation states the rule.
 - **Sometimes matching the reference is the wrong answer.** In
-  [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
+  [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
   `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
   existing symbolic link.
@@ -368,13 +368,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,616 cases. bcapture records the 9,663 marked
-`"source":"gnu"`, and the 953 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,081 rows, for 573 commands: 9,966 name a pinned reference program
-(346 of them with a `manual:` note, for a case bcapture did not record), 101 record
-our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 570 of 10,616 cases
-have no ORACLE row (570 of the 953 marked `manual`).
+The suites' manifests hold 10,748 cases. bcapture records the 9,800 marked
+`"source":"gnu"`, and the 948 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 10,216 rows, for 573 commands: 10,103 name a pinned reference
+program (346 of them with a `manual:` note, for a case bcapture did not record), 101
+record our own build's output checked by decoding it with the reference, and 12 name
+no reference (`none`): Breenix-only cases with no reference golden. 567 of 10,748
+cases have no ORACLE row (567 of the 948 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

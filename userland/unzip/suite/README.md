@@ -1,14 +1,14 @@
 # ZIP inputs
 
 Format fields follow [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT),
-sections 4.3 through 4.6 and 5.8. The command interface follows
-[unzip(1)](https://manpages.debian.org/trixie/unzip/unzip.1.en.html).
-The board's daily and full sets both count `-l`, `-d`, `-o`, `-q`, `-j`, and `-p`.
+sections 4.3 through 4.6, and 5.8. The command interface follows
+[unzip(1)](https://manpages.debian.org/trixie/unzip/unzip.1.en.html), and what it does in each
+case comes from runs of the program.
 
-The GNU rows and their tree records come from `bcapture --linux` with the
+The `gnu` rows and their tree records come from `bcapture --linux` with the
 image and unzip package in `golden/ORACLE`. The same image supplied the
-input streams through separate captures of zip 3.0-15+deb13u1 and
-xz-utils 5.8.1-1+deb13u2. The payload is the ten bytes
+input streams of four fixtures through separate captures of zip 3.0-15+deb13u1 and
+xz-utils 5.8.1-1+deb13u2. Their payload is the ten bytes
 `427265656e697800ff0a` repeated 64 times. Files have mode 0751 and
 mtime 946684800. The directory has mode 0755.
 
@@ -23,15 +23,33 @@ The pipe captures exercise data descriptors. The last uses Zip64 local
 sizes with a conventional end record. Times taken from the capture
 environment are outside the assertions.
 
-The manual rows cover behavior the reference cannot supply. Method 95
+The other archives are built field by field from APPNOTE, since no program writes
+most of what they test:
+
+| Fixture | What is in the archive |
+| --- | --- |
+| tree, present | files and directories, and beside them older and newer files that are in the way |
+| text-members | members marked as text or not, with MS-DOS, Unix, and Macintosh line ends |
+| damaged, unsupported, locked | bad data, checksums, methods, and passwords, each before a good member |
+| methods | every method number and its flags |
+| systems, cases, set-id | permissions, owners, and names as other systems write them |
+| names, outside, unicode | control characters, versions, parent directories, absolute paths, and Unicode names |
+| comments, front, short-directory, void, several | comments, bytes in front of the archive, a cut directory, no archive, and two archives |
+
+The `manual` rows cover behavior the reference cannot supply. Method 95
 wraps the output of `xz -c`. Method 14 uses `xz --format=lzma -c`,
 replacing the standalone size with APPNOTE's version and property length
 and setting the end-marker bit. Both must recover the stored golden.
-The refusal rows set the method or encryption bit in both headers.
+`deflate64`, `encrypted`, and `method` set the method or encryption bit in both headers.
+These and the seeded cases read the archive from standard input, which the reference can not.
 The seeded cases mutate a stored member on stdin. The flip seed selects
-payload bytes, and the length mutation changes the local unpacked size.
+payload bytes, and the length mutation changes the local unpacked size, which is
+a warning, since the one in the directory counts.
 The native case selects and extracts the two-byte name 61 ff verbatim.
 The pinned unzip returned success but left that byte path missing.
+The `cve-` rows among them are the ones where ours is stricter on purpose, as the LIMITS of
+[unzip(1)](../../man/pages/man1/unzip.1) say. The `option-` and `help` rows have our own words,
+because the reference answers with its usage text.
 
 Run the independent Zip64, descriptor, and hostile extraction checks
 with `python3 userland/crates/bu-archive/zip_host.py PATH_TO_BUILT_UNZIP`.

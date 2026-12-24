@@ -12,16 +12,16 @@ const OUTPUT_LIMIT: u64 = 16 << 30;
 pub(super) const MISSING_END: &str = "missing ZIP end record";
 
 // Little-endian fields (§4.3.3). Callers obtain the entire fixed header first.
-fn short(b: &[u8], i: usize) -> u16 {
+pub(super) fn short(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
 }
-fn long(b: &[u8], i: usize) -> u32 {
+pub(super) fn long(b: &[u8], i: usize) -> u32 {
     u32::from(short(b, i)) | (u32::from(short(b, i + 2)) << 16)
 }
-fn wide(b: &[u8], i: usize) -> u64 {
+pub(super) fn wide(b: &[u8], i: usize) -> u64 {
     u64::from(long(b, i)) | (u64::from(long(b, i + 4)) << 32)
 }
-fn take<'a>(data: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
+pub(super) fn take<'a>(data: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
     let (item, rest) = data
         .split_at_checked(n)
         .ok_or_else(|| bad("short ZIP field"))?;
@@ -34,7 +34,7 @@ fn check(ok: bool) -> Result<()> {
     }
     Ok(())
 }
-fn at<const N: usize>(r: &mut (impl Read + Seek), position: u64) -> Result<[u8; N]> {
+pub(super) fn at<const N: usize>(r: &mut (impl Read + Seek), position: u64) -> Result<[u8; N]> {
     r.seek(SeekFrom::Start(position))?;
     let mut buf = [0; N];
     r.read_exact(&mut buf)?;
@@ -53,6 +53,7 @@ pub(super) struct Directory {
 }
 
 impl Directory {
+    #[cfg(test)]
     pub fn read(r: &mut (impl Read + Seek), work: &mut Work) -> Result<Self> {
         Self::read_with(r, work, &[0], false)
     }
@@ -282,15 +283,6 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
     {
         return Err(bad("invalid ZIP file type or size"));
     }
-    let mode = if unix != 0 && !pipe {
-        unix & 0o777
-    } else if directory {
-        0o755
-    } else if h[38] & 1 != 0 {
-        0o444
-    } else {
-        0o644
-    };
     Ok(Member {
         creator: short(h, 4),
         needed: short(h, 6),
@@ -307,7 +299,6 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
         size,
         crc: long(h, 16),
         kind,
-        mode,
         modified: extra.modified,
         dos: long(h, 12),
     })
@@ -390,7 +381,6 @@ impl Member {
             size,
             crc,
             kind,
-            mode: if kind == DIR { 0o755 } else { 0o644 },
             modified: extra.modified,
             dos: long(&h, 10),
         })
