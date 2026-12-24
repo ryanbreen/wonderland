@@ -182,7 +182,7 @@ fn snapshot() {
     assert_eq!(run(&["-eo", "comm="]), b"init\nparent\nleaf\n");
     assert_eq!(
         run(&["-Lp3", "-o", "pid=,lwp=,times=,comm="]),
-        b"      3       3       1 leaf\n      3       9       2 worker\n"
+        b"      3       3        1 leaf\n      3       9        2 worker\n"
     );
     assert_eq!(run(&["-Lp2", "-o", "comm="]), b"parent\n");
     assert_eq!(run(&["-L", "-C", "worker", "-o", "comm="]), b"worker\n");
@@ -389,4 +389,117 @@ fn wave_four() {
     }
     fs::remove_dir_all(root).unwrap();
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn process_files() {
+    let root = std::env::temp_dir().join(format!("ps-files-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    fs::create_dir_all(&root).unwrap();
+    for (pid, group) in [
+        (5, "0::/system.slice/web.service"),
+        (
+            6,
+            "2:cpu:/\n1:name=systemd:/user.slice/user-1000.slice/user@1000.service/app.slice/a.service\n0::/",
+        ),
+        (7, "0::/user.slice/user-1000.slice/session-3.scope"),
+        (8, "0::/lxc.payload.box/init.scope"),
+        (9, "0::/"),
+    ] {
+        let dir = proc.process(pid);
+        fs::create_dir_all(dir.join("ns")).unwrap();
+        fs::create_dir_all(dir.join("attr")).unwrap();
+        // 0x400140: a superuser's fork, and a flag that ps does not show.
+        fs::write(
+            dir.join("stat"),
+            format!("{pid} (job) S 1 5 5 0 -1 4194624 0 0 0 0 0 0 0 0 20 0 1 0 150 0 2 0 0 0 255"),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("status"),
+            "Uid: 1 2 3 4\nGid: 5 6 7 8\nVmRSS:\t    1316 kB\n",
+        )
+        .unwrap();
+        fs::write(dir.join("cgroup"), format!("{group}\n")).unwrap();
+        fs::write(dir.join("wchan"), "poll_schedule_timeout").unwrap();
+        fs::write(dir.join("oom_score_adj"), "-7\n").unwrap();
+        fs::write(dir.join("loginuid"), "4294967295").unwrap();
+        fs::write(dir.join("autogroup"), "/autogroup-12 nice -3\n").unwrap();
+        fs::write(dir.join("attr/current"), "web (enforce)\n").unwrap();
+        std::os::unix::fs::symlink("mnt:[4026531841]", dir.join("ns/mnt")).unwrap();
+    }
+    fs::write(proc.process(9).join("wchan"), "0").unwrap();
+    fs::write(proc.procfs().join("uptime"), "50.99 0").unwrap();
+    fs::write(proc.procfs().join("stat"), "cpu 0 0 0 0\nbtime 86399\n").unwrap();
+    fs::write(proc.procfs().join("meminfo"), "MemTotal: 100 kB\n").unwrap();
+    let run = |args: &[&str]| {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        let result = execute(&proc, 5, args, None, &mut out);
+        result.map(|_| String::from_utf8(out).unwrap())
+    };
+    for (pid, expected) in [
+        ("5", "web.service|-|system.slice|-|-|-\n"),
+        (
+            "6",
+            "user@1000.service|a.service|user-1000.slice|-|1000|-\n",
+        ),
+        ("7", "session-3.scope|-|user-1000.slice|3|1000|-\n"),
+        ("8", "-|-|-.slice|-|-|box\n"),
+        ("9", "-|-|-.slice|-|-|-\n"),
+    ] {
+        let fields = "-ounit=,uunit=,slice=,lsession=,ouid=,lxc=";
+        assert_eq!(
+            run(&["-p", pid, "--delimiter=|", fields]).unwrap(),
+            expected
+        );
+    }
+    for (args, expected) in [
+        (
+            ["-p5", "-oflags=,rss=,wchan=,wchan:30="],
+            "5  1316 poll_s poll_schedule_timeout\n",
+        ),
+        (
+            ["-p9", "-owchan=,comm=,cgroup="],
+            "-      job             -\n",
+        ),
+        (
+            ["-p5", "-ooomadj=,luid=,ag_id=,ag_nice="],
+            "   -7     -    12   -3\n",
+        ),
+        (
+            ["-p5", "-olabel:14=,mntns=,netns="],
+            "web (enforce)  4026531841          -\n",
+        ),
+        // A value wider than its column takes from the padding of the next.
+        (
+            ["-p5", "-orss:2=,pid=,mntns:3=,comm="],
+            "1316     5 4026531841 job\n",
+        ),
+        (["-p9", "-ocgname="], "-\n"),
+    ] {
+        assert_eq!(run(&args).unwrap(), expected, "{args:?}");
+    }
+    // The kernel's boot time dates a start, without the uptime clock's drift.
+    // 86399 s after the epoch and 1.5 s after boot.
+    let start = Zone::load(std::env::var("TZ").ok().as_deref())
+        .unwrap_or_else(|_| Zone::utc())
+        .format(Timestamp::new(86400, 0).unwrap(), "%a %b %e %T %Y")
+        .unwrap();
+    assert_eq!(run(&["-p5", "-olstart="]).unwrap().trim(), start);
+    for (args, message) in [
+        (
+            ["-onosuch", "-p5"],
+            "unknown user-defined format specifier \"nosuch\"",
+        ),
+        (["-unosuch", "-p5"], "user name does not exist"),
+        (["-Gnosuch", "-p5"], "group name does not exist"),
+    ] {
+        let error = run(&args).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.to_string().as_str()),
+            (io::ErrorKind::InvalidInput, message)
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
 }

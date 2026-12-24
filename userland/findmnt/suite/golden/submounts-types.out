@@ -1,0 +1,3 @@
+TARGET SOURCE FSTYPE OPTIONS
+/tmp   tmpfs  tmpfs  rw,nosuid,size=1024k
+/srv   over   tmpfs  rw

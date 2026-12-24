@@ -16,7 +16,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: mkfs.minix [-c] [-1|-2|-v] [-n LENGTH] [-i COUNT] IMAGE [BLOCKS]\nCreate a MINIX filesystem on a regular file in 1024-byte blocks.\n  -c, --check         Read all selected blocks before writing\n  -n, --namelength N  Reserve 14 or 30 bytes per name (default 30)\n  -v, -2              Use version 2 instead of version 1\n  -i, --inodes N      Request N inodes\n  -h, --help     Show this guide\n  -V, --version  Show the version\n";
+const HELP:&str="Usage: mkfs.minix [-c] [-1|-2|-v] [-n LENGTH] [-i COUNT] IMAGE [BLOCKS]\nCreate a MINIX filesystem on a block device or in an image file in 1024-byte blocks.\n  -c, --check         Read all selected blocks before writing\n  -n, --namelength N  Reserve 14 or 30 bytes per name (default 30)\n  -v, -2              Use version 2 instead of version 1\n  -i, --inodes N      Request N inodes\n  -h, --help     Show this guide\n  -V, --version  Show the version\n";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut argv = argv;
     let prog = argv.next().unwrap_or_default();
@@ -52,17 +52,34 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 reason.as_bytes(),
                 b"\n",
             ];
-            return Err(io::Error::other(StatFailed(line.concat())));
+            return Err(io::Error::other(Refused(line.concat())));
         }
-        bu_probe::image(path, true)
+        if bu_probe::refuse_in_use(Some(diag.0), path, "will not make a filesystem here!")? {
+            return Err(io::Error::other(Refused(Vec::new())));
+        }
+        bu_probe::image(path, true).map_err(|e| {
+            if e.raw_os_error().is_none() {
+                return e;
+            }
+            let reason = bu_diag::file_error(&e);
+            let line = [
+                diag.0.as_bytes(),
+                b": cannot open ",
+                path.as_os_str().as_bytes(),
+                b": ",
+                reason.as_bytes(),
+                b"\n",
+            ];
+            io::Error::other(Refused(line.concat()))
+        })
     })
     .and_then(|code| {
         out.flush()?;
         Ok(code)
     }) {
         Ok(code) => ExitCode::from(code),
-        Err(e) => match e.get_ref().and_then(|r| r.downcast_ref::<StatFailed>()) {
-            Some(StatFailed(line)) => {
+        Err(e) => match e.get_ref().and_then(|r| r.downcast_ref::<Refused>()) {
+            Some(Refused(line)) => {
                 let _ = io::stderr().write_all(line);
                 ExitCode::from(8)
             }
@@ -71,17 +88,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-/// The reference's complete line for an image it cannot stat, `PROG: stat
-/// of NAME failed: REASON` (mkfs suite case missing), with the name's bytes.
+/// The reference's complete line for an image it cannot use, such as `PROG:
+/// stat of NAME failed: REASON` (mkfs suite case missing), with the name's
+/// bytes, or nothing when the line is already written.
 /// `main` writes the bytes; Display is only a fallback and does not decode them.
 #[derive(Debug)]
-struct StatFailed(Vec<u8>);
-impl std::fmt::Display for StatFailed {
+struct Refused(Vec<u8>);
+impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("cannot stat the image")
+        f.write_str("cannot use the image")
     }
 }
-impl std::error::Error for StatFailed {}
+impl std::error::Error for Refused {}
 
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
 fn number(n: &OsStr) -> io::Result<usize> {
@@ -135,7 +153,7 @@ fn run(
     let blocks = if let Some(n) = rest.first() {
         number(n)?
     } else {
-        (f.metadata()?.len() / 1024) as usize
+        (bu_probe::size(&f)? / 1024) as usize
     };
     let x = bu_minix::format(&mut f, blocks, v2, names, scan, count)?;
     writeln!(
