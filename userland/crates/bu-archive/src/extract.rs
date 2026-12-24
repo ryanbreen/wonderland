@@ -7,7 +7,15 @@ mod incremental;
 mod links;
 pub(crate) mod policy;
 mod replace;
-pub(crate) use replace::message as refused;
+/// Say why a member is left out.
+pub(crate) fn refused(tar: bool, name: &[u8], reason: &str) -> io::Error {
+    let speaker = Speaker {
+        tar,
+        prefix: b"",
+        name,
+    };
+    speaker.say(reason)
+}
 pub(crate) mod zip;
 use std::{
     cell::OnceCell,
@@ -20,6 +28,10 @@ use std::{
     },
     rc::Rc,
 };
+
+// intro(2) gives both numbers on every host.
+const ENOENT: i32 = 2;
+const EEXIST: i32 = 17;
 
 fn entry<'a>(parent: &'a File, name: &'a CStr) -> bu_sys::Entry<'a> {
     bu_sys::Entry {
@@ -44,13 +56,21 @@ fn install_link(parent: &File, leaf: &CStr, target: &[u8]) -> Result<()> {
 }
 
 fn directory(parent: &File, name: &CStr, create: bool) -> Result<File> {
-    component(parent, name, create, false)
+    component(parent, name, create, false, |err| err)
 }
-fn component(parent: &File, name: &CStr, create: bool, follow: bool) -> Result<File> {
+/// Open a directory, and make it first on request. `unmade` gets the error of a
+/// directory that cannot be made.
+fn component(
+    parent: &File,
+    name: &CStr,
+    create: bool,
+    follow: bool,
+    unmade: impl FnOnce(io::Error) -> io::Error,
+) -> Result<File> {
     let entry = entry(parent, name);
     match entry.open_component(follow) {
         Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
-            entry.create_directory(0o777)?;
+            entry.create_directory(0o777).map_err(unmade)?;
             entry.open_component(follow)
         }
         result => result,
@@ -127,43 +147,97 @@ struct Attr {
     /// Access control lists to set after the mode, with --acls.
     acls: Option<tar::acls::Labels>,
 }
-impl Attr {
-    // Do not follow the final link when restoring ownership or timestamps.
-    fn apply_at(&self, dir: &File, name: &CStr) -> Result<()> {
-        if let Some((uid, gid)) = self.owner {
-            entry(dir, name).set_owner_nofollow(uid, gid)?;
+/// Collects the first of the errors that a member has, after a message about each.
+struct Trouble<'a> {
+    member: &'a Speaker<'a>,
+    first: Option<io::Error>,
+}
+impl Trouble<'_> {
+    fn check(&mut self, what: impl FnOnce() -> String, result: Result<()>) {
+        if let Err(err) = result {
+            let told = self.member.tell(&what(), &err);
+            self.first.get_or_insert(told);
         }
-        if let Some((tv_sec, tv_nsec)) = self.time {
-            bu_sys::set_link_times_at(dir.as_fd(), name, bu_sys::Timespec { tv_sec, tv_nsec })?;
-        }
-        Ok(())
     }
-    fn apply_member(&self, file: &File, tar_name: Option<&[u8]>) -> Result<()> {
+    fn end(self) -> Result<()> {
+        self.first.map_or(Ok(()), Err)
+    }
+}
+
+/// What a message about a member starts with.
+struct Speaker<'a> {
+    tar: bool,
+    prefix: &'a [u8],
+    name: &'a [u8],
+}
+impl Speaker<'_> {
+    fn say(&self, text: &str) -> io::Error {
+        if self.tar {
+            return replace::message(self.name, text);
+        }
+        report(&[
+            b"cpio: ",
+            &reporting::named(self.prefix),
+            &reporting::named(self.name),
+            b": ",
+            text.as_bytes(),
+            b"\n",
+        ])
+    }
+    /// Say what failed, unless that has been said.
+    fn tell(&self, what: &str, err: &io::Error) -> io::Error {
+        self.say(&format!("{what}: {}", bu_diag::file_error(err)))
+    }
+}
+
+impl Attr {
+    /// Set what the file has besides its data, and name each part that cannot be set.
+    fn apply_member(&self, file: &File, member: &Speaker) -> Result<()> {
+        let mut trouble = Trouble {
+            member,
+            first: None,
+        };
+        let mut mode = self.mode;
         if let Some((uid, gid)) = self.owner {
-            if let Err(err) = fchown(file, Some(uid), Some(gid)) {
-                let Some(name) = tar_name else {
-                    return Err(err);
-                };
-                let failure = replace::message(
-                    name,
-                    &format!(
-                        "Cannot change ownership to uid {uid}, gid {gid}: {}",
-                        bu_diag::file_error(&err)
-                    ),
-                );
-                // Still restore ordinary permissions and times. Never
-                // activate set-ID bits under a different owner.
-                let safe = Self {
-                    mode: self.mode & !0o6000,
-                    owner: None,
-                    time: self.time,
-                    acls: self.acls.clone(),
-                };
-                safe.apply(file, name)?;
-                return Err(failure);
+            let result = fchown(file, Some(uid), Some(gid));
+            if result.is_err() {
+                // Never activate set-ID bits under a different owner.
+                mode &= !0o6000;
+            }
+            trouble.check(|| owner_action(uid, gid), result);
+        }
+        // Each program sets these two in its own order.
+        for step in [member.tar, !member.tar] {
+            if !step {
+                let result = file.set_permissions(Permissions::from_mode(mode));
+                trouble.check(|| mode_action(mode), result);
+            } else if let Some(t) = self.time {
+                let result = bu_sys::datetime::set_fd_times(file.as_raw_fd(), t, t);
+                trouble.check(|| "Cannot utime".into(), result);
             }
         }
-        self.apply(file, tar_name.unwrap_or_default())
+        if let Some(acls) = &self.acls {
+            let is_dir = file.metadata().is_ok_and(|m| m.is_dir());
+            acls.restore_acls(member.name, file, mode, is_dir);
+        }
+        trouble.end()
+    }
+    /// The same for what is not opened. A final link is not followed.
+    fn apply_at(&self, dir: &File, leaf: &CStr, member: &Speaker) -> Result<()> {
+        let mut trouble = Trouble {
+            member,
+            first: None,
+        };
+        if let Some((uid, gid)) = self.owner {
+            let result = entry(dir, leaf).set_owner_nofollow(uid, gid);
+            trouble.check(|| owner_action(uid, gid), result);
+        }
+        if let Some((tv_sec, tv_nsec)) = self.time {
+            let time = bu_sys::Timespec { tv_sec, tv_nsec };
+            let result = bu_sys::set_link_times_at(dir.as_fd(), leaf, time);
+            trouble.check(|| "Cannot utime".into(), result);
+        }
+        trouble.end()
     }
     fn apply(&self, file: &File, name: &[u8]) -> Result<()> {
         file.set_permissions(Permissions::from_mode(self.mode))?;
@@ -175,6 +249,32 @@ impl Attr {
             bu_sys::datetime::set_fd_times(file.as_raw_fd(), t, t)?
         }
         Ok(())
+    }
+}
+
+fn owner_action(uid: u32, gid: u32) -> String {
+    format!("Cannot change ownership to uid {uid}, gid {gid}")
+}
+fn mode_action(mode: u32) -> String {
+    let letters = display::permissions(mode);
+    format!(
+        "Cannot change mode to {}",
+        String::from_utf8_lossy(&letters)
+    )
+}
+
+/// Reads the archive for a member, and notes an error there, which is not the member's.
+struct Source<'a, R> {
+    inner: &'a mut R,
+    failed: bool,
+}
+impl<R: Read> Read for Source<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let result = self.inner.read(buf);
+        self.failed = result
+            .as_ref()
+            .is_err_and(|err| err.kind() != io::ErrorKind::Interrupted);
+        result
     }
 }
 
@@ -283,6 +383,8 @@ pub struct Root {
     follow: bool,
     files: BTreeSet<Vec<u8>>,
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
+    /// For warnings of odd file times, when they are asked for.
+    clock: Option<bu_time::Zone>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
     /// Where the next member of copy-pass mode comes from, with links resolved.
@@ -312,6 +414,8 @@ impl Root {
             follow: opts.absolute,
             files: BTreeSet::new(),
             symlinks: BTreeMap::new(),
+            clock: (opts.tar && !opts.extraction.touch && opts.warn("timestamp", true))
+                .then(|| opts.zone().clone()),
             dirs: BTreeMap::new(),
             active: vec![],
             source: None,
@@ -335,7 +439,7 @@ impl Root {
             self.root.try_clone()?
         };
         for part in top.split(|&b| b == b'/').filter(|p| !p.is_empty()) {
-            dir = component(&dir, &CString::new(part)?, true, true)?;
+            dir = component(&dir, &CString::new(part)?, true, true, |err| err)?;
         }
         self.root = dir;
         Ok(())
@@ -347,6 +451,8 @@ impl Root {
             .next_back()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| bad("empty member"))?;
+        let above = &name[..name.len() - leaf.len()];
+        let above = above.strip_suffix(b"/").unwrap_or(above);
         let (mut dir, mut prefix) = if rooted {
             (File::open("/")?, b"/".to_vec())
         } else {
@@ -360,61 +466,121 @@ impl Root {
             if self.symlinks.contains_key(&prefix) {
                 return Err(bad("symbolic link in member path"));
             }
-            dir =
-                component(&dir, &CString::new(part)?, create, self.follow).inspect_err(|err| {
+            let whole = || [&self.prefix[..], &prefix].concat();
+            let unmade = |err: io::Error| self.unmade_above(above, &whole(), err);
+            dir = component(&dir, &CString::new(part)?, create, self.follow, unmade).inspect_err(
+                |err| {
                     if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
-                        let whole = [&self.prefix[..], &prefix].concat();
                         report(&[
                             b"cpio: `",
-                            &reporting::named(&whole),
+                            &reporting::named(&whole()),
                             b"' exists but is not a directory\n",
                         ]);
                     }
-                })?;
+                },
+            )?;
         }
         Ok((dir, CString::new(leaf)?))
     }
-    /// The reference's message for a member below something that is not a
-    /// directory. Captured from tar and cpio with a file in the way.
-    fn below(&self, e: &Entry, err: io::Error) -> io::Error {
-        let missing = !self.tar && e.kind() == FILE && err.kind() == io::ErrorKind::NotFound;
-        if err.kind() != io::ErrorKind::NotADirectory && !missing || e.hard {
+    fn speaker<'a>(&'a self, name: &'a [u8]) -> Speaker<'a> {
+        Speaker {
+            tar: self.tar,
+            prefix: &self.prefix,
+            name,
+        }
+    }
+    /// Say that a directory above a member cannot be made, and return what the member
+    /// meets then. tar names the whole path that it needs, and cpio the first part of
+    /// it that is missing.
+    fn unmade_above(&self, needed: &[u8], first: &[u8], err: io::Error) -> io::Error {
+        let gone = || io::Error::from_raw_os_error(ENOENT);
+        if !self.tar {
+            report(&[
+                b"cpio: cannot make directory `",
+                &reporting::named(first),
+                b"': ",
+                bu_diag::file_error(&err).as_bytes(),
+                b"\n",
+            ]);
+        } else if needed == first {
+            self.speaker(needed).tell("Cannot mkdir", &err);
+        } else {
+            self.speaker(needed).tell("Cannot mkdir", &gone());
+        }
+        gone()
+    }
+    /// Say why a member was not made, unless that has been said or the error is one of
+    /// the archive's.
+    fn unmade(&self, e: &Entry, err: io::Error) -> io::Error {
+        if err.raw_os_error().is_none() {
             return err;
         }
+        let link = || bu_quote::locale(OsStr::from_bytes(&e.link));
         let action = match e.kind() {
+            _ if e.hard => format!("Cannot hard link to {}", link()),
             FILE => "Cannot open".into(),
             DIR => "Cannot mkdir".into(),
-            SYM => format!(
-                "Cannot create symlink to {}",
-                bu_quote::locale(OsStr::from_bytes(&e.link))
-            ),
-            _ => return err,
+            SYM => format!("Cannot create symlink to {}", link()),
+            FIFO if self.tar => "Cannot mkfifo".into(),
+            _ => "Cannot mknod".into(),
         };
-        let text = format!("{action}: {}", bu_diag::file_error(&err));
-        if self.tar {
-            return replace::message(&e.name, &text);
-        }
-        report(&[
-            b"cpio: ",
-            &reporting::named(&self.prefix),
-            &reporting::named(&e.name),
-            b": ",
-            text.as_bytes(),
-            b"\n",
-        ])
+        self.speaker(&e.name).tell(&action, &err)
     }
-    fn absent(&self, name: &[u8]) -> bool {
-        let found = self.parent(name, false).and_then(|(parent, leaf)| {
-            #[cfg(target_os = "breenix")]
-            return entry(&parent, &leaf).pin_nofollow().map(drop);
-            #[cfg(not(target_os = "breenix"))]
-            entry(&parent, &leaf).status().map(drop)
-        });
-        found.is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    /// Whether the file that a hard link of tar needs is there, and whether the member
+    /// is a name of it already.
+    fn linkable(&self, e: &Entry, parent: &File, leaf: &CStr) -> Result<bool> {
+        let (dir, name) = self.parent(&e.link, false)?;
+        if directory(&dir, &name, false).is_ok() {
+            return Err(io::Error::from_raw_os_error(bu_sys::errno::EPERM));
+        }
+        let (id, _) = identity(&dir, &name)?;
+        Ok(identity(parent, leaf).is_ok_and(|(old, _)| old == id))
+    }
+    /// Warn of a time that a file can hardly have, just before the member gets it.
+    fn doubt(&self, name: &[u8], attr: &Attr) -> Result<()> {
+        let (Some(zone), Some((seconds, nanos))) = (&self.clock, attr.time) else {
+            return Ok(());
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let now = (now.as_secs() as i64, i64::from(now.subsec_nanos()));
+        if seconds >= 0 && (seconds, nanos) <= now {
+            return Ok(());
+        }
+        let fraction = |nanos: i64| {
+            let digits = format!(".{nanos:09}");
+            digits.trim_end_matches(['0', '.']).to_owned()
+        };
+        let time = bu_time::Timestamp::new(seconds, 0)
+            .and_then(|t| zone.format(t, "%Y-%m-%d %H:%M:%S"))
+            .unwrap_or_else(|_| seconds.to_string());
+        let time = time + &fraction(nanos);
+        if seconds < 0 {
+            self.speaker(name)
+                .say(&format!("implausibly old time stamp {time}"));
+            return Ok(());
+        }
+        let ahead = (seconds - now.0) * 1_000_000_000 + nanos - now.1;
+        let ahead = format!(
+            "{}{}",
+            ahead / 1_000_000_000,
+            fraction(ahead % 1_000_000_000)
+        );
+        self.speaker(name)
+            .say(&format!("time stamp {time} is {ahead} s in the future"));
+        Ok(())
     }
     fn restore_directory(&self, name: &[u8], attr: &Attr) -> Result<()> {
-        let (parent, leaf) = self.parent(name, false)?;
-        attr.apply_member(&directory(&parent, &leaf, false)?, self.tar.then_some(name))
+        self.doubt(name, attr)?;
+        let member = self.speaker(name);
+        let found = self
+            .parent(name, false)
+            .and_then(|(parent, leaf)| directory(&parent, &leaf, false));
+        attr.apply_member(
+            &found.map_err(|err| member.tell("Cannot open", &err))?,
+            &member,
+        )
     }
     /// The permissions a member gets.
     fn mode(&self, o: &Options, e: &Entry) -> u32 {
@@ -498,9 +664,11 @@ impl Root {
     /// Give the file at `source` the name of a member. Return false when a
     /// newer file stays, and nothing when the two cannot be linked.
     pub fn link(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
-        let (parent, leaf) = self
-            .parent(&e.name, self.parents)
-            .map_err(|err| self.below(e, err))?;
+        self.link_source(o, e, source)
+            .map_err(|err| self.unmade(e, err))
+    }
+    fn link_source(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
+        let (parent, leaf) = self.parent(&e.name, self.parents)?;
         if self.newer(o, e, &parent, &leaf)? {
             return Ok(Some(false));
         }
@@ -520,10 +688,13 @@ impl Root {
         self.files.insert(e.name.clone());
         Ok(Some(true))
     }
+    /// Make a member. An error of the system has been reported with the member's name.
     pub fn add(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
-        let (parent, leaf) = self
-            .parent(&e.name, self.parents)
-            .map_err(|err| self.below(e, err))?;
+        self.make(o, e, r).map_err(|err| self.unmade(e, err))
+    }
+    fn make(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
+        self.skipped = false;
+        let (parent, leaf) = self.parent(&e.name, self.parents)?;
         self.skipped = self.newer(o, e, &parent, &leaf)?;
         if self.skipped {
             return Ok(());
@@ -553,19 +724,21 @@ impl Root {
         let pending = if e.hard {
             let link = self.symlinks.get(&e.link).cloned();
             if link.is_none() && !self.files.contains(&e.link) {
-                if self.tar && self.absent(&e.link) {
-                    let target = bu_quote::locale(OsStr::from_bytes(&e.link));
-                    let reason = format!("Cannot hard link to {target}: No such file or directory");
-                    return Err(replace::message(&e.name, &reason));
+                if !self.tar {
+                    return Err(bad("hard link target is not an extracted file"));
                 }
-                return Err(bad("hard link target is not an extracted file"));
+                // The file can be there from before, as when it was skipped.
+                if self.linkable(e, &parent, &leaf)? && o.extraction.keeps_links() && !o.backup.on()
+                {
+                    return Ok(());
+                }
             }
             link
         } else {
             None
         };
         if matches!(e.kind(), CHAR | BLOCK) && !self.privileged {
-            return Err(bad("device requires privilege"));
+            return Err(io::Error::from_raw_os_error(bu_sys::errno::EPERM));
         }
         // The directory that receives the members gets its attributes, and keeps the
         // files that it has, with --recursive-unlink too.
@@ -603,6 +776,14 @@ impl Root {
         self.files.remove(&e.name);
         if e.kind() == DIR {
             let dir = directory(&parent, &leaf, true)?;
+            if !self.tar {
+                // The members below may need the mode that a folder gets only at the end.
+                let now = dir.metadata()?.mode();
+                if now & 0o300 != 0o300 {
+                    let open = Permissions::from_mode(attr.mode & 0o777 | 0o300);
+                    let _ = dir.set_permissions(open);
+                }
+            }
             tar::xattrs::restore(o, &dir, e);
             self.retain(o, &dir, &mut attr)?;
             self.dirs.insert(e.name.clone(), attr);
@@ -642,23 +823,42 @@ impl Root {
                 Some(file) => file,
                 None => create_new(&parent, &leaf)?,
             };
-            if let Some(map) = &e.spans {
+            let mut source = Source {
+                inner: r,
+                failed: false,
+            };
+            let filled = if let Some(map) = &e.spans {
                 use io::{Seek, SeekFrom};
-                for &(offset, len) in map {
-                    file.seek(SeekFrom::Start(offset))?;
-                    exact(r, &mut file, len)?
-                }
-                file.set_len(e.size)?
+                map.iter()
+                    .try_for_each(|&(offset, len)| {
+                        file.seek(SeekFrom::Start(offset))?;
+                        exact(&mut source, &mut file, len)
+                    })
+                    .and_then(|()| file.set_len(e.size))
             } else if o.sparse && !self.tar {
-                cpio::options::write_sparse(r, &mut file, e.stored)?
+                cpio::options::write_sparse(&mut source, &mut file, e.stored)
             } else {
-                exact(r, &mut file, e.stored)?
+                exact(&mut source, &mut file, e.stored)
+            };
+            if let Err(err) = filled {
+                if self.tar {
+                    // What came stays, and its owner can use it.
+                    let _ = file.set_permissions(Permissions::from_mode(attr.mode & 0o777));
+                }
+                return Err(if source.failed || err.raw_os_error().is_none() {
+                    io::Error::new(err.kind(), err)
+                } else {
+                    self.speaker(&e.name).tell("Cannot write", &err)
+                });
             }
             if clear_old {
                 o.xattrs.clear_old(&file, e);
             }
             tar::xattrs::restore(o, &file, e);
-            attr.apply_member(&file, self.tar.then_some(&e.name))?;
+            // The file is there, whatever else it lacks.
+            self.files.insert(e.name.clone());
+            self.doubt(&e.name, &attr)?;
+            return attr.apply_member(&file, &self.speaker(&e.name));
         } else {
             if !matches!(e.kind(), CHAR | BLOCK | FIFO | SOCKET) {
                 return Err(bad("unknown special file"));
@@ -674,7 +874,8 @@ impl Root {
             let created = entry(&parent, &leaf).make_node(e.kind() | mode, e.rdev);
             bu_sys::replace_umask(previous);
             created?;
-            return attr.apply_at(&parent, &leaf);
+            self.doubt(&e.name, &attr)?;
+            return attr.apply_at(&parent, &leaf, &self.speaker(&e.name));
         }
         self.files.insert(e.name.clone());
         Ok(())
@@ -694,9 +895,15 @@ impl Root {
                 }
                 install_link(&parent, &leaf, target.to_bytes())?;
                 link.installed.get_or_init(|| name.clone());
-                link.attr.apply_at(&parent, &leaf)
+                self.doubt(&name, &link.attr)?;
+                link.attr.apply_at(&parent, &leaf, &self.speaker(&name))
             })();
-            if let Err(err) = result {
+            if let Err(mut err) = result {
+                if err.raw_os_error().is_some() {
+                    let target = bu_quote::locale(OsStr::from_bytes(&link.target));
+                    let action = format!("Cannot create symlink to {target}");
+                    err = self.speaker(&name).tell(&action, &err);
+                }
                 failure.get_or_insert(err);
             }
         }
@@ -709,15 +916,11 @@ impl Root {
         }
         // The top directory comes last, since its mode can bar the way to the others.
         if let Some(attr) = top {
-            if let Err(err) = attr.apply_member(&self.root, Some(b".")) {
-                failure.get_or_insert_with(|| {
-                    // Any other error has been reported.
-                    if err.raw_os_error().is_none() {
-                        return err;
-                    }
-                    let why = bu_diag::file_error(&err);
-                    replace::message(b".", &format!("Cannot change mode or time: {why}"))
-                });
+            let applied = self
+                .doubt(b".", &attr)
+                .and_then(|()| attr.apply_member(&self.root, &self.speaker(b".")));
+            if let Err(err) = applied {
+                failure.get_or_insert(err);
             }
         }
         failure.map_or(Ok(()), Err)

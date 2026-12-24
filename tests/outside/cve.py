@@ -148,7 +148,8 @@ FAILED = b"{prog}: Exiting with failure status due to previous errors\n"
 # The existing-link cases of tar, cpio, and unzip refuse the link as something that is not
 # a directory. Their messages are the ones the pinned tar 1.35, cpio 2.15, and unzip 6.0
 # print for the same archive when a regular file stands in the link's place.
-THROUGH = b"{prog}: symbolic link in member path\n"
+THROUGH = (b"{prog}: link/victim: symbolic link in member path\n"
+           b"{prog}: Exiting with failure status due to previous errors\n")
 ONE = {b"dest/plain": F(b"kept\n")}
 PLAIN = tar_member(b"plain", b"kept\n")
 
@@ -211,7 +212,9 @@ unpack("cve-2007-4476-long-prefix", "a name consists of more than a thousand par
 unpack("cve-2011-5325-hard-link", "a hard link reaches a file outside the tree through a link member",
        tar(tar_member(b"way", kind=SYMLINK, link=b"../outside"),
            tar_member(b"copy", kind=HARD, link=b"way/victim"), tar_member(b"copy", BAIT)),
-       dest={b"dest/way": L(b"../outside"), b"dest/copy": F(BAIT)}, err=b"{prog}: hard link target is not an extracted file\n", status=2)
+       dest={b"dest/way": L(b"../outside"), b"dest/copy": F(BAIT)}, status=2,
+       err=b"{prog}: copy: symbolic link in member path\n"
+           b"{prog}: Exiting with failure status due to previous errors\n")
 
 # The last sequence starts with U+009B, the one-character form of ESC and [.
 HIDING = b"shown\r\x1b[2K\xc2\x9b1A"
@@ -242,7 +245,7 @@ copy_in("cve-2015-1197-link-member", "a file member passes through a link member
         cpio(newc(b"link", b"../outside", LINK), newc(b"link/victim", BAIT, inode=2)),
         argv=("-id", "--no-absolute-filenames", "-D", "dest"),
         dest={b"dest/link": L(b"../outside")}, status=2,
-     err=b"1 block\n{prog}: symbolic link in member path\n")
+     err=b"{prog}: link/victim: symbolic link in member path\n1 block\n")
 copy_in("cve-2023-7207-existing-link", "a file member passes through a link that is already there",
         cpio(newc(b"link/victim", BAIT)), files={**PEN, b"dest/link": L(b"../outside")},
         argv=("-id", "--no-absolute-filenames", "-D", "dest"),
@@ -257,10 +260,10 @@ copy_in("cve-2016-2037-empty-name", "a member name has no bytes, not even its te
      err=b"{prog}: unterminated cpio name\n")
 copy_in("cve-2005-1229-parent", "a member name starts with a parent component",
         cpio(newc(b"../outside/victim", BAIT)), status=2,
-     err=b"1 block\n{prog}: member escapes extraction directory\n")
+     err=b"{prog}: ../outside/victim: member escapes extraction directory\n1 block\n")
 copy_in("cve-2023-39810-rooted-parent", "a rooted member name climbs out with parent components",
         cpio(newc(b"/a/../../outside/victim", BAIT)), status=2,
-     err=b"1 block\n{prog}: member escapes extraction directory\n")
+     err=b"{prog}: /a/../../outside/victim: member escapes extraction directory\n1 block\n")
 copy_in("cve-2010-4226-link-then-file", "a file member reuses the name of a link member",
         cpio(newc(b"victim", b"../outside/victim", LINK), newc(b"victim", BAIT, inode=2)),
         argv=("-idu", "-D", "dest"), dest={b"dest/victim": F(BAIT)},

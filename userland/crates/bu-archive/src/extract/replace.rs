@@ -16,6 +16,21 @@ pub(crate) fn message(name: &[u8], reason: &str) -> io::Error {
     failed()
 }
 
+/// Leave the file that is there.
+fn skipped(o: &Options, e: &Entry) -> Result<Action> {
+    if o.warn("existing-file", o.verbose) {
+        io::stderr().write_all(
+            &[
+                b"tar: ",
+                &reporting::named(e.name.strip_suffix(b"/").unwrap_or(&e.name))[..],
+                b": skipping existing file\n",
+            ]
+            .concat(),
+        )?;
+    }
+    Ok(Action::Skip)
+}
+
 struct Old {
     kind: u32,
     time: (i64, i64),
@@ -64,34 +79,27 @@ impl Root {
             }
         };
         let is_dir = old.kind == DIR;
-        let unlink_first = p.choice == Some("unlink-first") || p.recursive && p.choice.is_none();
+        let unlink_first = p.unlinks_first();
+        let exists = || io::Error::from_raw_os_error(EEXIST);
         if e.kind() == DIR && is_dir && !unlink_first {
-            return Ok(match p.choice {
-                Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files") => Action::Skip,
-                _ => Action::Create,
-            });
+            return match p.choice {
+                Some("skip-old-files") => skipped(o, e),
+                Some("no-overwrite-dir" | "keep-old-files") => Ok(Action::Skip),
+                _ => Ok(Action::Create),
+            };
         }
-        if !is_dir && !self.symlinks.contains_key(&e.name) && o.backup.save(dir, leaf)? {
+        if !is_dir
+            && !self.symlinks.contains_key(&e.name)
+            && o.backup.save(o, dir, leaf, &e.name)?
+        {
             return Ok(Action::Create);
         }
         match p.choice {
             Some("keep-old-files") if e.kind() == DIR && old.kind == FILE => {
                 return Ok(Action::Skip);
             }
-            Some("keep-old-files") => return Err(message(&e.name, "Cannot open: File exists")),
-            Some("skip-old-files") => {
-                if o.warn("existing-file", false) {
-                    io::stderr().write_all(
-                        &[
-                            b"tar: ",
-                            &reporting::named(&e.name)[..],
-                            b": skipping existing file\n",
-                        ]
-                        .concat(),
-                    )?;
-                }
-                return Ok(Action::Skip);
-            }
+            Some("keep-old-files") => return Err(exists()),
+            Some("skip-old-files") => return skipped(o, e),
             Some("keep-newer-files") if !is_dir && old.time >= e.mtime => {
                 if !o.warn("ignore-newer", true) {
                     return Ok(Action::Skip);
@@ -124,23 +132,13 @@ impl Root {
                 .next()
                 .is_some_and(|(k, _)| k.starts_with(&prefix))
         {
-            return Err(message(&e.name, "Cannot open: File exists"));
+            return Err(exists());
         }
         if let Err(err) = unlink(dir, leaf, true) {
-            return Err(if err.kind() == io::ErrorKind::DirectoryNotEmpty {
-                message(
-                    &e.name,
-                    if unlink_first {
-                        "Cannot unlink: Directory not empty"
-                    } else {
-                        "Cannot open: File exists"
-                    },
-                )
+            return Err(if unlink_first {
+                self.speaker(&e.name).tell("Cannot unlink", &err)
             } else {
-                message(
-                    &e.name,
-                    &format!("Cannot unlink: {}", bu_diag::file_error(&err)),
-                )
+                exists()
             });
         }
         if is_dir && p.recursive {

@@ -1,0 +1,3 @@
+{prog}: a: Cannot open: Permission denied
+{prog}: e: Cannot open: Permission denied
+{prog}: Exiting with failure status due to previous errors

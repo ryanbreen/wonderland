@@ -119,7 +119,7 @@ impl Codec {
                     return Err(child_error(2));
                 }
             }
-            Zstd => bu_zstd::decode(r, &mut w)?,
+            Zstd => bu_zstd::decode(r, &mut w).map_err(zstd_error)?,
             Bzip => {
                 let trailing = bu_bzip2::decode(r, &mut w, &mut bu_bzip2::Meter::default())
                     .map_err(bzip_error)?;
@@ -168,6 +168,26 @@ fn decoder_error(label: &str, err: io::Error) -> io::Error {
         ErrorKind::InvalidData => eprintln!("{label}: {err}"),
         _ => return err,
     }
+    child_error(1)
+}
+
+fn zstd_error(err: io::Error) -> io::Error {
+    use bu_zstd::Fault::*;
+    let reason = match bu_zstd::fault_of(&err) {
+        Some(Truncated) => "Read error (39) : premature end",
+        Some(Checksum) => "Decoding error (36) : Restored data doesn't match checksum",
+        Some(Corrupt) => "Decoding error (36) : Data corruption detected",
+        Some(Short) => {
+            eprintln!("zstd: /*stdin*\\: unknown header ");
+            return child_error(1);
+        }
+        Some(Unsupported | Trailing) => {
+            eprintln!("zstd: /*stdin*\\: unsupported format ");
+            return child_error(1);
+        }
+        _ => return err,
+    };
+    eprintln!("/*stdin*\\ : {reason} ");
     child_error(1)
 }
 
@@ -277,7 +297,7 @@ pub fn write(
     };
     match codec {
         None => match file {
-            Some(mut f) => produce(&mut f),
+            Some(f) => produce(&mut standard::Sink::new(o, f)),
             None => produce(&mut Stdout::archive(o.tar)),
         },
         Some(Program(program)) => {
@@ -294,6 +314,7 @@ pub fn write(
         Some(codec) => {
             let (r, mut w) = io::pipe()?;
             let tar = o.tar;
+            let file = file.map(|f| standard::Sink::new(o, f));
             let worker = thread::Builder::new().spawn(move || match file {
                 Some(f) => codec.encode(r, f),
                 None => codec.encode(r, Stdout::archive(tar)),
@@ -403,7 +424,7 @@ pub fn read(
                 pipe,
             )?;
             let result = unpack(consume, child.stdout.take().expect("piped output"));
-            wait(child).and(result)
+            ended(wait(child), result)
         }
         Some(codec) => {
             let (r, w) = io::pipe()?;
@@ -422,8 +443,17 @@ pub fn read(
             {
                 result
             } else {
-                decoded.and(result)
+                ended(decoded, result)
             }
         }
+    }
+}
+/// The result of a read through a filter. A filter whose input is cut fails too, but
+/// the reference has already ended by then, at the end of what the filter gave it.
+fn ended(filter: Result<()>, archive: Result<()>) -> Result<()> {
+    let cut = |e: &io::Error| e.get_ref().is_some_and(|e| e.to_string() == CUT);
+    match archive {
+        Err(e) if cut(&e) => Err(e),
+        archive => filter.and(archive),
     }
 }

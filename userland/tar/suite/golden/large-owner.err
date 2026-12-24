@@ -1,0 +1,2 @@
+{prog}: value 3000000 out of uid_t range 0..2097151
+{prog}: Exiting with failure status due to previous errors

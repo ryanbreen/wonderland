@@ -1,0 +1,4 @@
+{prog}: p: Cannot mkdir: Permission denied
+{prog}: p: Cannot mkdir: Permission denied
+{prog}: p/a: Cannot open: No such file or directory
+{prog}: Exiting with failure status due to previous errors

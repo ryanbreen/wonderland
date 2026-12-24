@@ -160,7 +160,11 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
     if stream.is_ok() && finish.is_ok() && !o.tar {
         o.blocks(r.pos)
     }
-    failure.map_or(Ok(()), Err).and(stream).and(finish)
+    // An archive that ends early is the last thing said, after the members' own errors.
+    match failure {
+        Some(failure) if stream.is_ok() || !told(&failure) => Err(failure),
+        _ => stream.and(finish),
+    }
 }
 
 fn skip_payload(
@@ -262,7 +266,13 @@ fn members<R: Read>(
         } else {
             None
         };
+        let checked = e.check.map(|sum| (sum, e.name.clone()));
+        if o.op == b'x' && o.verify && !o.tar && selected {
+            cpio::pass::done(o, &e, &e.name)?;
+        }
         if o.op == b'x' && !o.verify && (selected || pending.is_some()) {
+            let label = pending.as_ref().unwrap_or(&e.name).clone();
+            let mut full = false;
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
@@ -284,7 +294,7 @@ fn members<R: Read>(
                     }
                     if o.tar && climbs && !o.absolute {
                         let reason = "Member name contains '..'";
-                        return Err(extract::refused(&name, reason));
+                        return Err(extract::refused(true, &name, reason));
                     }
                     let mut name = destination(o, &name)?;
                     // cpio cannot make a file here, and then says so like for any name.
@@ -294,7 +304,7 @@ fn members<R: Read>(
                     Ok(Some(name))
                 };
                 // A name that waited for the data was shown when it came.
-                let mut told = pending.is_some();
+                let mut named = pending.is_some();
                 e.name = match pending {
                     Some(alias) => alias,
                     None => match place_of(std::mem::take(&mut e.name)) {
@@ -303,7 +313,7 @@ fn members<R: Read>(
                         other => {
                             let group = links.get_mut(&e.id).filter(|_| shared);
                             let alias = group.and_then(|group| group.aliases.pop());
-                            told = alias.is_some();
+                            named = alias.is_some();
                             match (other, alias) {
                                 (Err(err), Some(alias)) => {
                                     failure.get_or_insert(err);
@@ -387,37 +397,57 @@ fn members<R: Read>(
                             cpio::pass::done(o, &e, &shown)
                         };
                     };
-                    budget = budget
-                        .checked_sub(charge(&e))
-                        .ok_or_else(|| bad("extraction metadata limit exceeded"))?;
-                    if !o.tar && e.nlink > 1 && e.kind() == FILE {
-                        let group = links.entry(e.id).or_default();
-                        link_group(dest, o, &mut e, group, body)?
-                    } else {
-                        if o.tar {
-                            // A previous directory's failure must not reject this member.
-                            dest.restore_before(&e.name, failure);
-                        }
-                        dest.add(o, &e, &mut body)?
+                    let Some(left) = budget.checked_sub(charge(&e)) else {
+                        full = true;
+                        return Err(bad("extraction metadata limit exceeded"));
+                    };
+                    budget = left;
+                    if o.tar {
+                        // A previous directory's failure must not reject this member.
+                        dest.restore_before(&e.name, failure);
+                        return dest.add(o, &e, &mut body);
                     }
-                    if !o.tar && !dest.skipped && !told {
+                    let added = if e.nlink > 1 && e.kind() == FILE {
+                        let group = links.entry(e.id).or_default();
+                        link_group(dest, o, &mut e, group, body)
+                    } else {
+                        dest.add(o, &e, &mut body)
+                    };
+                    // The name follows the reason why a member was not made, too.
+                    if !named && added.as_ref().err().is_none_or(self::told) {
                         cpio::pass::done(o, &e, &shown)?;
                     }
+                    added?
                 }
                 Ok(())
             })();
             // POSIX pax, Consequences of Errors. Drain rejected members
             // and complete the remaining directory and link work.
-            if let Err(err) = result {
-                failure.get_or_insert(err);
+            match result {
+                Err(err) if full || fatal(&err) => return Err(err),
+                // The archive is short, which the rest of this body shows.
+                Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {}
+                Err(err) => {
+                    let err = if told(&err) {
+                        err
+                    } else {
+                        extract::refused(o.tar, &label, &bu_diag::file_error(&err))
+                    };
+                    failure.get_or_insert(err);
+                }
+                Ok(()) => {}
             }
         }
         io::copy(&mut body, &mut io::sink())?;
         if body.inner.limit() != 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        if body.check != e.check {
-            return Err(bad("cpio checksum mismatch"));
+        if let (Some(sum), Some((stored, name))) = (body.check, checked) {
+            if sum != stored {
+                // The reference goes on too, but does not fail.
+                let reason = format!("checksum error (0x{sum:x}, should be 0x{stored:x})");
+                failure.get_or_insert(extract::refused(false, &name, &reason));
+            }
         }
         skip(r, pad(e.stored, fmt.unwrap_or(Format::Gnu).align()))?
     }
@@ -434,7 +464,13 @@ fn members<R: Read>(
                     .pop()
                     .ok_or_else(|| bad("missing cpio name"))?;
                 e.nlink = 1;
+                let label = e.name.clone();
                 if let Err(err) = link_group(dest, o, &mut e, &mut group, &mut io::empty()) {
+                    let err = if told(&err) {
+                        err
+                    } else {
+                        extract::refused(false, &label, &bu_diag::file_error(&err))
+                    };
                     failure.get_or_insert(err);
                 }
             }

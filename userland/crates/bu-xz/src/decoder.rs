@@ -585,7 +585,19 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
             data.try_reserve_exact(n)
                 .map_err(|_| error("Memory allocation failed"))?;
             data.resize(n, 0);
-            i.fill(&mut data)?;
+            let from = i.pos;
+            if let Err(end) = i.fill(&mut data) {
+                // Give out the part of the block that came before the end of the input.
+                data.truncate(i.pos - from);
+                drain(&mut batch, out, opt, id, i.meter)?;
+                let mut rest = Input {
+                    r: BufReader::new(data.as_slice()),
+                    pos: 0,
+                    end: usize::MAX,
+                    meter: &mut *i.meter,
+                };
+                return payload(&mut rest, out, opt, id, desc).and(Err(end));
+            }
             padding = (desc.packed.unwrap() as usize).wrapping_neg() & 3;
             unpacked = expanded as u64;
             batch.push(Job {

@@ -1,0 +1,1 @@
+{"entries": [{"kind": "directory", "path": "p", "mode": "0755"}, {"kind": "file", "path": "p/a", "hex": "68690a"}, {"kind": "file", "path": "p/b", "hex": "796f0a"}, {"kind": "file", "path": "list", "hex": "700a2d2d6578636c7564653d620a"}]}
