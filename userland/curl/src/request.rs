@@ -102,6 +102,8 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// The place of --alt-svc that gets the request.
+    pub(crate) used: Option<Vec<u8>>,
     /// Whether the body waits for the next request, and this one says that it
     /// has none, whatever length the user gives.
     pub(crate) withheld: bool,
@@ -306,6 +308,9 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Sec-WebSocket-Version", b"13")?;
         own(&mut buf, b"Sec-WebSocket-Key", key)?
     }
+    if let Some(place) = &ask.used {
+        own(&mut buf, b"Alt-Used", place)?
+    }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
     if ask.trusted && ask.socket.is_none() {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
@@ -383,6 +388,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             trusted: true,
             proxy: None,
             tunneled,
+            used: None,
             upgrade: false,
             socket: None,
             verb: b"GET",

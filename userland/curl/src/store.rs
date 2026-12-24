@@ -119,7 +119,7 @@ impl Strict {
 }
 
 /// A time as in "20271231 10:00:00".
-fn moment(text: &[u8]) -> Option<i64> {
+pub(crate) fn moment(text: &[u8]) -> Option<i64> {
     let text = std::str::from_utf8(text).ok()?;
     let (day, time) = text.split_once(' ')?;
     let day = [day.get(..4)?, day.get(4..6)?, day.get(6..)?].join("-");
@@ -127,7 +127,7 @@ fn moment(text: &[u8]) -> Option<i64> {
     let at = Zone::utc().parse(&format!("{day} {time}"), origin).ok()?;
     Zone::utc().format(at, "%s").ok()?.parse().ok()
 }
-fn stamp(at: i64) -> Option<String> {
+pub(crate) fn stamp(at: i64) -> Option<String> {
     let at = Timestamp::new(at, 0).ok()?;
     Zone::utc().format(at, "%Y%m%d %H:%M:%S").ok()
 }

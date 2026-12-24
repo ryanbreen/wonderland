@@ -60,6 +60,7 @@ Credentials and TLS
                  show the server a certificate, and prove it with the key
  -k              skip certificate checks (unsafe)
  --hsts FILE     remember which hosts want HTTPS
+ --alt-svc FILE  remember where else a server gives its replies
  --ssl-reqd      demand TLS from an FTP server (--ssl only asks for it)
 Connections
  --proto LIST    allow only the listed protocols, as in =https
@@ -87,7 +88,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns pop3 pop3s smtp smtps telnet tftp ws wss
-Features: brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
+Features: alt-svc brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

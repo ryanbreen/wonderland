@@ -482,7 +482,7 @@ fn five(stream: &mut Start, way: &mut Way) -> io::Result<()> {
 
 struct Reply {
     status: u16,
-    /// The field that asks for a login.
+    /// The field that asks for a login, or for something else.
     asks: Option<(&'static str, String)>,
     location: &'static str,
     /// The media type, if the reply names one.
@@ -610,6 +610,9 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
         "/gone" => (reply.status, reply.location) = (302, "https://127.0.0.1:29380/"),
         "/hsts" => reply.asks = Some(("Strict-Transport-Security", "max-age=1000".into())),
         "/hsts-end" => reply.asks = Some(("Strict-Transport-Security", "max-age=0".into())),
+        "/service" => {
+            reply.asks = Some(("Alt-Svc", "h2=\"localhost:29433\"; ma=600".into()));
+        }
         "/tag" => {
             let (version, size) = way.tag;
             reply.status = if fits { 200 } else { 412 };

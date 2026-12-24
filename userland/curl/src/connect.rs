@@ -994,8 +994,11 @@ pub(crate) fn reach(
             bound: false,
         });
     }
-    let (host, port) = route::direct(opts, url)?;
-    if (&host, port) != (&url.host, url.port) {
+    let (host, port) = match &path.instead {
+        Some(instead) => instead.clone(),
+        None => route::direct(opts, url)?,
+    };
+    if (&host, port) != (&url.host, url.port) && path.instead.is_none() {
         let name = String::from_utf8_lossy(&host);
         if host != url.host {
             trace::info(&format!("Connecting to hostname: {name}"));
@@ -1275,6 +1278,13 @@ impl Place {
             own: own || opts.get("cert").is_none() && opts.get("tlsuser").is_none(),
             shape,
         })
+    }
+    /// Lead to this host and port, which stand for those of the URL.
+    pub(crate) fn turn(&mut self, (host, port): (Vec<u8>, u16)) {
+        if let Some(server) = &mut self.server {
+            (server.0, server.1) = (host.clone(), port);
+        }
+        self.path.instead = Some((host, port));
     }
 }
 

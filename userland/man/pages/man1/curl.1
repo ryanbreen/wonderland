@@ -271,6 +271,15 @@ Choose a connection address without changing the origin. Commas separate
 several addresses. A * stands for any host without an entry of its own, and - in
 front with no address takes an earlier entry for the same host or * back.
 .TP
+.B \-\-alt\-svc FILE
+Follow the servers that say in an Alt\-Svc header where else they give the same replies
+(RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for
+this run only. The next https request for that server then goes to the first place that
+speaks HTTP/2 or HTTP/1.1, as the options allow, with an Alt\-Used header that names it. The place needs a certificate
+for the server that the URL names. If the connection there fails, so does the transfer. A match of
+.B \-\-connect\-to
+comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
+.TP
 .B \-\-doh\-url URL
 Ask the web server at this https URL for the addresses of names (RFC 8484), and not the
 system. The address of that server itself comes from the system, or from
@@ -1213,11 +1222,19 @@ or
 .BR \-6 ,
 only that kind of address is asked for.
 .PP
-HTTP/3, logins with Negotiate or Kerberos, and alternative services have no support. The options
+For
+.BR \-\-alt\-svc ,
+the command follows each place that a header names, and the original stops after the first one that
+has a parameter. The word clear removes the places of a server, which it does not in the original. A place for HTTP/3
+stays in the file, but no request goes there. A host or a port that cannot be one does not count, and
+the time that a cache has held a reply counts against its places. When the option comes twice, the last
+file counts, as in the original.
+.PP
+HTTP/3 and logins with Negotiate or Kerberos have no support. The options
 below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-http3, \-\-http3\-only, \-\-libcurl, \-\-negotiate
+.B \-\-http3, \-\-http3\-only, \-\-libcurl, \-\-negotiate
 Unsupported.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
@@ -1254,7 +1271,7 @@ Do nothing anymore, in the original curl either.
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
 RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3596, RFC 3501, RFC 4217, RFC 4266, RFC 4422, RFC
-4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6761, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
+4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6761, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
 RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO

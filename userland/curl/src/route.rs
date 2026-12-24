@@ -48,6 +48,8 @@ impl Proxy {
 pub(crate) struct Path {
     pub(crate) proxies: Vec<Proxy>,
     pub(crate) tunneled: bool,
+    /// The place of --alt-svc that stands for the server.
+    pub(crate) instead: Option<(Vec<u8>, u16)>,
 }
 impl Path {
     /// The HTTP proxy that gets the whole request.
@@ -141,6 +143,7 @@ fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
     Ok(Path {
         proxies,
         tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel") || name.is_some(),
+        instead: None,
     })
 }
 
@@ -232,10 +235,14 @@ fn matches(list: &[u8], host: &[u8]) -> bool {
         })
 }
 
-/// The host and the port to connect to without a proxy. The first
-/// --connect-to that matches HOST1:PORT1 gives them, and an empty part
-/// matches or keeps anything.
+/// The host and the port to connect to without a proxy.
 pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
+    let own = || (url.host.clone(), url.port);
+    Ok(chosen(opts, url)?.unwrap_or_else(own))
+}
+/// The host and the port of the first --connect-to that matches HOST1:PORT1. An
+/// empty part matches or keeps anything.
+pub(crate) fn chosen(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, u16)>> {
     const BAD: Error = (2, "option --connect-to: is badly used here");
     for value in opts.all("connect-to") {
         let mut rest = value;
@@ -264,10 +271,10 @@ pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
         };
         if (from.is_empty() || from == url.host) && number(&port)? == url.port {
             let host = if to.is_empty() { url.host.clone() } else { to };
-            return Ok((host, number(&new)?));
+            return Ok(Some((host, number(&new)?)));
         }
     }
-    Ok((url.host.clone(), url.port))
+    Ok(None)
 }
 
 /// The protocols that a redirect can lead to without --proto-redir. Whoever

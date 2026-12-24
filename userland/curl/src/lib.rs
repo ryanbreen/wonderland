@@ -28,6 +28,7 @@ mod report;
 mod request;
 mod route;
 mod sasl;
+mod services;
 mod shown;
 mod sign;
 mod smtp;

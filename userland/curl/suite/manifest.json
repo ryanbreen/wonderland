@@ -9515,15 +9515,6 @@
       "source": "manual"
     },
     {
-      "id": "lacks-alt-svc",
-      "argv": [
-        "--alt-svc",
-        "f",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "lacks-libcurl",
       "argv": [
         "--libcurl",
@@ -11521,6 +11512,152 @@
         "-x",
         "http://a.test:29433",
         "http://h.test/x"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-services",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "-d",
+        "text",
+        "https://x.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "services"
+      ]
+    },
+    {
+      "id": "web-services-http1",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "--http1.1",
+        "https://y.test:29380/x",
+        "https://y.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "services"
+      ]
+    },
+    {
+      "id": "web-services-connect-to",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "--connect-to",
+        "x.test:29380:127.0.0.1:29433",
+        "https://x.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-services-own",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "-H",
+        "Alt-Used: me",
+        "https://x.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "services"
+      ]
+    },
+    {
+      "id": "web-services-lookup",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "--resolve",
+        "x.test:29380:127.0.0.1",
+        "--http1.0",
+        "-w",
+        "%{exitcode}\\n",
+        "https://x.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-services-down",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "services",
+        "-w",
+        "%{exitcode}\\n",
+        "https://y.test:29380/x"
+      ],
+      "fixture": "services",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "services"
+      ]
+    },
+    {
+      "id": "web-services-noted",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--alt-svc",
+        "",
+        "https://127.0.0.1:29433/service",
+        "https://127.0.0.1:29433/x"
       ],
       "source": "gnu",
       "env": {

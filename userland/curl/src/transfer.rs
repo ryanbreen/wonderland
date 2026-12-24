@@ -12,7 +12,9 @@ use super::{
     pop3, reason,
     report::Report,
     request::{self, Ask},
-    route, sign, smtp, split,
+    route,
+    services::{authority, Services},
+    sign, smtp, split,
     store::{self, Strict},
     telnet,
     tls::{self, Sessions},
@@ -128,6 +130,7 @@ type Names = HashMap<(Vec<u8>, u16), Vec<SocketAddr>>;
 pub(crate) struct Shared {
     jar: Mutex<Option<Jar>>,
     strict: Mutex<Option<Strict>>,
+    services: Mutex<Services>,
     names: Mutex<Names>,
     connections: AtomicU64,
     pub(crate) sessions: Arc<Sessions>,
@@ -157,7 +160,7 @@ impl Shared {
     pub(crate) fn connection(&self) -> u64 {
         self.connections.fetch_add(1, Relaxed)
     }
-    /// Read the files of -b and --hsts. A missing one is empty, as it is
+    /// Read the files of -b, --hsts, and --alt-svc. A missing one is empty, as it is
     /// before the first run.
     pub(crate) fn load(&self, opts: &Options) {
         let mut jar = held(&self.jar);
@@ -181,8 +184,12 @@ impl Shared {
             let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_default();
             held(&self.strict).get_or_insert_default().load(&text);
         }
+        if let Some(name) = opts.get("alt-svc") {
+            let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_default();
+            held(&self.services).load(&text);
+        }
     }
-    /// Write the files of -c and --hsts. The transfers are done, so a failure
+    /// Write the files of -c, --hsts, and --alt-svc. The transfers are done, so a failure
     /// is only a warning.
     pub(crate) fn save(&self, opts: &Options) {
         if let (Some(name), Some(jar)) = (opts.get("cookie-jar"), &*held(&self.jar)) {
@@ -205,6 +212,10 @@ impl Shared {
             for name in opts.all("hsts").filter(|name| !name.is_empty()) {
                 let _ = std::fs::write(OsStr::from_bytes(name), strict.text(now()));
             }
+        }
+        if let Some(name) = opts.get("alt-svc").filter(|name| !name.is_empty()) {
+            let text = held(&self.services).text(now());
+            let _ = std::fs::write(OsStr::from_bytes(name), text);
         }
     }
 }
@@ -877,7 +888,19 @@ impl Try<'_, '_> {
             let tls = url.scheme == Scheme::Https;
             let path = route::path(opts, &url)?;
             self.info.proxied = !path.proxies.is_empty();
-            let place = Place::new(opts, &url, path, origin.allows(&url, false))?;
+            let mut place = Place::new(opts, &url, path, origin.allows(&url, false))?;
+            // An HTTP/2 connection to the server itself goes on.
+            let settled = self.pool.0.iter().any(|line| !line.old() && line.place == place);
+            let old = opts.last(&["http1.0", "http1.1", "http2"]) == Some("http1.0");
+            let turns = tls && opts.has("alt-svc") && !settled && !old;
+            if turns && route::chosen(opts, &url)?.is_none() {
+                let speech = match door.binds(&url) {
+                    true => Speech::Old,
+                    false => speech,
+                };
+                let instead = held(&self.shared.services).find(&url, speech, now());
+                instead.into_iter().for_each(|instead| place.turn(instead));
+            }
             let proxied = place.path.reader().is_some();
             let mut early = Vec::new();
             let kept = {
@@ -993,6 +1016,7 @@ impl Try<'_, '_> {
                 since,
                 tag: tag.as_deref(),
                 referer: referer.as_deref().filter(|text| !text.is_empty()),
+                used: line.place.path.instead.as_ref().map(authority),
             };
             let (req, chunked) = request::build(opts, &ask)?;
             if trace::on() {
@@ -1054,6 +1078,9 @@ impl Try<'_, '_> {
                 if let Some(strict) = &mut *held(&self.shared.strict) {
                     strict.note(&url, &reply, now());
                 }
+            }
+            if tls && opts.has("alt-svc") {
+                held(&self.shared.services).note(&url, &reply, now());
             }
             if let Some(file) = &mut *held(&self.job.plan.dump) {
                 let written = file
