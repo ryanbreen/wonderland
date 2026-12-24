@@ -201,7 +201,7 @@ impl Delimited {
     pub(super) fn find(&self, text: &[u8]) -> Option<Range<usize>> {
         let mut from = self.head.len() + 1;
         loop {
-            let hit = self.tail.find(text.get(from..)?, false)?;
+            let hit = self.tail.find(text.get(from..)?)?;
             let end = from + hit.start;
             let mut start = end;
             while start > self.head.len() && contains(self.class, text[start - 1]) {

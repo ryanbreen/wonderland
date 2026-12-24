@@ -33,7 +33,9 @@ zero. Use -xdev to avoid crossing devices.
 .TP
 .B \-name GLOB, \-path GLOB, \-lname GLOB, \-regex RE
 Match the final name, path, link text, or path expression. Prefix the test
-name with i for case folding. -regextype sets the expression syntax.
+name with i for case folding. -regextype sets the expression syntax. In UTF-8,
+a glob that does not match a name by characters is tried once more by bytes, as
+in the original, so -name '??' also finds a name of one accented letter.
 .TP
 .B \-type LIST, \-empty, \-size N, \-perm MODE
 Test kinds such as f or d, emptiness, size, or permissions. Use c for
@@ -82,6 +84,17 @@ input is a terminal.
 .B \-fprint, \-fprint0, \-fprintf, \-fls
 Give an output file after the action name. For -fprintf the format follows
 the file name.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class
+and have no case.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
 .SH LIMITS
 An age is a decimal number. The original also reads one with an exponent, in
 hexadecimal, or as inf.

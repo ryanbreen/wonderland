@@ -492,6 +492,11 @@ impl<W: Write> Processor<W> {
             )));
         }
         self.calls += 1;
+        if let Some(outer) = self.stack.last_mut() {
+            // Only blanks before anything else are dropped from an argument,
+            // and not those that an expansion gives.
+            outer.leading = false;
+        }
         let mut call = Call {
             def,
             traced: self.traced(&name),

@@ -60,6 +60,7 @@
     {"id": "stop-at-operand", "argv": ["-o", "+ab:", "--", "-a", "file", "-b", "x"], "source": "gnu"},
     {"id": "operands-in-place", "argv": ["-o", "-ab:", "--", "-a", "file", "-b", "x", "last"], "source": "gnu"},
     {"id": "unquoted", "argv": ["-u", "-o", "a:", "--", "-a", "x y", "end"], "source": "gnu"},
-    {"id": "old-form", "argv": ["ab:", "-a", "-bx y", "end"], "source": "gnu"}
+    {"id": "old-form", "argv": ["ab:", "-a", "-bx y", "end"], "source": "gnu"},
+    {"id": "csh-backslash", "argv": ["-s", "csh", "-o", "a:", "--", "-a", "x\\y"], "source": "gnu"}
   ]
 }

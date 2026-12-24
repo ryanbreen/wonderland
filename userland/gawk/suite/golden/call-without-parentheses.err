@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN{x=sub}
+{prog}: cmd. line:1:            ^ syntax error

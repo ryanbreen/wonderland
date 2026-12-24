@@ -1,4 +1,4 @@
-use bu_bytes::ByteSlice;
+use bu_bytes::{ByteSlice, Charset};
 use bu_color::When;
 use bu_opt::{Arg::*, Spec};
 use std::{
@@ -112,6 +112,7 @@ pub enum Dirs {
 
 #[derive(Default)]
 pub struct Options {
+    pub charset: Charset,
     pub mode: char,
     pub patterns: Vec<Vec<u8>>,
     pub files: Vec<OsString>,
@@ -191,6 +192,7 @@ impl Options {
 
     pub fn parse(name: &str, args: &[OsString]) -> Result<Self, ParseError> {
         let mut o = Self {
+            charset: Charset::of_locale(),
             flush: std::io::IsTerminal::is_terminal(&std::io::stdout()),
             label: "(standard input)".into(),
             delim: b'\n',

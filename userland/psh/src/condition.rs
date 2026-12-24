@@ -7,7 +7,6 @@ use crate::{
     pattern::{Charset, Pattern},
     shell::{Flow, Opt, Shell, Variable, OPTIONS},
 };
-use bu_bytes::ByteSlice;
 use bu_diag::TROUBLE;
 use bu_regex::{Options, Regex};
 use std::cmp::Ordering;
@@ -165,18 +164,13 @@ impl Shell {
         if repeats_nothing(expression) {
             return Ok(TROUBLE.into());
         }
-        let bytes = self.charset() == Charset::Bytes;
-        let (wide_text, wide_expression) = if bytes {
-            (widen(text), widen(expression))
-        } else {
-            (text.to_vec(), expression.to_vec())
-        };
         let options = Options {
+            charset: self.charset(),
             sed: true,
             ..Options::default()
         };
-        let found = Regex::new_bytes(&wide_expression, options)
-            .and_then(|regex| regex.gnu_captures_at_bytes(&wide_text, 0));
+        let found = Regex::new_bytes(expression, options)
+            .and_then(|regex| regex.gnu_captures_at_bytes(text, 0));
         let groups = match found {
             Ok(groups) => groups,
             Err(error) => {
@@ -194,12 +188,8 @@ impl Shell {
             return Ok(1);
         };
         for group in groups {
-            let matched = group.map_or(&b""[..], |range| &wide_text[range]);
-            self.matches.push(if bytes {
-                narrow(matched)
-            } else {
-                matched.to_vec()
-            });
+            let matched = group.map_or(&b""[..], |range| &text[range]);
+            self.matches.push(matched.to_vec());
         }
         if !self.variables.contains_key(MATCHES) {
             let variable = Variable {
@@ -311,24 +301,4 @@ fn bracket_end(bytes: &[u8], start: usize) -> usize {
         }
     }
     start + 1
-}
-
-/// In the POSIX locale a byte that is not ASCII is a character, but in no
-/// class. The private use area has room for them.
-const WIDE: u32 = 0xE000;
-
-fn widen(text: &[u8]) -> Bytes {
-    let wide = |&b: &u8| {
-        if b.is_ascii() {
-            b.into()
-        } else {
-            char::from_u32(WIDE + u32::from(b)).unwrap_or_default()
-        }
-    };
-    text.iter().map(wide).collect::<String>().into()
-}
-
-fn narrow(text: &[u8]) -> Bytes {
-    let units = text.units().filter_map(|unit| unit.scalar());
-    units.map(|c| u32::from(c) as u8).collect()
 }

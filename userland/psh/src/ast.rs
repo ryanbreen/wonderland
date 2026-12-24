@@ -68,6 +68,29 @@ impl List {
             .and_then(|item| item.and_or.first.commands.first());
         first.is_some_and(|command| matches!(command.kind, Kind::Function { .. }))
     }
+
+    /// The redirection of a list that is no more than `<file`.
+    pub fn only_reads(&self) -> Option<&[Redirect]> {
+        let [item] = &self.0[..] else { return None };
+        let [command] = &item.and_or.first.commands[..] else {
+            return None;
+        };
+        let Kind::Simple(simple) = &command.kind else {
+            return None;
+        };
+        let alone = !item.background
+            && item.and_or.rest.is_empty()
+            && simple.words.is_empty()
+            && simple.assignments.is_empty();
+        match &command.redirects[..] {
+            [redirect] => {
+                let input = matches!(redirect.target, Target::Read(_))
+                    && matches!(redirect.fd, None | Some(0));
+                (alone && input).then_some(&command.redirects)
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
