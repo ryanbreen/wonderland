@@ -17,7 +17,7 @@ impl Drop for Listener {
 #[test]
 fn port_zero_announces_a_reachable_listener() {
     let timeout = Some(Duration::from_secs(5));
-    for flags in ["-lv", "-luv"] {
+    for (flags, word) in [("-lnv", "Listening"), ("-lnuv", "Bound")] {
         let mut nc = Listener(
             Command::new(env!("CARGO_BIN_EXE_nc"))
                 .args([flags, "127.0.0.1", "0"])
@@ -33,14 +33,14 @@ fn port_zero_announces_a_reachable_listener() {
         BufReader::new(err).read_line(&mut line).unwrap();
         let port: u16 = line
             .trim_end()
-            .strip_prefix("Listening on 127.0.0.1 ")
+            .strip_prefix(&format!("{word} on 127.0.0.1 "))
             .unwrap_or_else(|| panic!("{flags}: {line}"))
             .parse()
             .unwrap();
         assert_ne!(port, 0);
 
         let addr = (Ipv4Addr::LOCALHOST, port);
-        if flags == "-lv" {
+        if flags == "-lnv" {
             TcpStream::connect(addr).unwrap().write_all(b"x").unwrap();
         } else {
             let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

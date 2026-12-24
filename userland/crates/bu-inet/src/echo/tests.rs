@@ -17,15 +17,15 @@ fn udp_error_with_native_quoted_length() {
 
 #[test]
 fn odd_echo_checks_wire_bytes_identity_and_sequence() {
-    let mut packet = request(0x1234, 7, 1);
+    let mut packet = request(0x1234, 7, 1, b"");
     assert_eq!(packet, [8, 0, 0xe5, 0xc4, 0x12, 0x34, 0, 7, 0]);
     packet[0] = 0;
     packet[2] = 0xed;
-    assert_eq!(reply(&packet, 0x1234, 1), Some(7));
-    assert_eq!(reply(&packet, 0x1235, 1), None);
+    assert_eq!(reply(&packet, 0x1234, 1, b""), Some(7));
+    assert_eq!(reply(&packet, 0x1235, 1, b""), None);
     packet[8] ^= 1;
-    assert_eq!(reply(&packet, 0x1234, 1), None);
-    assert_eq!(reply(&packet[..7], 0x1234, 1), None);
+    assert_eq!(reply(&packet, 0x1234, 1, b""), None);
+    assert_eq!(reply(&packet[..7], 0x1234, 1, b""), None);
 }
 
 #[test]

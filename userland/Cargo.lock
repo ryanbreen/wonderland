@@ -4850,6 +4850,7 @@ name = "nc"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-sys",
  "libbreenix",
@@ -6038,10 +6039,12 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
+ "bu-accounts",
  "bu-diag",
  "bu-inet",
- "bu-probe",
  "bu-sys",
+ "bu-syslog",
+ "bu-time",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ use std::{
     fs::File,
     io::{self, Read},
     net::{IpAddr, SocketAddr, TcpStream, UdpSocket},
-    os::fd::AsFd,
+    os::fd::{AsFd, BorrowedFd},
     time::Duration,
 };
 
@@ -183,12 +183,20 @@ pub fn ready(
     keyboard: bool,
     timeout: Option<Duration>,
 ) -> io::Result<(bool, bool)> {
+    let stdin = io::stdin();
+    ready_either(fd, keyboard.then(|| stdin.as_fd()), timeout)
+}
+/// Wait for a socket or for other input, including hangup.
+pub fn ready_either(
+    fd: &impl AsFd,
+    input: Option<BorrowedFd<'_>>,
+    timeout: Option<Duration>,
+) -> io::Result<(bool, bool)> {
     #[cfg(not(target_os = "breenix"))]
     {
-        let stdin = io::stdin();
         let (r, _, i) = bu_sys::terminal::poll_terminal(
             fd.as_fd(),
-            keyboard.then(|| stdin.as_fd()),
+            input,
             false,
             timeout.map_or(-1, |d| d.as_millis().min(i32::MAX as u128) as i32),
         )?;
@@ -202,12 +210,13 @@ pub fn ready(
             Fd,
         };
         use std::os::fd::AsRawFd;
+        let other = input.map_or(Fd::STDIN, |fd| Fd::from_raw(fd.as_raw_fd() as u64));
         let mut fds = [
             PollFd::new(Fd::from_raw(fd.as_fd().as_raw_fd() as u64), POLLIN),
-            PollFd::new(Fd::STDIN, POLLIN),
+            PollFd::new(other, POLLIN),
         ];
         poll_ns(
-            &mut fds[..1 + usize::from(keyboard)],
+            &mut fds[..1 + usize::from(input.is_some())],
             timeout.map(|d| d.as_nanos() as u64),
         )
         .map_err(|Error::Os(e)| io::Error::from_raw_os_error(e as i32))?;
