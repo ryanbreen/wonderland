@@ -32,7 +32,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("show-overlap", Some('E'), Arg::Flag),
     Spec::new("easy-only", Some('3'), Arg::Flag),
     Spec::new("overlap-only", Some('x'), Arg::Flag),
-    Spec::short_only("overlap-only", 'X'),
+    Spec::short_only("overlap-marked", 'X'),
     Spec::short_only("write-quit", 'i'),
     Spec::new("strip-trailing-cr", None, Arg::Flag),
     Spec::new("label", Some('L'), Arg::Required),
@@ -51,7 +51,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 2),
+        Err(e) => return refuse(&e),
     };
     for o in &parsed.options {
         match o.name {
@@ -63,17 +63,19 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed) {
         Ok(status) => ExitCode::from(status),
         Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Usage>()) {
-            Some(Usage(reason)) => {
-                complain(&[
-                    b"diff3: ",
-                    reason.as_bytes(),
-                    b"\ndiff3: Try 'diff3 --help' for more information.\n",
-                ]);
-                ExitCode::from(2)
-            }
+            Some(Usage(reason)) => refuse(reason),
             None => diag.error(e, 2),
         },
     }
+}
+
+fn refuse(reason: &OsStr) -> ExitCode {
+    complain(&[
+        b"diff3: ",
+        reason.as_bytes(),
+        b"\ndiff3: Try 'diff3 --help' for more information.\n",
+    ]);
+    ExitCode::from(2)
 }
 
 use bu_diff::program::{compare_with, Refusal};
@@ -210,8 +212,9 @@ fn report(
 }
 
 // An ed input block ends at a lone dot. Quote every leading dot
-// and remove one layer after the block has been inserted.
-fn ed_block(out: &mut impl Write, start: usize, bytes: &[u8]) -> io::Result<()> {
+// and remove one layer after the block has been inserted. The first and the last
+// line of a block can be markers, which have no dots.
+fn ed_block(out: &mut impl Write, start: usize, bytes: &[u8], markers: bool) -> io::Result<()> {
     let mut quoted = false;
     let mut count = 0;
     for line in bytes.split_inclusive(|&b| b == b'\n') {
@@ -227,7 +230,11 @@ fn ed_block(out: &mut impl Write, start: usize, bytes: &[u8]) -> io::Result<()> 
     }
     writeln!(out, ".")?;
     if quoted {
-        writeln!(out, "{},{}s/^\\.//", start + 1, start + count)?
+        let skip = usize::from(markers);
+        match (start + 1 + skip, start + count - skip) {
+            (first, last) if first == last => writeln!(out, "{first}s/^\\.//")?,
+            (first, last) => writeln!(out, "{first},{last}s/^\\.//")?,
+        }
     }
     Ok(())
 }
@@ -340,6 +347,40 @@ fn read_inputs(operands: &[&OsStr], text: bool) -> io::Result<Option<[Vec<u8>; 3
 }
 
 fn run(p: Parsed) -> io::Result<u8> {
+    let usage = |reason: &str| io::Error::other(Usage(reason.into()));
+    let mut labels = Vec::new();
+    let mut mode = None;
+    let (mut quit, mut strip) = (false, false);
+    let (mut merge, mut tab, mut text) = (false, false, false);
+    let mut program = None;
+    for o in p.options {
+        match o.name {
+            "merge" => merge = true,
+            "write-quit" => quit = true,
+            "strip-trailing-cr" => strip = true,
+            "initial-tab" => tab = true,
+            "text" => text = true,
+            "diff-program" => program = o.value,
+            "label" if labels.len() < 3 => labels.extend(o.value),
+            "label" => return Err(usage("too many file label options")),
+            key => {
+                if mode.replace(key).is_some_and(|old| old != key) {
+                    return Err(usage("incompatible options"));
+                }
+            }
+        }
+    }
+    let mode = match mode {
+        // The original takes them for two, and writes the same with each.
+        Some("overlap-marked") => "overlap-only",
+        Some(mode) => mode,
+        None if merge => "show-all",
+        None => "report",
+    };
+    // Only these modes write labels.
+    if merge && quit || !labels.is_empty() && !matches!(mode, "show-all" | "show-overlap") {
+        return Err(usage("incompatible options"));
+    }
     match p.operands.len() {
         0 => return Err(operand_usage("missing operand after", OsStr::new("diff3"))),
         1 | 2 => {
@@ -358,33 +399,7 @@ fn run(p: Parsed) -> io::Result<u8> {
             "'-' specified for more than one input file",
         ));
     }
-    let mut labels = p.operands.clone();
-    let mut count = 0;
-    let mut mode = None;
-    let (mut quit, mut strip) = (false, false);
-    let (mut merge, mut tab, mut text) = (false, false, false);
-    let mut program = None;
-    for o in p.options {
-        match o.name {
-            "merge" => merge = true,
-            "write-quit" => quit = true,
-            "strip-trailing-cr" => strip = true,
-            "initial-tab" => tab = true,
-            "text" => text = true,
-            "diff-program" => program = o.value,
-            "label" if count < 3 => {
-                labels[count] = o.value.unwrap();
-                count += 1
-            }
-            "label" => return Err(io::Error::other("too many labels")),
-            key => {
-                if mode.replace(key).is_some_and(|old| old != key) {
-                    return Err(io::Error::other("incompatible options"));
-                }
-            }
-        }
-    }
-    let mode = mode.unwrap_or(if merge { "show-all" } else { "report" });
+    labels.extend(&p.operands[labels.len()..]);
     let Some(mut files) = read_inputs(&p.operands, text || program.is_some())? else {
         return Ok(2);
     };
@@ -435,14 +450,40 @@ fn run(p: Parsed) -> io::Result<u8> {
                 i,
                 anchor,
             )?,
-            None => bu_diff::compare(&files[anchor], &files[i], &Default::default())
-                .edits()
-                .collect(),
+            None => {
+                let options = bu_diff::Options {
+                    // As in the call of diff above.
+                    horizon: 100,
+                    ..Default::default()
+                };
+                // The order matters where several scripts are equally short.
+                let diff = bu_diff::compare(&files[i], &files[anchor], &options);
+                let edits = diff.edits().map(|(a, b)| (b, a)).collect();
+                edits
+            }
         };
         Ok((i, edits))
     };
-    let mut changes = hunks([find(if anchor == 2 { 1 } else { 2 })?, find(0)?], anchor);
+    let edits = [find(if anchor == 2 { 1 } else { 2 })?, find(0)?];
     let script = !merge && mode != "report";
+    if script {
+        // A script cannot say it. Each comparison does, for each file that it finds
+        // different at the end.
+        let cut = |i: usize, end: usize| {
+            end == lines[i].len() && lines[i].last().is_some_and(|line| !line.ends_with(b"\n"))
+        };
+        for (i, edits) in &edits {
+            let Some((a, b)) = edits.last() else {
+                continue;
+            };
+            for (side, range) in [(anchor, a), (*i, b)] {
+                if !range.is_empty() && cut(side, range.end) {
+                    complain(&[b"diff3: No newline at end of file\n"]);
+                }
+            }
+        }
+    }
+    let mut changes = hunks(edits, anchor);
     if script {
         changes.reverse()
     }
@@ -451,12 +492,19 @@ fn run(p: Parsed) -> io::Result<u8> {
     let mut cursor = 0;
     for h in changes {
         let parts: [&[&[u8]]; 3] = std::array::from_fn(|i| &lines[i][h[i].clone()]);
+        // MINE and THEIRS were not compared with each other for a script, which
+        // takes them for the same also if only the last newline differs.
+        let same = || {
+            let [a, b] = [0, 2].map(|i| parts[i].concat());
+            let [a, b] = [&a, &b].map(|t| t.strip_suffix(b"\n").unwrap_or(t));
+            script && a == b && parts[0].len() == parts[2].len()
+        };
         let odd = if parts[1] == parts[2] {
             1
-        } else if parts[0] == parts[2] {
-            2
         } else if parts[0] == parts[1] {
             3
+        } else if parts[0] == parts[2] || same() {
+            2
         } else {
             0
         };
@@ -489,7 +537,7 @@ fn run(p: Parsed) -> io::Result<u8> {
                 }
             }
             if script {
-                ed_block(&mut out, r.start, &parts[2].concat())?
+                ed_block(&mut out, r.start, &parts[2].concat(), false)?
             } else {
                 copy(&mut out, parts[2])?;
             }
@@ -521,7 +569,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         } else {
             for (at, block) in [(r.end, after), (r.start, before)] {
                 writeln!(out, "{at}a")?;
-                ed_block(&mut out, at, &block)?
+                ed_block(&mut out, at, &block, true)?
             }
         }
     }
