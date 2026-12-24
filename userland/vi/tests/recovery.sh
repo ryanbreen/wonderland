@@ -38,8 +38,8 @@ recovery_startup() (
     rm home/alias
     printf 'set nosuch\n\nfrobnicate\nset number\n' >home/.exrc
     script -q /dev/null "$ex" -c 1p -c 'q!' doc >wrong || :
-    grep -q '/home/.exrc: line 1: Unknown option: nosuch' wrong
-    grep -q '/home/.exrc: line 3: Unknown command: frobnicate' wrong
+    grep -q '~/.exrc line 1: E518: Unknown option: nosuch' wrong
+    grep -q '~/.exrc line 3: E492: Not an editor command: frobnicate' wrong
     grep -q '1 original' wrong
 )
 

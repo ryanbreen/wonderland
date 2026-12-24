@@ -1,0 +1,852 @@
+//! The ex commands that Vim has and POSIX does not: its reference manual, index.txt.
+use super::{
+    address::number,
+    buffer::Text,
+    files,
+    maps::{self, MapCommand},
+    pattern::Pattern,
+    seen, Editor, RegisterShape, Result, MODIFIED, WRITE,
+};
+use bu_bytes::ByteSlice;
+use std::{
+    cmp::Ordering,
+    io::Write,
+    os::unix::ffi::OsStrExt,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// Text at a side of a line's width.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Side {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum More {
+    Map(MapCommand),
+    Normal,
+    Sort,
+    Align(Side),
+    Retab,
+    Registers,
+    Marks,
+    DeleteMarks,
+    Undo,
+    Earlier,
+    Later,
+    WriteAll,
+    WriteQuitAll,
+    QuitAll,
+    Update,
+    SaveAs,
+    New,
+    Previous,
+    First,
+    Last,
+    WriteNext,
+    Let,
+    Messages,
+    Directory,
+    Nothing,
+    /// Refused, with the reason.
+    Refused(&'static str),
+}
+
+const SCRIPT: &str = "Vim's script language is not here";
+const COLORS: &str = "Syntax colors are not here";
+const PLUGINS: &str = "Plug-ins and file types are not here";
+const HELP: &str = "The reference manual is not here; see vi(1)";
+const WINDOWS: &str = "There is one window here";
+
+/// A command's name, how short it can be, and what it is.
+const COMMANDS: &[(&str, usize, More)] = &[
+    ("normal", 4, More::Normal),
+    ("sort", 3, More::Sort),
+    ("left", 2, More::Align(Side::Left)),
+    ("center", 2, More::Align(Side::Center)),
+    ("right", 2, More::Align(Side::Right)),
+    ("retab", 3, More::Retab),
+    ("registers", 3, More::Registers),
+    ("display", 2, More::Registers),
+    ("marks", 5, More::Marks),
+    ("delmarks", 4, More::DeleteMarks),
+    ("undo", 1, More::Undo),
+    ("earlier", 2, More::Earlier),
+    ("later", 3, More::Later),
+    ("wall", 2, More::WriteAll),
+    ("wqall", 3, More::WriteQuitAll),
+    ("xall", 2, More::WriteQuitAll),
+    ("qall", 2, More::QuitAll),
+    ("quitall", 5, More::QuitAll),
+    ("update", 2, More::Update),
+    ("saveas", 3, More::SaveAs),
+    ("enew", 3, More::New),
+    ("previous", 4, More::Previous),
+    ("Next", 1, More::Previous),
+    ("first", 3, More::First),
+    ("last", 2, More::Last),
+    ("wnext", 2, More::WriteNext),
+    ("let", 3, More::Let),
+    ("messages", 3, More::Messages),
+    ("pwd", 2, More::Directory),
+    ("nohlsearch", 3, More::Nothing),
+    ("syntax", 2, More::Refused(COLORS)),
+    ("highlight", 2, More::Refused(COLORS)),
+    ("colorscheme", 4, More::Refused(COLORS)),
+    ("match", 3, More::Refused(COLORS)),
+    ("filetype", 5, More::Refused(PLUGINS)),
+    ("runtime", 2, More::Refused(PLUGINS)),
+    ("packadd", 2, More::Refused(PLUGINS)),
+    ("packloadall", 5, More::Refused(PLUGINS)),
+    ("autocmd", 2, More::Refused(SCRIPT)),
+    ("augroup", 3, More::Refused(SCRIPT)),
+    ("command", 3, More::Refused(SCRIPT)),
+    ("comclear", 4, More::Refused(SCRIPT)),
+    ("execute", 3, More::Refused(SCRIPT)),
+    ("echo", 2, More::Refused(SCRIPT)),
+    ("echomsg", 5, More::Refused(SCRIPT)),
+    ("call", 3, More::Refused(SCRIPT)),
+    ("const", 4, More::Refused(SCRIPT)),
+    ("unlet", 3, More::Refused(SCRIPT)),
+    ("function", 2, More::Refused(SCRIPT)),
+    ("endfunction", 4, More::Refused(SCRIPT)),
+    ("if", 2, More::Refused(SCRIPT)),
+    ("elseif", 5, More::Refused(SCRIPT)),
+    ("else", 2, More::Refused(SCRIPT)),
+    ("endif", 2, More::Refused(SCRIPT)),
+    ("for", 3, More::Refused(SCRIPT)),
+    ("endfor", 5, More::Refused(SCRIPT)),
+    ("while", 2, More::Refused(SCRIPT)),
+    ("endwhile", 4, More::Refused(SCRIPT)),
+    ("try", 3, More::Refused(SCRIPT)),
+    ("catch", 3, More::Refused(SCRIPT)),
+    ("finally", 4, More::Refused(SCRIPT)),
+    ("endtry", 4, More::Refused(SCRIPT)),
+    ("scriptencoding", 7, More::Refused(SCRIPT)),
+    ("python3", 3, More::Refused(SCRIPT)),
+    ("perl", 2, More::Refused(SCRIPT)),
+    ("lua", 3, More::Refused(SCRIPT)),
+    ("help", 1, More::Refused(HELP)),
+    ("split", 2, More::Refused(WINDOWS)),
+    ("vsplit", 2, More::Refused(WINDOWS)),
+    ("sview", 2, More::Refused(WINDOWS)),
+    ("new", 3, More::Refused(WINDOWS)),
+    ("vnew", 3, More::Refused(WINDOWS)),
+    ("tabnew", 6, More::Refused(WINDOWS)),
+    ("tabedit", 4, More::Refused(WINDOWS)),
+    ("tabnext", 4, More::Refused(WINDOWS)),
+    ("tabprevious", 4, More::Refused(WINDOWS)),
+    ("tabclose", 4, More::Refused(WINDOWS)),
+    ("wincmd", 4, More::Refused(WINDOWS)),
+    ("close", 3, More::Refused(WINDOWS)),
+    ("only", 2, More::Nothing),
+];
+
+/// Read the name of one of these commands, and the ! after it.
+pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
+    let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    // python3 has a digit, and k takes the name of a mark without a blank.
+    let n = if s.starts_with(b"py") {
+        n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count()
+    } else {
+        n
+    };
+    let (name, rest) = s.split_at(n);
+    let bang = rest.starts_with(b"!");
+    let known = COMMANDS
+        .iter()
+        .find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    if matches!(known, Some((.., More::Undo)))
+        && !rest
+            .trim_ascii_start()
+            .first()
+            .is_some_and(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let found = match known {
+        Some((.., more)) => *more,
+        None => More::Map(maps::command(name, bang)?),
+    };
+    *s = &rest[usize::from(bang)..];
+    Some((found, bang))
+}
+
+impl More {
+    /// Whether a bar is a part of the command, and does not end it.
+    pub(crate) fn takes_bars(self) -> bool {
+        matches!(self, More::Normal | More::Refused(SCRIPT))
+    }
+
+    /// Where the command ends, if another follows after a bar.
+    pub(crate) fn end(self, editor: &Editor, args: &[u8]) -> Option<usize> {
+        if self.takes_bars() {
+            return None;
+        }
+        let map = matches!(self, More::Map(_));
+        let mut at = 0;
+        while at < args.len() {
+            match args[at] {
+                b'|' => return Some(at),
+                22 if map => at += 1,
+                b'\\' if !map || args.get(at + 1) == Some(&b'|') => at += 1,
+                b'/' if matches!(self, More::Sort) => {
+                    at += 1 + super::pattern::end(&args[at + 1..], b'/', editor.flag("magic"));
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        None
+    }
+}
+
+/// A line's part that :sort compares.
+enum Key {
+    Text,
+    /// Lines without a number come first.
+    Integer(Option<i128>),
+    Float(f64),
+}
+
+/// The number that a text starts with, as strtod(3) reads it.
+fn float(text: &[u8]) -> Option<f64> {
+    let (negative, digits) = match text {
+        [sign @ (b'+' | b'-'), rest @ ..] => (*sign == b'-', rest),
+        _ => (false, text),
+    };
+    let starts = |word: &[u8]| {
+        let start = digits.get(..word.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    let value = if starts(b"inf") {
+        f64::INFINITY
+    } else if starts(b"nan") {
+        f64::NAN
+    } else if let Some(value) = hexadecimal(digits) {
+        value
+    } else {
+        let is_part = |b: &u8| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'-' | b'+');
+        let length = digits.iter().take_while(|b| is_part(b)).count();
+        let whole = std::str::from_utf8(&digits[..length]).ok()?;
+        if whole.starts_with(['+', '-']) {
+            return None;
+        }
+        (1..=length).rev().find_map(|n| whole[..n].parse().ok())?
+    };
+    Some(if negative { -value } else { value })
+}
+
+/// A hexadecimal floating constant, such as 0x1.8p3.
+fn hexadecimal(text: &[u8]) -> Option<f64> {
+    let digit = |b: u8| char::from(b).to_digit(16);
+    let [b'0', b'x' | b'X', rest @ ..] = text else {
+        return None;
+    };
+    if !matches!(rest, [d, ..] | [b'.', d, ..] if d.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (mut value, mut power, mut fraction, mut at) = (0f64, 0i32, false, 0);
+    while let Some(&b) = rest.get(at) {
+        match digit(b) {
+            Some(d) => {
+                value = value * 16.0 + f64::from(d);
+                power -= if fraction { 4 } else { 0 };
+            }
+            None if b == b'.' && !fraction => fraction = true,
+            None => break,
+        }
+        at += 1;
+    }
+    if let [b'p' | b'P', tail @ ..] = &rest[at..] {
+        let sign = usize::from(matches!(tail, [b'+' | b'-', ..]));
+        let digits = tail[sign..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let text = std::str::from_utf8(&tail[..sign + digits]).ok()?;
+        power = power.saturating_add(text.parse().unwrap_or(0));
+    }
+    Some(value * 2f64.powi(power))
+}
+
+/// The number in a text, as an option of :sort has it. A float is at the start, and other
+/// text is 0.
+fn key(text: &[u8], kind: u8) -> Key {
+    let digit = |radix| move |b: &u8| char::from(*b).is_digit(radix);
+    let radix = match kind {
+        0 => return Key::Text,
+        b'x' => 16,
+        b'o' => 8,
+        b'b' => 2,
+        b'f' => {
+            // Measured: a plus sign and blanks can come before the number.
+            let text = text.trim_ascii_start();
+            let text = text.strip_prefix(b"+").unwrap_or(text).trim_ascii_start();
+            // Measured: only the infinite one is less than no number.
+            return Key::Float(match text {
+                b"" => f64::MIN,
+                _ => float(text).unwrap_or(0.0),
+            });
+        }
+        _ => 10,
+    };
+    let Some(mut at) = text.iter().position(digit(radix)) else {
+        return Key::Integer(None);
+    };
+    let negative = at > 0 && text[at - 1] == b'-';
+    if radix == 16 && matches!(&text[at..], [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit()) {
+        at += 2;
+    }
+    let mut value = 0i128;
+    for b in text[at..].iter().take_while(|b| digit(radix)(b)) {
+        let digit = char::from(*b).to_digit(radix).unwrap_or(0);
+        value = value
+            .saturating_mul(radix.into())
+            .saturating_add(digit.into());
+    }
+    Key::Integer(Some(if negative { -value } else { value }))
+}
+
+/// A line, the part of it that counts, and the number in that part.
+type Sorted = (Text, Vec<u8>, Key);
+
+/// Put lines in order. With `text` the parts count, and otherwise the numbers in them.
+fn order(lines: &mut [Sorted], text: bool, reverse: bool) {
+    lines.sort_by(|a, b| {
+        if text {
+            a.1.cmp(&b.1)
+        } else {
+            a.2.compare(&b.2)
+        }
+    });
+    if reverse {
+        lines.reverse();
+    }
+}
+
+impl Key {
+    fn compare(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Key::Integer(a), Key::Integer(b)) => a.cmp(b),
+            (Key::Float(a), Key::Float(b)) => {
+                // What is no number comes last.
+                a.partial_cmp(b).unwrap_or(a.is_nan().cmp(&b.is_nan()))
+            }
+            _ => Ordering::Equal,
+        }
+    }
+}
+
+impl Editor {
+    /// Run one of these commands. Returns a print suffix, as the others do.
+    pub(crate) fn more(
+        &mut self,
+        what: More,
+        bang: bool,
+        range: Option<(usize, usize)>,
+        args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let args = if matches!(what, More::Normal) {
+            args
+        } else {
+            args.trim_ascii()
+        };
+        let all = (1, self.buffer.len().max(1));
+        let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
+        match what {
+            More::Map(how) => {
+                // A bar in the keys has a backslash before it.
+                let mut args = args.to_vec();
+                while let Some(at) = args.windows(2).position(|w| w == b"\\|") {
+                    args[at..at + 2].copy_from_slice(&[22, b'|']);
+                }
+                return self.map_command(how, &args, out);
+            }
+            More::Normal => return self.normal(range, args, bang, out),
+            More::Sort => return self.sort(range.unwrap_or(all), args, bang),
+            More::Align(side) => return self.align(range.unwrap_or(here), side, args),
+            More::Retab => return self.retab(range.unwrap_or(all), args, bang),
+            More::Registers => return self.show_registers(args, out),
+            More::Marks => return self.show_marks(args, out),
+            More::DeleteMarks => return self.delete_marks(args, bang),
+            More::Undo | More::Earlier | More::Later => {
+                if let Some(to) = self.undo_by(what, args)? {
+                    self.went = Some(to);
+                }
+                return Ok(());
+            }
+            More::WriteAll => {
+                if self.buffer.modified() {
+                    self.file_command(b'w', None, b"", bang, out)?;
+                }
+            }
+            More::WriteQuitAll => {
+                if self.buffer.modified() {
+                    self.file_command(b'w', None, b"", bang, out)?;
+                }
+                self.quit = true;
+            }
+            More::QuitAll if !bang && self.buffer.modified() => return Err(MODIFIED),
+            More::QuitAll => self.quit = true,
+            More::Update => {
+                if self.buffer.modified() {
+                    self.file_command(b'X', range, args, bang, out)?;
+                }
+            }
+            More::SaveAs => {
+                if args.is_empty() {
+                    return Err("Argument required");
+                }
+                let name = self.filename(args)?;
+                self.file_command(b'X', None, args, bang, out)?;
+                if name != self.name {
+                    self.alternate = std::mem::replace(&mut self.name, name);
+                    self.buffer.saved();
+                    self.renamed = false;
+                    self.disk = files::Disk::now(&self.name);
+                }
+            }
+            More::New => {
+                if !bang && self.buffer.modified() {
+                    return Err(MODIFIED);
+                }
+                self.load(b"", b"");
+            }
+            More::Previous => {
+                let back = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
+                let to = self
+                    .index
+                    .checked_sub(back)
+                    .ok_or(if self.arguments.len() < 2 {
+                        "Only one file"
+                    } else {
+                        "Cannot go before first file"
+                    })?;
+                return self.go_to_argument(to, bang, out);
+            }
+            More::First => return self.go_to_argument(0, bang, out),
+            More::Last => {
+                return self.go_to_argument(self.arguments.len().saturating_sub(1), bang, out)
+            }
+            More::WriteNext => {
+                self.file_command(b'X', None, args, bang, out)?;
+                return self.go_to_argument(self.index + 1, bang, out);
+            }
+            More::Let => return self.let_leader(args),
+            More::Messages => {
+                for line in &self.messages {
+                    out.write_all(&seen(line))
+                        .and_then(|()| out.write_all(b"\n"))
+                        .map_err(|_| WRITE)?;
+                }
+            }
+            More::Directory => {
+                let here = std::env::current_dir().map_err(|_| "Unknown")?;
+                out.write_all(&seen(here.as_os_str().as_bytes()))
+                    .and_then(|()| out.write_all(b"\n"))
+                    .map_err(|_| WRITE)?;
+            }
+            More::Nothing => {}
+            // They are off already.
+            More::Refused(COLORS | PLUGINS)
+                if args.rsplit(|b| *b == b' ').next() == Some(b"off") =>
+            {
+                ()
+            }
+            More::Refused(why) => return Err(why),
+        }
+        Ok(())
+    }
+
+    /// Type keys as in normal mode, on each line of a range or where the cursor is.
+    fn normal(
+        &mut self,
+        range: Option<(usize, usize)>,
+        args: &[u8],
+        plain: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let keys = args.strip_prefix(b" ").unwrap_or(args);
+        if keys.is_empty() {
+            return Err("Argument required");
+        }
+        let ids: Vec<u64> = match range {
+            Some((lo, hi)) => {
+                self.buffer.check(lo, hi)?;
+                self.buffer.lines[lo - 1..hi]
+                    .iter()
+                    .map(|line| line.id)
+                    .collect()
+            }
+            None => vec![],
+        };
+        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
+        if let Some((row, col)) = self.went.take() {
+            // The command before this one has moved the cursor.
+            self.buffer.focus(row);
+            self.cursor = col.unwrap_or_else(|| self.first_text());
+        }
+        let held = self.buffer.hold(true);
+        let mut hint = 0;
+        if range.is_none() {
+            typist.type_keys(self, keys, self.in_global, !plain, out);
+        }
+        for id in ids {
+            let Some(row) = self.buffer.position_near(id, hint) else {
+                continue;
+            };
+            hint = row;
+            self.buffer.focus(row);
+            typist.type_keys(self, keys, true, !plain, out);
+            if self.quit || crate::interrupted() {
+                break;
+            }
+        }
+        self.buffer.hold(held);
+        self.typist = Some(typist);
+        self.typed = true;
+        self.checkpoint()
+    }
+
+    fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {
+        let mut s = args;
+        let (mut kind, mut icase, mut unique, mut on_match) = (0, false, false, false);
+        let mut pattern: Option<Rc<Pattern>> = None;
+        while let Some((&b, rest)) = s.split_first() {
+            s = rest;
+            match b {
+                b' ' | b'\t' => {}
+                b'i' => icase = true,
+                b'u' => unique = true,
+                b'r' => on_match = true,
+                b'n' | b'f' | b'x' | b'o' | b'b' if kind == 0 => kind = b,
+                b'l' => return Err("sort l is not available"),
+                b'"' => break,
+                b if !b.is_ascii_alphanumeric() => {
+                    let text = self.pattern_field(&mut s, b)?.0;
+                    pattern = Some(self.pattern(&text, None)?);
+                }
+                _ => return Err("Invalid argument"),
+            }
+        }
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        self.buffer.check(lo, hi)?;
+        let mut lines = Vec::with_capacity(hi + 1 - lo);
+        for row in lo..=hi {
+            self.checkpoint()?;
+            let text = self.buffer.lines[row - 1].text.clone();
+            let mut part = 0..text.len();
+            if let Some(pattern) = &pattern {
+                part = match pattern.find_in(&text, row)? {
+                    Some(hit) if on_match => hit,
+                    Some(hit) => hit.end..text.len(),
+                    // Such lines come first, in the order that they have.
+                    None => 0..0,
+                };
+            }
+            let mut part = text[part].to_vec();
+            if icase {
+                // Measured: only the case of ASCII letters.
+                part.make_ascii_lowercase();
+            }
+            let key = key(&part, kind);
+            lines.push((text, part, key));
+        }
+        order(&mut lines, kind == 0, reverse);
+        if unique {
+            lines.dedup_by(|b, a| {
+                if icase {
+                    a.0.eq_ignore_ascii_case(&b.0)
+                } else {
+                    a.0 == b.0
+                }
+            });
+        }
+        let same = lines.len() == hi + 1 - lo
+            && lines
+                .iter()
+                .zip(&self.buffer.lines[lo - 1..hi])
+                .all(|(a, b)| a.0 == b.text);
+        if !same {
+            let count = hi + 1 - lo;
+            let lines = lines.into_iter().map(|line| line.0).collect();
+            self.buffer.replace(lo - 1, count, lines);
+        }
+        self.buffer.focus(lo);
+        Ok(())
+    }
+
+    fn align(&mut self, (lo, hi): (usize, usize), side: Side, args: &[u8]) -> Result<()> {
+        self.buffer.check(lo, hi)?;
+        let mut s = args;
+        let given = number(&mut s)?;
+        if !s.trim_ascii().is_empty() {
+            return Err("Trailing characters");
+        }
+        let width = match (given, self.num("textwidth")) {
+            (Some(n), _) if n > 0 => n,
+            (_, 0) => 80,
+            (_, width) => width,
+        };
+        if width.max(given.unwrap_or(0)) > usize::from(u16::MAX) {
+            return Err("Column size too large");
+        }
+        for row in lo..=hi {
+            self.checkpoint()?;
+            let line = self.buffer.line(row).unwrap_or_default();
+            let text = line.trim_ascii_start();
+            let columns = super::Columns {
+                tabstop: self.num("tabstop"),
+                list: false,
+            };
+            // Blanks at the end do not count.
+            let cells = columns.width(text.trim_ascii_end());
+            let indent = match side {
+                _ if text.is_empty() => 0,
+                Side::Left => given.unwrap_or(0),
+                Side::Center => width.saturating_sub(cells) / 2,
+                Side::Right => width.saturating_sub(cells),
+            };
+            let new = [&self.gap(0, indent)[..], text].concat();
+            if new != line {
+                self.buffer.edit(row - 1, 1, vec![new.into()])?;
+            }
+        }
+        self.buffer.focus(lo);
+        Ok(())
+    }
+
+    fn retab(&mut self, (lo, hi): (usize, usize), args: &[u8], spaces: bool) -> Result<()> {
+        let mut s = args;
+        let given = number(&mut s)?;
+        if !s.trim_ascii().is_empty() {
+            return Err("Trailing characters");
+        }
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        self.buffer.check(lo, hi)?;
+        let old = super::Columns {
+            tabstop: self.num("tabstop"),
+            list: false,
+        };
+        if let Some(n) = given.filter(|&n| n > 0) {
+            self.set_number("tabstop", n)?;
+        }
+        let dot = self.buffer.dot;
+        for row in lo..=hi {
+            self.checkpoint()?;
+            let line = self.buffer.line(row).unwrap_or_default();
+            if !line.contains(&b'\t') && !(spaces && line.windows(2).any(|w| w == b"  ")) {
+                continue;
+            }
+            let mut out = Vec::with_capacity(line.len());
+            let (mut start, mut column) = (0, 0);
+            while start < line.len() {
+                let blank = |b: &u8| matches!(b, b' ' | b'\t');
+                let run = line[start..].iter().take_while(|b| blank(b)).count();
+                let end = start + run;
+                let next = end + line[end..].iter().take_while(|b| !blank(b)).count();
+                let after = old.width_from(&line[start..end], column);
+                let part = &line[start..end];
+                if part.contains(&b'\t') || spaces && run > 1 {
+                    out.extend(self.gap(column, after - column));
+                } else {
+                    out.extend_from_slice(part);
+                }
+                out.extend_from_slice(&line[end..next]);
+                column = old.width_from(&line[end..next], after);
+                start = next;
+            }
+            if out != line {
+                self.buffer.edit(row - 1, 1, vec![out.into()])?;
+            }
+        }
+        self.buffer.focus(dot);
+        self.typed = true;
+        Ok(())
+    }
+
+    fn show_registers(&self, names: &[u8], out: &mut dyn Write) -> Result<()> {
+        let mut text = b"Type Name Content\n".to_vec();
+        let order = b"\"0123456789abcdefghijklmnopqrstuvwxyz-";
+        for &name in order {
+            let Some((lines, shape)) = self.buffer.register(name) else {
+                continue;
+            };
+            if !names.is_empty() && !names.contains(&name) {
+                continue;
+            }
+            let mut content = lines.join(&b"^J"[..]);
+            let kind = match shape {
+                RegisterShape::Chars => b'c',
+                RegisterShape::Lines => {
+                    content.extend(b"^J");
+                    b'l'
+                }
+                RegisterShape::Block(_) => b'b',
+            };
+            text.extend([b"  ", &[kind][..], b"  \"", &[name], b"   "].concat());
+            // Long text is cut at the edge of the screen.
+            let shown = super::without_controls(&content);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(68);
+            text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
+            text.push(b'\n');
+        }
+        let others = [
+            (b'.', &self.last_insertion),
+            (b':', &self.last_command),
+            (b'%', &self.name),
+            (b'#', &self.alternate),
+            (b'/', &self.last_pattern),
+        ];
+        for (name, value) in others {
+            if !value.is_empty() && (names.is_empty() || names.contains(&name)) {
+                text.extend([b"  c  \"", &[name][..], b"   "].concat());
+                text.extend(super::without_controls(value));
+                text.push(b'\n');
+            }
+        }
+        out.write_all(&text).map_err(|_| WRITE)
+    }
+
+    fn show_marks(&self, names: &[u8], out: &mut dyn Write) -> Result<()> {
+        writeln!(out, "mark line  col file/text").map_err(|_| WRITE)?;
+        let order = (b"'".iter().copied())
+            .chain(b'a'..=b'z')
+            .chain(b'A'..=b'Z')
+            .chain(*b"\"[]^.<>");
+        for name in order {
+            if !names.is_empty() && !names.contains(&name) {
+                continue;
+            }
+            let Ok((row, col)) = self.buffer.marked(name) else {
+                continue;
+            };
+            let line = self.buffer.line(row).unwrap_or_default().trim_ascii_start();
+            let shown = super::without_controls(line);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(63);
+            let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
+            text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    fn delete_marks(&mut self, args: &[u8], all: bool) -> Result<()> {
+        if all {
+            if !args.is_empty() {
+                return Err("Invalid argument");
+            }
+            self.buffer.forget_marks(|name| name.is_ascii_lowercase());
+            return Ok(());
+        }
+        if args.is_empty() {
+            return Err("Argument required");
+        }
+        let mut s = args;
+        while let Some((&from, rest)) = s.split_first() {
+            let to = match rest {
+                [b'-', to, ..] => *to,
+                [b'-'] => return Err("Invalid argument"),
+                _ => from,
+            };
+            let kind = |b: u8| {
+                (
+                    b.is_ascii_lowercase(),
+                    b.is_ascii_uppercase(),
+                    b.is_ascii_digit(),
+                )
+            };
+            let single = b" \"^.[]<>".contains(&from) && to == from;
+            if to < from
+                || !single && (kind(from) == (false, false, false) || kind(from) != kind(to))
+            {
+                return Err("Invalid argument");
+            }
+            self.buffer.forget_marks(|name| (from..=to).contains(&name));
+            s = if to == from && rest.first() != Some(&b'-') {
+                rest
+            } else {
+                &rest[2..]
+            };
+        }
+        Ok(())
+    }
+
+    /// :undo N, :earlier, and :later. Returns where the last of the changes was, if there
+    /// was one to undo or to redo.
+    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<(usize, Option<usize>)>> {
+        const INVALID: &str = "Invalid argument";
+        let mut s = args;
+        let count = number(&mut s)?;
+        self.buffer.settle();
+        if matches!(what, More::Undo) {
+            let Some(to) = count else {
+                return if args.is_empty() {
+                    self.travel(-1).map(Some)
+                } else {
+                    Err(INVALID)
+                };
+            };
+            let steps = self.buffer.steps_to(to).filter(|_| s.is_empty());
+            let steps = steps.ok_or_else(|| self.blame(args, "Undo number not found"))?;
+            if steps == 0 {
+                let (number, ago) = self.buffer.last_change();
+                self.tell_travel("0 changes", "before", number, ago);
+                return Ok(None);
+            }
+            let place = self.travel(steps)?;
+            if to > 0 {
+                // The number is that of the last change that stays.
+                if let Some((what, rest)) = self.note.split_once("; before #") {
+                    let ago = rest.split_once(' ').map_or("", |(_, ago)| ago);
+                    self.note = format!("{what}; after #{to} {ago}");
+                }
+            }
+            return Ok(Some(place));
+        }
+        let back = matches!(what, More::Earlier);
+        let n = count.unwrap_or(1);
+        let seconds = match s {
+            b"" => {
+                let steps = if back { -(n as isize) } else { n as isize };
+                return self.travel(steps).map(Some);
+            }
+            b"s" => 1,
+            b"m" => 60,
+            b"h" => 3600,
+            b"d" => 86400,
+            _ => return Err(INVALID),
+        };
+        let time = Duration::from_secs((n as u64).saturating_mul(seconds));
+        let steps = self.buffer.changes_within(back, time, Instant::now());
+        self.travel(steps).map(Some)
+    }
+
+    fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {
+        let file = match self.arguments.get(index) {
+            Some(file) => file,
+            None if self.arguments.len() < 2 => return Err("Only one file"),
+            None => return Err("Cannot go beyond last file"),
+        };
+        let file = file.clone();
+        self.leave(force)?;
+        if self.recovering {
+            self.recover(&file, true)?;
+        } else {
+            self.open(&file, out)?;
+        }
+        self.index = index;
+        self.buffer.focus(1);
+        Ok(())
+    }
+}

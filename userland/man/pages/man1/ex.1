@@ -3,7 +3,7 @@
 ex \- edit text with line commands
 .SH SYNOPSIS
 .B ex
-[\-R] [\-s | \-v] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
+[\-R] [\-s | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
 .br
 .B ex \-r
 [FILE]
@@ -31,6 +31,11 @@ Leave out prompts and notices, for a script. Input that is not a terminal does t
 .TP
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition.
+.TP
+.BI \-u " VIMRC"
+Read the settings in the file VIMRC instead of the files that
+.BR vi (1)
+names. NONE reads none.
 .TP
 .B \-v
 Start in vi.
@@ -72,23 +77,45 @@ Print lines, with their numbers, or with the characters that do not show. = prin
 z a screen of lines, which z\-, z., z=, z^, and z+ place differently.
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
-Open, read, and write files, and leave. A name that starts with ! is a command to read from or to write
-to. w >>FILE adds to a file. With ! they go on where changes would be lost.
+Open, read, and write files, and leave. r !COMMAND reads from a command, and w !COMMAND writes to one,
+which saves nothing. w >>FILE adds to a file. wq and x do not leave while the file being edited lacks
+changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
+program made to the file too.
 .TP
 .B n[ext], rew[ind], ar[gs]
-Go to the next file or the first one, and list them.
+Go to the next file or the first one, and list them. N[ext] and prev[ious] go to the one before,
+la[st] to the last one, and wn[ext] saves first.
 .TP
 .B k, ma[rk]
 Name a line with a letter.
 .TP
-.B u[ndo], red[o]
-Undo the last change, and take that back.
+.B u[ndo], red[o], ea[rlier], lat[er]
+Undo the last change, and take that back. undo N goes to the state after change N, and earlier and later
+take a number of changes, or a time such as 10m.
+.TP
+.B norm[al] KEYS
+Type KEYS as commands of vi, once or on each line of the range. With ! they are used without mappings.
+.TP
+.B sor[t]
+Sort lines. ! reverses the order, i ignores case, u keeps one of equal lines, n sorts by the first decimal
+number, f, x, o, and b by a floating-point, hexadecimal, octal, or binary one, and /PATTERN/ skips what
+matches, or sorts by it with r.
+.TP
+.B le[ft], ce[nter], ri[ght], ret[ab]
+Set the indent of lines, center them or align them on the right within textwidth or a width, and change
+tabs to blanks or back for a new tabstop.
+.TP
+.B reg[isters], marks, delm[arks], mes[sages], pw[d]
+List the registers, the marks, and the messages, delete marks, and show the directory.
+.TP
+.B wa[ll], qa[ll], wqa[ll], xa[ll], up[date], sav[eas], ene[w]
+Save, leave, do both, save if something changed, save under a new name, and start an empty text.
 .TP
 .B !, sh[ell], su[spend]
 Run a command, or pass a range of lines through it, start a shell, and stop the editor.
 .TP
 .B se[t], map, unm[ap], ab[breviate], una[bbreviate]
-Show and change options, and define keys and abbreviations for vi.
+Show and change options, and define keys and abbreviations for vi, which describes them.
 .TP
 .B so[urce], @, ta[g], cd, pre[serve], rec[over], ve[rsion], vi[sual], o[pen]
 Run the commands in a file or in a register, go to a tag, change the directory, save the edits for \-r,
@@ -96,15 +123,38 @@ recover them, show the version, and start vi, with one line for open.
 .SH PATTERNS
 A pattern is a basic regular expression, as in
 .BR grep (1),
-and the option magic turns . * [ and ~ into ordinary characters with nomagic. \e+, \e=, \e|, \e<,
-and \e> work as in Vim, and so do the character classes \ea, \ed, \eh, \el, \eo, \es, \eu, \ew, and \ex, with
-their capitals for all other characters. \ec ignores case, and \eC respects it. \ev, \eV,
-\eM, \en, \ez, \e_, \e%, \e@, and \e& are refused.
+with Vim's additions. With nomagic, . * [ and ~ are ordinary characters.
+.TP
+.B \e+, \e=, \e?, \e{N,M}, \e{\-N,M}
+One or more, none or one, and from N to M of what is before, as many as there can be, or as few with \-.
+.TP
+.B \e|, \e&, \e(...\e), \e%(...\e), \e1
+One or the other, both at the same place, a group, a group without a number, and the text of a group.
+.TP
+.B \e<, \e>, \ezs, \eze
+The start and the end of a word, and where the match starts and ends within the pattern.
+.TP
+.B \e@=, \e@!, \e@<=, \e@<!, \e@>
+What is before must match here or must not, must match before here or must not, and is matched as a whole.
+.TP
+.B \ea, \ed, \eh, \el, \eo, \es, \eu, \ew, \ex, \ei, \ek, \ef, \ep
+Letters, digits, and other classes of characters, with their capitals for all others or, for the last four,
+without the digits. \e_ before a class, a dot, or a bracket adds the end of the line, and \en is that end.
+.TP
+.B \e%d123, \e%x2a, \e%u20AC, \e%[abc], \e%^, \e%$, \e%V, \e%#
+A character by its number, a sequence of which the end can be missing, the start and the end of the text, the
+last selection, and the cursor. \e%23l, \e%23c, and \e%23v are a line, a byte, and a column, with < or > for
+those before or after it, and \e%\(aqm is a mark.
+.TP
+.B \ev, \em, \eM, \eV, \ec, \eC
+All punctuation is special after \ev, and only the backslash after \eV. \ec ignores case, and \eC respects it.
+.PP
+\eZ and \ez( are refused, and a pattern with \e1 that takes too long stops with an error. Ctrl-C ends a search.
 .SH EXIT STATUS
 0 if all went well, and 1 if a command failed. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
-Vim's commands beyond these are missing, among them normal, sort, ls, left, earlier, and all that need
-windows or scripts. There is no line editing on a terminal. The LIMITS of
+Vim's commands beyond these are missing, among them ls, command, execute, and all that need windows or
+scripts. sort takes no l. There is no line editing on a terminal. The LIMITS of
 .BR vi (1)
 apply too. ex shows control characters as codes only on a terminal, where Vim sends U+0080 to U+009F
 as they are. To a file or a pipe it writes them unchanged.

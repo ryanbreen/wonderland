@@ -1,0 +1,17 @@
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: ask
+X-Got: Authorization: Basic YW5uOnB3
+Content-Type: application/sdp
+Content-Length: 13
+
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: x
+Content-Type: application/sdp
+Content-Length: 13
+

@@ -11,6 +11,1104 @@
 =	numbers	a 9 b -07 0x0f 0b11 c\n99 x-1\nx\n
 =	pages	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n
 =	half	 row 1\n  row 2\n   row 3\nrow 4\n row 5\n  row 6\n   row 7\nrow 8\n row 9\n  row 10\n   row 11\nrow 12\n row 13\n  row 14\n   row 15\nrow 16\n row 17\n  row 18\n   row 19\nrow 20\n row 21\n  row 22\n   row 23\nrow 24\n row 25\n  row 26\n   row 27\nrow 28\n row 29\n  row 30\n
+=	text 1	a+b aab a\\+b
+=	text 2	a|b ab
+=	text 3	a.b axb
+=	text 4	a*b aab
+=	text 5	a#b
+=	text 6	a?b ab
+=	text 7	zz a?b ab
+=	text 8	a&b
+=	text 9	a~b
+=	text 10	a^b$c
+=	text 11	ab\ncd\nef\ngh
+=	text 12	ab\ncb\nef\ngh
+=	text 13	ab\ncb\neb\ngh
+=	text 14	a b\nc d
+=	text 15	hello world foo
+=	text 16	HELLO WORLD
+=	text 17	hello world
+=	text 18	abc
+=	text 19	aXb
+=	text 20	aXb aXb\naXb aXb
+=	text 21	foobar barfoo
+=	text 22	a.b.c
+=	text 23	xaaay
+=	text 24	a[b]c
+=	text 25	a b  c
+=	text 26	fooBar
+=	text 27	a/b/c
+=	text 28	ab
+=	text 29	foobar
+=	text 30	function
+=	text 31	a\\tb
+=	text 32	   ab  
+=	text 33	a  b
+=	text 34	a[b/x/
+=	text 35	a?bc
+=	text 36	a/bc
+=	text 37	hello
+=	text 38	a\nb\nc
+=	text 39	a\nb\nc\nd\ne
+=	text 40	c\nb\na\nb
+=	text 41	c10\nb9\na2\nb1
+=	text 42	c10\nb9\na2\nxx
+=	text 43	B\na\nC\nb
+=	text 44	0x1F\n12\n0x0A
+=	text 45	1.5\n1.25\n-3
+=	text 46	b1\na10\nb01
+=	text 47	abc def
+=	text 48	   abc def
+=	text 49	\\tabc\\tdef
+=	text 50	        abc
+=	text 51	abc abc
+=	text 52	abc abc abc
+=	text 53	aaa
+=	text 54	aaa aaa\naaa
+=	text 55	aaa\naaa
+=	text 56	b1\nb1\na10\nb01
+=	text 57	Ab\nab\nAB\nc
+=	text 58	b\n\na\n\n
+=	text 59	b 2\na 1\nb 1
+=	text 60	-5 x\n3\n-10
+=	text 61	a1b2\na1b1\na0b9
+=	text 62	 a  b  
+=	text 63	\n
+=	text 64	a\nb\n
+=	text 65	a \tb
+=	text 66	a       b
+=	text 67	a       b  c
+=	text 68	a      b
+=	text 69	
+=	text 70	a\tb c
+=	text 71	a b c\nd e f
+=	text 72	a b c d
+=	text 73	a b c b d
+=	text 74	a\nb\nc\nd
+=	text 75	a.b
+=	text 76	abc\n\nd
+=	text 77	foo(bar, baz)
+=	text 78	foo bar foo bar
+=	text 79	foo.bar
+=	text 80	Foo foo FOO
+=	text 81	one two three
+=	text 82	one two three\nfour
+=	text 83	one\ttwo
+=	text 84	one-two]
+=	text 85	one^two
+=	text 86	one[two
+=	text 87	one\\two
+=	text 88	one/two
+=	text 89	one/two/x
+=	text 90	a*b
+=	text 91	a*b*
+=	text 92	*b*
+=	text 93	a+b=c
+=	text 94	ab=
+=	text 95	(a)
+=	text 96	{a}
+=	text 97	a|b
+=	text 98	<b>x</b>
+=	text 99	2024-01-02
+=	text 100	key = value
+=	text 101	trailing   
+=	text 102	a,b,c
+=	text 103	aXbXc
+=	text 104	aabb
+=	text 105	abab
+=	text 106	caf\\u00e9 x
+=	text 107	caf\\u00e9 \\u00c9x
+=	text 108	\\u4e2d\\u6587abc
+=	text 109	end
+=	text 110	if(a)
+=	text 111	abc\nabc\nabc\nabc
+=	text 112	aaa bbb
+=	text 113	aaa\nbbb\naaa
+=	text 114	one two one two
+=	text 115	two one two one two
+=	text 116	ababababab
+=	text 117	aaa\nbbb
+=	text 118	aaa\n\nbbb
+=	text 119	aaa\nbbb\nccc
+=	text 120	foo bar
+=	text 121	aab ab b
+=	text 122	aab
+=	text 123	xaab
+=	text 124	one Two
+=	text 125	one Two one
+=	text 126	b a/b/c
+=	text 127	b a/b/c b
+=	text 128	b x b c b
+=	text 129	foo.x foo.x fooyx
+=	text 130	foo foobar foo
+=	text 131	a? b a?
+=	text 132	a\\b x a\\b
+=	text 133	a/b x / a/b
+=	text 134	a?b x ? a?b
+=	text 135	one\ntwo\none
+=	text 136	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n
+=	text 137	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n
+=	text 138	foo bar foo\nbar foo\nx = 1\n
+=	text 139	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n
+=	text 140	abc\ndef\nghi
+=	text 141	one two three\nfoo bar baz\nthree four\nlast\tone
+=	text 142	b\nB\nÉ\né\na\nß\nẞ\nb\nA
+=	text 143	.5\n1\n-.5\n0x1p3\n1e1\n\nx\n+ 2\ninf\n-inf\n-3\n 7\n-0\n0x\n1.5.2
+=	text 144	.5\n1\n0.50 a\n\nx\n1e0\n-.5\n-0.5
+=	text 145	foo 3\nbar 1\nnone\nfoo 2\nbar 2
+=	text 146	a^foo$\n^foo\nfoo$\nfoo\na^b a$b
+=	text 147	one
+=	text 148	abcdef\nq\n  xy\nabcdef
+=	text 149	foo foo\nx foo\nfoo
+=	text 150	a\nb
+=	text 151	a\n  b\n\n c
+=	text 152	x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x
+=	text 153	  foo\nq
+=	text 154	foo\nfoo\nfoo\nfoo
+text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
+text 2	1	1		:s|a\\|b|X|\r	=	1	1	
+text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
+text 4	1	1		:s*a\\*b*X*\r	X aab\n	1	1	
+text 5	1	1		:s#a\\#b#X#\r	X\n	1	1	
+text 6	1	1		0?a\\?b\rrZ	Z?b ab\n	1	1	
+text 7	1	1		$?a\\?b\rrZ	zz Z?b ab\n	1	4	
+text 8	1	1		:s&a\\&b&X\\&Y&\r	=	1	1	
+text 9	1	1		:s~a\\~b~X\\~Y~\r	X~Y\n	1	1	
+text 10	1	1		:s/a^b$c/X/\r	X\n	1	1	
+text 10	1	1		:s/\\va^b$c/X/\r	=	1	1	
+text 10	1	1		:s/\\v(a)^b/X/\r	=	1	1	
+text 11	1	1		:%s/\\n//\r	abcdefgh\n	1	7	
+text 11	1	1		:1,2s/\\n//\r	abcdef\ngh\n	1	5	
+text 11	1	1		:%s/b\\nc/X/\r	aXd\nef\ngh\n	1	1	
+text 11	1	1		:%s/\\n/,/\r	ab,cd,ef,gh,\n	1	1	
+text 11	1	1		:%s/\\n/,/g\r	ab,cd,ef,gh,\n	1	1	
+text 11	1	1		:%s/\\n[ce]/,/g\r	ab,d,f\ngh\n	1	1	
+text 12	1	1		:%s/b\\n/,/\r	a,c,ef\ngh\n	1	1	
+text 13	1	1		:%s/b\\n./,/\r	a,,,h\n	1	1	
+text 14	1	1		:%s/ /\\r/\r	a\nb\nc\nd\n	4	1	
+text 15	1	1		:s/\\(\\w\\+\\) \\(\\w\\+\\)/\\u\\1 \\U\\2\\E x/\r	Hello WORLD x foo\n	1	1	
+text 16	1	1		:s/HELLO/\\u\\L&/\r	Hello WORLD\n	1	1	
+text 16	1	1		:s/HELLO/\\L\\u&/\r	Hello WORLD\n	1	1	
+text 17	1	1		:s/\\w\\+/\\u&/g\r	Hello World\n	1	1	
+text 18	1	1		:s/x*/-/g\r	-a-b-c\n	1	1	
+text 18	1	1		:s/b*/-/g\r	-a-c\n	1	1	
+text 19	1	1		:s/x/y/i\r	ayb\n	1	1	
+text 19	1	1		:s/b/\\0\\0/\r	aXbb\n	1	1	
+text 19	1	1		:s/b/\\\\n/\r	aX\\n\n	1	1	
+text 19	1	1		:s/b/x\\ty/\r	aXx\ty\n	1	1	
+text 19	1	1		:s/b/\\/x/\r	aX/x\n	1	1	
+text 20	1	1		:s/b/Q/g\rj:&\r	aXQ aXQ\naXQ aXb\n	2	1	
+text 20	1	1		:s/b/Q/g\rj:&&\r	aXQ aXQ\naXQ aXQ\n	2	1	
+text 20	1	1		:s/b/Q/g\rjg&	aXQ aXQ\naXQ aXQ\n	2	1	
+text 20	1	1		:s/b/Q/g\ru/X\r:~\r	aQb aXb\naXb aXb\n	1	1	
+text 20	1	1		:s/b/Q/g\ru/X\r:%s//~/\r	aQb aXb\naQb aXb\n	2	1	
+text 20	1	1		:s/b/Q/g\ru/X\r:%&r\r	aQb aXb\naQb aXb\n	2	1	
+text 20	1	1		:s/b/Q/g\ru/X\r:%s\r	aXQ aXb\naXQ aXb\n	2	1	
+text 20	1	1		:s/b/Q\r	aXQ aXb\naXb aXb\n	1	1	
+text 20	1	1		:%s/b\r	aX aXb\naX aXb\n	2	1	
+text 20	1	1		:%s/b/x/n\r	=	1	1	
+text 20	1	1		:%s/b/x/ | s/a/Z/\r	aXx aXb\nZXx aXb\n	2	1	
+text 20	1	1		:%s/b/x|y/\r	aXx|y aXb\naXx|y aXb\n	2	1	
+text 21	1	1		:%s/\\(foo\\)\\@<!bar/X/g\r	foobar Xfoo\n	1	1	
+text 21	1	1		:%s/foo\\(bar\\)\\@!/X/g\r	foobar barX\n	1	1	
+text 21	1	1		:%s/foo\\zsbar/X/g\r	fooX barfoo\n	1	1	
+text 21	1	1		:%s/\\<bar/X/g\r	foobar Xfoo\n	1	1	
+text 21	1	1		:%s/\\vbar|foo/<&>/g\r	<foo><bar> <bar><foo>\n	1	1	
+text 21	1	1		:%s/\\v<\\w+>/<&>/g\r	<foobar> <barfoo>\n	1	1	
+text 22	1	1		:%s/\\V./x/\r	axb.c\n	1	1	
+text 22	1	1		:%s/\\V.\\.c/x/\r	=	1	1	
+text 23	1	1		:%s/a\\{-1,}/x/\r	xxaay\n	1	1	
+text 23	1	1		:%s/a\\{2}/x/\r	xxay\n	1	1	
+text 23	1	1		:%s/\\va{2,3}/x/\r	xxy\n	1	1	
+text 24	1	1		:%s/a[b/x/\r	=	1	1	
+text 24	1	1		:%s/[b/x/\r	=	1	1	
+text 24	1	1		:%s/a\\[b]/x/\r	xc\n	1	1	
+text 24	1	1		:%s/[]b]/x/g\r	a[xxc\n	1	1	
+text 25	1	1		:%s/\\s\\+/_/g\r	a_b_c\n	1	1	
+text 26	1	1		:%s/\\u/_\\l&/\r	foo_bar\n	1	1	
+text 26	1	1		:%s/\\(o\\)\\1/<\\1>/\r	f<o>Bar\n	1	1	
+text 27	1	1		:%s#/#\\\\/#g\r	a\\/b\\/c\n	1	1	
+text 28	1	1		:s/a\\|b/<&>/g\r	<a><b>\n	1	1	
+text 28	1	1		:s/\\%(a\\)\\(b\\)/<\\1>/g\r	<b>\n	1	1	
+text 29	1	1		:s/\\%[foobar]/X/\r	X\n	1	1	
+text 30	1	1		:s/fu\\%[nction]/X/\r	X\n	1	1	
+text 31	1	1		:s/\\t/X/\r	=	1	1	
+text 28	1	1		:s/$/X/g\r	abX\n	1	1	
+text 28	1	1		:s/^/X/g\r	Xab\n	1	1	
+text 32	1	1		:s/\\s*$//\r	   ab\n	1	4	
+text 33	1	1		:s/ */-/g\r	-a-b\n	1	1	
+text 34	1	1		:s/a[b/x/\r	\n	1	1	
+text 24	1	1		/[b\rrZ	aZb]c\n	1	2	
+text 24	1	1		/a[b\rrZ	Z[b]c\n	1	1	
+text 24	1	1		/\\[b\rrZ	aZb]c\n	1	2	
+text 35	1	1		:s?a\\?b?X?\r	Xc\n	1	1	
+text 35	1	1		:s?b?X\\?Y?\r	a?X?Yc\n	1	1	
+text 36	1	1		:s?a/b?X?\r	Xc\n	1	1	
+text 37	1	1		:s/ell/\\u&\\lX/\r	hEllxo\n	1	1	
+text 17	1	1		:s/\\(hello\\) \\(world\\)/\\U\\1 \\u\\2/\r	HELLO WORLD\n	1	1	
+text 17	1	1		:s/\\(hello\\) \\(world\\)/\\u\\U\\1\\e \\2/\r	HELLO world\n	1	1	
+text 17	1	1		:s/\\(hello\\) \\(world\\)/\\l\\U\\1\\E \\2/\r	hELLO world\n	1	1	
+text 17	1	1		:s/\\(hello\\) \\(world\\)/\\u\\1\\U\\2/\r	HelloWORLD\n	1	1	
+text 38	1	1		:g/a\\|c/s/$/!/\r	a!\nb\nc!\n	3	1	
+text 38	1	1		:g/b/d\r	a\nc\n	2	1	b\n
+text 38	1	1		:v/b/d\r	b\n	1	1	c\n
+text 38	1	1		:g!/b/normal Ax\r	ax\nb\ncx\n	3	2	
+text 38	1	1		:g/./m0\r	c\nb\na\n	1	1	
+text 38	1	1		:g/./t.\r	a\na\nb\nb\nc\nc\n	6	1	
+text 38	1	1		:g/./normal ihi \r	hi a\nhi b\nhi c\n	3	3	
+text 38	1	1		:g/b/-1j\r	a b\nc\n	1	1	
+text 39	1	1		:/b/,/d/d\r	a\ne\n	2	1	b\nc\nd\n
+text 39	1	1		:/b/+1,$-1d\r	a\nb\ne\n	3	1	c\nd\n
+text 39	1	1		:2;+1d\r	a\nd\ne\n	2	1	b\nc\n
+text 39	1	1		:,+2d\r	d\ne\n	1	1	a\nb\nc\n
+text 39	1	1		:3,1d\r	=	1	1	
+text 39	1	1		:2,3>\r	a\n\tb\n\tc\nd\ne\n	3	2	
+text 39	1	1		:2,3normal >>\r	a\n\tb\n\tc\nd\ne\n	3	2	
+text 39	1	1		:%norm A;\r	a;\nb;\nc;\nd;\ne;\n	5	2	
+text 39	1	1		:2normal dd\r	a\nc\nd\ne\n	2	1	b\n
+text 40	1	1		:sort\r	a\nb\nb\nc\n	1	1	
+text 40	1	1		:sort u\r	a\nb\nc\n	1	1	
+text 40	1	1		:sort!\r	c\nb\nb\na\n	1	1	
+text 41	1	1		:sort n\r	b1\na2\nb9\nc10\n	1	1	
+text 42	1	1		:sort n\r	xx\na2\nb9\nc10\n	1	1	
+text 41	1	1		:sort /./\r	b1\nc10\na2\nb9\n	1	1	
+text 41	1	1		:sort /\\d/ r\r	c10\nb1\na2\nb9\n	1	1	
+text 43	1	1		:sort i\r	a\nB\nb\nC\n	1	1	
+text 43	1	1		:sort\r	B\nC\na\nb\n	1	1	
+text 44	1	1		:sort x\r	0x0A\n12\n0x1F\n	1	1	
+text 45	1	1		:sort f\r	-3\n1.25\n1.5\n	1	1	
+text 46	1	1		:%sort nu\r	b1\nb01\na10\n	1	1	
+text 47	1	1		:center 20\r	      abc def\n	1	7	
+text 47	1	1		:right 20\r	\t     abc def\n	1	7	
+text 48	1	1		:left\r	abc def\n	1	1	
+text 48	1	1		:left 4\r	    abc def\n	1	5	
+text 47	1	1		:ce\r	\t\t\t\t    abc def\n	1	9	
+text 47	1	1		:ri\r	\t\t\t\t\t\t\t\t\t abc def\n	1	11	
+text 49	1	1		:retab 4\r	=	1	1	
+text 49	1	1		:set et|retab\r	=	1	1	
+text 50	1	1		:retab!\r	\tabc\n	1	1	
+text 38	1	1		:2ka\r:'ad\r	a\nc\n	2	1	b\n
+text 38	1	1		:2mark b\rG:'bd\r	a\nc\n	2	1	b\n
+text 51	1	1		:s/abc/X/|s/abc/Y/\r	X Y\n	1	1	
+text 51	1	1		:s/\\vabc (abc)/\\1-\\0/\r	abc-abc abc\n	1	1	
+text 18	1	1		:s/b/\\r/\ru	=	1	1	
+text 18	1	1		:s/b/^M/\r	a^Mc\n	1	1	
+text 52	1	1		:s/abc/X/g|undo\r	=	1	1	
+text 53	1	1		:s/a/b/c\ry	baa\n	1	1	
+text 53	1	1		:s/a/b/gc\rynq	baa\n	1	3	
+text 53	1	1		:s/a/b/gc\ryl	bba\n	1	1	
+text 53	1	1		:s/a/b/gc\rna	abb\n	1	1	
+text 53	1	1		:s/a/b/gc\ry\e	baa\n	1	2	
+text 54	1	1		:%s/a/b/gc\rnyynya	abb abb\nbbb\n	2	1	
+text 55	1	1		:%s/a/bb/c\rynx	bbaa\naa\n	2	1	a
+text 55	1	1		:%s/a/bb/gc\rl.	bbaa\naaa\n	1	1	
+text 55	1	1		:%s/a\\n/X\\rY/gc\ryyyyyx	aaX\nYaaX\nY\n	3	1	Y\n
+text 56	1	1		:sort nu\r	b1\nb01\na10\n	1	1	
+text 57	1	1		:sort iu\r	Ab\nc\n	1	1	
+text 58	1	1		:sort\r	\n\na\nb\n	1	1	
+text 59	1	1		:2,3sort\r	=	2	1	
+text 59	1	1		G:sort\r	a 1\nb 1\nb 2\n	1	1	
+text 60	1	1		:sort n\r	-10\n-5 x\n3\n	1	1	
+text 61	1	1		:sort /b/\r	a1b1\na1b2\na0b9\n	1	1	
+text 61	1	1		:sort /b/ n\r	a1b1\na1b2\na0b9\n	1	1	
+text 61	1	1		:sort n /b/\r	a1b1\na1b2\na0b9\n	1	1	
+text 61	1	1		:sort /b\\d/ rn\r	a1b1\na1b2\na0b9\n	1	1	
+text 62	1	1		:center 20\r	\ta  b  \n	1	2	
+text 62	1	1		:right 20\r	\t\ta  b  \n	1	3	
+text 47	1	1		:center 4\r	=	1	1	
+text 63	1	1		:center 20\r	=	1	1	
+text 64	1	1		:%right 10\r	\t a\n\t b\n	1	3	
+text 65	1	1		:retab 4\r	a\t\tb\n	1	1	
+text 65	1	1		:set ts=4\r:retab 8\r	a   b\n	1	1	
+text 66	1	1		:retab!\r	a\tb\n	1	1	
+text 67	1	1		:retab! 4\r	a\t\tb  c\n	1	1	
+text 68	1	1		:retab!\r	=	1	1	
+text 69	1	1		:retab\r		1	1	
+text 70	1	1		:set et\r:retab\r:s/$/\\t/\r	a       b c\t\n	1	1	
+text 18	1	1		:map X dw\rX	\n	1	1	abc
+text 52	1	1		:map x w\rxx:unmap x\rx	abc abc bc\n	1	9	a
+text 52	1	1		:nnoremap x dw\rx.	abc\n	1	1	abc 
+text 52	1	1		:nmap d w\r:nnoremap e d\r:nmap f ew\rd	=	1	5	
+text 52	1	1		:inoremap jk <Esc>\rAxjkx	=	1	11	x
+text 52	1	1		:inoremap jk <Esc>\rAxjx\e	abc abc abcxjx\n	1	14	
+text 52	1	1		:map <Space> :s/abc/X/<CR>\r2	=	1	1	
+text 52	1	1		:nmap <Leader>w dw\r\\w	abc abc\n	1	1	abc 
+text 52	1	1		:onoremap x iw\rdxwyxP	 abcabc abc\n	1	4	abc
+text 52	1	1		:vnoremap x U\rviwxww	ABC abc abc\n	1	9	
+text 52	1	1		:cnoremap jj abc\r:s/jj/X/\r	X abc abc\n	1	1	
+text 52	1	1		:nnoremap Y y$\rwY$p	abc abc abcabc abc\n	1	18	abc abc
+text 52	1	1		:iab hw hello world\rAhw hw\e	abc abc abchello world hello world\n	1	34	
+text 52	1	1		:iab hw a<CR>b\rAhw x\e	abc abc abca\nb x\n	2	3	
+text 52	1	1		:cab S s/abc/Q/\r:S\r	Q abc abc\n	1	1	
+text 52	1	1		:map q x\\|dw\rqq	abc\n	1	1	bc 
+text 52	1	1		:map <C-a> x\r\x01	bc abc abc\n	1	1	a
+text 52	1	1		:nnoremap j gj\rjj	=	1	1	
+text 52	1	1		:nnoremap xx dw\r:nnoremap x x\rxx	abc abc\n	1	1	abc 
+text 38	1	1		:map x j\r2xrZ	a\nb\nZ\n	3	1	
+text 38	1	1		:%normal Aq\ru	=	1	1	
+text 38	1	1		:%normal Aq\r1G.u	aq\nbq\ncq\n	1	2	
+text 71	1	1		:%normal wx\r	a  c\nd  f\n	2	3	e
+text 71	1	1		w:normal x\r	a  c\nd e f\n	1	3	b
+text 71	1	1		:normal wx|s/e/Q/\r	/e/Q/  c\nd e f\n	1	5	a
+text 71	1	1		:normal ihello\rx	hella b c\nd e f\n	1	5	o
+text 71	1	1		:normal d\rx	 b c\nd e f\n	1	1	a
+text 71	1	1		qqxq:%normal @q\r	b c\n e f\n	2	1	d
+text 71	1	1		x:%normal .\r	b c\n e f\n	2	1	d
+text 71	1	1		:g/./normal wdwAx\ru	=	1	3	e 
+text 71	1	1		:nmap x w\r:normal! x\r:normal xx\rrZ	 b Z\nd e f\n	1	4	a
+text 71	1	1		:normal rXjrY\r	X b c\nY e f\n	2	1	
+text 72	1	1		:s/b/X/\rw.	a X c d\n	1	3	
+text 73	1	1		:s/b/X/\ru&w.	a X c b d\n	1	3	
+text 74	1	1		2Gdd:earlier 1\r	=	2	1	b\n
+text 74	1	1		dddd:earlier 2\r:later 1\r	b\nc\nd\n	1	1	b\n
+text 74	1	1		ddddddg-g-g+	c\nd\n	1	1	c\n
+text 74	1	1		dddddd:undo 0\r	=	1	1	c\n
+text 74	1	1		:2mark a\r:delmarks a\r:'ad\r	=	1	1	
+text 74	1	1		:2mark a\r:delm!\r:'ad\r	=	1	1	
+text 74	1	1		:d|d|d\r	d\n	1	1	c\n
+text 74	1	1		:3|d\r	a\nb\nd\n	3	1	c\n
+text 74	1	1		:2,3j|s/ /-/\r	a\nb-c\nd\n	2	1	
+text 74	1	1		:2,3move 0\r	b\nc\na\nd\n	2	1	
+text 74	1	1		:1,2co$\r	a\nb\nc\nd\na\nb\n	6	1	
+text 74	1	1		yy:$put\r	a\nb\nc\nd\na\n	5	1	a\n
+text 74	1	1		yy:0put\r	a\na\nb\nc\nd\n	1	1	a\n
+text 74	1	1		:2,3y x\r:$put x\r	a\nb\nc\nd\nb\nc\n	6	1	b\nc\n
+text 74	1	1		:2,3y X\r:1y X\r:$put x\r	a\nb\nc\nd\nb\nc\na\n	7	1	b\nc\na\n
+text 74	1	1		:norm! Gddggp\r	a\nd\nb\nc\n	2	1	d\n
+text 72	1	1		:s/b/x/|&&|&&\r	a x c d\n	1	1	
+text 75	1	1		:s/%/x/|s/b/%/\r	=	1	1	
+text 18	1	1		:s/c*/-/g\r	-a-b-\n	1	1	
+text 18	1	1		:s/$/-/g\r	abc-\n	1	1	
+text 76	1	1		:%s/^/-/g\r	-abc\n-\n-d\n	3	1	
+text 76	1	1		:%s/$/-/g\r	abc-\n-\nd-\n	3	1	
+text 76	1	1		:%s/^$/-/\r	abc\n-\nd\n	2	1	
+text 76	1	1		:%s/\\n\\n/-/\r	abc-d\n	1	1	
+text 76	1	1		:%s/\\n\\+/-/g\r	abc-d-\n	1	1	
+text 76	1	1		:%s/c\\n*/-/g\r	ab-d\n	1	1	
+text 74	1	1		:%s/\\na\\=/-/g\r	a-b-c-d-\n	1	1	
+text 14	1	1		:%s/b\\_s*c/X/\r	a X d\n	1	1	
+text 14	1	1		:%s/b\\_.*d/X/\r	a X\n	1	1	
+text 77	1	1		:s/(\\zs[^)]*\\ze)/X/\r	foo(X)\n	1	1	
+text 77	1	1		:s/\\v\\(([^,]*), ([^)]*)\\)/(\\2, \\1)/\r	foo(baz, bar)\n	1	1	
+text 78	1	1		:s/\\v(foo) bar \\1/X/\r	X bar\n	1	1	
+text 78	1	1		:s/\\(foo\\).*\\zs\\1/X/\r	foo bar X bar\n	1	1	
+text 79	1	1		:s/\\V./X/|s/\\Va\\.r/Y/\r	fooXbar\n	1	1	
+text 79	1	1		:s/\\Mo./X/|s/\\Mb\\.r/Y/\r	foXY\n	1	1	
+text 80	1	1		:s/\\cfoo/X/g\r	X X X\n	1	1	
+text 80	1	1		:s/foo/X/gi\r	X X X\n	1	1	
+text 80	1	1	ic	:s/foo\\C/X/g	=	1	1	
+text 80	1	1	ic	:s/foo/X/gI\r	Foo X FOO\n	1	1	
+text 80	1	1	ic scs	:s/Foo/X/g\r	X foo FOO\n	1	1	
+text 80	1	1	ic scs	:s/\\Foo/X/g\r	X X X\n	1	1	
+text 80	1	1	ic	:s/\\u\\+/X/g\r	Xoo foo X\n	1	1	
+text 80	1	1	ic	:s/[A-Z]\\+/X/g\r	X X X\n	1	1	
+text 80	1	1		:s/[[:upper:]]\\+/X/g\r	Xoo foo X\n	1	1	
+text 80	1	1		:s/\\%x46/X/g\r	Xoo foo XOO\n	1	1	
+text 80	1	1		:s/\\%d70\\|\\%u006f/X/g\r	XXX fXX XOO\n	1	1	
+text 81	1	1		:s/\\v<\\w/\\u&/g\r	One Two Three\n	1	1	
+text 81	1	1		:s/\\v\\w+$/<&>/\r	one two <three>\n	1	1	
+text 81	1	1		:s/\\vtwo@<=/X/\r	=	1	1	
+text 81	1	1		:s/\\v(two )@<=three/X/\r	one two X\n	1	1	
+text 81	1	1		:s/\\v(two )@<!t\\w+/X/g\r	one X three\n	1	1	
+text 81	1	1		:s/\\v(o)@=n/X/|s/\\vt(w)@!/Q/g\r	=	1	1	
+text 81	1	1		:s/\\v%(one|two)\\s*/X/g\r	XXthree\n	1	1	
+text 81	1	1		:s/\\v.{-}t/X/\r	Xwo three\n	1	1	
+text 81	1	1		:s/\\v(o|on|one)/X/\r	Xne two three\n	1	1	
+text 81	1	1		:s/\\v(o|on|one) /X/\r	Xtwo three\n	1	1	
+text 81	1	1		:s/\\v[^ ]+@>\\w/X/\r	=	1	1	
+text 81	1	1		:s/\\ve{,2}$/X/\r	one two thrX\n	1	1	
+text 81	1	1		:s/e\\{2,}$/X/\r	one two thrX\n	1	1	
+text 81	1	1		:s/\\v\\k+ \\K+/X/\r	X three\n	1	1	
+text 81	1	1		:s/.*two\\&.*o/X/\r	X three\n	1	1	
+text 81	1	1		:s/\\%5c./X/\r	one Xwo three\n	1	1	
+text 81	1	1		:s/\\%>5c./X/g\r	one tXXXXXXXX\n	1	1	
+text 81	1	1		:s/\\%<5v./X/g\r	XXXXtwo three\n	1	1	
+text 81	1	1		w:s/\\%#./X/\r	one Xwo three\n	1	1	
+text 81	1	1		wma:s/\\%'a./X/|s/\\%<'a./Y/g\r	YYYYXwo three\n	1	1	
+text 81	1	1		wviw\e:s/\\%V./X/g\r	one XXX three\n	1	1	
+text 82	1	1		:%s/\\%2l./X/g\r	one two three\nXXXX\n	2	1	
+text 82	1	1		:%s/\\%^./X/g|%s/.\\%$/Y/g\r	Xne two three\nfouY\n	2	1	
+text 83	1	1		:s/\\t/\\\\t/\r	one\\ttwo\n	1	1	
+text 83	1	1		:s/\\s/ /\r	one two\n	1	1	
+text 83	1	1		:s/[\\t]/_/\r	one_two\n	1	1	
+text 83	1	1		:s/[^\\t]/_/g\r	___\t___\n	1	1	
+text 84	1	1		:s/[]-]/_/g\r	one_two_\n	1	1	
+text 84	1	1		:s/[a-n]/_/g\r	o__-two]\n	1	1	
+text 84	1	1		:s/[-n]/_/g\r	o_e_two]\n	1	1	
+text 85	1	1		:s/[t^]/_/g\r	one__wo\n	1	1	
+text 86	1	1		:s/[[]/_/g\r	one_two\n	1	1	
+text 87	1	1		:s/[\\\\]/_/g\r	one_two\n	1	1	
+text 87	1	1		:s/\\\\/_/g\r	one_two\n	1	1	
+text 88	1	1		:s/[/]/_/g\r	one_two\n	1	1	
+text 88	1	1		:s/\\//_/g\r	one_two\n	1	1	
+text 89	1	1		:s+/+\\/+g\r	=	1	1	
+text 90	1	1		:s/a*b/X/|s/*/Y/\r	aYX\n	1	1	
+text 90	1	1		:s/\\*/X/\r	aXb\n	1	1	
+text 91	1	1		:s/^*/X/\r	=	1	1	
+text 92	1	1		:s/^*b/X/\r	X*\n	1	1	
+text 93	1	1		:s/\\v\\+/X/|s/\\v\\=/Y/\r	aXbYc\n	1	1	
+text 93	1	1		:s/b=/X/\r	a+Xc\n	1	1	
+text 94	1	1		:s/ab\\=/X/\r	X=\n	1	1	
+text 53	1	1		:s/a\\?/X/\r	Xaa\n	1	1	
+text 95	1	1		:s/\\((\\)a/\\1/\r	()\n	1	1	
+text 95	1	1		:s/(a)/x/\r	x\n	1	1	
+text 96	1	1		:s/{a}/x/\r	x\n	1	1	
+text 96	1	1		:s/\\v\\{a\\}/x/\r	x\n	1	1	
+text 97	1	1		:s/a|b/x/\r	x\n	1	1	
+text 98	1	1		:s/<\\([^>]*\\)>\\(.*\\)<\\/\\1>/\\2/\r	x\n	1	1	
+text 99	1	1		:s/\\v(\\d+)-(\\d+)-(\\d+)/\\3.\\2.\\1/\r	02.01.2024\n	1	1	
+text 99	1	1		:s/\\d\\{2}$/&&/\r	2024-01-0202\n	1	1	
+text 100	1	1		:s/\\s*=\\s*/=/\r	key=value\n	1	1	
+text 101	1	1		:s/\\s\\+$//\r	trailing\n	1	1	
+text 102	1	1		:s/,/\\r/g\r	a\nb\nc\n	3	1	
+text 102	1	1		:s/,\\([^,]*\\)$/;\\1/\r	a,b;c\n	1	1	
+text 103	1	1		:s/X\\{-}/-/g\r	-a-X-b-X-c\n	1	1	
+text 104	1	1		:s/\\(a\\|b\\)\\{2}/<\\1>/g\r	<a><b>\n	1	1	
+text 104	1	1		:s/\\(a*\\)*b/<\\1>/\r	<>b\n	1	1	
+text 104	1	1		:s/\\(a*\\)\\+/<\\1>/\r	<>bb\n	1	1	
+text 105	1	1		:s/\\(ab\\)*/<\\1>/\r	<ab>\n	1	1	
+text 106	1	1		:s/f./X/\r	caXu00e9 x\n	1	1	
+text 107	1	1	ic	:s/\\%u00e9/X/g\r	=	1	1	
+text 106	1	1		:s/\\w\\+/X/\r	X\\u00e9 x\n	1	1	
+text 106	1	1		:s/\\<\\k\\+\\>/X/\r	X\\u00e9 x\n	1	1	
+text 106	1	1		:s/[[:alpha:]]\\+/X/\r	X\\u00e9 x\n	1	1	
+text 106	1	1		:s/\\a\\+/X/\r	X\\u00e9 x\n	1	1	
+text 108	1	1		:s/\\<abc/X/\r	=	1	1	
+text 109	1	1		:s/\\%[ena]d/X/\r	X\n	1	1	
+text 110	1	1		:s/\\v^(\\s*)if\\(/\\1while (/\r	while (a)\n	1	1	
+text 18	1	1		:s/b/[&]/|s/\\[/{/|s/]/}/\r	a{b}c\n	1	1	
+text 18	1	1		:s/b/\\&/\r	a&c\n	1	1	
+text 18	1	1		:s/b/\\~/\r	a~c\n	1	1	
+text 18	1	1		:s/b/a\\\\b/\r	aa\\bc\n	1	1	
+text 18	1	1		:s/z/x/e|s/a/x/\r	xbc\n	1	1	
+text 18	1	1		:s/z/x/|s/a/x/\r	=	1	1	
+text 51	1	1		:s/b/X/2\r	aXc abc\n	1	1	
+text 111	1	1		:s/b/X/ 3\r	aXc\naXc\naXc\nabc\n	3	1	
+text 111	1	1		:2s/b/X/g 2\r	abc\naXc\naXc\nabc\n	3	1	
+text 111	1	1		:2,3s/b/X/|1s//Y/\r	aYc\naXc\naXc\nabc\n	1	1	
+text 111	1	1		/c\r:%s//X/\r	abX\nabX\nabX\nabX\n	4	1	
+text 111	1	1		:%s/b/X/\ru:%s//Y/\r	aYc\naYc\naYc\naYc\n	4	1	
+text 51	1	1		:nmap S :%s//g<Left><Left>\rSb/Q\r	aQc aQc\n	1	1	
+text 112	1	1		:s/a/x/g\r:s/b/~~/\r	xxx xxbb\n	1	1	
+text 112	1	1		:s/a/x/g\r:s/b/~~/&\r	xxx xxxxxx\n	1	1	
+text 112	1	1		:s/a\\|b/x/&&\r	=	1	1	
+text 112	1	1		:&\r	=	1	1	
+text 113	1	1		:g/a/s//x/g\r	xxx\nbbb\nxxx\n	3	1	
+text 113	1	1		:g/a/s/a/x/g|s/x/y/\r	yxx\nbbb\nyxx\n	3	1	
+text 113	1	1		:g/a/+1d\r	aaa\naaa\n	2	1	bbb\n
+text 113	1	1		:g/a/d|put\r	bbb\naaa\naaa\n	3	1	aaa\n
+text 113	1	1		:g#a#d\r	bbb\n	1	1	aaa\n
+text 113	1	1		:g/a\\n/j\r	aaa bbb\naaa\n	2	1	
+text 113	1	1		:g/^/m0|s/$/;/\r	aaa;\nbbb;\naaa;\n	1	1	
+text 113	1	1		:g/a/y A\r"ap	aaa\nbbb\naaa\naaa\naaa\n	4	1	aaa\naaa\n
+text 113	1	1		:%g/b/normal ohi\r	aaa\nbbb\nhi\naaa\n	3	2	
+text 113	1	1		:v/b/s/^/# /\r	# aaa\nbbb\n# aaa\n	3	1	
+text 113	1	1		/b/;/a/\rx	aaa\nbbb\naa\n	3	1	a
+text 113	1	1		/b\\nrx\r	=	1	1	
+text 113	1	1		/b\\na/e\rrX	aaa\nbbb\nXaa\n	3	1	
+text 113	1	1		/a\\_.*b\rrX	Xaa\nbbb\naaa\n	1	1	
+text 114	1	1		/two/e\rrX	one twX one two\n	1	7	
+text 114	1	1		/two/s+1\rrX	one tXo one two\n	1	6	
+text 114	1	1		$?two?e\rrX	one twX one two\n	1	7	
+text 114	1	1		d/two/e\r	 one two\n	1	1	one two
+text 114	1	1		/\\vtwo|one\rrX	one Xwo one two\n	1	5	
+text 114	1	1		/\\ctWO\rrX	one Xwo one two\n	1	5	
+text 114	1	1		/two\rrXnrYNrZ	one Xwo one Zwo\n	1	13	
+text 115	1	1		/two/e\rrX	twX one two one two\n	1	3	
+text 115	1	1		ll/two/e\rrX	two one twX one two\n	1	11	
+text 115	1	1		w/two/e\rnrX	two one two one twX\n	1	19	
+text 115	1	1		$?two?e\rnrX	twX one two one two\n	1	3	
+text 115	1	1		$b?two?e\rrX	two one twX one two\n	1	11	
+text 115	1	1		$?two\rrX	two one two one Xwo\n	1	17	
+text 115	1	1		/two/e\rNrX	two one two one twX\n	1	19	
+text 115	1	1		3/two/e\rrX	two one two one twX\n	1	19	
+text 115	1	1		/two/b+1\rnrX	two one tXo one two\n	1	10	
+text 116	1	1		/abab\rnrX	Xbabababab\n	1	1	
+text 116	1	1		$?abab\rnrX	Xbabababab\n	1	1	
+text 116	1	1		$?aba\rnrX	Xbabababab\n	1	1	
+text 116	1	1		ll/aba\rrX	ababXbabab\n	1	5	
+text 116	1	1		2/aba\rrX	Xbabababab\n	1	1	
+text 112	1	1		/a*\rrX	aaaXbbb\n	1	4	
+text 112	1	1		/b*\rrX	aXa bbb\n	1	2	
+text 112	1	1		/x*\rnrX	aaX bbb\n	1	3	
+text 117	1	1		/$\rnrX	aaa\nbbX\n	2	3	
+text 117	1	1		/^\rnrX	Xaa\nbbb\n	1	1	
+text 117	1	1		?$\rnrX	aaX\nbbb\n	1	3	
+text 117	1	1		?^\rnrX	Xaa\nbbb\n	1	1	
+text 118	1	1		/^$\rrX:s/^/Y/\r	aaa\nY\nbbb\n	2	1	
+text 117	1	1		/a$\rrX	aaX\nbbb\n	1	3	
+text 117	1	1		/a\\n\rrX	aaX\nbbb\n	1	3	
+text 117	1	1		/a\\nb\\zsb\rrX	aaa\nbXb\n	2	2	
+text 119	1	1		/b\\nc/e+1\rrX	aaa\nbbb\ncXc\n	3	2	
+text 119	1	1		G?b\\nc?e\rrX	aaa\nbbb\nXcc\n	3	1	
+text 119	1	1		/\\n\\zsb\rrX	aaa\nXbb\nccc\n	2	1	
+text 80	1	1	ic	:s/[[:upper:]]\\+/X/g\r	Xoo foo X\n	1	1	
+text 80	1	1	ic	:s/[[:lower:]]\\+/X/g\r	FX X FOO\n	1	1	
+text 80	1	1	ic	:s/\\l\\+/X/g\r	FX X FOO\n	1	1	
+text 120	1	1		:s/\\(\\(o\\)*\\)*b/<\\1\\2>/\r	foo <>ar\n	1	1	
+text 121	1	1		:s/\\(a\\|\\)*b/<\\1>/g\r	<> <> <>\n	1	1	
+text 121	1	1		:s/\\(a\\{-}\\)\\{2}b/<\\1>/g\r	<aa> <a> <>\n	1	1	
+text 122	1	1		/a\\+\rrX	Xab\n	1	1	
+text 123	1	1		/a\\+\rnrX	xXab\n	1	2	
+text 124	1	1	ic	/two\rrX	one Xwo\n	1	5	
+text 125	1	1	ic	/one/;/two/\rrX	one Xwo one\n	1	5	
+text 125	1	1	ic	/one/;?o?e\rrX	one TwX one\n	1	7	
+text 27	1	1		/a\\/b\rrX	X/b/c\n	1	1	
+text 126	1	1		/a\\/b/e\rrX	b a/X/c\n	1	5	
+text 126	1	1		/\\/b/e\r//\rrX	b aXb/c\n	1	4	
+text 127	1	1		/b\r//e\rrX	b a/b/c X\n	1	9	
+text 128	1	1		/x\r?b?\rrX	X x b c b\n	1	1	
+text 128	1	1		*rX	b x X c b\n	1	5	
+text 128	1	1		*2#rX	b x b c X\n	1	9	
+text 129	1	1		wv$h\e*rX	foo.x foo.x Xooyx\n	1	13	
+text 130	1	1		g*rX	foo Xoobar foo\n	1	5	
+text 130	1	1		*rX	foo foobar Xoo\n	1	12	
+text 130	1	1		$#rX	Xoo foobar foo\n	1	1	
+text 131	1	1		wh*rX	a? b X?\n	1	6	
+text 132	1	1		l*rX	a\\b x a\\X\n	1	9	
+text 133	1	1		l*rX	a/b x / a/X\n	1	11	
+text 134	1	1		l#rX	a?b x ? a?X\n	1	11	
+text 135	1	1		/two/+1\rrX	one\ntwo\nXne\n	3	1	
+text 135	1	1		G?two?-\rrX	Xne\ntwo\none\n	1	1	
+text 135	1	1		/two/;+1\rrX	Xne\ntwo\none\n	1	1	
+text 135	1	1		/two/+0\rrX	one\nXwo\none\n	2	1	
+text 115	1	1		w/two/b+1\rnrX	two one two one tXo\n	1	18	
+text 115	1	1		w/two/s-1\rnrX	two one two oneXtwo\n	1	16	
+text 115	1	1		$?two?s+1\rnrX	two one tXo one two\n	1	10	
+text 115	1	1		$?two?e-1\rnrX	two one tXo one two\n	1	10	
+text 115	1	1		/two/e+1\rnrX	two one twoXone two\n	1	12	
+text 115	1	1		/two/e+1\rNrX	two one two one twX\n	1	19	
+text 136	1	1	tw=20	gqq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3	1	
+text 136	1	1	tw=20	gqj	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20	gqip	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20	gqG	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go\nhere and there and\non more text\n	8	1	
+text 136	1	1	tw=20	Vjgq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20	gwj	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=20	gwwx	he quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	1	t
+text 136	1	1	tw=20	jgqG	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go\nhere and there and\non more text\n	6	1	
+text 136	1	1	tw=20	3gqq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	5	1	
+text 136	1	1	tw=20	gqap	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	5	1	
+text 136	1	1	tw=20	gqjx	the quick brown fox.\njumps over the lazy\ndog and runs away\necond line here\n\n  indented words go here and there and on\nmore text\n	4	1	s
+text 136	1	1	tw=20	gqgq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3	1	
+text 136	1	1	tw=20	3jgqj	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go\nhere and there and\non more text\n	6	1	
+text 136	1	1	tw=20	gqG.u	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go\nhere and there and\non more text\n	8	1	
+text 136	1	1	tw=20 ai	gqq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3	1	
+text 136	1	1	tw=20 ai	gqj	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20 ai	gqip	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20 ai	gqG	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go\n  here and there and\n  on more text\n	8	3	
+text 136	1	1	tw=20 ai	Vjgq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	4	1	
+text 136	1	1	tw=20 ai	gwj	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=20 ai	gwwx	he quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	1	t
+text 136	1	1	tw=20 ai	jgqG	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go\n  here and there and\n  on more text\n	6	3	
+text 136	1	1	tw=20 ai	3gqq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	5	1	
+text 136	1	1	tw=20 ai	gqap	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	5	1	
+text 136	1	1	tw=20 ai	gqjx	the quick brown fox.\njumps over the lazy\ndog and runs away\necond line here\n\n  indented words go here and there and on\nmore text\n	4	1	s
+text 136	1	1	tw=20 ai	gqgq	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	3	1	
+text 136	1	1	tw=20 ai	3jgqj	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go\n  here and there and\n  on more text\n	6	3	
+text 136	1	1	tw=20 ai	gqG.u	the quick brown fox.\njumps over the lazy\ndog and runs away\nsecond line here\n\n  indented words go\n  here and there and\n  on more text\n	8	3	
+text 136	1	1	tw=0	gqq	=	1	1	
+text 136	1	1	tw=0	gqj	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=0	gqip	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=0	gqG	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on more text\n	3	3	
+text 136	1	1	tw=0	Vjgq	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=0	gwj	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	1	1	
+text 136	1	1	tw=0	gwwx	he quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on\nmore text\n	1	1	t
+text 136	1	1	tw=0	jgqG	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on more text\n	4	3	
+text 136	1	1	tw=0	3gqq	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	2	1	
+text 136	1	1	tw=0	gqap	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	2	1	
+text 136	1	1	tw=0	gqjx	he quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on\nmore text\n	1	1	t
+text 136	1	1	tw=0	gqgq	=	1	1	
+text 136	1	1	tw=0	3jgqj	the quick brown fox. jumps over the lazy dog and runs away\nsecond line here\n\n  indented words go here and there and on more text\n	4	3	
+text 136	1	1	tw=0	gqG.u	the quick brown fox. jumps over the lazy dog and runs away second line here\n\n  indented words go here and there and on more text\n	3	3	
+text 137	1	1	tw=20	gqG	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	13	1	
+text 137	1	1	tw=20	gqip	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	13	1	
+text 137	1	1	tw=20	gqj	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	3	1	
+text 137	1	1	tw=20	5jgqj	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	8	1	
+text 137	1	1	tw=20	8jgqG	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	11	1	
+text 137	1	1	tw=20	3jgqj	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	5	1	
+text 137	1	1	tw=20 ai	gqG	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	13	1	
+text 137	1	1	tw=20 ai	gqip	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	13	1	
+text 137	1	1	tw=20 ai	gqj	# one two three four\n# five six seven\n# eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	3	1	
+text 137	1	1	tw=20 ai	5jgqj	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that\n> is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	8	1	
+text 137	1	1	tw=20 ai	8jgqG	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff gg hh ii\n//jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite\n  long here goes on\n- item two\n	11	1	
+text 137	1	1	tw=20 ai	3jgqj	# one two three four five six\n# seven eight\ncode here\n// aa bb cc dd ee ff\n// gg hh ii jj\n> quoted text that is long enough\n> more\n>> deep\n- item one is quite long here\n  goes on\n- item two\n	5	1	
+text 138	1	1		/foo\rggcgnX\e	X bar foo\nbar foo\nx = 1\n	1	1	foo
+text 138	1	1		/foo\rggcgnX\e.	X bar X\nbar foo\nx = 1\n	1	7	foo
+text 138	1	1		/foo\rggcgnX\e..	X bar X\nbar X\nx = 1\n	2	5	foo
+text 138	1	1		/foo\rgnd	foo bar \nbar foo\nx = 1\n	1	8	foo
+text 138	1	1		/foo\rgNd	foo bar \nbar foo\nx = 1\n	1	8	foo
+text 138	1	1		/foo\rGgNd	foo bar foo\nbar \nx = 1\n	2	4	foo
+text 138	1	1		/foo\rggwgnd	foo bar \nbar foo\nx = 1\n	1	8	foo
+text 138	1	1		/foo\rggdgN	 bar foo\nbar foo\nx = 1\n	1	1	foo
+text 138	1	1		/foo\rgglgnd	 bar foo\nbar foo\nx = 1\n	1	1	foo
+text 138	1	1		G\x0fX	=	1	1	
+text 138	1	1		G\x0f\tX	=	3	1	
+text 138	1	1		/foo\rn\x0fX	foo barfoo\nbar foo\nx = 1\n	1	8	 
+text 138	1	1		/foo\rn\x0f\x0fX	foo barfoo\nbar foo\nx = 1\n	1	8	 
+text 138	1	1		3G1G2G\x0f\x0fx	foo bar foo\nbar foo\n = 1\n	3	1	x
+text 138	1	1		3G1G2G\x0f\x0f\tx	oo bar foo\nbar foo\nx = 1\n	1	1	f
+text 138	1	1		3G1G2G2\x0fx	foo bar foo\nbar foo\n = 1\n	3	1	x
+text 138	1	1		xGxg;x	oo bar foo\nbar foo\n= 1\n	3	1	 
+text 138	1	1		xjxGxg;g;x	oo bar foo\nr foo\n = 1\n	2	1	a
+text 138	1	1		xjxGxg;g;g,x	oo bar foo\nar foo\n= 1\n	3	1	 
+text 138	1	1		xg;x	o bar foo\nbar foo\nx = 1\n	1	1	o
+text 138	1	1		xG$xgg2g;x	o bar foo\nbar foo\nx = \n	1	1	o
+text 138	1	1		Gg;x	foo bar foo\nbar foo\n = 1\n	3	1	x
+text 138	1	1		!!sort\r	=	1	1	
+text 138	1	1		!jsort\rx	ar foo\nfoo bar foo\nx = 1\n	1	1	b
+text 138	1	1		!Gsort\r.	bar foo\nfoo bar foo\nx = 1\n	1	1	
+text 138	1	1		j!ksort\rx	ar foo\nfoo bar foo\nx = 1\n	1	1	b
+text 138	1	1		:set si sw=4\roif x {\ry\e	foo bar foo\nif x {\n    y\nbar foo\nx = 1\n	3	5	
+text 138	1	1		rXg;x	oo bar foo\nbar foo\nx = 1\n	1	1	X
+text 139	1	1	nf=bin,octal,hex	j\x01	one two\n010 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	3	
+text 139	1	1	nf=bin,octal,hex	jw\x01	one two\n007 0x10 0b01 08 017 -3\nline three here\n\nlast\n	2	8	
+text 139	1	1	nf=bin,octal,hex	j3w\x01	one two\n007 0x0f 0b01 9 017 -3\nline three here\n\nlast\n	2	15	
+text 139	1	1	nf=bin,octal,hex	j4w5\x01	one two\n007 0x0f 0b01 08 024 -3\nline three here\n\nlast\n	2	20	
+text 139	1	1	nf=bin,octal,hex	j3w\x18	one two\n007 0x0f 0b01 7 017 -3\nline three here\n\nlast\n	2	15	
+text 139	1	1	nf=bin,octal,hex	j2w9\x01	one two\n007 0x0f 0b1010 08 017 -3\nline three here\n\nlast\n	2	15	
+text 139	1	1	nf=bin,octal,hex	j10\x18	one two\n01777777777777777777775 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	23	
+text 139	1	1	nf=bin,octal,hex	j5w5\x18	one two\n007 0x0f 0b01 08 017 -8\nline three here\n\nlast\n	2	23	
+text 139	1	1	nf=bin,hex	j\x01	one two\n008 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	3	
+text 139	1	1	nf=bin,hex	jw\x01	one two\n007 0x10 0b01 08 017 -3\nline three here\n\nlast\n	2	8	
+text 139	1	1	nf=bin,hex	j3w\x01	one two\n007 0x0f 0b01 09 017 -3\nline three here\n\nlast\n	2	16	
+text 139	1	1	nf=bin,hex	j4w5\x01	one two\n007 0x0f 0b01 08 022 -3\nline three here\n\nlast\n	2	20	
+text 139	1	1	nf=bin,hex	j3w\x18	one two\n007 0x0f 0b01 07 017 -3\nline three here\n\nlast\n	2	16	
+text 139	1	1	nf=bin,hex	j2w9\x01	one two\n007 0x0f 0b1010 08 017 -3\nline three here\n\nlast\n	2	15	
+text 139	1	1	nf=bin,hex	j10\x18	one two\n-003 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	4	
+text 139	1	1	nf=bin,hex	j5w5\x18	one two\n007 0x0f 0b01 08 017 -8\nline three here\n\nlast\n	2	23	
+text 139	1	1	nf=	j\x01	one two\n008 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	3	
+text 139	1	1	nf=	jw\x01	one two\n007 1x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	5	
+text 139	1	1	nf=	j3w\x01	one two\n007 0x0f 0b01 09 017 -3\nline three here\n\nlast\n	2	16	
+text 139	1	1	nf=	j4w5\x01	one two\n007 0x0f 0b01 08 022 -3\nline three here\n\nlast\n	2	20	
+text 139	1	1	nf=	j3w\x18	one two\n007 0x0f 0b01 07 017 -3\nline three here\n\nlast\n	2	16	
+text 139	1	1	nf=	j2w9\x01	one two\n007 0x0f 9b01 08 017 -3\nline three here\n\nlast\n	2	10	
+text 139	1	1	nf=	j10\x18	one two\n-003 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	4	
+text 139	1	1	nf=	j5w5\x18	one two\n007 0x0f 0b01 08 017 -8\nline three here\n\nlast\n	2	23	
+text 139	1	1		ox\ejoy\eg;g;x	one two\n\n007 0x0f 0b01 08 017 -3\ny\nline three here\n\nlast\n	2	1	x
+text 139	1	1		5Gx3Gx1Gxg;g;g;g;x	ne two\n007 0x0f 0b01 08 017 -3\nine three here\n\nst\n	5	1	a
+text 139	1	1		5Gx3Gx1Gxg;g;g,x	e two\n007 0x0f 0b01 08 017 -3\nine three here\n\nast\n	1	1	n
+text 139	1	1		5Gx3Gx1G2g;x	one two\n007 0x0f 0b01 08 017 -3\nine three here\n\nst\n	5	1	a
+text 139	1	1		/line\r\x0fx	ne two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	1	1	o
+text 139	1	1		Ggg\x0fx	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nast\n	5	1	l
+text 139	1	1		G3G\x0f\x0f\tx	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nast\n	5	1	l
+text 139	1	1		mzGgg`z\x0f\x0fx	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nast\n	5	1	l
+text 139	1	1		Gyygg\x0fp	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\nlast\n	6	1	last\n
+text 139	1	1		!!tr a-z A-Z\r	ONE TWO\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	1	1	
+text 139	1	1		!!tr a-z A-Z\rjj.	ONE TWO\n007 0x0f 0b01 08 017 -3\nLINE THREE HERE\n\nlast\n	3	1	
+text 139	1	1		!jtr a-z A-Z\rG.	ONE TWO\n007 0X0F 0B01 08 017 -3\nline three here\n\nlast\n	5	1	
+text 139	1	1		2!!tr a-z A-Z\r	ONE TWO\n007 0X0F 0B01 08 017 -3\nline three here\n\nlast\n	1	1	
+text 139	1	1		!!cat\ru	=	1	1	
+text 139	1	1		VjtrX!	line three here\n\nlast\n	1	1	one two\n007 0x0f 0b01 08 017 -3\n
+text 139	1	1		Vj!sort -r\r	=	1	1	
+text 139	1	1		!}sort\rx	07 0x0f 0b01 08 017 -3\nline three here\none two\n\nlast\n	1	1	0
+text 139	1	1		!kcat\rx	one two\n07 0x0f 0b01 08 017 -3\nline three here\n\nlast\n	2	1	0
+text 139	1	1		G!!echo a; echo b\rx	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\n\nb\n	5	1	a
+text 139	1	1		:2,3!tac\rx	one two\nine three here\n007 0x0f 0b01 08 017 -3\n\nlast\n	2	1	l
+pages	1	1	so=5	\x04	=	17	5	
+pages	1	1	so=5	\x15	=	1	1	
+pages	1	1	so=5	\x06	=	27	1	
+pages	1	1	so=5	\x02	=	1	1	
+pages	1	1	so=5	\x05	=	7	1	
+pages	1	1	so=5	\x19	=	1	1	
+pages	1	1	so=5	H	=	1	3	
+pages	1	1	so=5	L	=	18	1	
+pages	1	1	so=5	M	=	12	1	
+pages	1	1	so=5	3H	=	3	1	
+pages	1	1	so=5	3L	=	18	1	
+pages	1	1	so=5	zt	=	1	1	
+pages	1	1	so=5	zb	=	1	1	
+pages	1	1	so=5	dH	    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n	1	5	  line 1\n
+pages	1	1	so=5	dL	line 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n	1	1	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\n
+pages	1	1	so=5	4\x05	=	10	1	
+pages	1	1	so=5	\x05\x05k	=	7	1	
+pages	1	1	so=5	\x06k	=	26	1	
+pages	1	1	so=5	30Gzz\x04	=	41	5	
+pages	1	1	so=5	30Gzz\x15	=	19	3	
+pages	1	1	so=5	30Gzz\x06	=	45	1	
+pages	1	1	so=5	30Gzz\x02	=	18	1	
+pages	1	1	so=5	30Gzz\x05	=	30	1	
+pages	1	1	so=5	30Gzz\x19	=	30	1	
+pages	1	1	so=5	30GzzH	=	24	1	
+pages	1	1	so=5	30GzzL	=	36	1	
+pages	1	1	so=5	30GzzM	=	30	1	
+pages	1	1	so=5	30Gzz3H	=	24	1	
+pages	1	1	so=5	30Gzz3L	=	36	1	
+pages	1	1	so=5	30Gzzzt	=	30	1	
+pages	1	1	so=5	30Gzzzb	=	30	1	
+pages	1	1	so=5	30GzzdH	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n	19	3	  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n
+pages	1	1	so=5	30GzzdL	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n	30	1	line 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\n
+pages	1	1	so=5	30Gzz4\x05	=	30	1	
+pages	1	1	so=5	30Gzz\x05\x05k	=	29	1	
+pages	1	1	so=5	30Gzz\x06k	=	44	1	
+pages	1	1	so=5	60Gzt\x04	=	71	5	
+pages	1	1	so=5	60Gzt\x15	=	49	3	
+pages	1	1	so=5	60Gzt\x06	=	80	5	
+pages	1	1	so=5	60Gzt\x02	=	51	1	
+pages	1	1	so=5	60Gzt\x05	=	61	1	
+pages	1	1	so=5	60Gzt\x19	=	60	1	
+pages	1	1	so=5	60GztH	=	60	1	
+pages	1	1	so=5	60GztL	=	72	1	
+pages	1	1	so=5	60GztM	=	66	1	
+pages	1	1	so=5	60Gzt3H	=	60	1	
+pages	1	1	so=5	60Gzt3L	=	72	1	
+pages	1	1	so=5	60Gztzt	=	60	1	
+pages	1	1	so=5	60Gztzb	=	60	1	
+pages	1	1	so=5	60GztdH	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n	55	3	  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n
+pages	1	1	so=5	60GztdL	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 78\n  line 79\n    line 80\n	60	1	line 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\n
+pages	1	1	so=5	60Gzt4\x05	=	64	1	
+pages	1	1	so=5	60Gzt\x05\x05k	=	61	1	
+pages	1	1	so=5	60Gzt\x06k	=	79	5	
+pages	1	1	so=5	G\x04	=	80	5	
+pages	1	1	so=5	G\x15	=	64	3	
+pages	1	1	so=5	G\x06	=	80	5	
+pages	1	1	so=5	G\x02	=	54	1	
+pages	1	1	so=5	G\x05	=	80	5	
+pages	1	1	so=5	G\x19	=	74	5	
+pages	1	1	so=5	GH	=	63	1	
+pages	1	1	so=5	GL	=	80	5	
+pages	1	1	so=5	GM	=	69	1	
+pages	1	1	so=5	G3H	=	63	1	
+pages	1	1	so=5	G3L	=	78	1	
+pages	1	1	so=5	Gzt	=	80	5	
+pages	1	1	so=5	Gzb	=	80	5	
+pages	1	1	so=5	GdH	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n	57	1	  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n    line 80\n
+pages	1	1	so=5	GdL	  line 1\n    line 2\nline 3\n  line 4\n    line 5\nline 6\n  line 7\n    line 8\nline 9\n  line 10\n    line 11\nline 12\n  line 13\n    line 14\nline 15\n  line 16\n    line 17\nline 18\n  line 19\n    line 20\nline 21\n  line 22\n    line 23\nline 24\n  line 25\n    line 26\nline 27\n  line 28\n    line 29\nline 30\n  line 31\n    line 32\nline 33\n  line 34\n    line 35\nline 36\n  line 37\n    line 38\nline 39\n  line 40\n    line 41\nline 42\n  line 43\n    line 44\nline 45\n  line 46\n    line 47\nline 48\n  line 49\n    line 50\nline 51\n  line 52\n    line 53\nline 54\n  line 55\n    line 56\nline 57\n  line 58\n    line 59\nline 60\n  line 61\n    line 62\nline 63\n  line 64\n    line 65\nline 66\n  line 67\n    line 68\nline 69\n  line 70\n    line 71\nline 72\n  line 73\n    line 74\nline 75\n  line 76\n    line 77\nline 78\n  line 79\n	79	3	    line 80\n
+pages	1	1	so=5	G4\x05	=	80	5	
+pages	1	1	so=5	G\x05\x05k	=	79	5	
+pages	1	1	so=5	G\x06k	=	79	5	
+text 140	1	1		:99\rx	abc\ndef\nhi\n	3	1	g
+text 140	1	1		:+20\rx	abc\ndef\nhi\n	3	1	g
+text 140	1	1		:2,99\rx	abc\ndef\nhi\n	3	1	g
+text 140	1	1		:99d\rx	bc\ndef\nghi\n	1	1	a
+text 51	1	1		:nmap Z dw\r:nunmap dw\rZix\e	bc abc\n	1	1	a
+text 51	1	1		:nmap Z dw\r:nmap Y dw\r:nunmap dw\rYix\e	xabc abc\n	1	1	abc abc\n
+text 51	1	1		:nmap Z dw\r:nmap Y dw\r:nunmap dw\rZix\e	bc abc\n	1	1	a
+text 51	1	1		:ab zz qq\r:una qq\rAzz \e	abc abczz \n	1	10	
+text 51	1	1		:nmap Z dw\r:nmap dw x\r:nunmap dw\rZix\e	xabc\n	1	1	abc 
+text 51	1	1		:nmap Z dw\r:nmap dw x\r:nunmap dw\r:nunmap dw\rZix\e	bc abc\n	1	1	a
+text 141	1	1		ywG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		ywG$`]x	onetwo three\nfoo bar baz\nthree four\nlast\tone\n	1	4	 
+text 141	1	1		yiwG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yiwG$`]x	on two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	e
+text 141	1	1		yyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yyG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		yjG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yjG$`]x	one two three\nfoo bar ba\nthree four\nlast\tone\n	2	10	z
+text 141	1	1		ylpG$`[x	=	1	2	o
+text 141	1	1		ylpG$`]x	=	1	2	o
+text 141	1	1		ylPG$`[x	=	1	1	o
+text 141	1	1		ylPG$`]x	=	1	1	o
+text 141	1	1		yypG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yypG$`]x	one two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		yyPG$`[x	ne two three\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yyPG$`]x	one two thre\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		yy3pG$`[x	one two three\nne two three\none two three\none two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yy3pG$`]x	one two three\none two three\none two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	4	12	e
+text 141	1	1		xG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		xG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		dwG$`[x	wo three\nfoo bar baz\nthree four\nlast\tone\n	1	1	t
+text 141	1	1		dwG$`]x	wo three\nfoo bar baz\nthree four\nlast\tone\n	1	1	t
+text 141	1	1		ddG$`[x	oo bar baz\nthree four\nlast\tone\n	1	1	f
+text 141	1	1		ddG$`]x	oo bar baz\nthree four\nlast\tone\n	1	1	f
+text 141	1	1		djG$`[x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		djG$`]x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		cwXY\eG$`[x	Y two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		cwXY\eG$`]x	XYtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	3	 
+text 141	1	1		iabc\eG$`[x	bcone two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		iabc\eG$`]x	abcne two three\nfoo bar baz\nthree four\nlast\tone\n	1	4	o
+text 141	1	1		Aabc\eG$`[x	one two threebc\nfoo bar baz\nthree four\nlast\tone\n	1	14	a
+text 141	1	1		Aabc\eG$`]x	one two threeab\nfoo bar baz\nthree four\nlast\tone\n	1	15	c
+text 141	1	1		oab\eG$`[x	one two three\nb\nfoo bar baz\nthree four\nlast\tone\n	2	1	a
+text 141	1	1		oab\eG$`]x	one two three\na\nfoo bar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		Oab\rcd\eG$`[x	b\ncd\none two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		Oab\rcd\eG$`]x	ab\nc\none two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	d
+text 141	1	1		>>G$`[x	=	1	1	\t
+text 141	1	1		>>G$`]x	\tone two thre\nfoo bar baz\nthree four\nlast\tone\n	1	13	e
+text 141	1	1		>jG$`[x	one two three\n\tfoo bar baz\nthree four\nlast\tone\n	1	1	\t
+text 141	1	1		>jG$`]x	\tone two three\n\tfoo bar ba\nthree four\nlast\tone\n	2	11	z
+text 141	1	1		JG$`[x	one two threefoo bar baz\nthree four\nlast\tone\n	1	14	 
+text 141	1	1		JG$`]x	one two three foo bar ba\nthree four\nlast\tone\n	1	24	z
+text 141	1	1		3JG$`[x	one two threefoo bar baz three four\nlast\tone\n	1	14	 
+text 141	1	1		3JG$`]x	one two three foo bar baz three fou\nlast\tone\n	1	35	r
+text 141	1	1		~G$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		~G$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		3~G$`[x	NE two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		3~G$`]x	ON two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	E
+text 141	1	1		gUiwG$`[x	NE two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		gUiwG$`]x	ON two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	E
+text 141	1	1		guuG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		guuG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		rXG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		rXG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		3rXG$`[x	XX two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		3rXG$`]x	XX two three\nfoo bar baz\nthree four\nlast\tone\n	1	3	X
+text 141	1	1		RXYZ\eG$`[x	YZ two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	X
+text 141	1	1		RXYZ\eG$`]x	XYZtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	4	 
+text 141	1	1		wyiwPG$`[x	one wotwo three\nfoo bar baz\nthree four\nlast\tone\n	1	5	t
+text 141	1	1		wyiwPG$`]x	one twtwo three\nfoo bar baz\nthree four\nlast\tone\n	1	7	o
+text 141	1	1		wywpG$`[x	one two wo three\nfoo bar baz\nthree four\nlast\tone\n	1	6	t
+text 141	1	1		wywpG$`]x	one ttwowo three\nfoo bar baz\nthree four\nlast\tone\n	1	9	 
+text 141	1	1		y$pG$`[x	one two threene two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		y$pG$`]x	oone two threne two three\nfoo bar baz\nthree four\nlast\tone\n	1	14	e
+text 141	1	1		yjpG$`[x	one two three\nne two three\nfoo bar baz\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yjpG$`]x	one two three\none two three\nfoo bar ba\nfoo bar baz\nthree four\nlast\tone\n	3	10	z
+text 141	1	1		v2wyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		v2wyG$`]x	one two hree\nfoo bar baz\nthree four\nlast\tone\n	1	9	t
+text 141	1	1		v2wdG$`[x	ree\nfoo bar baz\nthree four\nlast\tone\n	1	1	h
+text 141	1	1		v2wdG$`]x	ree\nfoo bar baz\nthree four\nlast\tone\n	1	1	h
+text 141	1	1		VjyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		VjyG$`]x	one two three\nfoo bar ba\nthree four\nlast\tone\n	2	10	z
+text 141	1	1		VjdG$`[x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		VjdG$`]x	hree four\nlast\tone\n	1	1	t
+text 141	1	1		\x16jlyG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		\x16jlyG$`]x	one two three\nfo bar baz\nthree four\nlast\tone\n	2	2	o
+text 141	1	1		\x16jldG$`[x	 two three\no bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		\x16jldG$`]x	e two three\n bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		\x16jlypG$`[x	onne two three\nffooo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		\x16jlypG$`]x	oonne two three\nffoo bar baz\nthree four\nlast\tone\n	2	3	o
+text 141	1	1		:2,3s/$/X/\rG$`[x	one two three\noo bar bazX\nthree fourX\nlast\tone\n	2	1	f
+text 141	1	1		:2,3s/$/X/\rG$`]x	one two three\nfoo bar bazX\nhree fourX\nlast\tone\n	3	1	t
+text 141	1	1		:m3\rG$`[x	foo bar baz\nthree four\nne two three\nlast\tone\n	3	1	o
+text 141	1	1		:m3\rG$`]x	foo bar baz\nthree four\nne two three\nlast\tone\n	3	1	o
+text 141	1	1		:t.\rG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		:t.\rG$`]x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		:2,3d\rG$`[x	one two three\nast\tone\n	2	1	l
+text 141	1	1		:2,3d\rG$`]x	one two three\nast\tone\n	2	1	l
+text 141	1	1		:2,3y\rG$`[x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		:2,3y\rG$`]x	one two three\nfoo bar baz\nthree fou\nlast\tone\n	3	9	r
+text 141	1	1		:2,3>\rG$`[x	one two three\nfoo bar baz\n\tthree four\nlast\tone\n	2	1	\t
+text 141	1	1		:2,3>\rG$`]x	one two three\n\tfoo bar baz\n\tthree fou\nlast\tone\n	3	10	r
+text 141	1	1		xuG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		xuG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		dduG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		dduG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		yypuG$`[x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		yypuG$`]x	one two three\noo bar baz\nthree four\nlast\tone\n	2	1	f
+text 141	1	1		x\x12G$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		x\x12G$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		iabc\euG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		iabc\euG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		S a\eG$`[x	a\nfoo bar baz\nthree four\nlast\tone\n	1	1	 
+text 141	1	1		S a\eG$`]x	 \nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		DG$`[x	\nfoo bar baz\nthree four\nlast\tone\n	1	1	one two three
+text 141	1	1		DG$`]x	\nfoo bar baz\nthree four\nlast\tone\n	1	1	one two three
+text 141	1	1		ggyGG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		ggyGG$`]x	one two three\nfoo bar baz\nthree four\nlast\ton\n	4	7	e
+text 141	1	1		!!tr a-z A-Z\rG$`[x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		!!tr a-z A-Z\rG$`]x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		xpG$`[x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		xpG$`]x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	2	o
+text 141	1	1		ddpG$`[x	foo bar baz\nne two three\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		ddpG$`]x	foo bar baz\none two thre\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		qqxqG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		qqxqG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		yiwjviwpG$`[x	one two three\nne bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yiwjviwpG$`]x	one two three\non bar baz\nthree four\nlast\tone\n	2	3	e
+text 141	1	1		iab\rcd\eG$`[x	b\ncdone two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	a
+text 141	1	1		iab\rcd\eG$`]x	ab\ncdne two three\nfoo bar baz\nthree four\nlast\tone\n	2	3	o
+text 141	1	1		A\eG$`[x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		A\eG$`]x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		ylgpG$`[x	=	1	2	o
+text 141	1	1		ylgpG$`]x	=	1	2	o
+text 141	1	1		yygpG$`[x	one two three\nne two three\nfoo bar baz\nthree four\nlast\tone\n	2	1	o
+text 141	1	1		yygpG$`]x	one two three\none two thre\nfoo bar baz\nthree four\nlast\tone\n	2	12	e
+text 141	1	1		:2r !echo hi\rG$`[x	one two three\nfoo bar baz\ni\nthree four\nlast\tone\n	3	1	h
+text 141	1	1		:2r !echo hi\rG$`]x	one two three\nfoo bar baz\ni\nthree four\nlast\tone\n	3	1	h
+text 141	1	1		J.G$`[x	one two three foo bar bazthree four\nlast\tone\n	1	26	 
+text 141	1	1		J.G$`]x	one two three foo bar baz three fou\nlast\tone\n	1	35	r
+text 141	1	1		x.G$`[x	 two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		x.G$`]x	 two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	e
+text 141	1	1		dwj.G$`[x	two three\nar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		dwj.G$`]x	two three\nar baz\nthree four\nlast\tone\n	2	1	b
+text 141	1	1		g~~G$`[x	NE TWO THREE\nfoo bar baz\nthree four\nlast\tone\n	1	1	O
+text 141	1	1		g~~G$`]x	ONE TWO THRE\nfoo bar baz\nthree four\nlast\tone\n	1	12	E
+text 141	1	1		:normal x\rG$`[x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		:normal x\rG$`]x	e two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	n
+text 141	1	1		:g/o/s/o/0/\rG$`[x	0ne two three\nf0o bar baz\nthree f0ur\nast\t0ne\n	4	1	l
+text 141	1	1		:g/o/s/o/0/\rG$`]x	0ne two three\nf0o bar baz\nthree f0ur\nast\t0ne\n	4	1	l
+text 141	1	1		yy:2pu\rG$`[x	one two three\nfoo bar baz\nne two three\nthree four\nlast\tone\n	3	1	o
+text 141	1	1		yy:2pu\rG$`]x	one two three\nfoo bar baz\none two thre\nthree four\nlast\tone\n	3	12	e
+text 141	1	1		1000000Gx	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		99999999999Gx	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		G1000000ggx	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		1000000jx	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		G1000000kx	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		1000000dd		1	1	one two three\nfoo bar baz\nthree four\nlast\tone\n
+text 141	1	1		j1000000dd	one two three\n	1	1	foo bar baz\nthree four\nlast\tone\n
+text 141	1	1		d1000000j		1	1	one two three\nfoo bar baz\nthree four\nlast\tone\n
+text 141	1	1		j1000000>>	one two three\n\tfoo bar baz\n\tthree four\n\tlast\tone\n	2	2	
+text 141	1	1		1000000yyGp	one two three\nfoo bar baz\nthree four\nlast\tone\none two three\nfoo bar baz\nthree four\nlast\tone\n	5	1	one two three\nfoo bar baz\nthree four\nlast\tone\n
+text 141	1	1		1000000|x	one two thre\nfoo bar baz\nthree four\nlast\tone\n	1	12	e
+text 141	1	1		G1000000-x	ne two three\nfoo bar baz\nthree four\nlast\tone\n	1	1	o
+text 141	1	1		j1000000+x	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		1000d1000d		1	1	one two three\nfoo bar baz\nthree four\nlast\tone\n
+text 141	1	1		1000000z.x	one two three\nfoo bar baz\nthree four\nast\tone\n	4	1	l
+text 141	1	1		jd1000000G	one two three\n	1	1	foo bar baz\nthree four\nlast\tone\n
+text 141	1	1		1000000g_x	one two three\nfoo bar baz\nthree four\nlast\ton\n	4	7	e
+text 141	1	1		j1000000Y1Gp	one two three\nfoo bar baz\nthree four\nlast\tone\nfoo bar baz\nthree four\nlast\tone\n	2	1	foo bar baz\nthree four\nlast\tone\n
+text 141	1	1		jl1000000D	one two three\nf\n	2	1	oo bar baz\nthree four\nlast\tone
+text 141	1	1		jl1000000Cx\e	one two three\nfx\n	2	2	oo bar baz\nthree four\nlast\tone
+text 141	1	1		j1000000$x	one two three\nfoo bar baz\nthree four\nlast\ton\n	4	7	e
+text 141	1	1		j1000000gUU	one two three\nFOO BAR BAZ\nTHREE FOUR\nLAST\tONE\n	2	1	
+text 141	1	1		j1000000Sx\e	one two three\nx\n	2	1	foo bar baz\nthree four\nlast\tone\n
+text 142	1	1		:sort i\r	a\nA\nb\nB\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort iu\r	a\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort! iu\r	ẞ\né\nß\nÉ\nb\nA\n	1	1	
+text 142	1	1		:sort! i\r	ẞ\né\nß\nÉ\nb\nB\nb\nA\na\n	1	1	
+text 142	1	1		:sort u\r	A\nB\na\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort! u\r	ẞ\né\nß\nÉ\nb\na\nB\nA\n	1	1	
+text 143	1	1		:sort f\r	-inf\n\n-3\n-.5\nx\n-0\n0x\n.5\n1\n1.5.2\n+ 2\n 7\n0x1p3\n1e1\ninf\n	1	1	
+text 143	1	1		:sort! f\r	inf\n1e1\n0x1p3\n 7\n+ 2\n1.5.2\n1\n.5\n0x\n-0\nx\n-.5\n-3\n\n-inf\n	1	1	
+text 144	1	1		:sort fu\r	\n-.5\n-0.5\nx\n.5\n0.50 a\n1\n1e0\n	1	1	
+text 144	1	1		:sort! fu\r	1e0\n1\n0.50 a\n.5\nx\n-0.5\n-.5\n\n	1	1	
+text 145	1	1		:sort /foo /\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort /\\n\\zsfoo/\r	=	1	1	
+text 145	1	1		:sort /o\\zs. / r\r	bar 1\nnone\nbar 2\nfoo 3\nfoo 2\n	1	1	
+text 145	1	1		:sort /\\n\\s*\\zs2/ r\r	=	1	1	
+text 145	1	1		:sort n /foo/\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort u /foo /\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort! /foo /\r	foo 3\nfoo 2\nbar 2\nnone\nbar 1\n	1	1	
+text 145	1	1		:sort /\\d/ r\r	none\nbar 1\nfoo 2\nbar 2\nfoo 3\n	1	1	
+text 145	1	1		:sort /bar/ u\r	foo 3\nnone\nfoo 2\nbar 1\nbar 2\n	1	1	
+text 146	1	1		:%s/\\V^foo/bar/\r	abar$\nbar\nfoo$\nfoo\na^b a$b\n	2	1	
+text 146	1	1		:%s/\\V\\^foo/bar/\r	a^foo$\n^foo\nbar$\nbar\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\Vfoo$/bar/\r	a^bar\n^foo\nbar\nfoo\na^b a$b\n	3	1	
+text 146	1	1		:%s/\\Vfoo\\$/bar/\r	a^foo$\n^bar\nfoo$\nbar\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\Va\\^b/X/\r	=	1	1	
+text 146	1	1		:%s/\\Va\\$b/X/\r	=	1	1	
+text 146	1	1		:%s/\\V\\_^f/X/\r	a^foo$\n^foo\nXoo$\nXoo\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\M^foo/X/\r	a^foo$\n^foo\nX$\nX\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\V\\(\\^foo\\|a\\)/X/\r	X^foo$\n^foo\nX$\nX\nX^b a$b\n	5	1	
+text 146	1	1		:%s/\\V\\(foo\\$\\|a\\)/X/\r	X^foo$\n^X\nfoo$\nX\nX^b a$b\n	5	1	
+text 146	1	1		:%s/\\V^*/X/\r	=	1	1	
+text 140	1	1		x:normal! ddu\r	bc\ndef\nghi\n	1	1	bc\n
+text 140	1	1		A!\e:%normal! xux\r	bc!\ndef\nghi\n	1	1	a
+text 140	1	1		Gonew\e:1normal ddu\r	abc\ndef\nghi\nnew\n	1	1	abc\n
+text 140	1	1		:g/e/normal! xu\r	=	2	1	d
+text 140	1	1		x:normal! u\ru	=	1	1	a
+text 140	1	1		x:normal! xxu\ru	=	1	1	c
+text 140	1	1		x:normal! xxu\r\x12	\ndef\nghi\n	1	1	c
+text 140	1	1		qqxuq:%normal @q\r	=	3	1	g
+text 140	1	1		x:normal! ddux\ru	bc\ndef\nghi\n	1	1	b
+text 140	1	1		xjx:1,2normal! xuu\r	=	1	1	d
+text 140	1	1		xjxjvk\e:'<,'>normal! xu\r	bc\nef\nghi\n	3	1	g
+text 147	1	1		otwo\e:normal! ddu\r	one\ntwo\n	2	1	two\n
+text 147	1	1		otwo\e:normal! ddu\ru	=	1	1	two\n
+text 148	1	1		$:s/.*/x/|normal! aZ\r	xZ\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:d|normal! aZ\r	qZ\n  xy\nabcdef\n	1	2	abcdef\n
+text 148	1	1		$:s/.*/x y z/|normal! aZ\r	xZ y z\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:s/nomatch/x/e|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:k a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:set sw=2|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:3|normal! aZ\r	abcdef\nq\n  xZy\nabcdef\n	3	4	
+text 148	1	1		$:j|normal! aZ\r	aZbcdef q\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:2,3j|normal! aZ\r	abcdef\nqZ xy\nabcdef\n	2	2	
+text 148	1	1		$:>|normal! aZ\r	\taZbcdef\nq\n  xy\nabcdef\n	1	3	
+text 148	1	1		$:m3|normal! aZ\r	q\n  xy\naZbcdef\nabcdef\n	3	2	
+text 148	1	1		$:t3|normal! aZ\r	abcdef\nq\n  xy\naZbcdef\nabcdef\n	4	2	
+text 148	1	1		$:2k a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:3s/x/y/|normal! aZ\r	abcdef\nq\n  yZy\nabcdef\n	3	4	
+text 148	1	1		$:%s/q/q/|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	abcdef\n
+text 148	1	1		$:3y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	  xy\n
+text 148	1	1		$:u|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:%s/c/d/n|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	
+text 38	1	1		majmbj:delmarks a-\r'aiX\e	Xa\nb\nc\n	1	1	
+text 38	1	1		majmbjmc1G:delmarks bc-\r'ciX\e	a\nb\nXc\n	3	1	
+text 38	1	1		majmbjmc1G:delmarks bc-\r'biX\e	Xa\nb\nc\n	1	1	
+text 38	1	1		majmbjmc:delmarks a-b\r'aiX\e	a\nb\nXc\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/o$/Z/e\ryyny	bar bar\nx foo\nbar\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|normal! aZ\rya	bar bar\nx bar\nbZar\n	3	2	
+text 149	1	1		:%s/foo/bar/gc|2d\ryq	bar foo\nfoo\n	2	1	x foo\n
+text 149	1	1		:g/foo/s//bar/gc|s/$/!/\rynyq	bar foo!\nx foobar!\nfoo!\n	3	1	
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryyyu	bar foo!\nx foobar!\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\r\e	foo fooE\nx foo\nfoo\n	1	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\ryl	bar barE\nx foo\nfoo\n	1	1	
+text 149	1	1		:%s/foo/bar/c|s/$/E/|1d\ryyn	x bar\nfooE\n	1	1	bar foo\n
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryqn	bar foo!\nx foo!\nfoo!\n	3	1	
+text 149	1	1		:%s/zip/bar/gce|s/$/E/\r	foo fooE\nx foo\nfoo\n	1	1	
+text 150	1	1		:%s/\\n\\zs/X/\r	a\nXb\n	2	1	
+text 150	1	1		:%s/\\n\\zs/X/c\ry	a\nXb\n	2	1	
+text 151	1	1		:%s/\\n\\s*\\zs\\a/X/\r	a\n  X\n\n X\n	4	2	
+text 151	1	1		/\\n\\s*\\zsb\rx	a\n  \n\n c\n	2	2	b
+text 151	1	1		/\\n\\s*\\zsc\rx	a\n  b\n\n \n	4	1	c
+text 151	1	1		G?\\n\\s*\\zsb\rx	a\n  \n\n c\n	2	2	b
+text 152	1	1		:%s/\\Vx\\*\\^b/#/g\r	x^b\na^b\na$b\na\n#\n#$c\nab$\n#^x\n	8	1	
+text 152	1	1		:%s/\\Vb\\$x\\*/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\V\\(a\\)\\^b/#/g\r	=	1	1	
+text 152	1	1		:%s/\\Va\\$/#/g\r	x^b\na^b\na$b\n#\nb\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/\\Vb\\|\\^x/#/g\r	#^#\na^#\na$#\na\n#\n#$c\na#$\n#^x\n	8	1	
+text 152	1	1		:%s/\\Vb\\$\\|q/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\Va\\n\\^b/#/g\r	x^b\na^b\na$b\n#\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/\\V\\n\\^b/#/g\r	x^b\na^b\na$b\na##$c\nab$#^x\n	5	1	
+text 152	1	1		:%s/\\Vb\\$\\n/#/g\r	x^#a^#a$#a\n#b$c\nab$\nb^x\n	2	1	
+text 152	1	1		:%s/\\V\\(b\\$\\)/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\V\\zs\\^x/#/g\r	#^b\na^b\na$b\na\nb\nb$c\nab$\nb^x\n	1	1	
+text 152	1	1		:%s/\\Va\\_$/#/g\r	x^b\na^b\na$b\n#\nb\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/a\\Vb\\$c/#/g\r	=	1	1	
+text 152	1	1		:%s/\\Mx^b/#/g\r	#\na^b\na$b\na\nb\nb$c\nab$\nb^x\n	1	1	
+text 152	1	1		:%s/\\Mb$c/#/g\r	x^b\na^b\na$b\na\nb\n#\nab$\nb^x\n	6	1	
+text 152	1	1		:%s/\\V\\$b/#/g\r	=	1	1	
+text 148	1	1		$:2=|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2p|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2mark a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2,3y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	q\n  xy\n
+text 148	1	1		$:2#|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2>|normal! aZ\r	abcdef\n\tqZ\n  xy\nabcdef\n	2	3	
+text 148	1	1		$:2|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2,3|normal! aZ\r	abcdef\nq\n  xZy\nabcdef\n	3	4	
+text 148	1	1		$:2t2|normal! aZ\r	abcdef\nq\nqZ\n  xy\nabcdef\n	3	2	
+text 148	1	1		$:2s/zzz//e|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2retab|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2move 2|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2d|normal! aZ\r	abcdef\n  xZy\nabcdef\n	2	4	q\n
+text 148	1	1		$:2co0|normal! aZ\r	qZ\nabcdef\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:$|normal! aZ\r	abcdef\nq\n  xy\naZbcdef\n	4	2	
+text 148	1	1		$:.|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:2,2k c|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:redo|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 149	1	1		:%s/foo/bar/gc\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc\ryyyyuu	bar bar\nx foo\nfoo\n	2	1	
+text 149	1	1		:%s/foo/bar/gc\ryau	=	1	1	
+text 149	1	1		:%s/foo/bar/gc\ryyyyuuu\x12	bar bar\nx foo\nfoo\n	1	1	
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryyyuu	bar foo!\nx foo\nfoo\n	2	1	
+text 149	1	1		:%s/foo/bar/gc|3d\ryyyy	bar bar\nx bar\n	2	1	bar\n
+text 149	1	1		:g/foo/s//bar/c\ryyy	bar foo\nx bar\nbar\n	3	1	
+text 149	1	1		:s/foo/bar/gc\ryyu	=	1	1	
+text 149	1	1		x:s/foo/bar/gc\ryyu	oo bar\nx foo\nfoo\n	1	1	f
+text 149	1	1		:%s/foo/bar/gc\rynyyu	bar foo\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc\rnnyyu	foo foo\nx bar\nfoo\n	3	1	
+text 148	1	1		:s/a/b/|s/c/d/\ru	=	1	1	
+text 148	1	1		:s/a/b/|2d\ru	=	1	1	q\n
+text 148	1	1		3G$:s/x/q/|s/$/!/\ru	=	3	1	
+text 148	1	1		3G$:1s/a/b/|3s/$/!/\ru	=	1	1	
+text 148	1	1		3G$:3s/$/!/|1s/a/Y/\ru	=	1	1	
+text 148	1	1		3G$:s/$/!/|s/x/Y/\ru\x12	abcdef\nq\n  Yy!\nabcdef\n	3	1	
+text 148	1	1		x:2d|3d|1d\ruu	=	1	1	bcdef\n
+text 148	1	1		x:2d|normal! xx\ru	bcdef\nq\n  xy\nabcdef\n	2	1	y
+text 148	1	1		x:g/a/s//b/|2d\ru	bcdef\nq\n  xy\nabcdef\n	2	1	q\n
+text 149	1	1		G$:%s/foo/bar/gc\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		G$:%s/foo/bar/gc\rynnyu	bar foo\nx foo\nfoo\n	3	1	
+text 148	1	1		xx:u|u\r	=	1	1	b
+text 148	1	1		xx:u|red\r	cdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xxuu:red|red\r	cdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xx:u|u|u|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	b
+text 148	1	1		xjx1G:u|normal! aZ\r	bcdef\nqZ\n  xy\nabcdef\n	2	2	q
+text 148	1	1		xx:u|s/$/!/\ru	bcdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xx:undo|undo\r	=	1	1	b
+text 148	1	1		xx:u\r:u\r	=	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //|normal! x\r	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //\rx	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/zzz//e|normal! x\r	  ar\nq\n	1	3	b
+text 153	1	1		:s/foo/bar/c|s/^  //|normal! x\ry	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //|s/b/  b/|normal! x\r	  ar\nq\n	1	3	b
+text 153	1	1	sw=2	:s/foo/bar/|>|normal! x\r	    ar\nq\n	1	5	b
+text 153	1	1		:g/foo/s//bar/|s/^  //|normal! x\r	ar\nq\n	1	1	b
+text 154	1	1		:1s/foo/bar/c|2d|undo\ry	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/c|2d\ryu	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/|2d|undo\r	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/c|2d|undo\rn	=	2	1	foo\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

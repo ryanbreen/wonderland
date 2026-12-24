@@ -249,7 +249,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `curl` has one for 258 of 269. But `e2fsck` has one for only 4 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` reads links in UTF-8 or a
+  and does not speak SFTP, SCP, SMB, or RTMP. `wget` reads links in UTF-8 or a
   single-byte encoding only. `sudo`, `su`, and `login` check the yescrypt password hashes that
   Debian makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` checks only ext2 file systems, of up to 4 GiB, and
@@ -456,13 +456,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,864 cases. bcapture records the 11,785 marked
-`"source":"gnu"`, and the 1,079 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,283 rows, for 578 commands: 12,166 name a pinned reference
-program (425 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 12,926 cases. bcapture records the 11,846 marked
+`"source":"gnu"`, and the 1,080 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,345 rows, for 578 commands: 12,228 name a pinned reference
+program (426 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 616 of 12,864
-cases have no ORACLE row (616 of the 1,079 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 616 of 12,926
+cases have no ORACLE row (616 of the 1,080 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
