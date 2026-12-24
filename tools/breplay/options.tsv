@@ -301,7 +301,7 @@ uname	-a -r -m -s -n	-a,--all -A,--all-labeled -s,--kernel-name,--sysname -n,--n
 unexpand	-t -a --first-only @-NUM	-t:,--tabs: -a,--all --first-only @-NUM
 uniq	-c -d -u -i -D -f -s -w @-NUM @+NUM	-c,--count -d,--repeated -D,--duplicates?,--all-repeated? --group? -f:,--skip-fields: -s:,--skip-chars: -w:,--check-chars: -i,--ignore-case -u,--unique -z,--zero-terminated @-NUM @+NUM
 unlink	@file	@file
-unzip	-l -d -o -q -j -p	-l -d: -o -q -j -p
+unzip	-l -d -o -q -j -p	-l -d: -o -q -j -p -v -t -c -f -u -z -T -Z -n -B -P: -a -b -C -W -L -K -X -D -U -V -^ -M -F -h
 updatedb	--prunepaths --localpaths --output	--findoptions: --localpaths: --netpaths: --prunepaths: --prunefs: --output: --netuser: --localuser: --dbformat:
 users	@input	@input
 utmpdump	-r	-r,--reverse -o:,--output: -f,--follow -V,--version

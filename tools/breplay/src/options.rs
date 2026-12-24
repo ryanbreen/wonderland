@@ -223,6 +223,7 @@ impl Inventory {
                 "@file" | "@terminal" => plain && case.argv.len() == 1,
                 "@user" => plain && !case.argv.is_empty(),
                 "@input" => plain,
+                "@password" if program == "funzip" => !plain && first != b"--help",
                 "@export" => {
                     program == "blkid"
                         && case.argv.windows(2).any(|pair| {

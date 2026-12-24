@@ -91,13 +91,18 @@ empty. Quotes hold words together.
 .SH LIMITS
 The options
 .BR \-v ,
-which describes every field of an archive,
+which describes every field of an archive, and
 .BR \-M ,
-.BR \-O ,
+which shows a page at a time, are refused. So are
+.B \-O
 and
-.B \-I
-are refused. Names keep the bytes that the archive has, whatever its system or the locale. The permissions
-of members from Theos look like those of Unix.
+.BR \-I ,
+which name a character set in some versions of zipinfo. Debian's does not have them. Names are shown as
+.BR unzip (1)
+makes them. The permissions of members from Theos look like those of Unix.
+.PP
+Of an archive in several parts, only the last one is looked at. It has the whole directory, unless that starts
+in another part.
 .PP
 A directory may take up to 16 MiB and have up to 131072 members, and an archive on standard input may have
 256 MiB.

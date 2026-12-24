@@ -1,0 +1,5 @@
+Archive:  z.zip
+    testing: one                      OK
+    testing: noise                    OK
+    testing: two                      OK
+No errors detected in compressed data of z.zip.
