@@ -38,7 +38,7 @@ const SHORT: Fault = Fault(
     "Attempt to read block from filesystem resulted in short read",
     36,
 );
-const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
+pub(super) const CORRUPT: Fault = Fault("The ext2 superblock is corrupt", 60);
 const FEATURES: Fault = Fault("Filesystem has unsupported feature(s)", 67);
 const READ_ONLY: Fault = Fault("Filesystem has unsupported read-only feature(s)", 68);
 const DESCRIPTOR: Fault = Fault("Block group descriptor size incorrect", 145);
@@ -62,12 +62,13 @@ const INODES: [Fault; 2] = [
 pub(super) const FILETYPE: usize = 1 << 1;
 pub(super) const NEEDS_RECOVERY: usize = 1 << 2;
 pub(super) const JOURNAL_DEVICE: usize = 1 << 3;
-const META_BG: usize = 1 << 4;
+pub(super) const META_BG: usize = 1 << 4;
 pub(super) const EXTENTS: usize = 1 << 6;
 pub(super) const FLEX: usize = 1 << 9;
 pub(super) const WIDE: usize = 1 << 7;
 pub(super) const MMP: usize = 1 << 8;
 pub(super) const SEED: usize = 1 << 13;
+pub(super) const LARGE_FOLDERS: usize = 1 << 14;
 pub(super) const CASEFOLD: usize = 1 << 17;
 /// The incompatible features whose images can be read: these, ea_inode,
 /// large_dir, inline_data, and encrypt.
@@ -84,9 +85,15 @@ const READABLE: usize = FILETYPE
     | 1 << 10;
 // Features that only stop writers.
 pub(super) const SPARSE: usize = 1;
+pub(super) const LARGE_FILE: usize = 1 << 1;
+pub(super) const HUGE_FILE: usize = 1 << 3;
 pub(super) const GROUP_SUMS: usize = 1 << 4;
+/// Directories have more links than fit into the count.
+pub(super) const MANY_FOLDERS: usize = 1 << 5;
 pub(super) const BIGALLOC: usize = 1 << 9;
 pub(super) const METADATA_SUMS: usize = 1 << 10;
+/// The file that lists orphans may hold some.
+pub(super) const ORPHANS: usize = 1 << 16;
 /// Those among them that a writer may leave alone: these, large_file,
 /// huge_file, dir_nlink, extra_isize, quota, read-only, project, shared_blocks,
 /// verity, and orphan_present.
@@ -102,6 +109,8 @@ const WRITABLE: usize = SPARSE
     | 3 << 15;
 // Compatible features.
 pub(super) const JOURNAL: usize = 1 << 2;
+pub(super) const RESIZE: usize = 1 << 4;
+pub(super) const INDEXES: usize = 1 << 5;
 pub(super) const SPARSE_2: usize = 1 << 9;
 pub(super) const FAST_COMMIT: usize = 1 << 10;
 pub(super) const STABLE_INODES: usize = 1 << 11;
@@ -335,7 +344,7 @@ impl Disk {
         copies
     }
     /// The position of a descriptor in the image.
-    fn descriptor_offset(&self, g: usize) -> usize {
+    pub(super) fn descriptor_offset(&self, g: usize) -> usize {
         let each = self.size / self.desc;
         let block = if g / each < self.together() {
             self.start(0) + 1 + g / each
@@ -355,24 +364,27 @@ impl Disk {
     }
     pub(super) fn group(&self, f: &mut File, g: usize) -> Result<Group> {
         let d = read(f, self.descriptor_offset(g), self.desc)?;
+        Ok(self.described(g, &d))
+    }
+    /// What the bytes of a descriptor say.
+    pub(super) fn described(&self, g: usize, d: &[u8]) -> Group {
         let address = |low, high| {
-            long(&d, low)
+            long(d, low)
                 | if self.desc >= 64 {
-                    long(&d, high) << 32
+                    long(d, high) << 32
                 } else {
                     0
                 }
         };
         let number = |low, high| {
-            word(&d, low)
+            word(d, low)
                 | if self.desc >= 64 {
-                    word(&d, high) << 16
+                    word(d, high) << 16
                 } else {
                     0
                 }
         };
-        let expected = self.group_sum(g, &d);
-        Ok(Group {
+        Group {
             block_map: address(0, 32),
             inode_map: address(4, 36),
             table: address(8, 40),
@@ -380,15 +392,15 @@ impl Disk {
             free_inodes: number(14, 46),
             directories: number(16, 48),
             unused: number(28, 50),
-            flags: word(&d, 18),
-            sum: word(&d, 30),
-            expected,
+            flags: word(d, 18),
+            sum: word(d, 30),
+            expected: self.group_sum(g, d),
             block_map_sum: number(24, 56),
             inode_map_sum: number(26, 58),
-        })
+        }
     }
     /// The checksum that a descriptor should have, when descriptors have one.
-    fn group_sum(&self, g: usize, d: &[u8]) -> Option<usize> {
+    pub(super) fn group_sum(&self, g: usize, d: &[u8]) -> Option<usize> {
         if self.has_sums() {
             Some(group_sum(self.seed, g, d))
         } else if self.restrict() & GROUP_SUMS != 0 {
@@ -442,7 +454,7 @@ impl Disk {
     }
     /// Whether what a group keeps in these blocks can lie there: in the group
     /// itself, unless groups share the room for it.
-    fn places(&self, g: usize, first: usize, count: usize) -> bool {
+    pub(super) fn places(&self, g: usize, first: usize, count: usize) -> bool {
         let room = if self.incompat() & FLEX != 0 {
             self.first..self.blocks
         } else {

@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 const HELP: &str = "Usage: e2fsck [-f] [-n|-p|-y] IMAGE
-Check a classic ext2 image. Without a repair mode, ask before changes.
+Check an ext2, ext3, or ext4 image. Without a repair mode, ask before changes.
   -f       Inspect even a clean filesystem
   -n       Read only and decline repairs
   -p       Apply safe repairs without questions
@@ -17,15 +17,6 @@ Check a classic ext2 image. Without a repair mode, ask before changes.
   --help   Show this guide
   --version Show the package version
 ";
-/// A problem that must not be repaired without a question was reported.
-#[derive(Debug)]
-struct Stop;
-impl std::fmt::Display for Stop {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("run e2fsck without -p")
-    }
-}
-impl std::error::Error for Stop {}
 const PASSES: [&str; 5] = [
     "inodes, blocks, and sizes",
     "directory structure",
@@ -80,9 +71,16 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Event, Mode, Repair};
-use std::io::{IsTerminal, Read};
-fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
+use bu_ext2::{Event, Halt, Mode, Problem};
+use std::io::{BufRead, IsTerminal};
+/// What the original says of a superblock that cannot be used.
+const NO_SUPERBLOCK: &str = "
+The superblock could not be read or does not describe a valid ext2/ext3/ext4
+filesystem.  If the device is valid and it really contains an ext2/ext3/ext4
+filesystem (and not swap or ufs or something else), then the superblock
+is corrupt.
+";
+fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut force = false;
     let mut mode = Mode::Ask;
     for o in &p.options {
@@ -137,7 +135,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
     }
     let unopened = |reason: &str| -> Result<u8> {
         let mut err = io::stderr().lock();
-        write!(err, "e2fsck: {reason} while trying to open ")?;
+        write!(err, "{name}: {reason} while trying to open ")?;
         err.write_all(path.as_bytes())?;
         writeln!(err)?;
         Ok(8)
@@ -181,10 +179,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
         }
         out.write_all(then.as_bytes())
     };
+    let mut all = mode == Mode::Yes;
     let tell = |label: &[u8], event: Event| -> Result<bool> {
-        let (text, repair) = match event {
+        let preen = mode == Mode::Preen;
+        let problem = match event {
+            Event::Problem(problem) => problem,
             Event::Pass(n) => {
-                if mode != Mode::Preen {
+                if !preen {
                     writeln!(out, "Pass {n}: Checking {}", PASSES[usize::from(n) - 1])?;
                 }
                 return Ok(true);
@@ -194,70 +195,108 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
                 writeln!(out, "{why}, check forced.")?;
                 return Ok(true);
             }
-            Event::Note(text) => {
-                if mode == Mode::Read {
-                    return Ok(false);
-                }
-                if mode == Mode::Preen {
+            Event::Note(_) if mode == Mode::Read => return Ok(false),
+            Event::Note(text) | Event::Told(text) => {
+                if preen {
                     named(out, label, ": ")?;
                 }
                 writeln!(out, "{text}")?;
                 return Ok(true);
             }
-            Event::Problem { text, repair } => (text, repair),
-        };
-        if mode == Mode::Preen {
-            let (gap, done) = match repair {
-                Repair::Totals => return Ok(true),
-                Repair::Fix(gap) => (gap, "FIXED"),
-                Repair::Create => (2, "CREATED"),
-                Repair::Unsafe => {
+            Event::About(text) => {
+                write!(out, "{text} ")?;
+                named(out, label, "\n")?;
+                return Ok(true);
+            }
+            Event::Named(text) => {
+                named(out, label, ": ")?;
+                writeln!(out, "{text}")?;
+                return Ok(true);
+            }
+            Event::Line(text) => {
+                writeln!(out, "{text}")?;
+                return Ok(true);
+            }
+            Event::Settled(text, done) => {
+                if preen {
                     named(out, label, ": ")?;
-                    writeln!(out, "{text}")?;
-                    out.flush()?;
-                    let mut err = io::stderr().lock();
-                    err.write_all(b"\n\n")?;
-                    named(&mut err, label, ": ")?;
-                    writeln!(
-                        err,
-                        "UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.\n\t(i.e., without -a or -p options)"
-                    )?;
-                    return Err(Error::other(Stop));
                 }
-            };
+                let done = if done { "FIXED" } else { "IGNORED" };
+                writeln!(out, "{text}  {done}.")?;
+                return Ok(true);
+            }
+        };
+        let Problem {
+            text,
+            gap,
+            verb: (question, done),
+            ..
+        } = problem;
+        if preen {
+            if problem.silent {
+                return Ok(true);
+            }
             named(out, label, ": ")?;
-            writeln!(out, "{text}{:gap$}{done}.", "")?;
-            return Ok(true);
+            write!(out, "{text}{gap}")?;
+            if problem.stops {
+                out.flush()?;
+                let mut err = io::stderr().lock();
+                err.write_all(b"\n\n")?;
+                named(&mut err, label, ": ")?;
+                writeln!(
+                    err,
+                    "UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.\n\t(i.e., without -a or -p options)"
+                )?;
+                return Ok(false);
+            }
+            writeln!(out, "{}.", if problem.ignored { "IGNORED" } else { done })?;
+            return Ok(!problem.ignored);
         }
-        match repair {
-            Repair::Totals | Repair::Unsafe => write!(out, "{text}\nFix")?,
-            Repair::Fix(gap) => write!(out, "{text}{:gap$}Fix", "")?,
-            Repair::Create => write!(out, "{text}  Create")?,
-        }
-        if mode != Mode::Ask {
+        if let Some(first) = problem.latched.as_ref().filter(|_| mode != Mode::Ask) {
             let yes = mode == Mode::Yes;
-            writeln!(out, "? {}\n", if yes { "yes" } else { "no" })?;
+            let done = if yes { done } else { "IGNORED" };
+            writeln!(out, "{first}{text}{gap}{done}.\n")?;
             return Ok(yes);
         }
-        write!(out, "? ")?;
-        out.flush()?;
-        let mut yes = false;
-        for (i, b) in io::stdin().lock().bytes().enumerate() {
-            let b = b?;
-            if i == 0 {
-                yes = matches!(b, b'y' | b'Y')
-            }
-            if b == b'\n' {
-                break;
+        write!(out, "{text}{gap}")?;
+        if mode == Mode::Read {
+            writeln!(out, "{question}? no\n")?;
+            return Ok(false);
+        }
+        if problem.left {
+            writeln!(out, "LEFT AS IT IS.\n")?;
+            return Ok(false);
+        }
+        if all {
+            writeln!(out, "{question}? yes\n")?;
+            return Ok(true);
+        }
+        loop {
+            write!(out, "{question}<y>? ")?;
+            out.flush()?;
+            let mut line = String::new();
+            // Without an answer nothing is changed.
+            let end = io::stdin().lock().read_line(&mut line)? == 0;
+            match line.trim() {
+                _ if end => return Ok(false),
+                "" | "y" | "Y" => return Ok(true),
+                "n" | "N" => return Ok(false),
+                "a" => {
+                    all = true;
+                    return Ok(true);
+                }
+                _ => {}
             }
         }
-        writeln!(out)?;
-        Ok(yes)
     };
     let checked = bu_ext2::check(&mut f, force, mode, now, tell);
     let r = match checked {
         Ok(r) => r,
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<Stop>()) => return Ok(4),
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            out.flush()?;
+            writeln!(io::stderr(), "{name}: {e}")?;
+            return Ok(8);
+        }
         Err(e) if e.kind() == ErrorKind::Other => {
             out.flush()?;
             writeln!(io::stderr(), "{}", bu_diag::file_error(&e))?;
@@ -273,20 +312,47 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
         }
         Err(e) => return Err(e),
     };
+    let status = match r.halted {
+        None | Some(Halt::Restart) => None,
+        Some(Halt::Stopped) => return Ok(4),
+        Some(Halt::Refused) => return Ok(8),
+        Some(Halt::Superblock) => {
+            writeln!(out, "{NO_SUPERBLOCK}")?;
+            return Ok(8);
+        }
+        Some(halt) => {
+            out.flush()?;
+            let mut err = io::stderr().lock();
+            if halt == Halt::Journal {
+                write!(
+                    err,
+                    "{name}: The journal superblock is corrupt while checking journal for "
+                )?;
+                err.write_all(path.as_bytes())?;
+                writeln!(err, "\n{name}: Cannot proceed with file system check")?;
+            } else {
+                writeln!(err, "e2fsck: aborted")?;
+            }
+            Some(12)
+        }
+    };
     let stats = r.stats;
     let loud = mode != Mode::Preen;
-    if loud && r.modified {
+    if loud && r.modified && !r.skipped {
         writeln!(out)?;
         named(out, &r.label, ": ")?;
         writeln!(out, "***** FILE SYSTEM WAS MODIFIED *****")?
     }
-    if loud && r.errors {
+    if (loud || status.is_some()) && r.errors {
         writeln!(out)?;
         named(out, &r.label, ": ")?;
         writeln!(
             out,
             "********** WARNING: Filesystem still has errors **********\n"
         )?
+    }
+    if let Some(status) = status {
+        return Ok(status);
     }
     named(out, &r.label, ": ")?;
     let files = stats.inodes.saturating_sub(stats.unused);
@@ -301,11 +367,16 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
             100. * r.fragmented as f64 / files.max(1) as f64
         )?
     }
-    writeln!(
+    write!(
         out,
         ", {}/{} blocks",
         stats.blocks.saturating_sub(stats.free),
         stats.blocks
     )?;
+    match r.due {
+        Some(1) => writeln!(out, " (check after next mount)")?,
+        Some(n) => writeln!(out, " (check in {n} mounts)")?,
+        None => writeln!(out)?,
+    }
     Ok(if r.errors { 4 } else { u8::from(r.repaired) })
 }

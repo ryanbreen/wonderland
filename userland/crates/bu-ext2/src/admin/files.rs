@@ -10,7 +10,7 @@ const EXTENTS: usize = 0x8_0000;
 const HASHED: usize = 0x1000;
 const INLINE: usize = 0x1000_0000;
 const ENCRYPTED: usize = 0x800;
-const ATTRIBUTES: usize = 0xea02_0000;
+pub(super) const ATTRIBUTES: usize = 0xea02_0000;
 
 const EXTENT_HEADER: Fault = Fault("Corrupt extent header", 1);
 const EXTENT_INDEX: Fault = Fault("Corrupt extent index", 1);
@@ -459,7 +459,7 @@ impl Disk {
             Err(DIRECTORY_SUM.into())
         }
     }
-    fn listed(&self, b: &[u8], removed: bool, result: &mut Vec<Entry>) -> Result<()> {
+    pub(super) fn listed(&self, b: &[u8], removed: bool, result: &mut Vec<Entry>) -> Result<()> {
         let tail = self.tail(b);
         let entry = |i: usize, end: usize| {
             if i + 8 > end {
@@ -697,7 +697,7 @@ impl Disk {
 
 #[test]
 fn damaged_extents_are_refused() {
-    let (mut f, _, _) = crate::check::tests::volume("extents");
+    let (mut f, _, _) = super::check::tests::volume("extents");
     let disk = Disk::load(&mut f).unwrap();
     let header = |count, room, depth| {
         let mut b = vec![0; 12];
@@ -740,7 +740,7 @@ fn damaged_extents_are_refused() {
 }
 #[test]
 fn a_file_is_no_larger_than_its_image() {
-    let (mut f, node, _) = crate::check::tests::volume("held");
+    let (mut f, node, _) = super::check::tests::volume("held");
     let mut disk = Disk::load(&mut f).unwrap();
     let inode = read(&mut f, node, 128).unwrap();
     let mut whole = |disk: &Disk| disk.contents(&mut f, 12, &inode, |_, _| Ok(())).is_ok();
@@ -750,7 +750,7 @@ fn a_file_is_no_larger_than_its_image() {
 }
 #[test]
 fn an_inline_file_with_damaged_attributes_is_refused() {
-    let (mut f, _, _) = crate::check::tests::volume("inline");
+    let (mut f, _, _) = super::check::tests::volume("inline");
     let disk = Disk::load(&mut f).unwrap();
     let mut inode = vec![b's'; 256];
     put(&mut inode, 0, 0o100644);
@@ -772,7 +772,7 @@ fn an_inline_file_with_damaged_attributes_is_refused() {
 }
 #[test]
 fn a_bitmap_without_a_place_is_refused() {
-    let (mut f, _, _) = crate::check::tests::volume("bitmap");
+    let (mut f, _, _) = super::check::tests::volume("bitmap");
     let disk = Disk::load(&mut f).unwrap();
     let mut group = disk.group(&mut f, 0).unwrap();
     assert!(disk.block_map(&mut f, 0, &group).is_ok());

@@ -1,0 +1,266 @@
+//! What a check keeps of a volume in memory: which blocks something uses, and
+//! what is known of each inode. A group takes room as its use demands, so that
+//! an empty disk of many TiB costs little.
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+/// The most runs that a group keeps before it turns to a bitmap.
+const RUNS: usize = 200;
+
+enum Set {
+    /// Where each run begins and ends, in order, with room between them.
+    Runs(Vec<(u32, u32)>),
+    Bits(Box<[u8]>),
+}
+/// Blocks that something uses.
+pub(super) struct Blocks {
+    first: usize,
+    per: usize,
+    groups: Vec<Set>,
+}
+/// Set the bits of a range.
+pub(super) fn fill(map: &mut [u8], range: Range<usize>) {
+    let mut at = range.start;
+    while at < range.end {
+        if at % 8 == 0 && range.end - at >= 8 {
+            let bytes = (range.end - at) / 8;
+            map[at / 8..at / 8 + bytes].fill(255);
+            at += bytes * 8;
+        } else {
+            map[at / 8] |= 1 << (at % 8);
+            at += 1;
+        }
+    }
+}
+/// The first bit from `at` on that has the value, or the end.
+pub(super) fn seek(map: &[u8], mut at: usize, end: usize, value: bool) -> usize {
+    let other = if value { 0 } else { 255 };
+    while at < end {
+        if at.is_multiple_of(8) && map[at / 8] == other {
+            at += 8;
+        } else if (map[at / 8] >> (at % 8) & 1 != 0) == value {
+            return at;
+        } else {
+            at += 1;
+        }
+    }
+    end
+}
+impl Blocks {
+    pub fn new(first: usize, per: usize, count: usize) -> Self {
+        Self {
+            first,
+            per,
+            groups: (0..count).map(|_| Set::Runs(Vec::new())).collect(),
+        }
+    }
+    /// Add blocks, and give `twice` those that were there before.
+    pub fn claim(&mut self, block: usize, count: usize, mut twice: impl FnMut(usize)) {
+        let (mut at, end) = (block - self.first, block - self.first + count);
+        while at < end {
+            let g = at / self.per;
+            let base = g * self.per;
+            let stop = end.min(base + self.per);
+            let (a, b) = (at - base, stop - base);
+            at = stop;
+            let first = self.first + base;
+            let set = &mut self.groups[g];
+            if let Set::Runs(runs) = set {
+                // The runs from `low` to `high` touch the new one.
+                let low = runs.partition_point(|r| (r.1 as usize) < a);
+                let high = runs.partition_point(|r| r.0 as usize <= b);
+                let mut whole = (a as u32, b as u32);
+                for run in &runs[low..high] {
+                    (a.max(run.0 as usize)..b.min(run.1 as usize)).for_each(|i| twice(first + i));
+                    whole = (whole.0.min(run.0), whole.1.max(run.1));
+                }
+                runs.splice(low..high, [whole]);
+                if runs.len() > RUNS {
+                    let mut bits = vec![0; self.per.div_ceil(8)].into_boxed_slice();
+                    for run in runs.iter() {
+                        fill(&mut bits, run.0 as usize..run.1 as usize);
+                    }
+                    *set = Set::Bits(bits);
+                }
+            } else if let Set::Bits(bits) = set {
+                let mut i = seek(bits, a, b, true);
+                while i < b {
+                    twice(first + i);
+                    i = seek(bits, i + 1, b, true);
+                }
+                fill(bits, a..b);
+            }
+        }
+    }
+    pub fn has(&self, block: usize) -> bool {
+        let at = block - self.first;
+        let i = at % self.per;
+        match &self.groups[at / self.per] {
+            Set::Runs(runs) => {
+                let next = runs.partition_point(|r| r.1 as usize <= i);
+                runs.get(next).is_some_and(|r| r.0 as usize <= i)
+            }
+            Set::Bits(bits) => bits[i / 8] >> (i % 8) & 1 != 0,
+        }
+    }
+    /// The bitmap of a group, of as many bytes as asked.
+    pub fn map(&self, g: usize, bytes: usize) -> Vec<u8> {
+        let mut map = vec![0; bytes];
+        match &self.groups[g] {
+            Set::Runs(runs) => runs
+                .iter()
+                .for_each(|run| fill(&mut map, run.0 as usize..run.1 as usize)),
+            Set::Bits(bits) => map[..bits.len()].copy_from_slice(bits),
+        }
+        map
+    }
+    /// The first block that nothing uses, from a group on.
+    pub fn free(&self, from: usize, blocks: usize) -> Option<usize> {
+        let count = self.groups.len();
+        (0..count).map(|i| (from + i) % count).find_map(|g| {
+            let base = self.first + g * self.per;
+            let end = self.per.min(blocks - base);
+            let map = self.map(g, self.per.div_ceil(8));
+            let at = seek(&map, 0, end, false);
+            (at < end).then_some(base + at)
+        })
+    }
+}
+
+/// The lowest bits hold the type of an inode, as directory entries give it.
+pub(super) const KIND: u8 = 7;
+/// Something links to the inode, or did.
+pub(super) const USED: u8 = 8;
+/// Its fields hold what only its names can tell about.
+pub(super) const ODD: u8 = 16;
+/// It holds nothing, so that nothing is lost with it.
+pub(super) const HOLLOW: u8 = 32;
+
+/// How many links a count holds before it goes elsewhere.
+const MANY: u8 = 255;
+#[derive(Default)]
+struct Nodes {
+    state: Vec<u8>,
+    /// How many links an inode says it has, and how many were found.
+    said: Vec<u8>,
+    found: Vec<u8>,
+}
+/// What is known of each inode.
+pub(super) struct Inodes {
+    per: usize,
+    groups: Vec<Nodes>,
+    many: [BTreeMap<usize, usize>; 2],
+}
+impl Inodes {
+    pub fn new(per: usize, count: usize) -> Self {
+        Self {
+            per,
+            groups: (0..count).map(|_| Nodes::default()).collect(),
+            many: Default::default(),
+        }
+    }
+    fn at(&self, n: usize) -> (usize, usize) {
+        ((n - 1) / self.per, (n - 1) % self.per)
+    }
+    pub fn state(&self, n: usize) -> u8 {
+        let (g, i) = self.at(n);
+        self.groups[g].state.get(i).copied().unwrap_or(0)
+    }
+    pub fn set(&mut self, n: usize, state: u8) {
+        let (g, i) = self.at(n);
+        let nodes = &mut self.groups[g];
+        if i >= nodes.state.len() {
+            for list in [&mut nodes.state, &mut nodes.said, &mut nodes.found] {
+                list.resize(i + 1, 0);
+            }
+        }
+        nodes.state[i] = state;
+    }
+    fn count(&self, n: usize, found: bool) -> usize {
+        let (g, i) = self.at(n);
+        let nodes = &self.groups[g];
+        let list = if found { &nodes.found } else { &nodes.said };
+        match list.get(i) {
+            Some(&MANY) => self.many[usize::from(found)][&n],
+            count => count.map_or(0, |&count| usize::from(count)),
+        }
+    }
+    fn put(&mut self, n: usize, found: bool, count: usize) {
+        let (g, i) = self.at(n);
+        let state = self.state(n);
+        self.set(n, state);
+        let nodes = &mut self.groups[g];
+        let list = if found {
+            &mut nodes.found
+        } else {
+            &mut nodes.said
+        };
+        if count >= usize::from(MANY) {
+            list[i] = MANY;
+            self.many[usize::from(found)].insert(n, count);
+        } else {
+            list[i] = count as u8;
+        }
+    }
+    pub fn said(&self, n: usize) -> usize {
+        self.count(n, false)
+    }
+    pub fn found(&self, n: usize) -> usize {
+        self.count(n, true)
+    }
+    pub fn say(&mut self, n: usize, count: usize) {
+        self.put(n, false, count);
+    }
+    pub fn link(&mut self, n: usize) {
+        self.put(n, true, self.found(n) + 1);
+    }
+    pub fn unlink(&mut self, n: usize) {
+        self.put(n, true, self.found(n).saturating_sub(1));
+    }
+    /// How many inodes of a group something is known of.
+    pub fn known(&self, g: usize) -> usize {
+        self.groups[g].state.len()
+    }
+    /// The bitmap of a group, of as many bytes as asked.
+    pub fn map(&self, g: usize, bytes: usize) -> Vec<u8> {
+        let mut map = vec![0; bytes];
+        for (i, state) in self.groups[g].state.iter().enumerate() {
+            if state & USED != 0 {
+                map[i / 8] |= 1 << (i % 8);
+            }
+        }
+        map
+    }
+}
+
+#[test]
+fn claimed_blocks_are_told_from_free_ones() {
+    let mut blocks = Blocks::new(1, 1000, 3);
+    let mut twice = Vec::new();
+    for (block, count) in [(1, 10), (20, 5), (11, 9), (995, 10), (24, 3)] {
+        blocks.claim(block, count, |b| twice.push(b));
+    }
+    assert_eq!(twice, [24]);
+    assert!(blocks.has(26) && !blocks.has(27) && blocks.has(1004) && !blocks.has(1005));
+    assert_eq!(blocks.free(0, 2500), Some(27));
+    // Single blocks turn the group into a bitmap.
+    (100..700)
+        .step_by(2)
+        .for_each(|b| blocks.claim(b, 1, |b| twice.push(b)));
+    blocks.claim(100, 2, |b| twice.push(b));
+    assert_eq!(twice, [24, 100]);
+    assert!(blocks.has(101) && blocks.has(698) && !blocks.has(699) && blocks.has(995));
+    assert_eq!(blocks.free(1, 2500), Some(1005));
+}
+#[test]
+fn many_links_are_counted() {
+    let mut nodes = Inodes::new(16, 2);
+    nodes.set(20, USED | 1);
+    (0..300).for_each(|_| nodes.link(20));
+    nodes.say(20, 254);
+    assert_eq!((nodes.found(20), nodes.said(20)), (300, 254));
+    (0..100).for_each(|_| nodes.unlink(20));
+    nodes.say(20, 70000);
+    assert_eq!((nodes.found(20), nodes.said(20)), (200, 70000));
+    assert_eq!((nodes.state(20), nodes.state(3)), (USED | 1, 0));
+}
