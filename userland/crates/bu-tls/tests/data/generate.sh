@@ -78,3 +78,9 @@ own() {
         -pkeyopt rsa_pss_keygen_mgf1_md:sha384 -pkeyopt rsa_pss_keygen_saltlen:48 -sha384
 } >keys.pem
 mv keys.pem "$here"
+
+# Make site.pem for src/fixture.rs: a certificate for the loopback host with an RSA
+# key, which signs itself.
+own -newkey rsa:2048 -sha256 -subj /CN=T \
+    -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' >site.pem
+mv site.pem "$here"

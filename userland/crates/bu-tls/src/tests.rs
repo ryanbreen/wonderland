@@ -162,13 +162,15 @@ fn rfc8439_aead() {
 }
 #[test]
 fn record_authentication() {
-    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64]).0;
+    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64], false).0;
     let modern = |suite: Suite| Traffic::new(suite, vec![7; suite.bits / 8]);
     let mut makers: Vec<Box<dyn Fn() -> Traffic>> = Vec::new();
     for suite in MODERN {
         makers.push(Box::new(move || modern(suite)));
         makers.push(Box::new(move || older(suite)));
     }
+    makers
+        .extend(OLDER.map(|suite| -> Box<dyn Fn() -> Traffic> { Box::new(move || older(suite)) }));
     for traffic in makers {
         let mut frame = Vec::new();
         traffic().send(&mut frame, 23, b"abc").unwrap();
@@ -204,7 +206,7 @@ impl Write for Stalled {
 #[test]
 fn a_header_alone_refuses_a_record() {
     use io::ErrorKind::{InvalidData, WouldBlock};
-    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64]).0;
+    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64], false).0;
     let modern = |suite: Suite| Traffic::new(suite, vec![7; suite.bits / 8]);
     // The most that a server may seal in one record, with the nonce that a
     // record of TLS 1.2 shows for AES.

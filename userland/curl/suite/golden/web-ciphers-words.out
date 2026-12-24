@@ -1,0 +1,18 @@
+connection 1, TLS 1.2, ALPN h2, request 1
+GET /a HTTP/2
+:method: GET
+:scheme: https
+:authority: {loopback}:49433
+:path: /a
+accept: */*
+
+200 1
+connection 2, TLS 1.2, ALPN h2, request 1
+GET /a HTTP/2
+:method: GET
+:scheme: https
+:authority: {loopback}:49433
+:path: /a
+accept: */*
+
+200 1

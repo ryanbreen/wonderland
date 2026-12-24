@@ -61,10 +61,10 @@ impl Secret {
         own.ok_or_else(|| super::invalid("unsupported group"))
     }
     /// In a group that someone else chose, or None if that cannot be sound: the
-    /// modulus has 2048 to 8192 bits, and the base is between 1 and the last
+    /// modulus has 1024 to 8192 bits, and the base is between 1 and the last
     /// element.
     pub(super) fn new(modulus: &[u8], base: &[u8]) -> std::io::Result<Option<Self>> {
-        let fits = (256..=1024).contains(&modulus.len())
+        let fits = (128..=1024).contains(&modulus.len())
             && modulus[0] & 128 != 0
             && modulus[modulus.len() - 1] & 1 == 1;
         if !fits || !inside(modulus, base) {
@@ -85,6 +85,11 @@ impl Secret {
             base: base.to_vec(),
             exponent,
         }))
+    }
+    /// The modulus and the base.
+    #[cfg(any(test, feature = "fixture"))]
+    pub(super) fn field(&self) -> [&[u8]; 2] {
+        [&self.modulus, &self.base]
     }
     /// The public half, as long as the modulus.
     pub(super) fn public(&self) -> Vec<u8> {
@@ -144,7 +149,7 @@ fn primes_of_rfc_7919() {
     for bad in [&[][..], &[0], &[0, 1], &last, &prime(3072), &[1; 385]] {
         assert_eq!(a.shared(bad), None);
     }
-    assert!(Secret::new(&[255; 128], &[2]).unwrap().is_none());
+    assert!(Secret::new(&[255; 127], &[2]).unwrap().is_none());
     // Fermat's theorem, for a modulus with other bits on top.
     assert_eq!(power(&[7], &[3], &[6]), [1]);
 }

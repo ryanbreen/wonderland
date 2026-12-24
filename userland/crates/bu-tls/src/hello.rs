@@ -1,6 +1,5 @@
 //! The hello messages, and the key exchange that they start (RFC 8446
 //! sections 4.1 and 4.2). One ClientHello offers both versions.
-use super::client::allows;
 use super::exchange::Secrets;
 use super::*;
 
@@ -52,12 +51,21 @@ impl Offer<'_> {
         hello.extend(random);
         hello.extend(sized(1, &self.session));
         let modern = MODERN.iter().filter(|_| self.modern);
-        let older = OLDER.iter().filter(|_| self.older).map(|(suite, _)| suite);
-        let suites: Vec<u8> = modern
-            .chain(older)
-            .filter(|suite| allows(self.settings.suites, suite.id))
-            .flat_map(|suite| suite.id.to_be_bytes())
-            .collect();
+        let older = OLDER.iter().filter(|_| self.older);
+        let mut suites: Vec<u16> = modern.chain(older).map(|suite| suite.id).collect();
+        // Those of a list go out in its order.
+        if !self.settings.suites.is_empty() {
+            let own = std::mem::take(&mut suites);
+            suites = self.settings.suites.to_vec();
+            suites.retain(|id| own.contains(id));
+            suites.sort_by_key(|id| MODERN.iter().all(|suite| suite.id != *id));
+        }
+        // Whether any of them has a use for a curve (RFC 8422 section 4).
+        let curves = self.modern || {
+            let mut own = OLDER.iter().filter(|suite| suites.contains(&suite.id));
+            own.any(|suite| matches!(suite.by, By::Ecdsa | By::Curve))
+        };
+        let suites: Vec<u8> = suites.iter().flat_map(|id| id.to_be_bytes()).collect();
         if suites.is_empty() {
             return Err(invalid("no suite is left to offer"));
         }
@@ -78,11 +86,13 @@ impl Offer<'_> {
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
         }
-        if self.older {
+        if self.older && curves {
             // Uncompressed points (RFC 8422).
             ext.extend(extension(11, &[1, 0]));
         }
-        ext.extend(extension(10, &codes(self.groups)));
+        if curves {
+            ext.extend(extension(10, &codes(self.groups)));
+        }
         if self.settings.status {
             // RFC 6066 section 8: OCSP, with no names and no extensions.
             ext.extend(extension(5, &[1, 0, 0, 0, 0]));
@@ -92,6 +102,8 @@ impl Offer<'_> {
             ext.extend(extension(16, &sized(2, &list)));
         }
         if self.older {
+            // The HMAC of CBC over what is encrypted (RFC 7366).
+            ext.extend(extension(22, &[]));
             // The extended master secret (RFC 7627).
             ext.extend(extension(23, &[]));
         }
@@ -178,9 +190,9 @@ impl<'a> Reply<'a> {
         let suite = MODERN.into_iter().find(|suite| suite.id == self.suite);
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
-    /// The suite of a TLS 1.2 reply, and whether it needs a key on a curve.
-    pub(super) fn older_suite(&self) -> io::Result<(Suite, bool)> {
-        let suite = OLDER.into_iter().find(|(suite, _)| suite.id == self.suite);
+    /// The suite of a TLS 1.2 reply.
+    pub(super) fn older_suite(&self) -> io::Result<Suite> {
+        let suite = OLDER.into_iter().find(|suite| suite.id == self.suite);
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
 }

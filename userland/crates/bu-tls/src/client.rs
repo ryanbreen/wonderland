@@ -88,6 +88,8 @@ pub struct Settings<'a> {
     pub schemes: &'a [u16],
     /// The groups that the first message already has a key for, if not the first.
     pub shares: &'a [u16],
+    /// Take RSA keys and fields of 1024 bits, which are weak, and not from 2048 on.
+    pub short: bool,
     /// What the authorities revoked. Then each of a chain has to have a list.
     pub revoked: Option<&'a Revocations>,
     /// Leave it to the caller to refuse a certificate for another name, which
@@ -119,6 +121,7 @@ impl Default for Settings<'_> {
             groups: &[],
             schemes: &[],
             shares: &[],
+            short: false,
             revoked: None,
             unnamed: false,
             status: false,
@@ -145,6 +148,7 @@ pub struct Client<S: Read + Write> {
     /// The bytes that the server took ahead of the handshake.
     early: usize,
     watch: Option<Arc<dyn Watch>>,
+    short: bool,
     /// What arrived of the next record.
     raw: Vec<u8>,
     pending: io::Cursor<Vec<u8>>,
@@ -173,6 +177,7 @@ impl<S: Read + Write> Client<S> {
         client.scheme = agreed.scheme;
         client.path = agreed.path;
         client.early = agreed.early;
+        client.short = settings.short;
         client.watch = settings.watch.cloned();
         let rest = client.early;
         client.write_all(&settings.early.unwrap_or_default()[rest..])?;
@@ -444,7 +449,7 @@ impl<S: Read + Write> Client<S> {
             certs = hs.next(stream, Some(keys), 11)?;
         }
         let shown = Shown::modern(&certs[4..], settings.status)?;
-        let path = cert::trusted(&shown.chain, (host, settings.unnamed), judge)?;
+        let path = cert::trusted(&shown.chain, host, settings, judge)?;
         hs.log.extend(certs);
         let verify = hs.next(stream, Some(keys), 15)?;
         let mut body = &verify[4..];
@@ -474,6 +479,7 @@ impl<S: Read + Write> Client<S> {
             path: Vec::new(),
             early: 0,
             watch: None,
+            short: false,
             raw: Vec::new(),
             pending: io::Cursor::default(),
             post: Vec::new(),
@@ -567,7 +573,7 @@ impl<S: Read + Write> Client<S> {
     /// What is wrong with the server's certificates for someone who trusts no
     /// one: a number of verify(1ssl).
     pub fn trouble(&self) -> io::Result<u8> {
-        Ok(cert::verdict(self.certificates(), cert::now()?))
+        Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
     }
     /// How many bytes the server took ahead of the handshake.
     pub fn early(&self) -> usize {

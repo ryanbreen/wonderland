@@ -1,17 +1,40 @@
 //! The names that people use for what a handshake can agree on, so that a
-//! client can take a list of them. TLS 1.2 suites go by OpenSSL's names.
+//! client can take a list of them. TLS 1.2 suites go by OpenSSL's names, in the
+//! order that a list has them.
+use super::record::{By, Kind, Suite, MODERN, OLDER};
 use super::{exchange, Version};
 
-pub const SUITES: [(&str, Version, u16); 9] = [
+pub const SUITES: [(&str, Version, u16); 30] = [
     ("TLS_AES_128_GCM_SHA256", Version::Tls13, 0x1301),
     ("TLS_AES_256_GCM_SHA384", Version::Tls13, 0x1302),
     ("TLS_CHACHA20_POLY1305_SHA256", Version::Tls13, 0x1303),
-    ("ECDHE-ECDSA-AES128-GCM-SHA256", Version::Tls12, 0xc02b),
     ("ECDHE-ECDSA-AES256-GCM-SHA384", Version::Tls12, 0xc02c),
-    ("ECDHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0xc02f),
     ("ECDHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0xc030),
-    ("ECDHE-RSA-CHACHA20-POLY1305", Version::Tls12, 0xcca8),
+    ("DHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0x009f),
     ("ECDHE-ECDSA-CHACHA20-POLY1305", Version::Tls12, 0xcca9),
+    ("ECDHE-RSA-CHACHA20-POLY1305", Version::Tls12, 0xcca8),
+    ("DHE-RSA-CHACHA20-POLY1305", Version::Tls12, 0xccaa),
+    ("ECDHE-ECDSA-AES128-GCM-SHA256", Version::Tls12, 0xc02b),
+    ("ECDHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0xc02f),
+    ("DHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0x009e),
+    ("ECDHE-ECDSA-AES256-SHA384", Version::Tls12, 0xc024),
+    ("ECDHE-RSA-AES256-SHA384", Version::Tls12, 0xc028),
+    ("DHE-RSA-AES256-SHA256", Version::Tls12, 0x006b),
+    ("ECDHE-ECDSA-AES128-SHA256", Version::Tls12, 0xc023),
+    ("ECDHE-RSA-AES128-SHA256", Version::Tls12, 0xc027),
+    ("DHE-RSA-AES128-SHA256", Version::Tls12, 0x0067),
+    ("ECDHE-ECDSA-AES256-SHA", Version::Tls12, 0xc00a),
+    ("ECDHE-RSA-AES256-SHA", Version::Tls12, 0xc014),
+    ("DHE-RSA-AES256-SHA", Version::Tls12, 0x0039),
+    ("ECDHE-ECDSA-AES128-SHA", Version::Tls12, 0xc009),
+    ("ECDHE-RSA-AES128-SHA", Version::Tls12, 0xc013),
+    ("DHE-RSA-AES128-SHA", Version::Tls12, 0x0033),
+    ("AES256-GCM-SHA384", Version::Tls12, 0x009d),
+    ("AES128-GCM-SHA256", Version::Tls12, 0x009c),
+    ("AES256-SHA256", Version::Tls12, 0x003d),
+    ("AES128-SHA256", Version::Tls12, 0x003c),
+    ("AES256-SHA", Version::Tls12, 0x0035),
+    ("AES128-SHA", Version::Tls12, 0x002f),
 ];
 
 /// The groups of a key exchange. Some are known only by name, as they are not
@@ -61,6 +84,8 @@ pub(super) fn usable(group: u16) -> bool {
 /// The name of a group, as logs have it.
 pub(super) fn group(code: u16) -> &'static str {
     match code {
+        // A field has no name in TLS 1.2, and the server's key is no group.
+        0 => "[blank]",
         29 => "x25519",
         30 => "x448",
         23 => "secp256r1",
@@ -177,43 +202,125 @@ pub fn schemes(list: &[u8]) -> Option<Vec<u16>> {
     Some(found)
 }
 
+/// The name of a TLS 1.2 suite that its RFC gives it.
+fn standard(suite: &Suite) -> String {
+    let by = match suite.by {
+        By::Ecdsa => "ECDHE_ECDSA",
+        By::Curve => "ECDHE_RSA",
+        By::Field => "DHE_RSA",
+        _ => "RSA",
+    };
+    let cipher = match suite.kind {
+        Kind::Aes128 => "AES_128",
+        Kind::Aes256 => "AES_256",
+        Kind::ChaCha => "CHACHA20",
+    };
+    let mode = match (suite.kind, suite.mac) {
+        (Kind::ChaCha, _) => "POLY1305",
+        (_, 0) => "GCM",
+        _ => "CBC",
+    };
+    let hash = match suite.mac {
+        160 => "SHA".to_string(),
+        _ => format!("SHA{}", suite.bits),
+    };
+    format!("TLS_{by}_WITH_{cipher}_{mode}_{hash}")
+}
 /// Whether a word of a cipher list, such as AES128 or ECDSA+AESGCM, takes in
 /// a TLS 1.2 suite.
-fn covers(word: &str, name: &str) -> bool {
+fn covers(word: &str, suite: &Suite, name: &str) -> bool {
+    let ecdhe = matches!(suite.by, By::Ecdsa | By::Curve);
+    let aead = suite.mac == 0;
     word == name
-        || word.split('+').all(|part| match part {
-            "ALL" | "DEFAULT" | "HIGH" | "TLSv1.2" | "ECDHE" | "EECDH" | "kECDHE" => true,
-            "ECDSA" | "aECDSA" => name.contains("-ECDSA-"),
-            "RSA" | "aRSA" => name.contains("-RSA-"),
-            "AES" | "AESGCM" => name.contains("-AES"),
-            "AES128" | "AES256" | "CHACHA20" => name.contains(part),
-            _ => false,
-        })
+        || word == standard(suite)
+        || !word.is_empty()
+            && word.split('+').all(|part| match part {
+                "ALL" | "HIGH" => true,
+                "FIPS" => suite.kind != Kind::ChaCha,
+                "TLSv1.2" => aead || suite.mac > 160,
+                "TLSv1" | "TLSv1.0" => suite.mac == 160 && ecdhe,
+                "SSLv3" => suite.mac == 160 && !ecdhe,
+                "ECDHE" | "EECDH" | "kECDHE" | "kEECDH" | "ECDH" => ecdhe,
+                "DHE" | "EDH" | "kDHE" | "kEDH" | "DH" => suite.by == By::Field,
+                "RSA" | "kRSA" => suite.by == By::Rsa,
+                "aRSA" => suite.by != By::Ecdsa,
+                "ECDSA" | "aECDSA" => suite.by == By::Ecdsa,
+                "AES" => suite.kind != Kind::ChaCha,
+                "AESGCM" => suite.kind != Kind::ChaCha && aead,
+                "AES128" => suite.kind == Kind::Aes128,
+                "AES256" => suite.kind == Kind::Aes256,
+                "CHACHA20" => suite.kind == Kind::ChaCha,
+                "SHA1" | "SHA" => suite.mac == 160,
+                "SHA256" => suite.mac == 256,
+                "SHA384" => suite.mac == 384,
+                _ => false,
+            })
 }
-/// The TLS 1.2 suites of a cipher list. Colons, commas, and spaces separate its
-/// words, and one with a ! or a - in front takes suites away. None when no word
-/// names a suite.
-pub fn older_suites(list: &[u8]) -> Option<Vec<u16>> {
+/// The TLS 1.2 suites of a cipher list, in the order that it asks for, as
+/// ciphers(1ssl) describes it. Colons, commas, semicolons, and spaces separate its
+/// words. A word adds the suites that are not there yet, a - in front takes some
+/// away, a ! keeps them away, and a + moves them to the end. DEFAULT can come first.
+/// The other part tells whether keys of 1024 bits are enough, as with @SECLEVEL=1
+/// and 0. None when the list leaves no suite, or has an unknown command.
+pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     let list = std::str::from_utf8(list).ok()?;
-    let mut found = Vec::new();
-    let mut known = false;
-    for word in list.split([':', ',', ' ']).filter(|word| !word.is_empty()) {
-        let (gone, word) = match word.strip_prefix(['!', '-']) {
-            Some(word) => (true, word),
-            None => (false, word),
-        };
-        for (name, version, id) in SUITES {
-            if version != Version::Tls12 || !covers(word, name) {
-                continue;
+    let all = SUITES.iter().filter_map(|(name, _, id)| {
+        let suite = OLDER.iter().find(|suite| suite.id == *id)?;
+        Some((*name, suite))
+    });
+    let all: Vec<_> = all.collect();
+    let mut found: Vec<&Suite> = Vec::new();
+    let mut gone: Vec<&Suite> = Vec::new();
+    let mut rest = list;
+    let mut short = false;
+    if let Some(more) = list.strip_prefix("DEFAULT") {
+        found.extend(all.iter().map(|(_, suite)| *suite));
+        rest = more;
+    }
+    let rest = rest.replace('@', ":@");
+    for word in rest.split([':', ',', ';', ' ']) {
+        if word == "@STRENGTH" {
+            found.sort_by_key(|suite| suite.kind == Kind::Aes128);
+            continue;
+        }
+        if let Some(level) = word.strip_prefix("@SECLEVEL=") {
+            short = match level {
+                "0" | "1" => true,
+                "2" => false,
+                _ => return None,
+            };
+            continue;
+        }
+        if word.starts_with('@') {
+            return None;
+        }
+        let bare = word.strip_prefix(['!', '-', '+']).unwrap_or(word);
+        let own = all.iter().filter(|(name, suite)| covers(bare, suite, name));
+        let own: Vec<_> = own.map(|(_, suite)| *suite).collect();
+        let (some, others): (Vec<_>, Vec<_>) = found.iter().partition(|suite| own.contains(suite));
+        match word.as_bytes().first() {
+            Some(b'!') => {
+                found = others;
+                gone.extend(own);
             }
-            known = true;
-            found.retain(|other| *other != id);
-            if !gone {
-                found.push(id);
+            Some(b'-') => found = others,
+            Some(b'+') => found = [others, some].concat(),
+            _ => {
+                let fresh = |suite: &&Suite| !some.contains(suite) && !gone.contains(suite);
+                found.extend(own.into_iter().filter(fresh));
             }
         }
     }
-    known.then_some(found)
+    let ids = found.iter().map(|suite| suite.id).collect();
+    (!found.is_empty()).then_some((ids, short))
+}
+/// The suites that go out without a list, the preferred one first.
+pub fn usual(version: Version) -> Vec<u16> {
+    let own: &[Suite] = match version {
+        Version::Tls13 => &MODERN,
+        Version::Tls12 => &OLDER,
+    };
+    own.iter().map(|suite| suite.id).collect()
 }
 /// The TLS 1.3 suites of a list. None when it names none of them.
 pub fn modern_suites(list: &[u8]) -> Option<Vec<u16>> {
@@ -238,18 +345,56 @@ fn codes(table: &[(&str, u16)], list: &[u8]) -> Option<Vec<u16>> {
 
 #[test]
 fn lists() {
-    let all = older_suites(b"DEFAULT").unwrap();
-    assert_eq!(all.len(), 6);
-    assert_eq!(
-        older_suites(b"ECDHE+AESGCM:!RSA"),
-        Some(vec![0xc02b, 0xc02c])
-    );
-    assert_eq!(
-        older_suites(b"nope,ECDHE-RSA-AES128-GCM-SHA256"),
-        Some(vec![0xc02f])
-    );
-    assert_eq!(older_suites(b"ALL:!ECDHE"), Some(vec![]));
-    assert_eq!(older_suites(b"nope"), None);
+    for (list, short) in [
+        ("DEFAULT", false),
+        ("DEFAULT@SECLEVEL=1", true),
+        ("ALL:@SECLEVEL=0:@SECLEVEL=2", false),
+    ] {
+        let (all, own) = older_suites(list.as_bytes()).unwrap();
+        assert_eq!((all.len(), own), (OLDER.len(), short));
+    }
+    // What the pinned curl offers for each, without the suites that are not here.
+    for (list, want) in [
+        ("DEFAULT:!AES", &[0xcca9, 0xcca8, 0xccaa][..]),
+        ("nope,ECDHE-RSA-AES128-GCM-SHA256", &[0xc02f]),
+        (
+            "TLS_DHE_RSA_WITH_AES_128_CBC_SHA:TLS_RSA_WITH_AES_256_GCM_SHA384",
+            &[0x33, 0x9d],
+        ),
+        ("AES256+SHA:+kRSA", &[0xc00a, 0xc014, 0x39, 0x35]),
+        ("ECDHE+AESGCM:!aRSA", &[0xc02c, 0xc02b]),
+        (
+            "kRSA:+AES128:@STRENGTH",
+            &[0x9d, 0x3d, 0x35, 0x9c, 0x3c, 0x2f],
+        ),
+        (
+            "kRSA+AES128:-SHA:AES128+SHA+aRSA",
+            &[0x9c, 0x3c, 0xc013, 0x33, 0x2f],
+        ),
+        (
+            "ECDHE+SHA384;SSLv3+AES128 TLSv1@STRENGTH",
+            &[0xc024, 0xc028, 0xc00a, 0xc014, 0x33, 0x2f, 0xc009, 0xc013],
+        ),
+    ] {
+        assert_eq!(
+            older_suites(list.as_bytes()),
+            Some((want.to_vec(), false)),
+            "{list}"
+        );
+    }
+    for none in [
+        "nope",
+        "!ALL",
+        "ALL:!ALL",
+        "AES128-SHA:!SHA:AES128-SHA",
+        "+AES",
+        "AES+",
+        "aes128-sha",
+        "ALL@NOPE",
+        "ALL@SECLEVEL=9",
+    ] {
+        assert_eq!(older_suites(none.as_bytes()), None, "{none}");
+    }
     assert_eq!(
         modern_suites(b"TLS_CHACHA20_POLY1305_SHA256:nope"),
         Some(vec![0x1303])
@@ -276,9 +421,8 @@ fn lists() {
 
 #[test]
 fn every_suite_has_a_name() {
-    use super::record::{MODERN, OLDER};
     let modern = MODERN.iter().map(|suite| (Version::Tls13, suite.id));
-    let older = OLDER.iter().map(|(suite, _)| (Version::Tls12, suite.id));
+    let older = OLDER.iter().map(|suite| (Version::Tls12, suite.id));
     for (version, id) in modern.chain(older) {
         let named = SUITES.iter().filter(|(_, v, i)| (*v, *i) == (version, id));
         assert_eq!(named.count(), 1, "{id:x}");

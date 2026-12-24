@@ -4693,6 +4693,140 @@
       }
     },
     {
+      "id": "web-ciphers-each",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AES128-SHA",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "DHE-RSA-AES256-SHA256",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "ECDHE-ECDSA-AES256-SHA384",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "ECDHE-RSA-AES128-SHA",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "DHE-RSA-CHACHA20-POLY1305",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AES256-GCM-SHA384",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-words",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "kEDH+AES:!SHA256:-AES:TLS_RSA_WITH_AES_128_CBC_SHA@STRENGTH",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "DEFAULT:+ECDHE@SECLEVEL=1",
+        "-w",
+        "%{http_code} %{num_connects}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-none",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--ciphers",
+        "AES128-SHA:!kRSA:AES128-SHA",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-level",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--ciphers",
+        "DEFAULT@SECLEVEL=9",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-certificates",
       "argv": [
         "-s",

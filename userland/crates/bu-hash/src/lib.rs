@@ -6,6 +6,7 @@ mod crc;
 mod md5;
 mod sha;
 mod sha3;
+pub use sha::hidden;
 pub use sha3::Shake;
 
 pub trait Digest {

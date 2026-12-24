@@ -100,19 +100,21 @@ impl Security {
         };
         let certificates = read("certificate", &chain, chain_der)?;
         let private = read("private key", &secret, secret_der)?;
-        Identity::read(&certificates, &private)
-            .map(Some)
-            .map_err(|error| match error {
-                IdentityError::Certificate | IdentityError::Weak => failed("certificate", &chain),
-                IdentityError::Key => failed("private key", &secret),
-                IdentityError::Encrypted => wrong(format!(
-                    "the private key in {} has a password",
-                    bu_quote::locale(&secret)
-                )),
-                IdentityError::Mismatch => {
-                    wrong("the private key belongs to another certificate".into())
-                }
-            })
+        let own = Identity::read(&certificates, &private);
+        if own.as_ref().is_ok_and(Identity::weak) {
+            return Err(failed("certificate", &chain));
+        }
+        own.map(Some).map_err(|error| match error {
+            IdentityError::Certificate => failed("certificate", &chain),
+            IdentityError::Key => failed("private key", &secret),
+            IdentityError::Encrypted => wrong(format!(
+                "the private key in {} has a password",
+                bu_quote::locale(&secret)
+            )),
+            IdentityError::Mismatch => {
+                wrong("the private key belongs to another certificate".into())
+            }
+        })
     }
     fn wrap(&self, tcp: TcpStream, host: &[u8]) -> Result<Client<TcpStream>> {
         let roots = if self.insecure {

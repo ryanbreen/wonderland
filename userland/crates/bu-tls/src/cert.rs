@@ -109,6 +109,18 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
         _ => return None,
     })
 }
+/// The modulus and the exponent of a server's RSA key that can encrypt.
+pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u32)> {
+    match leaf_key(chain.first()?)? {
+        Key::Rsa(n, e) => {
+            let zeros = n.iter().take_while(|b| **b == 0).count();
+            let n = &n[zeros..];
+            let sound = (128..=1024).contains(&n.len()) && n[n.len() - 1] & 1 == 1;
+            sound.then_some((n, e))
+        }
+        _ => None,
+    }
+}
 /// Check that the server has the key of its certificate.
 pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
     let leaf = leaf(chain)?;
@@ -124,14 +136,15 @@ pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
 /// return the certificates from there up to that one.
 pub(crate) fn trusted(
     chain: &[Vec<u8>],
-    (host, unnamed): (&[u8], bool),
+    host: &[u8],
+    settings: &crate::Settings,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
     let leaf = leaf(chain)?;
     if !matches!(judge, Judge::Anyone) {
         let now = now()?;
         let found = match judge {
-            Judge::Roots(anchors, lists) => path::judge(chain, anchors, lists, now),
+            Judge::Roots(anchors, lists) => path::judge(chain, anchors, lists, now, settings.short),
             #[cfg(target_os = "macos")]
             // The system tells no path, and so no one to answer for a list.
             Judge::System(Some(_)) => Err(3),
@@ -143,7 +156,7 @@ pub(crate) fn trusted(
                 };
                 let trusted = !leaf.matches(host)
                     || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
-                let trouble = || match verdict(chain, now) {
+                let trouble = || match verdict(chain, now, settings.short) {
                     _ if now < leaf.start => 9,
                     _ if now > leaf.end => 10,
                     code => code,
@@ -153,7 +166,7 @@ pub(crate) fn trusted(
             Judge::Anyone => Ok(Vec::new()),
         };
         let path = found.map_err(|code| untrusted(Reason::Path(code)))?;
-        if !unnamed && !leaf.matches(host) {
+        if !settings.unnamed && !leaf.matches(host) {
             return Err(untrusted(Reason::Name));
         }
         return Ok(path);
@@ -170,8 +183,8 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
     leaf.map_or(Naming::Nameless, |leaf| leaf.naming(host))
 }
 /// What is wrong with a chain when nobody is trusted.
-pub(crate) fn verdict(chain: &[Vec<u8>], now: i64) -> u8 {
-    path::judge(chain, &[], None, now).map_or_else(|code| code, |_| path::FINE)
+pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
+    path::judge(chain, &[], None, now, short).map_or_else(|code| code, |_| path::FINE)
 }
 
 struct Certificate<'a> {
@@ -200,6 +213,8 @@ struct Certificate<'a> {
     responds: bool,
     /// It limits itself in a way that is unknown here.
     strange: bool,
+    /// Whether 1024 bits are enough for its key.
+    short: bool,
     /// Where the lists are that could revoke it.
     points: Option<&'a [u8]>,
 }
@@ -255,6 +270,7 @@ impl<'a> Certificate<'a> {
             server: true,
             responds: false,
             strange: false,
+            short: false,
             points: None,
         };
         if v3 && tbs.peek() == Some(0xa3) {

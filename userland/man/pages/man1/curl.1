@@ -521,11 +521,20 @@ SHA-256 digest of the key in DER. Separate several digests with semicolons.
 .TP
 .B \-\-ciphers LIST, \-\-tls13\-ciphers LIST
 Offer only these suites for TLS 1.2, or for TLS 1.3. The names are those of
-OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256. Colons,
-commas, or spaces separate them. An unknown name beside a known one changes
-nothing, and a list with no known name ends with status 59. ALL, DEFAULT, HIGH,
-and the like stand for all the suites, and no other word for a group of suites is
-known.
+OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and TLS_AES_128_GCM_SHA256, or of the
+RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name beside a
+known one changes nothing, and a list that leaves no suite ends with status 59.
+.IP
+In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS;
+the exchanges ECDHE, DHE, and kRSA; the keys ECDSA and aRSA; the ciphers AES,
+AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
+suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had
+them. A plus joins words that all have to fit. An exclamation mark in front keeps
+the suites out, a minus takes them out for now, and a plus moves them to the end.
+DEFAULT can come first, for what curl offers without the option. @STRENGTH puts
+the longest keys first, and @SECLEVEL=1 allows RSA keys and Diffie-Hellman fields
+from 1024 bits on, which are weak, where 2048 is the least otherwise. @SECLEVEL=0
+does no more than that, and 3 to 5 are not there.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
 Offer only these groups for the exchange of keys, or only these signature
@@ -913,7 +922,7 @@ Change nothing.
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
-4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7541, RFC 7628,
+4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
 RFC 7914, RFC 8018, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO

@@ -1,8 +1,8 @@
-//! The TLS 1.2 handshake (RFC 5246 section 7.3) with ephemeral keys on a
-//! curve (RFC 8422) and the extended master secret (RFC 7627).
+//! The TLS 1.2 handshake (RFC 5246 section 7.3) with the extended master secret
+//! (RFC 7627).
 use super::cert::Judge;
-use super::exchange::Secrets;
 use super::hello::{chosen, schemes, Reply};
+use super::premaster::Theirs;
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -69,10 +69,11 @@ pub(super) fn handshake(
     judge: Judge,
 ) -> io::Result<Agreed> {
     hs.older = true;
-    let (suite, curve) = reply.older_suite()?;
+    let suite = reply.older_suite()?;
     let mut protocol = None;
     let mut extended = false;
     let mut guarded = false;
+    let mut outside = false;
     let mut stapled = false;
     for &(kind, value) in &reply.extensions {
         match kind {
@@ -83,6 +84,8 @@ pub(super) fn handshake(
                 ensure(vector(&mut value, 1)?.contains(&0) && value.is_empty())?;
             }
             16 => protocol = Some(chosen(value, settings.protocols)?),
+            // Section 3 of RFC 7366: it means nothing for an AEAD.
+            22 if value.is_empty() && suite.mac > 0 => outside = true,
             23 if value.is_empty() => extended = true,
             0xff01 if value == [0] => guarded = true,
             _ => return Err(invalid("unexpected ServerHello extension")),
@@ -101,7 +104,7 @@ pub(super) fn handshake(
         // RFC 7627 section 5.3: both connections or neither.
         ensure(kept.suite == suite && kept.extended == extended)?;
         let randoms = [reply.random, random].concat();
-        let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms);
+        let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
         theirs(stream, hs, &mut rx, &kept.secret)?;
         let mut out = Vec::new();
@@ -127,46 +130,58 @@ pub(super) fn handshake(
 
     let certs = hs.next(stream, None, 11)?;
     let Shown { chain, .. } = Shown::read(&certs[4..], false, false)?;
-    let path = cert::trusted(&chain, (host, settings.unnamed), judge)?;
+    let path = cert::trusted(&chain, host, settings, judge)?;
     hs.log.extend(certs);
     let mut status = None;
-    let mut exchange = if stapled {
-        hs.next_one_of(stream, None, &[12, 22])?
-    } else {
-        hs.next(stream, None, 12)?
+    // With the server's own key, it has nothing to add to its certificate.
+    let after: &[u8] = match suite.by {
+        By::Rsa => &[13, 14],
+        _ => &[12],
     };
-    if exchange[0] == 22 {
+    let mut next = if stapled {
+        hs.next_one_of(stream, None, &[after, &[22]].concat())?
+    } else {
+        hs.next_one_of(stream, None, after)?
+    };
+    if next[0] == 22 {
         // A server can say that it has a status and then send none.
-        status = Some(super::stapled(&exchange[4..])?);
-        hs.log.extend(exchange);
-        exchange = hs.next(stream, None, 12)?;
+        status = Some(super::stapled(&next[4..])?);
+        hs.log.extend(next);
+        next = hs.next_one_of(stream, None, after)?;
     }
-    let mut body = &exchange[4..];
-    let whole = body;
-    ensure(number(&mut body, 1)? == 3)?;
-    let group = number(&mut body, 2)? as u16;
-    let key = vector(&mut body, 1)?;
-    let params = &whole[..whole.len() - body.len()];
-    let scheme = number(&mut body, 2)? as u16;
-    let signature = vector(&mut body, 2)?;
-    let offered = schemes(settings).contains(&scheme) && groups.contains(&group);
-    ensure(body.is_empty() && offered && curve == cert::curved(scheme))?;
     // RFC 8422 section 5.1: the groups are for the certificate as well.
     if cert::group(&chain).is_some_and(|own| !groups.contains(&own)) {
         return Err(Fault::Curve.into());
     }
-    let proof = cert::Proof {
-        modern: false,
-        scheme,
-        message: &[random, reply.random, params].concat(),
-        signature,
-    };
-    cert::proven(&chain, &proof)?;
-    let secrets = Secrets::new(&[group])?;
-    let shared = secrets.shared(group, key)?;
-    hs.log.extend(&exchange);
-
-    let mut next = hs.next_one_of(stream, None, &[13, 14])?;
+    let mut scheme = None;
+    let mut group = 0;
+    let half;
+    let shared;
+    if suite.by == By::Rsa {
+        (half, shared) = premaster::chosen(&chain)?;
+    } else {
+        let mut body = &next[4..];
+        let whole = body;
+        let theirs = Theirs::read(suite.by, &mut body)?;
+        let params = &whole[..whole.len() - body.len()];
+        let own = number(&mut body, 2)? as u16;
+        let signature = vector(&mut body, 2)?;
+        group = theirs.group();
+        let offered = schemes(settings).contains(&own) && (group == 0 || groups.contains(&group));
+        let curved = suite.by == By::Ecdsa;
+        ensure(body.is_empty() && offered && curved == cert::curved(own))?;
+        let proof = cert::Proof {
+            modern: false,
+            scheme: own,
+            message: &[random, reply.random, params].concat(),
+            signature,
+        };
+        cert::proven(&chain, &proof)?;
+        scheme = Some(own);
+        (half, shared) = theirs.answer(settings.short)?;
+        hs.log.extend(&next);
+        next = hs.next_one_of(stream, None, &[13, 14])?;
+    }
     let mut requested = None;
     if next[0] == 13 {
         let mut request = &next[4..];
@@ -192,7 +207,7 @@ pub(super) fn handshake(
         hs.say(&mut out, 3, &own)?;
         hs.log.extend(own);
     }
-    let own = message(16, &sized(1, &secrets.public(group)?));
+    let own = message(16, &half);
     hs.say(&mut out, 3, &own)?;
     hs.log.extend(own);
     let bits = suite.bits;
@@ -204,7 +219,8 @@ pub(super) fn handshake(
         hs.say(&mut out, 3, &verify)?;
         hs.log.extend(verify);
     }
-    let (tx, rx) = Traffic::older(suite, &master, &[reply.random, random].concat());
+    let randoms = [reply.random, random].concat();
+    let (tx, rx) = Traffic::older(suite, &master, &randoms, outside);
     let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
     hs.change(&mut out)?;
     ours(&mut out, hs, &mut tx, &master)?;
@@ -230,7 +246,7 @@ pub(super) fn handshake(
         },
         resumed: false,
         status,
-        scheme: Some(scheme),
+        scheme,
         path,
         early: 0,
     })

@@ -5,6 +5,8 @@ use super::revoked::Revocations;
 use super::{signature_algorithm, Certificate, Der};
 
 pub(crate) const FINE: u8 = 0;
+/// The uses of a server's key, of which one is enough: to sign, or to take a secret.
+const SERVER: u8 = 128 | 32;
 
 /// What a number says.
 pub(crate) fn text(code: u8) -> &'static str {
@@ -52,10 +54,14 @@ impl Certificate<'_> {
     pub(super) fn valid(&self, now: i64) -> bool {
         self.server && !self.strange && self.start <= now && now <= self.end
     }
+    /// Whether its key is shorter than what counts here.
+    fn weak(&self) -> bool {
+        !self.short && self.key.weak()
+    }
     /// Whether the key of `issuer` signed this one.
     pub(super) fn signed_by(&self, issuer: &Self) -> bool {
-        signature_algorithm(Der(self.algorithm))
-            .is_some_and(|alg| issuer.key.verifies(alg, self.signed, self.signature))
+        let algorithm = signature_algorithm(Der(self.algorithm)).filter(|_| !issuer.weak());
+        algorithm.is_some_and(|own| issuer.key.made(own, self.signed, self.signature))
     }
     fn issued_by(&self, issuer: &Self, now: i64, depth: u32, budget: &mut usize) -> bool {
         if self.issuer != issuer.subject
@@ -72,10 +78,15 @@ impl Certificate<'_> {
     }
 }
 
-fn parsed(raw: &[Vec<u8>]) -> Vec<Certificate<'_>> {
-    raw.iter()
-        .filter_map(|raw| Certificate::parse(raw))
-        .collect()
+fn parsed(raw: &[Vec<u8>], short: bool) -> Vec<Certificate<'_>> {
+    raw.iter().filter_map(|raw| one(raw, short)).collect()
+}
+/// A certificate for which a key of 1024 bits is enough, or not.
+fn one(raw: &[u8], short: bool) -> Option<Certificate<'_>> {
+    Some(Certificate {
+        short,
+        ..Certificate::parse(raw)?
+    })
 }
 
 /// Whether a chain, whose first certificate is that of the server, leads to one
@@ -86,11 +97,12 @@ pub(super) fn judge(
     anchors: &[Vec<u8>],
     lists: Option<&Revocations>,
     now: i64,
+    short: bool,
 ) -> Result<Vec<Vec<u8>>, u8> {
-    let certificates = parsed(chain.get(1..).unwrap_or_default());
-    let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
+    let certificates = parsed(chain.get(1..).unwrap_or_default(), short);
+    let leaf = chain.first().and_then(|raw| one(raw, short));
     let leaf = leaf.ok_or(20)?;
-    let roots = parsed(anchors);
+    let roots = parsed(anchors, short);
     let named = anchors.contains(&chain[0]);
     // Lists of revoked certificates have to go all the way up, to an authority
     // that answers for itself.
@@ -139,7 +151,7 @@ pub(super) fn path<'a, 'b>(
     named: bool,
     now: i64,
 ) -> Option<Vec<&'b Certificate<'a>>> {
-    if intermediates.len() > 15 || leaf.usage & 128 == 0 || !leaf.valid(now) || leaf.key.weak() {
+    if intermediates.len() > 15 || leaf.usage & SERVER == 0 || !leaf.valid(now) || leaf.weak() {
         return None;
     }
     if named {
@@ -183,7 +195,7 @@ pub(super) fn trouble(
     named: bool,
     now: i64,
 ) -> u8 {
-    if leaf.key.weak() {
+    if leaf.weak() {
         return 66;
     }
     let mut line = vec![leaf];
@@ -211,13 +223,13 @@ pub(super) fn trouble(
     if issuers.iter().any(|c| !c.ca || c.usage & 4 == 0) {
         return 79;
     }
-    if line.iter().any(|c| !c.server) || leaf.usage & 128 == 0 {
+    if line.iter().any(|c| !c.server) || leaf.usage & SERVER == 0 {
         return 26;
     }
     if issuers.iter().zip(0..).any(|(c, depth)| c.limit < depth) {
         return 25;
     }
-    if issuers.iter().any(|c| c.key.weak()) {
+    if issuers.iter().any(|c| c.weak()) {
         return 67;
     }
     for c in line.iter().rev() {

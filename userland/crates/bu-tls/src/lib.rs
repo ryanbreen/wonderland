@@ -1,6 +1,5 @@
-//! TLS client for versions 1.3 (RFC 8446) and 1.2 (RFC 5246). TLS 1.2 is
-//! limited to ECDHE key exchange and AEAD ciphers. Nothing older is offered,
-//! and no session is renegotiated.
+//! TLS client for versions 1.3 (RFC 8446) and 1.2 (RFC 5246). Nothing older is
+//! offered, and no session is renegotiated.
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod tests;
@@ -10,6 +9,7 @@ use std::sync::Arc;
 // Safe, portable portions of Breenix's FIPS 197, SP 800-38D, RFC 8439,
 // and RFC 7748 implementations, kept self-contained for the portable core.
 mod aes;
+mod cbc;
 mod cert;
 mod chacha;
 mod client;
@@ -30,6 +30,7 @@ mod older;
 pub mod pin;
 mod pkcs12;
 mod poly1305;
+mod premaster;
 mod record;
 mod rsa;
 mod session;
@@ -61,6 +62,8 @@ pub enum Fault {
     NoScheme,
     /// The key of the server's certificate is on a curve that was not offered.
     Curve,
+    /// The field that the server chose for a Diffie-Hellman exchange is too small.
+    Field,
 }
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
@@ -102,6 +105,7 @@ impl Fault {
         match Self::of(error) {
             Some(Self::Alert(_) | Self::Foreign | Self::Untrusted(Reason::Name)) => None,
             Some(Self::Curve) => Some(47),
+            Some(Self::Field) => Some(40),
             Some(Self::Unexpected) => Some(10),
             Some(Self::Cut) => Some(50),
             Some(Self::NoGroup | Self::NoScheme) => Some(80),
@@ -124,6 +128,7 @@ impl std::fmt::Display for Fault {
             Self::Unexpected => return f.write_str("unexpected TLS message"),
             Self::NoGroup => return f.write_str("no suitable groups"),
             Self::Curve => return f.write_str("wrong curve"),
+            Self::Field => return f.write_str("dh key too small"),
             Self::NoScheme => return f.write_str("no suitable signature algorithm"),
             Self::Alert(code) => *code,
         };

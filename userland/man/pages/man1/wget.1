@@ -367,9 +367,11 @@ and
 .B \-\-level
 to bound a download from a site that generates endless pages.
 A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
-HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305. Its
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305, and
+in TLS 1.2 also AES in CBC mode. Its
 key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or
-ffdhe3072, without the first and the last two in TLS 1.2. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
+ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a
+finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
 The handshake accepts up to 1 MiB and twelve certificates.
 The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots.
 Names must match a DNS or IP subject alternative name.

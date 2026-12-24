@@ -131,8 +131,10 @@ fn password(opts: &Options, side: Side) -> Option<Vec<u8>> {
     });
     given.last().map(<[u8]>::to_vec)
 }
-/// The certificate of --cert and the key of --key, which can share a file.
-fn identity(opts: &Options, side: Side) -> Result<Option<Identity>> {
+const WEAK: &str = "error:0A00018F:SSL routines::ee key too small";
+/// The certificate of --cert and the key of --key, which can share a file. `short`
+/// tells whether 1024 bits are enough for the key.
+fn identity(opts: &Options, side: Side, short: bool) -> Result<Option<Identity>> {
     let Some(value) = side.get(opts, "cert").filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
@@ -149,6 +151,10 @@ fn identity(opts: &Options, side: Side) -> Result<Option<Identity>> {
         b"DER" => true,
         b"P12" => {
             let found = package(&name, read(&name), password(opts, side))?;
+            if !short && found.weak() {
+                let text = "could not load PKCS12 client certificate, OpenSSL error";
+                return Err(message(58, format!("{text} {WEAK}")));
+            }
             return match &secret.to_ascii_uppercase()[..] {
                 b"PEM" | b"DER" | b"ENG" | b"PROV" | b"P12" => Ok(Some(found)),
                 _ => Err((58, "not supported file type for private key")),
@@ -203,9 +209,11 @@ fn identity(opts: &Options, side: Side) -> Result<Option<Identity>> {
     let text = text.ok_or_else(closed)?;
     let mut ask = || password(opts, side).or_else(crate::login::phrase);
     let found = Identity::open(&chain, &text, &mut ask);
+    if !short && found.as_ref().is_ok_and(Identity::weak) {
+        return Err(unread(WEAK));
+    }
     found.map(Some).map_err(|error| match error {
         IdentityError::Certificate => unread(wrong),
-        IdentityError::Weak => unread("error:0A00018F:SSL routines::ee key too small"),
         IdentityError::Key | IdentityError::Encrypted => closed(),
         IdentityError::Mismatch => (58, "Private key does not match the certificate public key"),
     })
@@ -498,12 +506,6 @@ pub(crate) fn recall(opts: &Options, peer: &Peer) -> Option<Box<Session>> {
         return None;
     }
     let session = peer.sessions.take(&Key::new(opts, peer))?;
-    // The reference keeps no protocol for a session of TLS 1.2.
-    let name = session
-        .protocol()
-        .filter(|_| session.version() == Version::Tls13);
-    let name = String::from_utf8_lossy(name.unwrap_or(b"-"));
-    trace::info(&format!("SSL reusing session with ALPN '{name}'"));
     Some(Box::new(session))
 }
 
@@ -535,10 +537,17 @@ pub(crate) fn resume(
     let (oldest, newest) = versions(opts, side)?;
     let limits = Limits::read(opts, side)?;
     let identity = if peer.own {
-        identity(opts, side)?
+        identity(opts, side, limits.short)?
     } else {
         None
     };
+    if let Some(session) = &session {
+        // The reference keeps no protocol for a session of TLS 1.2.
+        let name = session.protocol();
+        let name = name.filter(|_| session.version() == Version::Tls13);
+        let name = String::from_utf8_lossy(name.unwrap_or(b"-"));
+        trace::info(&format!("SSL reusing session with ALPN '{name}'"));
+    }
     if !peer.protocols.is_empty() {
         let offered = peer.protocols.join(&b","[..]);
         let offered = String::from_utf8_lossy(&offered);
@@ -588,6 +597,7 @@ pub(crate) fn resume(
         suites: &limits.suites,
         groups: &limits.groups.0,
         shares: &limits.groups.1,
+        short: limits.short,
         schemes: &limits.schemes,
         revoked: None,
         // What the certificate says of the name goes to the user.
@@ -668,6 +678,8 @@ struct Limits {
     /// Those to offer, and those to send a key for.
     groups: (Vec<u16>, Vec<u16>),
     schemes: Vec<u16>,
+    /// Whether keys of 1024 bits are enough.
+    short: bool,
 }
 impl Limits {
     fn read(opts: &Options, side: Side) -> Result<Self> {
@@ -686,15 +698,26 @@ impl Limits {
         if older.is_some() || modern.is_some() {
             // The list for one version leaves the suites of the other.
             for (list, version) in [(older, Version::Tls12), (modern, Version::Tls13)] {
-                let own = names::SUITES.iter().filter(|(_, v, _)| *v == version);
-                limits.suites.extend(match (list, version) {
-                    (None, _) => own.map(|(_, _, id)| *id).collect(),
+                let own = match (list, version) {
+                    (None, _) => names::usual(version),
                     (Some(list), Version::Tls12) => {
-                        names::older_suites(list).ok_or_else(|| bad("cipher list", list))?
+                        let own = names::older_suites(list);
+                        let own = own.ok_or_else(|| bad("cipher list", list))?;
+                        limits.short = own.1;
+                        own.0
                     }
                     (Some(list), Version::Tls13) => names::modern_suites(list)
                         .ok_or_else(|| bad("TLS 1.3 cipher suite", list))?,
-                });
+                };
+                limits.suites.extend(own);
+                if let Some(list) = list {
+                    let title = match version {
+                        Version::Tls12 => "Cipher",
+                        Version::Tls13 => "TLS 1.3 cipher",
+                    };
+                    let list = String::from_utf8_lossy(list);
+                    trace::info(&format!("{title} selection: {list}"));
+                }
             }
         }
         if let Some(list) = given("curves") {

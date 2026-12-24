@@ -1,16 +1,33 @@
 //! The record layers of TLS 1.3 (RFC 8446 sections 5 and 7) and of TLS 1.2
-//! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905). The
-//! AEAD inputs are at most one TLS record.
+//! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905) or CBC.
+//! The inputs are at most one TLS record.
+use super::cbc::Cbc;
 use super::*;
 
 /// A cipher and a hash. TLS 1.3 names the two alone, and TLS 1.2 also names
-/// the kind of certificate.
+/// the key exchange and the kind of certificate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Suite {
     pub(super) id: u16,
     pub(super) kind: Kind,
-    /// The bits of the SHA-2 hash.
+    /// The bits of the SHA-2 hash that keys come from.
     pub(super) bits: usize,
+    /// The bits of the hash of each record's HMAC, or 0 with an AEAD.
+    pub(super) mac: usize,
+    pub(super) by: By,
+}
+/// How two sides come to a secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum By {
+    /// Extensions of TLS 1.3 tell that.
+    Apart,
+    /// On a curve, signed with a key on a curve or with RSA (RFC 8422).
+    Ecdsa,
+    Curve,
+    /// In a field that the server chooses, signed with RSA.
+    Field,
+    /// The client chooses it, and encrypts it with the server's key.
+    Rsa,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -37,7 +54,26 @@ impl Kind {
     }
 }
 const fn suite(id: u16, kind: Kind, bits: usize) -> Suite {
-    Suite { id, kind, bits }
+    aead(id, kind, bits, By::Apart)
+}
+const fn aead(id: u16, kind: Kind, bits: usize, by: By) -> Suite {
+    Suite {
+        id,
+        kind,
+        bits,
+        mac: 0,
+        by,
+    }
+}
+/// With CBC, and with this HMAC.
+const fn cbc(id: u16, kind: Kind, mac: usize, by: By) -> Suite {
+    Suite {
+        id,
+        kind,
+        bits: if mac == 384 { 384 } else { 256 },
+        mac,
+        by,
+    }
 }
 pub(super) const AES: Suite = suite(0x1301, Kind::Aes128, 256);
 /// The TLS 1.3 suites (RFC 8446 appendix B.4), in the order of preference.
@@ -46,32 +82,70 @@ pub(super) const MODERN: [Suite; 3] = [
     AES,
     suite(0x1302, Kind::Aes256, 384),
 ];
-/// The ECDHE suites with an AEAD (RFC 5289 section 3.2 and RFC 7905 section
-/// 2), and whether the server's certificate has an elliptic curve key.
-pub(super) const OLDER: [(Suite, bool); 6] = [
-    (suite(0xcca9, Kind::ChaCha, 256), true),
-    (suite(0xcca8, Kind::ChaCha, 256), false),
-    (suite(0xc02b, Kind::Aes128, 256), true),
-    (suite(0xc02f, Kind::Aes128, 256), false),
-    (suite(0xc02c, Kind::Aes256, 384), true),
-    (suite(0xc030, Kind::Aes256, 384), false),
+/// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 7905, and
+/// RFC 8422 section 6). ChaCha20 comes first, as it is the fastest here, then
+/// what keeps past connections closed, and then CBC and the server's own key.
+pub(super) const OLDER: [Suite; 27] = [
+    aead(0xcca9, Kind::ChaCha, 256, By::Ecdsa),
+    aead(0xcca8, Kind::ChaCha, 256, By::Curve),
+    aead(0xccaa, Kind::ChaCha, 256, By::Field),
+    aead(0xc02c, Kind::Aes256, 384, By::Ecdsa),
+    aead(0xc030, Kind::Aes256, 384, By::Curve),
+    aead(0x009f, Kind::Aes256, 384, By::Field),
+    aead(0xc02b, Kind::Aes128, 256, By::Ecdsa),
+    aead(0xc02f, Kind::Aes128, 256, By::Curve),
+    aead(0x009e, Kind::Aes128, 256, By::Field),
+    cbc(0xc024, Kind::Aes256, 384, By::Ecdsa),
+    cbc(0xc028, Kind::Aes256, 384, By::Curve),
+    cbc(0x006b, Kind::Aes256, 256, By::Field),
+    cbc(0xc023, Kind::Aes128, 256, By::Ecdsa),
+    cbc(0xc027, Kind::Aes128, 256, By::Curve),
+    cbc(0x0067, Kind::Aes128, 256, By::Field),
+    cbc(0xc00a, Kind::Aes256, 160, By::Ecdsa),
+    cbc(0xc014, Kind::Aes256, 160, By::Curve),
+    cbc(0x0039, Kind::Aes256, 160, By::Field),
+    cbc(0xc009, Kind::Aes128, 160, By::Ecdsa),
+    cbc(0xc013, Kind::Aes128, 160, By::Curve),
+    cbc(0x0033, Kind::Aes128, 160, By::Field),
+    aead(0x009d, Kind::Aes256, 384, By::Rsa),
+    aead(0x009c, Kind::Aes128, 256, By::Rsa),
+    cbc(0x003d, Kind::Aes256, 256, By::Rsa),
+    cbc(0x003c, Kind::Aes128, 256, By::Rsa),
+    cbc(0x0035, Kind::Aes256, 160, By::Rsa),
+    cbc(0x002f, Kind::Aes128, 160, By::Rsa),
 ];
 
 pub(super) fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {
-    let mut d = bu_hash::new("sha2", Some(bits)).unwrap();
+    let (name, length) = match bits {
+        160 => ("sha1", None),
+        _ => ("sha2", Some(bits)),
+    };
+    let mut d = bu_hash::new(name, length).unwrap();
     d.update(bytes);
     d.finish()
 }
 
-// RFC 2104. Each key here fits one block of the hash.
-pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
+/// What goes ahead of the text in the inner and the outer hash of RFC 2104.
+pub(super) fn pads(bits: usize, key: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let block = if bits > 256 { 128 } else { 64 };
+    // The secret of a field can be longer.
+    let short;
+    let key = if key.len() > block {
+        short = hash(bits, key);
+        &short
+    } else {
+        key
+    };
     let mut inner = vec![0x36; block];
     let mut outer = vec![0x5c; block];
     for (i, b) in key.iter().enumerate() {
         inner[i] ^= b;
         outer[i] ^= b;
     }
+    (inner, outer)
+}
+pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let (mut inner, mut outer) = pads(bits, key);
     inner.extend(msg);
     outer.extend(hash(bits, &inner));
     hash(bits, &outer)
@@ -116,6 +190,8 @@ pub(super) fn prf(bits: usize, secret: &[u8], name: &[u8], seed: &[u8], size: us
 pub(super) enum Cipher {
     Aes(aes::Aes),
     ChaCha([u8; 32]),
+    /// This makes and reads whole records of TLS 1.2, and has no tags.
+    Cbc(Cbc),
 }
 impl Cipher {
     pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
@@ -140,6 +216,7 @@ impl Cipher {
                     }
                 }
             }
+            Self::Cbc(_) => {}
         }
     }
     fn tag(&self, nonce: &[u8; 12], aad: &[u8], data: &[u8]) -> [u8; 16] {
@@ -168,6 +245,7 @@ impl Cipher {
                 }
                 block
             }
+            Self::Cbc(_) => [0; 16],
         }
     }
     pub(super) fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
@@ -216,7 +294,8 @@ pub(super) fn frame(
         return Err(Fault::Foreign.into());
     }
     let len = u16::from_be_bytes([header[3], header[4]]) as usize;
-    ensure(len <= 16640 && len > 0)?;
+    // TLS 1.2 allows the most (RFC 5246 section 6.2.3).
+    ensure(len <= 18432 && len > 0)?;
     let mut body = vec![0; len];
     r.read_exact(&mut body)?;
     Ok((header, body))
@@ -240,18 +319,33 @@ impl Traffic {
         self
     }
     /// The client's and the server's keys of TLS 1.2 (RFC 5246 section 6.3).
-    pub(super) fn older(suite: Suite, master: &[u8], randoms: &[u8]) -> (Self, Self) {
-        let (key, salt) = (suite.kind.key(), suite.kind.salt());
-        let size = 2 * (key + salt);
+    /// `outside` is whether an HMAC is over what is encrypted (RFC 7366).
+    pub(super) fn older(
+        suite: Suite,
+        master: &[u8],
+        randoms: &[u8],
+        outside: bool,
+    ) -> (Self, Self) {
+        let (key, mac) = (suite.kind.key(), suite.mac / 8);
+        let salt = if mac > 0 { 0 } else { suite.kind.salt() };
+        let size = 2 * (mac + key + salt);
         let block = prf(suite.bits, master, b"key expansion", randoms, size);
-        let (keys, salts) = block.split_at(2 * key);
-        let side = |n: usize| Self {
-            suite,
-            secret: None,
-            iv: salts[n * salt..][..salt].to_vec(),
-            cipher: Cipher::new(suite.kind, &keys[n * key..][..key]),
-            seq: 0,
-            watch: None,
+        let (macs, keys) = block.split_at(2 * mac);
+        let (keys, salts) = keys.split_at(2 * key);
+        let side = |n: usize| {
+            let (mac, key) = (&macs[n * mac..][..mac], &keys[n * key..][..key]);
+            let cipher = match suite.mac {
+                0 => Cipher::new(suite.kind, key),
+                bits => Cipher::Cbc(Cbc::new(key, mac, bits, outside)),
+            };
+            Self {
+                suite,
+                secret: None,
+                iv: salts[n * salt..][..salt].to_vec(),
+                cipher,
+                seq: 0,
+                watch: None,
+            }
         };
         (side(0), side(1))
     }
@@ -287,6 +381,9 @@ impl Traffic {
         let size = usize::from(u16::from_be_bytes([header[3], header[4]]));
         if self.secret.is_some() {
             return header[..3] == [23, 3, 3] && (17..=16401).contains(&size);
+        }
+        if let Cipher::Cbc(cbc) = &self.cipher {
+            return header[1..3] == [3, 3] && cbc.fits(size);
         }
         let front = self.explicit();
         header[1..3] == [3, 3] && (front + 16..=front + 16400).contains(&size)
@@ -331,6 +428,10 @@ impl Traffic {
             let tag = self.cipher.seal(&nonce, &out, &mut data);
             out.extend(&data);
             out.extend(tag);
+        } else if let Cipher::Cbc(cbc) = &self.cipher {
+            let data = cbc.seal(count, kind, plain)?;
+            out = vec![kind, 3, 3];
+            out.extend(sized(2, &data));
         } else {
             let tag = self
                 .cipher
@@ -391,6 +492,11 @@ impl Traffic {
         let front = self.explicit();
         ensure(self.fits(&hdr))?;
         let (mut nonce, count) = self.nonce()?;
+        if let Cipher::Cbc(cbc) = &self.cipher {
+            let data = cbc.open(count, hdr[0], data)?;
+            ensure(data.len() <= 16384)?;
+            return Ok((hdr[0], data));
+        }
         if front > 0 {
             // The server chooses this part (RFC 5288 section 3).
             nonce[4..].copy_from_slice(&data[..front]);
@@ -402,7 +508,7 @@ impl Traffic {
     }
 }
 /// The associated data of a TLS 1.2 record (RFC 5246 section 6.2.3.3).
-fn associated(count: [u8; 8], kind: u8, size: usize) -> Vec<u8> {
+pub(super) fn associated(count: [u8; 8], kind: u8, size: usize) -> Vec<u8> {
     let mut out = count.to_vec();
     out.extend([kind, 3, 3]);
     out.extend((size as u16).to_be_bytes());

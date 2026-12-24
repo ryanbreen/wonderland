@@ -162,6 +162,7 @@ fn named(error: &io::Error) -> Option<String> {
         }
         Some(Fault::Foreign) => (0x10b, "wrong version number".into()),
         Some(Fault::Curve) => (0x17a, "wrong curve".into()),
+        Some(Fault::Field) => (0x18a, "dh key too small".into()),
         Some(Fault::NoGroup) => (0x127, "no suitable groups".into()),
         Some(Fault::NoScheme) => (0x76, "no suitable signature algorithm".into()),
         Some(Fault::Unexpected) => (0xf4, "unexpected message".into()),

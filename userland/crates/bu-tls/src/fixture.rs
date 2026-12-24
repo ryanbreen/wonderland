@@ -113,6 +113,13 @@ pub fn key() -> Vec<u8> {
     )
 }
 
+/// A certificate like `identity`, with an RSA key, for the clients of TLS 1.2 that
+/// want one. tests/data/generate.sh made it.
+fn rsa() -> io::Result<Identity> {
+    let text = include_bytes!("../tests/data/site.pem");
+    Identity::read(text, text).map_err(io::Error::other)
+}
+
 /// What a fixture server chooses.
 #[derive(Clone, Copy)]
 pub struct Site<'a> {
@@ -183,6 +190,10 @@ struct Offer {
     suites: Vec<u8>,
     modern: bool,
     extended: bool,
+    /// Whether it knows the points of curves.
+    points: bool,
+    /// Whether it wants the HMAC of CBC over what is encrypted.
+    outside: bool,
     protocols: Vec<Vec<u8>>,
     schemes: Vec<u8>,
     groups: Vec<u16>,
@@ -225,6 +236,8 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                     offer.protocols.push(vector(&mut list, 1)?.to_vec());
                 }
             }
+            11 => offer.points = true,
+            22 => offer.outside = true,
             23 => offer.extended = true,
             41 => {
                 let mut list = vector(&mut val, 2)?;
@@ -565,6 +578,15 @@ pub(crate) fn blank(version: Version, suite: Suite) -> Session {
     }
 }
 
+/// The suite for a certificate, and the scheme to sign with.
+fn older_suite(site: &Site, own: &Identity, client: &Offer) -> io::Result<(Suite, u16)> {
+    let scheme = own.scheme(&client.schemes, false);
+    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+    let curved = cert::curved(scheme);
+    let mut fits = OLDER.to_vec();
+    fits.retain(|suite| (suite.by == By::Ecdsa) == curved);
+    Ok((client.suite(site, fits)?, scheme))
+}
 fn accept_older<S: Local>(
     mut stream: S,
     site: &Site,
@@ -573,11 +595,14 @@ fn accept_older<S: Local>(
     client: Offer,
 ) -> io::Result<Server<S>> {
     hs.older = true;
-    let scheme = own.scheme(&client.schemes, false);
-    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
-    let curve = matches!(scheme, 0x403 | 0x503);
-    let fits = OLDER.into_iter().filter(|(_, ecdsa)| *ecdsa == curve);
-    let suite = client.suite(site, fits.map(|(suite, _)| suite))?;
+    let spare = rsa()?;
+    let mut own = own;
+    let mut choice = older_suite(site, own, &client);
+    if choice.is_err() && site.identity.is_none() {
+        own = &spare;
+        choice = older_suite(site, own, &client);
+    }
+    let (suite, scheme) = choice?;
     let protocol = client.protocol(site);
     let extended = site.extended && client.extended;
     let mut random = random::<32>()?;
@@ -585,7 +610,14 @@ fn accept_older<S: Local>(
         random[24..].copy_from_slice(&ending);
     }
     let mut ext = extension(0xff01, &[0]);
-    ext.extend(extension(11, &[1, 0]));
+    if client.points {
+        ext.extend(extension(11, &[1, 0]));
+    }
+    // A site without the one lacks the other too.
+    let outside = site.extended && client.outside && suite.mac > 0;
+    if outside {
+        ext.extend(extension(22, &[]));
+    }
     if extended {
         ext.extend(extension(23, &[]));
     }
@@ -597,7 +629,7 @@ fn accept_older<S: Local>(
         hs.log.extend(hello(&random, &kept.name, suite, &ext));
         plain(&mut stream, &hs.log[start..])?;
         let randoms = [&random[..], &client.random].concat();
-        let (mut rx, mut tx) = Traffic::older(suite, &kept.secret, &randoms);
+        let (mut rx, mut tx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let own = older::finished(suite.bits, &kept.secret, "server", &hs.log);
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
         let own = message(20, &own);
@@ -645,14 +677,26 @@ fn accept_older<S: Local>(
     }
     let first = client.groups.first().copied();
     let first = first.filter(|_| !client.groups.contains(&X25519));
-    let group = site.group.or(first).unwrap_or(X25519);
+    let mut group = site.group.or(first).unwrap_or(X25519);
     let secrets = Secrets::new(&[group])?;
-    let mut exchange = vec![3];
-    exchange.extend(group.to_be_bytes());
-    exchange.extend(sized(1, &secrets.public(group)?));
-    let text = [&client.random[..], &random, &exchange].concat();
-    exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
-    hs.log.extend(message(12, &exchange));
+    let field = dh::Secret::named(2048)?;
+    let mut exchange = match suite.by {
+        By::Field => {
+            let [modulus, base] = field.field();
+            [modulus, base, &field.public()]
+                .map(|own| sized(2, own))
+                .concat()
+        }
+        _ => {
+            let own = sized(1, &secrets.public(group)?);
+            [&[3], &group.to_be_bytes()[..], &own].concat()
+        }
+    };
+    if suite.by != By::Rsa {
+        let text = [&client.random[..], &random, &exchange].concat();
+        exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+        hs.log.extend(message(12, &exchange));
+    }
     if site.asks {
         let mut ask = vec![2, 64, 1];
         ask.extend(sized(2, &schemes()));
@@ -670,8 +714,18 @@ fn accept_older<S: Local>(
     }
     let exchange = hs.next(&mut stream, None, 16)?;
     let mut body = &exchange[4..];
-    let shared = secrets.shared(group, vector(&mut body, 1)?)?;
-    ensure(body.is_empty())?;
+    let shared = match suite.by {
+        By::Rsa => own.opened(vector(&mut body, 2)?),
+        By::Field => field.shared(vector(&mut body, 2)?).map(premaster::bare),
+        _ => Some(secrets.shared(group, vector(&mut body, 1)?)?),
+    };
+    let shared = shared.ok_or_else(|| invalid("no secret from the client"))?;
+    ensure(
+        body.is_empty() && (suite.by != By::Rsa || shared.len() == 48 && shared[..2] == [3, 3]),
+    )?;
+    if matches!(suite.by, By::Rsa | By::Field) {
+        group = 0;
+    }
     hs.log.extend(&exchange);
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
@@ -682,7 +736,7 @@ fn accept_older<S: Local>(
         hs.log.extend(verify);
     }
     let randoms = [&random[..], &client.random].concat();
-    let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms);
+    let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms, outside);
     let (header, data) = frame(&mut stream, |_| ())?;
     ensure(header[0] == 20 && data == [1])?;
     let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
@@ -802,7 +856,7 @@ mod tests {
     fn every_suite_in_both_versions() {
         let rsa = cert::tests::rsa_identity();
         let modern = MODERN.map(|suite| (suite.id, Version::Tls13, false));
-        let older = OLDER.map(|(suite, curve)| (suite.id, Version::Tls12, !curve));
+        let older = OLDER.map(|suite| (suite.id, Version::Tls12, suite.by != By::Ecdsa));
         for (id, version, rsa_key) in modern.into_iter().chain(older) {
             for extended in [true, false] {
                 let site = Site {
@@ -847,6 +901,11 @@ mod tests {
             let (id, other) = match version {
                 Version::Tls13 => ([0x1302], 0x1301),
                 Version::Tls12 => ([0xc02c], 0xc02b),
+            };
+            let curve = Identity::read(&identity(), &key()).unwrap();
+            let site = |newest, suite, group| Site {
+                identity: Some(&curve),
+                ..site(newest, suite, group)
             };
             // The certificate of the fixture has a key on P-256.
             let groups = [P384, P256];

@@ -155,7 +155,7 @@ fn issuer_key_and_name_and_validity_are_required() {
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
     let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
-        path::judge(chain, roots, None, now).map(|path| path.len())
+        path::judge(chain, roots, None, now, false).map(|path| path.len())
     };
     assert_eq!(judge(&chain, &roots, now), Ok(2));
     assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
@@ -276,7 +276,7 @@ fn lists_that_revoke() {
     let judge = |names: &[usize], root: &[Vec<u8>]| {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
-        path::judge(&chain, root, Some(&lists), 1_800_000_000).map(|_| ())
+        path::judge(&chain, root, Some(&lists), 1_800_000_000, false).map(|_| ())
     };
     for (names, verdict) in [
         (&[0, 1][..], Ok(())),

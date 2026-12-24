@@ -22,8 +22,6 @@ enum Private {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdentityError {
     Certificate,
-    /// The key of the certificate is too short to count.
-    Weak,
     Key,
     /// The key needs a password.
     Encrypted,
@@ -34,7 +32,6 @@ impl std::fmt::Display for IdentityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Certificate => "no usable certificate",
-            Self::Weak => "the key of the certificate is too short",
             Self::Key => "no usable private key",
             Self::Encrypted => "the private key is encrypted",
             Self::Mismatch => "the private key does not belong to the certificate",
@@ -183,14 +180,17 @@ impl Identity {
         let own = chain.first().and_then(|raw| leaf_key(raw));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
-        if own.weak() {
-            return Err(IdentityError::Weak);
-        }
         let key = Private::read(key, ask)?;
         if !key.fits(own) {
             return Err(IdentityError::Mismatch);
         }
         Ok(Self { chain, key })
+    }
+
+    /// Whether its key is shorter than what most servers count.
+    pub fn weak(&self) -> bool {
+        let own = self.chain.first().and_then(|raw| leaf_key(raw));
+        own.is_none_or(|own| own.weak())
     }
 
     /// What a scheme means for this key, or None if the two do not go together.
@@ -210,6 +210,19 @@ impl Identity {
             .chunks_exact(2)
             .map(|s| u16::from_be_bytes([s[0], s[1]]))
             .find(|scheme| self.algorithm(*scheme, modern).is_some())
+    }
+
+    /// Read what a client encrypted with this RSA key (RFC 8017 section 7.2.2). A
+    /// real server must not tell whether that went well (RFC 5246 section 7.4.7.1).
+    #[cfg(any(test, feature = "fixture"))]
+    pub(super) fn opened(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let Private::Rsa(key) = &self.key else {
+            return None;
+        };
+        let text = key.sign(sealed);
+        let text = text.strip_prefix(&[0, 2])?;
+        let end = text.iter().position(|b| *b == 0).filter(|end| *end >= 8)?;
+        Some(text[end + 1..].to_vec())
     }
 
     /// Sign with a scheme that `scheme` chose.
