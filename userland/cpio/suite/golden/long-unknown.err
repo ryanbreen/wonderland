@@ -1,0 +1,2 @@
+{prog}: unrecognized option '--bogus'
+Try '{prog} --help' or 'cpio --usage' for more information.

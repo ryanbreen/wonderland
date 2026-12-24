@@ -111,7 +111,7 @@ class RecordsTest(unittest.TestCase):
     def test_verified_refusals_are_named(self):
         records = self.base / "records"
         records.mkdir()
-        for command, case, flags in [("tar", "acls", ["--acls", "-t"]), ("stty", "input", [])]:
+        for command, case, flags in [("which", "aliases", ["-i"]), ("stty", "input", [])]:
             options = {"daily": flags[1:], "full": flags, "by_case": {case: flags}}
             record = dict(program=command, passed=1, failed=0, unsupported=0, options=options,
                           cases=[dict(id=case, status="pass", detail=None)],
@@ -131,7 +131,7 @@ class RecordsTest(unittest.TestCase):
         result = self.script("release-page.py", manifest, "--out", self.base / "out")
         self.assertEqual(result.returncode, 0, result.stderr)
         page = (self.base / "out/index.html").read_text()
-        self.assertIn("--acls (tested refusal)", page)
+        self.assertIn("-i (tested refusal)", page)
         self.assertIn("iuclc (host terminal rejects this mode)", page)
         self.assertIn("<td>man</td><td>3/3</td><td>3/7</td>", page)
         for flag in ("-t", "-H", "-X", "-Z"):

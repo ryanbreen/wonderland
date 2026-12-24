@@ -208,10 +208,11 @@ impl<'a> Extra<'a> {
 }
 
 // §§4.4.4–5 and 7. Bit 3 permits placeholder lengths in the local header.
-const DESCRIPTOR: u16 = 1 << 3;
+pub(super) const DESCRIPTOR: u16 = 1 << 3;
 fn supported(flags: u16, method: u16) -> Result<()> {
-    if flags & (1 | 1 << 6 | 1 << 13) != 0 || method == 99 {
-        return Err(bad("ZIP encryption is not supported"));
+    // Strong encryption, a masked directory, and AES.
+    if flags & (1 << 6 | 1 << 13) != 0 || method == 99 {
+        return Err(bad("strong ZIP encryption is not supported"));
     }
     match method {
         0 | 8 | 12 | 14 | 95 => Ok(()),
@@ -436,9 +437,16 @@ impl Member {
         if !same && !loose {
             return Err(bad("inconsistent ZIP CRC"));
         }
-        if !agrees(size, self.size)
+        let sealed = self.flags & crypt::ENCRYPTED != 0;
+        let data = if sealed {
+            self.compressed.checked_sub(crypt::HEADER)
+        } else {
+            Some(self.compressed)
+        };
+        if data.is_none()
+            || !agrees(size, self.size)
             || !agrees(packed, self.compressed)
-            || self.method == 0 && self.size != self.compressed
+            || self.method == 0 && data != Some(self.size)
         {
             return Err(bad("inconsistent ZIP sizes"));
         }

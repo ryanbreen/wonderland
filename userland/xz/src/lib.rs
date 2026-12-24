@@ -33,10 +33,13 @@ struct Command {
     stdout: bool,
     keep: bool,
     files: Vec<OsString>,
-    names: Option<(Option<OsString>, u8)>,
+    /// The list of --files, or none for standard input, and what ends a name.
+    /// It is opened once, since a pipe cannot be read again.
+    names: Option<(Option<(OsString, File)>, u8)>,
     suffix: Option<OsString>,
     force: bool,
     sparse: bool,
+    sync: bool,
     robot: bool,
     no_warn: bool,
     no_adjust: bool,
@@ -47,14 +50,16 @@ struct Command {
     decode: usize,
     blocks: Vec<usize>,
 }
+fn suffixed(suffix: &[u8]) -> io::Error {
+    let suffix = String::from_utf8_lossy(suffix);
+    io::Error::other(format!("File already has '{suffix}' suffix, skipping"))
+}
 fn target(path: &Path, cmd: &Command) -> io::Result<OsString> {
     let name = path.as_os_str().as_bytes();
     if let Some(suffix) = &cmd.suffix {
         if cmd.mode == Mode::Compress {
             if name.ends_with(suffix.as_bytes()) {
-                return Err(io::Error::other(
-                    "File already has a compressed suffix, skipping",
-                ));
+                return Err(suffixed(suffix.as_bytes()));
             }
             let mut dest = path.as_os_str().to_owned();
             dest.push(suffix);
@@ -72,10 +77,8 @@ fn target(path: &Path, cmd: &Command) -> io::Result<OsString> {
         } else {
             (".xz", ".txz")
         };
-        if name.ends_with(suffix.as_bytes()) || name.ends_with(tar.as_bytes()) {
-            return Err(io::Error::other(
-                "File already has a compressed suffix, skipping",
-            ));
+        if let Some(old) = [suffix, tar].iter().find(|s| name.ends_with(s.as_bytes())) {
+            return Err(suffixed(old.as_bytes()));
         }
         let mut result = path.as_os_str().to_owned();
         result.push(suffix);
@@ -106,10 +109,16 @@ struct Sparse<'a> {
 }
 impl Write for Sparse<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if data.len() >= 4096 && data.iter().all(|&b| b == 0) {
-            self.file.seek(SeekFrom::Current(data.len() as i64))?;
-        } else {
-            self.file.write_all(data)?
+        // Leave a hole for each whole page of zeros.
+        let first = (self.len.next_multiple_of(4096) - self.len) as usize;
+        let (head, pages) = data.split_at(first.min(data.len()));
+        self.file.write_all(head)?;
+        for run in pages.chunks(4096) {
+            if run.len() == 4096 && run.iter().all(|&b| b == 0) {
+                self.file.seek(SeekFrom::Current(4096))?;
+            } else {
+                self.file.write_all(run)?
+            }
         }
         self.len += data.len() as u64;
         Ok(data.len())
@@ -193,14 +202,33 @@ struct Output<W> {
 }
 impl<W: Write> Write for Output<W> {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        let n = self.inner.write(b)?;
+        let n = self.inner.write(b).map_err(Unwritten::from)?;
         self.count += n as u64;
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
+        Ok(self.inner.flush().map_err(Unwritten::from)?)
     }
 }
+/// A failure of the output, which messages tell from one of the input.
+#[derive(Debug)]
+struct Unwritten(io::Error);
+impl From<io::Error> for Unwritten {
+    fn from(e: io::Error) -> Self {
+        Self(e)
+    }
+}
+impl From<Unwritten> for io::Error {
+    fn from(e: Unwritten) -> Self {
+        Self::new(e.0.kind(), e)
+    }
+}
+impl std::fmt::Display for Unwritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Write error: {}", bu_diag::file_error(&self.0))
+    }
+}
+impl std::error::Error for Unwritten {}
 fn convert(
     input: impl Read + Send + 'static,
     output: impl Write,
@@ -244,11 +272,51 @@ fn convert(
         })?;
         writeln!(
             err,
-            ": {} / {} = {}",
+            ": {} / {} {}",
             report::size(packed),
             report::size(unpacked),
-            report::ratio(packed, unpacked)
+            match report::ratio(packed, unpacked).as_str() {
+                "---" => "> 9.999".into(),
+                ratio => format!("= {ratio}"),
+            }
         )?;
+    }
+    Ok(())
+}
+
+/// Refuse what the reference leaves alone. xz(1), DESCRIPTION, skipped files.
+fn check(path: &Path, cmd: &Command) -> io::Result<()> {
+    let refuse = |why: &str| Err(io::Error::other(format!("{why}, skipping")));
+    if path.as_os_str().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Empty filename, skipping",
+        ));
+    }
+    let writes = matches!(cmd.mode, Mode::Compress | Mode::Decode) && !cmd.stdout;
+    let strict = writes && !cmd.keep && !cmd.force;
+    let meta = if strict {
+        fs::symlink_metadata(path)?
+    } else {
+        fs::metadata(path)?
+    };
+    if meta.is_dir() {
+        return refuse("Is a directory");
+    }
+    if meta.is_symlink() {
+        return refuse("Is a symbolic link");
+    }
+    if (writes || cmd.mode == Mode::List) && !meta.is_file() {
+        return refuse("Not a regular file");
+    }
+    if strict && meta.mode() & 0o6000 != 0 {
+        return refuse("File has setuid or setgid bit set");
+    }
+    if strict && meta.mode() & 0o1000 != 0 {
+        return refuse("File has sticky bit set");
+    }
+    if strict && meta.nlink() > 1 {
+        return refuse("Input file has more than one hard link");
     }
     Ok(())
 }
@@ -273,6 +341,7 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
         }
         return convert(io::stdin(), io::stdout().lock(), cmd, meter, path);
     }
+    check(path, cmd)?;
     if cmd.mode == Mode::Test {
         return convert(File::open(path)?, io::sink(), cmd, meter, path);
     }
@@ -285,14 +354,6 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     } else {
         link.clone()
     };
-    if !meta.is_file() {
-        return Err(io::Error::other("Not a regular file, skipping"));
-    }
-    if !cmd.keep && !cmd.force && (meta.nlink() != 1 || meta.mode() & 0o7000 != 0) {
-        return Err(io::Error::other(
-            "Multiple links or special mode bits, skipping",
-        ));
-    }
     let dest = match target(path, cmd) {
         Err(warning) if cmd.mode == Mode::Decode => {
             bu_xz::check_format(File::open(path)?, cmd.opt)?;
@@ -334,7 +395,10 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
                 .set_accessed(src.accessed()?)
                 .set_modified(src.modified()?),
         )?;
-        out.sync_all()
+        if cmd.sync {
+            out.sync_all()?;
+        }
+        Ok(())
     })();
     drop(out);
     if let Err(e) = result {
@@ -372,18 +436,24 @@ impl Run<'_> {
                 self.status = 1;
                 return;
             }
-            self.totals.add(path, self.cmd)
+            check(Path::new(path), self.cmd).and_then(|()| self.totals.add(path, self.cmd))
         } else {
             process(Path::new(path), self.cmd, &mut self.meter)
         };
-        if let Err(e) = result {
-            self.diagnose(path, e)
+        match result {
+            Ok(()) => {}
+            Err(e) if e.get_ref().is_some_and(|e| e.is::<report::Unprinted>()) => {
+                eprintln!("{}: {e}", self.name);
+                self.status = 1;
+            }
+            Err(e) => self.diagnose(path, e),
         }
     }
     fn diagnose(&mut self, path: &OsStr, e: io::Error) {
         let name = self.name;
         let msg = bu_diag::file_error(&e);
-        let warning = msg.ends_with(", skipping");
+        // An empty name is an error, whatever its message says.
+        let warning = msg.ends_with(", skipping") && e.kind() != io::ErrorKind::InvalidInput;
         if !warning {
             self.status = 1
         } else if self.status != 1 && !self.cmd.no_warn {
@@ -392,17 +462,25 @@ impl Run<'_> {
         if self.cmd.verbose < -1 || (warning && self.cmd.verbose < 0) {
             return;
         }
+        // A reader that has gone away wants no message.
+        if e.kind() == io::ErrorKind::BrokenPipe {
+            return;
+        }
         let mut err = io::stderr().lock();
-        if msg.starts_with("BCJ ") {
+        if msg.starts_with("BCJ ") || path.is_empty() {
             let _ = writeln!(err, "{name}: {msg}");
             return;
         }
         let _ = write!(err, "{name}: ");
-        let destination = (e.kind() == io::ErrorKind::AlreadyExists)
+        let unwritten = e.get_ref().is_some_and(|e| e.is::<Unwritten>());
+        let console = unwritten && (path == "-" || self.cmd.stdout);
+        let destination = (unwritten || e.kind() == io::ErrorKind::AlreadyExists)
             .then(|| target(Path::new(path), self.cmd).ok())
             .flatten();
         let operand = destination.as_deref().unwrap_or(path);
-        let _ = err.write_all(if path == "-" {
+        let _ = err.write_all(if console {
+            b"(stdout)"
+        } else if path == "-" {
             b"(stdin)"
         } else {
             operand.as_bytes()
@@ -414,15 +492,15 @@ impl Run<'_> {
         {
             let _ = writeln!(
                 err,
-                "{name}: {} MiB of memory is required. The limit is {} MiB.",
+                "{name}: {} MiB of memory is required. The limit is {}.",
                 need.0.div_ceil(MIB),
-                self.cmd.opt.memory.div_ceil(MIB)
+                options::limit(self.cmd.opt.memory)
             );
         }
     }
-    fn names(&mut self, path: Option<&OsStr>, sep: u8) -> io::Result<()> {
-        let input: Box<dyn Read> = match path {
-            Some(p) => Box::new(File::open(p)?),
+    fn names(&mut self, list: Option<&File>, sep: u8) -> io::Result<()> {
+        let input: Box<dyn Read> = match list {
+            Some(file) => Box::new(file),
             None => Box::new(io::stdin().lock()),
         };
         let mut r = BufReader::new(input);
@@ -434,13 +512,18 @@ impl Run<'_> {
                 return Ok(());
             }
             if buf.pop() != Some(sep) {
-                return Err(io::Error::other("Unexpected end of input"));
+                return Err(io::Error::other(
+                    "Unexpected end of input when reading filenames",
+                ));
             }
             if buf.is_empty() {
                 continue;
             }
             if buf.contains(&0) {
-                return Err(io::Error::other("Null character in filename"));
+                return Err(io::Error::other(
+                    "Null character found when reading filenames; \
+                     maybe you meant to use '--files0' instead of '--files'?",
+                ));
             }
             self.file(if buf == b"-" {
                 OsStr::new("./-")
@@ -458,8 +541,8 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     let cmd = match Command::parse(name, argv) {
         Ok(c) => c,
         Err(e) => {
-            if !e.is_empty() {
-                eprintln!("{name}: {e}")
+            for line in e.lines() {
+                eprintln!("{name}: {line}")
             }
             return ExitCode::FAILURE;
         }
@@ -467,23 +550,33 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     if cmd.info != 0 {
         return report::info(name, version, &cmd);
     }
-    let limit = env::var_os("BTEST_STEP_LIMIT").and_then(|s| options::number(s.as_bytes()).ok());
+    let limit = env::var_os("BTEST_STEP_LIMIT").and_then(|s| s.to_str()?.parse::<u64>().ok());
     let mut state = Run {
         name,
         cmd: &cmd,
-        meter: Meter::new(limit.map_or(u64::MAX, |n| n as u64)),
+        meter: Meter::new(limit.unwrap_or(u64::MAX)),
         totals: Totals::default(),
         status: 0,
     };
+    let listed = cmd.names.as_ref().is_some_and(|(list, _)| list.is_none());
     for path in &cmd.files {
-        state.file(path)
-    }
-    if let Some((p, sep)) = &cmd.names {
-        if let Err(e) = state.names(p.as_deref(), *sep) {
-            state.diagnose(p.as_deref().unwrap_or(OsStr::new("-")), e)
+        if listed && path == "-" {
+            if cmd.verbose > -2 {
+                eprintln!("{name}: Cannot read data from standard input when reading filenames from standard input");
+            }
+            state.status = 1;
+        } else {
+            state.file(path)
         }
     }
-    if state.totals.finish(&cmd).is_err() {
+    if let Some((list, sep)) = &cmd.names {
+        if let Err(e) = state.names(list.as_ref().map(|(_, file)| file), *sep) {
+            let name = list.as_ref().map_or(OsStr::new("-"), |(name, _)| name);
+            state.diagnose(name, e)
+        }
+    }
+    if let Err(e) = state.totals.finish(&cmd) {
+        report::unprinted(name, &e);
         state.status = 1
     }
     if limit.is_some() {

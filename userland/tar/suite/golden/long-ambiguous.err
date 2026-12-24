@@ -1,0 +1,2 @@
+{prog}: option '--ver' is ambiguous; possibilities: '--verify' '--verbose' '--verbatim-files-from' '--version'
+Try '{prog} --help' or 'tar --usage' for more information.

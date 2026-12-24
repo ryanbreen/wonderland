@@ -54,7 +54,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if !flags.operands.is_empty() {
         return diag.error("unexpected operand", 1);
     }
-    let root = PathBuf::from(env::var_os("BREENIX_BUS_ROOT").unwrap_or_else(|| "/".into()));
+    let root = match env::var_os("BREENIX_BUS_ROOT") {
+        Some(root) => PathBuf::from(root),
+        None if cfg!(target_os = "macos") => return diag.error("not supported on macOS", 1),
+        None => "/".into(),
+    };
     let verbose = has("verbose");
     let mut status = 0;
     let result = bu_diag::stdout(|out| {

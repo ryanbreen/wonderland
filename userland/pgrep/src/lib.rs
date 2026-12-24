@@ -187,6 +187,8 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             eprintln!("{name}: pidfile not valid\nTry `{name} --help' for more information.");
             ExitCode::FAILURE
         }
+        // The reader, such as head(1), has enough.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(e) => {
             eprintln!("{name}: {e}");
             ExitCode::from(if all {
