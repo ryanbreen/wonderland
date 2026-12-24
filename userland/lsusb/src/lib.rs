@@ -1,4 +1,4 @@
-//! lsusb(8). The descriptor files carry the wire data. The K20 inventory
+//! lsusb(8). The descriptor files carry the wire data. The text inventory
 //! adds topology, driver bindings and strings without control transfers.
 #![forbid(unsafe_code)]
 mod descriptors;
@@ -114,7 +114,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     diag.finish(result, status)
 }
 
-// K20 /dev/bus/usb uses three decimal digits for bus and device.
+// /dev/bus/usb uses three decimal digits for bus and device.
 fn addresses(root: &Path) -> io::Result<BTreeMap<(u16, u16), PathBuf>> {
     let number = |entry: &fs::DirEntry| {
         let name = entry.file_name();

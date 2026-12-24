@@ -1,4 +1,4 @@
-//! One compressed block. Rules S1 to S7 of Breenix's docs/lzop-format.md.
+//! One compressed block. Rules S1 to S7 of docs/lzop-format.md.
 use crate::{Error, Work};
 
 const NEAR: usize = 2048;

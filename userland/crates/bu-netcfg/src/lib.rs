@@ -1,6 +1,6 @@
-//! IPv4 configuration for the K16 interface. A fixture root replaces all
-//! kernel I/O. No failed replay ever falls through to a socket operation.
-//! Each file is limited to 1 MiB and each table to 4096 rows.
+//! IPv4 configuration through the kernel's requests and /proc tables. A fixture
+//! root replaces all kernel I/O. No failed replay ever falls through to a
+//! socket operation. Each file is limited to 1 MiB and each table to 4096 rows.
 #![forbid(unsafe_code)]
 mod control;
 pub mod kernel;

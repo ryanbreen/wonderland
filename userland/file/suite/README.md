@@ -2,7 +2,7 @@
 
 Capture with `bcapture --linux userland/file/suite`, with the image ID in
 `golden/ORACLE`. The reference is file 1:5.46-5. The sample files were built
-from the specifications in [Breenix's docs/file-formats.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/docs/file-formats.md),
+from the specifications in [docs/file-formats.md](../../../docs/file-formats.md),
 and not taken from another project's tests.
 
 Run the reference with `-l`, `-c`, `-C`, or `-d` only together with `-m` and a

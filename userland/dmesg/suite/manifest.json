@@ -2,7 +2,7 @@
   "format": 1,
   "program": "dmesg",
   "binary": "dmesg",
-  "provenance": "Board daily -T -w -l -H -c -n, with --color also named. Full adds -C -D -d -E -e -F -f -J -K -k -L -P -p -r -S -s -t -u -W. Also -x --since --until --time-format --noescape -h -V. File cases from bcapture --linux. Live cases use the privileged K6 ring.",
+  "provenance": "dmesg(1). The file cases come from bcapture --linux. The live cases read the kernel's log, which needs root.",
   "cases": [
     {"id":"classic","argv":["-F","log"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1"}},
     {"id":"device","argv":["-K","kmsg","-x"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1"}},

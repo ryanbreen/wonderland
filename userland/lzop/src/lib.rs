@@ -1,5 +1,5 @@
 //! lzop. The interface comes from the option list and the observed behavior
-//! of lzop 1.04. Breenix's docs/lzop-format.md describes the file format.
+//! of lzop 1.04. docs/lzop-format.md describes the file format.
 #![forbid(unsafe_code)]
 mod options;
 mod output;

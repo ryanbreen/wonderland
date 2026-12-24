@@ -1,5 +1,5 @@
-//! Breenix console contract §5, bterm (libvt), console_codes(4) and
-//! terminfo(5). Names, defaults and compiled-entry indices from the
+//! The terminals' capabilities, from console_codes(4), terminfo(5), and what
+//! Breenix's terminal (libvt) takes. Names, defaults and compiled-entry indices from the
 //! existing tput and reset descriptions and their Linux captures.
 pub struct Entry {
     pub name: &'static str,

@@ -1,4 +1,4 @@
-//! dmesg(1), syslog(2) and the Breenix K6 device contract.
+//! dmesg(1) through syslog(2), or through the records of /dev/kmsg.
 #![forbid(unsafe_code)]
 mod options;
 mod output;
@@ -47,7 +47,7 @@ fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
             }
         }
     } else if o.syslog || o.clear {
-        // K6 stream() can start mid-record. Request one preceding byte
+        // A read can start in the middle of a record. Request one preceding byte
         // so a full buffer also reveals the first complete record boundary.
         let bytes = klog::snapshot(o.clear, o.size.map(|n| n + 1))?;
         let data = if o.size.is_some_and(|n| bytes.len() > n) {
@@ -71,7 +71,7 @@ fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
             })
             .open("/dev/kmsg")?;
         klog::position(file.as_fd(), o.follow == Follow::New)?;
-        // K6 records.rs: 1024 payload bytes, up to four bytes per escape,
+        // A /dev/kmsg record on Breenix: 1024 payload bytes, up to four bytes per escape,
         // plus space for the decimal priority, sequence, time and flags.
         let mut buf = [0; 4 * 1024 + 64];
         loop {
@@ -79,7 +79,7 @@ fn records(o: &Options, clock: Clock, mut out: impl Write) -> io::Result<()> {
                 Ok(0) => break,
                 Ok(n) => output.record(parse_device(&buf[..n])?)?,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && o.follow == Follow::Off => break,
-                // K6 advances the cursor past overwritten records on EPIPE.
+                // The kernel advances the cursor past overwritten records on EPIPE.
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe => continue,
                 Err(e) => return Err(e),
             }

@@ -1,6 +1,6 @@
-//! login: authenticate an account on a terminal and start its shell
-//! (`docs/users/design.md`, section 3). Refusals wait the same time and
-//! print the same line. The authentication log and btmp record the reason.
+//! login: authenticate an account on a terminal and start its shell. Refusals
+//! wait the same time and print the same line. The authentication log and btmp
+//! record the reason.
 use super::{
     complain,
     config::Config,

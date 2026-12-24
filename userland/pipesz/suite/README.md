@@ -4,7 +4,7 @@ The daily options are `-g -s -f -n -v`. Full coverage adds `-i -o -e -c -q
 -h -V`. See [pipesz(1)](https://man7.org/linux/man-pages/man1/pipesz.1.html),
 [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html), and
 [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html) on
-F_SETPIPE_SZ and F_GETPIPE_SZ. Breenix serves both through K45.
+F_SETPIPE_SZ and F_GETPIPE_SZ. Breenix serves both.
 
 The cases act on the replay's standard output, which is a pipe, and on
 `plain.txt` from the `plain` fixture, a regular file that every query and

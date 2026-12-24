@@ -2,7 +2,7 @@
   "format": 1,
   "program": "loadkeys",
   "binary": "loadkeys",
-  "provenance": "loadkeys(1), keymaps(5), docs/console/contract.md sections 4 and 9.3. Layout charts are cited in the maps.",
+  "provenance": "loadkeys(1) and keymaps(5). Layout charts are cited in the maps.",
   "cases": [
     {"id":"us","argv":["us"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_KEYBOARD":"us"}},
     {"id":"uk","argv":["uk"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_KEYBOARD":"uk"}},

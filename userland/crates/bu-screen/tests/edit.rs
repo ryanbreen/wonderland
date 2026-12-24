@@ -16,7 +16,7 @@ fn terminal_keys_are_single_events() {
         assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
     };
     check("\x1b[Z", Key::Modified(Box::new(Key::Byte(b'\t')), 1));
-    // Breenix console contract §5.5. A repeat delivers the same key again.
+    // The keys of Breenix's console. A repeat delivers the same key again.
     for modifier in 9..=16 {
         for suffix in ["", ":2"] {
             for (byte, key) in [(13, Key::Enter), (255, Key::Byte(255))] {

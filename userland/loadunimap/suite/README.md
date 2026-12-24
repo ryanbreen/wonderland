@@ -6,8 +6,7 @@ The `save` cases show that no file is written then.
 
 What loadunimap does on a console was observed by running the reference in the same
 image with its console requests answered by a stand-in console, a preloaded
-library that answers from given tables and records each request, as Breenix's
-docs/console/requests-capture.txt describes. The stand-in console cannot run
+library that answers from given tables and records each request. The stand-in console cannot run
 under btest or breplay, so the host tests in `src/tests.rs` hold what it recorded:
 
 - the pairs loaded for lines of single characters, ranges, and idem, for a range

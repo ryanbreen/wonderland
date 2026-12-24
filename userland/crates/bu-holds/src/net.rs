@@ -72,7 +72,7 @@ impl From<bu_proc::Internet> for Socket {
 #[derive(Default)]
 pub struct Sockets(HashMap<u64, Socket>);
 
-// K23 (kernel/src/net/socket_rows.rs and tools/bcapture/socket-tables.txt)
+// proc_pid_net(5), as tools/bcapture/socket-tables.txt records it,
 // prints IPv4 octets as a little-endian word and ports in host order.
 fn endpoint(field: &[u8]) -> Option<Endpoint> {
     let (addr, port) = split(field, b':')?;
@@ -139,7 +139,7 @@ fn columns<const N: usize>(line: &[u8], wanted: [(usize, u32); N]) -> Option<(u6
     Some((number(fields.last()?, 10)?, values))
 }
 fn unix(mut line: &[u8]) -> Option<(u64, Socket)> {
-    // K23 inserts one separator after Inode. Preserve the remaining name
+    // One separator follows Inode. Preserve the remaining name
     // bytes after it, including spaces and the abstract namespace marker.
     let mut field = || {
         line = line.trim_ascii_start();
@@ -159,7 +159,7 @@ fn unix(mut line: &[u8]) -> Option<(u64, Socket)> {
     let state = number(field(), 16)?.try_into().ok()?;
     let inode = number(field(), 10)?;
     let path = line.to_vec();
-    // K23 unix_row and the listener capture in tools/bcapture/socket-tables.txt.
+    // The listener capture in tools/bcapture/socket-tables.txt.
     Some((
         inode,
         Socket::Unix {

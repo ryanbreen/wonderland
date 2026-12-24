@@ -5,16 +5,16 @@ The daily and full sets are `-v` and `-t` from
 Breenix ships no usb.ids or hardware database. Device strings come
 from the attached hardware. Unresolved names leave empty fields.
 
-K20 publishes USB device and configuration descriptors under
+Breenix publishes USB device and configuration descriptors under
 `/dev/bus/usb`. The text inventory at `/proc/bus/usb/devices` supplies
-strings, speed, ports and interface drivers. K20 has direct attachments
+strings, speed, ports and interface drivers. It has direct attachments
 and no root hub record, so the tree starts with a bus heading. Verbose
 output decodes standard and HID descriptors. Other descriptor types
 remain in hex. The command does not request live control transfers.
 
 ## Reference
 
-The suite sets `BREENIX_BUS_ROOT=.` to read the K20 fixture under its
+The suite sets `BREENIX_BUS_ROOT=.` to read the fixture under its
 scratch directory. The normal root is `/`. The manual cases use the
 following `bcapture --linux` observations. Image IDs are in `golden/ORACLE`.
 
@@ -23,7 +23,7 @@ following `bcapture --linux` observations. Image IDs are in `golden/ORACLE`.
   sysfs records. The reference root hub had four ports. The child on
   port three used the keyboard fixture, with interface 0 bound to
   `keyboard`. Keep the child rows byte for byte. Replace the reference
-  root hub and its ID with the K20 bus heading.
+  root hub and its ID with our bus heading.
 * Regular files alone did not enumerate through the reference USB library.
   For `bare`, `plain` and `verbose`, a private image added the binary
   umockdev package to the reference image and kept usbutils 1:018-2.

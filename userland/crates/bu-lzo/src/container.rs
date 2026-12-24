@@ -1,4 +1,4 @@
-//! Header, blocks, and checksums. Rules C1 to C9 of Breenix's docs/lzop-format.md.
+//! Header, blocks, and checksums. Rules C1 to C9 of docs/lzop-format.md.
 //! Integers are big-endian.
 use crate::{stream, Error, Work};
 use bu_crc::{adler32, crc32};

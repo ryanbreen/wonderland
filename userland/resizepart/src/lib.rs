@@ -1,12 +1,11 @@
-//! resizepart(8): tell the kernel a partition's new length, with BLKPG's
-//! resize request (Breenix need K42). The request carries the partition's
-//! start, which the reference reads from sysfs. Breenix has no sysfs, so the
-//! start comes from the disk's own table (bu-part); Breenix refuses a resize
-//! that would move the start (EINVAL), so a table that disagrees with the
-//! kernel is refused rather than acted on. A disk that is not a block device
-//! has no kernel partitions, which is reported as the reference does. The
-//! disk itself is not written. Messages follow util-linux 2.41.5's
-//! resizepart as captured in the pinned image.
+//! resizepart(8): tell the kernel a partition's new length, with BLKPG's resize
+//! request. The request carries the partition's start, which the reference
+//! reads from sysfs. Here it comes from the disk's own table (bu-part), which
+//! needs no sysfs. Breenix refuses a resize that would move the start (EINVAL),
+//! so a table that disagrees with the kernel is refused rather than acted on. A
+//! disk that is not a block device has no kernel partitions, which is reported
+//! as the reference does. The disk itself is not written. Messages follow
+//! util-linux 2.41.5's resizepart as captured in the pinned image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

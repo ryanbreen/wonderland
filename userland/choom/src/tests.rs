@@ -62,7 +62,7 @@ fn showing_a_process_prints_both_values() {
 
 #[test]
 fn a_kernel_without_the_score_file_cannot_show_a_process() {
-    // Breenix has oom_score_adj (K44) but no oom_score.
+    // Breenix has oom_score_adj but no oom_score.
     let mut fake = Fake::new();
     fake.score = Err(io::ErrorKind::NotFound.into());
     let (end, out, err) = call(&mut fake, &["-p", "7"]);

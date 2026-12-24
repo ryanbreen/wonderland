@@ -1,6 +1,6 @@
-//! sa(8): summarize process accounting records (acct(5) version 3, as
-//! Breenix K55 writes them) by command, user, or group, and keep running
-//! totals in the savacct and usracct summary files.
+//! sa(8): summarize process accounting records (acct(5) version 3) by command,
+//! user, or group, and keep running totals in the savacct and usracct summary
+//! files.
 #![forbid(unsafe_code)]
 use bu_acct::Record;
 use bu_opt::{Arg::*, Spec};

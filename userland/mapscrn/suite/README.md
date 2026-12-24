@@ -10,8 +10,7 @@ invalid option, and mapscrn refuses it too.
 What mapscrn does on a console was observed by running the reference in the
 same image with its console requests answered by a stand-in console, a
 preloaded library that answers GIO_SCRNMAP and GIO_UNISCRNMAP from given
-tables and records each request and its record, as Breenix's
-docs/console/requests-capture.txt describes. The host tests in
+tables and records each request and its record. The host tests in
 `src/tests.rs` hold what it recorded:
 
 - a 256-byte file loaded as a direct map (PIO_SCRNMAP) and a 512-byte file
@@ -35,7 +34,7 @@ mapscrn.c:134 readnewmapfromfile:"; mapscrn's leave it out. The stand-in
 console cannot run under btest or breplay, so those cases are host tests
 only.
 
-Breenix serves GIO_SCRNMAP and PIO_SCRNMAP (K59) but not the Unicode map
+Breenix serves GIO_SCRNMAP and PIO_SCRNMAP but not the Unicode map
 requests, which bu-sys reports as not provided yet until the kernel answers
 them.
 

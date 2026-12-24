@@ -243,7 +243,7 @@ impl Net {
         self.interface(0x891c, &mut buf)
     }
     pub fn dhcp(&mut self, dev: &[u8], renew: bool) -> Result<()> {
-        // K33 device-private requests must never go to another OS. bu-sys
+        // Breenix's device-private requests must never go to another OS. bu-sys
         // refuses them elsewhere too.
         if !cfg!(target_os = "breenix") && !self.fixture() {
             return Err(io::ErrorKind::Unsupported.into());
