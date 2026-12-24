@@ -4,24 +4,24 @@ sudoers \- the sudo policy
 .SH DESCRIPTION
 /etc/sudoers tells sudo(8) who may run what, and as whom. Change it with visudo(8), which checks it first.
 .PP
-Each line is a rule, a Defaults entry, or an include. A backslash at the end of a line continues it. A number sign starts a comment, except before a number that is a user ID and in #include and #includedir. A backslash takes away the special meaning of the next character.
+Each line is a rule, an alias, a Defaults entry, or an include. A backslash at the end of a line continues it. A number sign starts a comment, except before a number that is a user ID and in #include and #includedir. A backslash takes away the special meaning of the next character.
 .PP
 If any file of the policy has an error, or could have been written by anybody but root, sudo refuses everyone. Every file and include directory has to belong to user 0 and group 0, and must not be writable by the group or by others. A file is limited to 1 MiB.
 .SH RULES
 .nf
-USERS ALL = [(RUNAS)] [TAG:]... COMMAND [, ...]
+USERS HOSTS = [(RUNAS)] [TAG:]... COMMAND [, ...] [: HOSTS = ...]
 .fi
 .PP
 When several rules match, the last one decides. So general rules come first, and exceptions follow them.
 .TP
 .B USERS
-A list, separated by commas, of user names, #UID, %GROUP, %#GID, and ALL. An exclamation mark before a member excludes it. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
+A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
 .TP
-.B ALL
-The host. It is the only host that this version supports. A colon after the commands starts another host list for the same users.
+.B HOSTS
+The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
 .TP
 .B RUNAS
-The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. Without a RUNAS the user is root. It applies to the commands behind it too, until the next one.
+The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is root. It applies to the commands behind it too, until the next one.
 .TP
 .B TAG
 NOPASSWD runs the command without a password, and PASSWD asks for one. SETENV lets the caller choose the environment, with sudo \-E, with \-\-preserve\-env, or with VAR=VALUE, and NOSETENV does not. A tag applies to the commands behind it too, until its opposite.
@@ -44,6 +44,9 @@ This command without arguments.
 .TP
 .B /path/directory/
 Any command directly in this directory.
+.TP
+.B NAME
+The commands of this Cmnd_Alias.
 .RE
 .PP
 A path and the arguments can have shell patterns: *, ?, and [...]. In a path they do not match a slash. In the arguments they match any character, spaces included, so a pattern there can allow more than it seems to.
@@ -51,10 +54,27 @@ A path and the arguments can have shell patterns: *, ?, and [...]. In a path the
 An exclamation mark before a command forbids it. This does not confine a user who may run other commands, since a copy of the command under another name is allowed. List what is allowed instead.
 .PP
 A comma, colon, equals sign, number sign, or backslash in a command needs a backslash before it.
+.SH ALIASES
+.nf
+User_Alias NAME = USER [, USER]... [: NAME = ...]
+Runas_Alias NAME = USER [, USER]...
+Host_Alias NAME = HOST [, HOST]...
+Cmnd_Alias NAME = COMMAND [, COMMAND]...
+.fi
+.PP
+An alias gives a list a name, which other lists of that kind can use, also in front of the definition and in another file. A name starts with a capital letter, and has capital letters, digits, and underscores. The last member that matches is the answer of the alias, and an exclamation mark before the name turns that answer around. Each kind has names of its own. Cmd_Alias is Cmnd_Alias.
+.PP
+A name that nobody defines, a name defined twice, and an alias that contains itself are errors, and then sudo refuses everyone. The original sudo goes on, and such a name matches nothing. In ALL, !NAME it then allows what NAME was to forbid.
 .SH DEFAULTS
 .nf
 Defaults SETTING [, SETTING]...
+Defaults@HOSTS SETTING...
+Defaults:USERS SETTING...
+Defaults>RUNAS SETTING...
+Defaults!COMMANDS SETTING...
 .fi
+.PP
+Without a mark, the settings are for everyone. With one, they are for some hosts, callers, target users, or commands. The commands there have no arguments, but a Cmnd_Alias may. The entries apply in their order, and those for commands come after all others.
 .PP
 NAME turns a setting on, and !NAME turns it off. NAME=VALUE gives it a value. For a list, += adds words, and \-= removes them. Put a value with spaces in double quotes.
 .TP
@@ -64,6 +84,15 @@ Start commands with a fresh environment. On by default. Off, sudo removes only t
 .B env_keep
 The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORTERM, DISPLAY, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, TERM, and TZ. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 .TP
+.B env_check
+Variables that sudo removes when their value has a percent sign or a slash. The default is COLORTERM, LANG, LANGUAGE, LC_*, LINGUAS, and TERM. TZ has checks of its own.
+.TP
+.B env_delete
+Variables that sudo removes from an environment that is not fresh. The default has those that change what a program loads or runs, such as LD_* and PYTHON*.
+.TP
+.B always_set_home, set_home
+Set HOME to the target's home directory, as \-H does: for every command, or with \-s only. A fresh environment has that HOME anyway, unless env_keep names it. Off by default.
+.TP
 .B secure_path
 Directories separated by colons. sudo looks for commands there, and gives commands this PATH.
 .TP
@@ -72,6 +101,36 @@ Let every caller choose the environment, as the SETENV tag does. Off by default.
 .TP
 .B use_pty
 Run the command on a pseudo\-terminal of its own, when the caller has a terminal. The command then cannot push input into the caller's terminal, and nothing that it leaves in the background keeps that terminal. sudo(8) describes this under TERMINALS. On by default, except on Breenix, where it has not been tried.
+.TP
+.B authenticate
+Ask for a password where a rule has neither the PASSWD nor the NOPASSWD tag. On by default. Off, \-l and \-v ask for none either.
+.TP
+.B requiretty
+Refuse a caller without a terminal, such as a job of cron(8). Off by default.
+.TP
+.B root_sudo
+Let root use sudo. On by default. Turning it off protects nothing.
+.TP
+.B preserve_groups
+Keep the caller's supplementary groups, as \-P does. Off by default.
+.TP
+.B umask
+The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask leaves the caller's umask as it is.
+.TP
+.B umask_override
+Use the umask setting alone. Off by default.
+.TP
+.B listpw, verifypw
+When \-l, or \-v, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one). The defaults are any for \-l, and all for \-v.
+.TP
+.B passprompt
+The question for the password, with the escapes of sudo \-p. That option and SUDO_PROMPT come first.
+.TP
+.B badpass_message
+What sudo says after a wrong password. The default is Sorry, try again.
+.TP
+.B lecture
+Accepted off, and as never. This sudo has no lecture.
 .TP
 .B mail_badpass
 Accepted, for the sudoers files that distributions ship. This sudo sends no mail; a wrong password goes to the authentication log either way.
@@ -90,7 +149,7 @@ Let visudo use the editor that the environment names. On by default.
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error, and a missing file is.
 .SH LIMITS
-The following parts of the sudoers language are errors here: aliases, hosts other than ALL, Defaults for one user, host, command, or runas user, netgroups, digests, regular expressions, sudoedit, the list command, the options before a command, and every tag and setting that this page does not name.
+The following parts of the sudoers language are errors here: host addresses and networks, netgroups, digests, regular expressions, sudoedit, the list command, the options before a command, and every tag and setting that this page does not name.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -105,6 +164,11 @@ The policy of earlier systems. An update translates it once into /etc/sudoers. L
 .nf
 # Members of wheel may do everything.
 %wheel ALL=(ALL:ALL) ALL
+# The operators may look at two logs on the web servers.
+User_Alias OPERATORS = ub, uc
+Host_Alias WEB = www*, mirror.example.org
+Cmnd_Alias LOGS = /bin/cat /var/log/web, /bin/cat /var/log/web.1
+OPERATORS WEB = NOPASSWD: LOGS
 # ua restarts one service, without a password.
 ua ALL=(root) NOPASSWD: /usr/sbin/svc restart web
 # The group ops runs the programs of one directory as the user www.

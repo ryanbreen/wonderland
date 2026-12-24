@@ -269,6 +269,28 @@ def test_listing():
     assert (status, out) == (1, b"") and b"not allowed to list the rules of ub" in err, err
 
 
+def test_aliases_and_settings_for_some():
+    policy("User_Alias OPS = %wheel, ua\nRunas_Alias SVC = ub\nCmnd_Alias READ = /bin/id, /bin/cat, !/bin/cat /etc/shadow\n"
+           "Host_Alias ELSEWHERE = nowhere, 10*x\nDefaults:ub umask=077, badpass_message=\"No.\", passprompt=\"key: \"\n"
+           "Defaults!/bin/true !authenticate\nDefaults>SVC requiretty\nDefaults:ua env_keep+=X, always_set_home\n"
+           "OPS ALL=(root, SVC) READ, /bin/sh, /bin/true, ELSEWHERE=NOPASSWD: ALL\n")
+    # The last list belongs to another host.
+    assert plain("-n", "id")[:2] == (1, b"") and plain("-n", "ls")[0] == 1
+    assert plain("-n", "true")[0] == 0 and plain("-n", "true", uid=2002, groups=(2002, 10))[0] == 0
+    assert b"you must have a tty" in plain("-n", "-u", "ub", "true")[2]
+    t = Terminal(SUDO, "sh", "-c", "umask", uid=2002).password(b"wrong", b"key: ").expect(b"No.")
+    assert b"0077" in t.password(GOOD, b"key: ").end(0)
+    Terminal(SUDO, "cat", "/etc/shadow", uid=2001).password(GOOD, b"for ua: ").end(1)
+    seen = Terminal("/bin/sh", "-c", f"X=kept HOME=/x {SUDO} sh -c 'echo $X $HOME'", uid=2001)
+    assert b"kept /root" in seen.password(GOOD, b"for ua: ").end(0)
+    policy("ua ALL=NOPASSWD: ALL, !SHELLS\n")
+    status, out, err = plain("-n", "id")
+    assert (status, out) == (1, b"") and b'Cmnd_Alias "SHELLS" referenced but not defined' in err, err
+    # -g alone keeps the caller's own user, which the list has to name.
+    policy("ua ALL=(ub : tty) NOPASSWD: ALL\n")
+    assert plain("-n", "-g", "tty", "id")[:2] == (1, b"")
+
+
 def test_bytes_pass_through():
     policy("ua ALL=(root) NOPASSWD: ALL, !/bin/printf b?d\n")
     bad = b"b\xffd"

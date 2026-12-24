@@ -22,7 +22,7 @@ use bu_login::{
     session::{self, LoginDefs},
     su,
 };
-use bu_sudoers::{Grant, Person, Policy, Wish};
+use bu_sudoers::{Defaults, Grant, Listing, Person, Policy, Wish};
 use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
@@ -193,6 +193,8 @@ fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
 struct Call<'a> {
     request: &'a Request,
     policy: Policy,
+    /// The settings for this caller, target, and command.
+    defaults: Defaults,
     caller: Known,
     host: Vec<u8>,
     tty: Option<String>,
@@ -226,6 +228,7 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     let mut call = Call {
         request,
         policy: Policy::default(),
+        defaults: Defaults::default(),
         command: words.join(&b' '),
         target: request
             .user
@@ -243,6 +246,11 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         }
         call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
     })?;
+    if let Some(host) = &request.host {
+        // -l shows what the rules say on that host.
+        call.policy.host = host.as_bytes().to_vec();
+        call.host = call.policy.host.clone();
+    }
     if uid != 0 {
         // An expired account, or one without a login shell, has no rights
         // left to lend, with or without a password.
@@ -250,7 +258,7 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
             .map_err(|_| call.refuse("caller", &[b"your account may not use sudo"]))?;
     }
     match request.mode {
-        Mode::Validate => call.validate(),
+        Mode::Validate => call.validate(&db),
         Mode::List => call.list(&db),
         _ => call.start(&db, umask, limits),
     }
@@ -276,16 +284,56 @@ impl Call<'_> {
         fail(parts)
     }
 
+    /// The host name up to its first dot, which messages show.
+    fn short(&self) -> &[u8] {
+        self.host.split(|&b| b == b'.').next().unwrap_or_default()
+    }
+
+    /// Take the settings for this caller and target, and refuse what they
+    /// refuse to everyone.
+    fn settle(&mut self, target: &Known) -> Result<(), u8> {
+        let people = (&self.caller.person, &target.person);
+        self.defaults = self.policy.defaults(Some(people));
+        if self.caller.account.uid == 0 && !self.defaults.root_sudo {
+            return Err(self.refuse(
+                "root-sudo",
+                &[b"sudoers specifies that root is not allowed to sudo"],
+            ));
+        }
+        if self.defaults.requiretty && File::open("/dev/tty").is_err() {
+            return Err(self.refuse("terminal", &[b"sorry, you must have a tty to run sudo"]));
+        }
+        Ok(())
+    }
+
+    /// Whether -l or -v goes on without a password.
+    fn free(&self, when: Listing) -> bool {
+        let tags = || {
+            self.policy
+                .entries(&self.caller.person)
+                .flat_map(|spec| &spec.commands)
+                .filter(|command| !command.negated)
+                .map(|command| command.passwd == Some(false))
+        };
+        match when {
+            Listing::Never => true,
+            Listing::Always => false,
+            _ if !self.defaults.authenticate => true,
+            Listing::Any => tags().any(|free| free),
+            Listing::All => tags().next().is_some() && tags().all(|free| free),
+        }
+    }
+
     fn list(&mut self, db: &Database) -> Result<u8, u8> {
         let request = self.request;
         let (target, group) = self.target(db)?;
+        self.settle(&target)?;
         let other = request.other.as_deref();
         let subject = match other {
             Some(other) => Known::find(db, other)?,
             None => Known::new(db, self.caller.account.clone()),
         };
-        // sudoers(5), listpw: one rule that needs no password is enough.
-        let free = self.commands().any(|passwd| passwd == Some(false));
+        let free = self.free(self.defaults.listpw);
         self.command.splice(0..0, *b"list ");
         self.authenticate(!free)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
@@ -304,7 +352,7 @@ impl Call<'_> {
                         b" is not allowed to list the rules of ",
                         &whose,
                         b" on ",
-                        &self.host,
+                        self.short(),
                         b".",
                     ],
                 ));
@@ -317,7 +365,7 @@ impl Call<'_> {
                     b"User ",
                     &subject.person.name[..],
                     b" is not allowed to run sudo on ",
-                    &self.host,
+                    self.short(),
                     b".\n",
                 ]
                 .concat();
@@ -325,14 +373,10 @@ impl Call<'_> {
                 print(&out)?;
                 return Ok(u8::from(other.is_none()));
             }
-            let host = request
-                .host
-                .as_deref()
-                .map_or(&self.host[..], |h| h.as_bytes());
             out.extend(list::rules(
                 &self.policy,
                 &subject.person,
-                host,
+                self.short(),
                 request.long,
             ));
         } else {
@@ -355,11 +399,11 @@ impl Call<'_> {
         Ok(0)
     }
 
-    fn validate(&mut self) -> Result<u8, u8> {
+    fn validate(&mut self, db: &Database) -> Result<u8, u8> {
+        let (target, _) = self.target(db)?;
+        self.settle(&target)?;
         self.command = b"validate".to_vec();
-        // sudoers(5), verifypw: each rule has to be one without a password.
-        let mut all = self.commands().peekable();
-        let free = all.peek().is_some() && all.all(|passwd| passwd == Some(false));
+        let free = self.free(self.defaults.verifypw);
         let known = self.policy.entries(&self.caller.person).next().is_some();
         self.authenticate(!free)?;
         if !known && self.caller.account.uid != 0 {
@@ -374,14 +418,6 @@ impl Call<'_> {
         Ok(0)
     }
 
-    /// The password tag of each command that the caller's rules allow.
-    fn commands(&self) -> impl Iterator<Item = Option<bool>> + '_ {
-        self.policy
-            .entries(&self.caller.person)
-            .flat_map(|spec| &spec.commands)
-            .filter(|command| !command.negated)
-            .map(|command| command.passwd)
-    }
     fn unknown(&self) -> u8 {
         self.refuse(
             "policy",
@@ -402,13 +438,12 @@ impl Call<'_> {
         Wish {
             caller: &caller.person,
             target: &target.person,
-            named: self.request.user.is_some() || group.is_none(),
             group: group.map(|(name, gid)| (&name[..], *gid)),
         }
     }
     fn program(&self) -> Result<(Found, Vec<OsString>), u8> {
         let word = &self.request.command[0];
-        let found = resolve(word, &env::search_path(&self.policy.defaults))
+        let found = resolve(word, &env::search_path(&self.defaults))
             .ok_or_else(|| self.refuse("not-found", &[word.as_bytes(), b": command not found"]))?;
         Ok((found, self.request.command[1..].to_vec()))
     }
@@ -417,6 +452,7 @@ impl Call<'_> {
         let request = self.request;
         let (mut target, group) = self.target(db)?;
         self.target = target.account.name.clone();
+        self.settle(&target)?;
 
         let mut shell = OsString::new();
         let (path, args, arg0) = match request.shell {
@@ -433,7 +469,7 @@ impl Call<'_> {
                         .filter(|shell| !shell.is_empty())
                         .unwrap_or_else(|| OsString::from(&self.caller.account.shell)),
                 };
-                let path = resolve(&shell, &env::search_path(&self.policy.defaults))
+                let path = resolve(&shell, &env::search_path(&self.defaults))
                     .ok_or_else(|| {
                         self.refuse("not-found", &[shell.as_bytes(), b": command not found"])
                     })?
@@ -451,6 +487,9 @@ impl Call<'_> {
             self.command.extend(arg.as_bytes());
         }
 
+        self.policy
+            .command_defaults(&mut self.defaults, &path, &args);
+
         let wish = self.wish(&self.caller, &target, group.as_ref());
         let grant = self.policy.decide(&wish, &path, &args);
         // Callers who keep their own identity need no password.
@@ -459,7 +498,11 @@ impl Call<'_> {
                 .as_ref()
                 .is_none_or(|(_, gid)| self.caller.person.gids.contains(gid));
         let needs = !same || grant.is_none();
-        self.authenticate(needs && grant.as_ref().is_none_or(Grant::needs_password))?;
+        let asks = |grant: &Grant| grant.needs_password(&self.defaults);
+        // Without a rule there is nothing to tell a caller who did not show
+        // the password, unless the settings ask nobody for one.
+        let asks = grant.as_ref().map_or(self.defaults.authenticate, asks);
+        self.authenticate(needs && asks)?;
         let Some(grant) = grant else {
             if self.policy.entries(&self.caller.person).next().is_none() {
                 return Err(self.unknown());
@@ -479,7 +522,7 @@ impl Call<'_> {
                     b"' as ",
                     &whom,
                     b" on ",
-                    &self.host,
+                    self.short(),
                     b".",
                 ],
             ));
@@ -487,8 +530,8 @@ impl Call<'_> {
 
         let scene = env::Scene {
             request,
-            defaults: &self.policy.defaults,
-            free: grant.setenv(&self.policy.defaults),
+            defaults: &self.defaults,
+            free: grant.setenv(&self.defaults),
             caller: &self.caller.account,
             target: &target.account,
             shell: &shell,
@@ -500,7 +543,7 @@ impl Call<'_> {
             .map_err(|why| self.refuse("environment", &[&why]))?;
 
         let account = &mut target.account;
-        if request.preserve_groups {
+        if request.preserve_groups || self.defaults.preserve_groups {
             account.groups = session::groups();
         }
         if let Some((_, gid)) = group {
@@ -524,8 +567,13 @@ impl Call<'_> {
         let start = Start {
             name: NAME,
             account: &target.account,
-            // sudoers(5): at least as strict as the caller's own mask.
-            umask: umask | 0o022,
+            // sudoers(5): at least as strict as the caller's own mask, unless
+            // the policy overrides that.
+            umask: match self.defaults.umask {
+                None => umask,
+                Some(own) if self.defaults.umask_override => own,
+                Some(own) => umask | own,
+            },
             limits,
             enter_home: request.shell == Some(Shell::Login),
             env,
@@ -534,7 +582,7 @@ impl Call<'_> {
             args,
             greet: None,
         };
-        let wanted = self.policy.defaults.use_pty;
+        let wanted = self.defaults.use_pty;
         match job::terminal().filter(|_| wanted) {
             Some(tty) => Ok(start.run(Session::Job(tty, !request.background))),
             None => {
@@ -551,7 +599,7 @@ impl Call<'_> {
         if !needed || account.uid == 0 {
             return Ok(());
         }
-        let timeout = self.policy.defaults.timestamp_timeout;
+        let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
             return Ok(());
@@ -571,7 +619,8 @@ impl Call<'_> {
     fn prompt(&self) -> Vec<u8> {
         let given = self.request.prompt.clone();
         let text = given.or_else(|| std::env::var_os("SUDO_PROMPT"));
-        let text = text.as_deref().map_or(PROMPT, OsStr::as_bytes);
+        let own = self.defaults.passprompt.as_deref().unwrap_or(PROMPT);
+        let text = text.as_deref().map_or(own, OsStr::as_bytes);
         let mut prompt = if self.request.bell {
             b"\x07".to_vec()
         } else {
@@ -581,10 +630,9 @@ impl Call<'_> {
         while let Some(byte) = rest.next() {
             let mut next = rest.clone();
             let name = &self.caller.person.name;
-            let short = self.host.split(|&b| b == b'.').next().unwrap_or_default();
             let value = match next.next().filter(|_| byte == b'%') {
                 Some(b'H') => &self.host[..],
-                Some(b'h') => short,
+                Some(b'h') => self.short(),
                 Some(b'p' | b'u') => name,
                 Some(b'U') => self.target.as_bytes(),
                 Some(b'%') => b"%",
@@ -625,7 +673,7 @@ impl Call<'_> {
         bu_sys::process::setuid(0).map_err(error)?;
         let prompt = self.prompt();
         let mut wrong = 0;
-        while wrong < self.policy.defaults.passwd_tries {
+        while wrong < self.defaults.passwd_tries {
             let input = Input::new(fd, Some(Instant::now() + PATIENCE), &ENDING);
             let typed = if self.request.stdin {
                 let _ = io::stderr().lock().write_all(&prompt);
@@ -671,8 +719,9 @@ impl Call<'_> {
             }
             self.defs.fail_wait();
             wrong += 1;
-            if wrong < self.policy.defaults.passwd_tries {
-                let _ = io::stderr().lock().write_all(b"Sorry, try again.\n");
+            if wrong < self.defaults.passwd_tries {
+                let text = [&self.defaults.badpass_message[..], b"\n"].concat();
+                let _ = io::stderr().lock().write_all(&text);
             }
         }
         let plural = if wrong == 1 { "" } else { "s" };
