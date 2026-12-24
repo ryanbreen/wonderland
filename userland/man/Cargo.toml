@@ -10,6 +10,7 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-locale = { path = "../crates/bu-locale" }
 bu-man = { path = "../crates/bu-man" }
 bu-opt = { path = "../crates/bu-opt" }
+bu-quote = { path = "../crates/bu-quote" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-roff = { path = "../crates/bu-roff" }
 bu-sys = { path = "../crates/bu-sys" }

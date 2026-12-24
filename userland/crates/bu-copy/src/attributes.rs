@@ -131,43 +131,47 @@ impl Engine {
     /// The mode, and the ACL (acl(5)) that goes with it. The group bits of a
     /// file that has an ACL are the ACL's mask, so where the ACL cannot go, the
     /// group gets only what the ACL allowed it. The reference gives it the mask.
+    /// An ACL that the source lacks goes away too, whether the old destination
+    /// or its directory gave it. The reference leaves it, and with it the access
+    /// of those that it names.
     fn permissions(&self, src: &Path, dst: &Path, m: &Metadata, bits: u32) -> io::Result<()> {
         let name = || self.shown(dst);
         let install = matches!(self.options.operation, Operation::Install { .. });
-        let mut acls = [None, None];
-        if install {
-            // What the directory's default ACL gave the new file goes away.
-            match acl::remove(dst, false, true) {
-                Err(e) if !unsupported(&e) => {
-                    return Err(failed(e, || format!("setting permissions for {}", name())))
-                }
-                _ => (),
-            }
-        } else {
-            acls[0] = extended(src, false)?;
-            if m.is_dir() {
-                acls[1] = extended(src, true)?;
-            }
-        }
+        let action = if install { "setting" } else { "preserving" };
         let mut bits = bits;
         let mut refused = None;
-        for (default, acl) in [false, true].into_iter().zip(acls) {
-            let Some(acl) = acl else { continue };
-            if let Err(e) = acl::set(dst, default, true, &acl.encode()) {
+        // Only a directory has a default ACL.
+        for default in [false, true].into_iter().take(1 + usize::from(m.is_dir())) {
+            // What a directory's default ACL gave an installed file goes away.
+            let acl = match install {
+                true => None,
+                false => extended(src, default)?,
+            };
+            if let Some(acl) = acl {
+                let Err(e) = acl::set(dst, default, true, &acl.encode()) else {
+                    continue;
+                };
                 if !default {
                     let group = acl.get(GROUP_OBJ, UNDEFINED).map_or(0, |e| e.perm);
                     bits &= !0o070 | u32::from(group & 7) << 3;
                 }
                 refused.get_or_insert(e);
             }
+            match acl::remove(dst, default, true) {
+                Err(e) if !unsupported(&e) => {
+                    return Err(failed(e, || format!("{action} permissions for {}", name())))
+                }
+                _ => (),
+            }
         }
-        let action = if install { "setting" } else { "preserving" };
         fs::set_permissions(dst, fs::Permissions::from_mode(bits))
             .map_err(|e| failed(e, || format!("{action} permissions for {}", name())))?;
         let Some(e) = refused else { return Ok(()) };
+        // A move to a file system without ACLs, or with ones of another kind,
+        // goes on. Any other error keeps the source, which has the only copy.
+        let kept = unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput;
         let problem = failed(e, || format!("preserving permissions for {}", name()));
-        // A move to a file system without ACLs goes on.
-        if self.stage.is_some() {
+        if self.stage.is_some() && kept {
             self.warn(&problem);
             return Ok(());
         }
@@ -195,10 +199,14 @@ impl Engine {
         let link = m.is_symlink();
         let from = || bu_quote::diagnostic(src);
         let mut problems = Vec::new();
+        // The source of a move has the only copy, so it stays when an attribute
+        // is lost. The reference removes it.
+        let mut lost = false;
         let names = match whole(|buffer| native::list(src, link, buffer)) {
             Ok(names) => names,
             Err(e) if unsupported(&e) => return Ok(()),
             Err(e) => {
+                lost = true;
                 problems.push(failed(e, || format!("listing attributes of {}", from())));
                 Vec::new()
             }
@@ -218,29 +226,37 @@ impl Engine {
                 }
             }
         }
+        let mut none = false;
         for name in names {
             let key = || bu_quote::diagnostic(Path::new(&*String::from_utf8_lossy(name)));
             let value = match whole(|buffer| native::get(src, link, name, buffer)) {
                 Ok(value) => value,
                 Err(e) => {
                     let what = || format!("getting attribute {} of {}", key(), from());
+                    lost = true;
                     problems.push(failed(e, what));
                     continue;
                 }
             };
             match native::set(dst, link, name, &value) {
                 Ok(()) => (),
+                // It may have no attributes, or none of this kind.
                 Err(e) if unsupported(&e) => {
-                    if level == Xattr::Require {
+                    if level == Xattr::Require && !std::mem::replace(&mut none, true) {
                         let what = || format!("setting attributes for {}", self.shown(dst));
                         problems.push(failed(e, what));
                     }
-                    break;
                 }
-                // The reference names the attribute twice, and not the file.
-                Err(e) => problems.push(failed(e, || {
-                    format!("setting attribute {0} for {0}", key())
-                })),
+                Err(e) => {
+                    // The system keeps some names for itself, such as
+                    // security.capability for a user other than root.
+                    let reserved = e.kind() == io::ErrorKind::PermissionDenied;
+                    lost |= !reserved || name.starts_with(b"user.");
+                    // The reference names the attribute twice, and not the file.
+                    problems.push(failed(e, || {
+                        format!("setting attribute {0} for {0}", key())
+                    }));
+                }
             }
         }
         if let Some(old) = restore {
@@ -248,8 +264,10 @@ impl Engine {
                 failed(e, || format!("setting permissions for {}", self.shown(dst)))
             })?;
         }
+        let abandon = lost && self.stage.is_some();
         match level {
-            Xattr::Require if !problems.is_empty() => {
+            _ if problems.is_empty() => Ok(()),
+            _ if abandon || level == Xattr::Require => {
                 let lines: Vec<_> = problems.iter().map(io::Error::to_string).collect();
                 Err(said(problems[0].kind(), lines.join("\n")))
             }

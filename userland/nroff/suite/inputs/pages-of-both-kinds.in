@@ -1,0 +1,47 @@
+.Dd December 1, 2026
+.Dt LAMP 1
+.Os
+.Sh NAME
+.Nm lamp
+.Nd give light
+.Sh DESCRIPTION
+.Bl -tag -width Ds
+.It Fl a
+characteristically extraordinary illumination everywhere, notwithstanding circumstances
+.El
+.TH WICK 1 2026-12-01 src man
+.nh
+.SH NAME
+wick \- burn
+.SH OPTIONS
+.TP
+.B \-n
+Number \fIall\fR of them (\*(Tm \*R).
+.PP
+See
+.BR lamp (1),
+.IR candle (7),
+and \*(lqcharacteristically\*(rq extraordinary illumination everywhere, notwithstanding.
+.Dd December 1, 2026
+.Dt LAMP 1
+.Os
+.Sh NAME
+.Nm lamp
+.Nd give light
+.Sh DESCRIPTION
+.Bl -tag -width Ds
+.It Fl a
+characteristically extraordinary illumination everywhere, notwithstanding circumstances
+.El
+.TH WICK 1 2026-12-01 src man
+.SH NAME
+wick \- burn
+.SH OPTIONS
+.TP
+.B \-n
+Number \fIall\fR of them (\*(Tm \*R).
+.PP
+See
+.BR lamp (1),
+.IR candle (7),
+and \*(lqcharacteristically\*(rq extraordinary illumination everywhere, notwithstanding.

@@ -201,9 +201,15 @@ error.
 A name in a .so request is looked up from the hierarchy that holds the page, so it
 includes the section, as in man1/ls.1, or else beside the page. When a page holds
 only a request whose file is missing, man says so and treats the page as missing. In
-any other page, it reports the request and shows the rest.
+any other page, it reports the request and shows the rest. The file has to be a regular
+one, not a device or a pipe. A page that starts with a request and also has text of its
+own is shown whole, and \-w names it. The original shows and names only the included
+page then, unless \-l is given.
 .PP
 Control characters in a page are left out of the text, so a page cannot send
-commands to the terminal. Nor can it run programs or write files.
+commands to the terminal. Nor can it run programs or write files. On a terminal,
+messages show such characters in a page or in its file name as codes. The prompt of
+less(1) does too, and has a question mark for a dollar sign, which would end it. Only
+\-R writes a page's source as it is.
 .SH SEE ALSO
 apropos(1), less(1), manpath(1), nroff(1), whatis(1), manpath(5), mandb(8)

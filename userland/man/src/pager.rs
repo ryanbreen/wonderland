@@ -46,11 +46,15 @@ fn command(value: &OsStr) -> io::Result<Command> {
     Ok(cmd)
 }
 
-/// Mark the characters that less(1) gives a meaning in a prompt.
+/// Mark the characters that less(1) gives a meaning in a prompt. A dollar sign
+/// ends the prompt in LESS, with or without a backslash, and what follows it
+/// would be options, which can run a command. So it becomes a question mark:
+/// the title can be the name of a file that someone else made.
 fn escaped(title: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    for &b in title {
-        if matches!(b, b'?' | b':' | b'.' | b'%' | b'\\' | b'$') {
+    for &b in bu_quote::shown(title, true).iter() {
+        let b = if b == b'$' { b'?' } else { b };
+        if matches!(b, b'?' | b':' | b'.' | b'%' | b'\\') {
             out.push(b'\\');
         }
         out.push(b);
@@ -128,5 +132,19 @@ fn run(mut cmd: Command, default_pager: bool, data: &[u8]) -> io::Result<()> {
     match sent {
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dollar sign would end the prompt and start options, of which
+    /// --lesskey-content can run a command.
+    #[test]
+    fn a_title_stays_in_the_prompt() {
+        let title = b"x$ --lesskey-content=#env;LESSOPEN=|-sh<y #%s$ -Pm\x1b[2J\n.1";
+        let safe = br"x\? --lesskey-content=#env;LESSOPEN=|-sh<y #\%s\? -Pm\\033[2J\\n\.1";
+        assert_eq!(escaped(title), safe);
     }
 }

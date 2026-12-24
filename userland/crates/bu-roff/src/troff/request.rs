@@ -982,7 +982,7 @@ impl Troff<'_> {
             "cf" | "trf" => {
                 let file = self.rest_text();
                 self.brk();
-                match std::fs::read(&file) {
+                match self.read_file(&file) {
                     Ok(data) => {
                         for line in String::from_utf8_lossy(&data).lines() {
                             let nodes = line.chars().filter_map(|c| self.character(c)).collect();
@@ -1353,7 +1353,7 @@ impl Troff<'_> {
         if request.starts_with('m') && file == "www.tmac" && self.man.is_some() {
             return self.load_www();
         }
-        match std::fs::read(file) {
+        match self.read_file(file) {
             Ok(data) => self.push_file(&String::from_utf8_lossy(&data), file),
             Err(e) if request == "so" => self.cannot_open(file, &e),
             Err(e) if request == "mso" => {
@@ -1364,6 +1364,17 @@ impl Troff<'_> {
             }
             Err(_) => (),
         }
+    }
+
+    /// A file that the document names. For a manual page, which may be anyone's,
+    /// it has to be a regular file: reading /dev/zero would never end.
+    fn read_file(&self, file: &str) -> std::io::Result<Vec<u8>> {
+        let manual = self.settings.man || self.settings.mandoc;
+        if manual && !std::fs::metadata(file)?.is_file() {
+            let kind = std::io::ErrorKind::InvalidInput;
+            return Err(std::io::Error::new(kind, "not a regular file"));
+        }
+        std::fs::read(file)
     }
 
     fn cannot_open(&mut self, file: &str, error: &std::io::Error) {

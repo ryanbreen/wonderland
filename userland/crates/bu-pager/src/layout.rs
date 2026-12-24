@@ -181,9 +181,16 @@ impl Layout<'_, '_> {
         let mut last = 0;
         let mut colored = false;
         let mut link = false;
+        // The color and font sequences in effect. A row's margin ends in a
+        // reset, so with -N the row takes them up again after it.
+        let mut pen: Vec<u8> = Vec::new();
+        let next = |pen: &[u8]| match opt.number {
+            true => [&margin, pen].concat(),
+            false => margin.clone(),
+        };
         let mut skip = self.shift;
         let mut original = 0usize;
-        let mut word = None;
+        let mut word: Option<(usize, usize, Vec<u8>)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
         let cr = opt.cr.unwrap_or(opt.special);
         let tab = opt.tab.unwrap_or(opt.special);
@@ -195,6 +202,11 @@ impl Layout<'_, '_> {
                     link |= tail.starts_with(b"\x1b]");
                     colored = true;
                     line.extend_from_slice(&tail[..n]);
+                    if matches!(&tail[..n], b"\x1b[m" | b"\x1b[0m") {
+                        pen.clear();
+                    } else if opt.number && tail.starts_with(b"\x1b[") && pen.len() < 256 {
+                        pen.extend_from_slice(&tail[..n]);
+                    }
                     offset += n;
                     continue;
                 }
@@ -288,19 +300,19 @@ impl Layout<'_, '_> {
                 }
                 if cell > 0 {
                     if opt.wrap && tail[0].is_ascii_whitespace() {
-                        rows.push(std::mem::replace(&mut line, margin.clone()));
+                        rows.push(std::mem::replace(&mut line, next(&pen)));
                         cell = 0;
                         word = None;
                         offset += consumed;
                         continue;
                     }
-                    if let Some((boundary, used)) = word.take() {
+                    if let Some((boundary, used, before)) = word.take() {
                         let remainder = line.split_off(boundary);
-                        rows.push(std::mem::replace(&mut line, margin.clone()));
+                        rows.push(std::mem::replace(&mut line, next(&before)));
                         line.extend_from_slice(&remainder);
                         cell -= used;
                     } else {
-                        rows.push(std::mem::replace(&mut line, margin.clone()));
+                        rows.push(std::mem::replace(&mut line, next(&pen)));
                         cell = 0;
                     }
                 }
@@ -336,7 +348,7 @@ impl Layout<'_, '_> {
             }
             cell += cols;
             if opt.wrap && matches!(tail[0], b' ' | b'\t') {
-                word = Some((line.len(), cell))
+                word = Some((line.len(), cell, pen.clone()))
             }
             offset += consumed;
         }

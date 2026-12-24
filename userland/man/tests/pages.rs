@@ -1,5 +1,9 @@
 //! What the captured cases cannot show, and pages that stand for another page.
-use std::{env, fs, path::PathBuf, process::Command, process::Output};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+};
 
 const MDOC: &str = ".Dd December 1, 2026\n.Dt LS 1\n.Os\n.Sh NAME\n.Nm ls\n.Nd list files\n";
 const MAN: &str = ".TH LS 1\n.SH NAME\nls \\- list files\n";
@@ -133,4 +137,88 @@ fn a_page_without_text_is_a_failure() {
             "{err}"
         );
     }
+}
+
+/// The reference shows only the first of these when it looks a page up, and
+/// both with -l.
+#[test]
+fn a_page_that_includes_another_first_keeps_its_own_text() {
+    let own = ".so man1/ls.1\n.SH OWN\nmore words\n";
+    let tree = Tree::new("own", &[("man1/ls.1", MAN), ("man1/more.1", own)]);
+    for args in [&["more"][..], &["-K", "more words"]] {
+        let text = String::from_utf8(tree.man(args).stdout).unwrap();
+        assert!(text.contains("list files"), "{args:?}: {text}");
+        assert!(
+            text.contains("OWN\n       more words\n"),
+            "{args:?}: {text}"
+        );
+    }
+    let out = tree.man(&["-w", "more"]).stdout;
+    assert!(String::from_utf8(out).unwrap().ends_with("/man1/more.1\n"));
+}
+
+#[test]
+fn a_page_can_come_from_a_pipe() {
+    let tree = Tree::new("pipe", &[("man1/ls.1", MAN)]);
+    let pipe = tree.0.join("page");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let man = Command::new(env!("CARGO_BIN_EXE_man"))
+        .arg("-l")
+        .arg(&pipe)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // One writer: a second read of the pipe would wait forever.
+    fs::write(&pipe, MAN).unwrap();
+    let out = man.wait_with_output().unwrap();
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("list files"));
+    assert!(out.status.success());
+}
+
+#[test]
+fn a_page_cannot_name_a_file_without_an_end() {
+    let page = ".TH A 1\n.SH NAME\na \\- b\n.so /dev/zero\n";
+    let tree = Tree::new(
+        "endless",
+        &[("man1/a.1", page), ("man1/b.1", ".so /dev/zero\n")],
+    );
+    let out = tree.man(&["a"]);
+    assert!(String::from_utf8(out.stdout).unwrap().contains("a - b"));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .starts_with("man: can't open /dev/zero: not a regular file\n"));
+    assert_eq!(tree.man(&["b"]).status.code(), Some(16));
+}
+
+/// The index of the reference is not a file that a suite can have.
+#[test]
+fn patterns_match_every_name_of_a_page() {
+    let tree = Tree::new(
+        "names",
+        &[
+            ("man1/foo.1", MAN),
+            ("man8/bar.8", MAN),
+            (
+                "index.db",
+                "wonderland-man-index 1\n\
+                 E\tfoo\t1\t1\t0\t0\tA\t\t\t\tfirst\n\
+                 E\tbar\t8\t8\t0\t0\tA\t\t\t\tsecond\n\
+                 E\tfoobar\t8\t8\t0\t0\tC\tbar\t\t\tsecond\n",
+            ),
+        ],
+    );
+    let files = |args: &[&str]| {
+        let text = String::from_utf8(tree.man(args).stdout).unwrap();
+        let names = text
+            .lines()
+            .map(|l| l.rsplit('/').next().unwrap().to_owned());
+        names.collect::<Vec<_>>()
+    };
+    let found = files(&["-w", "--regex", "--names-only", "^foo"]);
+    assert_eq!(found, ["foo.1", "bar.8"]);
+    let found = files(&["-w", "--wildcard", "--names-only", "foo*"]);
+    assert_eq!(found, ["foo.1", "bar.8"]);
 }

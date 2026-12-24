@@ -72,6 +72,41 @@ fn refusals() {
     let (_, out, err) = host.with(BIN, &["-Tutf8"], &[], b"a\x1b]0;b\x07\x7fc\n");
     assert!(out.starts_with("a]0;bc\n"), "{out:?}");
     assert_eq!(err.matches("not defined").count(), 2, "{err}");
+    // Nor does one that a document puts into a message.
+    let (_, _, err) = host.with(BIN, &[], &[], b"a\n.tm b\x9b1m\x07\n");
+    assert_eq!(err, "b\\[u009B]1m\\[u0007]\n");
+    // A manual page may be anyone's, and this file has no end.
+    let page = b".TH A 1\n.SH B\nc\n.so /dev/zero\nd\n";
+    let (_, out, err) = host.with(BIN, &["-man"], &[], page);
+    assert!(out.contains("c d\n"), "{out}");
+    assert!(
+        err.ends_with("can't open '/dev/zero': not a regular file\n"),
+        "{err}"
+    );
+}
+
+/// The reference's messages take two lines, and the first of these makes its
+/// driver fail.
+#[test]
+fn tables_without_data_are_left_out() {
+    let host = Host::new("nroff-tables");
+    for table in ["l.", "box;\nl l.", "|.\nx", "l.\n.sp"] {
+        for (before, after) in [("", ""), ("a\n", "b\n")] {
+            let text = format!("{before}.TS\n{table}\n.TE\n{after}");
+            let (status, out, err) = host.with(BIN, &["-t"], &[], text.as_bytes());
+            let words: Vec<_> = out.split_whitespace().collect();
+            assert_eq!(status, 0, "{table}: {err}");
+            assert_eq!(words.join(" "), if after.is_empty() { "" } else { "a b" });
+            assert!(
+                err.ends_with("; giving up on this table\n"),
+                "{table}: {err}"
+            );
+        }
+    }
+    // Widths past any page take no more memory than a wide one.
+    let wide = b".TS\nlw(900000000000)99999999999999999999 l.\n_\n.sp 900000000000\na\tb\n.TE\n";
+    let (status, out, _) = host.with(BIN, &["-t"], &[], wide);
+    assert!(status == 0 && out.len() < 1 << 20, "{}", out.len());
 }
 
 /// bcapture: a declaration on the second line counts after a comment.

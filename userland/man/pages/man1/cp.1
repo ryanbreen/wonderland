@@ -18,7 +18,8 @@ to retain link relationships without following links.
 .TP
 .B \-p, \-\-preserve[=LIST]
 Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all.
-The mode includes the access control list, acl(5). Extended attributes are copied
+The mode includes the access control list, acl(5): a list that the source lacks is
+taken from the copy, so nobody whom it names keeps access. Extended attributes are copied
 with xattr, all, and -a: a file system that refuses one makes cp fail with
 xattr, only gives a message with all, and goes unmentioned with -a. Use
 --no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
@@ -80,7 +81,9 @@ is an error, as it is for the original without SELinux. The attributes that
 xattr.conf(5) leaves out by default are not copied, but cp does not read
 /etc/xattr.conf. Where a file system cannot keep an access control list, cp gives the
 file's group only what the list allowed it, and the original gives it all that the
-list's mask allows. With --no-preserve=mode, a new file in a directory with a default
+list's mask allows. Where the source has no list and the destination has one, or a new
+file gets one from its directory's default list, a copy that keeps the mode removes it,
+and the original leaves it. With --no-preserve=mode, a new file in a directory with a default
 access control list keeps what that list gives it. A backup that would replace a file
 that the same command just made is refused; the original replaces it.
 --keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.

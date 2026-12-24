@@ -103,12 +103,40 @@ pub fn find(path: &Path) -> io::Result<PathBuf> {
     Err(io::ErrorKind::NotFound.into())
 }
 
-/// The target of a page that only includes another: its first request, after
-/// any comments, is `.so`.
+fn comment(line: &[u8]) -> bool {
+    line.starts_with(b".\\\"") || line.starts_with(b"'\\\"")
+}
+
+/// The target of a page that includes another before anything else: its first
+/// request, after any comments, is `.so`. For the index, as in the reference,
+/// such a page is another name for its target.
 pub fn alias(text: &[u8]) -> Option<&[u8]> {
-    let line = text
-        .split(|&b| b == b'\n')
-        .find(|line| !line.starts_with(b".\\\"") && !line.starts_with(b"'\\\""))?;
+    leading(text).map(|(name, _)| name)
+}
+
+/// The target of a page that has nothing else, so that showing the target
+/// leaves nothing out.
+pub fn link(text: &[u8]) -> Option<&[u8]> {
+    let empty = |line: &[u8]| comment(line) || matches!(line.trim_ascii(), b"" | b"." | b"'");
+    leading(text)
+        .filter(|(_, rest)| rest.split(|&b| b == b'\n').all(empty))
+        .map(|(name, _)| name)
+}
+
+/// The name in a first request of `.so`, and the lines after it.
+fn leading(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut rest = text;
+    let line = loop {
+        let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
+        let line = &rest[..end];
+        rest = rest.get(end + 1..).unwrap_or_default();
+        if !comment(line) {
+            break line;
+        }
+        if rest.is_empty() {
+            return None;
+        }
+    };
     let name = line.strip_prefix(b".so")?;
     let name = name.first().is_some_and(u8::is_ascii_whitespace).then(|| {
         name.trim_ascii()
@@ -116,7 +144,19 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
             .next()
             .unwrap_or_default()
     })?;
-    (!name.is_empty()).then_some(name)
+    (!name.is_empty()).then_some((name, rest))
+}
+
+/// Refuse a file that a page names when it is not a regular one: reading a
+/// terminal, a pipe, or a device such as /dev/zero may never end.
+pub fn regular(path: &Path) -> io::Result<()> {
+    if std::fs::metadata(path)?.is_file() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "not a regular file",
+    ))
 }
 
 /// The hierarchy a page file belongs to: the directory above its section.
@@ -135,11 +175,21 @@ pub fn hierarchy(file: &Path) -> PathBuf {
 /// top of the hierarchy, or else by a page beside it. The error is the name
 /// that could not be found.
 pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
+    follow(file, read(file)?, root, alias)
+}
+
+/// `resolve` for a file whose contents are `text`, with `leads` telling which
+/// page a page leads to.
+pub fn follow(
+    file: &Path,
+    mut text: Vec<u8>,
+    root: &Path,
+    leads: fn(&[u8]) -> Option<&[u8]>,
+) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
     // groff_man(7) pages chain once or twice; a longer chain is a loop.
     for _ in 0..10 {
-        let text = read(&path)?;
-        let Some(name) = alias(&text) else {
+        let Some(name) = leads(&text) else {
             return Ok(Ok((path, text)));
         };
         let name = OsStr::from_bytes(name);
@@ -149,9 +199,10 @@ pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>)
         };
         let next = find(&root.join(name)).ok();
         match next.or_else(|| find(&beside()?).ok()) {
-            Some(next) => path = next,
-            None => return Ok(Err(name.to_owned())),
+            Some(next) if regular(&next).is_ok() => path = next,
+            _ => return Ok(Err(name.to_owned())),
         }
+        text = read(&path)?;
     }
     Ok(Err(OsString::from_vec(file.as_os_str().as_bytes().into())))
 }

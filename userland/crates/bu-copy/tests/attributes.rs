@@ -79,6 +79,61 @@ fn an_access_control_list_is_part_of_the_mode() {
         assert_eq!(copied.get(GROUP_OBJ, UNDEFINED).unwrap().perm, 4);
         copy(&source, &dest, Preserve::default());
         assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        // A list that the source lacks does not stay on an old destination, or
+        // come from its directory, for the users that it names could read on.
+        acl::remove(&source, false, true).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o640)).unwrap();
+        acl::set(&dest, false, true, &list.encode()).unwrap();
+        let options = Options {
+            preserve: Preserve {
+                mode: true,
+                xattr: Xattr::Require,
+                ..Preserve::default()
+            },
+            ..Options::recursive()
+        };
+        let mut engine = Engine::new(options);
+        engine.run(&source, &dest, |_| Ok(true)).unwrap();
+        assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        acl::set(&dir, true, true, &list.encode()).unwrap();
+        copy(&source, &dest, Preserve::BASIC);
+        assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        let mode = fs::metadata(&dest).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The source of a move has the only copy of its attributes. The reference
+/// gives a message and removes it.
+#[test]
+fn a_move_that_loses_an_attribute_keeps_the_source() {
+    // tmpfs takes a value that ext4 and overlayfs over it have no room for.
+    let from = Path::new("/dev/shm").join(format!("bu-copy-room-{}", std::process::id()));
+    let to = std::env::temp_dir().join(format!("bu-copy-room-{}", std::process::id()));
+    let long = vec![b'v'; 20_000];
+    if fs::create_dir(&from).is_err() {
+        return;
+    }
+    fs::create_dir(&to).unwrap();
+    let [source, dest, probe] = [from.join("tree"), to.join("tree"), to.join("probe")];
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("file"), "text").unwrap();
+    fs::write(&probe, "").unwrap();
+    let kept = set(&source.join("file"), false, b"user.long", &long).is_ok();
+    if kept && set(&probe, false, b"user.long", &long).is_err() {
+        for name in ["file", ""] {
+            let (source, dest) = (source.join(name), dest.with_file_name("moved"));
+            let source = source.components().as_path().to_owned();
+            let mut engine = Engine::new(Options::moving());
+            let error = engine.cross_device(&source, &dest, |_| Ok(true));
+            let error = error.unwrap_err().to_string();
+            assert!(error.contains("setting attribute 'user.long'"), "{error}");
+            assert!(source.exists() && !dest.exists());
+        }
+        assert_eq!(attribute(&source.join("file"), b"user.long").unwrap(), long);
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
+    }
+    fs::remove_dir_all(&from).unwrap();
+    fs::remove_dir_all(&to).unwrap();
 }

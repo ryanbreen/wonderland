@@ -27,6 +27,8 @@ struct Title {
     date: Vec<Node>,
     source: Vec<Node>,
     manual: Vec<Node>,
+    /// Whether the page uses mdoc's macros.
+    mdoc: bool,
 }
 
 #[derive(Debug)]
@@ -153,6 +155,11 @@ impl Troff<'_> {
                 self.define(name, text(value));
             }
         }
+        self.man_strings();
+        self.man = Some(man);
+    }
+
+    fn man_strings(&mut self) {
         for (name, value) in [
             ("R", "\\[rg]"),
             ("Tm", "\\[tm]"),
@@ -162,7 +169,6 @@ impl Troff<'_> {
         ] {
             self.define(name, text(value));
         }
-        self.man = Some(man);
     }
 
     /// Give the text the settings of a manual page, once there is a title.
@@ -654,7 +660,16 @@ impl Troff<'_> {
 
     fn heading_line(&mut self, args: &[Text]) {
         self.end_synopsis();
-        if std::mem::take(&mut self.choosing) {
+        // With -mandoc, the page before this one can be mdoc's.
+        let changed = self.settings.man && self.mdoc.is_some();
+        if changed {
+            self.end_paragraph();
+            self.mdoc = None;
+            let own = |name: &Name| matches!(name, Name::Mdoc(m) if *m != super::mdoc::FIRST);
+            self.names.retain(|_, name| !own(name));
+            self.man_strings();
+        }
+        if std::mem::take(&mut self.choosing) || changed {
             self.env.hyphenation = self.man_state().hyphenation;
             for name in MACROS {
                 self.names.insert((*name).into(), Name::Man(name));
@@ -694,7 +709,8 @@ impl Troff<'_> {
     /// Start a manual page with its name, section, date, source, and manual.
     pub(crate) fn title_page(&mut self, parts: [Vec<Item>; 5]) {
         // Text before the first header becomes part of what follows it.
-        if self.man_state().title.is_some() {
+        let again = self.man_state().title.is_some();
+        if again {
             self.end_paragraph();
         } else {
             self.man_layout();
@@ -707,6 +723,7 @@ impl Troff<'_> {
             date,
             source,
             manual,
+            mdoc: self.mdoc.is_some(),
         };
         let man = self.man_state();
         man.margin = man.indent;
@@ -744,6 +761,10 @@ impl Troff<'_> {
             }
             self.start_page();
         }
+        if again {
+            // What the page before set, such as `.nh`, ends with it.
+            self.man_layout();
+        }
     }
 
     /// Print a title line with settings of its own.
@@ -769,7 +790,7 @@ impl Troff<'_> {
         let room = length - width(&title.manual) - 1;
         let own = width(&title.section);
         let mut name = title.name;
-        if self.mdoc.is_some() {
+        if title.mdoc {
             // Only its beginning, above the page, and all of it below.
             if header {
                 let room = (length + HORIZONTAL - width(&title.manual)) / 2 - 3 * HORIZONTAL;

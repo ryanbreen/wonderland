@@ -109,7 +109,7 @@ impl Expander<'_> {
                     return Err(TooDeep);
                 } else {
                     let target = OsStr::from_bytes(target);
-                    match self.open(target) {
+                    match self.included(target) {
                         Ok(text) => {
                             self.level(target, &text, out, depth + 1)?;
                             mark(out, line, &name);
@@ -130,6 +130,13 @@ impl Expander<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The contents of a file that a request names.
+    fn included(&self, name: &OsStr) -> io::Result<Vec<u8>> {
+        let file = page::find(&self.root.join(Path::new(name)))?;
+        page::regular(&file)?;
+        page::read(&file)
     }
 
     pub fn open(&self, name: &OsStr) -> io::Result<Vec<u8>> {

@@ -11,7 +11,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    fs,
+    fs, io,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     rc::Rc,
@@ -226,9 +226,9 @@ impl<'a> Finder<'a> {
             }
         }
         // The index knows the other names that a page gives itself, and what
-        // pages say they are for.
+        // pages say they are for. A pattern matches in all of them.
         let patterns = !matches!(wanted, Wanted::Name(_));
-        if found.is_empty() || (patterns && !self.names_only) {
+        if found.is_empty() || patterns {
             for root in self.roots {
                 let Ok(index) = load(self.config, root) else {
                     continue;
@@ -300,20 +300,21 @@ fn from_index(root: &Path, entry: &Entry) -> Option<Page> {
     Page::at(root, file)
 }
 
-/// A page's file after the links and `.so` requests that only lead to
-/// another, or `None` after saying why it leads nowhere: the reference passes
-/// over such a page as if it were missing.
-pub fn resolve(command: &str, found: &Page) -> Option<PathBuf> {
-    let text = match page::read(&found.file) {
-        Ok(text) => text,
-        // Reading it for display reports the problem.
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Some(found.file.clone()),
-        Err(_) => return None,
-    };
+/// A page's file and contents after the links and `.so` requests that only
+/// lead to another, or `None` after saying why it leads nowhere: the reference
+/// passes over such a page as if it were missing. Nothing reads the file again,
+/// since it may be a pipe.
+pub fn resolve(command: &str, found: &Page) -> Option<(PathBuf, io::Result<Vec<u8>>)> {
     let mut file = found.file.clone();
-    if page::alias(&text).is_some() {
-        match page::resolve(&found.file, &found.root) {
-            Ok(Ok((target, _))) => file = target,
+    let mut text = match page::read(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+        // Displaying it reports the problem.
+        Err(e) => return Some((file, Err(e))),
+    };
+    if page::link(&text).is_some() {
+        match page::follow(&found.file, text.clone(), &found.root, page::link) {
+            Ok(Ok(target)) => (file, text) = target,
             Ok(Err(name)) => {
                 let name = name.as_bytes();
                 let message = if name == found.file.as_os_str().as_bytes() {
@@ -324,11 +325,11 @@ pub fn resolve(command: &str, found: &Page) -> Option<PathBuf> {
                 command::report(command, &message);
                 return None;
             }
-            Err(_) => return Some(file),
+            Err(_) => return Some((file, Ok(text))),
         }
     }
-    match fs::symlink_metadata(&file) {
-        Ok(meta) if meta.is_symlink() => Some(fs::canonicalize(&file).unwrap_or(file)),
-        _ => Some(file),
+    if fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_symlink()) {
+        file = fs::canonicalize(&file).unwrap_or(file);
     }
+    Some((file, Ok(text)))
 }

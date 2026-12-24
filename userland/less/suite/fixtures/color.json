@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "color",
+      "text": "plain \u001b[31mred w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12\u001b[m plain again\n\u001b[1mbold \u001b[4mboth w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13\u001b[0m\nlast\n"
+    }
+  ]
+}

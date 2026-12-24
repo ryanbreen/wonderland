@@ -90,7 +90,12 @@ have no effect. The requests that run programs or write files (.pso, .sy, .open,
 \&.opena, and .pi) are refused.
 .PP
 Control characters in the input are left out on every device, those that are valid
-input with a warning. A backspace moves back one column.
+input with a warning. A backspace moves back one column. A message shows a control
+character from the input as its code, such as \e[u009B].
+.PP
+With the macros for manual pages, .so, .mso, and .cf read regular files only, not a
+device or a pipe. A column of a table is no wider than 1000 characters when the format
+sets its width, and the space between two columns or rows is no more than 1000.
 .PP
 With -mdoc, a page that does not begin with .Dd still gets its title lines, and a
 command that is not one of mdoc's is passed over without a message.

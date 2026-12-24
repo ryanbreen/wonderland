@@ -14,6 +14,10 @@ const DOWN: u8 = 2;
 const LEFT: u8 = 4;
 const RIGHT: u8 = 8;
 
+/// The most columns or lines that one number in a table can ask for. No page
+/// needs as many, and each takes memory.
+const MOST: i64 = 1_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Boxed {
     No,
@@ -226,7 +230,8 @@ fn formats(lines: &mut std::vec::IntoIter<String>) -> Result<Vec<Format>, String
                         chars.next();
                     }
                     '0'..='9' => {
-                        key.separation = argument(&mut chars).parse().ok();
+                        let columns = argument(&mut chars).parse::<i64>();
+                        key.separation = columns.ok().map(|n| n.min(MOST));
                     }
                     'b' | 'i' => {
                         chars.next();
@@ -292,7 +297,7 @@ fn formats(lines: &mut std::vec::IntoIter<String>) -> Result<Vec<Format>, String
             rows.push(row);
         }
         if finished {
-            return if rows.is_empty() {
+            return if rows.iter().all(|row| row.keys.is_empty()) {
                 Err("no format".into())
             } else {
                 Ok(rows)
@@ -382,7 +387,6 @@ impl Columns {
 impl Troff<'_> {
     /// Set the table whose `.TS` was just read.
     pub(crate) fn table(&mut self) {
-        self.break_line(false);
         let mut lines = self.table_lines().into_iter();
         if let Err(why) = self.set_table(&mut lines) {
             self.say_as("tbl", &format!("error: {why}; giving up on this table"));
@@ -470,6 +474,13 @@ impl Troff<'_> {
             let cells = table_cells(line, choices.tab, lines);
             parts.push(Part::Data(format, cells));
         }
+        if !parts
+            .iter()
+            .any(|p| matches!(p, Part::Data(..) | Part::Rule))
+        {
+            return Err("no real data".into());
+        }
+        self.break_line(false);
         let count = all_formats.iter().map(|f| f.keys.len()).max().unwrap_or(1);
         let mut above = vec![];
         let mut set = Vec::with_capacity(parts.len());
@@ -687,6 +698,7 @@ impl Troff<'_> {
             let least: Vec<String> = least.cloned().collect();
             for expression in least {
                 let n = self.measure(&expression, 'n').unwrap_or(0);
+                let n = n.min(MOST * HORIZONTAL);
                 columns.width[column] = columns.width[column].max(n);
             }
             if column + 1 < count {
@@ -864,7 +876,7 @@ impl Troff<'_> {
                         .filter(|rest| rest.is_empty() || rest.starts_with(' '))
                         .map(|rest| self.measure(rest.trim(), 'v').unwrap_or(VERTICAL));
                     if let Some(distance) = blank {
-                        for _ in 0..quantum(distance, VERTICAL) / VERTICAL {
+                        for _ in 0..quantum(distance.min(MOST * VERTICAL), VERTICAL) / VERTICAL {
                             lines.push(Line::default());
                         }
                     } else {
@@ -973,7 +985,8 @@ impl Troff<'_> {
                             // Lines that the format asks for share no corner.
                             let meets = is_rule(entry.key.kind)
                                 && beside.is_some_and(|b| is_rule(b.key.kind));
-                            place(columns, &mut lines[top..], column, entry, meets);
+                            let point = choices.point;
+                            place(columns, &mut lines[top..], column, entry, meets, point);
                         }
                     }
                     runs.push(Run {
@@ -1259,7 +1272,15 @@ fn widen(columns: &mut Columns, parts: &[Part], choices: &Options) {
 
 /// Put an entry's text into the lines that it has.
 /// `meets` tells that a line across the next column goes on from this one.
-fn place(columns: &Columns, lines: &mut [Line], column: usize, entry: &Entry, meets: bool) {
+/// `point` is the character before a number's decimals.
+fn place(
+    columns: &Columns,
+    lines: &mut [Line],
+    column: usize,
+    entry: &Entry,
+    meets: bool,
+    point: char,
+) {
     let from = columns.start(column);
     let wide = columns.covered(column, entry.span);
     let align = |nodes: &[Node]| -> i64 {
@@ -1268,7 +1289,7 @@ fn place(columns: &Columns, lines: &mut [Line], column: usize, entry: &Entry, me
             'r' => from + wide - own,
             'c' => from + (wide - own) / 2,
             'a' => from + (wide - columns.alpha[column].max(own)) / 2,
-            'n' => match units(nodes, '.') {
+            'n' => match units(nodes, point) {
                 Some(at) if entry.span == 1 => {
                     let number = columns.whole[column] + columns.part[column];
                     let lead = (wide - number) / 2 + columns.whole[column] - width(&nodes[..at]);

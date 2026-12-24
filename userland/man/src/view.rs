@@ -132,9 +132,9 @@ fn include(root: &Path, file: &OsStr, text: Vec<u8>) -> Result<Vec<u8>, Trouble>
     }
 }
 
-/// A page's source with the pages it includes.
-pub fn source(found: &Page) -> Result<Vec<u8>, Trouble> {
-    let text = page::read(&found.file).map_err(Trouble::Read)?;
+/// A page's source with the pages it includes, from what its file has.
+pub fn source(found: &Page, text: io::Result<Vec<u8>>) -> Result<Vec<u8>, Trouble> {
+    let text = text.map_err(Trouble::Read)?;
     include(&found.root, found.file.as_os_str(), text)
 }
 
@@ -143,7 +143,9 @@ pub fn source(found: &Page) -> Result<Vec<u8>, Trouble> {
 /// that is only its source.
 pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
     let line = source.split(|&b| b == b'\n').next()?;
-    let letters = line.strip_prefix(b"'\\\" ")?.trim_ascii();
+    let mut words = line.strip_prefix(b"'\\\" ")?.split(u8::is_ascii_whitespace);
+    // An editor's settings, such as `-*- coding: UTF-8 -*-`, are no request.
+    let letters = words.find(|word| !word.is_empty())?;
     letters.iter().find_map(|letter| match letter {
         b'e' => Some("eqn"),
         b'g' => Some("grap"),

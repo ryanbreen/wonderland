@@ -119,6 +119,29 @@ enum Name {
     Mdoc(&'static str),
 }
 
+/// Messages, in which a document can put text of its own. A terminal must not
+/// get control characters from it.
+struct Messages<'a>(&'a mut dyn Write);
+
+impl Write for Messages<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut out = String::new();
+        for c in String::from_utf8_lossy(bytes).chars() {
+            if c.is_control() && !matches!(c, '\t' | '\n') {
+                out += &format!("\\[u{:04X}]", c as u32);
+            } else {
+                out.push(c);
+            }
+        }
+        self.0.write_all(out.as_bytes())?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
 struct Troff<'a> {
     settings: &'a Settings,
     err: &'a mut dyn Write,
@@ -191,7 +214,8 @@ pub fn nroff(
     documents: &[(String, String)],
     err: &mut dyn Write,
 ) -> (Vec<u8>, bool) {
-    let mut troff = Troff::new(settings, err);
+    let mut err = Messages(err);
+    let mut troff = Troff::new(settings, &mut err);
     let device = match settings.device {
         Device::Utf8 => "utf8",
         Device::Latin1 => "latin1",

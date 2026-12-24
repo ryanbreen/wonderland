@@ -751,6 +751,21 @@
         "-c"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "pages-of-both-kinds",
+      "argv": [
+        "-mandoc",
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table-point",
+      "argv": [
+        "-t"
+      ],
+      "source": "gnu"
     }
   ]
 }

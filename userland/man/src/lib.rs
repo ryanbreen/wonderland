@@ -185,7 +185,7 @@ enum Answer {
 
 fn ask(title: &OsStr) -> io::Result<Answer> {
     let mut question = b"--Man-- next: ".to_vec();
-    question.extend_from_slice(title.as_bytes());
+    question.extend_from_slice(&command::shown(title.as_bytes()));
     question.extend_from_slice(b" [ view (return) | skip (Ctrl-D) | quit (Ctrl-C) ]\n");
     io::stderr().write_all(&question)?;
     // Only up to the end of the line: the rest is for the pager.
@@ -200,9 +200,14 @@ fn ask(title: &OsStr) -> io::Result<Answer> {
     Ok(answer)
 }
 
+/// `man: NAME: reason`.
+fn complain(name: &OsStr, reason: &str) {
+    let parts = [name.as_bytes(), b": ", reason.as_bytes()];
+    command::report(NAME, &command::message(&parts));
+}
+
 impl Session {
     fn trouble(&mut self, name: &OsStr, trouble: &Trouble) {
-        let diag = Diagnostics(NAME);
         match trouble {
             Trouble::Read(e) => {
                 let reason = match e.kind() {
@@ -211,11 +216,11 @@ impl Session {
                     }
                     _ => bu_diag::file_error(e),
                 };
-                diag.plain_operand(name, reason);
+                complain(name, &reason);
                 self.fail(TROUBLE);
             }
             Trouble::Page(reason) => {
-                diag.plain_operand(name, reason);
+                complain(name, reason);
                 self.fail(CHILD);
             }
         }
@@ -228,8 +233,9 @@ impl Session {
         }
     }
 
-    /// Show one page. The error is one of writing the output.
-    fn show(&mut self, found: &Page) -> io::Result<()> {
+    /// Show one page, whose file has `text`. The error is one of writing the
+    /// output.
+    fn show(&mut self, found: &Page, text: io::Result<Vec<u8>>) -> io::Result<()> {
         if self.path_only {
             let mut line = Vec::new();
             // A hierarchy may be relative. The name should work anywhere.
@@ -241,7 +247,7 @@ impl Session {
             line.push(b'\n');
             return io::stdout().write_all(&line);
         }
-        match view::source(found) {
+        match view::source(found, text) {
             Ok(source) => self.display(found.file.as_os_str(), &found.title(), &source),
             Err(e) => {
                 self.trouble(found.file.as_os_str(), &e);
@@ -267,9 +273,9 @@ impl Session {
             None => match view::format(source, &self.format) {
                 Ok(text) => {
                     if let Some(program) = view::preprocessor(source) {
-                        Diagnostics(NAME).plain_operand(
+                        complain(
                             name,
-                            format!("needs {program}, which is not available: some of it is shown as its source"),
+                            &format!("needs {program}, which is not available: some of it is shown as its source"),
                         );
                     }
                     text
@@ -362,7 +368,7 @@ impl Lookup<'_> {
                 let Ok(source) = page::read(&found.file) else {
                     return false;
                 };
-                page::alias(&source).is_none()
+                page::link(&source).is_none()
                     && text.is_in(&source)
                     && seen.insert(found.file.canonicalize().unwrap_or(found.file.clone()))
             });
@@ -401,14 +407,14 @@ impl Lookup<'_> {
         let every = self.all || self.regex || self.wildcard || self.everywhere;
         let mut seen = HashSet::new();
         for mut found in pages {
-            let Some(file) = find::resolve(NAME, &found) else {
+            let Some((file, text)) = find::resolve(NAME, &found) else {
                 continue;
             };
             if !seen.insert(file.clone()) {
                 continue;
             }
             found.file = file;
-            session.show(&found)?;
+            session.show(&found, text)?;
             if !every {
                 break;
             }
@@ -476,7 +482,7 @@ impl Lookup<'_> {
 
 fn missing(word: &OsStr, section: Option<&str>) -> io::Result<()> {
     let mut line = b"No manual entry for ".to_vec();
-    line.extend_from_slice(word.as_bytes());
+    line.extend_from_slice(&command::shown(word.as_bytes()));
     if let Some(section) = section {
         line.extend_from_slice(b" in section ");
         line.extend_from_slice(section.as_bytes());
@@ -504,7 +510,7 @@ fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
         return Ok(true);
     }
     if let Err(e) = view::local(file) {
-        Diagnostics(NAME).plain_operand(name, bu_diag::file_error(&e));
+        complain(name, &bu_diag::file_error(&e));
         return Ok(false);
     }
     let mut found = Page {
@@ -513,13 +519,14 @@ fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
         name: file.file_name().unwrap_or(name).to_owned(),
         extension: OsString::new(),
     };
+    let mut text = Ok(Vec::new());
     if !session.path_only {
         match find::resolve(NAME, &found) {
-            Some(target) => found.file = target,
+            Some(target) => (found.file, text) = target,
             None => return Ok(false),
         }
     }
-    session.show(&found)?;
+    session.show(&found, text)?;
     Ok(true)
 }
 
