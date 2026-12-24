@@ -4,7 +4,7 @@
       "path": "config",
       "kind": "file",
       "mode": "0600",
-      "text": "rotate 1\n\"a.log\" \"b.log\" {\n create\n firstaction\n  echo \"first $# $1\"\n endscript\n prerotate\n  echo \"before $# $1 {\"\n endscript\n postrotate\n  echo \"after $# $1 $2\"\n  /bin/cat \"$2\"\n endscript\n preremove\n  echo \"remove $# $1\"\n endscript\n lastaction\n  echo \"last $# $1\"\n endscript\n}\n"
+      "text": "rotate 1\n\"a.log\" \"b.log\" {\n create\n firstaction\n  echo \"first $# $1\"\n endscript\n prerotate\n  echo \"before $# $1 {\"\n endscript\n postrotate\n  echo \"after $# $1 $2\"\n  read line < \"$2\"\n  echo \"$line\"\n endscript\n preremove\n  echo \"remove $# $1\"\n endscript\n lastaction\n  echo \"last $# $1\"\n endscript\n}\n"
     },
     {
       "path": "a.log",

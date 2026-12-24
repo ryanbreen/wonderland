@@ -4,16 +4,16 @@
       "path": "config",
       "kind": "file",
       "mode": "0600",
-      "text": "\"a.log\"\n\"b.log\" {\n sharedscripts\n rotate 3\n compress\n compresscmd /bin/cat\n compressext .cat\n compressoptions -\n postrotate\n  echo \"$# $1 $2\"\n endscript\n}\n"
+      "text": "\"a.log\"\n\"b.log\" {\n sharedscripts\n rotate 3\n compress\n compresscmd /bin/sh\n compressext .out\n compressoptions -s\n postrotate\n  echo \"$# $1 $2\"\n endscript\n}\n"
     },
     {
       "path": "a.log",
       "kind": "file",
       "mode": "0600",
-      "text": "a\n"
+      "text": "echo one\n"
     },
     {
-      "path": "a.log.1.cat",
+      "path": "a.log.1.out",
       "kind": "file",
       "mode": "0600",
       "text": "old\n"
@@ -22,7 +22,7 @@
       "path": "b.log",
       "kind": "file",
       "mode": "0600",
-      "text": "b\n"
+      "text": "echo two\n"
     }
   ]
 }

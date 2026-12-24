@@ -59,9 +59,9 @@
       "fixture": "shared",
       "tree": [
         "a.log",
-        "a.log.1.cat",
-        "a.log.2.cat",
-        "b.log.1.cat"
+        "a.log.1.out",
+        "a.log.2.out",
+        "b.log.1.out"
       ]
     },
     {
