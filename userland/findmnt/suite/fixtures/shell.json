@@ -1,0 +1,9 @@
+{
+ "entries": [
+  {
+   "path": "mounts",
+   "kind": "file",
+   "text": "1 0 0:1 / / rw - ext4 /dev/a$(id)`id`\"q rw\n2 1 0:2 / /m$(id)`id`\"q rw - tmpfs t$x rw\n"
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+long.test descriptive text "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+long.test descriptive text "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+long.test descriptive text "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+long.test descriptive text "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+long.test descriptive text "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+long.test descriptive text "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+long.test descriptive text "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+long.test descriptive text "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+long.test descriptive text "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+long.test descriptive text "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj"
+long.test descriptive text "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+long.test descriptive text "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"

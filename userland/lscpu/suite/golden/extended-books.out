@@ -1,0 +1,5 @@
+CPU DRAWER BOOK SOCKET CORE ONLINE CONFIGURED POLARIZATION ADDRESS
+  0      0    0      0    0    yes yes        horizontal   16
+  1      0    0      1    1    yes yes        vert-low     17
+  2      0    1      2    2    yes yes        vert-medium  18
+  3      0    1      3    3    yes no         -            19

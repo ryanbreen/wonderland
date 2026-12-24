@@ -157,6 +157,25 @@
       ],
       "source": "gnu",
       "fixture": "ext"
-    }
+    },
+    {"id": "headers-low", "argv": ["-p", "luks1", "luks2", "xfs", "squashfs", "erofs", "f2fs", "verity", "ntfs", "exfat"], "source": "gnu", "fixture": "headers"},
+    {"id": "headers", "argv": ["luks1", "luks2", "xfs", "damaged", "two", "container", "squashfs", "erofs", "f2fs", "verity", "ntfs", "exfat"], "source": "gnu", "fixture": "headers"},
+    {"id": "damaged-ends", "argv": ["-p", "damaged", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "two-kinds", "argv": ["-p", "two"], "source": "gnu", "fixture": "headers"},
+    {"id": "two-kinds-chosen", "argv": ["-p", "-n", "xfs", "two"], "source": "gnu", "fixture": "headers"},
+    {"id": "container", "argv": ["-p", "container"], "source": "gnu", "fixture": "headers"},
+    {"id": "usage-crypto", "argv": ["-p", "-u", "crypto", "-o", "udev", "luks2"], "source": "gnu", "fixture": "headers"},
+    {"id": "usage-unknown", "argv": ["-u", "junk", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "list", "argv": ["-o", "list", "-s", "NOPE", "luks1", "damaged", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "list-nothing", "argv": ["-o", "list", "damaged"], "source": "gnu", "fixture": "headers"},
+    {"id": "low-list", "argv": ["-p", "-o", "list", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "low-json-nothing", "argv": ["-p", "-o", "json", "xfs", "damaged", "luks1"], "source": "gnu", "fixture": "headers"},
+    {"id": "export-no-tags", "argv": ["-o", "export", "-s", "LABEL", "luks1", "xfs", "squashfs", "f2fs"], "source": "gnu", "fixture": "headers"},
+    {"id": "low-export-no-tags", "argv": ["-p", "-o", "export", "-s", "LABEL", "luks1", "xfs", "squashfs", "f2fs"], "source": "gnu", "fixture": "headers"},
+    {"id": "low-token", "argv": ["-p", "-t", "TYPE=ext2", "-s", "TYPE", "xfs", "luks1"], "source": "gnu", "fixture": "headers"},
+    {"id": "empty-token", "argv": ["-t", "LABEL=", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "offset-ignored", "argv": ["-O", "1M", "-S", "junk", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "token-equals", "argv": ["-t", "LABEL==", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "token-quoted-empty", "argv": ["-t", "LABEL=\"\"", "xfs"], "source": "gnu", "fixture": "headers"}
   ]
 }

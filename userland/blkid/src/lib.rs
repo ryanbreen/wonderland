@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
-use bu_probe::{devices, entry, Signature};
+use bu_probe::{devices, entry, Signature, KINDS};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
@@ -51,7 +51,7 @@ and image files. Without a DEVICE, every device with one is shown.
   -c, --cache-file FILE   Accepted. There is no cache
   -g, --garbage-collect   Accepted. There is no cache
 Low-level probing:
-  -p, --probe             Show every detail, and refuse an ambiguous result
+  -p, --probe             Show every detail of each DEVICE
   -D, --no-part-details   Leave out the partition's table entry
   -n, --match-types LIST  Only these file systems, or none of them after no
   -u, --usages LIST       filesystem, raid, crypto, other, or no and one
@@ -108,6 +108,26 @@ fn tags(s: &Signature, low: bool) -> Tags {
         put("PTTYPE", s.kind.as_bytes());
         return fields;
     }
+    // The newer formats bring their tags, already in blkid's order.
+    if !s.tags.is_empty() {
+        const DETAIL: [&str; 5] = [
+            "VERSION",
+            "FSBLOCKSIZE",
+            "FSSIZE",
+            "FSLASTBLOCK",
+            "ENDIANNESS",
+        ];
+        for (name, value) in &s.tags {
+            if low || !DETAIL.contains(name) {
+                put(name, value)
+            }
+        }
+        put("TYPE", s.kind.as_bytes());
+        if low {
+            put("USAGE", s.usage().as_bytes())
+        }
+        return fields;
+    }
     let swap = s.kind == "swap";
     let unit = s.cluster_bytes.max(s.block);
     if s.kind == "vfat" && s.version != "FAT32" {
@@ -122,9 +142,7 @@ fn tags(s: &Signature, low: bool) -> Tags {
     put("LABEL_FATBOOT", &s.boot_label);
     put("LABEL", &s.label);
     put("UUID", s.uuid.as_bytes());
-    if s.kind == "ext3" {
-        put("SEC_TYPE", b"ext2");
-    }
+
     if low {
         put("VERSION", s.version.as_bytes());
     }
@@ -145,16 +163,9 @@ fn tags(s: &Signature, low: bool) -> Tags {
     }
     put("TYPE", s.kind.as_bytes());
     if low {
-        put("USAGE", usage(s).as_bytes())
+        put("USAGE", s.usage().as_bytes())
     }
     fields
-}
-fn usage(s: &Signature) -> &'static str {
-    if s.kind == "swap" {
-        "other"
-    } else {
-        "filesystem"
-    }
 }
 
 /// The tags of a partition's entry in its table: all of them for -p, and its
@@ -300,6 +311,9 @@ fn json(out: &mut impl Write, fields: &Tags) -> io::Result<()> {
         }
         write!(out, "\"")?;
     }
+    if fields.is_empty() {
+        writeln!(out)?;
+    }
     writeln!(out, "\n}}")
 }
 
@@ -380,10 +394,18 @@ fn complain(parts: &[&[u8]]) -> io::Result<u8> {
     Ok(4)
 }
 
-/// The types `probe` can identify.
-const KINDS: [&str; 8] = [
-    "vfat", "swap", "ext4", "ext3", "ext2", "iso9660", "minix", "breenfs",
-];
+/// The name and the value in NAME=value, which may be quoted, as in fstab. An
+/// empty value is none.
+fn pair(token: &OsStr) -> Option<(&[u8], &[u8])> {
+    let token = token.as_bytes();
+    let at = token.iter().position(|&b| b == b'=')?;
+    let (name, value) = (&token[..at], &token[at + 1..]);
+    let bare = [b'"', b'\'']
+        .iter()
+        .find_map(|q| value.strip_prefix(&[*q])?.strip_suffix(&[*q]))
+        .unwrap_or(value);
+    (!bare.is_empty()).then_some((name, bare))
+}
 
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let has = |n| p.options.iter().any(|o| o.name == n);
@@ -413,6 +435,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         return Ok(0);
     }
     let root = Path::new("/");
+    let limited = has("info");
+    // The modes that read the operands alone, and not every device.
+    let low = has("probe") || limited;
+    if low && p.operands.is_empty() {
+        return complain(&[b"The low-level probing mode requires a device"]);
+    }
+
     for (option, key) in [("label", "LABEL="), ("uuid", "UUID=")] {
         if let Some(value) = opt(option) {
             let tag = [key.as_bytes(), value.as_bytes()].concat();
@@ -424,31 +453,18 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             return Ok(0);
         }
     }
-    let token = match opt("match-token") {
-        Some(t) if !t.as_bytes().contains(&b'=') => {
-            complain(&[b"-t needs NAME=value pair"])?;
-            writeln!(io::stderr(), "Try 'blkid --help' for more information.")?;
-            return Ok(4);
-        }
-        t => t.map(|t| {
-            // The value may be quoted, as in fstab.
-            let at = t.as_bytes().iter().position(|&b| b == b'=').unwrap_or(0);
-            let (name, value) = (&t.as_bytes()[..at], &t.as_bytes()[at + 1..]);
-            let bare = [b'"', b'\'']
-                .iter()
-                .find_map(|q| value.strip_prefix(&[*q])?.strip_suffix(&[*q]))
-                .unwrap_or(value);
-            (name, bare)
-        }),
-    };
-    if has("list-one") && token.is_none() && !has("probe") {
-        return complain(&[b"The lookup option requires a search type specified using -t"]);
-    }
-    let low = has("probe");
-    let limited = has("info");
-    if (low || limited) && p.operands.is_empty() {
-        complain(&[b"The low-level probing mode requires a device"])?;
+    let token = opt("match-token").map(pair);
+    if matches!(token, Some(None)) {
+        complain(&[b"-t needs NAME=value pair"])?;
+        writeln!(io::stderr(), "Try 'blkid --help' for more information.")?;
         return Ok(4);
+    }
+    let token = token.flatten();
+    // These two search, and the low-level mode reports on what it is given.
+    let token = token.filter(|_| !low);
+    let one = has("list-one") && !low;
+    if one && token.is_none() {
+        return complain(&[b"The lookup option requires a search type specified using -t"]);
     }
     let mut window = (0, u64::MAX);
     for (option, slot) in [("offset", &mut window.0), ("size", &mut window.1)] {
@@ -462,13 +478,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                     b"': Invalid argument",
                 ]);
             };
-            *slot = n;
+            // Only the low-level mode reads a part.
+            if low {
+                *slot = n;
+            }
         }
     }
-    if low {
-        if let Some(Err(word)) = opt("usages").map(|list| selected(list, "")) {
-            return complain(&[b"unknown keyword in -u <list> argument: '", &word, b"'"]);
-        }
+    if let Some(Err(word)) = opt("usages").map(|list| selected(list, "")) {
+        return complain(&[b"unknown keyword in -u <list> argument: '", &word, b"'"]);
     }
     let every;
     let paths: Vec<&OsStr> = if p.operands.is_empty() {
@@ -481,11 +498,20 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     } else {
         p.operands.clone()
     };
-    let mut found = false;
+    let (mut found, mut printed) = (false, false);
     for path in paths {
         let Ok(file) = bu_probe::image(Path::new(path), false) else {
             continue;
         };
+        if mode == b"list" && !printed {
+            if low {
+                return complain(&[
+                    b"The low-level probing mode does not support 'list' output format",
+                ]);
+            }
+            heading(out)?;
+            printed = true;
+        }
         let meta = file.metadata()?;
         let device = meta
             .file_type()
@@ -501,27 +527,16 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 at: 0,
                 file,
             };
-            let mut all = match bu_probe::probe(&mut view) {
+            let wanted = |s: &Signature| {
+                !low || opt("match-types").is_none_or(|t| bu_mount::matches(t, OsStr::new(s.kind)))
+                    && opt("usages").is_none_or(|u| selected(u, s.usage()) == Ok(true))
+            };
+            let mut all = match bu_probe::identify_as(&mut view, wanted) {
                 Ok(all) => all,
                 // A device that cannot be read must not hide the others.
                 Err(_) if p.operands.is_empty() => continue,
                 Err(e) => return Err(e),
             };
-            all.retain(|s| {
-                s.kind != "PMBR"
-                    && (!low
-                        || opt("match-types").is_none_or(|t| {
-                            s.partition || bu_mount::matches(t, OsStr::new(s.kind))
-                        }) && opt("usages")
-                            .is_none_or(|u| s.partition || selected(u, usage(s)) == Ok(true)))
-            });
-            all.dedup_by_key(|s| s.kind);
-            if all.iter().filter(|s| !s.partition).count() > 1 {
-                if low {
-                    return Ok(8);
-                }
-                continue;
-            }
             // Without an operand, a disk that holds only partitions is left
             // out, as its partitions are listed.
             if p.operands.is_empty() && all.iter().all(|s| s.partition) {
@@ -540,7 +555,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             fields
         };
         if fields.is_empty() {
-            continue;
+            if !low {
+                continue;
+            }
+            // The first device without a result ends the low-level mode.
+            if mode == b"json" {
+                json(out, &fields)?;
+            }
+            return Ok(2);
         }
         if let Some((name, value)) = token {
             if !fields
@@ -550,23 +572,24 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 continue;
             }
         }
-        if has("match-tag") {
+        if has("match-tag") && mode != b"list" {
             fields.retain(|(k, _)| {
                 p.options
                     .iter()
                     .any(|o| o.name == "match-tag" && o.value == Some(OsStr::new(k)))
             })
         }
-        if matches!(mode, b"export" | b"udev") && found {
-            writeln!(out)?
+        // An empty line comes between two devices. The low-level mode prints
+        // it even where -s has left nothing of one of them.
+        let shown = low || !fields.is_empty();
+        if matches!(mode, b"export" | b"udev") && shown {
+            if printed {
+                writeln!(out)?
+            }
+            printed = true;
         }
         if mode == b"list" {
-            row(out, path, device, &fields, !found)?;
-            found = true;
-            if has("list-one") {
-                break;
-            }
-            continue;
+            row(out, path, device, &fields)?;
         }
         found = true;
         match mode {
@@ -574,7 +597,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 out.write_all(path.as_bytes())?;
                 writeln!(out)?
             }
-            b"export" => {
+            b"export" if !fields.is_empty() => {
                 out.write_all(b"DEVNAME=")?;
                 encode(out, path.as_bytes(), true)?;
                 writeln!(out)?
@@ -586,7 +609,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             }
             _ => {}
         }
-        if !matches!(mode, b"device" | b"json") {
+        if !matches!(mode, b"device" | b"json" | b"list") {
             for (k, v) in &fields {
                 if mode == b"udev" {
                     udev(out, k, v)?;
@@ -608,51 +631,50 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                     writeln!(out)?
                 }
             }
-            if mode == b"full" && !fields.is_empty() {
+            if mode == b"full" && shown {
                 writeln!(out)?
             }
         }
-        if has("list-one") {
+        if one {
             break;
         }
     }
     Ok(if found { 0 } else { 2 })
 }
 
-/// A line of `-o list`: a name too long for its column gets its own line.
+/// A line of `-o list`: a name too long for its column gets its own line, and
+/// another cell takes what it needs from the space after the next ones.
+fn line(out: &mut dyn Write, cells: [&[u8]; 5]) -> io::Result<()> {
+    let mut at = 0;
+    for (cell, next) in cells.into_iter().zip([11, 19, 28, 43, 0]) {
+        out.write_all(cell)?;
+        at += cell.len();
+        if next == 11 && at >= next {
+            writeln!(out)?;
+            at = 0;
+        }
+        let gap = next.saturating_sub(at).max(usize::from(next > 0));
+        write!(out, "{:gap$}", "")?;
+        at += gap;
+    }
+    writeln!(out)
+}
+
+fn heading(out: &mut dyn Write) -> io::Result<()> {
+    line(
+        out,
+        [b"device", b"fs_type", b"label", b"mount point", b"UUID"],
+    )?;
+    let width = if io::stdout().is_terminal() { 79 } else { 0 };
+    writeln!(out, "{:-<width$}", "")
+}
+
 fn row(
     out: &mut dyn Write,
     path: &OsStr,
     device: Option<(u64, u64)>,
     fields: &Tags,
-    first: bool,
 ) -> io::Result<()> {
-    let line = |out: &mut dyn Write, cells: [&[u8]; 5]| -> io::Result<()> {
-        for (i, (cell, width)) in cells.into_iter().zip([10, 7, 8, 14, 0]).enumerate() {
-            out.write_all(cell)?;
-            if i == 0 && cell.len() > width {
-                write!(out, "\n{:width$}", "")?;
-            } else {
-                write!(out, "{:1$}", "", width.saturating_sub(cell.len()))?;
-            }
-            if i < 4 {
-                write!(out, " ")?
-            }
-        }
-        writeln!(out)
-    };
-    if first {
-        line(
-            out,
-            [b"device", b"fs_type", b"label", b"mount point", b"UUID"],
-        )?;
-        let rule = if io::stdout().is_terminal() {
-            "-".repeat(79)
-        } else {
-            String::new()
-        };
-        writeln!(out, "{rule}")?;
-    }
     let tag = |name| {
         let found = fields.iter().find(|(k, _)| *k == name);
         found.map_or(&b""[..], |(_, v)| v)

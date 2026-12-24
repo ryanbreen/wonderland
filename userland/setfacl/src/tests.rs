@@ -435,6 +435,28 @@ impl Target for Fake {
 }
 
 #[test]
+fn an_unknown_owner_is_reported_and_lends_no_rights() {
+    // The reference says nothing, and gives the file set-user-ID bits that
+    // then lend the rights of whoever has the file.
+    let start = State { status: Status { mode: 0o640, uid: 1, gid: 1, directory: false }, access: None, default: None };
+    let unknown = [("user", "owner"), ("group", "group")];
+    for (names, special, ids) in [(["no-such-one", "3"], 0o2000, (1, 3)), (["2", "no-such-one"], 0o4000, (2, 1)), (["no-such-one"; 2], 0, (1, 1)), (["2", "99999999999"], 0o4000, (2, 1))] {
+        let entries = ["user::rwx", "group::r-x", "other::---"].iter().flat_map(|line| spec(line, true)).collect();
+        let block = Block { path: "f".into(), owner: Some(names[0].into()), group: Some(names[1].into()), flags: 0o6000, entries };
+        let fake = Fake { state: start.clone().into(), changes: 0.into(), fail_at: 0, failures: 0 };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut io = Io { input: &mut &b""[..], out: &mut out, err: &mut err };
+        let mut run = Run { io: &mut io, flags: Flags::default(), status: 0 };
+        run.restore_to(&fake, &block);
+        assert_eq!(run.status, 1, "{names:?}");
+        let expected: String = names.iter().zip(unknown).filter(|(name, _)| name.len() > 1).map(|(name, (kind, what))| format!("setfacl: f: Cannot change {what}: unknown {kind} '{name}'\n")).collect();
+        assert_eq!(String::from_utf8(err).unwrap(), expected, "{names:?}");
+        let end = fake.state.into_inner().status;
+        assert_eq!((end.mode, (end.uid, end.gid)), (0o750 | special, ids), "{names:?}");
+    }
+}
+
+#[test]
 fn a_failed_restore_puts_everything_back() {
     // Each change of each restore fails in turn: alone, when everything
     // must be as it was, and with every change after it, when whatever is
@@ -472,7 +494,9 @@ fn a_failed_restore_puts_everything_back() {
             for fail_at in 0..changes {
                 let what = format!("{stored} {had_default} {access:?} {default:?} {fail_at}");
                 let (status, err, end, _) = attempt(fail_at, 1);
-                assert_eq!((status, err.as_str()), (1, "setfacl: d: Permission denied\n"), "{what}");
+                // The owner is changed first, and the reference names that.
+                let message = if fail_at == 0 { "Cannot change owner/group: Permission denied" } else { "Permission denied" };
+                assert_eq!((status, err), (1, format!("setfacl: d: {message}\n")), "{what}");
                 assert_eq!(end, start, "{what}");
 
                 let (status, err, end, _) = attempt(fail_at, usize::MAX);

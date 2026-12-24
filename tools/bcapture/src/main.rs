@@ -328,7 +328,7 @@ impl Oracle {
                 }
                 // PAM needs its binary modules outside the scratch tree.
                 // Put the fixture at the root of this disposable container.
-                let account_root = matches!(self.name(), "newusers" | "groupmems")
+                let account_root = accounts::etc_fixture(self.name())
                     && case.is_some_and(|c| accounts::fixture_root(&c.argv));
                 if account_root {
                     cmd.arg("--tmpfs=/etc:mode=0755,size=4m");

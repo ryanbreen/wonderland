@@ -3,7 +3,7 @@ use std::net::ToSocketAddrs;
 use std::{
     fs::File,
     io::{self, Read},
-    net::{IpAddr, SocketAddr, TcpStream, UdpSocket},
+    net::{IpAddr, SocketAddr, SocketAddrV6, TcpStream, UdpSocket},
     os::fd::{AsFd, BorrowedFd},
     time::Duration,
 };
@@ -57,18 +57,28 @@ pub fn service(name: &[u8], proto: &[u8]) -> io::Result<u16> {
     }
     Err(io::Error::other("unknown service"))
 }
-pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
-    if let Some(ip) = crate::parse_ip(host) {
-        return Ok(vec![SocketAddr::new(ip, port)]);
+/// An address in numbers. An IPv6 one can name its interface after a `%`, as
+/// link-local ones have to (RFC 4007).
+pub fn numeric(text: &[u8], port: u16) -> Option<SocketAddr> {
+    if let Some(ip) = crate::parse_ip(text) {
+        return Some(SocketAddr::new(ip, port));
     }
-    let text = std::str::from_utf8(host);
-    if host.contains(&b':') {
-        let literal = text.map_err(io::Error::other)?;
-        // Preserve the zone across connect. Named interfaces use the host resolver.
-        if let Some(a) = crate::parse_socket(format!("[{literal}]:{port}").as_bytes()) {
-            return Ok(vec![a]);
+    let at = text.iter().position(|b| *b == b'%')?;
+    let zone = &text[at + 1..];
+    let number = std::str::from_utf8(zone).ok().and_then(|z| z.parse().ok());
+    match crate::parse_ip(&text[..at])? {
+        IpAddr::V4(_) => None,
+        IpAddr::V6(ip) => {
+            let zone = number.or_else(|| bu_sys::icmp6::interface_index(zone).ok())?;
+            Some(SocketAddrV6::new(ip, port, 0, zone).into())
         }
     }
+}
+pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
+    if let Some(address) = numeric(host, port) {
+        return Ok(vec![address]);
+    }
+    let text = std::str::from_utf8(host);
     let mut addresses = Vec::new();
     if let Ok(data) = config("/etc/hosts") {
         for line in data.split(|b| *b == 10) {

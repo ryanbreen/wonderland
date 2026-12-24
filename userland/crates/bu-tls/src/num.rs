@@ -142,11 +142,27 @@ impl<const N: usize> Field<N> {
         self.one
     }
 
-    pub(super) fn encode(&self, mut x: Num<N>) -> Num<N> {
-        for _ in 0..64 * N {
-            x = self.add(x, x);
+    /// R times a number, modulo the modulus.
+    pub(super) fn encode(&self, x: Num<N>) -> Num<N> {
+        // Square what stands for a power of two, and double it, until that is R.
+        let mut r = self.one();
+        for i in (0..=(64 * N).ilog2()).rev() {
+            r = self.square(r);
+            if (64 * N) >> i & 1 == 1 {
+                r = self.twice(r);
+            }
         }
-        x
+        self.mul(x, r)
+    }
+    /// The same for a constant.
+    pub(super) const fn encoded(&self, x: Num<N>) -> Num<N> {
+        let mut x = x.0;
+        let mut i = 0;
+        while i < 64 * N {
+            x = doubled(&x, &self.m.0);
+            i += 1;
+        }
+        Num(x)
     }
 
     pub(super) fn decode(&self, x: Num<N>) -> Num<N> {
@@ -213,14 +229,32 @@ impl<const N: usize> Field<N> {
     }
     /// A power whose exponent is public.
     pub(super) fn power(&self, a: Num<N>, exponent: Num<N>) -> Num<N> {
+        let mut powers = [self.one(); 16];
+        for i in 1..16 {
+            powers[i] = self.mul(powers[i - 1], a);
+        }
+        let digit = |i: &usize| (exponent.0[i / 16] >> (4 * (i % 16)) & 15) as usize;
         let mut r = self.one();
-        for bit in exponent.bits() {
-            r = self.square(r);
-            if bit != 0 {
-                r = self.mul(r, a);
+        for i in (0..16 * N).rev().skip_while(|i| digit(i) == 0) {
+            for _ in 0..4 {
+                r = self.square(r);
+            }
+            if digit(&i) != 0 {
+                r = self.mul(r, powers[digit(&i)]);
             }
         }
         r
+    }
+    /// A power whose exponent is public and small, but above zero.
+    pub(super) fn small_power(&self, a: Num<N>, exponent: u32) -> Num<N> {
+        (0..exponent.ilog2()).rev().fold(a, |r, i| {
+            let r = self.square(r);
+            if exponent >> i & 1 == 1 {
+                self.mul(r, a)
+            } else {
+                r
+            }
+        })
     }
     /// A power whose exponent of these bits, the highest first, is secret.
     pub(super) fn secret_power(&self, a: Num<N>, exponent: impl Iterator<Item = u64>) -> Num<N> {

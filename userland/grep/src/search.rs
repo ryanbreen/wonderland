@@ -204,7 +204,7 @@ pub(super) fn ends_word(s: &[u8]) -> bool {
         .last()
         .is_some_and(|(c, _)| word(c))
 }
-fn advance(s: &[u8], pos: usize) -> Option<usize> {
+pub(super) fn advance(s: &[u8], pos: usize) -> Option<usize> {
     bu_locale::units(&s[pos..s.len().min(pos + 4)])
         .next()
         .map(|(_, b)| pos + b.len())

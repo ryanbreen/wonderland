@@ -1,4 +1,5 @@
-//! Loopback-only test peer for btest, bcapture, and breplay. The identity is
+//! Loopback-only test peer for bcapture, breplay, and Breenix's own runner,
+//! btest. The identity is
 //! deliberately public and self-signed. Never put this in a trust store.
 use super::exchange::{Secrets, X25519};
 use super::hello::*;

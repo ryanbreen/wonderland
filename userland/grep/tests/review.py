@@ -39,6 +39,17 @@ class Grep(unittest.TestCase):
         (self.root / "bin").write_bytes(b"x\n" * 48000 + b"\0")
         self.check(["-I", "x", "bin"], b"", b"", 1)
 
+    def test_lines_before_a_partial_one(self):
+        # Each buffer ends in half of a long line, and all lines match but those.
+        data = (b"a\n" * 32768 + b"b" * 65535 + b"\n") * 120
+        for flags in ("-cm9999999", "-cb"):
+            with self.subTest(flags=flags):
+                start = time.monotonic()
+                self.check([flags, "a"], data, b"3932160\n")
+                elapsed = time.monotonic() - start
+                print(flags, f"{elapsed:.4f}s")
+                self.assertLess(elapsed, 0.5)
+
     def test_no_prefix(self):
         self.timed_list("-E", "[XYZ]needle{:03}")
 

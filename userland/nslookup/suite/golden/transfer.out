@@ -1,0 +1,47 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+test	nameserver = ns1.test.
+test	nameserver = ns2.test.
+test	mail exchanger = 10 mail.test.
+test	rdata_48 = 257 3 13 AB06V3SRrsvoBSI/XHmWs9DtCidEYX6buNXyDyxJZoOgvdr3FDFOa4il wt/8GTZTcI2qx+QBHjtYdZKvzOkGIw==
+test	rdata_43 = 4711 13 2 000102030405060708090A0B0C0D0E0F101112131415161718191A1B 1C1D1E1F
+Name:	ns1.test
+Address: 192.0.2.53
+Name:	ns2.test
+Address: 2001:db8::53
+Name:	www.test
+Address: 192.0.2.1
+Name:	www.test
+Address: 192.0.2.2
+Name:	www.test
+Address: 2001:db8::1
+Name:	mail.test
+Address: 192.0.2.25
+alias.test	canonical name = www.test.
+text.test	text = "one \"two\" 3" "\\ \255ab"
+_dns._udp.test	service = 0 5 53 ns1.test.
+odd.test	rdata_65400 = \# 5 010203ABCD
+cert.test	rdata_52 = 3 1 1 6465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F 80818283
+host.test	rdata_44 = 4 2 0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C 1D1E1F20
+issue.test	rdata_257 = 0 issue "ca.test"
+phone.test	naptr = 100 50 "u" "E2U+sip" "!^.*$!sip:info@www.test!" .
+next.test	rdata_47 = ns1.test. A NS SOA MX TXT AAAA RRSIG NSEC DNSKEY
+machine.test	hinfo = "ARM64" "Breenix!"
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+

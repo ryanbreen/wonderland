@@ -1,0 +1,19 @@
+NAME            FSTYPE MODEL        SERIAL
+loop0                               
+sda                    SPINNER 500A 
+├─sda1                              
+└─sda2                              
+  └─md0                             
+    └─secret                        
+      ├─vg-root                     
+      └─vg-swap                     
+sdb                    SPINNER 500B 
+├─sdb1                              
+└─sdb2                              
+  └─md0                             
+    └─secret                        
+      ├─vg-root                     
+      └─vg-swap                     
+sr0                                 
+nvme0n1                             
+└─nvme0n1p1                         

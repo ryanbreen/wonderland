@@ -66,6 +66,7 @@ Remove an account and its memberships.
   -f, --force  Allow removal despite running processes.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
+  -Z, --selinux-user  Refused: there is no SELinux.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
@@ -74,6 +75,7 @@ const USERDEL: &[Spec] = &[
     Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
+    Spec::new("selinux-user", Some('Z'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -165,13 +167,15 @@ const GROUPADD: &[Spec] = &[
 ];
 
 const GROUPDEL_HELP: &str = r#"Usage: groupdel [OPTIONS] GROUP
-Remove a group without primary users.
+Remove a group.
+  -f, --force  Remove it even if it is the primary group of a user.
   -R, --root DIR  Resolve account paths under DIR.
   -P, --prefix DIR  Edit a caller-owned offline database.
       --version  Print the program version.
   -h, --help  Show usage.
 "#;
 const GROUPDEL: &[Spec] = &[
+    Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("prefix", Some('P'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),

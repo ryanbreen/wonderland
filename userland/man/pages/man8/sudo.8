@@ -83,7 +83,7 @@ Do not remember this authentication.
 Fail with an error where sudo would ask for a password.
 .TP
 .B \-p, \-\-prompt=PROMPT
-Ask with PROMPT. %H is the host name, %h is its first part, %p and %u are the caller, %U is the target, and %% is a percent sign.
+Ask with PROMPT. %H is the host name, %h is its first part, %u is the caller, %U is the target, %p is the user whose password is asked for, which rootpw, runaspw, and targetpw in sudoers(5) can change, and %% is a percent sign.
 .TP
 .B \-S, \-\-stdin
 Write the prompt to standard error and read the password from standard input.

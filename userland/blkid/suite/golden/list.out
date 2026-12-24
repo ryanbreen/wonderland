@@ -1,0 +1,4 @@
+device     fs_type label    mount point    UUID
+
+luks1      crypto_LUKS      (not mounted)  11111111-2222-3333-4444-555555555555
+xfs        xfs     xlabel   (not mounted)  11111111-2222-3333-4444-555555555555

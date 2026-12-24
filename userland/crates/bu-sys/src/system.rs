@@ -26,6 +26,14 @@ pub fn system_fields() -> io::Result<[std::ffi::OsString; 6]> {
 /// the loopback interface.
 #[cfg(target_os = "breenix")]
 pub fn networks() -> io::Result<Vec<(std::net::IpAddr, std::net::IpAddr)>> {
+    let on = |entry: &crate::NetworkInterface| entry.up && !entry.loopback;
+    let all = network_interfaces()?.into_iter().filter(on);
+    Ok(all.map(|entry| (entry.address, entry.mask)).collect())
+}
+
+/// The IPv4 addresses of all interfaces.
+#[cfg(target_os = "breenix")]
+pub fn network_interfaces() -> io::Result<Vec<crate::NetworkInterface>> {
     use libbreenix::{
         error::Error,
         netdev::{self, InterfaceRequest},
@@ -45,11 +53,15 @@ pub fn networks() -> io::Result<Vec<(std::net::IpAddr, std::net::IpAddr)>> {
     for row in &mut rows[..count] {
         let address = row.ip();
         netdev::interface(fd, netdev::SIOCGIFFLAGS, row).map_err(os_error)?;
-        if row.half() & (netdev::IFF_UP | netdev::IFF_LOOPBACK) != netdev::IFF_UP {
-            continue;
-        }
+        let flags = row.half();
         netdev::interface(fd, netdev::SIOCGIFNETMASK, row).map_err(os_error)?;
-        found.push((address.into(), row.ip().into()));
+        found.push(crate::NetworkInterface {
+            name: row.name().into(),
+            up: flags & netdev::IFF_UP != 0,
+            loopback: flags & netdev::IFF_LOOPBACK != 0,
+            address: address.into(),
+            mask: row.ip().into(),
+        });
     }
     Ok(found)
 }

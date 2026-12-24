@@ -1,0 +1,27 @@
+NAME      FSTYPE   FSVER  LABEL         UUID                                   MOUNTPOINTS
+loop0                                                                          /snap/thing/42
+sda                                                                            
+├─sda1    vfat     FAT32  EFI           0011-22AA                              /boot/efi
+└─sda2    linux_ra 1.2    host:0        11111111-2222-3333-4444-555555555555   
+  └─md0   crypto_L 2                    33333333-2222-3333-4444-555555555555   
+    └─secret
+      │   LVM2_mem LVM2 0               aBcDeF-0000-1111-2222-3333-4444-555555 
+      ├─vg-root
+      │   ext4     1.0    root          44444444-2222-3333-4444-555555555555   /
+      └─vg-swap
+          swap     1                    55555555-2222-3333-4444-555555555555   
+sdb                                                                            
+├─sdb1    vfat     FAT32                1011-22AA                              
+└─sdb2    linux_ra 1.2    host:0        11111111-2222-3333-4444-555555555555   
+  └─md0   crypto_L 2                    33333333-2222-3333-4444-555555555555   
+    └─secret
+      │   LVM2_mem LVM2 0               aBcDeF-0000-1111-2222-3333-4444-555555 
+      ├─vg-root
+      │   ext4     1.0    root          44444444-2222-3333-4444-555555555555   /
+      └─vg-swap
+          swap     1                    55555555-2222-3333-4444-555555555555   
+sr0                                                                            
+nvme0n1                                                                        
+└─nvme0n1p1
+          ext4     1.0    data and more 22222222-2222-3333-4444-555555555555   /home/user/a long path/backups
+                                                                               /srv/data

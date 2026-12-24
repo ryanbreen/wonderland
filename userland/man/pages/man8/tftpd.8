@@ -51,6 +51,12 @@ in blocks of 512 bytes by default. Negotiated block sizes range from 8 to
 65464 bytes. The initial timeout defaults to one second and accepts
 1 to 5 seconds. Longer valid timeout options are declined. On timeout, resend the packet up to twice, doubling the interval after each retry. The tsize option applies to
 octet transfers.
+.SH LIMITS
+These options of the original are missing, and are refused:
+\-4, \-6, \-B, \-m, \-p, \-P, \-r, \-R, \-t, \-T, \-u, and \-v.
+Names cannot be rewritten as they come in, and the server drops root's
+identity for that of nobody.
+The original takes relative names only with \-s.
 .SH SEE ALSO
 .BR tftp (1),
 .BR inetd (8),

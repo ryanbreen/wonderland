@@ -1,7 +1,7 @@
 //! Public-key verification only. All scalars, points, and exponents in this
 //! module are public. The variable-time arithmetic must never handle secrets.
 use super::der::Der;
-use crate::{ct_eq, ec, edwards};
+use crate::{ct_eq, dh, ec, edwards};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Algorithm {
@@ -70,71 +70,6 @@ fn bits(n: &[u8]) -> usize {
     8 * n.len() - n.first().map_or(0, |first| first.leading_zeros() as usize)
 }
 
-// Fixed-width big-endian words so the derived comparison is numeric.
-// add_mod receives two reduced operands, so only one subtraction is needed.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Uint<const N: usize>([u64; N]);
-impl<const N: usize> Uint<N> {
-    const ZERO: Self = Self([0; N]);
-    fn from_bytes(bytes: &[u8]) -> Self {
-        let mut out = Self::ZERO;
-        for (dest, src) in out.0.iter_mut().rev().zip(bytes.rchunks(8)) {
-            *dest = src.iter().fold(0u64, |x, &b| (x << 8) | u64::from(b));
-        }
-        out
-    }
-    fn wrapping_sub(mut self, other: Self) -> Self {
-        let mut borrow = false;
-        for i in (0..N).rev() {
-            let (word, b1) = self.0[i].overflowing_sub(other.0[i]);
-            let (word, b2) = word.overflowing_sub(u64::from(borrow));
-            borrow = b1 || b2;
-            self.0[i] = word;
-        }
-        self
-    }
-    fn add_mod(mut self, rhs: Self, m: Self) -> Self {
-        let mut carry = false;
-        for i in (0..N).rev() {
-            let (word, c1) = self.0[i].overflowing_add(rhs.0[i]);
-            let (word, c2) = word.overflowing_add(u64::from(carry));
-            carry = c1 || c2;
-            self.0[i] = word;
-        }
-        if carry || self >= m {
-            self.wrapping_sub(m)
-        } else {
-            self
-        }
-    }
-    fn bits(&self) -> impl Iterator<Item = bool> + '_ {
-        self.0
-            .iter()
-            .flat_map(|x| (0..64).rev().map(move |bit| (x >> bit) & 1 != 0))
-            .skip_while(|bit| !*bit)
-    }
-    fn mul_mod(self, rhs: Self, m: Self) -> Self {
-        let mut r = Self::ZERO;
-        for bit in rhs.bits() {
-            r = r.add_mod(r, m);
-            if bit {
-                r = r.add_mod(self, m);
-            }
-        }
-        r
-    }
-    fn pow(self, exp: Self, m: Self) -> Self {
-        let mut r = Self::from_bytes(&[1]);
-        for bit in exp.bits() {
-            r = r.mul_mod(r, m);
-            if bit {
-                r = r.mul_mod(self, m);
-            }
-        }
-        r
-    }
-}
-
 // RFC 8017 §§5.2.2 and 8. Bound both the public exponent and modulus.
 fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
     if !(128..=1024).contains(&n.len())
@@ -150,21 +85,7 @@ fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
     if nbits < 1024 || pss && !roomy(nbits, bits) {
         return false;
     }
-    fn recover<const N: usize>(sig: &[u8], e: u32, n: &[u8]) -> Vec<u8> {
-        let value =
-            Uint::<N>::from_bytes(sig).pow(Uint::from_bytes(&e.to_be_bytes()), Uint::from_bytes(n));
-        value
-            .0
-            .into_iter()
-            .flat_map(u64::to_be_bytes)
-            .skip(8 * N - n.len())
-            .collect()
-    }
-    let em = match n.len() {
-        0..=256 => recover::<32>(sig, e, n),
-        257..=512 => recover::<64>(sig, e, n),
-        _ => recover::<128>(sig, e, n),
-    };
+    let em = dh::small_power(n, sig, e);
     let digest = hash(bits, &[message]);
     if pss {
         return verify_pss(&em, nbits - 1, bits, &digest);

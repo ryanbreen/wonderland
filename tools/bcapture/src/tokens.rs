@@ -56,9 +56,16 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
             }
         }
     }
-    if program == "dig" {
-        // How long a reply took, where a line ends with it.
+    if matches!(program, "dig" | "host") {
+        // How long a reply took, where a line ends with it, and a message's ID,
+        // which only dig has an option for.
         for text in &mut lines {
+            const ID: &[u8] = b", id: ";
+            let id = text.windows(ID.len()).position(|w| w == ID);
+            if let Some(at) = id.filter(|_| program == "host") {
+                let end = text.len() - 1;
+                text.splice(at + ID.len()..end, *b"{time}");
+            }
             let ends: [&[u8]; 2] = [b" ms\n", b" ms.\n"];
             let ends = ends.iter().find(|e| text.ends_with(e));
             if let Some(end) = ends {

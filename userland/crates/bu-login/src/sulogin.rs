@@ -195,7 +195,10 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     .into_iter()
     .flatten()
     {
-        let mut env = launch::login_env(&account, &Config::default(), Some("breenix"), |_| true);
+        let paths = launch::LOGIN_ROOT_PATH;
+        let term = crate::default_term(tty.as_bytes());
+        let mut env =
+            launch::login_env(&account, &Config::default(), paths, Some(term), |_| true);
         env.insert("SHELL".into(), shell.clone());
         status = Start {
             noexec: false,

@@ -263,11 +263,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Accept", b"*/*")?
     }
     let coded = opts.has("tr-encoding");
+    if coded && !ask.upgrade {
+        own(&mut buf, b"Connection", b"TE")?
+    }
     if coded {
         own(&mut buf, b"TE", b"gzip")?
     }
     if opts.has("compressed") {
-        own(&mut buf, b"Accept-Encoding", b"deflate, gzip")?
+        own(&mut buf, b"Accept-Encoding", b"deflate, gzip, br, zstd")?
     }
     if let Some(value) = ask.referer {
         own(&mut buf, b"Referer", value)?
@@ -284,8 +287,6 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Connection", words)?;
         own(&mut buf, b"Upgrade", b"h2c")?;
         own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
-    } else if coded {
-        own(&mut buf, b"Connection", b"TE")?
     }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
     if ask.trusted {

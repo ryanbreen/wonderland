@@ -1,0 +1,162 @@
+//! What the commands that ask name servers share: the replies over UDP and
+//! TCP, the words for what goes wrong, and where a transfer ends.
+use crate::wire::{Message, Record, SOA};
+use std::{
+    cell::RefCell,
+    io::{self, Read, Write},
+    net::{SocketAddr, TcpStream, UdpSocket},
+    process::ExitCode,
+    time::{Duration, Instant},
+};
+
+thread_local! {
+    /// Why some output was lost. Nothing is written after that.
+    static LOST: RefCell<Option<io::Error>> = const { RefCell::new(None) };
+}
+/// Show text at once.
+pub fn say(text: &str) {
+    LOST.with_borrow_mut(|lost| {
+        if lost.is_none() {
+            *lost = bu_diag::stdout(|out| out.write_all(text.as_bytes())).err();
+        }
+    })
+}
+/// The exit status of a command that said all it had to: `status`, or
+/// `failure` when that did not arrive. A closed pipe is no reason to complain.
+pub fn finish(command: &str, status: ExitCode, failure: u8) -> ExitCode {
+    match LOST.take() {
+        Some(e) if e.kind() != io::ErrorKind::BrokenPipe => {
+            bu_diag::Diagnostics(command).error(e, failure)
+        }
+        _ => status,
+    }
+}
+/// What an error on a socket is called here.
+pub fn reason(e: &io::Error) -> String {
+    use io::ErrorKind::*;
+    match e.kind() {
+        WouldBlock | TimedOut => "timed out".into(),
+        UnexpectedEof => "end of file".into(),
+        ConnectionReset => "connection reset".into(),
+        AddrNotAvailable => "address not available".into(),
+        HostUnreachable => "host unreachable".into(),
+        NetworkUnreachable => "network unreachable".into(),
+        // What these commands call EINVAL, which a link-local address without
+        // its interface brings.
+        InvalidInput => "invalid file".into(),
+        _ => bu_inet::reason(e).to_lowercase(),
+    }
+}
+/// A server's address as these commands print it, with the number of the
+/// interface that a link-local one needs (RFC 4007).
+pub fn address(to: SocketAddr) -> String {
+    let ip = bu_inet::presentation(to.ip());
+    match to {
+        SocketAddr::V6(to) if to.scope_id() != 0 => format!("{ip}%{}", to.scope_id()),
+        _ => ip,
+    }
+}
+/// The same with the port.
+pub fn place(to: SocketAddr) -> String {
+    format!("{}#{}", address(to), to.port())
+}
+/// What to say when no question could leave for a server.
+pub fn unreachable(to: SocketAddr, tcp: bool, name: &str, e: &io::Error) -> String {
+    let what = if tcp {
+        "Connection to"
+    } else {
+        "UDP setup with"
+    };
+    let ip = address(to);
+    format!(
+        ";; {what} {}({ip}) for {name} failed: {}.\n",
+        place(to),
+        reason(e)
+    )
+}
+pub fn trouble(to: SocketAddr, e: &io::Error) -> String {
+    format!(";; communications error to {}: {}\n", place(to), reason(e))
+}
+/// A message on TCP follows its length.
+pub struct Stream(pub TcpStream);
+impl Stream {
+    pub fn send(&mut self, message: &[u8]) -> io::Result<()> {
+        let whole = [&(message.len() as u16).to_be_bytes()[..], message].concat();
+        self.0.write_all(&whole)
+    }
+    pub fn message(&mut self) -> io::Result<Vec<u8>> {
+        let mut len = [0; 2];
+        self.0.read_exact(&mut len)?;
+        let mut bytes = vec![0; u16::from_be_bytes(len).into()];
+        self.0.read_exact(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+/// The reply to a query over UDP. Replies to anything else do not count, and
+/// without a time limit the wait has no end.
+pub fn receive(socket: &UdpSocket, id: u16, limit: Option<Duration>) -> io::Result<Vec<u8>> {
+    let end = limit.map(|limit| Instant::now() + limit);
+    let mut packet = vec![0; 65535];
+    loop {
+        let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+        if left.is_some_and(|left| left.is_zero()) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        socket.set_read_timeout(left)?;
+        let n = socket.recv(&mut packet)?;
+        let got = Message::read(&packet[..n]);
+        if n < 12 || got.flags & 0x8000 == 0 {
+            continue;
+        }
+        if got.id != id {
+            say(&format!(
+                ";; Warning: ID mismatch: expected ID {id}, got {}\n",
+                got.id
+            ));
+            continue;
+        }
+        packet.truncate(n);
+        return Ok(packet);
+    }
+}
+/// Where a transfer is: a zone stands between two copies of its SOA record,
+/// and changes to it (RFC 1995) are pairs of parts that each start with one.
+#[derive(Default)]
+pub struct End {
+    pub serial: Option<u32>,
+    seen: usize,
+    changes: bool,
+    adding: bool,
+}
+impl End {
+    /// Whether this record is the last. `since` is the serial number after
+    /// which the client asked for changes.
+    pub fn record(&mut self, since: Option<u32>, r: &Record) -> bool {
+        let serial = (r.ty == SOA).then(|| {
+            let end = r.data.len().saturating_sub(20);
+            r.data[end..]
+                .iter()
+                .take(4)
+                .fold(0, |n, b| n << 8 | u32::from(*b))
+        });
+        self.seen += 1;
+        let Some(first) = self.serial else {
+            self.serial = serial.filter(|_| self.seen == 1);
+            // One record says that the client has the newest zone.
+            return since.is_some() && serial == since;
+        };
+        let Some(serial) = serial else {
+            return false;
+        };
+        if self.seen == 2 && since.is_some() {
+            self.changes = true;
+            return false;
+        }
+        if !self.changes {
+            return true;
+        }
+        let over = self.adding && serial == first;
+        self.adding = !self.adding;
+        over
+    }
+}

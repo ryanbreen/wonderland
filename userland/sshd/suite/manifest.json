@@ -192,6 +192,92 @@
       ],
       "source": "manual",
       "fixture": "config"
+    },
+    {
+      "id": "every-line",
+      "argv": [
+        "-t",
+        "-f",
+        "every",
+        "-p",
+        "77",
+        "-p",
+        "78"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "extra-words",
+      "argv": [
+        "-t",
+        "-f",
+        "extra",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-grace-time",
+      "argv": [
+        "-t",
+        "-f",
+        "grace",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-max-startups",
+      "argv": [
+        "-t",
+        "-f",
+        "startups",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-address-port",
+      "argv": [
+        "-t",
+        "-f",
+        "address",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "two-addresses",
+      "argv": [
+        "-t",
+        "-f",
+        "addresses",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "only-a-comment",
+      "argv": [
+        "-t",
+        "-f",
+        "comment",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
     }
   ]
 }

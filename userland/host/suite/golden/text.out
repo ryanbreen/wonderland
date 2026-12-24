@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+text.test descriptive text "one \"two\" 3" "\\ \255ab"

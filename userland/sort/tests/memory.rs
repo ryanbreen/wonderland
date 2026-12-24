@@ -69,3 +69,47 @@ fn a_row_larger_than_memory_leaves_the_file_alone() {
     assert!(fs::read(dir.join("data")).unwrap() == data);
     fs::remove_dir_all(dir).unwrap();
 }
+
+// GNU sort 9.7 loses the file when it runs out of memory after it opened it.
+#[cfg(target_os = "linux")]
+#[test]
+fn too_little_memory_never_costs_the_file() {
+    let row = |i: usize| [vec![b"abAB"[i % 4]; 3_000_000 + i], vec![b'\n']].concat();
+    let data: Vec<u8> = [2, 5, 1, 3, 0, 4].into_iter().flat_map(row).collect();
+    let dir = fixture("rows", &data);
+    let mut done = [0, 0];
+    for limit in (8_000..56_000).step_by(6_000) {
+        for args in [&["-f"][..], &["-V"], &["-s", "-k1.2f"], &["--parallel=4"]] {
+            fs::write(dir.join("data"), &data).unwrap();
+            let args = [args, &["-o", "data", "data"]].concat();
+            let out = sort(&dir, &format!("ulimit -v {limit};"), &args);
+            let now = fs::read(dir.join("data")).unwrap();
+            if out.status.success() {
+                assert_eq!(now.len(), data.len(), "{limit} {args:?}");
+            } else {
+                assert!(now == data, "{limit} {args:?} {out:?}");
+            }
+            done[usize::from(out.status.success())] += 1;
+        }
+    }
+    assert!(done[0] != 0 && done[1] != 0, "{done:?}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// GNU sort 9.7 leaves the first row of the merge in the file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_merge_that_runs_out_of_memory_leaves_its_output_alone() {
+    let data = [b"a\n".as_slice(), &vec![b'b'; 50_000_000]].concat();
+    let dir = fixture("merge", &data);
+    fs::write(dir.join("results"), "kept\n").unwrap();
+    let args = ["-m", "-o", "results", "data", "data"];
+    let out = sort(&dir, "ulimit -v 40000;", &args);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "sort: memory exhausted\n"
+    );
+    assert_eq!(fs::read(dir.join("results")).unwrap(), b"kept\n");
+    fs::remove_dir_all(dir).unwrap();
+}

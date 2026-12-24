@@ -22,6 +22,10 @@
 //! block owns 16 bits, each column owns 4 of them and the row is the bit's
 //! position within its group of 4.
 //!
+//! All of that is for processors without instructions for AES. `bu_sys::aes` has
+//! the others.
+use bu_sys::aes::Keys;
+
 /// Eight bit-planes of four blocks.
 type Planes = [u64; 8];
 
@@ -293,24 +297,26 @@ pub fn sub_word(word: u32) -> u32 {
     u32::from_le_bytes(unpack(&planes)[..4].try_into().unwrap())
 }
 
-/// FIPS 197 Section 5.2 for Nk key words, giving `ROUNDS + 1` round keys.
-fn expand_key<const NK: usize, const KEYS: usize>(key: &[u8]) -> [[u8; 16]; KEYS] {
-    let total = 4 * KEYS;
+/// FIPS 197 Section 5.2 for a key of 16, 24, or 32 bytes.
+fn expanded(key: &[u8]) -> Vec<[u8; 16]> {
+    let nk = key.len() / 4;
+    assert!(matches!(key.len(), 16 | 24 | 32));
+    let total = 4 * (nk + 7);
     let mut words = [0u32; 60];
     for (word, chunk) in words.iter_mut().zip(key.chunks_exact(4)) {
         *word = u32::from_le_bytes(chunk.try_into().unwrap());
     }
-    for i in NK..total {
+    for i in nk..total {
         let mut temp = words[i - 1];
-        if i % NK == 0 {
+        if i % nk == 0 {
             // RotWord moves byte 0 to byte 3; bytes are little-endian here.
-            temp = sub_word(temp.rotate_right(8)) ^ RCON[i / NK] as u32;
-        } else if NK > 6 && i % NK == 4 {
+            temp = sub_word(temp.rotate_right(8)) ^ RCON[i / nk] as u32;
+        } else if nk > 6 && i % nk == 4 {
             temp = sub_word(temp);
         }
-        words[i] = words[i - NK] ^ temp;
+        words[i] = words[i - nk] ^ temp;
     }
-    let mut round_keys = [[0u8; 16]; KEYS];
+    let mut round_keys = vec![[0u8; 16]; nk + 7];
     for (round, round_key) in round_keys.iter_mut().enumerate() {
         for (column, chunk) in round_key.chunks_exact_mut(4).enumerate() {
             chunk.copy_from_slice(&words[4 * round + column].to_le_bytes());
@@ -320,16 +326,15 @@ fn expand_key<const NK: usize, const KEYS: usize>(key: &[u8]) -> [[u8; 16]; KEYS
 }
 
 /// Each round key repeated in the four block positions.
-fn round_key_planes<const KEYS: usize>(round_keys: &[[u8; 16]; KEYS]) -> [Planes; KEYS] {
-    let mut planes = [[0u64; 8]; KEYS];
-    for (planes, round_key) in planes.iter_mut().zip(round_keys) {
+fn round_key_planes(round_keys: &[[u8; 16]]) -> Vec<Planes> {
+    let planes = round_keys.iter().map(|round_key| {
         let mut bytes = [0u8; 64];
         for block in bytes.chunks_exact_mut(16) {
             block.copy_from_slice(round_key);
         }
-        *planes = pack(&bytes);
-    }
-    planes
+        pack(&bytes)
+    });
+    planes.collect()
 }
 
 /// Encrypt four blocks in place with the given round keys.
@@ -383,123 +388,53 @@ fn many(four: fn(&[Planes], &mut [u8; 64]), round_keys: &[Planes], blocks: &mut 
 }
 
 /// The AES block cipher.
-pub struct Aes {
-    round_keys: Vec<Planes>,
+pub enum Aes {
+    /// With the processor's instructions.
+    Own(Keys),
+    Plain(Vec<Planes>),
 }
 
 impl Aes {
     /// AES-128, AES-192, or AES-256, for a key of 16, 24, or 32 bytes.
     pub fn new(key: &[u8]) -> Self {
-        let round_keys = match key.len() {
-            16 => round_key_planes(&expand_key::<4, 11>(key)).to_vec(),
-            24 => round_key_planes(&expand_key::<6, 13>(key)).to_vec(),
-            32 => round_key_planes(&expand_key::<8, 15>(key)).to_vec(),
-            _ => unreachable!("the cipher sets the length of the key"),
-        };
-        Self { round_keys }
+        Keys::new(expanded(key)).map_or_else(|| Self::plain(key), Self::Own)
+    }
+    /// The same, without instructions that a processor may lack.
+    pub fn plain(key: &[u8]) -> Self {
+        Self::Plain(round_key_planes(&expanded(key)))
+    }
+    /// The keys for the processor's instructions, if it has them.
+    pub fn own(&self) -> Option<&Keys> {
+        match self {
+            Self::Own(keys) => Some(keys),
+            Self::Plain(_) => None,
+        }
     }
 
     /// Encrypt a single 16-byte block in place.
     pub fn encrypt_block(&self, block: &mut [u8; 16]) {
-        many(encrypt4, &self.round_keys, core::slice::from_mut(block));
+        self.encrypt_blocks(core::slice::from_mut(block));
     }
 
-    /// Encrypt several independent blocks in place, four per pass.
+    /// Encrypt several independent blocks in place.
     pub fn encrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
-        many(encrypt4, &self.round_keys, blocks);
+        match self {
+            Self::Own(keys) => keys.encrypt(blocks),
+            Self::Plain(planes) => many(encrypt4, planes, blocks),
+        }
     }
 
-    /// Decrypt several independent blocks in place, four per pass.
+    /// Decrypt several independent blocks in place.
     pub fn decrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
-        many(decrypt4, &self.round_keys, blocks);
+        match self {
+            Self::Own(keys) => keys.decrypt(blocks),
+            Self::Plain(planes) => many(decrypt4, planes, blocks),
+        }
     }
 }
 
-/// Reduction polynomial for GF(2^128): x^128 + x^7 + x^2 + x + 1.
-/// Represented as the high byte 0xe1 in big-endian (MSB-first) format.
-const R: u128 = 0xe1 << 120;
-
-/// Multiply two elements in GF(2^128) using bit-by-bit schoolbook multiplication.
-///
-/// The field uses the reduction polynomial x^128 + x^7 + x^2 + x + 1.
-/// Both inputs and the output are 128-bit values in big-endian (MSB-first) byte order.
-pub fn ghash_multiply(x: &[u8; 16], h: &[u8; 16]) -> [u8; 16] {
-    let mut x = u128::from_be_bytes(*x);
-    let mut v = u128::from_be_bytes(*h);
-    let mut product = 0;
-
-    // Walk the bits in the order specified by SP 800-38D. Each mask is
-    // either all zeros or all ones, so the loop has no data-dependent branches.
-    for _ in 0..128 {
-        let select = 0u128.wrapping_sub(x >> 127);
-        product ^= v & select;
-        x <<= 1;
-
-        let reduce = 0u128.wrapping_sub(v & 1);
-        v = (v >> 1) ^ (R & reduce);
-    }
-    product.to_be_bytes()
-}
-
-/// XOR a 16-byte block into an accumulator in place.
-fn xor_block(acc: &mut [u8; 16], block: &[u8; 16]) {
-    for i in 0..16 {
-        acc[i] ^= block[i];
-    }
-}
-
-/// Compute GHASH over associated data and ciphertext.
-///
-/// GHASH is defined as:
-///   1. Process AAD in 16-byte blocks (zero-padded to block boundary)
-///   2. Process ciphertext in 16-byte blocks (zero-padded to block boundary)
-///   3. Process a final block containing the bit lengths of AAD and ciphertext
-///      as 64-bit big-endian integers.
-///
-/// Each step: XOR the block into the accumulator, then multiply by H.
-pub fn ghash(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16] {
-    let mut acc = [0u8; 16];
-
-    // Process AAD blocks
-    let mut offset = 0;
-    while offset < aad.len() {
-        let mut block = [0u8; 16];
-        let remaining = aad.len() - offset;
-        let copy_len = if remaining >= 16 { 16 } else { remaining };
-        block[..copy_len].copy_from_slice(&aad[offset..offset + copy_len]);
-        // Remaining bytes stay zero (padding)
-
-        xor_block(&mut acc, &block);
-        acc = ghash_multiply(&acc, h);
-        offset += 16;
-    }
-
-    // Process ciphertext blocks
-    offset = 0;
-    while offset < ciphertext.len() {
-        let mut block = [0u8; 16];
-        let remaining = ciphertext.len() - offset;
-        let copy_len = if remaining >= 16 { 16 } else { remaining };
-        block[..copy_len].copy_from_slice(&ciphertext[offset..offset + copy_len]);
-
-        xor_block(&mut acc, &block);
-        acc = ghash_multiply(&acc, h);
-        offset += 16;
-    }
-
-    xor_block(&mut acc, &length_block(aad.len(), ciphertext.len()));
-    ghash_multiply(&acc, h)
-}
-
-/// Final GHASH block: 64-bit big-endian bit lengths.
-fn length_block(aad: usize, ciphertext: usize) -> [u8; 16] {
-    let mut block = [0u8; 16];
-    block[..8].copy_from_slice(&((aad as u64) * 8).to_be_bytes());
-    block[8..].copy_from_slice(&((ciphertext as u64) * 8).to_be_bytes());
-    block
-}
-
-/// FIPS 197 appendix C, both ways, for more blocks than one pass has.
+/// FIPS 197 appendix C, both ways, with and without the processor's instructions,
+/// and for more blocks than one pass has.
 #[test]
 fn published_vectors() {
     let key: [u8; 32] = std::array::from_fn(|i| i as u8);
@@ -509,11 +444,12 @@ fn published_vectors() {
         (24, 0xdda9_7ca4_864c_dfe0_6eaf_70a0_ec0d_7191),
         (32, 0x8ea2_b7ca_5167_45bf_eafc_4990_4b49_6089),
     ] {
-        let aes = Aes::new(&key[..size]);
-        let mut blocks = [plain; 5];
-        aes.encrypt_blocks(&mut blocks);
-        assert_eq!(blocks, [secret.to_be_bytes(); 5]);
-        aes.decrypt_blocks(&mut blocks);
-        assert_eq!(blocks, [plain; 5]);
+        for aes in [Aes::new(&key[..size]), Aes::plain(&key[..size])] {
+            let mut blocks = [plain; 9];
+            aes.encrypt_blocks(&mut blocks);
+            assert_eq!(blocks, [secret.to_be_bytes(); 9]);
+            aes.decrypt_blocks(&mut blocks);
+            assert_eq!(blocks, [plain; 9]);
+        }
     }
 }

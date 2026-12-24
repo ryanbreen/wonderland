@@ -31,6 +31,12 @@ pub(crate) fn rooted(program: &str) -> bool {
     )
 }
 
+/// Programs whose PAM policy lies outside a new root: the case's `db` tree
+/// becomes the container's own `/etc` instead.
+pub(crate) fn etc_fixture(program: &str) -> bool {
+    matches!(program, "newusers" | "groupmems" | "chfn")
+}
+
 pub(crate) fn fixture_root(args: &[OsString]) -> bool {
     matches!(args, [key, dir, ..] if (key == "-R" || key == "--root") && dir == "db")
 }
@@ -39,7 +45,7 @@ pub(crate) fn fixture_root(args: &[OsString]) -> bool {
 /// back in the captured streams.
 pub(crate) fn absolute_prefix(program: &str, args: &[OsString]) -> (Vec<OsString>, Vec<Pair>) {
     if fixture_root(args) {
-        if matches!(program, "expiry" | "lslogins" | "newusers" | "groupmems") {
+        if matches!(program, "expiry" | "lslogins") || etc_fixture(program) {
             return (args[2..].to_vec(), Vec::new());
         }
         if rooted(program) {

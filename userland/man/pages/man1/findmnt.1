@@ -73,7 +73,11 @@ Show only mounts that another one on the same directory covers.
 Show only the last mount on each directory.
 .TP
 .B \-i, \-\-invert
-Show the mounts that do not match.
+Show the mounts that do not match. With
+.BR \-T ,
+only those on the path itself are left out. With
+.BR \-D ,
+this shows the filesystems that it leaves out otherwise.
 .TP
 .B \-A, \-\-all
 Leave out no filesystem with

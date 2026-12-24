@@ -1,29 +1,59 @@
-//! Image-supplied anchors. A directory can contain individual DER or PEM
-//! files and concatenated PEM bundles (RFC 7468 §5). Follow ordinary links
-//! to certificates, but never open a device or pipe as an anchor.
+//! The authorities of the system: the file that holds them all, or if it has none
+//! every file of its directory, with one or more of them in DER or PEM (RFC 7468
+//! section 5). Follow ordinary links to certificates, but never open a device or
+//! pipe as an anchor.
 use std::fs;
 #[cfg(any(test, not(target_os = "macos")))]
 use std::io;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 
+/// What each digit of base64 stands for, and 64 for what is none. The time to look
+/// one up can depend on it, which matters only for the file of a private key, and
+/// that is read once.
+const VALUES: [u8; 256] = {
+    let digits = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut values = [64; 256];
+    let mut i = 0;
+    while i < 64 {
+        values[digits[i] as usize] = i as u8;
+        i += 1;
+    }
+    values
+};
+
 pub(crate) fn decode(body: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(body.len() / 4 * 3);
+    // Whole lines, and then what is left one by one.
+    let mut body = body;
+    while let Some((line, rest)) = body.split_first_chunk::<65>() {
+        let mut bytes = [0; 48];
+        let mut wrong = line[64] ^ b'\n';
+        for (i, digits) in line.as_chunks::<4>().0.iter().enumerate() {
+            let mut word = 0;
+            for digit in digits.map(|b| VALUES[usize::from(b)]) {
+                word = word << 6 | u32::from(digit & 63);
+                wrong |= digit & 64;
+            }
+            bytes[3 * i..3 * i + 3].copy_from_slice(&word.to_be_bytes()[1..]);
+        }
+        if wrong != 0 {
+            break;
+        }
+        out.extend(bytes);
+        body = rest;
+    }
     let mut pending = 0u16;
     let mut bits = 0;
     let mut padding = 0;
     for &b in body {
-        let word = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => {
+        let word = match VALUES[usize::from(b)] {
+            word @ 0..64 => word,
+            _ if b == b'=' => {
                 padding += 1;
                 continue;
             }
-            b if b.is_ascii_whitespace() => continue,
+            _ if b.is_ascii_whitespace() => continue,
             _ => return None,
         };
         if padding != 0 {
@@ -97,6 +127,13 @@ pub(crate) fn import(input: &[u8], only: bool, anchors: &mut Vec<Vec<u8>>) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn anchors() -> io::Result<Vec<Vec<u8>>> {
     let directory = std::path::Path::new("/etc/ssl/certs");
+    let mut roots = Vec::new();
+    if let Ok(text) = fs::read(directory.join("ca-certificates.crt")) {
+        import(&text, true, &mut roots);
+        if !roots.is_empty() {
+            return Ok(roots);
+        }
+    }
     let result = load(directory);
     #[cfg(target_os = "breenix")]
     if result.is_err() && !directory.try_exists()? {
@@ -153,6 +190,28 @@ fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
         ));
     }
     Ok(roots)
+}
+
+/// Whole lines are read at once, and give what the digits do one by one.
+#[test]
+fn lines_of_base64() {
+    let line = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bits: Vec<u8> = (0..64u8)
+        .flat_map(|n| (0..6).rev().map(move |i| n >> i & 1))
+        .collect();
+    let bytes: Vec<u8> = bits
+        .chunks(8)
+        .map(|b| b.iter().fold(0, |n, bit| n << 1 | bit))
+        .collect();
+    for end in ["\n", "\r\n", ""] {
+        let mut text = [line, line, "Zm9v"]
+            .map(|line| line.to_owned() + end)
+            .concat();
+        let want = [&bytes[..], &bytes, b"foo"].concat();
+        assert_eq!(decode(text.as_bytes()), Some(want));
+        text.replace_range(40..41, "-");
+        assert_eq!(decode(text.as_bytes()), None);
+    }
 }
 
 #[test]

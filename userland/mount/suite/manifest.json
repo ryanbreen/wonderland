@@ -478,7 +478,18 @@
       ],
       "source": "gnu",
       "fixture": "disk"
-    }
+    },
+    {"id": "image", "argv": ["-fv", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-loop", "argv": ["-fv", "-o", "loop", "small", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-tmpfs", "argv": ["-fv", "-t", "tmpfs", "-o", "loop,offset=1M", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-fstab", "argv": ["-fv", "-T", "fstab", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "image-all", "argv": ["-afv", "-T", "fstab"], "source": "gnu", "fixture": "image"},
+    {"id": "image-bad-offset-unused", "argv": ["-fv", "-t", "tmpfs", "-o", "offset=x", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-missing-file", "argv": ["-o", "loop", "nofile", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-missing-target", "argv": ["-o", "loop,ro", "nofile", "nodir"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-directory", "argv": ["-o", "loop", "to", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "loop-bad-device", "argv": ["-o", "loop=/dev/null", "img", "to"], "source": "gnu", "fixture": "image"},
+    {"id": "list-control", "argv": [], "source": "manual", "fixture": "control", "env": {"LIBMOUNT_MTAB": "mountinfo"}}
   ],
   "provenance": "Listing and single-target remount use a private proc_pid_mountinfo(5) fixture. The other cases use mount --fake. No mount calls are issued."
 }

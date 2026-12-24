@@ -45,8 +45,7 @@ Run a shell as USER, or as root when no USER is given.
   -h, --help                   show this help and exit
   -V, --version                show version information and exit
 
-ARGUMENTs go to the shell. A caller other than root needs USER's password,
-and only members of group wheel may become root.
+ARGUMENTs go to the shell. A caller other than root needs USER's password.
 ";
 const RUNUSER_HELP: &str = "\
 Usage: runuser [OPTION]... -u USER [--] COMMAND [ARGUMENT]...
@@ -318,12 +317,6 @@ impl Caller {
             }
             return self.accept(&caller, &tty, request, status);
         }
-        let wheel = session::account_by_uid(root(), self.uid)
-            .is_some_and(|a| a.groups.contains(&session::WHEEL_GROUP));
-        if !wheel && found.as_ref().is_ok_and(|s| s.entry.account.uid == 0) {
-            refuse("not-wheel", false);
-            return Err(self.fail(&[b"only members of group wheel may become root"]));
-        }
         let terminal = File::options()
             .read(true)
             .write(true)
@@ -424,7 +417,7 @@ impl Caller {
     ) -> Env {
         if request.login {
             let listed = value(parsed, "whitelist-environment").unwrap_or_default();
-            let mut env = launch::login_env(account, config, None, |key| {
+            let mut env = launch::login_env(account, config, launch::SU_ROOT_PATH, None, |key| {
                 key == "COLORTERM"
                     || key == "NO_COLOR"
                     || listed
@@ -445,7 +438,7 @@ impl Caller {
             env.insert("SHELL".into(), shell.to_owned());
         }
         // runuser(1) leaves these two alone when the target is root. su(1) does
-        // too, but Breenix's su names root (docs/users/login.md).
+        // too, but this su names root.
         if account.uid != 0 || self.name == "su" {
             for key in ["USER", "LOGNAME"] {
                 env.insert(key.into(), OsString::from(&account.name));
@@ -453,7 +446,7 @@ impl Caller {
         }
         // A root shell does not search directories its caller chose.
         let configured = config
-            .path(launch::path_items(account))
+            .path(&launch::path_items(account, launch::SU_ROOT_PATH))
             .filter(|_| config.yes("ALWAYS_SET_PATH", false));
         let fixed =
             (account.uid == 0 && !request.direct).then_some(session::SECURE_PATH.as_bytes());

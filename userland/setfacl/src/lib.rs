@@ -6,7 +6,7 @@
 //! the filesystem keeps no ACL; any other result is the ACL attribute, which
 //! such a filesystem refuses.
 #![forbid(unsafe_code)]
-use bu_acl::{long_entry, parse_spec, short_text, Acl, SpecEntry, SpecError, GROUP_OBJ, MASK, OTHER, UNDEFINED, USER_OBJ};
+use bu_acl::{long_entry, parse_spec, short_text, Acl, Output, SpecEntry, SpecError, GROUP_OBJ, MASK, OTHER, UNDEFINED, USER_OBJ};
 use bu_opt::{Arg, Spec};
 use bu_sys::acl::Held;
 use std::collections::HashSet;
@@ -58,12 +58,9 @@ struct Run<'a, 'b> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = argv.skip(1).collect();
-    let stdout = io::stdout();
-    let mut out = io::BufWriter::new(stdout.lock());
-    let mut io = Io { input: &mut io::stdin().lock(), out: &mut out, err: &mut io::stderr() };
-    let status = run(&args, &mut io);
-    let _ = io.out.flush();
-    ExitCode::from(status)
+    let mut out = Output::new(bu_diag::FilterOutput);
+    let status = run(&args, &mut Io { input: &mut io::stdin().lock(), out: &mut out, err: &mut io::stderr() });
+    bu_diag::Diagnostics(NAME).finish(out.finish(), status)
 }
 
 fn help(out: &mut dyn Write) -> io::Result<()> {
@@ -366,7 +363,14 @@ impl Run<'_, '_> {
             Ok(entries) => entries,
             Err(e) => return self.report(dir, &e),
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    self.report(dir, &e);
+                    continue;
+                }
+            };
             let path = child(dir, &entry.file_name());
             let meta = match fs::symlink_metadata(&path) {
                 Ok(meta) if meta.file_type().is_symlink() && !self.flags.logical => continue,
@@ -438,7 +442,11 @@ impl Run<'_, '_> {
         }
         let mut done = Done::default();
         if let Err(e) = change(target, old, new, &mut done) {
-            self.report(path, &e);
+            if new.moves(&old.status) && !done.owner {
+                self.fail(path, &format!("Cannot change owner/group: {}", bu_diag::file_error(&e)));
+            } else {
+                self.report(path, &e);
+            }
             for message in put_back(target, old, &done) {
                 self.fail(path, &message);
             }
@@ -539,9 +547,30 @@ impl Run<'_, '_> {
         if new.access.0.is_empty() {
             new.access = old.access.clone();
         }
-        new.uid = block.owner.as_deref().and_then(|o| bu_acl::lookup(bu_acl::USER, o));
-        new.gid = block.group.as_deref().and_then(|g| bu_acl::lookup(bu_acl::GROUP, g));
+        new.uid = self.id(path, "user", block.owner.as_deref());
+        new.gid = self.id(path, "group", block.group.as_deref());
+        // The bit that lends the owner's or the group's rights is for the
+        // one the backup named, not for whoever has the file now.
+        for (name, id, bit) in [(&block.owner, new.uid, 0o4000), (&block.group, new.gid, 0o2000)] {
+            if name.is_some() && id.is_none() {
+                new.special = new.special.map(|bits| bits & !bit);
+            }
+        }
         self.write(target, path, &old, &new);
+    }
+
+    /// The ID of the owner or group a block names. One this system does not
+    /// have is reported, because the file then keeps the one it has; --test
+    /// shows only the ACLs, as the reference does.
+    fn id(&mut self, path: &Path, kind: &str, name: Option<&[u8]>) -> Option<u32> {
+        let name = name?;
+        let id = bu_acl::lookup(if kind == "user" { bu_acl::USER } else { bu_acl::GROUP }, name);
+        if id.is_none() && !self.flags.test {
+            let what = if kind == "user" { "owner" } else { "group" };
+            let name = bu_diag::option_value(OsStr::from_bytes(name));
+            self.fail(path, &format!("Cannot change {what}: unknown {kind} '{name}'"));
+        }
+        id
     }
 }
 
@@ -563,6 +592,13 @@ struct New {
     access: Acl,
     default: Acl,
     special: Option<u32>,
+}
+
+impl New {
+    /// Whether this gives the file another owner or group.
+    fn moves(&self, old: &Status) -> bool {
+        self.uid.is_some_and(|u| u != old.uid) || self.gid.is_some_and(|g| g != old.gid)
+    }
 }
 
 /// The parts of a change that were written.
@@ -800,7 +836,7 @@ fn read(target: &dyn Target, default: bool) -> io::Result<Option<Acl>> {
 /// would leave the owning group the mask's rights.
 fn change(target: &dyn Target, old: &Old, new: &New, done: &mut Done) -> io::Result<()> {
     let mut mode = old.status.mode;
-    if new.uid.is_some_and(|u| u != old.status.uid) || new.gid.is_some_and(|g| g != old.status.gid) {
+    if new.moves(&old.status) {
         target.chown(new.uid, new.gid)?;
         done.owner = true;
         mode = target.status()?.mode;

@@ -1,108 +1,242 @@
 //! Poly1305 one-time authenticator (RFC 8439 section 2.5).
 //!
-//! The accumulator is kept in five 26-bit limbs so each product fits in a
-//! u64. Blocks are processed with the same operations whatever their
+//! The sum is kept in words of 64 bits, the last of which holds the few bits
+//! above 2^128. Blocks are processed with the same operations whatever their
 //! contents, and the final reduction selects between h and h - p with a
 //! mask rather than a branch, so timing depends only on the message length.
 
-const MASK26: u64 = (1 << 26) - 1;
 const CLAMP: u128 = 0x0fff_fffc_0fff_fffc_0fff_fffc_0fff_ffff;
 
-fn limbs(value: u128) -> [u64; 5] {
-    [
-        (value as u64) & MASK26,
-        ((value >> 26) as u64) & MASK26,
-        ((value >> 52) as u64) & MASK26,
-        ((value >> 78) as u64) & MASK26,
-        (value >> 104) as u64,
-    ]
+pub struct Poly1305 {
+    r: [u64; 2],
+    s: u128,
+    h: [u64; 3],
 }
 
-/// Compute the 16-byte tag of `message` under the one-time `key` (r || s).
-pub fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
-    let r = limbs(u128::from_le_bytes(key[..16].try_into().unwrap()) & CLAMP);
-    let s = u128::from_le_bytes(key[16..].try_into().unwrap());
-    let r5 = [0, r[1] * 5, r[2] * 5, r[3] * 5, r[4] * 5];
-    let mut h = [0u64; 5];
-
-    for chunk in message.chunks(16) {
-        let mut block = [0u8; 16];
-        block[..chunk.len()].copy_from_slice(chunk);
-        // A full block's appended 0x01 byte is bit 128, which is bit 24 of
-        // limb 4. A short final block carries it inside its 128 bits.
-        let mut high_bit = 1 << 24;
-        if chunk.len() < 16 {
-            block[chunk.len()] = 1;
-            high_bit = 0;
+impl Poly1305 {
+    /// The key is r and then s.
+    pub fn new(key: &[u8; 32]) -> Self {
+        let half = |at: usize| u128::from_le_bytes(*key[at..].first_chunk().unwrap());
+        let r = half(0) & CLAMP;
+        Self {
+            r: [r as u64, (r >> 64) as u64],
+            s: half(16),
+            h: [0; 3],
         }
-        let mut m = limbs(u128::from_le_bytes(block));
-        m[4] |= high_bit;
-        for (acc, add) in h.iter_mut().zip(m) {
-            *acc += add;
+    }
+
+    /// Add blocks, each with the bit `top` above its last byte.
+    fn blocks(&mut self, blocks: &[[u8; 16]], top: u64) {
+        let product = |a: u64, b: u64| u128::from(a).wrapping_mul(u128::from(b));
+        let [r0, r1] = self.r;
+        // The lowest two bits of r1 are clear, and 2^130 is 5 modulo p. So 2^128
+        // times r1 is five times a quarter of it.
+        let s1 = r1.wrapping_add(r1 >> 2);
+        let [mut h0, mut h1, mut h2] = self.h;
+        for block in blocks {
+            let m = u128::from_le_bytes(*block);
+            let d0 = u128::from(h0).wrapping_add(u128::from(m as u64));
+            let d1 = u128::from(h1).wrapping_add(m >> 64).wrapping_add(d0 >> 64);
+            (h0, h1) = (d0 as u64, d1 as u64);
+            h2 = h2.wrapping_add((d1 >> 64) as u64).wrapping_add(top);
+
+            // h2 stays below 8, and r0, r1, and s1 below 2^61, so no sum is
+            // too large for its word.
+            let d0 = product(h0, r0).wrapping_add(product(h1, s1));
+            let d1 = product(h0, r1).wrapping_add(product(h1, r0));
+            let d1 = d1.wrapping_add(product(h2, s1)).wrapping_add(d0 >> 64);
+            let d2 = h2.wrapping_mul(r0).wrapping_add((d1 >> 64) as u64);
+            // What is above 2^130 comes back five times.
+            let over = (d2 >> 2).wrapping_add(d2 & !3);
+            let d0 = u128::from(d0 as u64).wrapping_add(u128::from(over));
+            let d1 = u128::from(d1 as u64).wrapping_add(d0 >> 64);
+            (h0, h1) = (d0 as u64, d1 as u64);
+            h2 = (d2 & 3).wrapping_add((d1 >> 64) as u64);
         }
-
-        let d0 = h[0] * r[0] + h[1] * r5[4] + h[2] * r5[3] + h[3] * r5[2] + h[4] * r5[1];
-        let d1 = h[0] * r[1] + h[1] * r[0] + h[2] * r5[4] + h[3] * r5[3] + h[4] * r5[2];
-        let d2 = h[0] * r[2] + h[1] * r[1] + h[2] * r[0] + h[3] * r5[4] + h[4] * r5[3];
-        let d3 = h[0] * r[3] + h[1] * r[2] + h[2] * r[1] + h[3] * r[0] + h[4] * r5[4];
-        let d4 = h[0] * r[4] + h[1] * r[3] + h[2] * r[2] + h[3] * r[1] + h[4] * r[0];
-
-        let mut carry;
-        h[0] = d0 & MASK26;
-        carry = d0 >> 26;
-        let d1 = d1 + carry;
-        h[1] = d1 & MASK26;
-        carry = d1 >> 26;
-        let d2 = d2 + carry;
-        h[2] = d2 & MASK26;
-        carry = d2 >> 26;
-        let d3 = d3 + carry;
-        h[3] = d3 & MASK26;
-        carry = d3 >> 26;
-        let d4 = d4 + carry;
-        h[4] = d4 & MASK26;
-        carry = d4 >> 26;
-        // 2^130 = 5 (mod 2^130 - 5).
-        h[0] += carry * 5;
-        carry = h[0] >> 26;
-        h[0] &= MASK26;
-        h[1] += carry;
+        self.h = [h0, h1, h2];
     }
 
-    // Propagate the carries through the limbs, leaving each below 2^26.
-    let mut carry = h[1] >> 26;
-    h[1] &= MASK26;
-    for limb in &mut h[2..] {
-        *limb += carry;
-        carry = *limb >> 26;
-        *limb &= MASK26;
+    /// Add a part of the message that ends with a whole block, or whose last block
+    /// is filled up with zeros, as RFC 8439 section 2.8 has it.
+    pub fn padded(&mut self, part: &[u8]) {
+        let (blocks, rest) = part.as_chunks::<16>();
+        self.blocks(blocks, 1);
+        if !rest.is_empty() {
+            let mut last = [0; 16];
+            last[..rest.len()].copy_from_slice(rest);
+            self.blocks(&[last], 1);
+        }
     }
-    h[0] += carry * 5;
-    carry = h[0] >> 26;
-    h[0] &= MASK26;
-    h[1] += carry;
 
-    // g = h + 5 - 2^130. If it does not borrow, h was at least p.
-    let mut g = [0u64; 5];
-    g[0] = h[0] + 5;
-    carry = g[0] >> 26;
-    g[0] &= MASK26;
-    for i in 1..4 {
-        g[i] = h[i] + carry;
-        carry = g[i] >> 26;
-        g[i] &= MASK26;
+    pub fn finish(self) -> [u8; 16] {
+        let [h0, h1, h2] = self.h;
+        let h = u128::from(h0) | u128::from(h1) << 64;
+        // h + 5 has a bit at 2^130 or above if h is p or more. Then that sum is
+        // h - p, but for the bits that the tag leaves out.
+        let (g, carry) = h.overflowing_add(5);
+        let above = h2.wrapping_add(u64::from(carry)) >> 2;
+        let use_g = std::hint::black_box(u128::from(above & 1).wrapping_neg());
+        ((h & !use_g) | (g & use_g))
+            .wrapping_add(self.s)
+            .to_le_bytes()
     }
-    g[4] = h[4].wrapping_add(carry).wrapping_sub(1 << 26);
-    let use_g = (g[4] >> 63).wrapping_sub(1);
-    for i in 0..5 {
-        h[i] = (h[i] & !use_g) | (g[i] & use_g);
-    }
-    h[4] &= MASK26;
+}
 
-    let value = h[0] as u128
-        | (h[1] as u128) << 26
-        | (h[2] as u128) << 52
-        | (h[3] as u128) << 78
-        | (h[4] as u128) << 104;
-    value.wrapping_add(s).to_le_bytes()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::bytes;
+
+    /// The tag of a message of any size (RFC 8439 section 2.5.1).
+    fn tag(key: &[u8], message: &[u8]) -> [u8; 16] {
+        let mut mac = Poly1305::new(key.try_into().unwrap());
+        let (blocks, rest) = message.as_chunks::<16>();
+        mac.blocks(blocks, 1);
+        if !rest.is_empty() {
+            let mut last = [0; 16];
+            last[..rest.len()].copy_from_slice(rest);
+            last[rest.len()] = 1;
+            mac.blocks(&[last], 0);
+        }
+        mac.finish()
+    }
+
+    /// RFC 8439 section 2.5.2, and those of appendix A.3 that reach the edges of
+    /// the arithmetic (7 to 10).
+    #[test]
+    fn examples_of_rfc_8439() {
+        for (r, s, message, want) in [
+            (
+                "85d6be7857556d337f4452fe42d506a8",
+                "0103808afb0db2fd4abff6af4149f51b",
+                "43727970746f6772617068696320466f72756d2052657365617263682047726f7570",
+                "a8061dc1305136c6c22b8baf0c0127a9",
+            ),
+            (
+                "02000000000000000000000000000000",
+                "00000000000000000000000000000000",
+                "ffffffffffffffffffffffffffffffff",
+                "03000000000000000000000000000000",
+            ),
+            (
+                "02000000000000000000000000000000",
+                "ffffffffffffffffffffffffffffffff",
+                "02000000000000000000000000000000",
+                "03000000000000000000000000000000",
+            ),
+            (
+                "01000000000000000000000000000000",
+                "00000000000000000000000000000000",
+                concat!(
+                    "fffffffffffffffffffffffffffffffff0ffffffffffffffffffffffffffffff",
+                    "11000000000000000000000000000000"
+                ),
+                "05000000000000000000000000000000",
+            ),
+            (
+                "01000000000000000000000000000000",
+                "00000000000000000000000000000000",
+                concat!(
+                    "fffffffffffffffffffffffffffffffffbfefefefefefefefefefefefefefefe",
+                    "01010101010101010101010101010101"
+                ),
+                "00000000000000000000000000000000",
+            ),
+            (
+                "02000000000000000000000000000000",
+                "00000000000000000000000000000000",
+                "fdffffffffffffffffffffffffffffff",
+                "faffffffffffffffffffffffffffffff",
+            ),
+            (
+                "01000000000000000400000000000000",
+                "00000000000000000000000000000000",
+                concat!(
+                    "e33594d7505e43b900000000000000003394d7505e4379cd0100000000000000",
+                    "0000000000000000000000000000000001000000000000000000000000000000"
+                ),
+                "14000000000000005500000000000000",
+            ),
+        ] {
+            let key = [bytes(r), bytes(s)].concat();
+            assert_eq!(tag(&key, &bytes(message))[..], bytes(want), "{message}");
+        }
+    }
+
+    /// The same as arithmetic with bytes, digit by digit.
+    #[test]
+    fn against_long_multiplication() {
+        // Both numbers and the results have their lowest digit first.
+        fn reduced(mut x: Vec<u32>) -> Vec<u32> {
+            for _ in 0..3 {
+                // 2^130 is 5, so 2^136 is 320.
+                while x.len() > 17 {
+                    let high = x.split_off(17);
+                    for (i, digit) in high.into_iter().enumerate() {
+                        x[i] += 320 * digit;
+                    }
+                }
+                let mut carry = 0;
+                for digit in &mut x {
+                    carry += *digit;
+                    *digit = carry & 255;
+                    carry >>= 8;
+                }
+                while carry > 0 {
+                    x.push(carry & 255);
+                    carry >>= 8;
+                }
+            }
+            let over = x[16] >> 2;
+            x[16] &= 3;
+            x[0] += 5 * over;
+            for i in 0..16 {
+                x[i + 1] += x[i] >> 8;
+                x[i] &= 255;
+            }
+            x
+        }
+        for round in 0..200u8 {
+            let mut random = vec![0; 32 + usize::from(round)];
+            bu_sys::random_bytes(&mut random).unwrap();
+            if round % 3 == 0 {
+                random[..32].fill(255);
+                random[32..].iter_mut().for_each(|b| *b |= 0xfe);
+            }
+            let (key, message) = random.split_at(32);
+            let r = u128::from_le_bytes(key[..16].try_into().unwrap()) & CLAMP;
+            let r = r.to_le_bytes();
+            let mut h = vec![0u32; 17];
+            for block in message.chunks(16) {
+                for (digit, byte) in h.iter_mut().zip(block.iter().chain(&[1])) {
+                    *digit += u32::from(*byte);
+                }
+                let mut product = vec![0; 33];
+                for (i, a) in h.iter().enumerate() {
+                    for (j, b) in r.iter().enumerate() {
+                        product[i + j] += a * u32::from(*b);
+                    }
+                }
+                h = reduced(product);
+            }
+            // Take p away if that leaves something.
+            let mut less = h.clone();
+            less[0] += 5;
+            for i in 0..16 {
+                less[i + 1] += less[i] >> 8;
+                less[i] &= 255;
+            }
+            if less[16] > 3 {
+                h = less;
+            }
+            let h: Vec<u8> = h[..16].iter().map(|digit| *digit as u8).collect();
+            let h = u128::from_le_bytes(h.try_into().unwrap());
+            let s = u128::from_le_bytes(key[16..].try_into().unwrap());
+            assert_eq!(
+                tag(key, message),
+                h.wrapping_add(s).to_le_bytes(),
+                "{round}"
+            );
+        }
+    }
 }

@@ -98,3 +98,6 @@ The subordinate IDs.
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, useradd warns, and its exit status is still that of the change.
 .SH LIMITS
 Skeleton directories are limited to 64 levels, and special files in them are refused. Every directory above a home must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. A slash at the end of a home is dropped. An account cannot take the name of a group that exists unless -g or -N is given.
+.PP
+\-\-btrfs\-subvolume\-home and \-\-selinux\-range of the original are missing, and
+are refused as unknown options.

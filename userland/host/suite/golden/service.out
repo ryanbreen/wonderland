@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+_dns._udp.test has SRV record 0 5 53 ns1.test.

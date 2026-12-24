@@ -6,8 +6,8 @@ mod tests;
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
-// Safe, portable portions of Breenix's FIPS 197, SP 800-38D, RFC 8439,
-// and RFC 7748 implementations, kept self-contained for the portable core.
+// Safe, portable portions of Breenix's FIPS 197, RFC 8439, and RFC 7748
+// implementations, kept self-contained for the portable core.
 mod aes;
 mod cbc;
 mod cert;
@@ -20,6 +20,7 @@ mod edwards;
 mod exchange;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
+mod gcm;
 mod hello;
 mod identity;
 mod locked;

@@ -1,0 +1,11 @@
+NAME LABEL
+sda 
+sda1 $(id)`id`"q\x5c\x5c\xc3\xa9
+sda2 plain
+sdb 
+sdb1 $(id)`id`"q\x5c\x5c\xc3\xa9
+sdb2 plain
+sdc 
+a 
+sdd 
+sdd1 

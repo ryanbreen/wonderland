@@ -82,7 +82,8 @@ fn content_codings() {
         let decode = |mut wire: &[u8]| {
             let mut out = Vec::new();
             let reply = Response::read(&mut wire, false, io::sink())?;
-            reply.copy_decoded(&mut wire, &mut out).map(|n| (n, out))
+            let size = reply.copy_decoded(&mut wire, &mut out, true, false);
+            size.map(|n| (n, out))
         };
         assert_eq!(
             decode(&wire).unwrap(),
@@ -91,6 +92,196 @@ fn content_codings() {
         );
         assert!(decode(&wire[..wire.len() - 1]).is_err(), "{name}");
     }
+}
+
+/// Undo the codings that these fields name, with the output that came before an
+/// error.
+fn decoded(fields: &str, body: &[u8], transfer: bool) -> (Vec<u8>, Result<u64, String>) {
+    let wire = [b"HTTP/1.1 200 OK\r\n", fields.as_bytes(), b"\r\n", body].concat();
+    let mut wire = &wire[..];
+    let reply = Response::read_switch(&mut wire, false, &mut Vec::new()).unwrap();
+    let mut out = Vec::new();
+    let size = reply.copy_decoded(&mut wire, &mut out, true, transfer);
+    (out, size.map_err(|e| e.to_string()))
+}
+
+#[test]
+fn chains_of_codings() {
+    // Data that no coding makes small, so that every decoder works in many parts.
+    let mut state = 1u32;
+    let mut plain = Vec::new();
+    for _ in 0..100_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        plain.extend((state >> 7).to_le_bytes());
+    }
+    let zip = |data: &[u8], format| {
+        let mut out = Vec::new();
+        bu_flate::encode(&mut &data[..], &mut out, format, 1, None, 0).unwrap();
+        out
+    };
+    let once = zip(&plain, bu_flate::Format::Gzip);
+    let twice = zip(&once, bu_flate::Format::Zlib);
+    let thrice = zip(&twice, bu_flate::Format::Gzip);
+    let whole = |fields: &str, body: &[u8], transfer, size: usize| {
+        let (out, result) = decoded(fields, body, transfer);
+        assert_eq!(result, Ok(size as u64), "{fields}");
+        assert!(out == plain, "{fields}");
+    };
+    whole("Content-Encoding: gzip\r\n", &once, false, once.len());
+    let fields = "Content-Encoding: identity, x-gzip,\r\nContent-encoding: Deflate\r\n";
+    whole(fields, &twice, false, twice.len());
+    let fields = "Content-Encoding: gzip, deflate, gzip\r\n";
+    whole(fields, &thrice, false, thrice.len());
+    // The size is that of the content, without the transfer codings.
+    let fields = "Transfer-Encoding: gzip, deflate, gzip\r\n";
+    whole(fields, &thrice, true, plain.len());
+    let fields = "Content-Encoding: gzip, deflate\r\nTransfer-Encoding: gzip\r\n";
+    whole(fields, &thrice, true, twice.len());
+    let mut chunks = format!("{:x}\r\n", twice.len()).into_bytes();
+    chunks.extend(&twice);
+    chunks.extend(b"\r\n0\r\n\r\n");
+    let fields = "Content-Encoding: gzip\r\nTransfer-Encoding: deflate, chunked\r\n";
+    whole(fields, &chunks, true, once.len());
+
+    // The first decoder that fails says why, and what came out of the last one
+    // before that is written.
+    let fails = |body: &[u8], text: &str| {
+        let (out, result) = decoded("Content-Encoding: gzip, deflate, gzip\r\n", body, false);
+        assert!(
+            plain.starts_with(&out) && result.unwrap_err().contains(text),
+            "{text}"
+        );
+        out.len()
+    };
+    let half = thrice.len() / 2;
+    assert!(fails(&thrice[..half], "end too early") > plain.len() / 4);
+    let cut = zip(&twice[..half], bu_flate::Format::Gzip);
+    assert!(fails(&cut, "end too early") > plain.len() / 4);
+    let more = zip(&[&twice[..], b"more"].concat(), bu_flate::Format::Gzip);
+    assert_eq!(fails(&more, "Failed writing"), plain.len());
+    assert_eq!(fails(&once, "Error while processing"), 0);
+}
+
+#[test]
+fn codings_that_are_refused() {
+    let zstd = b"\x28\xb5\x2f\xfd\x20\x02\x11\x00\x00hi";
+    let brotli = b"\x8f\x00\x80hi\x03";
+    for (fields, body, transfer, result) in [
+        ("Content-Encoding: zstd", &zstd[..], false, Ok(11)),
+        ("Content-Encoding: br", brotli, false, Ok(6)),
+        (
+            "Content-Encoding: none,,br , identity",
+            brotli,
+            false,
+            Ok(6),
+        ),
+        ("Transfer-Encoding: br", brotli, true, Ok(2)),
+        (
+            "Transfer-Encoding: br",
+            brotli,
+            false,
+            Err("Unsolicited Transfer-Encoding (br)"),
+        ),
+        (
+            "Transfer-Encoding: chunked, br",
+            brotli,
+            false,
+            Err("(br) was listed after"),
+        ),
+        (
+            "Transfer-Encoding: chunked, br",
+            brotli,
+            true,
+            Err("not being the last"),
+        ),
+        (
+            "Transfer-Encoding: x",
+            brotli,
+            true,
+            Err("Unrecognized content encoding type"),
+        ),
+        (
+            "Content-Encoding: x-br",
+            brotli,
+            false,
+            Err("Unrecognized content encoding type"),
+        ),
+        (
+            "Content-Encoding: br, chunked",
+            brotli,
+            false,
+            Err("Unrecognized content"),
+        ),
+        ("Content-Encoding: x", b"", false, Ok(0)),
+        ("Content-Encoding: br", b"", false, Ok(0)),
+        (
+            "Content-Encoding: br,none,none,none,none",
+            brotli,
+            false,
+            Err("more than 5"),
+        ),
+        (
+            "Content-Encoding: br",
+            &brotli[..4],
+            false,
+            Err("end too early"),
+        ),
+        (
+            "Content-Encoding: br",
+            b"\x8f\x00\x80hi\x03+",
+            false,
+            Err("Failed writing"),
+        ),
+        (
+            "Content-Encoding: br",
+            b"\x11",
+            false,
+            Err("Unrecognized or bad HTTP"),
+        ),
+        (
+            "Content-Encoding: zstd",
+            &zstd[..10],
+            false,
+            Err("end too early"),
+        ),
+        (
+            "Content-Encoding: zstd",
+            b"junk",
+            false,
+            Err("Unrecognized or bad HTTP"),
+        ),
+        (
+            "Content-Encoding: gzip",
+            b"a plain page",
+            false,
+            Err("incorrect header check"),
+        ),
+        // The connection ends before the body.
+        (
+            "Content-Encoding: br\r\nContent-Length: 6",
+            &brotli[..4],
+            false,
+            Err("end of file"),
+        ),
+        (
+            "Content-Encoding: zstd\r\nContent-Length: 11",
+            &zstd[..5],
+            false,
+            Err("end of file"),
+        ),
+    ] {
+        let (_, got) = decoded(&format!("{fields}\r\n"), body, transfer);
+        match result {
+            Ok(size) => assert_eq!(got, Ok(size), "{fields}"),
+            Err(text) => assert!(
+                got.as_ref().is_err_and(|e| e.contains(text)),
+                "{fields} {got:?}"
+            ),
+        }
+    }
+    // Only a request that can ask for transfer codings has them in its reply.
+    let text = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n";
+    assert!(Response::read_raw(&mut &text[..], false, &mut Vec::new()).is_err());
 }
 
 #[test]

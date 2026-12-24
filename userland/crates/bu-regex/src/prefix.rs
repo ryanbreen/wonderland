@@ -69,10 +69,6 @@ impl Prefix {
         })
     }
 
-    pub(super) fn len(&self) -> usize {
-        self.bytes.len()
-    }
-
     #[inline]
     pub(super) fn find(&self, text: &[u8], fold: bool) -> Option<Range<usize>> {
         if fold {
@@ -211,6 +207,33 @@ pub(super) fn scan(
         // Overlap the last word. Any earlier candidates in it already
         // failed verification, so the first success is still leftmost.
         i = (i + 8).min(count - 8);
+    }
+}
+
+/// The last place of B in S.
+pub(super) fn find_last_byte(s: &[u8], b: u8) -> Option<usize> {
+    let mut end = s.len();
+    while let Some(word) = s[..end].last_chunk::<8>() {
+        let hits = zeros(u64::from_le_bytes(*word) ^ splat(b));
+        if hits != 0 {
+            return Some(end - 1 - hits.leading_zeros() as usize / 8);
+        }
+        end -= word.len();
+    }
+    s[..end].iter().rposition(|&x| x == b)
+}
+
+#[test]
+fn bytes_are_found_from_both_ends() {
+    for len in 0..80 {
+        for (i, j) in (0..len).flat_map(|i| (i..len).map(move |j| (i, j))) {
+            let mut text = vec![b'\n' + 1; len];
+            assert_eq!(find_last_byte(&text, b'\n'), None);
+            text[i] = b'\n';
+            text[j] = b'\n';
+            assert_eq!(find_byte(&text, b'\n'), Some(i));
+            assert_eq!(find_last_byte(&text, b'\n'), Some(j));
+        }
     }
 }
 

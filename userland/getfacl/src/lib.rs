@@ -3,7 +3,7 @@
 //! A file whose filesystem keeps no ACL, or a host without them, shows the
 //! three entries its permission bits give, as getfacl(1) documents.
 #![forbid(unsafe_code)]
-use bu_acl::{long_entry, perm_text, qualifier, Acl, GROUP, GROUP_OBJ, MASK, OTHER, USER, USER_OBJ};
+use bu_acl::{long_entry, perm_text, qualifier, Acl, Output, GROUP, GROUP_OBJ, MASK, OTHER, USER, USER_OBJ};
 use bu_opt::{Arg, Spec};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -47,11 +47,9 @@ struct Run<'a> {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = argv.skip(1).collect();
     let terminal = bu_sys::isatty(std::os::fd::AsFd::as_fd(&io::stdout()));
-    let stdout = io::stdout();
-    let mut out = io::BufWriter::new(stdout.lock());
+    let mut out = Output::new(bu_diag::FilterOutput);
     let status = run(&args, terminal, &mut io::stdin().lock(), &mut out, &mut io::stderr());
-    let _ = out.flush();
-    ExitCode::from(status)
+    bu_diag::Diagnostics(NAME).finish(out.finish(), status)
 }
 
 fn usage(err: &mut dyn Write, reason: Option<&OsStr>) -> u8 {

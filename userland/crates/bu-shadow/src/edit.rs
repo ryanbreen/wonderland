@@ -45,7 +45,7 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
         }
         if invalid {
             println!("grpck: no changes");
-            return Err(String::new());
+            return Err(Kind::Other.with(""));
         }
     } else {
         let mut errors = Vec::new();
@@ -109,7 +109,7 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
             }
         }
         if !errors.is_empty() {
-            return Err(errors.join("\n"));
+            return Err(errors.join("\n").into());
         }
     }
     db.validate()
@@ -185,15 +185,15 @@ impl Defaults {
     fn keyed(mut self, a: &Args) -> Result<Self> {
         for pair in a.all("key") {
             let at = pair.iter().position(|b| *b == b'=');
-            let (key, value) = pair.split_at(at.ok_or("-K requires KEY=VALUE")?);
+            let (key, value) = pair.split_at(at.ok_or(Kind::Value.with("-K requires KEY=VALUE"))?);
             if OTHER_KEYS.iter().any(|known| known.as_bytes() == key) {
-                return Err(format!("-K {} is not supported", shown(key)));
+                return Err(Kind::Value.with(format!("-K {} is not supported", shown(key))));
             }
             if !KEYS.iter().any(|known| known.as_bytes() == key) {
                 let key = shown(key);
-                return Err(format!(
+                return Err(Kind::Value.with(format!(
                     "configuration error - unknown item '{key}' (notify administrator)"
-                ));
+                )));
             }
             self.0.insert(key.to_vec(), value[1..].to_vec());
         }
@@ -208,7 +208,7 @@ impl Defaults {
                 .and_then(|v| u32::from_str_radix(v, 8).ok())
                 .filter(|mode| *mode <= 0o777)
                 .map(Some)
-                .ok_or_else(|| format!("invalid {key} '{}'", shown(v))),
+                .ok_or_else(|| Kind::Value.with(format!("invalid {key} '{}'", shown(v)))),
         };
         Ok(match (octal("HOME_MODE")?, octal("UMASK")?) {
             (Some(mode), _) => mode,
@@ -263,17 +263,15 @@ impl Defaults {
         let used: BTreeSet<_> = rows.iter().map(|r| number(&r[2])).collect::<Result<_>>()?;
         if let Some(id) = explicit {
             if id == 0 || used.contains(&id) {
-                return Err("ID reserved or already in use".into());
+                return Err(Kind::IdTaken.with("ID reserved or already in use"));
             }
             return Ok(id);
         }
-        let min = self.number(&format!("{kind}_MIN"), 1000)?;
+        let range = self.range(kind, system)?;
         let result = if system {
-            let first = self.number(&format!("SYS_{kind}_MIN"), 101)?.max(1);
-            let last = self.number(&format!("SYS_{kind}_MAX"), min.saturating_sub(1))?;
-            (first..=last).rev().find(|n| !used.contains(n))
+            range.rev().find(|n| !used.contains(n))
         } else {
-            let max = self.number(&format!("{kind}_MAX"), 60000)?;
+            let (min, max) = range.into_inner();
             let next = used
                 .range(..=max)
                 .next_back()
@@ -282,6 +280,17 @@ impl Defaults {
             (next <= max && next != u32::MAX).then_some(next)
         };
         result.ok_or_else(|| "ID range exhausted".into())
+    }
+
+    /// The IDs that login.defs gives to new accounts or groups.
+    pub(super) fn range(&self, kind: &str, system: bool) -> Result<std::ops::RangeInclusive<u32>> {
+        let min = self.number(&format!("{kind}_MIN"), 1000)?;
+        Ok(if system {
+            let first = self.number(&format!("SYS_{kind}_MIN"), 101)?.max(1);
+            first..=self.number(&format!("SYS_{kind}_MAX"), min.saturating_sub(1))?
+        } else {
+            min..=self.number(&format!("{kind}_MAX"), 60000)?
+        })
     }
 }
 /// A count as login.defs(5) has one: decimal, octal behind 0, or hexadecimal
@@ -333,7 +342,7 @@ pub(super) fn remove_group(db: &mut Db, i: usize) {
 pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Result<()> {
     let id = a.get("gid").map(|v| typed("group ID", v)).transpose()?;
     if a.has("non-unique") && id.is_none() {
-        return Err("-o flag is only allowed with the -g flag".into());
+        return Err(Kind::Combination.with("-o flag is only allowed with the -g flag"));
     }
     if let Some(hash) = a.get("password") {
         plain("field", hash)?;
@@ -348,10 +357,10 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
             };
         }
         let config = Defaults::load(root)?.keyed(a)?;
-        new_group(old).map_err(|_| format!("'{}' is not a valid group name", shown(old)))?;
+        new_group(old).map_err(|_| Kind::Value.with(format!("'{}' is not a valid group name", shown(old))))?;
         let gid = match id {
             Some(id) if shared || free(&db.groups, id) => id,
-            Some(id) if !a.has("force") => return Err(format!("GID '{id}' already exists")),
+            Some(id) if !a.has("force") => return Err(Kind::IdTaken.with(format!("GID '{id}' already exists"))),
             _ => config.id(&db.groups, "GID", a.has("system"), None)?,
         };
         add_group(db, old, gid);
@@ -363,11 +372,12 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         return Err("protected group".into());
     }
     if tool == "groupdel" {
-        if let Some(user) = db.users.iter().find(|r| r[3] == gid) {
-            return Err(format!(
+        let primary = |r: &&Row| r[3] == gid && !a.has("force");
+        if let Some(user) = db.users.iter().find(primary) {
+            return Err(Kind::InUse.with(format!(
                 "cannot remove the primary group of user '{}'",
                 shown(&user[0])
-            ));
+            )));
         }
         remove_group(db, i);
         return Ok(());
@@ -387,7 +397,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
     }
     if let Some(id) = id {
         if id.to_string().as_bytes() != gid && !shared && !free(&db.groups, id) {
-            return Err(format!("GID '{id}' already exists"));
+            return Err(Kind::IdTaken.with(format!("GID '{id}' already exists")));
         }
         let new = id.to_string().into_bytes();
         for u in &mut db.users {
@@ -416,12 +426,12 @@ fn free(rows: &Table, id: u32) -> bool {
 }
 /// A number that the original names by its kind when it is none.
 pub(super) fn typed(kind: &str, value: &[u8]) -> Result<u32> {
-    parse::id(value).ok_or_else(|| format!("invalid {kind} '{}'", shown(value)))
+    parse::id(value).ok_or_else(|| Kind::Value.with(format!("invalid {kind} '{}'", shown(value))))
 }
 /// A value that can be a field of a record.
 fn plain<'a>(kind: &str, value: &'a [u8]) -> Result<&'a [u8]> {
     if value.iter().any(|b| *b == b':' || b.is_ascii_control()) {
-        return Err(format!("invalid {kind} '{}'", shown(value)));
+        return Err(Kind::Value.with(format!("invalid {kind} '{}'", shown(value))));
     }
     Ok(value)
 }
@@ -433,7 +443,7 @@ pub(super) fn inactive(value: &[u8]) -> Result<Vec<u8>> {
     Ok(typed("numeric argument", value)?.to_string().into_bytes())
 }
 pub(super) fn expiry(value: &[u8]) -> Result<Vec<u8>> {
-    age::date(value).map_err(|_| format!("invalid date '{}'", shown(value)))
+    age::date(value).map_err(|_| Kind::Value.with(format!("invalid date '{}'", shown(value))))
 }
 /// A directory without the slashes at its end.
 fn trimmed(dir: &[u8]) -> &[u8] {
@@ -471,7 +481,7 @@ fn group_fields(db: &mut Db, a: &Args, name: &[u8]) -> Result<()> {
         let mut wanted: Vec<&[u8]> = Vec::new();
         for user in members(list) {
             if index(&db.users, user).is_none() {
-                return Err(format!("Invalid member username {}", shown(user)));
+                return Err(Kind::Member.with(format!("Invalid member username {}", shown(user))));
             }
             if !wanted.contains(&user) {
                 wanted.push(user);
@@ -564,12 +574,18 @@ fn login<'a>(a: &Args, tool: &str, user: &'a [u8]) -> Result<&'a [u8]> {
     if a.has("badname") {
         let text = b"WARNING: --badname is deprecated and will be removed";
         warning(tool, &[text]);
-        if parse::known_name(user) {
-            return Ok(user);
-        }
-        return Err(format!("invalid user name '{}'", shown(user)));
     }
-    new_user(user).map_err(|e| format!("{e}: use --badname to ignore"))
+    login_name(a.has("badname"), user)
+}
+pub(super) fn login_name(bad: bool, user: &[u8]) -> Result<&[u8]> {
+    if !bad {
+        return new_user(user)
+            .map_err(|e| e.said(|e| format!("{e}: use --badname to ignore")));
+    }
+    if parse::known_name(user) {
+        return Ok(user);
+    }
+    Err(Kind::Login.with(format!("invalid user name '{}'", shown(user))))
 }
 /// The present subuid(5) and subgid(5), of which either may be missing.
 fn ranges(root: &Path) -> Result<BTreeMap<&'static str, Vec<u8>>> {
@@ -583,23 +599,20 @@ fn ranges(root: &Path) -> Result<BTreeMap<&'static str, Vec<u8>>> {
 }
 /// Options that cannot act here, or not together.
 fn check_add(a: &Args) -> Result<()> {
-    if a.has("selinux-user") {
-        return Err("-Z requires SELinux enabled kernel".into());
-    }
     for (one, other, text) in [
         ("user-group", "gid", "options -U and -g conflict"),
         ("user-group", "no-user-group", "options -U and -N conflict"),
         ("create-home", "no-create-home", "options -m and -M conflict"),
     ] {
         if a.has(one) && a.has(other) {
-            return Err(text.into());
+            return Err(Kind::Combination.with(text));
         }
     }
     if a.has("non-unique") && !a.has("uid") {
-        return Err("-o flag is only allowed with the -u flag".into());
+        return Err(Kind::Combination.with("-o flag is only allowed with the -u flag"));
     }
     if a.has("skel") && !a.has("create-home") {
-        return Err("-k flag is only allowed with the -m flag".into());
+        return Err(Kind::Combination.with("-k flag is only allowed with the -m flag"));
     }
     Ok(())
 }
@@ -661,7 +674,7 @@ impl Files {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
                     made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
                 }
-                Err(e) => return Err(ioerr(e)),
+                Err(e) => return Err(ioerr(e).into()),
             }
         }
         if let Some(mail) = new.mailbox {
@@ -702,12 +715,10 @@ impl Files {
         }
         match failed.is_empty() {
             true => Ok(()),
-            false => Err(UNCHANGED_OWNER.into()),
+            false => Err(Kind::Files.with("Failed to change ownership of the home directory")),
         }
     }
 }
-/// The account has its new IDs, and some of its files still have the old ones.
-pub(super) const UNCHANGED_OWNER: &str = "Failed to change ownership of the home directory";
 
 pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Files> {
     check_add(a)?;
@@ -732,7 +743,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     db.reserve_login(user)?;
     let uid = match explicit {
         Some(id) if !a.has("non-unique") && !free(&db.users, id) => {
-            return Err(format!("UID {id} is not unique"));
+            return Err(Kind::IdTaken.with(format!("UID {id} is not unique")));
         }
         Some(id) => id,
         None => c.id(&db.users, "UID", system, None)?,
@@ -756,7 +767,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         number(&db.groups[group_index(db, c.value("GROUP", b"100"))?][2])?
     } else {
         if index(&db.groups, user).is_some() {
-            return Err("group exists".into());
+            return Err(Kind::Exists.with("group exists"));
         }
         let gid = if !system
             && free(&db.groups, uid)
@@ -860,7 +871,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     })
 }
 
-fn warning(tool: &str, pieces: &[&[u8]]) {
+pub(super) fn warning(tool: &str, pieces: &[&[u8]]) {
     let mut err = std::io::stderr().lock();
     let _ = write!(err, "{tool}: ");
     for part in pieces {
@@ -969,11 +980,12 @@ impl Removal {
             (Err(mail), Err(home)) => Err(format!("{mail}\n{tool}: {home}")),
             (mail, home) => mail.and(home),
         }
+        .map_err(|why| Kind::Files.with(why))
     }
 }
 /// The account is gone, and some of its files are not.
-pub(super) const UNREMOVED: &str = "error removing ";
-pub(super) const KEPT: &str = ", not removing";
+const UNREMOVED: &str = "error removing ";
+const KEPT: &str = ", not removing";
 
 pub(super) fn user(
     db: &mut Db,
@@ -999,7 +1011,7 @@ pub(super) fn user(
         && !a.has("force")
         && ac::user_has_process(root, uid)?
     {
-        return Err("user has running processes".into());
+        return Err(Kind::InUse.with("user has running processes"));
     }
     if deleting {
         let row = db.users.remove(i);
@@ -1057,7 +1069,7 @@ pub(super) fn user(
         None => uid,
     };
     if new_uid != uid && !a.has("non-unique") && !free(&db.users, new_uid) {
-        return Err(format!("UID '{new_uid}' already exists"));
+        return Err(Kind::IdTaken.with(format!("UID '{new_uid}' already exists")));
     }
     let new_gid = match a.get("gid") {
         Some(v) => number(&db.groups[group_index(db, v)?][2])?,
@@ -1105,7 +1117,7 @@ pub(super) fn user(
     }
     if let Some(v) = a.get("home").map(trimmed) {
         if !v.is_empty() && !parse::absolute(v) {
-            return Err("homedir must be an absolute path".into());
+            return Err(Kind::Value.with("homedir must be an absolute path"));
         }
         db.users[i][5] = v.to_vec();
         if a.has("move-home") && path(v) != path(&home) {
@@ -1141,9 +1153,6 @@ pub(super) fn user(
 
 /// Options of usermod that cannot act, or not together.
 fn check_change(a: &Args) -> Result<()> {
-    if a.has("selinux-user") {
-        return Err("-Z requires SELinux enabled kernel".into());
-    }
     let about = ["root", "prefix", "badname", "append", "remove"];
     let mut options = a.0.options.iter();
     let idle = !options.any(|o| !about.contains(&o.name));
@@ -1154,18 +1163,18 @@ fn check_change(a: &Args) -> Result<()> {
         ("move-home", "home", "-m flag is only allowed with the -d flag"),
     ] {
         if a.has(one) && !a.has(other) {
-            return Err(text.into());
+            return Err(Kind::Combination.with(text));
         }
     }
     if idle {
-        return Err("no options".into());
+        return Err(Kind::Combination.with("no options"));
     }
     if a.has("append") && a.has("remove") {
-        return Err("-r and -a are mutually exclusive flags".into());
+        return Err(Kind::Combination.with("-r and -a are mutually exclusive flags"));
     }
     let states = ["lock", "password", "unlock"];
     if states.iter().filter(|key| a.has(key)).count() > 1 {
-        return Err("the -L, -p, and -U flags are exclusive".into());
+        return Err(Kind::Combination.with("the -L, -p, and -U flags are exclusive"));
     }
     Ok(())
 }
@@ -1179,7 +1188,7 @@ fn change_ranges(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> 
         let kind = file.trim_start_matches("sub");
         let read_range = |v| {
             subids::parse(v)
-                .ok_or_else(|| format!("invalid subordinate {kind} range '{}'", shown(v)))
+                .ok_or_else(|| Kind::Value.with(format!("invalid subordinate {kind} range '{}'", shown(v))))
         };
         // The last of a repeated option acts first.
         let taken = a.all(del).rev().map(read_range);
@@ -1188,7 +1197,7 @@ fn change_ranges(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> 
         let given = given.collect::<Result<Vec<_>>>()?;
         let before = read(root, file, 0o644)?.ok_or_else(|| {
             let flags = if file == "subuid" { "-v or -V" } else { "-w or -W" };
-            format!("/etc/{file} does not exist, you cannot use the flags {flags}")
+            Kind::Combination.with(format!("/etc/{file} does not exist, you cannot use the flags {flags}"))
         })?;
         let mut text = before.clone();
         for range in taken {

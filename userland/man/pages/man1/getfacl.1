@@ -104,7 +104,9 @@ Show the version and exit.
 .BR \-h ", " \-\-help
 Show the help and exit.
 .SH EXIT STATUS
-0 on success, 1 when a file cannot be read, and 2 for a usage error.
+0 on success, 1 when a file cannot be read or the output cannot be written,
+and 2 for a usage error. The original getfacl returns 0 when its output is
+lost, for example on a full disk.
 .SH NOTES
 Linux and Breenix keep ACLs in the
 .B system.posix_acl_access

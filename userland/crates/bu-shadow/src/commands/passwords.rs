@@ -7,13 +7,18 @@ use std::{
 /// The shortest password that a user who is not root may choose.
 pub(super) const LEAST: usize = 8;
 /// What passwd says after the reason, when it changes nothing.
-pub(crate) const UNCHANGED: &str =
-    "Authentication token manipulation error\npasswd: password unchanged";
+fn unchanged() -> Failure {
+    let text = "Authentication token manipulation error\npasswd: password unchanged";
+    Kind::Status(10).with(text)
+}
 
 /// Why passwd -u refuses a lock without a password behind it.
-pub(crate) const PASSWORDLESS: &str =
-    "unlocking the password would result in a passwordless account.\n\
+const PASSWORDLESS: &str = "unlocking the password would result in a passwordless account.\n\
      You should set a password with usermod -p to unlock the password of this account.";
+
+pub(super) fn unsupported(method: &[u8]) -> Failure {
+    Kind::Option.with(format!("unsupported crypt method: {}", shown(method)))
+}
 
 pub(super) fn prompt(message: &str) -> Result<Secret> {
     let tty = fs::OpenOptions::new()
@@ -21,7 +26,7 @@ pub(super) fn prompt(message: &str) -> Result<Secret> {
         .write(true)
         .open("/dev/tty")
         .map_err(ioerr)?;
-    session::read_password(tty.as_fd(), message)
+    Ok(session::read_password(tty.as_fd(), message)?)
 }
 
 /// Like `prompt`, but without a terminal on standard input the answer is the
@@ -38,7 +43,7 @@ fn answer(message: &str) -> Result<Secret> {
     loop {
         let mut byte = [0];
         match file.read(&mut byte) {
-            Ok(0) if secret.0.is_empty() => return Err("password input ended".into()),
+            Ok(0) if secret.0.is_empty() => return Err(Kind::Ended.with("password input ended")),
             Ok(0) => return Ok(secret),
             Ok(_) if byte[0] == b'\n' => return Ok(secret),
             Ok(_) if byte[0] == 0 || secret.0.len() == session::MAX_PASSWORD => {
@@ -46,7 +51,7 @@ fn answer(message: &str) -> Result<Secret> {
             }
             Ok(_) => secret.0.push(byte[0]),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(ioerr(e)),
+            Err(e) => return Err(ioerr(e).into()),
         }
     }
 }
@@ -79,7 +84,7 @@ pub(super) fn hash(pw: &[u8], rounds: u32) -> Result<Vec<u8>> {
 /// The hash of a password that a user chooses.
 pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
     if pw.0.len() < LEAST {
-        return Err(format!("password must contain {LEAST} to 1024 bytes"));
+        return Err(format!("password must contain {LEAST} to 1024 bytes").into());
     }
     hash(&pw.0, bu_crypt::DEFAULT_ROUNDS)
 }
@@ -93,16 +98,13 @@ pub(super) fn new_password_from(
 ) -> Result<Vec<u8>> {
     let refuse = |why: &str| {
         eprintln!("{why}");
-        UNCHANGED.to_string()
+        unchanged()
     };
     for _ in 0..3 {
         let mut next = |message| {
-            ask(message).map_err(|why| {
-                refuse(if why == "password input ended" {
-                    "Password change has been aborted."
-                } else {
-                    &why
-                })
+            ask(message).map_err(|why| match why.kind {
+                Kind::Ended => refuse("Password change has been aborted."),
+                _ => refuse(&why.to_string()),
             })
         };
         let first = next("New password: ")?;
@@ -118,7 +120,7 @@ pub(super) fn new_password_from(
             return hash(&first.0, bu_crypt::DEFAULT_ROUNDS);
         }
     }
-    Err(UNCHANGED.into())
+    Err(unchanged())
 }
 fn report(row: &Row) -> Result<()> {
     let state = match row[1].first() {
@@ -132,10 +134,10 @@ fn report(row: &Row) -> Result<()> {
         bu_time::Zone::utc()
             .format(
                 bu_time::Timestamp::new(i64::from(number(&row[2])?) * 86400, 0)
-                    .map_err(|_| "invalid date")?,
+                    .map_err(|_| Kind::Value.with("invalid date"))?,
                 "%F",
             )
-            .map_err(|_| "invalid date")?
+            .map_err(|_| Kind::Value.with("invalid date"))?
     };
     let age = |n: usize| parse::id(&row[n]).map(i64::from).unwrap_or(-1);
     println!(
@@ -161,7 +163,7 @@ pub(super) fn asks(a: &Args) -> bool {
 }
 pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
     if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
-        return Err("incompatible options".into());
+        return Err(Kind::Combination.with("incompatible options"));
     }
     for user in &db.users {
         report(&db.passwords[lookup(&db.passwords, &user[0])?])?;
@@ -174,15 +176,15 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
     let row = &mut db.passwords[n];
     if a.has("status") {
         if updates(a) {
-            return Err("incompatible options".into());
+            return Err(Kind::Combination.with("incompatible options"));
         }
         return report(row);
     }
     if !updates(a) {
         if uid != 0 {
             println!("Changing password for {}.", shown(user));
-            verify(&row[1], &answer("Current password: ").map_err(|_| UNCHANGED)?)
-                .map_err(|_| UNCHANGED)?;
+            let current = answer("Current password: ").map_err(|_| unchanged())?;
+            verify(&row[1], &current).map_err(|_| unchanged())?;
             let today = ac::today();
             if parse::id(&row[7]).is_some_and(|day| day < today)
                 || parse::id(&row[2])
@@ -205,14 +207,14 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         .count()
         > 1
     {
-        return Err("incompatible options".into());
+        return Err(Kind::Combination.with("incompatible options"));
     }
     if a.has("lock") && !row[1].starts_with(b"!") {
         row[1].insert(0, b'!')
     }
     if a.has("unlock") && row[1].starts_with(b"!") {
         if row[1].len() == 1 {
-            return Err(PASSWORDLESS.into());
+            return Err(Kind::Status(3).with(PASSWORDLESS));
         }
         row[1].remove(0);
     }
@@ -238,9 +240,20 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
             row[i] = if v == b"-1" {
                 vec![]
             } else {
-                number(v)?.to_string().into_bytes()
+                edit::typed("numeric argument", v)?.to_string().into_bytes()
             }
         }
+    }
+    Ok(())
+}
+
+/// How chpasswd and chgpasswd write a password: hashed by one method, or as it is.
+pub(super) fn one_form(a: &Args) -> Result<()> {
+    if ["crypt-method", "encrypted", "md5"].iter().filter(|k| a.has(k)).count() > 1 {
+        return Err(Kind::Combination.with("the -c, -e, and -m flags are exclusive"));
+    }
+    if a.has("sha-rounds") && !a.has("crypt-method") {
+        return Err(Kind::Combination.with("-s flag is only allowed with the -c flag"));
     }
     Ok(())
 }
@@ -249,17 +262,15 @@ pub(super) fn batch(db: &mut Db, a: &Args) -> Result<()> {
     batch_from(db, a, io::stdin().lock())
 }
 pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<()> {
-    if !a.0.operands.is_empty()
-        || a.has("encrypted") && (a.has("crypt-method") || a.has("sha-rounds"))
-    {
-        return Err("incompatible options".into());
+    if !a.0.operands.is_empty() {
+        return Err(Kind::Combination.with("unexpected operand"));
     }
+    one_form(a)?;
     let method = a.get("crypt-method").unwrap_or(b"SHA512");
-    let unsupported = || format!("unsupported crypt method: {}", shown(method));
     // The original has SHA256, so a wrong line comes first there.
     let known = method == b"SHA256";
     if method != b"SHA512" && !known {
-        return Err(unsupported());
+        return Err(unsupported(method));
     }
     let rounds = a
         .get("sha-rounds")
@@ -286,9 +297,10 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
                 "line {line_no}: missing new password\nchpasswd: error detected, changes ignored"
             )
         })?;
-        let user = name(&line[..i])?;
-        let refuse =
-            |e| format!("line {line_no}: {e}\nchpasswd: error detected, changes ignored");
+        let user = &line[..i];
+        let refuse = |e: Failure| {
+            format!("line {line_no}: {e}\nchpasswd: error detected, changes ignored")
+        };
         user_row(&db.users, user).map_err(refuse)?;
         let n = user_row(&db.passwords, user).map_err(refuse)?;
         let value = &line[i + 1..];
@@ -305,5 +317,5 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         };
         db.passwords[n][2] = change_day().to_string().into_bytes();
     }
-    if known { Err(unsupported()) } else { Ok(()) }
+    if known { Err(unsupported(method)) } else { Ok(()) }
 }

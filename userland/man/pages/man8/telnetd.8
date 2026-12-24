@@ -45,5 +45,10 @@ environment replies. Only a terminal name of up to 40 safe ASCII
 characters can supply TERM. A window size update takes effect throughout
 the session. The relay uses 4096-byte reads and discards suboptions
 longer than 512 bytes.
+.SH LIMITS
+These options of the original are missing, and are refused:
+\-E, \-l, \-n, \-S, \-U, \-X, and \-\-accept\-env.
+There is no authentication or encryption of the Telnet connection itself.
+The original writes the diagnostics of \-D to a file instead of the client.
 .SH SEE ALSO
 login(1), inetd(8), utmp(5)

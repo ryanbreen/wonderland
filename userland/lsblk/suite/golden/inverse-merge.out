@@ -1,0 +1,15 @@
+          NAME      TYPE
+          loop0     loop
+      ┌┈▶ sda1      part
+   ┌┈▶┆   sdb1      part
+   ┆  ┆   sr0       disk
+┌┈▶┆  ┆   vg-root   lvm
+└┬▶┆  ┆   vg-swap   lvm
+ └┈┆┈┈┆┈┈┈secret    crypt
+   ┆  ┆   └─md0     raid1
+   ┆  └┬▶   ├─sda2  part
+   └┬▶ ┆    └─sdb2  part
+    ┆  └┈┈sda       disk
+    └┈┈┈┈┈sdb       disk
+          nvme0n1p1 part
+          └─nvme0n1 disk
