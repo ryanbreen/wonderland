@@ -92,7 +92,9 @@ A wrong option is reported and left out. It does not change the status, as in th
 .TP
 .B /etc/resolv.conf
 The servers, the search list, and the options ndots and timeout. A link-local server has its interface
-after it, as in fe80::1%eth0. The search list is not for a name that ends in a dot.
+after it, as in fe80::1%eth0, and nslookup shows it with the number of the interface, as in fe80::1%2.
+A line with an interface that this host does not have is passed over. The original stops there.
+The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP
 .B nslookup \-type=MX example.com
@@ -109,5 +111,6 @@ A reply over UDP that ends in the middle of a record is an error, even when it s
 short, as in the original. dig(1) asks again over TCP then, and so does \-vc from the start.
 .PP
 The original exits with 0 also when its output is lost, for example on a full disk.
+For both, a reader that closes the pipe early is no error.
 .SH SEE ALSO
 dig(1), host(1), getent(1)

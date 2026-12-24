@@ -1,0 +1,2 @@
+{prog}: netmask 0000ffff doesn't make sense with host route
+Try '{prog} --help' for more information.

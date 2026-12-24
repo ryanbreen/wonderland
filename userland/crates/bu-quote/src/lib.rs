@@ -172,25 +172,17 @@ fn shell(text: &[u8], style: Style, force: bool, charset: Charset) -> Vec<u8> {
     if apostrophe
         && !ansi
         && !unprintable
-        && !text
-            .iter()
-            .any(|b| b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b))
+        && !text.iter().enumerate().any(|(i, b)| {
+            // The two that start a comment or a home do so without quotes.
+            b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b) && (i > 0 || !b"#~".contains(b))
+        })
     {
         return [b"\"".as_slice(), text, b"\""].concat();
     }
     // Alternate single-quoted text and ANSI-C strings. Adjacent nonprinting
     // units share one dollar-quoted span, even across malformed sequences.
-    // GNU keeps an empty quoted prefix before a leading escape and
-    // before ordinary text with an apostrophe and a trailing escape.
+    // GNU keeps an empty quoted prefix before a leading escape.
     let mut out = vec![b'\''];
-    if ansi
-        && apostrophe
-        && !text.starts_with(b"'")
-        && !charset.units(text).next().is_some_and(nonprinting)
-        && charset.units(text).next_back().is_some_and(nonprinting)
-    {
-        out.extend_from_slice(b"''");
-    }
     let mut escaping = false;
     for (i, unit) in charset.unit_indices(text) {
         let bytes = &text[i..i + unit.width()];
@@ -272,7 +264,7 @@ fn shell_nonprinting_boundaries() {
         (Shell, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellAlways, b"it's\xff", b"'it'\\''s\xff'"),
         (ShellEscape, b"\xffb", br"''$'\377''b'"),
-        (ShellEscape, b"it's\xff", br"'''it'\''s'$'\377'"),
+        (ShellEscape, b"it's\xff", br"'it'\''s'$'\377'"),
         (ShellEscape, b"a\xff'b", br"'a'$'\377'\''b'"),
     ] {
         let quoted = style.quote_in(name, Charset::Utf8);

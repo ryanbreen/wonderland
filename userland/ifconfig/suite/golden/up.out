@@ -1,0 +1,29 @@
+lo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536
+        inet 127.0.0.1  netmask 255.0.0.0
+        inet6 ::1  prefixlen 128  scopeid 0x10<host>
+        loop  txqueuelen 1000  (Local Loopback)
+        RX packets 0  bytes 0 (0.0 B)
+        RX errors 0  dropped 0  overruns 0  frame 0
+        TX packets 0  bytes 0 (0.0 B)
+        TX errors 0  dropped 0 overruns 0  carrier 0  collisions 0
+
+test0: flags=195<UP,BROADCAST,RUNNING,NOARP>  mtu 1500
+        inet 127.5.0.1  netmask 255.255.255.0  broadcast 127.5.0.255
+        inet6 ::0.5.0.1  prefixlen 64  scopeid 0x80<compat,global>
+        ether 02:00:00:00:00:03  txqueuelen 1000  (Ethernet)
+        RX packets 0  bytes 0 (0.0 B)
+        RX errors 0  dropped 0  overruns 0  frame 0
+        TX packets 70  bytes 72940 (71.2 KiB)
+        TX errors 0  dropped 0 overruns 0  carrier 0  collisions 0
+
+test0:1: flags=195<UP,BROADCAST,RUNNING,NOARP>  mtu 1500
+        inet 127.5.1.1  netmask 255.255.0.0  broadcast 127.5.255.255
+        ether 02:00:00:00:00:03  txqueuelen 1000  (Ethernet)
+
+test10: flags=5059<UP,BROADCAST,RUNNING,NOARP,PROMISC,ALLMULTI,MULTICAST>  mtu 1500
+        ether 02:00:00:00:00:10  txqueuelen 1000  (Ethernet)
+        RX packets 0  bytes 0 (0.0 B)
+        RX errors 0  dropped 0  overruns 0  frame 0
+        TX packets 0  bytes 0 (0.0 B)
+        TX errors 0  dropped 0 overruns 0  carrier 0  collisions 0
+

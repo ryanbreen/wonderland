@@ -1,0 +1,2 @@
+{prog}: --group is mutually exclusive with -c/-d/-D/-u
+Try '{prog} --help' for more information.

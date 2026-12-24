@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod columns;
 mod details;
+mod help;
 mod options;
 use bu_proc::{Names, Proc, Stat};
 use bu_time::{Timestamp, Zone};
@@ -365,16 +366,31 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
     // A value wider than its column takes the excess from the padding of those after it.
     let mut excess = 0usize;
     for (i, col) in opt.columns.iter().enumerate() {
-        let v = match row {
-            Some(r) => col.render(r, opt, prefix, i + 1 == opt.columns.len()),
+        let mut v = match row {
+            Some(r) => {
+                let room = opt.width.map_or(usize::MAX, |w| {
+                    w.saturating_sub(buf.len() + usize::from(i > 0))
+                });
+                let room = (i + 1 == opt.columns.len()).then_some(room);
+                col.render(r, opt, prefix, room)
+            }
             None => col.header.clone(),
         };
+        let places = match row {
+            Some(_) => col.places(),
+            None => col.mask,
+        };
+        if opt.delimiter.is_none() && places > v.len() {
+            v.splice(..0, vec![b' '; places - v.len()]);
+        }
         let pad = col.width.saturating_sub(excess + v.len());
         excess = (excess + v.len()).saturating_sub(col.width);
         if i > 0 {
             buf.push(opt.delimiter.unwrap_or(b' '))
         }
-        if !col.left && opt.delimiter.is_none() {
+        // A mask keeps its place at the start of a column that is wider than it.
+        let left = col.left || col.mask > 0;
+        if !left && opt.delimiter.is_none() {
             buf.resize(buf.len() + pad, b' ')
         }
         // Fixed fields may exceed the terminal. Only clip trailing text
@@ -386,7 +402,7 @@ fn line(out: &mut dyn Write, opt: &Options, row: Option<&Row>, prefix: &[u8]) ->
             }
         }
         buf.extend(v);
-        if col.left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
+        if left && i + 1 < opt.columns.len() && opt.delimiter.is_none() {
             buf.resize(buf.len() + pad, b' ')
         }
     }
@@ -398,18 +414,35 @@ fn execute(
     proc: &Proc,
     me: u32,
     args: Vec<&[u8]>,
-    width: Option<usize>,
+    (width, height): (Option<usize>, Option<usize>),
     out: &mut dyn Write,
 ) -> io::Result<bool> {
-    let opt = Options::parse(args, width)?;
+    let mut opt = Options::parse(args, width)?;
+    opt.height = opt.height.or(height);
     if opt.list_fields {
         for &(key, header, _, _) in columns::FIELDS {
             writeln!(out, "{key:13}{header:8}")?;
         }
         return Ok(true);
     }
-    if let Some(info) = opt.info {
-        bu_diag::stdout(|out| writeln!(out, "{info}"))?;
+    if let Some(text) = &opt.text {
+        writeln!(out, "{text}")?;
+        return Ok(true);
+    }
+    if opt.info {
+        let status = proc.status(me)?;
+        let info = help::Info {
+            width: opt.width,
+            height: opt.height.unwrap_or(24),
+            user: status
+                .get(b"Uid".as_slice())
+                .and_then(|v| std::str::from_utf8(v).ok()?.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| io::Error::other("missing caller status"))?,
+            terminal: proc.stat(me)?.tty,
+            page: proc.page(),
+        };
+        info.print(options::VERSION.as_str(), out)?;
         return Ok(true);
     }
     opt.check_names(proc)?;
@@ -509,11 +542,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
                 .filter(|&n| n > 0)
                 .map(usize::from)
         });
+    // --headers and --info go by the height of the terminal even where the output is a pipe.
+    let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
+    let control = std::fs::File::open("/dev/tty").ok();
+    let mut terminals = vec![stdout.as_fd(), stderr.as_fd(), stdin.as_fd()];
+    terminals.extend(control.as_ref().map(AsFd::as_fd));
+    let mut sizes = terminals.into_iter().filter_map(|fd| {
+        let size = bu_sys::terminal::window_size(fd).ok()?;
+        Some(usize::from(size.ws_row))
+    });
+    let height = sizes.find(|&rows| rows > 0);
     match execute(
         &Proc::new("/"),
         std::process::id(),
         words,
-        width,
+        (width, height),
         &mut io::stdout().lock(),
     ) {
         Ok(true) => std::process::ExitCode::SUCCESS,
@@ -521,7 +564,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(e) => {
             if e.kind() == io::ErrorKind::InvalidInput && e.raw_os_error().is_none() {
-                eprintln!("error: {e}\n\nUsage:\n ps [options]\n\n Try 'ps --help <simple|list|output|threads|misc|all>'\n  or 'ps --help <s|l|o|t|m|a>'\n for additional help text.\n\nFor more details see ps(1).");
+                eprintln!("error: {e}\n{}", help::USAGE);
                 return std::process::ExitCode::FAILURE;
             }
             bu_diag::Diagnostics("ps").error(e, bu_diag::FAILURE)

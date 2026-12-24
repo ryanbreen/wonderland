@@ -132,7 +132,7 @@ The target where the caller names none, and that of a rule without RUNAS. The de
 Keep the caller's supplementary groups, as \-P does. Off by default.
 .TP
 .B umask
-The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask and 0777 leave the caller's umask as it is.
+The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask and 0777 leave the caller's umask as it is. Where the setting and the caller's umask add up to 0777, that is the umask, and new files have no permissions; the original uses the caller's umask alone then.
 .TP
 .B umask_override
 Use the umask setting alone. Off by default.

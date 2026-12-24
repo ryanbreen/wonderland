@@ -1,0 +1,4 @@
+SIOCSIFDSTADDR: Cannot assign requested address
+SIOCSIFNETMASK: Cannot assign requested address
+SIOCSIFHWADDR: Cannot assign requested address
+SIOCSIFNAME: File exists

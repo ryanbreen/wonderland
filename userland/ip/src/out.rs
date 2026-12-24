@@ -5,8 +5,10 @@ use std::io::Write;
 
 pub enum Json {
     Null,
-    True,
+    Bool(bool),
     Num(u64),
+    /// A number as it is printed: one with a sign or a fraction.
+    Raw(String),
     Str(Vec<u8>),
     Array(Vec<Json>),
     Object(Fields),
@@ -30,6 +32,11 @@ impl From<String> for Json {
 impl From<Vec<u8>> for Json {
     fn from(v: Vec<u8>) -> Self {
         Self::Str(v)
+    }
+}
+impl From<bool> for Json {
+    fn from(v: bool) -> Self {
+        Self::Bool(v)
     }
 }
 impl From<u32> for Json {
@@ -63,8 +70,9 @@ impl Json {
     fn print(&self, w: &mut dyn Write, pretty: bool, level: usize) -> Result<()> {
         match self {
             Self::Null => write!(w, "null"),
-            Self::True => write!(w, "true"),
+            Self::Bool(b) => write!(w, "{b}"),
             Self::Num(n) => write!(w, "{n}"),
+            Self::Raw(n) => write!(w, "{n}"),
             Self::Str(s) => Self::quoted(w, s),
             Self::Array(list) => {
                 write!(w, "[")?;

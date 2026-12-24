@@ -27,6 +27,11 @@ pub const IFREQ: usize = 40;
 pub const ARPREQ: usize = 68;
 /// The size of struct rtentry on LP64 hosts.
 pub const RTENTRY: usize = 120;
+/// The size of struct in6_ifreq: an address, the length of its prefix, and
+/// the index of the interface.
+pub const IN6_IFREQ: usize = 24;
+/// The size of struct in6_rtmsg on LP64 hosts.
+pub const IN6_RTMSG: usize = 80;
 /// Where struct rtentry holds its device-name pointer.
 const RT_DEV: std::ops::Range<usize> = 88..96;
 
@@ -34,23 +39,33 @@ const RT_DEV: std::ops::Range<usize> = 88..96;
 /// SIOCSIFNAME reads ifr_newname, and SIOCADDMULTI and SIOCDELMULTI read
 /// ifr_hwaddr, and SIOCGIFNAME reads ifr_ifindex and writes ifr_name, each
 /// within the ifreq.
-const INTERFACE: [u32; 15] = [
+const INTERFACE: [u32; 22] = [
     0x8910, // SIOCGIFNAME
     0x8913, // SIOCGIFFLAGS
     0x8914, // SIOCSIFFLAGS
     0x8915, // SIOCGIFADDR
     0x8916, // SIOCSIFADDR
+    0x8917, // SIOCGIFDSTADDR
+    0x8918, // SIOCSIFDSTADDR
+    0x8919, // SIOCGIFBRDADDR
+    0x891a, // SIOCSIFBRDADDR
     0x891b, // SIOCGIFNETMASK
     0x891c, // SIOCSIFNETMASK
     0x8921, // SIOCGIFMTU
     0x8922, // SIOCSIFMTU
     0x8923, // SIOCSIFNAME
+    0x8924, // SIOCSIFHWADDR
     0x8927, // SIOCGIFHWADDR
     0x8931, // SIOCADDMULTI
     0x8932, // SIOCDELMULTI
     0x8933, // SIOCGIFINDEX
     0x8942, // SIOCGIFTXQLEN
+    0x8943, // SIOCSIFTXQLEN
+    0x8970, // SIOCGIFMAP
 ];
+const SIOCGIFCONF: u32 = 0x8912;
+const SIOCSIFADDR: u32 = 0x8916;
+const SIOCDIFADDR: u32 = 0x8936;
 /// Breenix's device-private DHCP requests: start and renew. Their
 /// numbers are in SIOCDEVPRIVATE's range, which means something else to
 /// every other kernel's drivers.
@@ -65,12 +80,51 @@ pub fn interface(request: u32, ifreq: &mut [u8; IFREQ]) -> Result<()> {
     if !INTERFACE.contains(&request) && !private {
         return Err(ErrorKind::InvalidInput.into());
     }
-    backend::ioctl(request, ifreq)
+    backend::ioctl(Family::Inet, request, ifreq)
+}
+
+/// The address family of the socket that takes a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Inet,
+    Inet6,
+}
+
+/// Add or delete one IPv6 address: ipv6(7)'s in6_ifreq.
+pub fn address6(add: bool, record: &mut [u8; IN6_IFREQ]) -> Result<()> {
+    let request = if add { SIOCSIFADDR } else { SIOCDIFADDR };
+    backend::ioctl(Family::Inet6, request, record)
+}
+
+/// The names that have an IPv4 address, aliases such as eth0:1 among them:
+/// netdevice(7), SIOCGIFCONF. A name ends at its first zero byte.
+pub fn addressed() -> Result<Vec<[u8; 16]>> {
+    let mut room = 64;
+    loop {
+        let mut list = vec![0u8; room * IFREQ];
+        // struct ifconf: the size of the list, then a pointer to it. The list
+        // is exclusive and outlives the call, and the kernel writes no more
+        // than the size.
+        let mut conf = [0u8; 16];
+        conf[..4].copy_from_slice(&(list.len() as i32).to_ne_bytes());
+        conf[8..].copy_from_slice(&(list.as_mut_ptr() as u64).to_ne_bytes());
+        backend::ioctl(Family::Inet, SIOCGIFCONF, &mut conf)?;
+        let used = i32::from_ne_bytes([conf[0], conf[1], conf[2], conf[3]]) as usize;
+        // A full list may lack some.
+        if used < list.len() {
+            let names = list[..used].chunks_exact(IFREQ);
+            return Ok(names.map(|r| std::array::from_fn(|i| r[i])).collect());
+        }
+        if room > 1 << 20 {
+            return Err(ErrorKind::OutOfMemory.into());
+        }
+        room *= 4;
+    }
 }
 
 /// Delete one entry from the neighbour cache (arp(7), SIOCDARP).
 pub fn delete_neighbor(arpreq: &mut [u8; ARPREQ]) -> Result<()> {
-    backend::ioctl(SIOCDARP, arpreq)
+    backend::ioctl(Family::Inet, SIOCDARP, arpreq)
 }
 
 /// Add or delete one route through the rtentry ioctl. The record's device
@@ -89,7 +143,14 @@ pub fn route(add: bool, rtentry: &mut [u8; RTENTRY], device: Option<&[u8]>) -> R
         None => 0,
     };
     rtentry[RT_DEV].copy_from_slice(&pointer.to_ne_bytes());
-    backend::ioctl(if add { SIOCADDRT } else { SIOCDELRT }, rtentry)
+    let request = if add { SIOCADDRT } else { SIOCDELRT };
+    backend::ioctl(Family::Inet, request, rtentry)
+}
+
+/// Add or delete one IPv6 route: ipv6(7)'s in6_rtmsg, which has no pointer.
+pub fn route6(add: bool, message: &mut [u8; IN6_RTMSG]) -> Result<()> {
+    let request = if add { SIOCADDRT } else { SIOCDELRT };
+    backend::ioctl(Family::Inet6, request, message)
 }
 
 /// Send one rtnetlink(7) request to the kernel and return its first reply,

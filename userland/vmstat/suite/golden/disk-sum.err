@@ -1,1 +1,1 @@
-{prog}: disk counters unavailable (/proc/diskstats)
+{prog}: failed to parse argument: 'x'

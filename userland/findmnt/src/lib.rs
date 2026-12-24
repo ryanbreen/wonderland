@@ -1,7 +1,11 @@
 #![forbid(unsafe_code)]
 mod columns;
+mod options;
+mod poll;
+mod verify;
 
 use bu_diag::Diagnostics;
+use bu_filter::Filter;
 use bu_mount::Mount;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_table::{Column, Format, Table, Tree};
@@ -9,10 +13,12 @@ use columns::Show;
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
+    fs::File,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
+    time::{Duration, Instant},
 };
 
 const OPTIONS: &[Spec] = &[
@@ -41,6 +47,12 @@ const OPTIONS: &[Spec] = &[
     Spec::new("output-all", None, Arg::Flag),
     Spec::new("df", Some('D'), Arg::Flag),
     Spec::new("dfi", Some('I'), Arg::Flag),
+    Spec::new("filter", Some('Q'), Arg::Required),
+    Spec::new("poll", Some('p'), Arg::Optional),
+    Spec::new("timeout", Some('w'), Arg::Required),
+    Spec::new("verify", Some('x'), Arg::Flag),
+    Spec::new("verbose", None, Arg::Flag),
+    Spec::new("vfs-all", None, Arg::Flag),
     Spec::new("bytes", Some('b'), Arg::Flag),
     Spec::new("canonicalize", Some('c'), Arg::Flag),
     Spec::new("evaluate", Some('e'), Arg::Flag),
@@ -78,12 +90,18 @@ Which ones:
       --pseudo         Show only those
       --shadowed       Show only what another mount covers
   -U, --uniq           Show only the last one of a mount point
+  -Q, --filter EXPR    Those for which an expression holds
   -i, --invert         Show those that do not match
   -A, --all            Leave out none with -D
   -d, --direction WORD  Look forward or backward
   -f, --first-only     Stop at the first match
   -R, --submounts      Show all that is mounted below as well
   -C, --nocanonicalize  Compare paths as they are given
+What to do with them:
+  -p, --poll[=LIST]    Wait, and show each mount, umount, remount, and move
+  -w, --timeout MSEC   Stop waiting when nothing changed for so long
+  -x, --verify         Look for mistakes in fstab
+      --verbose        With --verify, show what is right as well
 What to show:
   -o, --output LIST    Choose columns, or add them after a +
       --output-all     Show every column
@@ -94,6 +112,7 @@ What to show:
   -c, --canonicalize   Resolve the links in paths
   -e, --evaluate       Show the device for a tag
   -v, --nofsroot       Leave out the directory after a source
+      --vfs-all        Show each option of the mount in VFS-OPTIONS
   -u, --notruncate     Show whole lines, which this findmnt always does
 How to show it:
       --tree           Draw a tree
@@ -108,16 +127,42 @@ How to show it:
   -V, --version    Show the version
 ";
 const EXCLUSIVE: &[&[(&str, &str)]] = &[
-    &[("json", "--json"), ("pairs", "--pairs"), ("raw", "--raw")],
+    &[
+        ("json", "--json"),
+        ("pairs", "--pairs"),
+        ("raw", "--raw"),
+        ("verify", "--verify"),
+    ],
+    &[
+        ("pairs", "--pairs"),
+        ("list", "--list"),
+        ("raw", "--raw"),
+        ("verify", "--verify"),
+    ],
     &[("pseudo", "--pseudo"), ("real", "--real")],
     &[("mountpoint", "--mountpoint"), ("target", "--target")],
     &[
         ("task", "--task"),
-        ("kernel", "--kernel"),
+        ("kernel", "-k"),
         ("mtab", "--mtab"),
         ("fstab", "--fstab"),
     ],
+    &[("poll", "--mtab --poll"), ("fstab", "--fstab")],
+    &[("poll", "--poll"), ("verify", "--verify")],
+    &[("poll", "--poll"), ("tree", "--tree")],
+    &[("filter", "--filter"), ("poll", "--poll")],
+    &[("filter", "--filter"), ("verify", "--verify")],
+    &[
+        ("nocanonicalize", "--nocanonicalize"),
+        ("canonicalize", "--canonicalize"),
+    ],
+    &[
+        ("nocanonicalize", "--nocanonicalize"),
+        ("evaluate", "--evaluate"),
+    ],
 ];
+/// What the kernel says that this process sees.
+const KERNEL: &str = "/proc/self/mountinfo";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("findmnt");
@@ -222,33 +267,103 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
         let method = method.as_bytes();
         return Err(Some([b"unknown --kernel method: ", method].concat()));
     }
-    let mounts = read(&given)?;
+    if p.operands.len() > 2 {
+        return Err(None);
+    }
+    let limit = match given.value("timeout") {
+        Some(value) if value.as_bytes().starts_with(b"-") => value
+            .to_str()
+            .and_then(|v| v.parse::<i64>().ok())
+            .map(|_| None),
+        Some(_) => Some(
+            given
+                .number("timeout", "timeout")?
+                .map(Duration::from_millis),
+        ),
+        None => Some(None),
+    };
+    let Some(limit) = limit else {
+        let value = given.value("timeout").unwrap_or_default().as_bytes();
+        return Err(Some([b"invalid timeout argument: '", value, b"'"].concat()));
+    };
+    let show = Show {
+        bytes: given.has("bytes"),
+        padded: format == Format::Table,
+        no_root: given.has("nofsroot"),
+        canonical: given.has("canonicalize"),
+        evaluate: given.has("evaluate"),
+        every: given.has("vfs-all"),
+    };
+    for c in &mut chosen {
+        let size = matches!(c.name, "SIZE" | "USED" | "AVAIL");
+        if show.bytes && size {
+            c.kind = bu_table::Kind::Number;
+        }
+    }
+    if given.has("poll") {
+        return polled(&given, chosen, &show, format, limit, out);
+    }
+    let polled = |c: &&Column| columns::POLLED.contains(&c.name);
+    if let Some(column) = chosen.iter().find(polled) {
+        let name = column.name;
+        let what = format!("{name} column is requested, but --poll is not enabled");
+        return Err(Some(what.into()));
+    }
+    let filter = given.value("filter").filter(|text| !text.is_empty());
+    let filter = filter.map(|text| filter_of(text, &show)).transpose()?;
+    let (mounts, parse_errors) = read(&given)?;
+    let first_only = |rows: &mut Vec<usize>| {
+        if given.has("first-only") {
+            rows.truncate(1);
+        }
+    };
+    if given.has("verify") {
+        let mut finder = Finder::new(&given, &mounts)?;
+        let whole = !named && p.operands.is_empty() && !finder.narrows();
+        let mut rows = finder.select();
+        if backward && given.has("first-only") {
+            rows.reverse();
+        }
+        first_only(&mut rows);
+        let mut report = verify::Report {
+            parse_errors,
+            verbose: given.has("verbose"),
+            ..Default::default()
+        };
+        report.check(&mounts, &rows, whole, out).map_err(failure)?;
+        return report.finish(out).map_err(failure);
+    }
     if mounts.is_empty() {
         return Ok(false);
     }
-    let mut finder = Finder::new(&given, &mounts)?;
-    let mut rows = match p.operands[..] {
-        [] => finder.rows(given.value("source"), given.value("mountpoint")),
-        [either] => {
-            let rows = finder.rows(Some(either), None);
-            if rows.is_empty() {
-                finder.rows(None, Some(either))
-            } else {
-                rows
+    let mut rows = Finder::new(&given, &mounts)?.select();
+    let below = given.has("submounts");
+    let filtered = |rows: Vec<usize>| -> Result<Vec<usize>, Failure> {
+        let Some(filter) = &filter else {
+            return Ok(rows);
+        };
+        let plain = Show {
+            padded: false,
+            ..show
+        };
+        let mut kept = Vec::new();
+        for row in rows {
+            let passes = filter.test(&|name| plain.cell(name, &mounts[row]));
+            if passes.map_err(|_| Some(b"failed to apply filter: Invalid argument".to_vec()))? {
+                kept.push(row);
             }
         }
-        [source, target] => finder.rows(Some(source), Some(target)),
-        _ => return Err(None),
+        Ok(kept)
     };
+    if !below {
+        rows = filtered(rows)?;
+    }
     if backward {
         rows.reverse();
     }
-    if given.has("first-only") {
-        rows.truncate(1);
-    }
-    let below = given.has("submounts");
+    first_only(&mut rows);
     if below {
-        rows = with_submounts(&mounts, &rows);
+        rows = filtered(with_submounts(&mounts, &rows))?;
     }
 
     let lookup = named || !p.operands.is_empty();
@@ -264,41 +379,16 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
     if column.is_some() {
         rows.sort_unstable_by_key(|&i| (mounts[i].id.is_none(), mounts[i].id, i));
     }
-    let show = Show {
-        bytes: given.has("bytes"),
-        padded: format == Format::Table,
-        no_root: given.has("nofsroot"),
-        canonical: given.has("canonicalize"),
-        evaluate: given.has("evaluate"),
-    };
     let cells = |&row: &usize| -> Vec<Vec<u8>> {
         let mut cells = Vec::with_capacity(chosen.len());
         cells.extend(chosen.iter().map(|c| show.cell(c.name, &mounts[row])));
         cells
     };
     let cells = rows.iter().map(cells).collect();
-    for c in &mut chosen {
-        let size = matches!(c.name, "SIZE" | "USED" | "AVAIL");
-        if show.bytes && size {
-            c.kind = bu_table::Kind::Number;
-        }
-        if given.has("shell") {
-            c.name = match c.name {
-                "FS-OPTIONS" => "FS_OPTIONS",
-                "VFS-OPTIONS" => "VFS_OPTIONS",
-                "MAJ:MIN" => "MAJ_MIN",
-                "USE%" => "USE_PCT",
-                "INO.TOTAL" => "INO_TOTAL",
-                "INO.USED" => "INO_USED",
-                "INO.AVAIL" => "INO_AVAIL",
-                "INO.USE%" => "INO_USE_PCT",
-                name => name,
-            };
-        }
-    }
     let table = Table {
         name: "filesystems",
         columns: chosen,
+        shell: given.has("shell"),
         rows: cells,
         tree: column.map(|column| Tree {
             column,
@@ -314,16 +404,140 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
     Ok(true)
 }
 
+/// Wait for changes, and show each one that is asked for as it comes.
+fn polled(
+    given: &Given,
+    mut columns: Vec<Column>,
+    show: &Show,
+    format: Format,
+    limit: Option<Duration>,
+    out: &mut dyn Write,
+) -> Result<bool, Failure> {
+    let wanted = poll::actions(given.value("poll"))?;
+    if given
+        .value("output")
+        .is_none_or(|list| list.as_bytes().starts_with(b"+"))
+        && !given.has("df")
+        && !given.has("dfi")
+    {
+        columns.splice(0..0, columns::find(b"ACTION"));
+    }
+    let file = match given.number("task", "task ID")? {
+        Some(id) => format!("/proc/{id}/mountinfo").into(),
+        None => given
+            .value("tab-file")
+            .unwrap_or(OsStr::new(KERNEL))
+            .to_owned(),
+    };
+    // The kernel tells of changes since this file was opened. Reading it can report what is
+    // wrong with it.
+    let table = File::open(file).ok();
+    let mut old = read(given)?.0;
+    let mut headings = !given.has("noheadings");
+    let title = |c: &Column| if headings { c.name.len() } else { 0 };
+    let titles: Vec<_> = columns.iter().map(title).collect();
+    let last = columns.len() - 1;
+    let ends = || limit.map(|limit| Instant::now() + limit);
+    let mut end = ends();
+    loop {
+        let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+        poll::wait(table.as_ref(), left).map_err(failure)?;
+        let new = read(given)?.0;
+        let events = poll::differences(&old, &new);
+        if events.is_empty() && end.is_some_and(|end| Instant::now() >= end) {
+            return Ok(true);
+        }
+        if !events.is_empty() {
+            end = ends();
+        }
+        let before: HashSet<_> = Finder::new(given, &old)?.select().into_iter().collect();
+        let after: HashSet<_> = Finder::new(given, &new)?.select().into_iter().collect();
+        for event in events {
+            let fits = match (event.new, event.old) {
+                (Some(new), _) => after.contains(&new),
+                (None, old) => old.is_some_and(|old| before.contains(&old)),
+            };
+            if !fits || !wanted.contains(&event.action) {
+                continue;
+            }
+            let was = event.old.map(|i| &old[i]);
+            let Some(mount) = event.new.map(|i| &new[i]).or(was) else {
+                continue;
+            };
+            let told = |on: &[&str], text: fn(&Mount) -> &OsStr| {
+                let was = was.filter(|_| on.contains(&event.action));
+                was.map_or(Vec::new(), |was| text(was).as_bytes().to_vec())
+            };
+            let cell = |(at, c): (usize, &Column)| match c.name {
+                "ACTION" if format == Format::Table && at < last => {
+                    format!("{:<10}", event.action).into()
+                }
+                "ACTION" => event.action.into(),
+                "OLD-TARGET" => told(&["move", "umount"], |m| &m.target),
+                "OLD-OPTIONS" => told(&["remount", "umount"], |m| &m.options),
+                // What the mount point shows now is of the file system below.
+                name if event.new.is_none() && columns::measured(name) => Vec::new(),
+                name => show.cell(name, mount),
+            };
+            let table = Table {
+                rows: vec![columns.iter().enumerate().map(cell).collect()],
+                columns: columns.clone(),
+                shell: given.has("shell"),
+                ..Table::default()
+            };
+            table.print(out, format, headings).map_err(failure)?;
+            out.flush().map_err(failure)?;
+            headings = false;
+            // The next row is laid out like this one, where it fits.
+            for ((c, cell), title) in columns.iter_mut().zip(&table.rows[0]).zip(&titles) {
+                c.least = bu_table::width(cell).max(*title);
+            }
+            if given.has("first-only") {
+                return Ok(true);
+            }
+        }
+        old = new;
+    }
+}
+
+/// Read a filter over the columns.
+fn filter_of(text: &OsStr, show: &Show) -> Result<Filter, Failure> {
+    let unknown = std::cell::Cell::new(false);
+    let known = |word: &[u8]| {
+        let Some(column) = columns::find(word) else {
+            unknown.set(true);
+            let word = String::from_utf8_lossy(word);
+            return Err(io::Error::other(format!("unknown column: {word}")));
+        };
+        let kind = match column.name {
+            "INO.TOTAL" | "INO.USED" | "INO.AVAIL" => bu_filter::Kind::Number,
+            "SIZE" | "USED" | "AVAIL" if show.bytes => bu_filter::Kind::Number,
+            _ if column.kind == bu_table::Kind::Number => bu_filter::Kind::Number,
+            _ => bu_filter::Kind::Text,
+        };
+        Ok((column.name.to_owned(), kind))
+    };
+    bu_filter::parse(text.as_bytes(), &known).map_err(|e| {
+        Some(if unknown.get() {
+            format!("{e}\nfindmnt: failed to initialize filter").into()
+        } else {
+            let text = text.to_string_lossy();
+            format!("failed to parse \"{text}\": {e}").into()
+        })
+    })
+}
+
 fn chosen(given: &Given) -> Result<Vec<Column>, Failure> {
     const DF: &str = "SOURCE,FSTYPE,SIZE,USED,AVAIL,USE%,TARGET";
     const DFI: &str = "SOURCE,FSTYPE,INO.TOTAL,INO.USED,INO.AVAIL,INO.USE%,TARGET";
     let usual = match () {
-        () if given.has("df") => DF,
         () if given.has("dfi") => DFI,
+        () if given.has("df") => DF,
         () => "TARGET,SOURCE,FSTYPE,OPTIONS",
     };
     if given.has("output-all") {
-        return Ok(columns::COLUMNS.iter().map(|(c, _)| *c).collect());
+        let all = columns::COLUMNS.iter().map(|(c, _)| *c);
+        return Ok(all.filter(|c| !columns::POLLED.contains(&c.name)).collect());
     }
     let list =
         |text: &[u8]| bu_table::list(text, columns::find).map_err(|e| e.map(String::into_bytes));
@@ -358,29 +572,34 @@ fn list_columns(out: &mut dyn Write, format: Format) -> io::Result<()> {
     .print(out, format, false)
 }
 
-fn read(given: &Given) -> Result<Vec<Mount>, Failure> {
+/// The mounts, and the number of lines that do not parse.
+fn read(given: &Given) -> Result<(Vec<Mount>, usize), Failure> {
     let cannot = |file: &OsStr, e: io::Error| {
         let reason = bu_diag::file_error(&e);
         Some([b"can't read ", file.as_bytes(), b": ", reason.as_bytes()].concat())
     };
     if let Some(id) = given.number("task", "task ID")? {
         let file = OsString::from(format!("/proc/{id}/mountinfo"));
-        return bu_mount::read(&file, true).map_err(|e| cannot(&file, e));
+        let mounts = bu_mount::read(&file, true).map_err(|e| cannot(&file, e))?;
+        return Ok((mounts, 0));
     }
+    let kernel = given.has("kernel") || given.has("mtab");
     let fstab = given.has("fstab");
     let files = given.0.options.iter().filter(|o| o.name == "tab-file");
     let mut files: Vec<_> = files.filter_map(|o| o.value).collect();
     if files.is_empty() {
-        if !fstab {
-            return bu_mount::mounts().map_err(failure);
+        if !fstab && (kernel || !given.has("verify")) {
+            return Ok((bu_mount::mounts().map_err(failure)?, 0));
         }
         files.push(OsStr::new("/etc/fstab"));
     }
     let mut mounts = Vec::new();
+    let mut bad = 0;
     for file in files {
         // A pipe gives its data once.
         let data = bu_mount::load(file).map_err(|e| cannot(file, e))?;
         let mut ignored = |line: usize| {
+            bad += 1;
             let what = format!(": parse error at line {line} -- ignored\n");
             let line = [b"findmnt: ", file.as_bytes(), what.as_bytes()].concat();
             let _ = io::stderr().write_all(&line);
@@ -394,7 +613,7 @@ fn read(given: &Given) -> Result<Vec<Mount>, Failure> {
             .map_err(|e| cannot(file, e))?,
         );
     }
-    Ok(mounts)
+    Ok((mounts, bad))
 }
 
 /// Whether a table is laid out like /proc/self/mountinfo and not like fstab.
@@ -474,6 +693,31 @@ impl<'a> Finder<'a> {
         Ok(finder)
     }
 
+    /// The mounts that the options and the operands ask for.
+    fn select(&mut self) -> Vec<usize> {
+        let given = self.given;
+        match given.0.operands[..] {
+            [] => self.rows(given.value("source"), given.value("mountpoint")),
+            [either] => {
+                let rows = self.rows(Some(either), None);
+                if rows.is_empty() {
+                    self.rows(None, Some(either))
+                } else {
+                    rows
+                }
+            }
+            [source, target, ..] => self.rows(Some(source), Some(target)),
+        }
+    }
+
+    /// Whether an option leaves mounts out.
+    fn narrows(&self) -> bool {
+        const NARROW: [&str; 10] = [
+            "types", "options", "id", "real", "pseudo", "shadowed", "uniq", "invert", "df", "dfi",
+        ];
+        NARROW.iter().any(|name| self.given.has(name))
+    }
+
     fn full(&self, path: &OsStr) -> Option<PathBuf> {
         if self.given.has("nocanonicalize") {
             std::path::absolute(path).ok()
@@ -551,7 +795,7 @@ impl Source<'_> {
     }
 }
 
-/// The file systems that keep nothing on a device or a server.
+/// The types that keep nothing on a device or a server.
 fn is_pseudo(kind: &OsStr) -> bool {
     const KINDS: &str = "anon_inodefs autofs bdev binder binfmt_misc bpf cgroup cgroup2 configfs cpuset \
         debugfs devfs devpts devtmpfs dlmfs dmabuf drm efivarfs fuse fuse.archivemount fuse.dumpfs fuse.encfs \
@@ -621,6 +865,86 @@ mod tests {
         let mounts = bu_mount::parse(text, true).unwrap();
         assert_eq!(with_submounts(&mounts, &[0]), [0, 1]);
         assert_eq!(parents(&mounts, &[0]), [Some(0)]);
+    }
+
+    /// Inode counts are numbers beside one another, as beside a number.
+    #[test]
+    fn filters_compare_inode_counts_as_numbers() {
+        let cell = |name: &str| match name {
+            "INO.USED" => b"900".to_vec(),
+            "INO.AVAIL" => b"1000".to_vec(),
+            _ => b"9%".to_vec(),
+        };
+        for (text, holds) in [
+            ("INO.USED > INO.AVAIL", false),
+            ("INO.USED < INO.AVAIL", true),
+            ("INO.USED > 1000", false),
+            ("INO.USED =~ \"^9\" && INO.USE% > \"5\"", true),
+        ] {
+            let filter = filter_of(OsStr::new(text), &Show::default()).unwrap();
+            assert_eq!(filter.test(&cell).unwrap(), holds, "{text}");
+        }
+    }
+
+    #[test]
+    fn verify_checks_what_it_is_pointed_at() {
+        let dir = std::env::temp_dir().join(format!("findmnt-verify-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("dir")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("file"), "").unwrap();
+        let shown = dir.display();
+        let table = dir.join("table");
+        let verify = |text: String, more: &[&str]| {
+            std::fs::write(&table, text).unwrap();
+            let mut args: Vec<OsString> = vec!["--verify".into(), "-F".into(), (&table).into()];
+            args.extend(more.iter().map(OsString::from));
+            let parsed = bu_opt::getopt_native(OPTIONS, &args).unwrap();
+            let mut out = Vec::new();
+            let good = run(&parsed, &mut out).unwrap();
+            (good, String::from_utf8(out).unwrap())
+        };
+        // The last entry is the one with the mistake.
+        let two = format!("none {shown}/dir tmpfs\nnone {shown}/no\\033e tmpfs\n");
+        let missing = "[E] unreachable on boot required target: No such file or directory";
+        assert!(verify(two.clone(), &["-f"]).0);
+        assert_eq!(
+            verify(two, &["-f", "-d", "backward"]),
+            (false, format!("{shown}/no\\x1be\n   {missing}\n"))
+        );
+        for (source, target, options, mistake) in [
+            (
+                "file",
+                "dir",
+                "bind",
+                "target is a directory, and the source is not",
+            ),
+            (
+                "file",
+                "dir",
+                "rbind",
+                "target is a directory, and the source is not",
+            ),
+            (
+                "file",
+                "dir",
+                "move",
+                "target is a directory, and the source is not",
+            ),
+            ("dir", "file", "bind", "target is not a directory"),
+            ("file", "file", "bind", ""),
+            ("dir", "dir", "bind", ""),
+            ("missing", "dir", "bind", ""),
+        ] {
+            let line = format!("{shown}/{source} {shown}/{target} none {options} 0 0\n");
+            let (good, out) = verify(line, &[]);
+            let found = out.contains(&format!("[E] {mistake}\n"));
+            assert_eq!(
+                (good, found),
+                (mistake.is_empty(), !good),
+                "{source} {target} {out}"
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

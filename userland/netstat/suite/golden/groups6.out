@@ -1,0 +1,21 @@
+Active Internet connections (w/o servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+IPv6/IPv4 Group Memberships
+Interface       RefCnt Group
+--------------- ------ ---------------------
+lo              1      ff02::1
+lo              1      ff01::1
+gretap0         1      ff02::1
+gretap0         1      ff01::1
+erspan0         1      ff02::1
+erspan0         1      ff01::1
+ip6_vti0        1      ff02::1
+ip6_vti0        1      ff01::1
+sit0            1      ff02::1
+sit0            1      ff01::1
+ip6tnl0         1      ff02::1
+ip6tnl0         1      ff01::1
+ip6gre0         1      ff02::1
+ip6gre0         1      ff01::1
+test0           1      ff02::1
+test0           1      ff01::1
