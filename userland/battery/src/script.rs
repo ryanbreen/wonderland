@@ -735,7 +735,7 @@ fn expand(
             }
             options
         }
-        "sh" | "ash" | "psh" | "bash" | "bsh" => {
+        "sh" | "ash" | "psh" | "bsh" => {
             let mut options = Vec::new();
             let mut command_string = false;
             let mut i = 0;
