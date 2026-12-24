@@ -14,7 +14,7 @@ use crate::{
     variables::Item,
     Program,
 };
-use bu_nls::{Numbers, Times};
+use bu_nls::{Numbers, Reader, Times};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
     screen::poll_input,
@@ -547,18 +547,26 @@ impl Shell {
         &self,
         kept: &RefCell<Localized<T>>,
         category: &str,
-        load: impl Fn(&bu_nls::Variables) -> T,
+        load: impl Fn(&bu_nls::Variables, Reader) -> T,
     ) -> Rc<T> {
         let get = |name: &str| {
             let value = self.variables.get(name.as_bytes())?.text()?;
             Some(OsStr::from_bytes(value).to_owned())
         };
-        let names = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"].map(get);
+        let keys = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"];
+        let names = keys.map(get);
         let mut kept = kept.borrow_mut();
         match &*kept {
             Some((of, value)) if *of == names => value.clone(),
             _ => {
-                let value = Rc::new(load(&get));
+                // The environment of the process stays as it was at the start,
+                // and has the other categories too.
+                let started = |key: &str| std::env::var_os(key);
+                let value = Rc::new(if names == keys.map(started) {
+                    load(&started, Reader::ShellStart)
+                } else {
+                    load(&get, Reader::Shell)
+                });
                 *kept = Some((names, value.clone()));
                 value
             }

@@ -98,12 +98,28 @@ impl System<'_> {
     }
 
     fn is_there(&self, name: &OsStr, category: Category) -> bool {
-        self.locales.load(name, category).is_ok() || self.path(name, category.name).is_file()
+        let path = self.path(name, category.name);
+        // macOS has the file LC_MESSAGES in a directory of the same name.
+        let is_text = || path.is_file() || path.join(category.name).is_file();
+        self.locales.load(name, category).is_ok() || is_text()
     }
 }
 
+/// Who asks, which decides what a category that is not installed does.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Reader {
+    /// It leaves a program in the C locale.
+    Program,
+    /// A shell with the variables that it started with. If LANG names a locale
+    /// that is installed, each category counts by itself, and LANG names that
+    /// of a missing one. If not, the shell is a program like any other.
+    ShellStart,
+    /// A shell that set one of the variables. Each category counts by itself.
+    Shell,
+}
+
 /// The values of a category, or nothing if they are those of the C locale.
-fn values(get: &Variables, category: &str) -> Option<Values> {
+fn values(get: &Variables, category: &str, reader: Reader) -> Option<Values> {
     let (name, _) = current_in(get, category);
     if is_plain(&name) {
         return None;
@@ -112,8 +128,22 @@ fn values(get: &Variables, category: &str) -> Option<Values> {
         get,
         locales: Locales::of(get("LOCPATH")),
     };
-    let values = system.load(&name, Category::named(category.as_bytes())?)?;
-    system.is_complete(&name, &values).then_some(values)
+    let category = Category::named(category.as_bytes())?;
+    let own = system.load(&name, category);
+    let is_complete = |own| reader == Reader::Shell || system.is_complete(&name, own);
+    if own.as_ref().is_some_and(is_complete) {
+        return own;
+    }
+    let value = |key| get(key).filter(|value| !value.is_empty());
+    if reader == Reader::Program || value("LC_ALL").is_some() {
+        return None;
+    }
+    let lang = value("LANG")?;
+    if is_plain(&lang) {
+        return own;
+    }
+    let default = system.load(&lang, category)?;
+    Some(own.unwrap_or(default))
 }
 
 #[cfg(test)]

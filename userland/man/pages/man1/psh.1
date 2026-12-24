@@ -268,8 +268,10 @@ reads and writes its decimal mark, and takes no point in its place. The flag \(a
 in %\(aqd, puts the marks of the locale between groups of digits. times writes its
 decimal mark.
 .BR locale (1)
-says where the files of a locale are. If they are not installed, numbers are
-those of the C locale.
+says where the files of a locale are. If the one that LC_NUMERIC names is not
+installed, the one of LANG counts, and after that the C locale.
+.BR bash (1)
+has the details.
 .SH EXIT STATUS
 The status of the last command, or of
 .BR exit .

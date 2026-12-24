@@ -426,12 +426,8 @@ impl Vm {
         let exact = self.exact_text(v);
         if let (Some(s), b'f' | b'F') = (exact, kind) {
             let text = fixed(s, precision.unwrap_or(6), &spec.flags)?;
-            let mut text = match numbers {
-                Some(numbers) => numbers.localize(text.as_bytes(), true).into_owned(),
-                None => text.into_bytes(),
-            };
-            localize(&mut text);
-            pad(out, &text, text.len(), width, side);
+            let text = marked(text.into_bytes(), numbers);
+            pad(out, &text, self.count(&text), width, side);
             return Ok(());
         }
         let n = v.num();
@@ -500,11 +496,8 @@ impl Vm {
             if kind.is_ascii_uppercase() {
                 text.make_ascii_uppercase();
             }
-            if let Some(numbers) = numbers {
-                text = numbers.localize(&text, false).into_owned();
-            }
-            localize(&mut text);
-            pad(out, &text, text.len(), width, side);
+            let text = marked(text, numbers);
+            pad(out, &text, self.count(&text), width, side);
             return Ok(());
         }
         let mut flags = spec.flags.clone();
@@ -518,7 +511,12 @@ impl Vm {
             format!("%{flags}{width}{precision}{}", char::from(kind))
         };
         let numbers = numbers.unwrap_or(&bu_nls::numbers::C);
-        match bu_fmt::number_in(&layout, &n.to_string(), numbers) {
+        // Every digit of a large number counts.
+        let digits = match n.fract() {
+            0. => format!("{n:.0}"),
+            _ => n.to_string(),
+        };
+        match bu_fmt::number_in(&layout, &digits, numbers) {
             Some(mut s) => {
                 if point() != b'.' && numbers.is_plain() {
                     localize(&mut s);
@@ -564,6 +562,18 @@ impl Vm {
         match std::str::from_utf8(s) {
             Ok(s) => s.chars().count(),
             Err(_) => s.units().count(),
+        }
+    }
+}
+
+/// Give a number with a point the marks of the locale. NUMBERS puts some between
+/// the groups of digits too.
+fn marked(mut text: Vec<u8>, numbers: Option<&Numbers>) -> Vec<u8> {
+    match numbers {
+        Some(numbers) => numbers.localize(&text, true).into_owned(),
+        None => {
+            localize(&mut text);
+            text
         }
     }
 }

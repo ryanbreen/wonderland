@@ -1,6 +1,6 @@
 //! LC_TIME: the names and formats of dates.
 use crate::format::File;
-use crate::{text, values, Text, Values, Variables};
+use crate::{text, values, Reader, Text, Values, Variables};
 use std::borrow::Cow;
 use std::env;
 
@@ -181,12 +181,12 @@ fn or(s: &[u8], default: &Text) -> Text {
 impl Times {
     /// Those of the locale in the environment.
     pub fn current() -> Self {
-        Self::of(&|key| env::var_os(key))
+        Self::of(&|key| env::var_os(key), Reader::Program)
     }
 
     /// Those of the locale in these variables.
-    pub fn of(get: &Variables) -> Self {
-        match values(get, "LC_TIME") {
+    pub fn of(get: &Variables, reader: Reader) -> Self {
+        match values(get, "LC_TIME", reader) {
             Some(Values::Compiled(file)) => Self::compiled(&file),
             Some(Values::Lines(data)) => Self::lines(&data).unwrap_or_else(|| C.clone()),
             None => C.clone(),

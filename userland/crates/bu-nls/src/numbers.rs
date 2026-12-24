@@ -1,5 +1,5 @@
 //! LC_NUMERIC: the decimal point, and the marks between groups of digits.
-use crate::{text, values, Text, Values, Variables};
+use crate::{text, values, Reader, Text, Values, Variables};
 use std::borrow::Cow;
 use std::env;
 
@@ -26,13 +26,13 @@ pub static C: Numbers = Numbers {
 impl Numbers {
     /// Those of the locale in the environment.
     pub fn current() -> Self {
-        Self::of(&|key| env::var_os(key))
+        Self::of(&|key| env::var_os(key), Reader::Program)
     }
 
     /// Those of the locale in these variables.
-    pub fn of(get: &Variables) -> Self {
+    pub fn of(get: &Variables, reader: Reader) -> Self {
         let owned = |s: &[u8]| Text::from(s.to_vec());
-        let numbers = match values(get, "LC_NUMERIC") {
+        let numbers = match values(get, "LC_NUMERIC", reader) {
             Some(Values::Compiled(file)) => Self {
                 point: owned(file.string(0)),
                 separator: owned(file.string(1)),

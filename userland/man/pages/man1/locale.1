@@ -61,7 +61,9 @@ date, ls, sort, printf, and the other commands that write dates or numbers read 
 same files, and only for the categories that they need. On macOS and FreeBSD they also
 read the files LC_TIME and LC_NUMERIC in /usr/share/locale/NAME, which the system has as
 text. As in the original, one category without a file gives the program the C locale in
-all of them. The locales C, POSIX, and C.UTF\-8 need no file, and a system without any,
+all of them, but for the shells, which
+.BR bash (1)
+describes. The locales C, POSIX, and C.UTF\-8 need no file, and a system without any,
 such as Breenix, has only those until
 .BR localedef (1)
 writes one.

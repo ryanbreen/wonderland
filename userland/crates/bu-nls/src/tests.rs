@@ -1,4 +1,4 @@
-use crate::{current_in, Numbers, Times};
+use crate::{current_in, Numbers, Reader, Times};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::{env, fs, process};
@@ -50,13 +50,45 @@ fn compiled(magic: u32, elements: &[&[u8]]) -> Vec<u8> {
 fn a_missing_category_leaves_the_c_locale() {
     let scratch = Scratch::new("missing");
     scratch.file("LC_NUMERIC", b",\n \n3\n");
-    let one = Numbers::of(&scratch.variables(&["LC_NUMERIC"]));
+    let one = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
     assert_eq!(&one.point[..], b",");
     let two = |key: &str| match key {
         "LC_TIME" => Some("xx_ZZ".into()),
         key => scratch.variables(&["LC_NUMERIC"])(key),
     };
-    assert!(Numbers::of(&two).is_plain());
+    assert!(Numbers::of(&two, Reader::Program).is_plain());
+    // The categories of a shell count alone, but at its start only with LANG.
+    assert_eq!(Numbers::of(&two, Reader::Shell), one);
+    assert!(Numbers::of(&two, Reader::ShellStart).is_plain());
+    let with = |lang: &'static str| {
+        move |key: &str| match key {
+            "LANG" => Some(OsString::from(lang)),
+            key => two(key),
+        }
+    };
+    assert_eq!(Numbers::of(&with("C"), Reader::ShellStart), one);
+    assert_eq!(Numbers::of(&with("xx_YY"), Reader::ShellStart), one);
+    assert!(Numbers::of(&with("xx_ZZ"), Reader::ShellStart).is_plain());
+    // LANG names the locale of a missing category.
+    let missing = |key: &str| match key {
+        "LC_NUMERIC" => Some("xx_ZZ".into()),
+        key => with("xx_YY")(key),
+    };
+    assert_eq!(Numbers::of(&missing, Reader::Shell), one);
+    assert!(Numbers::of(&missing, Reader::Program).is_plain());
+}
+
+/// macOS has the text of one category in a directory.
+#[test]
+fn a_category_can_be_in_a_directory() {
+    let scratch = Scratch::new("directory");
+    scratch.file("LC_NUMERIC", b",\n \n3\n");
+    let variables = scratch.variables(&["LC_NUMERIC", "LC_MESSAGES"]);
+    assert!(Numbers::of(&variables, Reader::Program).is_plain());
+    fs::create_dir(scratch.0.join("xx_YY/LC_MESSAGES")).unwrap();
+    assert!(Numbers::of(&variables, Reader::Program).is_plain());
+    scratch.file("LC_MESSAGES/LC_MESSAGES", b"^[yY]\n");
+    assert!(!Numbers::of(&variables, Reader::Program).is_plain());
 }
 
 #[test]
@@ -65,7 +97,7 @@ fn numbers_are_grouped_as_the_locale_says() {
     let group = |separator: &str, sizes: &[u8], digits: &str| {
         let elements: [&[u8]; 3] = [b",\0", &[separator.as_bytes(), b"\0"].concat(), sizes];
         scratch.file("LC_NUMERIC", &compiled(0x2003_1114, &elements));
-        let numbers = Numbers::of(&scratch.variables(&["LC_NUMERIC"]));
+        let numbers = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
         assert!(!numbers.is_plain());
         String::from_utf8(numbers.localize(digits.as_bytes(), true).into_owned()).unwrap()
     };
@@ -76,7 +108,7 @@ fn numbers_are_grouped_as_the_locale_says() {
     assert_eq!(group("", b"\x03\0", "123456789.5e+07"), "123456789,5e+07");
     assert_eq!(group(".", b"\x03\0", "inf"), "inf");
     scratch.file("LC_NUMERIC", b",\n.\n3;2\n");
-    let lines = Numbers::of(&scratch.variables(&["LC_NUMERIC"]));
+    let lines = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
     assert_eq!(lines.group(b"123456789"), b"12.34.56.789");
 }
 
@@ -86,7 +118,7 @@ fn dates_come_from_lines_of_text() {
     let mut lines: Vec<String> = (0..58).map(|n| format!("line {n}")).collect();
     lines[57].clear();
     scratch.file("LC_TIME", lines.join("\n").as_bytes());
-    let times = Times::of(&scratch.variables(&["LC_TIME"]));
+    let times = Times::of(&scratch.variables(&["LC_TIME"]), Reader::Program);
     let text = |s: &[u8]| String::from_utf8(s.to_vec()).unwrap();
     assert_eq!(text(&times.short_months[11]), "line 11");
     assert_eq!(text(&times.months[0]), "line 12");
@@ -100,7 +132,7 @@ fn dates_come_from_lines_of_text() {
     assert_eq!(text(&times.short_time), "%I:%M:%S %p");
     // A file that is too short is not used.
     scratch.file("LC_TIME", b"one\ntwo\n");
-    let times = Times::of(&scratch.variables(&["LC_TIME"]));
+    let times = Times::of(&scratch.variables(&["LC_TIME"]), Reader::Program);
     assert_eq!(text(&times.months[0]), "January");
 }
 
@@ -111,7 +143,7 @@ fn eras_count_from_their_first_day() {
     elements[50] = b"\x03\0\0\0";
     let scratch = Scratch::new("eras");
     scratch.file("LC_TIME", &compiled(0x2003_1117, &elements));
-    let times = Times::of(&scratch.variables(&["LC_TIME"]));
+    let times = Times::of(&scratch.variables(&["LC_TIME"]), Reader::Program);
     let year = |day: (i64, i64, i64)| {
         let era = times.era(day)?;
         Some((era.year(day.0), era.format.to_vec()))
