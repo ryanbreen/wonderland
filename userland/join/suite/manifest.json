@@ -98,6 +98,9 @@
     {"id": "bad-file-number", "argv": ["-a", "3", "left", "right"], "source": "gnu", "fixture": "product"},
     {"id": "bad-list-file", "argv": ["-o", "3.1", "left", "right"], "source": "gnu", "fixture": "product"},
     {"id": "bad-list-field", "argv": ["-o", "1.x", "left", "right"], "source": "gnu", "fixture": "product"},
-    {"id": "empty-list", "argv": ["-o", ",", "left", "right"], "source": "gnu", "fixture": "product"}
-  ]
+    {"id": "empty-list", "argv": ["-o", ",", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "order-keys", "argv": ["left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-keys-all", "argv": ["-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-fold", "argv": ["-i", "left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}}
+]
 }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{io::Write, process::ExitCode};
+use std::process::ExitCode;
 const HELP: &str = r#"Usage: comm [OPTION]... FILE1 FILE2
 Compare two sorted inputs, one record at a time.
   -1  Hide left-only rows    -2  Hide right-only rows    -3  Hide matches
@@ -22,13 +22,22 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-use std::{cmp::Ordering, io::BufRead};
-fn compare(a: &[u8], b: &[u8]) -> Ordering {
-    match (std::str::from_utf8(a), std::str::from_utf8(b)) {
-        (Ok(a), Ok(b)) => bu_locale::collate(a, b),
-        _ => a.cmp(b),
+use bu_collate::Collation;
+use std::cmp::Ordering;
+use std::io::{self, BufRead, Write};
+
+/// Read a row without the byte that ends it. False means that there is none.
+fn next(input: &mut impl BufRead, term: u8, row: &mut Vec<u8>) -> io::Result<bool> {
+    row.clear();
+    if input.read_until(term, row)? == 0 {
+        return Ok(false);
     }
+    if row.last() == Some(&term) {
+        row.pop();
+    }
+    Ok(true)
 }
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("comm");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -99,27 +108,33 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let second = usize::from(*left != "-" || *right != "-");
     for f in [left, right].into_iter().take(second + 1) {
         match bu_diag::input(f) {
-            Ok(reader) => inputs.push(reader.split(term)),
+            Ok(reader) => inputs.push(reader),
             Err(e) => return diag.error(e, 1),
         }
     }
+    let collation = Collation::current();
     let mut warned = [false; 2];
     let result = bu_diag::stdout(|out| {
         let mut counts = [0usize; 3];
-        let mut rows = [
-            inputs[0].next().transpose()?,
-            inputs[second].next().transpose()?,
-        ];
+        // The row of each input, whether there is one, and the row after it.
+        let mut rows = [Vec::new(), Vec::new()];
+        let mut live = [false; 2];
+        for i in 0..2 {
+            live[i] = next(&mut inputs[i * second], term, &mut rows[i])?;
+        }
+        let mut after = [Vec::new(), Vec::new()];
         let mut unpaired = false;
         loop {
-            let (column, row) = match (&rows[0], &rows[1]) {
-                (None, None) => break,
-                (Some(a), None) => (0, a),
-                (None, Some(b)) => (1, b),
-                (Some(a), Some(b)) => match compare(a, b) {
+            let [a, b] = &rows;
+            let (column, row) = match live {
+                [false, false] => break,
+                [true, false] => (0, a),
+                [false, true] => (1, b),
+                [true, true] => match collation.compare(a, b) {
                     Ordering::Less => (0, a),
                     Ordering::Greater => (1, b),
-                    Ordering::Equal => (2, a),
+                    // Lines that a locale has as equal can have other bytes.
+                    Ordering::Equal => (2, b),
                 },
             };
             counts[column] += 1;
@@ -131,24 +146,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 out.write_all(row)?;
                 out.write_all(&[term])?
             }
-            let mut next_rows = [None, None];
-            for (i, slot) in next_rows.iter_mut().enumerate() {
-                if column != 2 && column != i {
-                    continue;
+            for i in 0..2 {
+                if column == 2 || column == i {
+                    live[i] = next(&mut inputs[i * second], term, &mut after[i])?;
                 }
-                *slot = inputs[i * second].next().transpose()?;
             }
-            unpaired |= column == 2 && next_rows[0].is_some() != next_rows[1].is_some();
-            for (i, next) in next_rows.into_iter().enumerate() {
+            unpaired |= column == 2 && live[0] != live[1];
+            for i in 0..2 {
                 if column != 2 && column != i {
                     continue;
                 }
                 if check.unwrap_or(unpaired)
                     && !warned[i]
-                    && rows[i]
-                        .as_ref()
-                        .zip(next.as_ref())
-                        .is_some_and(|(a, b)| compare(a, b).is_gt())
+                    && live[i]
+                    && collation.compare(&rows[i], &after[i]).is_gt()
                 {
                     diag.error(format!("file {} is not in sorted order", i + 1), 1);
                     warned[i] = true;
@@ -156,7 +167,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         return Ok(());
                     }
                 }
-                rows[i] = next
+                std::mem::swap(&mut rows[i], &mut after[i]);
             }
         }
         if total {

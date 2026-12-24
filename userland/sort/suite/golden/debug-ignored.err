@@ -1,0 +1,5 @@
+{prog}: text ordering performed using ‘C.UTF-8’ sorting rules
+{prog}: leading blanks are significant in key 2; consider also specifying 'b'
+{prog}: numbers use ‘.’ as a decimal point in this locale
+{prog}: options '-bdV' are ignored
+{prog}: option '-r' only applies to last-resort comparison

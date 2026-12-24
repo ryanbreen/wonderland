@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod options;
 mod render;
+use bu_collate::Collation;
 use bu_diag::Diagnostics;
 use bu_nls::Numbers;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
@@ -209,8 +210,15 @@ fn instant(t: SystemTime) -> Option<Timestamp> {
     Timestamp::new(d.as_secs().try_into().ok()?, d.subsec_nanos()).ok()
 }
 
+/// The end of a name from its last period, or nothing.
+fn extension(name: &OsStr) -> &[u8] {
+    let name = name.as_encoded_bytes();
+    let at = name.iter().rposition(|&b| b == b'.').unwrap_or(name.len());
+    &name[at..]
+}
+
 impl Options {
-    fn sort_entries(&self, entries: &mut [Entry]) {
+    fn sort_entries(&self, collation: &Collation, entries: &mut [Entry]) {
         if self.sort == Order::None {
             return;
         }
@@ -230,14 +238,14 @@ impl Options {
                     a.name.as_encoded_bytes().iter().copied(),
                     b.name.as_encoded_bytes().iter().copied(),
                 ),
-                Order::Extension => a.path.extension().cmp(&b.path.extension()),
+                Order::Extension => collation.compare(extension(&a.name), extension(&b.name)),
                 Order::Width => render::width(a.name.as_encoded_bytes())
                     .cmp(&render::width(b.name.as_encoded_bytes())),
                 _ => std::cmp::Ordering::Equal,
             }
-            .then_with(|| match (a.name.to_str(), b.name.to_str()) {
-                (Some(a), Some(b)) => bu_locale::collate(a, b),
-                _ => a.name.cmp(&b.name),
+            .then_with(|| {
+                // Names that a locale has as equal stay as they came.
+                collation.compare(a.name.as_encoded_bytes(), b.name.as_encoded_bytes())
             });
             group.then(if self.reverse { key.reverse() } else { key })
         })
@@ -254,6 +262,7 @@ struct Listing<'a> {
     /// The same with abbreviated months of one width, if they have several.
     aligned: Option<Times>,
     numbers: Numbers,
+    collation: Collation,
     colors: bu_color::Stream<'a>,
     status: u8,
     position: usize,
@@ -311,7 +320,7 @@ impl Listing<'_> {
                 Err(e) => self.fail("access", &path, &e, 1),
             }
         }
-        self.o.sort_entries(&mut entries);
+        self.o.sort_entries(&self.collation, &mut entries);
         Some(entries)
     }
     fn list(&mut self, paths: Vec<PathBuf>, out: &mut impl Write) -> io::Result<()> {
@@ -325,9 +334,9 @@ impl Listing<'_> {
             }
         }
         let mut separate = !files.is_empty();
-        self.o.sort_entries(&mut files);
+        self.o.sort_entries(&self.collation, &mut files);
         self.render(&files, false, out)?;
-        self.o.sort_entries(&mut dirs);
+        self.o.sort_entries(&self.collation, &mut dirs);
         // Retire an identity only after its last child. Aliases in other branches
         // remain visible, while -RL cannot descend through an ancestor twice.
         enum Step {
@@ -367,7 +376,8 @@ impl Listing<'_> {
                     out.write_all(self.end())?
                 }
                 // A recursive heading retains the operand prefix, including "./".
-                let name = render::quoted_name(self.o.quote, dir.path.as_os_str());
+                let name = dir.path.as_os_str().as_encoded_bytes();
+                let name = self.o.quote.quote_heading(name);
                 if self.o.dired {
                     out.write_all(b"  ")?;
                     self.position += 2;
@@ -509,6 +519,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         style,
         aligned: render::aligned(&times),
         numbers,
+        collation: match o.sort {
+            Order::None => Collation::default(),
+            _ => Collation::current(),
+        },
         times,
         colors: colors.stream(o.color),
         status: 0,

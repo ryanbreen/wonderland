@@ -1,5 +1,6 @@
-use bu_collate::{bytes, word, Decimal, Marks};
-use bu_nls::{Numbers, Times};
+use bu_bytes::{Charset, Unit};
+use bu_collate::{bytes, word, Collation, Decimal, Marks, Weights, PRIMARY_ROOM};
+use bu_nls::{Letters, Numbers, Times};
 use std::{cmp::Ordering, io, ops::Range};
 
 #[derive(Clone, Copy, Default)]
@@ -59,17 +60,20 @@ impl Flags {
     fn cleans(self) -> bool {
         self.dict || self.print || self.fold
     }
-    fn clean(self, s: &[u8]) -> impl Iterator<Item = u8> + Clone + '_ {
+    fn clean<'a>(self, s: &'a [u8], letters: &'a Letters) -> impl Iterator<Item = u8> + Clone + 'a {
         s.iter()
             .copied()
-            .filter(move |b| {
+            .filter(move |&b| {
                 if self.dict {
-                    blank(*b) || b.is_ascii_alphanumeric()
+                    blank(b) || letters.is_alnum[usize::from(b)]
                 } else {
-                    !self.print || matches!(b, b' '..=b'~')
+                    !self.print || letters.is_print[usize::from(b)]
                 }
             })
-            .map(move |b| if self.fold { b.to_ascii_uppercase() } else { b })
+            .map(move |b| match self.fold {
+                true => letters.upper[usize::from(b)],
+                false => b,
+            })
     }
 }
 
@@ -229,6 +233,11 @@ pub struct Order {
     pub seed: Vec<u8>,
     pub debug: bool,
     pub marks: Marks,
+    /// How texts are ordered.
+    pub collation: Collation,
+    pub letters: Letters,
+    /// How the marks of --debug count characters.
+    pub charset: Charset,
     /// The names of the months, unless they are the English ones.
     pub months: Option<Months>,
 }
@@ -333,6 +342,22 @@ impl Order {
                 self.months = Some(Months::new(&times));
             }
         }
+        let flags = self.keys.iter().map(|key| key.flags.unwrap_or(self.flags));
+        let mut flags = flags.chain(self.keys.is_empty().then_some(self.flags));
+        let is_last = !(self.stable || self.unique);
+        if self.debug || is_last || flags.any(|f| matches!(f.mode, None | Some('R'))) {
+            self.collation = Collation::current();
+        }
+        if self.debug {
+            self.charset = match bu_nls::is_installed() {
+                true => Charset::of_locale(),
+                false => Charset::Bytes,
+            };
+        }
+        let keys = self.keys.iter().filter_map(|key| key.flags);
+        if keys.chain([self.flags]).any(Flags::cleans) {
+            self.letters = Letters::current();
+        }
         numbers
     }
     fn month(&self, text: &[u8]) -> Option<u8> {
@@ -351,42 +376,62 @@ impl Order {
         Ok(())
     }
     pub fn explain(&self, numbers: &Numbers) {
-        let locale = ["LC_ALL", "LC_COLLATE", "LANG"]
-            .iter()
-            .filter_map(std::env::var_os)
-            .find(|s| !s.is_empty());
-        match locale.as_deref().and_then(std::ffi::OsStr::to_str) {
-            Some(s) if s != "C" && s != "POSIX" => {
-                eprintln!(
-                    "sort: text ordering performed using {} sorting rules",
-                    bu_quote::locale(s)
-                )
-            }
-            _ => eprintln!("sort: text ordering performed using simple byte comparison"),
+        let (locale, _) = bu_nls::current("LC_COLLATE");
+        let is_installed = bu_nls::is_installed();
+        if !is_installed {
+            eprintln!("sort: failed to set locale");
+        }
+        let quoted = |mark: u8| match is_installed {
+            true => bu_quote::locale(char::from(mark).to_string()),
+            false => format!("'{}'", char::from(mark)),
+        };
+        // The rules of C.UTF-8 are those of its bytes.
+        let is_named = self.collation.weights().is_some()
+            || is_installed && bu_nls::is_plain(&locale) && locale != "C" && locale != "POSIX";
+        if is_named {
+            eprintln!(
+                "sort: text ordering performed using {} sorting rules",
+                bu_quote::locale(&locale)
+            )
+        } else {
+            eprintln!("sort: text ordering performed using simple byte comparison")
         }
         let mut modes = Vec::new();
         modes.extend(self.flags.mode.filter(|_| self.keys.is_empty()));
         let mut spanning = Vec::new();
         for (i, k) in self.keys.iter().enumerate() {
             let f = k.flags.unwrap_or(self.flags);
+            let end = |field| k.end.as_ref().filter(|e| e.field == field && e.column > 0);
+            // Blanks count where the key is text, and where they move an end.
+            // A key inside the first field starts at the start of the line.
+            let is_text = !matches!(f.mode, Some('n' | 'g' | 'h' | 'M')) || k.start.column > 1;
+            let is_fixed = k.start.field == 1 && end(1).is_some();
+            let is_open = !(k.start.trim || f.blank) && is_text;
+            let is_open_end = |e: &Pos| e.column > 0 && !(e.trim || f.blank);
+            if k.end.as_ref().is_some_and(|e| e.field < k.start.field) {
+                eprintln!("sort: key {} has zero width and will be ignored", i + 1);
+            } else if self.sep.is_none()
+                && !is_fixed
+                && (is_open || k.end.as_ref().is_some_and(is_open_end))
+            {
+                eprintln!(
+                    "sort: leading blanks are significant in key {}; consider also specifying 'b'",
+                    i + 1
+                );
+            }
             if let Some(mode @ ('n' | 'g' | 'h')) = f.mode {
                 modes.push(mode);
                 if k.end.as_ref().is_none_or(|e| e.field > k.start.field) {
                     spanning.push(mode);
                     eprintln!("sort: key {} is numeric and spans multiple fields", i + 1);
                 }
-            } else if self.sep.is_none() && !k.start.trim && !f.blank && k.start.column > 0 {
-                eprintln!(
-                    "sort: leading blanks are significant in key {}; consider also specifying 'b'",
-                    i + 1
-                );
             }
         }
         let grouped = |modes: &[char]| modes.iter().any(|mode| matches!(mode, 'n' | 'h'));
         let mut is_clear = true;
         if let Some(sep) = self.sep {
             let mark = |role| {
-                let sep = bu_quote::locale(char::from(sep).to_string());
+                let sep = quoted(sep);
                 eprintln!("sort: field separator {sep} is treated as a {role} in numbers");
             };
             if grouped(&spanning) && self.marks.separator == Some(sep) {
@@ -406,7 +451,7 @@ impl Order {
         if is_clear && modes.iter().any(|mode| matches!(mode, 'n' | 'g' | 'h')) {
             eprintln!(
                 "sort: numbers use {} as a decimal point in this locale",
-                bu_quote::locale(char::from(self.marks.point).to_string())
+                quoted(self.marks.point)
             );
         }
         if grouped(&modes) && numbers.separator.len() > 1 {
@@ -414,29 +459,69 @@ impl Order {
                 "sort: the multi-byte number group separator in this locale is not supported"
             );
         }
-        if !self.keys.is_empty() && self.keys.iter().all(|k| k.flags.is_some()) {
-            if let Some(m) = self.flags.mode {
-                if self.keys.iter().all(|k| k.flags.unwrap().mode != Some(m)) {
-                    eprintln!("sort: option '-{m}' is ignored");
-                }
-            }
+        self.explain_ignored();
+    }
+
+    /// Name the options that every key overrides without one of the same.
+    fn explain_ignored(&self) {
+        let own: Vec<_> = self.keys.iter().filter_map(|key| key.flags).collect();
+        if own.is_empty() || own.len() < self.keys.len() {
+            return;
+        }
+        let global = self.flags;
+        let trims = |k: &Key| k.start.trim && k.end.as_ref().is_some_and(|e| e.trim);
+        let none = |has: fn(&Flags) -> bool| has(&global) && !own.iter().any(has);
+        let is_reversed = none(|f| f.reverse);
+        let is_last = !(self.stable || self.unique);
+        let mut ignored = String::new();
+        ignored.extend((global.blank && !self.keys.iter().any(trims)).then_some('b'));
+        ignored.extend(none(|f| f.dict).then_some('d'));
+        ignored.extend(none(|f| f.fold).then_some('f'));
+        ignored.extend(none(|f| f.print && !f.dict).then_some('i'));
+        let is_other = |mode: &char| own.iter().all(|f| f.mode != Some(*mode));
+        if let Some(mode) = global.mode.filter(is_other) {
+            let at = ignored.find('i').filter(|_| matches!(mode, 'g' | 'h'));
+            ignored.insert(at.unwrap_or(ignored.len()), mode);
+        }
+        if is_reversed && !is_last {
+            let at = ignored.find('V').unwrap_or(ignored.len());
+            ignored.insert(at, 'r');
+        }
+        match ignored.len() {
+            0 => {}
+            1 => eprintln!("sort: option '-{ignored}' is ignored"),
+            _ => eprintln!("sort: options '-{ignored}' are ignored"),
+        }
+        if is_reversed && is_last {
+            eprintln!("sort: option '-r' only applies to last-resort comparison");
         }
     }
 
     /// Write a line, and marks under its keys.
-    pub fn annotate(&self, w: &mut dyn io::Write, line: &[u8], end: u8) -> io::Result<()> {
+    pub fn annotate(&self, w: &mut dyn io::Write, line: &[u8]) -> io::Result<()> {
         for &b in line {
             w.write_all(&[if b == b'\t' { b'>' } else { b }])?
         }
-        w.write_all(&[end])?;
+        // This is for people, also where the lines end with a NUL.
+        w.write_all(b"\n")?;
+        // How many columns a terminal needs.
+        let width = |text: &[u8]| -> usize {
+            let width = |unit: Unit| match unit.scalar() {
+                None | Some('\t') => 1,
+                Some(c) => bu_locale::wcwidth(c),
+            };
+            self.charset
+                .units(text)
+                .map(|unit| width(unit).max(0) as usize)
+                .sum()
+        };
         let mut mark = |r: Range<usize>| -> io::Result<()> {
-            w.write_all(&vec![b' '; r.start])?;
-            if r.is_empty() {
-                w.write_all(b"^ no match for key")?
-            } else {
-                w.write_all(&vec![b'_'; r.len()])?
+            w.write_all(&vec![b' '; width(&line[..r.start])])?;
+            match width(&line[r]) {
+                0 => w.write_all(b"^ no match for key")?,
+                width => w.write_all(&vec![b'_'; width])?,
             }
-            w.write_all(&[end])
+            w.write_all(b"\n")
         };
         let mut annotate = |mut span: Range<usize>, flags: Flags| {
             if let Some(mode @ ('n' | 'g' | 'h' | 'M')) = flags.mode {
@@ -484,15 +569,57 @@ impl Order {
     /// Compare two keys. This takes no memory, because it can run while the
     /// output replaces the input.
     fn compare(&self, a: &[u8], b: &[u8], f: Flags) -> Ordering {
-        let order = match f.mode {
-            None if f.cleans() => f.clean(a).cmp(f.clean(b)),
+        let order = match (f.mode, self.collation.weights()) {
+            (None, Some(weights)) if f.cleans() => {
+                weights.compare(f.clean(a, &self.letters), f.clean(b, &self.letters))
+            }
+            (None, Some(weights)) => weights.compare_texts(a, b),
+            (Some('R'), Some(weights)) => self
+                .weigh(weights, f.clean(a, &self.letters))
+                .cmp(&self.weigh(weights, f.clean(b, &self.letters)))
+                .then_with(|| {
+                    weights.compare(f.clean(a, &self.letters), f.clean(b, &self.letters))
+                }),
+            _ => self.compare_bytes(a, b, f),
+        };
+        if f.reverse {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+    /// The same for the first key, when what `load` stored is equal, and has
+    /// this length.
+    fn compare_rest(&self, a: &[u8], b: &[u8], f: Flags, key: usize) -> Ordering {
+        let order = match (f.mode, self.collation.weights()) {
+            (None, Some(weights)) if f.cleans() => {
+                weights.compare_rest(f.clean(a, &self.letters), f.clean(b, &self.letters), key)
+            }
+            (None, Some(weights)) => {
+                weights.compare_rest(a.iter().copied(), b.iter().copied(), key)
+            }
+            _ => return self.compare(a, b, f),
+        };
+        if f.reverse {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+    /// The same where the bytes of a text decide.
+    #[inline]
+    fn compare_bytes(&self, a: &[u8], b: &[u8], f: Flags) -> Ordering {
+        match f.mode {
+            None if f.cleans() => f.clean(a, &self.letters).cmp(f.clean(b, &self.letters)),
             None => bytes(a, b),
             Some('n') => numeric(a, b, self.marks),
             Some('R') => self
-                .hash(f.clean(a))
-                .cmp(&self.hash(f.clean(b)))
-                .then_with(|| f.clean(a).cmp(f.clean(b))),
-            Some('V') if f.cleans() => bu_collate::version(f.clean(a), f.clean(b)),
+                .hash(f.clean(a, &self.letters))
+                .cmp(&self.hash(f.clean(b, &self.letters)))
+                .then_with(|| f.clean(a, &self.letters).cmp(f.clean(b, &self.letters))),
+            Some('V') if f.cleans() => {
+                bu_collate::version(f.clean(a, &self.letters), f.clean(b, &self.letters))
+            }
             Some('V') => bu_collate::version(a.iter().copied(), b.iter().copied()),
             Some('h') => bu_collate::human_numeric(a, b, f.fold, self.marks),
             Some('g') => {
@@ -500,12 +627,15 @@ impl Order {
                 rank(a).cmp(&rank(b))
             }
             _ => self.month(a).cmp(&self.month(b)),
-        };
-        if f.reverse {
-            order.reverse()
-        } else {
-            order
         }
+    }
+    /// A hash that is equal for texts that compare equal.
+    fn weigh(&self, weights: &Weights, text: impl Iterator<Item = u8> + Clone) -> u64 {
+        use std::hash::Hasher;
+        let mut hash = std::hash::DefaultHasher::new();
+        hash.write(&self.seed);
+        weights.each(text, |b| hash.write_u8(b));
+        hash.finish()
     }
     /// How the first key is compared.
     fn lead(&self) -> Flags {
@@ -526,6 +656,8 @@ impl Order {
         let lead = self.lead();
         match lead.mode {
             Some('V') => bu_collate::version_key_room(line),
+            None if self.collation.weights().is_some() => PRIMARY_ROOM,
+            Some('R') if self.collation.weights().is_some() => 0,
             None | Some('R') if lead.cleans() => line,
             _ => 0,
         }
@@ -537,7 +669,19 @@ impl Order {
         let mut span = self.lead_range(line);
         let text = &line[span.clone()];
         let at = keys.len();
+        let weights = self.collation.weights();
         let (rank, whole) = match lead.mode {
+            None if weights.is_some() => {
+                match weights {
+                    Some(weights) if lead.cleans() => {
+                        weights.primary(lead.clean(text, &self.letters), keys)
+                    }
+                    Some(weights) => weights.primary(text.iter().copied(), keys),
+                    None => {}
+                }
+                span = at..keys.len();
+                (word(&keys[at..]), false)
+            }
             Some('n') => {
                 const MOST: u64 = 1_000_000_000_000_000_000;
                 let number = decimal(text, self.marks);
@@ -554,7 +698,7 @@ impl Order {
             Some('M') => (self.month(text).map_or(0, u64::from), true),
             Some('V') => {
                 let whole = if lead.cleans() {
-                    bu_collate::version_key(lead.clean(text), keys)
+                    bu_collate::version_key(lead.clean(text, &self.letters), keys)
                 } else {
                     bu_collate::version_key(text.iter().copied(), keys)
                 };
@@ -562,14 +706,25 @@ impl Order {
                 let (rank, all) = front(&keys[at..]);
                 (rank, whole && all)
             }
+            // The key itself is not kept, as `room` says.
+            Some('R') if weights.is_some() => {
+                let weigh = |weights| match lead.cleans() {
+                    true => self.weigh(weights, lead.clean(text, &self.letters)),
+                    false => self.weigh(weights, text.iter().copied()),
+                };
+                (weights.map_or(0, weigh), false)
+            }
             mode => {
                 let mut text = text;
                 if lead.cleans() {
                     if lead.dict || lead.print {
-                        keys.extend(lead.clean(text));
-                    } else {
+                        keys.extend(lead.clean(text, &self.letters));
+                    } else if self.letters.is_ascii {
                         keys.extend_from_slice(text);
                         keys[at..].make_ascii_uppercase();
+                    } else {
+                        let upper = |b: &u8| self.letters.upper[usize::from(*b)];
+                        keys.extend(text.iter().map(upper));
                     }
                     span = at..keys.len();
                     text = &keys[at..];
@@ -593,22 +748,34 @@ impl Order {
     }
     /// Whether nothing but the first key can tell two lines apart.
     pub fn settled(&self) -> bool {
+        self.keys.len() < 2 && (self.is_line() || self.stable || self.unique)
+    }
+    /// Whether the first key is all of the line.
+    fn is_line(&self) -> bool {
         let lead = self.lead();
-        let line = self.keys.is_empty() && lead.mode.is_none() && !lead.cleans() && !lead.blank;
-        self.keys.len() < 2 && (line || self.stable || self.unique)
+        self.keys.is_empty() && lead.mode.is_none() && !lead.cleans() && !lead.blank
     }
     /// Compare lines that their ranks leave equal.
     pub fn settle(&self, a: Line, b: Line) -> Ordering {
         let lead = self.lead();
+        let weights = self.collation.weights();
+        if weights.is_some() && a.text == b.text {
+            return Ordering::Equal;
+        }
         let order = if a.whole && b.whole {
             Ordering::Equal
         } else {
             let order = match lead.mode {
+                Some('R') if weights.is_some() => Ordering::Equal,
                 None | Some('R' | 'V') => bytes(a.key, b.key),
                 Some(_) => Ordering::Equal,
             };
             let order = if lead.reverse { order.reverse() } else { order };
             match lead.mode {
+                None | Some('R') if weights.is_some() && order.is_eq() => {
+                    let (x, y) = (self.lead_range(a.text), self.lead_range(b.text));
+                    self.compare_rest(&a.text[x], &b.text[y], lead, a.key.len())
+                }
                 // The extensions, or what a rank has no room for.
                 Some(mode) if mode != 'R' && order.is_eq() => {
                     let (x, y) = (self.lead_range(a.text), self.lead_range(b.text));
@@ -632,12 +799,12 @@ impl Order {
                 .find(|order| !order.is_eq())
                 .unwrap_or(Ordering::Equal)
         });
-        if self.stable || self.unique || !order.is_eq() {
+        if self.stable || self.unique || !order.is_eq() || weights.is_some() && self.is_line() {
             order
         } else if self.flags.reverse {
-            bytes(b.text, a.text)
+            self.collation.compare(b.text, a.text)
         } else {
-            bytes(a.text, b.text)
+            self.collation.compare(a.text, b.text)
         }
     }
 }
