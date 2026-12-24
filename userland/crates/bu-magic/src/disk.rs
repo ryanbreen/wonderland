@@ -183,7 +183,8 @@ fn hyper_v(head: &[u8]) -> Option<Match> {
         let time = be32(footer, 16)?.checked_add(946_684_800);
         say!(out, ") {}", time.map(date).unwrap_or_default());
         let size = u64::from_be_bytes(field(footer, 40)?);
-        let (cylinders, heads, sectors) = (be16(footer, 48)?, footer[50], footer[51]);
+        let cylinders = be16(footer, 48)?;
+        let [heads, sectors] = field(footer, 50)?;
         say!(out, ", {size} bytes, CHS {cylinders}/{heads}/{sectors}");
         match be32(footer, 52)? {
             3 => {}
