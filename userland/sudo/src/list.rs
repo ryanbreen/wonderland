@@ -64,7 +64,7 @@ fn command(command: &Command) -> Vec<Vec<u8>> {
     out
 }
 
-fn short(spec: &Spec, out: &mut Vec<u8>) {
+fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
     let mut before: Option<&Command> = None;
     for own in &spec.commands {
         // Commands with the same runas list share a line.
@@ -76,7 +76,7 @@ fn short(spec: &Spec, out: &mut Vec<u8>) {
             } else {
                 b"    ("
             });
-            out.extend(runas(own.runas.as_deref()));
+            out.extend(runas(own.runas.as_deref(), usual));
             out.extend(b") ");
             before = None;
         }
@@ -104,9 +104,10 @@ fn short(spec: &Spec, out: &mut Vec<u8>) {
     }
     out.push(b'\n');
 }
-fn runas(runas: Option<&Runas>) -> Vec<u8> {
+/// `usual` is the target of a rule that names none.
+fn runas(runas: Option<&Runas>, usual: &[u8]) -> Vec<u8> {
     let Some(runas) = runas else {
-        return b"root".to_vec();
+        return usual.to_vec();
     };
     let mut text = join(&runas.users);
     if !runas.groups.is_empty() {
@@ -116,7 +117,12 @@ fn runas(runas: Option<&Runas>) -> Vec<u8> {
     text
 }
 
-fn long<'a>(spec: &Spec, commands: impl Iterator<Item = &'a Command>, out: &mut Vec<u8>) {
+fn long<'a>(
+    spec: &Spec,
+    commands: impl Iterator<Item = &'a Command>,
+    usual: &[u8],
+    out: &mut Vec<u8>,
+) {
     let mut before: Option<&Command> = None;
     for own in commands {
         let same = before.is_some_and(|b| {
@@ -127,7 +133,7 @@ fn long<'a>(spec: &Spec, commands: impl Iterator<Item = &'a Command>, out: &mut 
             out.extend(spec.file.as_os_str().as_bytes());
             out.push(b'\n');
             let (users, groups) = match own.runas.as_deref() {
-                None => (b"root".to_vec(), Vec::new()),
+                None => (usual.to_vec(), Vec::new()),
                 Some(runas) => (join(&runas.users), join(&runas.groups)),
             };
             for (name, list) in [("RunAsUsers", users), ("RunAsGroups", groups)] {
@@ -217,20 +223,21 @@ pub fn rules(policy: &Policy, person: &Person, host: &[u8], verbose: bool) -> Ve
     out.extend(b" may run the following commands on ");
     out.extend(host);
     out.extend(b":\n");
+    let usual = policy.defaults(Some((person, &nobody))).runas_default;
     for spec in policy.entries(person) {
         if verbose {
-            long(spec, spec.commands.iter(), &mut out);
+            long(spec, spec.commands.iter(), &usual, &mut out);
         } else {
-            short(spec, &mut out);
+            short(spec, &usual, &mut out);
         }
     }
     out
 }
 
 /// The one rule that allows a command, for -ll.
-pub fn rule(grant: &Grant) -> Vec<u8> {
+pub fn rule(grant: &Grant, usual: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    long(grant.spec, std::iter::once(grant.command), &mut out);
+    long(grant.spec, std::iter::once(grant.command), usual, &mut out);
     out
 }
 

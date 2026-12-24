@@ -13,7 +13,7 @@ mod load;
 mod parse;
 mod rules;
 
-pub use defaults::{listed, Defaults, Entry, Listing, Scope, Setting};
+pub use defaults::{Defaults, Entry, Listing, Remember, Scope, Setting, listed};
 pub use load::{bounded, installed, load, trusted, File, POLICY};
 pub use rules::{
     Alias, Args, Command, Grant, Host, Item, Person, Policy, Runas, Spec, What, Who, Wish,

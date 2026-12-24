@@ -64,7 +64,7 @@ def test_password_and_cache():
     assert "refused:password-required" in last()
     policy("Defaults timestamp_timeout=0\n%wheel ALL=(root) ALL\n")
     Terminal("/bin/sh", "-c", "sudo true; sudo true", uid=2002).password(GOOD, ASK).password(GOOD, ASK).end(0)
-    for path in ("/run/sudo", "/run/sudo/ts"):
+    for path in ("/run/sudo", "/run/sudo/sessions"):
         assert not Path(path).exists(), path
 
 
@@ -72,8 +72,8 @@ def test_records_are_private():
     policy("%wheel ALL=(root) ALL\n")
     hold = "sudo true; echo held; read x; sudo -n true && echo valid; echo over"
     t = Terminal("/bin/sh", "-c", hold, uid=2002).password(GOOD, ASK).expect(b"held")
-    own = Path("/run/sudo/ts/2002")
-    assert [os.stat(p).st_mode & 0o777 for p in ("/run/sudo", "/run/sudo/ts", own)] == [0o700] * 3
+    own = Path("/run/sudo/sessions/2002")
+    assert [os.stat(p).st_mode & 0o777 for p in ("/run/sudo", "/run/sudo/sessions", own)] == [0o700] * 3
     record, = own.iterdir()
     assert os.stat(record).st_mode & 0o777 == 0o600 and os.stat(record).st_uid == 0
     # A record of another session with the same number.
@@ -258,7 +258,7 @@ def test_listing():
     assert status == 0, err
     out = out.decode()
     assert "(root) ALL\n" in out and 'NOPASSWD: /bin/true, PASSWD: /usr/bin/id ""\n' in out, out
-    assert "(ua : tty) " in out and "SETENV: /bin/ls /srv\n" in out, out
+    assert "(ua : tty) " in out and "SETENV: PASSWD: /bin/ls /srv\n" in out, out
     assert plain("-l", "true", uid=2002, groups=(2002, 10))[:2] == (0, b"/bin/true\n")
     assert plain("-l", "-U", "ub", "id", "-u", uid=0, groups=())[:2] == (0, b"/bin/id -u\n")
     assert b"not allowed to run sudo" in plain("-l", "-U", "ua", uid=0, groups=())[1]
@@ -273,7 +273,7 @@ def test_aliases_and_settings_for_some():
     policy("User_Alias OPS = %wheel, ua\nRunas_Alias SVC = ub\nCmnd_Alias READ = /bin/id, /bin/cat, !/bin/cat /etc/shadow\n"
            "Host_Alias ELSEWHERE = nowhere, 10*x\nDefaults:ub umask=077, badpass_message=\"No.\", passprompt=\"key: \"\n"
            "Defaults!/bin/true !authenticate\nDefaults>SVC requiretty\nDefaults:ua env_keep+=X, always_set_home\n"
-           "OPS ALL=(root, SVC) READ, /bin/sh, /bin/true, ELSEWHERE=NOPASSWD: ALL\n")
+           "OPS ALL=(root, SVC) READ, /bin/sh, /bin/true : ELSEWHERE=NOPASSWD: ALL\n")
     # The last list belongs to another host.
     assert plain("-n", "id")[:2] == (1, b"") and plain("-n", "ls")[0] == 1
     assert plain("-n", "true")[0] == 0 and plain("-n", "true", uid=2002, groups=(2002, 10))[0] == 0
@@ -289,6 +289,46 @@ def test_aliases_and_settings_for_some():
     # -g alone keeps the caller's own user, which the list has to name.
     policy("ua ALL=(ub : tty) NOPASSWD: ALL\n")
     assert plain("-n", "-g", "tty", "id")[:2] == (1, b"")
+
+
+def test_whose_password_and_for_what():
+    rule = "ua ALL=(ALL) ALL\n"
+    # The password of the target is remembered for that target only.
+    policy("Defaults targetpw\n" + rule)
+    t = Terminal("/bin/sh", "-c", "sudo -u ub id -u; sudo -n -u ub id -u; sudo -n id -u || echo asks", uid=2001)
+    assert b"2002\r\n2002\r\n" in t.password(GOOD, b"for ub: ").expect(b"asks").end(0)
+    policy("Defaults rootpw, runas_default=ub\nua ALL=ALL\n")
+    Terminal(SUDO, "id", "-u", uid=2001).expect(b"for root: ").send(b"\x03").end(-signal.SIGINT)
+    policy("Defaults runas_default=ub, exempt_group=wheel\nua ALL=ALL\n")
+    assert plain("-n", "id", "-u", groups=(2001,))[0] == 1
+    assert b"2002" in Terminal(SUDO, "id", "-u", uid=2001).password(GOOD, b"for ua: ").end(0)
+    policy("Defaults exempt_group=wheel\nub ALL=ALL\n")
+    assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[1] == b"0\n"
+    # A record for every session goes with -k too.
+    policy("Defaults timestamp_type=global\n" + rule)
+    Terminal(SUDO, "true", uid=2001).password(GOOD, b"for ua: ").end(0)
+    assert plain("-n", "true")[0] == 0 and plain("-k")[0] == 0 and plain("-n", "true")[0] == 1
+    policy("Defaults timestamp_type=ppid\n" + rule)
+    t = Terminal("/bin/sh", "-c", "sudo true; sudo -n echo same; sh -c 'sudo -n true; echo other $?'", uid=2001)
+    t.password(GOOD, b"for ua: ").expect(b"same").expect(b"other 1").end(0)
+    policy("Defaults passwd_timeout=0.02\n" + rule)
+    Terminal(SUDO, "true", uid=2001).expect(b"timed out reading password").end(1)
+
+
+def test_log_file():
+    path = Path("/var/log/sudo-test.log")
+    path.unlink(missing_ok=True)
+    policy(f"Defaults logfile={path}, loglinelen=0\nua ALL=NOPASSWD:SETENV: ALL, PASSWD: /bin/id\n")
+    assert plain("A=x y", "echo", "a b\nCOMMAND=c")[0] == 0 and plain("-n", "id")[0] == 1
+    first, second = path.read_text().splitlines()
+    assert first.split(" : ", 1)[1].startswith("ua : PWD=/ ; USER=root ; ENV='A=x y' ; COMMAND="), first
+    assert first.endswith("/echo 'a b#012COMMAND=c'") and "ua : a password is required ; PWD=/" in second, second
+    stat = path.stat()
+    assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (0, 0, 0o600)
+    # The auth log has the record that counts, so a command runs without this one.
+    policy("Defaults logfile=/var/log/absent/log\nua ALL=NOPASSWD: ALL\n")
+    status, _, err = plain("true")
+    assert status == 0 and b"unable to open log file /var/log/absent/log" in err, err
 
 
 def test_bytes_pass_through():

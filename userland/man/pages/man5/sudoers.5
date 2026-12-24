@@ -111,6 +111,9 @@ Refuse a caller without a terminal, such as a job of cron(8). Off by default.
 .B root_sudo
 Let root use sudo. On by default. Turning it off protects nothing.
 .TP
+.B runas_default
+The target where the caller names none, and that of a rule without RUNAS. The default is root, also when the user does not exist.
+.TP
 .B preserve_groups
 Keep the caller's supplementary groups, as \-P does. Off by default.
 .TP
@@ -135,11 +138,32 @@ Accepted off, and as never. This sudo has no lecture.
 .B mail_badpass
 Accepted, for the sudoers files that distributions ship. This sudo sends no mail; a wrong password goes to the authentication log either way.
 .TP
+.B logfile
+A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so and goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, so nothing that a caller types looks like another field or record. None by default.
+.TP
+.B log_host, log_year
+Put the host name, or the year, in the records of the log file. Off by default.
+.TP
+.B loglinelen
+The width at which lines of the log file are broken. 0 does not break them. The default is 80.
+.TP
 .B timestamp_timeout
 The minutes for which a password is remembered. A fraction such as 2.5 is possible. 0 asks every time, and a negative number remembers until the system restarts. The default is 5.
 .TP
+.B timestamp_type
+Which later calls of sudo a password is remembered for: tty, those in the same terminal session, or without a terminal those of the same parent process; ppid, those of the same parent process; or global, all calls of the user. The default is tty. !tty_tickets is the older name for global, and tty_tickets for tty.
+.TP
+.B rootpw, runaspw, targetpw
+Ask for the password of root, of the user that runas_default names, or of the target, in place of the caller's. If more than one is on, the first in this order counts. What is remembered is remembered for that password only. \-l always asks for the caller's own. All are off by default.
+.TP
+.B exempt_group
+A group whose members sudo asks for no password. None by default.
+.TP
 .B passwd_tries
 The tries that a caller has to give the password. The default is 3.
+.TP
+.B passwd_timeout
+The minutes that sudo waits for a password, up to 1440. 0 waits without end. The default is 5.
 .TP
 .B editor
 The editors that visudo may use, as absolute paths separated by colons. The default is /bin/vi.

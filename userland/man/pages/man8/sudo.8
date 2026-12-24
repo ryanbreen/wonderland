@@ -12,7 +12,7 @@ sudo \- run a command as another user
 .SH DESCRIPTION
 sudo runs COMMAND with the IDs of another user, root by default, when a rule in /etc/sudoers allows it. sudoers(5) describes the rules.
 .PP
-Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
+Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The settings rootpw, runaspw, and targetpw of sudoers(5) change that. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
 .PP
 The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
 .PP
@@ -59,7 +59,7 @@ With \-l, list the rules for HOST. The policy is that of this machine.
 Authenticate if necessary, and remember it for another five minutes. No command runs.
 .TP
 .B \-k, \-\-reset\-timestamp
-Forget the authentication of this session. This needs no password. With a COMMAND, or with \-l or \-v, ask for the password whatever is remembered, and do not remember the answer.
+Forget the authentication of this session, and one that timestamp_type=global in sudoers(5) made for all sessions. This needs no password. With a COMMAND, or with \-l or \-v, ask for the password whatever is remembered, and do not remember the answer.
 .TP
 .B \-K, \-\-remove\-timestamp
 Forget all of the caller's authentications. No other option or command goes with it.
@@ -117,7 +117,7 @@ PS1 for the command, if the rule lets the caller choose variables.
 .I /etc/sudoers
 The policy.
 .TP
-.I /run/sudo/ts
+.I /run/sudo/sessions
 The remembered authentications. They do not survive a restart.
 .TP
 .I /var/log/auth.log

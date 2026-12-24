@@ -93,6 +93,18 @@ pub enum Listing {
     Never,
 }
 
+/// Which later calls of sudo a password is remembered for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remember {
+    /// Those in the same terminal session, or without a terminal, of the same
+    /// parent process.
+    Terminal,
+    /// Those of the same parent process.
+    Parent,
+    /// All of the user.
+    Global,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Defaults {
     pub env_reset: bool,
@@ -125,7 +137,24 @@ pub struct Defaults {
     pub editor: Vec<u8>,
     /// Minutes. At 0 sudo asks each time, and a negative number has no end.
     pub timestamp_timeout: f64,
+    pub timestamp_type: Remember,
     pub passwd_tries: u32,
+    /// Minutes that one question waits. 0 has no end.
+    pub passwd_timeout: f64,
+    /// Whose password sudo asks for: root's, that of `runas_default`, or the
+    /// target's. The first that is on counts.
+    pub rootpw: bool,
+    pub runaspw: bool,
+    pub targetpw: bool,
+    /// The target without -u.
+    pub runas_default: Vec<u8>,
+    /// A group whose members sudo asks for no password.
+    pub exempt_group: Option<Vec<u8>>,
+    pub logfile: Option<Vec<u8>>,
+    pub log_host: bool,
+    pub log_year: bool,
+    /// The width of the log file's lines. 0 has no end.
+    pub loglinelen: usize,
     /// Accepted for the sudoers files distributions ship. This sudo sends no
     /// mail; a wrong password goes to the auth log either way.
     pub mail_badpass: bool,
@@ -161,7 +190,18 @@ impl Default for Defaults {
             secure_path: None,
             editor: b"/bin/vi".to_vec(),
             timestamp_timeout: 5.0,
+            timestamp_type: Remember::Terminal,
             passwd_tries: 3,
+            passwd_timeout: 5.0,
+            rootpw: false,
+            runaspw: false,
+            targetpw: false,
+            runas_default: b"root".to_vec(),
+            exempt_group: None,
+            logfile: None,
+            log_host: false,
+            log_year: false,
+            loglinelen: 80,
             mail_badpass: false,
         }
     }
@@ -227,8 +267,22 @@ impl Defaults {
             "setenv" => Some(&mut self.setenv),
             "use_pty" => Some(&mut self.use_pty),
             "mail_badpass" => Some(&mut self.mail_badpass),
+            "rootpw" => Some(&mut self.rootpw),
+            "runaspw" => Some(&mut self.runaspw),
+            "targetpw" => Some(&mut self.targetpw),
+            "log_host" => Some(&mut self.log_host),
+            "log_year" => Some(&mut self.log_year),
             _ => None,
         };
+        if name == "tty_tickets" && value.is_none() {
+            // The older name for two of the types.
+            self.timestamp_type = if on {
+                Remember::Terminal
+            } else {
+                Remember::Global
+            };
+            return Ok(());
+        }
         if let Some(flag) = flag {
             if value.is_some() {
                 return Err(format!("\"{name}\" takes no value"));
@@ -278,7 +332,13 @@ impl Defaults {
             "secure_path"
                 | "editor"
                 | "timestamp_timeout"
+                | "timestamp_type"
                 | "passwd_tries"
+                | "passwd_timeout"
+                | "runas_default"
+                | "exempt_group"
+                | "logfile"
+                | "loglinelen"
                 | "umask"
                 | "listpw"
                 | "verifypw"
@@ -306,6 +366,22 @@ impl Defaults {
                     self.umask = None;
                     return Ok(());
                 }
+                "passwd_timeout" => {
+                    self.passwd_timeout = 0.0;
+                    return Ok(());
+                }
+                "exempt_group" => {
+                    self.exempt_group = None;
+                    return Ok(());
+                }
+                "logfile" => {
+                    self.logfile = None;
+                    return Ok(());
+                }
+                "loglinelen" => {
+                    self.loglinelen = 0;
+                    return Ok(());
+                }
                 "listpw" => {
                     self.listpw = Listing::Never;
                     return Ok(());
@@ -321,7 +397,43 @@ impl Defaults {
         };
         let absolute = |value: &[u8]| value.split(|&b| b == b':').all(|d| d.starts_with(b"/"));
         let text = std::str::from_utf8(&value).unwrap_or("");
+        let minutes = || {
+            let number = text.strip_prefix('-').unwrap_or(text);
+            let decimal = number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+            text.parse::<f64>().ok().filter(|_| decimal)
+        };
         match name {
+            "timestamp_type" => {
+                self.timestamp_type = match text {
+                    "tty" => Remember::Terminal,
+                    "ppid" => Remember::Parent,
+                    "global" => Remember::Global,
+                    _ => return Err("\"timestamp_type\" is tty, ppid, or global".into()),
+                }
+            }
+            "passwd_timeout" => {
+                // A day is as good as no end, and more could not be added to a time.
+                self.passwd_timeout = minutes()
+                    .filter(|n| (0.0..=1440.0).contains(n))
+                    .ok_or("\"passwd_timeout\" needs a number of minutes from 0 to 1440")?;
+            }
+            "runas_default" | "exempt_group" if value.is_empty() => {
+                return Err(format!("\"{name}\" needs a value"));
+            }
+            "runas_default" => self.runas_default = value,
+            "exempt_group" => self.exempt_group = Some(value),
+            "logfile" if !value.starts_with(b"/") => {
+                return Err("\"logfile\" needs an absolute path".into());
+            }
+            "logfile" => self.logfile = Some(value),
+            "loglinelen" => {
+                let digits = text.bytes().all(|b| b.is_ascii_digit());
+                self.loglinelen = text
+                    .parse()
+                    .ok()
+                    .filter(|_| digits)
+                    .ok_or("\"loglinelen\" needs a number")?;
+            }
             "secure_path" | "editor" if !absolute(&value) => {
                 return Err(format!("\"{name}\" needs absolute paths"));
             }
@@ -358,13 +470,8 @@ impl Defaults {
             "passprompt" => self.passprompt = Some(value),
             "badpass_message" => self.badpass_message = value,
             _ => {
-                let number = text.strip_prefix('-').unwrap_or(text);
-                let decimal = number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-                self.timestamp_timeout = text
-                    .parse()
-                    .ok()
-                    .filter(|_| decimal)
-                    .ok_or("\"timestamp_timeout\" needs a number of minutes")?;
+                self.timestamp_timeout =
+                    minutes().ok_or("\"timestamp_timeout\" needs a number of minutes")?;
             }
         }
         Ok(())
