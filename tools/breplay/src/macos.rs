@@ -178,6 +178,18 @@ pub fn command(
                 ));
             }
         }
+        if case.id.starts_with("ftp-") {
+            // The FTP peer sends data from the port after its own.
+            let data = port + 1;
+            profile.push_str(&format!(
+                r#"(allow network-outbound (remote tcp "localhost:{data}"))"#
+            ));
+            // A client can also let the server connect to it.
+            profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
+        }
+        if program == "curl" && case.id == "site-local-port" {
+            profile.push_str(r#"(allow network-bind (local tcp "*:*"))"#);
+        }
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {
             profile.push_str(r#"(allow network-outbound (remote tcp "localhost:49408"))"#);
         }

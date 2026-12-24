@@ -1,0 +1,23 @@
+{time}:{time}:{time} == Info:   Trying {loopback}:49416...
+{time}:{time}:{time} == Info: Connected to {loopback} ({loopback}) port 49416
+{time}:{time}:{time} == Info: using HTTP/1.x
+{time}:{time}:{time} => Send header, 76 bytes (0x4c)
+0000: GET /files/a HTTP/1.1
+0017: Host: {loopback}:49416
+002e: User-Agent: t
+003d: Accept: */*
+004a: 
+{time}:{time}:{time} == Info: Request completely sent off
+{time}:{time}:{time} <= Recv header, 17 bytes (0x11)
+0000: HTTP/1.1 200 OK
+{time}:{time}:{time} <= Recv header, 26 bytes (0x1a)
+0000: Content-Type: text/plain
+{time}:{time}:{time} <= Recv header, 19 bytes (0x13)
+0000: Connection: close
+{time}:{time}:{time} <= Recv header, 19 bytes (0x13)
+0000: Content-Length: 2
+{time}:{time}:{time} <= Recv header, 2 bytes (0x2)
+0000: 
+{time}:{time}:{time} <= Recv data, 2 bytes (0x2)
+0000: a.
+{time}:{time}:{time} == Info: shutting down connection #0

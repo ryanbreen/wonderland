@@ -597,6 +597,67 @@ mod tests {
         }
     }
 
+    /// A client keeps to its lists, whatever the server would like.
+    #[test]
+    fn lists_are_kept_to() {
+        fn only<'a>(suites: &'a [u16], groups: &'a [u16], schemes: &'a [u16]) -> Settings<'a> {
+            Settings {
+                suites,
+                groups,
+                schemes,
+                ..Settings::default()
+            }
+        }
+        let site = |newest, suite, group| Site {
+            newest,
+            suite,
+            group,
+            ..Site::default()
+        };
+        for version in [Version::Tls13, Version::Tls12] {
+            let (id, other) = match version {
+                Version::Tls13 => ([0x1302], 0x1301),
+                Version::Tls12 => ([0xc02c], 0xc02b),
+            };
+            let agreed = fetch(site(version, None, Some(P384)), only(&id, &[P384], &[]));
+            assert_eq!(agreed.unwrap().2, P384);
+            assert!(fetch(site(version, Some(other), None), only(&id, &[], &[])).is_err());
+            assert!(fetch(site(version, None, None), only(&id, &[], &[0x403])).is_ok());
+            // The certificate of the fixture has no RSA key.
+            assert!(fetch(site(version, None, None), only(&[], &[], &[0x804])).is_err());
+        }
+        let asks = site(Version::Tls13, None, Some(P384));
+        assert!(fetch(asks, only(&[], &[X25519, P256], &[])).is_err());
+    }
+
+    #[test]
+    fn a_pin_names_one_key() {
+        let (mut client, server) = {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let site = Site::default();
+            let server =
+                std::thread::spawn(move || accept(listener.accept().unwrap().0, &site).unwrap());
+            let settings = Settings {
+                trust: Trust::Anyone,
+                ..Settings::default()
+            };
+            let client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+            (client, server.join().unwrap())
+        };
+        drop(server);
+        let key = client.public_key().to_vec();
+        assert!(client.read(&mut [0]).is_err());
+        // A black-box run of curl printed this hash of the same key.
+        let hash = &b"sha256//XNJS+wzokyQ2+vjM0QQJgbie5K1rn+niorfnGqyyfNM="[..];
+        assert!(pin::matches(hash, &key));
+        assert!(pin::matches(&[b"sha256//AAAA;", hash].concat(), &key));
+        for wrong in [&b"sha256//"[..], b"sha256//AAAA", b"", b"no/such/file"] {
+            assert!(!pin::matches(wrong, &key));
+        }
+        assert!(!pin::matches(hash, b""));
+    }
+
     /// What waits on a connection between two requests.
     #[test]
     fn quiet_connections() {

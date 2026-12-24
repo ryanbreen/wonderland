@@ -1,0 +1,8 @@
+HTTP/1.1 200 Reply
+Content-Length: 151
+
+connection 1, tunnel by CONNECT h.test:80 HTTP/1.1, Host: h.test:80, Proxy-Connection: Keep-Alive, request 1
+GET /a HTTP/1.1
+Host: h.test
+Accept: */*
+

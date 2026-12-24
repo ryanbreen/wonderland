@@ -4,8 +4,10 @@
 use std::{
     io::{self, Read, Write},
     net::{SocketAddr, UdpSocket},
-    time::Duration,
+    time::{Duration, Instant},
 };
+/// How long to wait for a packet before sending the last one again.
+const WAIT: Duration = Duration::from_secs(5);
 fn invalid() -> io::Error {
     io::Error::other("unexpected TFTP packet")
 }
@@ -18,7 +20,12 @@ pub struct Refused {
 }
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Error code {}: {}", self.code, self.message.escape_ascii())
+        write!(
+            f,
+            "Error code {}: {}",
+            self.code,
+            self.message.escape_ascii()
+        )
     }
 }
 impl std::error::Error for Refused {}
@@ -66,10 +73,12 @@ struct Transfer {
     socket: UdpSocket,
     addr: SocketAddr,
     locked: bool,
+    /// When the whole transfer has to end.
+    deadline: Option<Instant>,
 }
 impl Transfer {
-    fn start(addr: SocketAddr) -> io::Result<Self> {
-        let timeout = Some(Duration::from_secs(5));
+    fn start(addr: SocketAddr, deadline: Option<Instant>) -> io::Result<Self> {
+        let timeout = Some(WAIT);
         let socket = if addr.ip().is_loopback() {
             // A transfer changes the remote port. Keep the unconnected
             // receive socket local when the request stays on loopback.
@@ -84,6 +93,7 @@ impl Transfer {
             socket,
             addr,
             locked: false,
+            deadline,
         })
     }
     fn begin(
@@ -91,6 +101,7 @@ impl Transfer {
         packet: &[u8],
         opcode: u8,
         block: u16,
+        deadline: Option<Instant>,
     ) -> io::Result<(Self, Vec<u8>)> {
         let mut last = io::Error::other("no address");
         // Only the original request may move between addresses.
@@ -100,7 +111,7 @@ impl Transfer {
             } else {
                 1
             };
-            let mut t = match Self::start(addr) {
+            let mut t = match Self::start(addr, deadline) {
                 Ok(t) => t,
                 Err(e) => {
                     last = e;
@@ -135,6 +146,13 @@ impl Transfer {
         let mut buf = [0; 517];
         let mut send = true;
         for _ in 0..attempts {
+            if let Some(end) = self.deadline {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                self.socket.set_read_timeout(Some(left.min(WAIT)))?;
+            }
             if send {
                 self.socket.send_to(packet, self.addr)?;
             }
@@ -183,13 +201,17 @@ impl Transfer {
         Err(io::ErrorKind::TimedOut.into())
     }
 }
+/// Read a file from a server, by the deadline if there is one. A server can send
+/// blocks without an end.
 pub fn get(
     addresses: &[SocketAddr],
     name: &[u8],
     binary: bool,
     mut output: impl Write,
+    deadline: Option<Instant>,
 ) -> io::Result<()> {
-    let (mut t, mut data) = Transfer::begin(addresses, &request(false, name, binary)?, 3, 1)?;
+    let first = request(false, name, binary)?;
+    let (mut t, mut data) = Transfer::begin(addresses, &first, 3, 1, deadline)?;
     let mut cr = false;
     let mut block = 1u16;
     loop {
@@ -214,13 +236,16 @@ pub fn get(
         data = t.next(&packet, 3, block, 5)?;
     }
 }
+/// Write a file to a server, by the deadline if there is one.
 pub fn put(
     addresses: &[SocketAddr],
     name: &[u8],
     binary: bool,
     mut input: impl Read,
+    deadline: Option<Instant>,
 ) -> io::Result<()> {
-    let (mut t, _) = Transfer::begin(addresses, &request(true, name, binary)?, 4, 0)?;
+    let first = request(true, name, binary)?;
+    let (mut t, _) = Transfer::begin(addresses, &first, 4, 0, deadline)?;
     let mut block = 0u16;
     let mut pending = Vec::new();
     let mut buf = [0; 512];
