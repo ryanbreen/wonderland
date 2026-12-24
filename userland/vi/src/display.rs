@@ -178,11 +178,19 @@ impl Columns {
 impl Visual {
     /// The mode, as showmode shows it, and the register that a macro goes to.
     fn mode(&self) -> String {
-        let paste = if self.editor.flag("paste") { " (paste)" } else { "" };
+        let paste = if self.editor.flag("paste") {
+            " (paste)"
+        } else {
+            ""
+        };
         let mut mode = if !self.editor.flag("showmode") {
             String::new()
         } else if self.inserting {
-            let kind = if self.insertion.replacing() { "REPLACE" } else { "INSERT" };
+            let kind = if self.insertion.replacing() {
+                "REPLACE"
+            } else {
+                "INSERT"
+            };
             format!("-- {kind}{paste} --")
         } else if self.insertion.once.is_some() {
             "-- (insert) --".into()

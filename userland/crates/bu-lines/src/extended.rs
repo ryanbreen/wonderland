@@ -113,7 +113,10 @@ impl Editor {
             let line = self.buffer.line(row).ok_or(ADDRESS)?;
             if !line.is_empty() {
                 let mut text = self.indentation(line, right);
-                let blanks = line.iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
+                let blanks = line
+                    .iter()
+                    .take_while(|b| matches!(b, b' ' | b'\t'))
+                    .count();
                 text.extend_from_slice(&line[blanks..]);
                 self.buffer.edit(row - 1, 1, vec![text.into()])?;
             } else {

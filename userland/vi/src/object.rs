@@ -511,7 +511,9 @@ impl Visual {
                 let marks = line[..at].iter().rev().take_while(|&&b| b == b'\\');
                 marks.count() % 2 == 1
             };
-            let open = (0..p.col).rev().find(|&at| line[at] == quote && !protected(at));
+            let open = (0..p.col)
+                .rev()
+                .find(|&at| line[at] == quote && !protected(at));
             match open {
                 Some(open) => next_quote(open + 1).map(|end| (open, end + 1)),
                 None => pair_from(p.col),

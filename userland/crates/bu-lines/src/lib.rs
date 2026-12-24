@@ -16,9 +16,9 @@ mod substitute;
 #[cfg(test)]
 mod tests;
 
+pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use bu_regex::Regex;
 pub use buffer::{Buffer, RegisterShape};
 use std::{
     io::{self, BufRead, BufReader, IsTerminal, Write},
@@ -80,6 +80,8 @@ pub struct Editor {
     detail: Vec<u8>,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
+    /// Whether the last command printed a line.
+    shown: bool,
     last_error: Option<&'static str>,
     prompt: bool,
     numbered: bool,
@@ -133,7 +135,9 @@ impl<R: BufRead> BufRead for Counter<'_, R> {
         if let Ok(bytes) = self.inner.fill_buf() {
             let bytes = &bytes[..amt.min(bytes.len())];
             let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
-            self.count.newlines.set(self.count.newlines.get() + newlines);
+            self.count
+                .newlines
+                .set(self.count.newlines.get() + newlines);
             if let Some(&last) = bytes.last() {
                 self.count.partial.set(last != b'\n');
             }
@@ -253,6 +257,7 @@ impl Editor {
     ) -> Result<()> {
         let before = self.buffer.len();
         self.note.clear();
+        self.shown = false;
         let result = self.execute(line, input, out);
         if self.buffer.finish() {
             self.toggle = false
@@ -333,26 +338,22 @@ impl Editor {
                 // A script stops at its first error even under -l, which
                 // then only keeps the exit status at 0 (measured).
                 let script = self.script_lines.is_some();
-                if !self.options.ex
-                    && (script || !self.options.loose)
-                    && !io::stdin().is_terminal()
+                if !self.options.ex && (script || !self.options.loose) && !io::stdin().is_terminal()
                 {
                     return Err(err);
                 }
             } else if self.options.ex && !self.options.script {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
-                let mut shown = false;
                 if previous != self.buffer.revision() && self.buffer.modified() {
                     self.checkpoint_recovery()?;
                     let row = self.buffer.current();
-                    if self.flag("autoprint") && row != 0 && !filtered {
+                    if self.flag("autoprint") && row != 0 && !filtered && !self.shown {
                         self.print(row, row, b'p', out)?;
-                        shown = true;
                     }
                 }
                 // The line that a command leaves says more than how many it changed.
-                if !shown && !note.is_empty() {
+                if !self.shown && !note.is_empty() {
                     writeln!(out, "{note}").map_err(|_| WRITE)?;
                 }
             }

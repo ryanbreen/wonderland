@@ -86,6 +86,38 @@ fn scan(s: &mut &[u8], delim: u8, pattern: bool, magic: bool, ex: bool) -> Resul
     Ok((part, false))
 }
 
+/// What a backslash and a letter mean in Vim's patterns (pattern.txt, character classes),
+/// where a POSIX expression has no word for it.
+fn atom(c: u8) -> Result<Option<&'static [u8]>> {
+    Ok(Some(match c {
+        b'd' => b"[0-9]",
+        b'D' => b"[^0-9]",
+        b'x' => b"[0-9A-Fa-f]",
+        b'X' => b"[^0-9A-Fa-f]",
+        b'o' => b"[0-7]",
+        b'O' => b"[^0-7]",
+        b'a' => b"[A-Za-z]",
+        b'A' => b"[^A-Za-z]",
+        b'h' => b"[A-Za-z_]",
+        b'H' => b"[^A-Za-z_]",
+        b'l' => b"[a-z]",
+        b'L' => b"[^a-z]",
+        b'u' => b"[A-Z]",
+        b'U' => b"[^A-Z]",
+        b's' => b"[ \t]",
+        b'S' => b"[^ \t]",
+        b't' => b"\t",
+        b'r' => b"\r",
+        b'e' => b"\x1b",
+        b'=' => b"\\?",
+        b'm' => b"",
+        b'v' | b'V' | b'M' | b'n' | b'z' | b'_' | b'%' | b'@' | b'&' => return Err(VIM_PATTERN),
+        _ => return Ok(None),
+    }))
+}
+const VIM_PATTERN: &str =
+    "Not supported in a pattern: \\v, \\V, \\M, \\n, \\z, \\_, \\%, \\@, and \\&";
+
 impl Editor {
     pub(crate) fn pattern_field(&self, s: &mut &[u8], delim: u8) -> Result<(Vec<u8>, bool)> {
         if !self.options.ex {
@@ -185,16 +217,28 @@ impl Editor {
         let mut fold = icase.unwrap_or(fold);
         let mut text = Vec::new();
         if self.options.ex {
-            // Vim's \\c and \\C anywhere in a pattern say whether case counts.
             let mut rest = p;
             while let Some((&b, tail)) = rest.split_first() {
-                let pair = (b == b'\\').then(|| tail.first()).flatten();
-                match pair {
-                    Some(c @ (b'c' | b'C')) => fold = *c == b'c',
-                    Some(&c) => text.extend([b, c]),
-                    None => text.push(b),
+                rest = tail;
+                if b == b'[' {
+                    bracket(&mut rest)?;
+                    text.push(b);
+                    text.extend_from_slice(&tail[..tail.len() - rest.len()]);
+                    continue;
                 }
-                rest = &rest[1 + usize::from(pair.is_some())..];
+                let Some((&c, after)) = tail.split_first().filter(|_| b == b'\\') else {
+                    text.push(b);
+                    continue;
+                };
+                rest = after;
+                match c {
+                    // Anywhere in a pattern these say whether case counts.
+                    b'c' | b'C' => fold = c == b'c',
+                    _ => match atom(c)? {
+                        Some(atom) => text.extend_from_slice(atom),
+                        None => text.extend([b, c]),
+                    },
+                }
             }
         }
         Regex::new_bytes(

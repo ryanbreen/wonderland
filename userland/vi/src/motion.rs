@@ -557,7 +557,11 @@ impl Visual {
         } else if below > bottom {
             let lines = below - bottom;
             self.top = if lines > height.div_ceil(2) {
-                let middle = if lines <= height + 1 { height } else { height - 1 } / 2;
+                let middle = if lines <= height + 1 {
+                    height
+                } else {
+                    height - 1
+                } / 2;
                 let last = (end + 1).saturating_sub(height).max(1);
                 here.row.saturating_sub(middle).clamp(1, last)
             } else {
@@ -826,7 +830,9 @@ impl Visual {
                 p.col = last_text(self.line(p.row));
                 shape = Inclusive;
             }
-            (0, 2 | 4 | 5 | 6 | 21 | 25) if op.is_none() => p = self.scroll_screen(keys.1, count)?,
+            (0, 2 | 4 | 5 | 6 | 21 | 25) if op.is_none() => {
+                p = self.scroll_screen(keys.1, count)?
+            }
             (0 | b'g', b'j' | b'k') | (0, 10 | 14 | 16) => {
                 let up = matches!(keys.1, b'k' | 16);
                 if p.row == if up { 1 } else { self.end() } {
@@ -1023,7 +1029,11 @@ impl Visual {
         let line = self.line(found.row);
         let shift = |mut col: usize, n: isize| {
             for _ in 0..n.unsigned_abs() {
-                col = if n < 0 { prev(line, col) } else { next(line, col) };
+                col = if n < 0 {
+                    prev(line, col)
+                } else {
+                    next(line, col)
+                };
             }
             col
         };

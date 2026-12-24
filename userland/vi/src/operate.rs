@@ -172,7 +172,10 @@ impl Visual {
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
-                    (Pos::new(from.row, 0), Pos::new(to.row, self.line(to.row).len()))
+                    (
+                        Pos::new(from.row, 0),
+                        Pos::new(to.row, self.line(to.row).len()),
+                    )
                 } else {
                     (from, to)
                 };
@@ -220,7 +223,11 @@ impl Visual {
             }
             self.pos.col = indent.len();
             self.insertion.indented = !indent.is_empty();
-            let count = if self.editor.buffer.is_empty() { 0 } else { rows };
+            let count = if self.editor.buffer.is_empty() {
+                0
+            } else {
+                rows
+            };
             self.editor
                 .buffer
                 .edit(from.row - 1, count, vec![indent.into()])?;
@@ -256,7 +263,11 @@ impl Visual {
         (from.row..=to.row)
             .map(|row| {
                 let line = self.line(row);
-                let lo = if !lines && row == from.row { from.col } else { 0 };
+                let lo = if !lines && row == from.row {
+                    from.col
+                } else {
+                    0
+                };
                 let hi = if !lines && row == to.row {
                     to.col
                 } else {
@@ -405,10 +416,9 @@ impl Visual {
                 (text.to_vec(), shape)
             }
         };
-        if found.1 == RegisterShape::Chars && found.0.iter().all(|line| line.is_empty()) {
-            if found.0.len() < 2 {
-                return Err("Nothing in the register");
-            }
+        let empty = found.0.len() < 2 && found.0.iter().all(|line| line.is_empty());
+        if found.1 == RegisterShape::Chars && empty {
+            return Err("Nothing in the register");
         }
         Ok(found)
     }
@@ -509,7 +519,11 @@ impl Visual {
             changed.push(Text::from(text));
         }
         let old = data.len().min(self.end() + 1 - row);
-        let old = if self.editor.buffer.is_empty() { 0 } else { old };
+        let old = if self.editor.buffer.is_empty() {
+            0
+        } else {
+            old
+        };
         self.editor.buffer.edit(row - 1, old, changed)?;
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)
@@ -684,12 +698,7 @@ impl Visual {
         out
     }
 
-    pub(crate) fn operate_block(
-        &mut self,
-        op: u8,
-        block: Block,
-        n: usize,
-    ) -> Result<()> {
+    pub(crate) fn operate_block(&mut self, op: u8, block: Block, n: usize) -> Result<()> {
         let rows = block.top..=block.bottom;
         let columns = self.columns();
         let corner = |vi: &Self| {
@@ -793,11 +802,7 @@ impl Visual {
     }
 
     /// The commands that act on a selection. Returns whether this was one.
-    pub(crate) fn selection_command(
-        &mut self,
-        keys: Keys,
-        count: usize,
-    ) -> Result<bool> {
+    pub(crate) fn selection_command(&mut self, keys: Keys, count: usize) -> Result<bool> {
         let Some((anchor, shape)) = self.anchor else {
             return Ok(false);
         };
@@ -878,9 +883,8 @@ impl Visual {
                 if matches!(op, b'I' | b'A') {
                     self.set_place(from);
                     let columns = self.columns();
-                    let reached = |&row: &usize| {
-                        op == b'A' || columns.width(self.line(row)) >= block.left
-                    };
+                    let reached =
+                        |&row: &usize| op == b'A' || columns.width(self.line(row)) >= block.left;
                     let rows = (block.top..=block.bottom).filter(reached).collect();
                     let edge = match op {
                         b'I' => Edge::Column(block.left),
@@ -917,7 +921,11 @@ impl Visual {
                 };
                 let row = if op == b'I' { from.row } else { end.row };
                 // A repeat inserts at the cursor, or after it if this one moved on.
-                let again = if op == b'A' && col > 0 && !to_end { b'a' } else { b'i' };
+                let again = if op == b'A' && col > 0 && !to_end {
+                    b'a'
+                } else {
+                    b'i'
+                };
                 self.keys = vec![Key::Byte(again)];
                 self.size = Some(Size {
                     shape: Shape::Exclusive,
@@ -928,7 +936,11 @@ impl Visual {
                 self.begin(n, false);
             }
             _ => {
-                let to = if lines || op == b'!' { end } else { self.selection_end(end) };
+                let to = if lines || op == b'!' {
+                    end
+                } else {
+                    self.selection_end(end)
+                };
                 self.operate(op, from, to, lines, false)?;
             }
         }
@@ -971,7 +983,9 @@ impl Visual {
                 let start = if rows == 0 { from.col } else { 0 };
                 let last = columns.width(&line[..next(line, end.col.min(line.len()))]);
                 let past = usize::from(end.col >= line.len());
-                (last + past).saturating_sub(columns.width(&line[..start])).max(1)
+                (last + past)
+                    .saturating_sub(columns.width(&line[..start]))
+                    .max(1)
             }
         };
         Size {
@@ -1021,8 +1035,16 @@ impl Visual {
                 new.extend_from_slice(&line[part.end..]);
             } else {
                 let lines = shape == Shape::Lines;
-                let lo = if !lines && row == from.row { from.col } else { 0 };
-                let hi = if !lines && row == to.row { to.col } else { line.len() };
+                let lo = if !lines && row == from.row {
+                    from.col
+                } else {
+                    0
+                };
+                let hi = if !lines && row == to.row {
+                    to.col
+                } else {
+                    line.len()
+                };
                 new = line[..lo].to_vec();
                 new.extend(with.repeat(line[lo..hi].units().count()));
                 new.extend_from_slice(&line[hi..]);
@@ -1037,7 +1059,10 @@ impl Visual {
             .collect();
         self.pos = match shape {
             Shape::Lines => Pos::new(from.row, 0),
-            Shape::Block => Pos::new(block.top, self.columns().reach(self.line(from.row), block.left).0),
+            Shape::Block => Pos::new(
+                block.top,
+                self.columns().reach(self.line(from.row), block.left).0,
+            ),
             _ => from,
         };
         self.set_place(self.pos);
@@ -1045,14 +1070,7 @@ impl Visual {
     }
 
     /// Put a register in the place of a selection.
-    fn put_over(
-        &mut self,
-        from: Pos,
-        end: Pos,
-        shape: Shape,
-        n: usize,
-        keep: bool,
-    ) -> Result<()> {
+    fn put_over(&mut self, from: Pos, end: Pos, shape: Shape, n: usize, keep: bool) -> Result<()> {
         let name = self.register.take().unwrap_or(b'"');
         // With an empty register, this only deletes.
         let nothing = |_| (vec![Text::from(&b""[..])], RegisterShape::Chars);
@@ -1102,8 +1120,14 @@ impl Visual {
                 }
                 self.put_text(&data, kind, last, n, false)
             } else {
-                let row = if self.editor.buffer.is_empty() { 0 } else { from.row - 1 };
-                self.editor.buffer.edit(row, 0, vec![Text::from(&b""[..])])?;
+                let row = if self.editor.buffer.is_empty() {
+                    0
+                } else {
+                    from.row - 1
+                };
+                self.editor
+                    .buffer
+                    .edit(row, 0, vec![Text::from(&b""[..])])?;
                 self.pos = Pos::new(row + 1, 0);
                 self.put_text(&data, kind, false, n, false)
             }

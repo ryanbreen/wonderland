@@ -200,12 +200,17 @@ fn keys_match_vim() {
             ex: true,
             ..Default::default()
         });
-        ed.open(doc.as_os_str().as_bytes(), &mut io::sink()).unwrap();
+        ed.open(doc.as_os_str().as_bytes(), &mut io::sink())
+            .unwrap();
         ed.buffer.focus(line.parse().unwrap());
         let mut vi = Visual::new(ed);
         if !options.is_empty() {
             vi.editor
-                .command(format!("set {options}").as_bytes(), &mut io::empty(), &mut io::sink())
+                .command(
+                    format!("set {options}").as_bytes(),
+                    &mut io::empty(),
+                    &mut io::sink(),
+                )
                 .unwrap();
         }
         vi.frame(24, 80, None);

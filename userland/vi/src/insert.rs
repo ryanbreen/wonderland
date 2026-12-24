@@ -715,9 +715,7 @@ impl Visual {
                 // Back to the place before, which can be inside a tab.
                 let columns = self.columns();
                 let wanted = (columns.width(before) - 1) / step * step;
-                while start > 0
-                    && blank(&line[start - 1])
-                    && columns.width(&line[..start]) > wanted
+                while start > 0 && blank(&line[start - 1]) && columns.width(&line[..start]) > wanted
                 {
                     start -= 1;
                 }
@@ -750,7 +748,11 @@ impl Visual {
         } else if !one && (start.row < p.row || self.editor.flag("autoindent")) {
             // The indent of a new line was not typed.
             let blanks = line.iter().take_while(|b| blank(b)).count();
-            if blanks < p.col { blanks } else { 0 }
+            if blanks < p.col {
+                blanks
+            } else {
+                0
+            }
         } else {
             0
         };

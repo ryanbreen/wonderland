@@ -33,7 +33,11 @@ const OPTIONS: &[Entry] = &[
     ("magic", "", Flag(true)),
     ("mesg", "", Flag(true)),
     ("number", "nu", Flag(false)),
-    ("paragraphs", "para", Text(b"IPLPPPQPP TPHPLIPpLpItpplpipbp")),
+    (
+        "paragraphs",
+        "para",
+        Text(b"IPLPPPQPP TPHPLIPpLpItpplpipbp"),
+    ),
     ("paste", "", Flag(false)),
     ("prompt", "", Flag(true)),
     ("readonly", "ro", Flag(false)),

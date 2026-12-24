@@ -32,12 +32,14 @@ fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
             _ => return Err("Invalid command suffix"),
         }
     }
-    Ok((first.is_some() || !s.is_empty()).then_some(match (list, numbered) {
-        (true, true) => NUMBERED_LIST,
-        (true, false) => b'l',
-        (false, true) => b'n',
-        (false, false) => b'p',
-    }))
+    Ok(
+        (first.is_some() || !s.is_empty()).then_some(match (list, numbered) {
+            (true, true) => NUMBERED_LIST,
+            (true, false) => b'l',
+            (false, true) => b'n',
+            (false, false) => b'p',
+        }),
+    )
 }
 fn ex_command(s: &mut &[u8]) -> Result<u8> {
     // Unique short forms for the line commands in POSIX ex.
@@ -156,9 +158,14 @@ impl Editor {
             self.checkpoint()?;
             let text = &self.buffer.lines[i - 1].text;
             if self.numbered || matches!(how, b'n' | b'#' | NUMBERED_LIST) {
-                // Number field observed in the ex number capture.
+                // Measured: a script has wider numbers than a terminal.
                 if self.options.ex {
-                    write!(out, "{i:7} ")
+                    let width = if self.options.script {
+                        7
+                    } else {
+                        self.buffer.len().to_string().len().max(3)
+                    };
+                    write!(out, "{i:width$} ")
                 } else {
                     write!(out, "{i}\t")
                 }
@@ -189,6 +196,7 @@ impl Editor {
             out.write_all(b"\n").map_err(|_| WRITE)?;
         }
         self.buffer.dot = hi;
+        self.shown = true;
         Ok(())
     }
     fn global(
@@ -330,7 +338,10 @@ impl Editor {
         let dot = self.buffer.dot;
         let len = self.buffer.len();
         let (mut lo, mut hi) = range.unwrap_or((dot, dot));
-        if s.is_empty() {
+        if s.is_empty() || ex && s.starts_with(b"|") {
+            if let Some(rest) = s.strip_prefix(b"|") {
+                *next = Some(rest);
+            }
             let n = range.map_or(dot + 1, |r| r.1);
             return self.print(n, n, b'p', out);
         }
@@ -578,6 +589,8 @@ impl Editor {
                 }
             }
             b's' | b'&' => print = self.substitute(lo, hi, s, input, out)?,
+            // The last substitution, with the last pattern of any command.
+            b'~' if ex => print = self.substitute(lo, hi, &[b"r", s].concat(), input, out)?,
             b'V' | b'O' if ex && !self.options.script && !self.in_global => {
                 if !s.trim_ascii().is_empty() {
                     return Err("Invalid visual command");
@@ -624,8 +637,9 @@ impl Editor {
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,
             b'U' if ex => self.tag(s.trim_ascii(), force)?,
-            b'J' if ex => writeln!(out, "Wonderland ex {}", self.options.version)
-                .map_err(|_| WRITE)?,
+            b'J' if ex => {
+                writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
+            }
             b'H' if ex => {
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
@@ -667,7 +681,14 @@ impl Editor {
                 }
                 print = suffix(s)?;
                 self.shift(lo, hi, cmd == b'>')?;
-                self.note(hi - lo + 1, if cmd == b'>' { ">ed 1 time" } else { "<ed 1 time" });
+                self.note(
+                    hi - lo + 1,
+                    if cmd == b'>' {
+                        ">ed 1 time"
+                    } else {
+                        "<ed 1 time"
+                    },
+                );
                 self.buffer.focus(hi);
             }
             4 if ex => {
@@ -743,7 +764,10 @@ impl Editor {
                 let how = self.print_suffix(s)?.unwrap_or(b'p');
                 self.print(start, end, how, out)?;
             }
-            _ => return Err(UNKNOWN),
+            _ => {
+                self.detail = line.trim_ascii().to_vec();
+                return Err(UNKNOWN);
+            }
         }
         if let Some(how) = print {
             let n = self.buffer.dot;

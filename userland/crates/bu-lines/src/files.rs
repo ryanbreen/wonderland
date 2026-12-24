@@ -322,8 +322,10 @@ impl Editor {
             self.alternate = self.name.clone();
         }
         self.toggle = false;
-        self.buffer
-            .load(data, !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"));
+        self.buffer.load(
+            data,
+            !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
+        );
         self.renamed = false;
         if self.options.ex || !name.starts_with(b"!") {
             self.name = name.to_vec()

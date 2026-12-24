@@ -209,7 +209,10 @@ impl Editor {
             let mut found = 0;
             while let Some(hit) = re.find_at_bytes(text, at).map_err(|_| "Invalid pattern")? {
                 found += 1;
-                let step = text[hit.end..].units().next().map_or(1, |unit| unit.width());
+                let step = text[hit.end..]
+                    .units()
+                    .next()
+                    .map_or(1, |unit| unit.width());
                 at = hit.end + if hit.is_empty() { step } else { 0 };
                 if !all || at >= text.len() {
                     break;
@@ -221,7 +224,8 @@ impl Editor {
         if matches == 0 {
             return if quiet { Ok(None) } else { Err(NO_MATCH) };
         }
-        let plural = |n: usize, one: &'static str, more: &'static str| if n == 1 { one } else { more };
+        let plural =
+            |n: usize, one: &'static str, more: &'static str| if n == 1 { one } else { more };
         writeln!(
             out,
             "{matches} {} on {lines} {}",

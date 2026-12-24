@@ -235,7 +235,10 @@ impl Visual {
         }
         let id = self.editor.buffer.line_id(self.pos.row);
         let changed = self.changed_line().is_some();
-        let known = self.watched.as_ref().is_some_and(|saved| Some(saved.0) == id);
+        let known = self
+            .watched
+            .as_ref()
+            .is_some_and(|saved| Some(saved.0) == id);
         if !known || !changed && !self.inserting {
             // The first typed byte creates line one in an empty buffer.
             let before = if self.inserting && self.watched.is_none() {
@@ -506,7 +509,11 @@ impl Visual {
         let lines = prefix == b'\'';
         let col = if lines { first(self.line(row)) } else { col };
         let p = self.clamp(Pos::new(row, col), false);
-        let shape = if lines { Shape::Lines } else { Shape::Exclusive };
+        let shape = if lines {
+            Shape::Lines
+        } else {
+            Shape::Exclusive
+        };
         let start = self.pos;
         self.apply(op, p, shape, !lines)?;
         if op.is_none() {
@@ -629,8 +636,10 @@ impl Visual {
         let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
         self.apply(op, p, shape, numbered)?;
         if op.is_none()
-            && (matches!(keys, (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L'))
-                || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
+            && (matches!(
+                keys,
+                (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L')
+            ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
                 || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o')))
         {
             self.context(start);
@@ -639,7 +648,12 @@ impl Visual {
     }
 
     /// The commands of command mode that are not motions. Returns whether this was one.
-    fn normal_command(&mut self, keys: Keys, count: usize, out: &mut dyn io::Write) -> Result<bool> {
+    fn normal_command(
+        &mut self,
+        keys: Keys,
+        count: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<bool> {
         let n = count.max(1);
         let k = keys.1;
         match keys {
@@ -851,7 +865,9 @@ impl Visual {
         let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
         let name = &line[line.iter().take_while(|b| range(b)).count()..];
         let substitute = name.first() == Some(&b'&')
-            || name.strip_prefix(b"s").is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')));
+            || name
+                .strip_prefix(b"s")
+                .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')));
         self.editor.buffer.place_there(substitute);
         match line.trim_ascii() {
             b"u" | b"un" | b"undo" => return self.travel(true),
@@ -862,10 +878,7 @@ impl Visual {
             }
             _ => (),
         }
-        let old = (
-            self.editor.buffer.current(),
-            self.editor.buffer.revision(),
-        );
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let name = self.editor.current_name().to_vec();
         let result = self.editor.command(line, &mut io::empty(), out);
         let note = self.editor.take_note();

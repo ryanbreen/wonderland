@@ -26,7 +26,8 @@ use std::{
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
-  -c COMMAND   run COMMAND before reading standard input
+  -c COMMAND   run COMMAND once the first file is open
+  +COMMAND     the same; +LINE goes to that line
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
   -R           require an explicit override to write the current file
