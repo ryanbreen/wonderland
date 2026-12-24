@@ -37,6 +37,8 @@
     {"id": "catalog-one-form", "argv": ["hello", "hellos", "2"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale"}},
     {"id": "catalog-big-endian", "argv": ["%d file", "%d files", "22"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "big", "LANGUAGE": "pl"}},
     {"id": "catalog-cut", "argv": ["%d file", "%d files", "0"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "cut"}},
+    {"id": "charset-output", "argv": ["%d file", "%d files", "12"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANGUAGE": "pl", "OUTPUT_CHARSET": "ISO-8859-2"}},
+    {"id": "charset-output-ascii", "argv": ["%d file", "%d files", "12"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANGUAGE": "pl", "OUTPUT_CHARSET": "ASCII"}},
     {"id": "help", "argv": ["--help"], "source": "manual"},
     {"id": "version", "argv": ["--version"], "source": "manual"}
   ]

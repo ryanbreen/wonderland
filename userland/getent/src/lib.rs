@@ -190,6 +190,16 @@ fn all_hosts(data: &[u8], out: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
+/// An IPv4 address with fewer than four parts, or with leading zeros, which is
+/// a name for itself. A whole address has its name looked up.
+fn numbers(key: &[u8]) -> Option<Ipv4Addr> {
+    let written = key.iter().all(|b| b.is_ascii_digit() || *b == b'.');
+    if !written || bu_inet::parse_ip(key).is_some() {
+        return None;
+    }
+    bu_inet::inet_aton(key)
+}
+
 fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> {
     let mut hosts = data.split(|b| *b == b'\n').filter_map(Host::read);
     if let Some(ip) = bu_inet::parse_ip(key) {
@@ -305,7 +315,10 @@ fn lookup_with_dns(
     for &key in keys {
         let mut found = false;
         if db == "hosts" {
-            found = file_host(data, key, out)? || dns_host(key, servers, out)?;
+            found = match numbers(key) {
+                Some(ip) => print_host(ip.into(), &[key], out).map(|()| true)?,
+                None => file_host(data, key, out)? || dns_host(key, servers, out)?,
+            };
         } else {
             for line in lines.clone() {
                 if print_record(db, line, Some(key), out)? {
@@ -534,6 +547,21 @@ mod tests {
         out.clear();
         assert_eq!(lookup("hosts", data, &[b"a"], &mut out).unwrap(), 0);
         assert_eq!(out, b"127.0.0.2       a\n127.0.0.3       a\n");
+    }
+    #[test]
+    fn short_addresses_are_their_own_names() {
+        let data = b"127.0.0.1 localhost\n";
+        for (key, status, expected) in [
+            ("127.1", 0, "127.0.0.1       127.1\n"),
+            ("0177.0.0.1", 0, "127.0.0.1       0177.0.0.1\n"),
+            ("127.0.0.1", 0, "127.0.0.1       localhost\n"),
+            ("127.1.", 2, ""),
+            ("0x7f.1", 2, ""),
+        ] {
+            let mut out = Vec::new();
+            let found = lookup("hosts", data, &[key.as_bytes()], &mut out).unwrap();
+            assert_eq!((found, &out[..]), (status, expected.as_bytes()), "{key}");
+        }
     }
     /// The original's answers for these files in the Debian 13 image.
     #[test]
