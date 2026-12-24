@@ -19,6 +19,7 @@ mod plan;
 mod report;
 mod request;
 mod route;
+mod sign;
 mod store;
 mod table;
 mod trace;

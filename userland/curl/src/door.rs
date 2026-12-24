@@ -191,15 +191,17 @@ pub(crate) struct Pass {
     pub(crate) firm: bool,
     /// Whether the request leaves its body out, for the next one.
     pub(crate) empty: bool,
+    /// Fields that a signature needs.
+    pub(crate) more: Vec<(Vec<u8>, Vec<u8>)>,
 }
 impl Door {
-    pub(crate) fn server(opts: &Options, url: &Url, login: Option<Login>) -> Result<Self> {
+    pub(crate) fn server(opts: &Options, url: &Url, login: Option<Login>) -> Self {
         let ways = Ways::server(opts);
         let mut auth = Auth::new(url.clone(), login.clone());
         if ways.only() == Some(Way::Basic) {
-            auth.start_basic().map_err(|_| BAD)?;
+            auth.send_basic();
         }
-        Ok(Self::new(ways, login, Plain::Server(Box::new(auth))))
+        Self::new(ways, login, Plain::Server(Box::new(auth)))
     }
     pub(crate) fn proxy(opts: &Options, login: Login) -> Self {
         let gate = Gate::new(login.clone());
@@ -270,6 +272,7 @@ impl Door {
             field: text.map(|text| [b"NTLM ", &auth::base64(&text)[..]].concat()),
             firm: true,
             empty,
+            ..Pass::default()
         })
     }
     /// Take a refusal, and tell whether another request can do better.
@@ -322,12 +325,10 @@ impl Door {
         }
         self.asked = true;
         match &mut self.plain {
-            Plain::Server(auth) => auth.start_basic().is_ok(),
-            Plain::Proxy(gate) => {
-                gate.start_basic();
-                true
-            }
+            Plain::Server(auth) => auth.send_basic(),
+            Plain::Proxy(gate) => gate.start_basic(),
         }
+        true
     }
 }
 

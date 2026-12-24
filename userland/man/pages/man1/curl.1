@@ -365,6 +365,29 @@ It takes two more requests on the same connection, and the first of them leaves
 out the body of a POST or PUT. The connection then belongs to that user, so other logins get their own.
 NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
 poorly: whoever records the exchange can try passwords against it.
+.TP
+.B \-\-aws\-sigv4 MAKER[:MAKER2[:REGION[:SERVICE]]]
+Sign the request in place of a login, with version 4 of Amazon's signatures.
+.B \-u
+gives the access key and the secret key. An empty value stands for aws:amz, and
+MAKER2, which names the fields, is MAKER unless it is given. A host such as
+.I SERVICE.REGION.example.com
+gives the parts that are missing.
+.IP
+The signature covers the method, the path, the query, the host, the fields of
+.BR \-H ,
+and the body of
+.BR \-d .
+What
+.B \-T
+or
+.B \-F
+sends stays out of it. The request tells the service s3 so, and other services
+refuse it. An X\-Amz\-Date field of your own sets the time, and an
+X\-Amz\-Content\-Sha256 field the digest of the body. For a temporary key, give
+the X\-Amz\-Security\-Token field.
+.B \-\-path\-as\-is
+does not go with a signature.
 Credentials apply only to the original scheme, host, and port.
 Redirects cannot select another login.
 .TP
@@ -650,13 +673,13 @@ server says that it did not take it. No option turns this off. A run of curl wit
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
-HTTP/3, logins with Negotiate, Kerberos, SRP, or AWS signatures, alternative
+HTTP/3, logins with Negotiate, Kerberos, or SRP, alternative
 services, name servers of one's own choice, DNS over HTTPS, HTTPS proxies, FTP
 over TLS, private keys with a password, and certificate revocation lists have no
 support. The options below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-aws\-sigv4, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
 Unsupported.
 .TP
 .B \-\-proxy\-crlfile, \-\-proxy\-http2, \-\-proxy\-negotiate, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser

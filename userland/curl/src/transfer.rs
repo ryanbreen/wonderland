@@ -12,7 +12,7 @@ use super::{
     reason,
     report::Report,
     request::{self, Ask},
-    route, split,
+    route, sign, split,
     store::{self, Strict},
     trace, Error, Payload, Result, BAD,
 };
@@ -699,7 +699,7 @@ impl Try<'_, '_> {
         let login = login::login(opts, &origin)?;
         let bearer = opts.has("oauth2-bearer");
         let user = login.clone().filter(|_| !bearer);
-        let mut door = Door::server(opts, &origin, user.clone())?;
+        let mut door = Door::server(opts, &origin, user.clone());
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = Speech::read(opts);
@@ -813,7 +813,19 @@ impl Try<'_, '_> {
                 Some(gate) => gate.pass(&mut line.entry, &url, what)?,
                 None => Pass::default(),
             };
-            let pass = door.pass(&mut line.login, &url, what)?;
+            // A signature takes the place of every login.
+            let signs = opts.has("aws-sigv4");
+            let pass = match login.as_ref().filter(|_| signs && trusted) {
+                Some(login) if !bearer => {
+                    let login = (&login.user[..], &login.password[..]);
+                    sign::pass(opts, &url, login, verb, body, tag.as_deref(), now())?
+                }
+                _ if signs && bearer && trusted => {
+                    sign::pass(opts, &url, (b"", b""), verb, body, tag.as_deref(), now())?
+                }
+                _ if signs => Pass::default(),
+                _ => door.pass(&mut line.login, &url, what)?,
+            };
             if door.binds(&url) {
                 line.owner = door.owner(&url);
             }
@@ -913,7 +925,7 @@ impl Try<'_, '_> {
             let next = next.filter(|_| follows);
             let mut again = false;
             match status {
-                401 => again = door.refused(&mut line.login, &url, &reply),
+                401 if !signs => again = door.refused(&mut line.login, &url, &reply),
                 _ => line.login.passed(),
             }
             match (status, gate.as_mut().filter(|_| proxied)) {
@@ -949,7 +961,7 @@ impl Try<'_, '_> {
                 }
                 self.secured(&mut next);
                 if opts.has("location-trusted") && !url.allows(&next, false) {
-                    door = Door::server(opts, &next, user.clone())?;
+                    door = Door::server(opts, &next, user.clone());
                 }
                 if auto {
                     let own = Parts {

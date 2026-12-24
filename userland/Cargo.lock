@@ -2674,6 +2674,7 @@ dependencies = [
  "bu-ftp",
  "bu-http",
  "bu-inet",
+ "bu-mac",
  "bu-ntlm",
  "bu-roff",
  "bu-sys",
