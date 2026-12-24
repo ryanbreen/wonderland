@@ -1,0 +1,13 @@
+GET http://h.test/ntlm HTTP/1.1
+Host: h.test
+Proxy-Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Accept: */*
+Proxy-Connection: Keep-Alive
+
+connection 1, request 2
+GET http://h.test/ntlm HTTP/1.1
+Host: h.test
+Proxy-Authorization: NTLM answer of \u, proved
+Accept: */*
+Proxy-Connection: Keep-Alive
+
