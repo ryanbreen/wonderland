@@ -1,0 +1,105 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "proc"
+    },
+    {
+      "kind": "directory",
+      "path": "proc/net"
+    },
+    {
+      "kind": "directory",
+      "path": "parts"
+    },
+    {
+      "kind": "directory",
+      "path": "more"
+    },
+    {
+      "kind": "file",
+      "path": "interfaces",
+      "text": "# The files of this fixture, one of them absent\nsource parts/*.cfg\nsource \"$NAME\"\nsource 'par'ts/none\nsource-directory more\nno-scripts quiet\nno-auto-down e2\n\nauto e0 \\\n  child\nauto e2 nosuch\nallow-hotplug e2 e0.5\n\niface e0 inet static\n  address 192.0.2.5/24\n  gateway 192.0.2.1\n  metric 5\n  pointopoint 192.0.2.7\n  hwaddress ether 02:00:00:00:00:01\n  mtu 1400\n  scope link\n  broadcast -\n  description uplink\n  pre-up echo a \\\n     b\n  up echo c\n  post-up echo d\n  down echo e\n  pre-down echo f\n  post-down echo g\niface e0 inet6 static\n  address 2001:db8::5\n  netmask 64\n  gateway fe80::1\n  metric 9\n  hwaddress 02:00:00:00:00:02\n  mtu 1400\n  accept_ra 0\n  autoconf 1\n  privext 2\n  scope site\n  preferred-lifetime 0\n  dad-attempts 0\n\niface e0.5 inet manual\n  mtu 1300\niface e0:1 inet static\n  address 10.0.0.1\niface base inet static\n  address 198.51.100.4\n  netmask 255.255.255.128\n  up echo base\niface child inherits base\n  mtu 1300\n  up echo child\niface lone inet static\n  netmask 24\niface quiet inet manual\n"
+    },
+    {
+      "kind": "file",
+      "path": "parts/one.cfg",
+      "text": "iface e1 inet6 auto\n  privext 1\niface e1 inet dhcp\n"
+    },
+    {
+      "kind": "file",
+      "path": "parts/two.cfg",
+      "text": "source ../named\niface e2 inet6 dhcp\n  accept_ra 2\niface e2 inet6 manual\n  mtu 1280\n"
+    },
+    {
+      "kind": "file",
+      "path": "parts/bad.cfg",
+      "text": "iface e3 inet manual\n  stray\n"
+    },
+    {
+      "kind": "file",
+      "path": "parts/skipped",
+      "text": "iface e4 inet manual\n"
+    },
+    {
+      "kind": "file",
+      "path": "named",
+      "text": "iface e5 inet6 loopback\niface e5 inet bootp\niface e5 inet ppp\n  provider p\niface e5 inet ipv4ll\n"
+    },
+    {
+      "kind": "file",
+      "path": "more/five",
+      "text": "iface e6 inet wvdial\n"
+    },
+    {
+      "kind": "file",
+      "path": "more/six.cfg",
+      "text": "iface e7 inet manual\n"
+    },
+    {
+      "kind": "file",
+      "path": "wrong",
+      "text": "iface e0 inet manual\n  mtu 1400\n\nmystery e0\n"
+    },
+    {
+      "kind": "file",
+      "path": "maps",
+      "text": "mapping e*\n  script /bin/echo\nmapping f*\n  script /usr/bin/false\n  map a b\nmapping g*\n  script /nosuch\niface e0 inet manual\n"
+    },
+    {
+      "kind": "file",
+      "path": "names",
+      "text": "rename e0=e1 zz=e2\niface e1 inet manual\nauto /zz*\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate",
+      "text": "e0=e0\nchild=child\ne2=e2\ngone=gone\nlo=lo\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.e0",
+      "text": "e0\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.child",
+      "text": "child\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.e2",
+      "text": "e2\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.gone",
+      "text": "gone\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.lo",
+      "text": "lo\n"
+    }
+  ]
+}

@@ -4,7 +4,7 @@ use super::{
     lex::word,
     log::*,
     options::*,
-    program, socket, terminal, Context, Family,
+    program, socket, terminal, waited, Context, Family,
 };
 use std::{
     ffi::OsStr,
@@ -565,6 +565,14 @@ fn open_error(name: &[u8], flags: u32, e: io::Error) -> Failure {
     ))
 }
 
+/// Open a FIFO or a device, which can wait for its other end.
+fn open_special(ctx: &mut Context, file: &Path, how: &OpenOptions) -> Result<io::Result<File>> {
+    let (file, how) = (file.to_owned(), how.clone());
+    let opened = waited(move || how.open(file));
+    ctx.check()?;
+    Ok(opened)
+}
+
 fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
     let name = &a.words[0];
@@ -626,10 +634,14 @@ fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     if truncate {
         flags |= 0o1000;
     }
-    let opened = how
-        .custom_flags(bu_sys::terminal::O_NOCTTY as i32)
-        .open(file)
-        .map_err(|e| open_error(name, flags, e))?;
+    how.custom_flags(bu_sys::terminal::O_NOCTTY as i32);
+    let special = kind.is_some_and(|k| k.is_fifo() || k.is_char_device());
+    let opened = if special {
+        open_special(ctx, file, &how)?
+    } else {
+        how.open(file)
+    }
+    .map_err(|e| open_error(name, flags, e))?;
     let meta = opened.metadata()?;
     if truncate && write && meta.is_file() {
         opened.set_len(0)?;
@@ -733,11 +745,12 @@ fn pipe(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         Notice,
         format!("opening FIFO \"{}\" for reading and writing", show(name)),
     );
-    let get = |read: bool, write: bool| {
-        let opened = File::options()
-            .read(read)
+    let mut get = |read: bool, write: bool| {
+        let mut how = OpenOptions::new();
+        how.read(read)
             .write(write)
-            .open(file)
+            .custom_flags(bu_sys::terminal::O_NOCTTY as i32);
+        let opened = open_special(ctx, file, &how)?
             .map_err(|e| open_error(name, if read && write { 2 } else { u32::from(write) }, e))?;
         let kind = opened.metadata()?.file_type();
         if write && (kind.is_file() || kind.is_block_device()) {

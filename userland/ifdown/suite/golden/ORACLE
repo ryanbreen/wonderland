@@ -1,4 +1,21 @@
-all	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifdown	ifupdown 0.8.44+deb13u1
-one	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifdown	ifupdown 0.8.44+deb13u1
-unknown	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifdown	ifupdown 0.8.44+deb13u1
+all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+one	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
 static	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifdown -a --no-loopback -i interfaces --state-dir=.	ifupdown 0.8.44+deb13u1; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) after ifup applied the same static ADDR/24 stanza; the address was removed; it printed nothing and exited 0, as the golden does
+unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+stanzas	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+six	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+other-methods	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+vlan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+gone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+not-configured	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+class	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+exclude	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+overrides	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+wrong-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+no-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+vlan-exclude	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+vlan-stays	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1
+vlan-named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifdown	ifupdown 0.8.44+deb13u1

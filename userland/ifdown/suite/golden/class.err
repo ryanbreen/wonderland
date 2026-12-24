@@ -1,0 +1,3 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+run-parts /etc/network/if-down.d
+run-parts /etc/network/if-post-down.d

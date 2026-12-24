@@ -1,0 +1,34 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+
+{prog}: configuring interface e2=e2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+sysctl -q -e -w net.ipv6.conf.e2.accept_ra=2
+
+ip link set dev e2  up
+wait-for-ll6.sh
+echo 'No DHCPv6 client software found!' >&2; false
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+{prog}: configuring interface e2=e2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+if [ "$(cat /sys/class/net/e2/mtu)" -lt 1280 ]; then ip link set dev e2 mtu 1280; else sysctl -q -e -w net.ipv6.conf.e2.mtu=1280; fi
+
+ip link set dev e2 up 2>/dev/null || true
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+if test -d /sys/class/net/e0 &&         ! ip link show e0.5 >/dev/null 2>&1;     then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x5 > /sys/class/net/e0/create_child;         else             ip link set up dev e0;             ip link add link e0 name e0.5 type vlan id 5; 	fi;     fi
+
+{prog}: configuring interface e0.5=e0.5 (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip link set dev e0.5 mtu 1300
+
+ip link set dev e0.5 up 2>/dev/null || true
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+run-parts --exit-on-error --verbose /etc/network/if-up.d

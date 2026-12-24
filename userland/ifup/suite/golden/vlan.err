@@ -1,0 +1,45 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+ip link set e0 alias "uplink"
+{prog}: configuring interface e0=e0 (inet)
+echo a      b
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip addr add 192.0.2.5/255.255.255.0 broadcast 192.0.2.0 	peer 192.0.2.7 scope link dev e0 label e0
+ip link set dev e0 mtu 1400 address 02:00:00:00:00:01 up
+ ip route add default via 192.0.2.1 metric 5 dev e0 onlink 
+echo c
+echo d
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+{prog}: configuring interface e0=e0 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+sysctl -q -e -w net.ipv6.conf.e0.use_tempaddr=2
+sysctl -q -e -w net.ipv6.conf.e0.accept_ra=0
+sysctl -q -e -w net.ipv6.conf.e0.autoconf=1
+if [ "$(cat /sys/class/net/e0/mtu)" -lt 1400 ]; then ip link set dev e0 mtu 1400; else sysctl -q -e -w net.ipv6.conf.e0.mtu=1400; fi
+ip addr flush dev e0 mngtmpaddr
+ip link set dev e0 address 02:00:00:00:00:02 up
+ip -6 addr add 2001:db8::5/64 scope site dev e0 preferred_lft 0 nodad
+ ip -6 route replace default via fe80::1 metric 9 dev e0 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+if test -d /sys/class/net/e0 &&         ! ip link show e0.5 >/dev/null 2>&1;     then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x5 > /sys/class/net/e0/create_child;         else             ip link set up dev e0;             ip link add link e0 name e0.5 type vlan id 5; 	fi;     fi
+
+{prog}: configuring interface e0.5=e0.5 (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip link set dev e0.5 mtu 1300
+
+ip link set dev e0.5 up 2>/dev/null || true
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface e0:1=e0:1 (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip addr add 10.0.0.1/255.0.0.0 broadcast 10.255.255.255 	  dev e0:1 label e0:1
+ip link set dev e0:1   up
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d

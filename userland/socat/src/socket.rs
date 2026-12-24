@@ -5,7 +5,7 @@ use super::{
     channel::{within, Datagram, End, Filter, Peer, Shut},
     log::*,
     options::{integer, Options},
-    Context, Family,
+    waited, Context, Family,
 };
 use bu_inet::{
     socks::{self, Place},
@@ -82,6 +82,15 @@ fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
     })
 }
 
+/// The addresses of a name.
+fn look_up(name: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
+    if bu_inet::parse_ip(name).is_some() {
+        return bu_inet::endpoints(name, port);
+    }
+    let owned = name.to_vec();
+    waited(move || bu_inet::endpoints(&owned, port))
+}
+
 fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
     let name = host
         .strip_prefix(b"[")
@@ -91,8 +100,7 @@ fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr
         text: format!("getaddrinfo(\"{}\", \"{port}\"): {reason}", show(name)).into_bytes(),
         status: 255,
     };
-    let mut list =
-        bu_inet::endpoints(name, port).map_err(|_| failure("Name or service not known"))?;
+    let mut list = look_up(name, port).map_err(|_| failure("Name or service not known"))?;
     let four = |a: &SocketAddr| a.is_ipv4();
     match versions {
         Versions::Only(family) => {
@@ -328,7 +336,8 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
             last = Some(show(&e.text).into_owned());
             continue;
         }
-        match sys::set_remote(fd.as_fd(), address, o.time("connect-timeout")) {
+        let (own, limit) = (fd.try_clone()?, o.time("connect-timeout"));
+        match waited(move || sys::set_remote(own.as_fd(), address, limit)) {
             Ok(()) => {
                 let stream = TcpStream::from(fd);
                 let own = stream.local_addr().ok();
@@ -1030,7 +1039,10 @@ pub(super) fn local_client(ctx: &mut Context, a: &Address, way: Use) -> Result<E
         return unix_datagram(ctx, a, &name, way);
     }
     let address = name.address().map_err(|e| unix_failure(a, &name, &e))?;
-    match UnixStream::connect_addr(&address) {
+    // A listener that is behind with its connections holds this one up.
+    let connected = waited(move || UnixStream::connect_addr(&address));
+    ctx.check()?;
+    match connected {
         Ok(stream) => {
             ctx.log.say(
                 Notice,

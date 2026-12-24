@@ -2,13 +2,16 @@
 use super::{
     address::{change_directory, Address, Kind, Use},
     channel::{End, Reader, Shut, Way, Writer},
-    lex,
+    hold_signals, lex,
     log::*,
     options::Options,
     terminal, Context,
 };
 use bu_accounts::parse::{Group, Passwd};
-use bu_sys::shell::{self, Fork};
+use bu_sys::{
+    shell::{self, Fork},
+    signal::{sigaction, Sigaction, Signal, SignalSet, SIGCHLD},
+};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -284,34 +287,49 @@ fn run(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsString)>) -> 
     ))
 }
 
-/// Run a shell command and pass its status on, as system(3) does for the
-/// original, which also reports a failure.
+/// Run the command of SYSTEM and pass its status on, as system(3) does for
+/// the original, which also reports a failure.
 fn shell_command(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsString)>) -> Failure {
-    let id = match shell::fork() {
-        Ok(Fork::Child) => {
-            let mut failure = run(ctx, a, variables);
-            failure.status = 127;
-            return failure;
+    let mut child = SignalSet::default();
+    child.insert(Signal::CHLD);
+    let forked = ctx.guard().and_then(|()| {
+        let mask = hold_signals()?;
+        match shell::fork() {
+            Ok(Fork::Child) => {
+                ctx.release(mask)?;
+                let mut failure = run(ctx, a, variables);
+                failure.status = 127;
+                Err(failure)
+            }
+            Ok(Fork::Parent(id)) => {
+                child.block()?;
+                sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
+                Ok((id, mask))
+            }
+            Err(e) => {
+                mask.restore()?;
+                Err(fail(format!("fork(): {}", bu_inet::reason(&e))))
+            }
         }
-        Ok(Fork::Parent(id)) => id,
-        Err(e) => return fail(format!("fork(): {}", bu_inet::reason(&e))),
+    });
+    let (id, mask) = match forked {
+        Ok(forked) => forked,
+        Err(failure) => return failure,
     };
+    // The signals stay held back except in the wait, so that none is missed
+    // between a look and the wait.
     loop {
         if let Err(stopped) = ctx.check() {
             return stopped;
         }
-        match shell::wait(id, true, false) {
+        match shell::wait(id, false, false) {
+            Ok(None) => drop(mask.suspend_without(child)),
             Ok(Some((_, status))) => {
                 if !status.success() {
                     ctx.log.say(
                         Warning,
                         format!(
-                            "{}(\"{}\") returned with status {}",
-                            if a.kind == Kind::Shell {
-                                "shell"
-                            } else {
-                                "system"
-                            },
+                            "system(\"{}\") returned with status {}",
                             show(&a.words[0]),
                             status.into_raw()
                         ),
@@ -341,17 +359,18 @@ fn copy_beside(fd: BorrowedFd<'_>, taken: [i32; 2]) -> Result<OwnedFd> {
 }
 
 /// What the new process does before it is the program. STDIO are its
-/// descriptors for input and output, where it does not keep socat's.
+/// descriptors for input and output, where it does not keep socat's. The
+/// signals are held back, and MASK is how it was before.
 fn become_program(
     ctx: &mut Context,
     a: &Address,
     stdio: [Option<OwnedFd>; 2],
     terminal: bool,
+    mask: SignalSet,
 ) -> Failure {
-    // With nofork, those of the other address go on without socat.
-    ctx.programs.forget();
     let o = &a.options;
     let prepared = (|| -> Result<Vec<(OsString, OsString)>> {
+        ctx.release(mask)?;
         let target = |name: &str, usual: i32| {
             o.number(name)
                 .map_or(Some(usual), |n| i32::try_from(n).ok())
@@ -402,10 +421,10 @@ fn become_program(
         Ok(variables) => variables,
         Err(failure) => return failure,
     };
-    if a.kind == Kind::Exec {
-        run(ctx, a, variables)
-    } else {
+    if a.kind == Kind::System {
         shell_command(ctx, a, variables)
+    } else {
+        run(ctx, a, variables)
     }
 }
 
@@ -422,13 +441,23 @@ pub(super) fn replace_socat(ctx: &mut Context, a: &Address, end: End) -> Failure
     match (input, output) {
         (Ok(input), Ok(output)) => {
             // Someone has to remove the entries that socat made.
-            if ctx.cleanups.is_empty() || a.kind != Kind::Exec {
+            if ctx.cleanups.is_empty() || a.kind == Kind::System {
                 if let Some(dir) = a.options.text("chdir") {
                     if let Err(failure) = change_directory(dir) {
                         return failure;
                     }
                 }
-                become_program(ctx, a, [input, output], false)
+                // Those of the other address go on without socat, unless this
+                // one could not start.
+                let others = std::mem::take(&mut ctx.programs);
+                let failure = match hold_signals() {
+                    Ok(mask) => become_program(ctx, a, [input, output], false, mask),
+                    Err(e) => e.into(),
+                };
+                if !failure.text.is_empty() {
+                    ctx.programs = others;
+                }
+                failure
             } else {
                 fail("option nofork cannot be used with an address that has to clean up")
             }
@@ -501,12 +530,19 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         Notice,
         format!("forking off child, using {medium} for {uses}"),
     );
-    match shell::fork()? {
+    // From here on a signal has to stop the program too.
+    ctx.guard()?;
+    let mask = hold_signals()?;
+    let forked = shell::fork();
+    if !matches!(forked, Ok(Fork::Child)) {
+        mask.restore()?;
+    }
+    match forked? {
         Fork::Child => {
             // The parent's ends would keep the program from seeing an end.
             drop(end);
             ctx.in_child();
-            Err(become_program(ctx, a, theirs, with_terminal))
+            Err(become_program(ctx, a, theirs, with_terminal, mask))
         }
         Fork::Parent(id) => {
             ctx.log

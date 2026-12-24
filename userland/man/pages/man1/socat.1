@@ -93,7 +93,16 @@ takes data, as with
 .B \-u
 or after !!, has one second for its work after the end of the data, whatever
 .B \-t
-says. The command of SYSTEM or SHELL does not get the signal, and goes on.
+says. If it still has work after a first signal, it gets another when socat
+ends. When it ends before the data does, the transfer ends too, once no data
+has moved for the time of
+.BR \-t .
+The command of SYSTEM does not get the signal, and goes on.
+.IP
+With
+.B nofork
+a program takes the place of socat, and the program of the other address
+goes on without it, unless this one cannot start.
 .TP
 .B PTY
 Make a pseudo-terminal. Options:
@@ -189,8 +198,8 @@ Where the reference can lose data, this socat does not follow it. An address
 that has to be read fails before it opens if it can only be written, as with
 CREATE; the reference empties the file first. PIPE does not write to a file
 that is not a named pipe, and trunc does not empty a file that is only read.
-When a program that only takes data fails, so does this socat; the reference
-exits with 0.
+When a program that only takes data fails, or the shell of SHELL is missing,
+so does this socat; the reference exits with 0.
 .PP
 IPv6 listeners also take IPv4 clients where the system is set up so. The
 option ipv6only turns them away.

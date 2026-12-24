@@ -1,0 +1,14 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+
+{prog}: configuring interface spare=quiet (inet)
+
+
+ip link set dev spare up 2>/dev/null || true
+{prog}: unknown interface none

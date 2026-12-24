@@ -15,3 +15,8 @@ pattern-text	run	unprivileged
 flood-interval	run	unprivileged
 size-large	run	unprivileged
 count-text	run	unprivileged
+type-echo	run	unprivileged
+type-echo	freebsd-unsupported	privileged
+type-number	run	unprivileged
+stamp-type	run	unprivileged
+option-unknown	run	unprivileged

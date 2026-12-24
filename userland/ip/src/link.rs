@@ -5,7 +5,7 @@ use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
 use crate::{usage, Ip};
 use bu_netcfg::kernel::{word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE};
-use bu_netcfg::{invalid, Result};
+use bu_netcfg::{invalid, refuse, Result};
 
 pub const NEW: u16 = 16;
 const DELETE: u16 = 17;
@@ -248,8 +248,16 @@ impl Ip<'_> {
         r.u32(MASK, mask);
         r
     }
-    /// The link with this name or alternative name.
+    /// The link with this name or alternative name, or the one that a name
+    /// with a label belongs to, as `eth0:1` does to `eth0`.
     pub fn find(&mut self, name: &[u8]) -> Result<Option<Message>> {
+        let found = self.find_exactly(name)?;
+        match name.iter().position(|&b| b == b':') {
+            Some(at) if at > 0 && found.is_none() => self.find_exactly(&name[..at]),
+            _ => Ok(found),
+        }
+    }
+    fn find_exactly(&mut self, name: &[u8]) -> Result<Option<Message>> {
         if !self.net.netlink() {
             let found = self.fallback_links(Some(name))?.pop();
             return Ok(found);
@@ -351,6 +359,14 @@ impl Ip<'_> {
             }
             if key != b"novf" && !filter.take(self, key, &mut words)? {
                 filter.device(key, &mut words)?
+            }
+        }
+        // This command alone takes no name with a label.
+        if let Some(name) = filter.dev.as_ref().filter(|n| n.contains(&b':')) {
+            if self.find(name)?.is_some() && self.find_exactly(name)?.is_none() {
+                let text = "RTNETLINK answers: No such device\n\
+                            Cannot send link get request: No such device\n";
+                return Err(refuse(text, 1));
             }
         }
         for m in self.links_matching(&filter)? {
@@ -531,7 +547,10 @@ impl Ip<'_> {
         }
         if let Some(n) = l.attrs.u32(PARENT_NAMESPACE) {
             row.put("link_netnsid", n);
-            row.text(format!(" link-netnsid {n}"))
+            match self.namespace_name(n) {
+                Some(name) => row.text([b" link-netns ", &name[..]].concat()),
+                None => row.text(format!(" link-netnsid {n}")),
+            }
         }
         if !self.opt.details {
             return Ok(());
@@ -1057,10 +1076,9 @@ impl<'a> Changes<'a> {
                     if let Some(pid) = number(word) {
                         self.attrs.push((NAMESPACE_PID, pid.to_ne_bytes().into()))
                     } else {
-                        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
-                        let path = std::path::Path::new("/run/netns")
-                            .join(std::ffi::OsStr::from_bytes(word));
-                        let file = std::fs::File::open(path)
+                        use std::os::fd::AsRawFd;
+                        let path = crate::netns::file(word);
+                        let file = std::fs::File::open(crate::netns::under(ip.net, &path))
                             .map_err(|_| wrong(word, "Invalid \"netns\" value\n"))?;
                         self.attrs
                             .push((NAMESPACE_FD, file.as_raw_fd().to_ne_bytes().into()));
