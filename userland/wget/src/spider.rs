@@ -220,7 +220,14 @@ fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Re
         row.extend(format!("\t{}\t{name}\t", show(url).replace(':', "%3A")).bytes());
         row.extend(&url.host);
         row.extend(format!("\t{}\t", url.port).bytes());
-        row.extend([path, b"\t\t", query, b"\t", fragment].concat());
+        row.extend([path, b"\t\t", query, b"\t"].concat());
+        // A control character would end the column or the row.
+        for &b in fragment {
+            match b {
+                _ if b.is_ascii_control() => row.extend(format!("%{b:02X}").bytes()),
+                _ => row.push(b),
+            }
+        }
     }
     row.push(b'\n');
     OpenOptions::new().append(true).open(name)?.write_all(&row)

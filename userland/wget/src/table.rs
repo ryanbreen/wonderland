@@ -19,10 +19,12 @@ impl<V> Table<V> {
             count: 0,
         }
     }
-    /// Where a name is, or where there is room for it.
+    /// Where a name is, or where there is room for it. What follows a zero byte
+    /// tells two names apart, and has no say in where they go.
     fn slot(&self, name: &[u8]) -> usize {
         let hash = |sum: u32, b: &u8| sum.wrapping_mul(31).wrapping_add((*b).into());
-        let mut at = name.iter().fold(0, hash) as usize % self.slots.len();
+        let first = name.iter().take_while(|b| **b != 0);
+        let mut at = first.fold(0, hash) as usize % self.slots.len();
         while matches!(&self.slots[at], Some((own, _)) if own != name) {
             at = (at + 1) % self.slots.len();
         }

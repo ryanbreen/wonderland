@@ -154,6 +154,23 @@ impl Write for Onward<'_> {
     }
 }
 
+/// An output that leaves out the start of a file, for --start-pos when the
+/// server sends all of it.
+struct Later<W>(W, u64);
+impl<W: Write> Write for Later<W> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if self.1 == 0 || data.is_empty() {
+            return self.0.write(data);
+        }
+        let n = self.1.min(data.len() as u64);
+        self.1 -= n;
+        Ok(n as usize)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.0.flush()
+    }
+}
+
 /// Errors with the text of the system.
 const ENOENT: i32 = 2;
 const EISDIR: i32 = 21;
@@ -176,6 +193,11 @@ pub(super) struct Target {
     pub file: Option<File>,
     /// How much of the file is there already.
     pub offset: u64,
+    /// Where the output begins in the file, for --start-pos.
+    lead: u64,
+    /// The size of the header before the file, for --save-headers, once that is
+    /// there.
+    header: Option<u64>,
     pub modified: Option<SystemTime>,
     /// This run wrote to the file.
     pub written: bool,
@@ -245,6 +267,7 @@ impl Target {
             spare: !suffix.is_empty(),
             single: opt.output.is_some(),
             offset: opt.start.unwrap_or(0),
+            lead: opt.start.unwrap_or(0),
             ..Self::default()
         };
         if let Some(name) = &opt.output {
@@ -276,6 +299,12 @@ impl Target {
         target.offset = 0;
         target.modified = None;
         Ok(target)
+    }
+    /// Take the whole file, which this program reads itself.
+    pub fn entire(&mut self) {
+        if std::mem::take(&mut self.lead) > 0 {
+            self.offset = 0
+        }
     }
     /// Find what is there, without changing it.
     fn look(&mut self, job: &Job, url: &Url) -> Result<()> {
@@ -394,7 +423,7 @@ impl Target {
         self.name = name;
         self.file = None;
         self.modified = None;
-        self.offset = job.opt.start.unwrap_or(0);
+        self.offset = self.lead;
         if self.ready {
             let _ = self.locate(job, url);
         }
@@ -453,7 +482,7 @@ impl Target {
         }
         self.modified = None;
         if self.onward {
-            self.offset = self.taken.size;
+            self.offset = self.lead + self.taken.size;
             return Ok(());
         }
         let output = job.output.as_ref().filter(|_| self.single);
@@ -461,12 +490,11 @@ impl Target {
             return Ok(());
         };
         let about = file.metadata()?;
-        let lead = job.opt.start.unwrap_or(0);
         // A block device has no length to continue from.
         self.offset = if whole || !about.is_file() {
-            lead
+            self.lead
         } else {
-            about.len() - self.start + lead
+            (about.len() + self.lead).saturating_sub(self.start + self.header.unwrap_or(0))
         };
         Ok(())
     }
@@ -475,7 +503,7 @@ impl Target {
         if !self.onward {
             return Ok(());
         }
-        if size.is_some_and(|n| n < self.taken.size) {
+        if size.is_some_and(|n| n < self.lead + self.taken.size) && self.taken.size > 0 {
             return Err(changed());
         }
         let size = size.map(|n| n.to_string().into_bytes());
@@ -529,18 +557,23 @@ impl Target {
         }
         Ok(())
     }
-    /// Make the directories and the file.
-    fn make(&mut self, job: &mut Job<'_>, url: &Url) -> Result<()> {
+    /// Make the directories and the file. An older file makes room for it, for
+    /// --unlink and --backups, unless the reply goes on with that one.
+    fn make(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
-        if self.ready && self.file.is_some() && !opt.unlink {
+        let stays = append && opt.resume || self.written || opt.backups == 0 && !opt.unlink;
+        if self.ready && self.file.is_some() && stays {
             return Ok(());
         }
         self.enter(job, url)?;
         if self.file.is_none() {
             self.locate(job, url)?;
         }
-        if opt.unlink && (self.file.take().is_some() || self.linked()) {
-            entry(&self.parent, &self.name).remove(false)?;
+        if !stays && self.suffix.is_empty() {
+            let old = self.file.take().is_some() || self.linked();
+            if opt.unlink && opt.backups == 0 && old {
+                entry(&self.parent, &self.name).remove(false)?;
+            }
         }
         if self.file.is_some() {
             return Ok(());
@@ -614,22 +647,24 @@ impl Target {
     }
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         if !self.single {
-            self.make(job, url)?;
+            self.make(job, url, append)?;
         }
         let first = !std::mem::replace(&mut self.written, true);
         if self.onward {
             return Ok(());
         }
-        let lead = job.opt.start.unwrap_or(0);
         let output = job.output.as_ref().filter(|_| self.single);
         let Some(mut file) = output.or(self.file.as_ref()) else {
             return Ok(());
         };
         let regular = file.metadata()?.is_file();
-        let place = self.start + if append { self.offset - lead } else { 0 };
-        if append && regular {
-            let fresh = first && lead > 0;
-            if file.seek(SeekFrom::End(0))? != place && !fresh {
+        let place = match append {
+            true => self.start + self.header.unwrap_or(0) + self.offset - self.lead,
+            false => self.start,
+        };
+        // The first part for --start-pos goes on with nothing that is here.
+        if append && regular && (!first || job.opt.resume) {
+            if file.seek(SeekFrom::End(0))? != place {
                 return Err(io::Error::other("partial file changed during transfer"));
             }
         } else if regular {
@@ -637,6 +672,22 @@ impl Target {
         }
         file.seek(SeekFrom::Start(place))?;
         Ok(())
+    }
+    /// Write the header that --save-headers wants before the file. It is not a
+    /// part of the file, so no request counts it, and an output that takes
+    /// nothing back gets one only.
+    pub fn preface(&mut self, output: Option<&File>, header: &[u8]) -> Result<()> {
+        if self.onward && self.header.is_some() {
+            return Ok(());
+        }
+        self.header = Some(header.len() as u64);
+        match output.filter(|_| self.single) {
+            None if self.onward => io::stdout().lock().write_all(header),
+            output => match output.or(self.file.as_ref()) {
+                Some(mut file) => file.write_all(header),
+                None => Ok(()),
+            },
+        }
     }
     /// Where the bytes of the file go. `append` is that of `open`.
     pub fn writer<'a>(&'a mut self, job: &'a Job<'_>, append: bool) -> Box<dyn Write + 'a> {
@@ -649,19 +700,21 @@ impl Target {
         append: bool,
     ) -> Box<dyn Write + 'a> {
         let output = output.filter(|_| self.single);
+        let lead = if append { 0 } else { self.lead };
         if self.onward {
             let again = !append && self.taken.size > 0;
-            return Box::new(Onward {
+            let onward = Onward {
                 out: match output {
                     Some(file) => Box::new(file),
                     None => Box::new(io::stdout().lock()),
                 },
                 taken: &mut self.taken,
                 again: again.then(Taken::default),
-            });
+            };
+            return Box::new(Later(onward, lead));
         }
         match output.or(self.file.as_ref()) {
-            Some(file) => Box::new(file),
+            Some(file) => Box::new(Later(file, lead)),
             None => Box::new(io::sink()),
         }
     }

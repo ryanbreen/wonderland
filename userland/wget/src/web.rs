@@ -323,6 +323,8 @@ pub(super) struct Want<'a> {
     pub reads: bool,
     /// The file has the rules for robots.
     pub rules: bool,
+    /// The file is a list of URLs of the user.
+    pub list: bool,
 }
 /// What came of a URL.
 pub(super) struct Got {
@@ -330,8 +332,9 @@ pub(super) struct Got {
     pub url: Url,
     pub target: Target,
     pub links: Option<Links>,
-    /// The text of the rules for robots.
-    pub text: Vec<u8>,
+    /// The text of the rules for robots, or of a list of URLs. None if that is
+    /// only on disk.
+    pub text: Option<Vec<u8>>,
     /// The reply said that the file is HTML.
     pub html: bool,
 }
@@ -372,7 +375,7 @@ struct Fetch<'j, 'w, 'a> {
     /// The log says already that the server gives no time.
     timeless: bool,
     links: Option<Links>,
-    text: Vec<u8>,
+    text: Option<Vec<u8>>,
     html: bool,
 }
 
@@ -382,7 +385,7 @@ fn suffix(opt: &Options, want: &Want, url: &Url) -> &'static str {
     let rejected = || listed && !spider::fits(opt, opt.file_name(url).as_bytes());
     if opt.checks() && want.walk {
         ".tmp.tmp"
-    } else if opt.delete || !opt.checks() && rejected() {
+    } else if opt.delete || opt.checks() && want.rules || !opt.checks() && rejected() {
         ".tmp"
     } else {
         ""
@@ -397,7 +400,10 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         _ => (b"GET".to_vec(), None),
     };
     let checks = opt.checks() && !want.rules;
-    let target = Target::new(job, first, suffix(opt, want, first))?;
+    let mut target = Target::new(job, first, suffix(opt, want, first))?;
+    if want.rules || want.list {
+        target.entire()
+    }
     let looks = opt.timestamp && opt.no_since && target.file.is_some()
         || opt.given_name && (opt.timestamp || opt.resume);
     let looks = looks && !want.rules;
@@ -421,7 +427,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         whole: false,
         timeless: false,
         links: None,
-        text: Vec::new(),
+        text: None,
         html: false,
     };
     if fetch.keeps() && !opt.given_name {
@@ -492,7 +498,10 @@ impl<'a> Fetch<'_, '_, 'a> {
         loop {
             self.tries += 1;
             if self.url.scheme == Scheme::Ftp && opt.proxy(&self.url)?.is_none() {
-                return ftp::moved(self.job, &self.url, &mut self.target);
+                // The first URL is that of a list. Links have their own way.
+                let own = self.hops == 0;
+                self.text = ftp::moved(self.job, &self.url, &mut self.target, own)?;
+                return Ok(());
             }
             match self.attempt() {
                 Ok(Step::Done) => return Ok(()),
@@ -810,20 +819,20 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
     }
 
-    /// Say how long the file is.
-    fn measure(&self, reply: &Response, had: Option<u64>) {
+    /// Say how long the file is. A part comes with what is here and its size.
+    fn measure(&self, reply: &Response, part: Option<(u64, u64)>) {
         let opt = self.opt;
         let sized = |n: u64| match n {
             0..1024 => n.to_string(),
             _ => format!("{n} ({})", human(n)),
         };
-        let mut text = match announced(reply) {
+        let mut text = match (part, announced(reply)) {
             _ if opt.ignore_length => "ignored".into(),
-            None => "unspecified".into(),
-            Some(rest) => match had {
-                Some(had) => format!("{}, {} remaining", sized(had + rest), sized(rest)),
-                None => sized(rest),
-            },
+            (Some((had, rest)), _) => {
+                format!("{}, {} remaining", sized(had + rest), sized(rest))
+            }
+            (None, None) => "unspecified".into(),
+            (None, Some(size)) => sized(size),
         };
         if let Some(kind) = media(reply) {
             text += &format!(" [{}]", String::from_utf8_lossy(kind));
@@ -836,6 +845,14 @@ impl<'a> Fetch<'_, '_, 'a> {
         let opt = self.opt;
         let Reply { head: reply, raw } = reply;
         let had = self.target.offset;
+        if !fine && opt.resume && had > 0 {
+            // What comes with an error is no part of the file that is here, and
+            // must not replace it.
+            let (status, url) = (reply.status, self.url.clone());
+            let text = String::from_utf8_lossy(&reply.reason).into_owned();
+            input.skip(reply);
+            return Err(self.refuse(status, &text, &url));
+        }
         let partial = reply.status == 206 && had > 0;
         let old = self.target.name.clone();
         self.rename(&reply);
@@ -882,7 +899,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             }
         }
         if fine {
-            self.measure(&reply, partial.then_some(had));
+            self.measure(&reply, rest.filter(|_| partial).map(|rest| (had, rest)));
         }
         let dated = opt.timestamp && !self.timeless && !self.want.rules;
         let trouble = match field {
@@ -899,7 +916,16 @@ impl<'a> Fetch<'_, '_, 'a> {
             links: kind
                 .filter(|_| reads && !partial)
                 .and_then(|kind| kind.links(opt, Some(&reply))),
-            text: (self.want.rules && !partial).then(Vec::new),
+            text: match partial {
+                false => (self.want.rules || self.want.list).then(Vec::new),
+                // The rest of what an earlier try began.
+                true => self.text.take(),
+            },
+            room: if self.want.list {
+                usize::MAX
+            } else {
+                RULES as usize
+            },
         };
         let first = self.first.clone();
         self.target.open(self.job, &first, partial)?;
@@ -910,16 +936,16 @@ impl<'a> Fetch<'_, '_, 'a> {
             bu_quote::locale(if stdout { "STDOUT" } else { &name })
         ));
         let total = whole.filter(|_| !opt.ignore_length);
+        let mut sent = Ok(());
+        if opt.save_headers && !partial {
+            sent = self.target.preface(self.job.output.as_ref(), &raw);
+        }
         let mut meter = Meter::new(opt, &name, start, total);
         let mut out = Sink {
             out: Paced::new(self.target.writer(self.job, partial), Some(opt.rate), None),
             tee: &mut tee,
             error: None,
         };
-        let mut sent = Ok(());
-        if opt.save_headers && !partial {
-            sent = out.write_all(&raw);
-        }
         let mut body = Part(reply.body(&mut input), rest.filter(|_| partial));
         let mut result = Ok((0, 0));
         if sent.is_ok() {
@@ -935,6 +961,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let failed = out.error.take().or(sent.err());
         drop(out);
+        self.text = tee.text;
         let spent = meter.finish();
         input.record(result.is_err() || failed.is_some());
         self.job.spent += spent;
@@ -982,7 +1009,6 @@ impl<'a> Fetch<'_, '_, 'a> {
         if partial {
             return self.reread(kind).map(|()| Step::Done);
         }
-        self.text = tee.text.unwrap_or_default();
         self.links = tee.links;
         Ok(Step::Done)
     }
@@ -1038,8 +1064,12 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn reread(&mut self, kind: Option<Kind>) -> Result<()> {
         let opt = self.opt;
         if self.want.rules {
-            if let Ok(file) = self.target.read() {
-                file.take(RULES).read_to_end(&mut self.text)?;
+            if self.text.is_none() {
+                let mut text = Vec::new();
+                if let Ok(file) = self.target.read() {
+                    file.take(RULES).read_to_end(&mut text)?;
+                }
+                self.text = Some(text);
             }
             return Ok(());
         }
@@ -1155,6 +1185,8 @@ fn announced(reply: &Response) -> Option<u64> {
 struct Tee {
     links: Option<Links>,
     text: Option<Vec<u8>>,
+    /// The most that the text can have.
+    room: usize,
 }
 /// The output of a transfer, which remembers its own errors.
 struct Sink<'a, W> {
@@ -1173,7 +1205,7 @@ impl<W: Write> Write for Sink<'_, W> {
             links.write_all(data)?;
         }
         if let Some(text) = &mut self.tee.text {
-            let room = RULES as usize - text.len();
+            let room = self.tee.room.saturating_sub(text.len());
             text.extend(&data[..data.len().min(room)]);
         }
         Ok(data.len())
@@ -1189,12 +1221,15 @@ impl<W: Write> Write for Sink<'_, W> {
 }
 /// The bytes that came, and those that were written. An error has the former.
 type Copied = std::result::Result<(u64, u64), (io::Error, u64)>;
-/// The rest of a file, which must not be longer than its Content-Range says.
+/// The rest of a file, which has to be as long as its Content-Range says.
 struct Part<R>(R, Option<u64>);
 impl<R: Read> Read for Part<R> {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
         let n = self.0.read(buffer)?;
         if let Some(left) = &mut self.1 {
+            if n == 0 && !buffer.is_empty() && *left > 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
             *left = left
                 .checked_sub(n as u64)
                 .ok_or_else(|| io::Error::other("the part is longer than the server said"))?;

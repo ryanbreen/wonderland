@@ -9,8 +9,6 @@ const HEAD: &str = "# HSTS 1.0 Known Hosts database for GNU Wget.\n\
 
 #[derive(Clone)]
 struct Host {
-    /// Zero stands for the port of the scheme.
-    port: u16,
     below: bool,
     created: i64,
     age: i64,
@@ -18,7 +16,8 @@ struct Host {
 #[derive(Default)]
 struct Known {
     hosts: Table<Host>,
-    changed: bool,
+    /// What this run learned, in order. None is a host that wants no TLS any more.
+    learned: Vec<(Vec<u8>, Option<Host>)>,
     /// No store, for --no-hsts or a file that cannot be used.
     off: bool,
     name: Option<std::path::PathBuf>,
@@ -26,6 +25,11 @@ struct Known {
 #[derive(Default)]
 pub(super) struct Store(RefCell<Known>);
 
+/// The name of a host in the table, which has one entry for each port. Zero
+/// stands for the port of the scheme.
+fn key(host: &[u8], port: u16) -> Vec<u8> {
+    [host, &[0], &port.to_be_bytes()].concat()
+}
 fn numeric(host: &[u8]) -> bool {
     host.contains(&b':') || bu_inet::parse_ip(host).is_some()
 }
@@ -46,11 +50,10 @@ fn read(text: &[u8]) -> Table<Host> {
             continue;
         };
         let below = below == "1";
-        let host = host.to_ascii_lowercase().into_bytes();
+        let host = key(host.to_ascii_lowercase().as_bytes(), port);
         hosts.insert(
             host,
             Host {
-                port,
                 below,
                 created,
                 age,
@@ -58,6 +61,12 @@ fn read(text: &[u8]) -> Table<Host> {
         );
     }
     hosts
+}
+fn enter(hosts: &mut Table<Host>, name: &[u8], about: Option<Host>) {
+    match about {
+        Some(about) => hosts.insert(name.to_vec(), about),
+        None => hosts.rebuild(hosts.size(), |other, _| other != name),
+    }
 }
 fn current(host: &Host, now: i64) -> bool {
     host.created <= now && host.created.saturating_add(host.age) >= now
@@ -107,8 +116,8 @@ impl Options {
         let mut name = &url.host[..];
         let mut own = true;
         loop {
-            let found = known.hosts.get(name);
-            let found = found.filter(|h| h.port == port && current(h, now) && (own || h.below));
+            let found = known.hosts.get(&key(name, port));
+            let found = found.filter(|h| current(h, now) && (own || h.below));
             if found.is_some() {
                 break;
             }
@@ -150,54 +159,84 @@ impl Options {
         let Some(age) = age.filter(|age| *age >= 0) else {
             return;
         };
-        known.changed = true;
-        if age == 0 {
-            let size = known.hosts.size();
-            known.hosts.rebuild(size, |name, _| name != url.host);
-            return;
-        }
         let port = if url.port == 443 { 0 } else { url.port };
-        let created = now();
-        known.hosts.insert(
-            url.host.clone(),
-            Host {
-                port,
-                below,
-                created,
-                age,
-            },
-        );
+        let name = key(&url.host, port);
+        // RFC 6797 section 6.1.1: an age of zero withdraws the rest.
+        let about = (age > 0).then(|| Host {
+            below,
+            created: now(),
+            age,
+        });
+        enter(&mut known.hosts, &name, about.clone());
+        known.learned.push((name, about));
     }
     /// Write the file, if this run learned anything.
     pub fn save_hsts(&self) {
         let known = self.hsts.0.borrow();
-        let Some(name) = known.name.as_ref().filter(|_| known.changed && !known.off) else {
+        let Some(name) = &known.name else {
             return;
         };
-        // Another run can have learned of other hosts since.
-        let mut hosts = std::fs::read(name)
-            .map(|text| read(&text))
-            .unwrap_or_default();
-        let now = now();
-        for (host, about) in known.hosts.iter() {
-            hosts.insert(host.to_vec(), about.clone());
+        if known.learned.is_empty() {
+            return;
         }
-        let mut text = HEAD.as_bytes().to_vec();
-        for (host, about) in hosts.iter() {
-            if current(about, now) {
-                text.extend(host);
-                let Host {
-                    port,
-                    below,
-                    created,
-                    age,
-                } = about;
-                let below = u8::from(*below);
-                text.extend(format!("\t{port}\t{below}\t{created}\t{age}\n").bytes());
+        match update(name, &known.learned) {
+            // No home, no file.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                let (name, reason) = (bu_quote::locale(name), bu_inet::reason(&e));
+                self.note(format_args!("Cannot write to {name} ({reason}).\n"));
             }
+            Ok(()) => {}
         }
-        let _ = std::fs::write(name, text);
     }
+}
+/// Put what a run learned into the file as it is now, since another run can have
+/// written it. A new file takes the place of the old one, which stays whole if
+/// something fails.
+fn update(name: &Path, learned: &[(Vec<u8>, Option<Host>)]) -> Result<()> {
+    // A link to the file stays.
+    let place = std::fs::canonicalize(name).unwrap_or(name.to_path_buf());
+    let mut hosts = Table::default();
+    let mut mode = None;
+    match OpenOptions::new().read(true).write(true).open(&place) {
+        Ok(mut file) => {
+            let mut text = Vec::new();
+            file.read_to_end(&mut text)?;
+            hosts = read(&text);
+            mode = Some(file.metadata()?.permissions());
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    for (name, about) in learned {
+        enter(&mut hosts, name, about.clone());
+    }
+    let now = now();
+    let mut text = HEAD.as_bytes().to_vec();
+    for (name, about) in hosts.iter().filter(|(_, about)| current(about, now)) {
+        let (host, port) = name.split_at(name.len() - 3);
+        let port = u16::from_be_bytes([port[1], port[2]]);
+        let (below, created, age) = (u8::from(about.below), about.created, about.age);
+        text.extend(host);
+        text.extend(format!("\t{port}\t{below}\t{created}\t{age}\n").bytes());
+    }
+    let mut index = 0;
+    let (own, mut file) = loop {
+        let mut own = place.clone().into_os_string();
+        own.push(format!(".{}-{index}", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&own) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => index += 1,
+            file => break (own, file?),
+        }
+    };
+    let written = file
+        .write_all(&text)
+        .and_then(|()| mode.map_or(Ok(()), |mode| file.set_permissions(mode)))
+        .and_then(|()| std::fs::rename(&own, &place));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&own);
+    }
+    written
 }
 
 #[test]
@@ -206,7 +245,6 @@ fn order_of_the_file() {
         let mut hosts = Table::default();
         for name in names.split(' ') {
             let host = Host {
-                port: 0,
                 below: false,
                 created: 0,
                 age: 1,

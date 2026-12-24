@@ -97,6 +97,19 @@ fn moment(month: &str, day: &str, last: &str) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(Duration::from_secs(seconds.try_into().ok()?))
 }
 
+/// A name as a URL has it, where every character that means something in one is
+/// escaped (RFC 3986 section 2.2). The original leaves these marks alone.
+fn quoted(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &b in name {
+        match b {
+            _ if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) => out.push(b),
+            _ => out.extend(format!("%{b:02X}").bytes()),
+        }
+    }
+    out
+}
+
 /// A page with links to what a directory has.
 fn index(url: &Url, items: &[Item]) -> Vec<u8> {
     let text = |bytes: &[u8]| {
@@ -149,7 +162,7 @@ fn index(url: &Url, items: &[Item]) -> Vec<u8> {
             Kind::Directory => "Directory",
             Kind::Link(_) => "Link",
         };
-        let link = String::from_utf8_lossy(&url::encode(&item.name)).into_owned();
+        let link = String::from_utf8_lossy(&quoted(&item.name)).into_owned();
         let dir = String::from_utf8_lossy(url.dir());
         page += &format!(
             "  {:17}  {word:11} <a href=\"ftp://{place}{}{link}{slash}\">{}{slash}</a> ",
@@ -181,8 +194,12 @@ fn broken(opt: &Options) -> io::Error {
     retry(4)
 }
 impl<'a> Session<'a> {
-    /// Connect and log in.
-    fn open(opt: &'a Options, url: &Url, kind: u8) -> Result<Self> {
+    /// Connect and log in. Only a server that the user named, which `own` tells,
+    /// gets the login of the options.
+    fn open(opt: &'a Options, url: &Url, kind: u8, own: bool) -> Result<Self> {
+        let login = opt.login(url, own)?;
+        let given = opt.ftp_user.as_ref().or(opt.user.as_ref());
+        let given = given.filter(|_| own);
         let (stream, _) = opt.dial(&url.host, url.port)?;
         let mut own = Self {
             opt,
@@ -194,11 +211,10 @@ impl<'a> Session<'a> {
         if !greeting.starts_with(b"2") {
             return Err(broken(opt));
         }
-        let (user, password) = match opt.login(url)? {
+        let (user, password) = match login {
             Some(login) => (login.user, login.password),
             None => {
                 let name = split(url.login.as_deref().unwrap_or_default(), b':').0;
-                let given = opt.ftp_user.as_ref().or(opt.user.as_ref());
                 let name = Some(url::decode(name))
                     .filter(|name| !name.is_empty())
                     .or_else(|| Some(given?.as_bytes().to_vec()));
@@ -307,11 +323,11 @@ impl<'a> Session<'a> {
             self.here = Some(dir);
             return Ok(());
         }
-        let shown = String::from_utf8_lossy(&dir).into_owned();
+        let shown = log::plain(&dir);
         self.step(format_args!("==> CWD (1) {shown} ... "));
         if !self.send("CWD", &dir)?.starts_with(b"2") {
-            let name = shown.strip_prefix('/').unwrap_or(&shown);
-            let name = bu_quote::locale(name);
+            let name = dir.strip_prefix(b"/").unwrap_or(&dir);
+            let name = bu_quote::locale(OsStr::from_bytes(name));
             self.opt.say(format_args!("\n"));
             self.opt.note(format_args!("No such directory {name}.\n\n"));
             return Err(told(8));
@@ -417,6 +433,11 @@ struct Visit<'j, 'a> {
     session: Option<Session<'a>>,
     /// The letter of TYPE.
     kind: u8,
+    /// The user named the server.
+    own: bool,
+    /// The file is a list of URLs, and all of it that came.
+    list: bool,
+    text: Option<Vec<u8>>,
 }
 /// Whether a name is a pattern.
 fn wild(name: &[u8]) -> bool {
@@ -437,15 +458,24 @@ fn typed(url: &Url) -> (Url, u8) {
     }
 }
 
-/// Get what a URL of the user leads to.
-pub(super) fn fetch(job: &mut Job<'_>, url: &Url) -> Result<()> {
-    visit(job, url, job.opt.recursive)
+/// Get what an operand or a line of a list leads to. `own` tells whether it is
+/// one of the user.
+pub(super) fn fetch(job: &mut Job<'_>, url: &Url, own: bool) -> Result<()> {
+    visit(job, url, job.opt.recursive, own)
 }
 /// Get a file that a page links to.
 pub(super) fn linked(job: &mut Job<'_>, url: &Url) -> Result<()> {
-    visit(job, url, false)
+    visit(job, url, false, false)
 }
-fn visit(job: &mut Job<'_>, url: &Url, deep: bool) -> Result<()> {
+/// What a file that does not stay has after its name, so that it takes the place
+/// of no other.
+fn suffix(opt: &Options) -> &'static str {
+    match opt.delete {
+        true => ".tmp",
+        false => "",
+    }
+}
+fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
     let opt = job.opt;
     let (plain, kind) = typed(url);
     let mut visit = Visit {
@@ -453,6 +483,9 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool) -> Result<()> {
         opt,
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
+        own,
+        list: false,
+        text: None,
     };
     let path = plain.path().to_vec();
     let name = url::decode(&path[plain.dir().len()..]);
@@ -464,11 +497,17 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool) -> Result<()> {
         let mut target = Target::new(visit.job, &plain, "")?;
         return visit.directory(&plain, &mut target);
     }
-    let mut target = Target::new(visit.job, &plain, "")?;
+    let mut target = Target::new(visit.job, &plain, suffix(opt))?;
     visit.file(&plain, &show(url), &mut target, None)
 }
-/// Go on from a redirect of an HTTP server.
-pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target) -> Result<()> {
+/// Go on from a redirect of an HTTP server, or get a list of URLs, for which
+/// `own` is set. That gives the text of the list, if all of it came now.
+pub(super) fn moved(
+    job: &mut Job<'_>,
+    url: &Url,
+    target: &mut Target,
+    own: bool,
+) -> Result<Option<Vec<u8>>> {
     let opt = job.opt;
     let (plain, kind) = typed(url);
     let mut visit = Visit {
@@ -476,18 +515,22 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target) -> Result
         opt,
         session: None,
         kind: if kind == b'd' { b'a' } else { kind },
+        own,
+        list: own,
+        text: None,
     };
     if plain.path().ends_with(b"/") || kind == b'd' {
-        return visit.directory(&plain, target);
+        return visit.directory(&plain, target).map(|()| None);
     }
-    visit.file(&plain, &show(url), target, None)
+    visit.file(&plain, &show(url), target, None)?;
+    Ok(visit.text)
 }
 
 impl<'a> Visit<'_, 'a> {
     /// The connection, which is where a file starts unless one is open.
     fn session(&mut self, url: &Url) -> Result<&mut Session<'a>> {
         if self.session.is_none() {
-            self.session = Some(Session::open(self.opt, url, self.kind)?);
+            self.session = Some(Session::open(self.opt, url, self.kind, self.own)?);
         }
         let session = self.session.as_mut().expect("opened above");
         session.enter(url)?;
@@ -528,6 +571,9 @@ impl<'a> Visit<'_, 'a> {
                     if let Err(error) = out.write_all(&buffer[..n]) {
                         *failed = Some(error);
                         break;
+                    }
+                    if let Some(text) = &mut self.text {
+                        text.extend(&buffer[..n]);
                     }
                     count += n as u64;
                     meter.add(n as u64);
@@ -702,7 +748,7 @@ impl<'a> Visit<'_, 'a> {
         }
         let below = |name: &[u8], end: &str| {
             let mut next = url.clone();
-            next.target = [url.dir(), &url::encode(name), end.as_bytes()].concat();
+            next.target = [url.dir(), &quoted(name), end.as_bytes()].concat();
             next
         };
         for item in items.iter().filter(|item| item.kind != Kind::Directory) {
@@ -719,7 +765,7 @@ impl<'a> Visit<'_, 'a> {
                 continue;
             }
             let next = below(&item.name, "");
-            let mut target = Target::new(self.job, &next, "")?;
+            let mut target = Target::new(self.job, &next, suffix(opt))?;
             if let Err(error) = self.file(&next, &show(&next), &mut target, Some(item)) {
                 self.job.fail(&error);
             }
@@ -837,12 +883,10 @@ impl<'a> Visit<'_, 'a> {
     ) -> Result<()> {
         let opt = self.opt;
         let name = url::decode(&url.path()[url.dir().len()..]);
-        let label = String::from_utf8_lossy(&name).into_owned();
+        let label = log::plain(&name);
+        let named = bu_quote::locale(OsStr::from_bytes(&name));
         let missing = || {
-            opt.note(format_args!(
-                "No such file {}.\n\n",
-                bu_quote::locale(&*label)
-            ));
+            opt.note(format_args!("No such file {named}.\n\n"));
             told(8)
         };
         let session = self.session(url)?;
@@ -867,12 +911,11 @@ impl<'a> Visit<'_, 'a> {
             let text = self.list(url, shown)?;
             let mut items = text.split(|b| *b == b'\n').filter_map(item);
             opt.say(format_args!("\n"));
-            let label = bu_quote::locale(&*label);
             if !items.any(|item| item.name == name) {
-                opt.note(format_args!("No such file {label}.\n"));
+                opt.note(format_args!("No such file {named}.\n"));
                 return Err(told(8));
             }
-            opt.note(format_args!("File {label} exists.\n"));
+            opt.note(format_args!("File {named} exists.\n"));
             opt.brief(format_args!(
                 "{} URL: {shown} [0] -> \"{}\" [{tries}]\n",
                 clock(),
@@ -926,6 +969,12 @@ impl<'a> Visit<'_, 'a> {
                 ""
             };
             opt.say(format_args!("Length: {}{rest}{end}\n", sized(size)));
+        }
+        match append {
+            false => self.text = self.list.then(Vec::new),
+            // The start of the text is on disk alone.
+            true if !target.written => self.text = None,
+            true => {}
         }
         target.open(self.job, url, append)?;
         let place = target.shown(opt);

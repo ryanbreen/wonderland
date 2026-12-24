@@ -1,6 +1,7 @@
 //! The local names of files: what a URL or a reply gives, without anything
 //! that --restrict-file-names keeps out.
 use super::*;
+use std::cell::RefCell;
 
 /// The longest name, which leaves room for a suffix such as `.1`.
 const LONGEST: usize = 236;
@@ -71,7 +72,49 @@ impl Style {
         out
     }
 }
+/// The parts of the path that the user asked for.
+#[derive(Default)]
+pub(super) struct Asked(RefCell<Vec<Vec<u8>>>);
+
+/// A name that no program takes for its settings.
+fn tame(name: &[u8]) -> OsString {
+    let rest = name.strip_prefix(b".");
+    let name = rest.map_or(name.to_vec(), |rest| [b"%2E", rest].concat());
+    OsStr::from_bytes(&name).to_owned()
+}
+
 impl Options {
+    /// Remember the path of a URL, or none for one that a server gave.
+    pub fn ask(&self, url: Option<&Url>) {
+        let parts = url
+            .into_iter()
+            .flat_map(|url| url.path().split(|b| *b == b'/'));
+        let parts = parts.map(|part| self.names.escape(&url::decode(part)));
+        self.asked.0.replace(parts.collect());
+    }
+    /// Whether the files go right into the home directory.
+    fn at_home(&self) -> bool {
+        let place = |path: &Path| {
+            let about = std::fs::metadata(path).ok()?;
+            Some((about.dev(), about.ino()))
+        };
+        let here = Path::new(self.prefix.as_deref().unwrap_or(OsStr::new(".")));
+        let home = options::home("").and_then(|home| place(&home));
+        home.is_some() && place(here) == home
+    }
+    /// A name right below the directory of -P. At home it could be the settings
+    /// of a program, such as those of this one, so a server does not get to
+    /// choose one that starts with a dot.
+    fn first(&self, name: OsString) -> OsString {
+        let bytes = name.as_bytes();
+        let own = |part: &Vec<u8>| {
+            part == bytes || part.starts_with(b".") && bu_walk::matches_bytes(part, bytes, false)
+        };
+        if bytes.starts_with(b".") && !self.asked.0.borrow().iter().any(own) && self.at_home() {
+            return tame(bytes);
+        }
+        name
+    }
     /// One name, short enough for a file system. Two dots would lead out of
     /// the directory.
     fn component(&self, name: Vec<u8>) -> OsString {
@@ -119,6 +162,9 @@ impl Options {
                 out.push(self.component(name));
             }
         }
+        if let Some(name) = out.first_mut() {
+            *name = self.first(std::mem::take(name));
+        }
         out
     }
     /// The name of the file for a URL.
@@ -132,12 +178,17 @@ impl Options {
             name.push(if plain { b'?' } else { b'@' });
             name.extend(self.names.escape(&url::decode(split(&url.target, b'?').1)));
         }
-        self.component(name)
+        let name = self.component(name);
+        if name.as_bytes().starts_with(b".") && self.folders(url).is_empty() {
+            return self.first(name);
+        }
+        name
     }
-    /// The name that a reply gives the file, for --content-disposition.
+    /// The name that a reply gives the file, for --content-disposition. It
+    /// cannot be a hidden one.
     pub fn named(&self, reply: &bu_http::Response) -> Option<OsString> {
         let name = extended(reply).or_else(|| reply.disposition())?;
-        Some(self.component(self.names.escape(&name)))
+        Some(tame(self.component(self.names.escape(&name)).as_bytes()))
     }
 }
 /// The `filename*` of a Content-Disposition field (RFC 6266 section 4.3), if

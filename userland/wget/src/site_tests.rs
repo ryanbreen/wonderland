@@ -59,7 +59,7 @@ impl Site {
         log.iter().map(|(line, _)| line.clone()).collect()
     }
     /// The Authorization field of each request, or a dash.
-    fn logins(&self) -> Vec<String> {
+    pub fn logins(&self) -> Vec<String> {
         let log = self.log.lock().unwrap();
         log.iter()
             .map(|(_, fields)| {
@@ -69,6 +69,11 @@ impl Site {
                 field.unwrap_or("-").to_owned()
             })
             .collect()
+    }
+    /// The header fields of all requests.
+    pub fn fields(&self) -> String {
+        let log = self.log.lock().unwrap();
+        log.iter().map(|(_, fields)| &fields[..]).collect()
     }
 }
 impl Drop for Site {

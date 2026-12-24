@@ -25,13 +25,40 @@ impl Log {
         columns.map(|n| if n == 0 { 80 } else { n })
     }
 }
+/// Text of a server without anything that a terminal obeys.
+pub(super) fn plain(text: &[u8]) -> String {
+    String::from_utf8_lossy(&bu_quote::shown(text, true)).into_owned()
+}
+/// The same for a message, which has rows and columns of its own.
+fn harmless(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut left = text;
+    while let Some(at) = left.find(|c: char| c.is_control() && !matches!(c, '\n' | '\t')) {
+        let (before, rest) = left.split_at(at);
+        out += before;
+        let size = rest.chars().next().map_or(0, char::len_utf8);
+        // The end of a row in what a server says.
+        out += &match rest.starts_with("\r\n") {
+            true => "\r".into(),
+            false => plain(rest[..size].as_bytes()),
+        };
+        left = &rest[size..];
+    }
+    out + left
+}
+
 impl Options {
-    /// Every message ends up here. No one is left to tell if it fails.
+    /// Every message ends up here, and what a server has in it cannot move the
+    /// cursor or rewrite the screen.
     pub fn always(&self, text: Arguments<'_>) {
+        self.draw(&harmless(&text.to_string()))
+    }
+    /// The same for a bar, which rewrites its own row. No one is left to tell if
+    /// it fails.
+    pub fn draw(&self, text: &str) {
         if self.log.muted.get() {
             return;
         }
-        let text = text.to_string();
         let text = text.as_bytes();
         if let Some(mut copy) = self.log.copy.as_ref() {
             let _ = copy.write_all(text);
@@ -76,17 +103,27 @@ impl Options {
     }
     /// Open the file that -o or -a names, or `wget-log` for -b.
     pub fn open_log(&mut self) -> Result<()> {
-        let mut given = self.log_name.clone();
-        if given.is_none() && self.background && !self.quiet {
-            let taken = |index: u32| match index {
-                0 => OsString::from("wget-log"),
-                _ => format!("wget-log.{index}").into(),
-            };
-            let free = (0..).map(taken).find(|name| !Path::new(name).exists());
-            given = free.map(|name| (name, false));
-            self.log.chosen = given.clone().map(|given| given.0);
+        if self.log_name.is_none() && self.background && !self.quiet {
+            for index in 0u32.. {
+                let name = match index {
+                    0 => "wget-log".into(),
+                    _ => format!("wget-log.{index}"),
+                };
+                // A link of that name does not get to say where the log goes.
+                let file = OpenOptions::new().write(true).create_new(true).open(&name);
+                match file {
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => {
+                        let reason = bu_inet::reason(&e);
+                        return Err(io::Error::new(e.kind(), format!("{name}: {reason}")));
+                    }
+                    Ok(file) => self.log.file = Some(file),
+                }
+                self.log.chosen = Some(name.into());
+                break;
+            }
         }
-        let Some((name, append)) = given else {
+        let Some((name, append)) = self.log_name.clone() else {
             return Ok(());
         };
         self.log.file = Some(if name == "-" {

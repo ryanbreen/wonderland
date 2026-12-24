@@ -172,7 +172,7 @@ impl<'a> Meter<'a> {
             // Some terminals move to the next line after the last column.
             let width = usize::from(columns.unwrap_or(80)).max(45) - 1;
             Gauge::Bar(Bar {
-                name: name.to_owned(),
+                name: log::plain(name.as_bytes()),
                 width,
                 ticks: 0,
                 drawn: Duration::ZERO,
@@ -193,7 +193,7 @@ impl<'a> Meter<'a> {
         meter
     }
     fn show(&self, text: &str) {
-        self.opt.always(format_args!("{text}"));
+        self.opt.draw(text);
     }
     fn open(&mut self) {
         let had = self.had;

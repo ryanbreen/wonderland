@@ -272,6 +272,7 @@ pub(super) struct Options {
     pub scheme_directory: bool,
     pub cut: usize,
     pub names: names::Style,
+    pub asked: names::Asked,
     pub accept: Vec<Vec<u8>>,
     pub reject: Vec<Vec<u8>>,
     pub accept_pattern: Option<OsString>,
@@ -853,14 +854,17 @@ impl Options {
     }
 
     /// The name and the password for a server, unless there is none to send.
-    pub fn login(&self, url: &Url) -> Result<Option<auth::Login>> {
+    /// Those of the options are for a server that the user named, which `own`
+    /// tells.
+    pub fn login(&self, url: &Url, own: bool) -> Result<Option<auth::Login>> {
         let (user, password) = if url.scheme == Scheme::Ftp {
             (&self.ftp_user, &self.ftp_password)
         } else {
             (&self.http_user, &self.http_password)
         };
-        let user = user.as_ref().or(self.user.as_ref());
+        let user = user.as_ref().or(self.user.as_ref()).filter(|_| own);
         let password = password.as_ref().or(self.password.as_ref());
+        let password = password.filter(|_| own);
         if url.login.is_none() && user.is_none() && !self.no_netrc {
             if let Some(login) = netrc(&url.host) {
                 return Ok(Some(login));

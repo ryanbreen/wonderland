@@ -17,6 +17,8 @@ mod options;
 mod priority;
 mod progress;
 #[cfg(test)]
+mod safety_tests;
+#[cfg(test)]
 mod site_tests;
 mod spider;
 mod table;
@@ -230,22 +232,26 @@ impl<'a> Job<'a> {
             self.accounts.len() - 1
         })
     }
-    /// Take the login that the user gave for a server.
-    fn welcome(&mut self, url: &Url) -> Result<()> {
+    /// Take the login that the user gave for a server. `own` says that the user
+    /// named the server, and not a list from the network.
+    fn welcome(&mut self, url: &Url, own: bool) -> Result<()> {
         let known = self.accounts.iter().position(|own| own.auth.covers(url));
+        let mut own = own;
         if let Some(at) = known {
-            if self.accounts[at].own && url.login.is_none() {
+            let before = self.accounts[at].own;
+            if (before || !own) && url.login.is_none() {
                 return Ok(());
             }
+            own |= before;
             self.accounts.remove(at);
         }
         let mut origin = url.clone();
         origin.login = None;
-        let mut auth = auth::Auth::new(origin, self.opt.login(url)?);
-        if self.opt.eager {
+        let mut auth = auth::Auth::new(origin, self.opt.login(url, own)?);
+        if self.opt.eager && own {
             auth.start_basic()?;
         }
-        self.accounts.push(Account { auth, own: true });
+        self.accounts.push(Account { auth, own });
         Ok(())
     }
     /// The same host over TLS gets what the user gave for it.
@@ -255,14 +261,18 @@ impl<'a> Job<'a> {
         if known.is_some_and(|own| own.own) && !next {
             let mut named = url.clone();
             named.login.clone_from(&plain.login);
-            let _ = self.welcome(&named);
+            let _ = self.welcome(&named, true);
         }
     }
 
     /// Take a login back out of a URL that --use-askpass put in. The original
-    /// has it in the first request alone.
+    /// has it in the first request alone. Another server gets nothing of it, and
+    /// neither does FTP on the same host, which would log in with it.
     fn bare(&self, mut url: Url) -> Url {
-        if let Some(typed) = &self.typed {
+        let same = |typed: &&Url| {
+            typed.host == url.host && (url.scheme != Scheme::Ftp || typed.allows(&url, false))
+        };
+        if let Some(typed) = self.typed.as_ref().filter(same) {
             url.login.clone_from(&typed.login);
         }
         url
@@ -273,7 +283,7 @@ impl<'a> Job<'a> {
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
-                let raw = String::from_utf8_lossy(raw);
+                let raw = masked(raw);
                 opt.note(format_args!("{raw}: {text}.\n"));
                 self.note(1);
                 return Ok(());
@@ -283,18 +293,21 @@ impl<'a> Job<'a> {
             self.typed = Some(url.clone());
             ask::login(program, &mut url)?;
         }
-        self.open(url);
+        self.open(url, true);
         self.typed = None;
         Ok(())
     }
-    fn open(&mut self, url: Url) {
+    /// The same for a URL that can be read. `own` says that the user named its
+    /// server.
+    fn open(&mut self, url: Url, own: bool) {
         let opt = self.opt;
+        opt.ask(Some(&url).filter(|_| own));
         self.kept = target::Kept::default();
         let proxied = url.scheme == Scheme::Ftp && opt.proxy(&url).is_ok_and(|p| p.is_some());
         let result = if url.scheme == Scheme::Ftp && !proxied {
-            ftp::fetch(self, &url)
+            ftp::fetch(self, &url, own)
         } else {
-            self.welcome(&url).and_then(|()| {
+            self.welcome(&url, own).and_then(|()| {
                 if opt.walks() {
                     self.walk(url);
                     return Ok(());
@@ -335,7 +348,7 @@ impl<'a> Job<'a> {
             referer: page,
             walk: true,
             reads: walk.reads(opt, depth),
-            rules: false,
+            ..web::Want::default()
         };
         let got = web::get(self, url, &want)?;
         let base = self.bare(got.url);
@@ -367,7 +380,7 @@ impl<'a> Job<'a> {
             match web::get(self, &at, &want) {
                 Ok(got) => {
                     self.tidy(&got.target, true);
-                    text = got.text;
+                    text = got.text.unwrap_or_default();
                 }
                 Err(error) if verdict(&error).is_none() => {
                     opt.note(format_args!("wget: {}\n", bu_inet::reason(&error)));
@@ -412,6 +425,9 @@ impl<'a> Job<'a> {
         let mut base = opt.base.as_ref().map(|base| base.as_bytes().to_vec());
         let known = [&b"http://"[..], b"https://", b"ftp://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
+        // A server that gives the list does not get to say who hears of a login.
+        let from = remote.then(|| web::address(name.as_bytes(), opt).ok());
+        let from = from.flatten();
         let text = if name == "-" {
             let mut text = Vec::new();
             io::stdin().lock().read_to_end(&mut text).map(|_| text)
@@ -470,21 +486,35 @@ impl<'a> Job<'a> {
             }
             // A bad line is not a failure.
             match web::address(&url, opt) {
-                Ok(url) => self.open(url),
+                Ok(url) => {
+                    let own = from.as_ref().is_none_or(|from| from.allows(&url, false));
+                    self.open(url, own)
+                }
                 Err(text) => {
-                    let url = String::from_utf8_lossy(&url);
+                    let url = masked(&url);
                     opt.note(format_args!("{shown}: Invalid URL {url}: {text}\n"));
                 }
             }
         }
     }
-    /// Download a list of URLs, and read it back.
+    /// Download a list of URLs. With -O it goes there too, as in the original.
     fn remote(&mut self, name: &[u8], html: &mut bool) -> Option<(Vec<u8>, Url)> {
         let url = web::address(name, self.opt).ok()?;
-        let got = self.welcome(&url).and_then(|()| {
-            let got = web::get(self, &url, &web::Want::default())?;
-            let mut text = Vec::new();
-            got.target.read()?.read_to_end(&mut text)?;
+        self.opt.ask(Some(&url));
+        let got = self.welcome(&url, true).and_then(|()| {
+            let want = web::Want {
+                list: true,
+                ..web::Want::default()
+            };
+            let mut got = web::get(self, &url, &want)?;
+            let text = match got.text.take() {
+                Some(text) => text,
+                None => {
+                    let mut text = Vec::new();
+                    got.target.read()?.read_to_end(&mut text)?;
+                    text
+                }
+            };
             Ok((text, got))
         });
         match got {
@@ -509,16 +539,19 @@ impl<'a> Job<'a> {
                 self.status = 1;
                 return Ok(());
             }
-            if opt.unlink {
+            if opt.unlink && !opt.resume && !opt.checks() {
                 let _ = std::fs::remove_file(name);
             }
-            let file = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(!opt.resume && opt.start.is_none())
-                .open(name);
-            match file {
-                Ok(file) => self.output = Some(file),
+            // --spider writes nothing, so what is there stays.
+            let file = (!opt.checks()).then(|| {
+                OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(!opt.resume)
+                    .open(name)
+            });
+            match file.transpose() {
+                Ok(file) => self.output = file,
                 Err(e) => {
                     let name = name.to_string_lossy();
                     opt.note(format_args!("{name}: {}\n", bu_inet::reason(&e)));
@@ -529,11 +562,15 @@ impl<'a> Job<'a> {
         }
         if opt.output.is_some() && (opt.walks() || opt.converts()) {
             use std::os::fd::AsFd;
-            let metadata = match &self.output {
-                Some(file) => file.metadata()?,
-                None => File::from(io::stdout().as_fd().try_clone_to_owned()?).metadata()?,
+            let metadata = match (&self.output, &opt.output) {
+                (Some(file), _) => Some(file.metadata()?),
+                (None, Some(name)) if name != "-" => std::fs::metadata(name).ok(),
+                _ => {
+                    let stdout = io::stdout().as_fd().try_clone_to_owned()?;
+                    Some(File::from(stdout).metadata()?)
+                }
             };
-            if !metadata.is_file() {
+            if metadata.is_some_and(|about| !about.is_file()) {
                 eprintln!(
                     "-k or -r can be used together with -O only if outputting to a regular file."
                 );
@@ -676,6 +713,27 @@ fn show(url: &Url) -> String {
     };
     let target = String::from_utf8_lossy(&url.target);
     format!("{}://{login}{}{target}", scheme(url), place(url))
+}
+
+/// A URL that cannot be read, without its password.
+fn masked(text: &[u8]) -> String {
+    let start = text.windows(3).position(|w| w == b"://");
+    let start = start.map_or(0, |at| at + 3);
+    let end = text[start..].iter().position(|b| b"/?#".contains(b));
+    let end = end.map_or(text.len(), |at| start + at);
+    let shown = String::from_utf8_lossy;
+    let Some(login) = text[start..end].iter().rposition(|b| *b == b'@') else {
+        return shown(text).into_owned();
+    };
+    let (user, secret) = split(&text[start..start + login], b':');
+    let mask = if secret.is_empty() { "" } else { ":*password*" };
+    let rest = &text[start + login..];
+    format!(
+        "{}{}{mask}{}",
+        shown(&text[..start]),
+        shown(user),
+        shown(rest)
+    )
 }
 
 /// Go on without the terminal, and say so.

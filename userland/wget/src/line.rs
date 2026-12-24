@@ -13,6 +13,8 @@ use std::{
         ConnectionRefused, HostUnreachable, InvalidData, NetworkUnreachable, TimedOut, WouldBlock,
     },
     net::SocketAddr,
+    sync::mpsc,
+    thread,
 };
 use warc::Tape;
 
@@ -343,9 +345,9 @@ impl Options {
                 let found = match limit.filter(|_| named) {
                     None => bu_inet::endpoints(host, port),
                     Some(limit) => {
-                        let (send, receive) = std::sync::mpsc::channel();
+                        let (send, receive) = mpsc::channel();
                         let host = host.to_vec();
-                        std::thread::spawn(move || send.send(bu_inet::endpoints(&host, port)));
+                        thread::spawn(move || send.send(bu_inet::endpoints(&host, port)));
                         let late = |_| Err(io::ErrorKind::TimedOut.into());
                         receive.recv_timeout(limit).unwrap_or_else(late)
                     }
@@ -395,7 +397,7 @@ impl Options {
         let addresses = self.resolve(host, port)?;
         self.reach(host, &addresses)
     }
-    fn reach(&self, host: &[u8], addresses: &[SocketAddr]) -> Result<(TcpStream, SocketAddr)> {
+    pub fn reach(&self, host: &[u8], addresses: &[SocketAddr]) -> Result<(TcpStream, SocketAddr)> {
         if let Some(address) = &self.bind {
             let address = bu_quote::locale(address);
             self.note(format_args!(
@@ -403,8 +405,7 @@ impl Options {
             ));
             return Err(told(1));
         }
-        let mut last = None;
-        for address in addresses {
+        let start = |address: SocketAddr| {
             let port = address.port();
             if numeric(host) {
                 let host = bracketed(host);
@@ -415,18 +416,71 @@ impl Options {
                     "Connecting to {host} ({host})|{ip}|:{port}... "
                 ));
             }
-            let (limit, read) = self.limits();
-            match bu_inet::connect(*address, limit) {
-                Ok(stream) => {
-                    self.say(format_args!("connected.\n"));
-                    stream.set_read_timeout(read)?;
-                    stream.set_write_timeout(read)?;
-                    return Ok((stream, *address));
+        };
+        let (limit, read) = self.limits();
+        let mut last = None;
+        let mut fail = |e: io::Error| {
+            self.note(format_args!("failed: {}.\n", reason(&e)));
+            last = Some(e.kind());
+        };
+        let done = |stream: TcpStream, address| {
+            self.say(format_args!("connected.\n"));
+            stream.set_read_timeout(read)?;
+            stream.set_write_timeout(read)?;
+            Ok((stream, address))
+        };
+        // A silent address does not hold up the next one (RFC 8305 section 5).
+        // The row of the log is about the last that began, until it is over.
+        let (send, receive) = mpsc::channel();
+        let mut waiting: Vec<SocketAddr> = Vec::new();
+        let mut open = None;
+        let mut rest = addresses.iter().copied().peekable();
+        loop {
+            if let Some(address) = rest.next() {
+                if open.take().is_some() {
+                    self.say(format_args!("no answer yet.\n"));
                 }
-                Err(e) => {
-                    self.note(format_args!("failed: {}.\n", reason(&e)));
-                    last = Some(e.kind());
+                start(address);
+                let alone = waiting.is_empty() && rest.peek().is_none();
+                let other = send.clone();
+                let attempt = move || other.send((address, bu_inet::connect(address, limit)));
+                if alone || thread::Builder::new().spawn(attempt).is_err() {
+                    match bu_inet::connect(address, limit) {
+                        Ok(stream) => return done(stream, address),
+                        Err(e) => fail(e),
+                    }
+                } else {
+                    waiting.push(address);
+                    open = Some(address);
                 }
+            }
+            // Until the next one begins, or all of them are over.
+            while !waiting.is_empty() {
+                let answer = match rest.peek() {
+                    Some(_) => receive.recv_timeout(bu_inet::HEAD_START).ok(),
+                    None => receive.recv().ok(),
+                };
+                let Some((address, result)) = answer else {
+                    break;
+                };
+                waiting.retain(|other| *other != address);
+                if open != Some(address) {
+                    if open.take().is_some() {
+                        self.say(format_args!("no answer yet.\n"));
+                    }
+                    start(address);
+                }
+                open = None;
+                match result {
+                    Ok(stream) => return done(stream, address),
+                    Err(e) => fail(e),
+                }
+                if rest.peek().is_some() {
+                    break;
+                }
+            }
+            if waiting.is_empty() && rest.peek().is_none() {
+                break;
             }
         }
         let stuck = matches!(
@@ -486,7 +540,7 @@ impl Options {
             _ => Err("Unsupported scheme"),
         });
         parsed.map(Some).map_err(|error| {
-            let text = String::from_utf8_lossy(text);
+            let text = masked(text);
             self.note(format_args!("Error parsing proxy URL {text}: {error}.\n"));
             told(8)
         })

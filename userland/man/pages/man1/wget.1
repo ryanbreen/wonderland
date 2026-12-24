@@ -31,6 +31,13 @@ sent before the server asks. Later requests to that server then
 include the login. Only the scheme, host, and port of the URL given by the
 user receive it. A redirect to another one, including HTTPS on the same host,
 continues without it, and a redirect or link that contains a login is refused.
+An FTP server that a redirect or a link names gets the login of ~/.netrc or an
+anonymous one, never that of the options. When
+.B \-i
+reads its list from a server, only URLs with the scheme, host, and port of the
+list get the login of the options, and an Authorization or Cookie field of
+.BR \-\-header .
+GNU wget sends these to all of them.
 Basic and FTP send the password in clear text unless the URL uses HTTPS.
 A server without a login here gets that of ~/.netrc, unless
 .B \-\-no\-netrc
@@ -78,11 +85,17 @@ the run ends with status 1.
 .TP
 .BI "\-\-backups" [=N]
 Move a file that exists to FILE.1 before writing it again, and FILE.1 to
-FILE.2, up to N.
+FILE.2, up to N. A file that
+.B \-c
+continues stays where it is, where GNU wget moves it and saves only the rest.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, so that its other links
-keep what they have, and a symbolic link gives way to a file.
+keep what they have, and a symbolic link gives way to a file. With
+.B \-\-backups
+the file is moved, not removed, and one that
+.B \-c
+continues stays.
 .TP
 .BI "\-\-restrict\-file\-names=" LIST
 Escape what these systems cannot have in names: unix (the default), windows, or
@@ -96,7 +109,10 @@ Call the page of a directory NAME, not index.html.
 Start the directories with the name of the protocol.
 .TP
 .BI "\-\-start\-pos=" SIZE
-Leave out the first SIZE bytes of each file.
+Leave out the first SIZE bytes of each file. The rest replaces a file that is
+there. A robots.txt file and a list for
+.B \-i
+are read from their start.
 .TP
 .B \-\-no\-use\-server\-timestamps
 Leave new files with the current time.
@@ -107,10 +123,15 @@ file.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
-directory.
+directory. A dot at its start becomes %2E, so that a server cannot leave a
+hidden file such as .wgetrc.
 .TP
 .B \-\-trust\-server\-names
 After a redirect, take the file name from the last URL.
+.IP
+When files go right into the home directory, a dot at the start of a name
+there becomes %2E if the name comes from a redirect, a link, or a listing, and
+not from a URL of the user.
 .TP
 .B \-E, \-\-adjust\-extension
 End the names of HTML pages in .html, and of style sheets in .css.
@@ -125,6 +146,12 @@ it is an HTML page, whose links start from the URL of
 .BI \-B " URL"
 or
 .BI \-\-base= URL\fR.
+A FILE that is missing gives a message and does not change the exit status.
+.IP
+A list from a server is saved like any download. With
+.B \-O
+it goes to that file first, and the files of its URLs follow. GNU wget stops
+after the list when that file is standard output.
 .TP
 .B \-q, \-\-quiet
 Suppress ordinary diagnostics and progress messages.
@@ -163,7 +190,12 @@ Print response headers or FTP replies on standard error, even in quiet mode.
 .B \-c, \-\-continue
 Resume an interrupted download using the length of the partial file.
 If the server ignores the offset, replace the file.
-Use this only when the local prefix belongs to the remote file.
+Use this only when the local prefix belongs to the remote file. A local file
+that is as long as that of the server, or longer, counts as complete and stays
+as it is, even when the server has a shorter one now. What comes with an error
+status is never a part of the file. A header that an earlier run saved with
+.B \-\-save\-headers
+counts as a part of the file.
 .TP
 .B \-N, \-\-timestamping
 Compare sizes and modification times and request changed files.
@@ -369,8 +401,10 @@ then compares with the server's.
 .BI "\-A, \-\-accept=" LIST ", \-R, \-\-reject=" LIST
 Save only, or do not save, files that fit LIST. An entry is the end of a file
 name or, with *, ?, or [, a pattern for the whole name. A query is not a part
-of the name. An HTML page that does not fit is read for its links and not
-saved.
+of the name when links are chosen, but it is in the name of the saved file. So
+.B \-A.png
+downloads image.png?v=1 and then removes it, as GNU wget does. An HTML page that
+does not fit is read for its links and not saved.
 .TP
 .BI "\-I, \-\-include\-directories=" LIST ", \-X, \-\-exclude\-directories=" LIST
 Follow links only into, or not into, these directories and those below them.
@@ -428,7 +462,10 @@ sets a limit again.
 .TP
 .B \-\-spider
 Test availability without writing files. HTTP uses HEAD for a single
-resource and retrieves documents when following links.
+resource and retrieves documents when following links, under names in .tmp that
+do not stay. The file of
+.B \-O
+is left alone, where GNU wget empties it.
 .TP
 .B \-\-no\-passive\-ftp
 Let the FTP server open the data connection.
@@ -453,8 +490,9 @@ In a recursive run, follow only links with HTTPS.
 .BI "\-\-hsts\-file=" FILE
 Keep the hosts that ask for HTTPS (RFC 6797) in FILE, not in ~/.wget\-hsts. A
 request to such a host goes out with HTTPS even when its URL has HTTP. A file
-that others can write is not used, and a change is written to a new file that
-takes the place of the old one.
+that everyone can write is not used. At the end, what this run learned is added
+to the file as it is then, in a new file that takes the place of the old one. If
+that fails, the old one stays, and there is a message.
 .B \-\-no\-hsts
 neither reads nor writes one.
 .TP
@@ -515,8 +553,9 @@ and it turns off
 .BR \-nc ,
 and
 .BR \-\-start\-pos .
-When the archive cannot be written, the run ends with status 3. A request goes in with its login and its cookies, so give an archive to
-others with care.
+When the archive cannot be written, the run ends with status 3. A request goes in
+with its login and its cookies, and the arguments with any password in them, so
+give an archive to others with care.
 .TP
 .B \-\-no\-warc\-compression
 Write NAME.warc, without gzip.
@@ -582,7 +621,8 @@ After several errors, the status is the lowest of their numbers.
 .SH LIMITS
 File data streams to the destination. Each URL and request target can
 hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget.
-A download never goes from HTTPS back to HTTP.
+A redirect from HTTPS to HTTP is followed, as in GNU wget, without the login and
+the cookies that are for HTTPS only.
 A connection that holds bytes past the end of a reply serves no other file.
 Recursion has no limit on URLs, links, or the size of a page or FTP listing.
 It keeps every URL it has found in memory. Use
@@ -624,7 +664,9 @@ change nothing.
 .PP
 The log is that of GNU wget 1.25.0, with these differences. It hides the
 password of a URL, and the page that an FTP directory becomes leaves the login
-out. A Digest answer has its fields in another order. A
+out. Control characters from a server show as escapes, such as \e033. An address
+that has not answered when the next one starts gets the words "no answer yet." A
+Digest answer has its fields in another order. A
 .B \-k
 run does not touch a page that an earlier run converted and that is still
 current. A run that finds a file current or complete still follows the links
