@@ -1,5 +1,5 @@
-use crate::script::Substitute;
-use bu_bytes::{ByteSlice, ByteString, Unit};
+use crate::{script::Substitute, Config};
+use bu_bytes::{ByteSlice, ByteString, Charset, Unit};
 use bu_regex::{Captures, Regex};
 use std::io::{self, Write};
 
@@ -15,6 +15,7 @@ fn copy<'a>(
     mut template: &'a [u8],
     text: &[u8],
     groups: &Captures,
+    charset: Charset,
 ) -> &'a [u8] {
     while let Some(i) = template.iter().position(|b| matches!(b, b'&' | b'\\')) {
         let (group, size) = match template[i..] {
@@ -33,7 +34,7 @@ fn copy<'a>(
             }
             None => {
                 // The character after a backslash stands for itself.
-                let width = template.units().next().map_or(0, Unit::width);
+                let width = charset.first(template);
                 out.extend_from_slice(&template[..width]);
                 template = &template[width..];
             }
@@ -46,12 +47,18 @@ fn copy<'a>(
     template
 }
 
-fn expand(out: &mut ByteString, template: &[u8], text: &[u8], groups: &Captures, posix: bool) {
+fn expand(
+    out: &mut ByteString,
+    template: &[u8],
+    text: &[u8],
+    groups: &Captures,
+    &Config { posix, charset, .. }: &Config,
+) {
     use Unit::Scalar;
-    let template = copy(out, template, text, groups);
+    let template = copy(out, template, text, groups, charset);
     let mut mode = None;
     let mut once = None;
-    let mut units = template.units();
+    let mut units = charset.units(template);
     while let Some(mut ch) = units.next() {
         let mut group = None;
         if ch == Scalar('&') {
@@ -87,7 +94,7 @@ fn expand(out: &mut ByteString, template: &[u8], text: &[u8], groups: &Captures,
         };
         if let Some(n) = group {
             if let Some(Some(span)) = groups.get(n) {
-                text[span.clone()].units().for_each(emit);
+                charset.units(&text[span.clone()]).for_each(emit);
             }
         } else {
             emit(ch)
@@ -99,7 +106,7 @@ pub fn apply(
     regex: &Regex,
     text: &mut ByteString,
     out: &mut ByteString,
-    posix: bool,
+    config: &Config,
     mut trace: Option<&mut dyn Write>,
 ) -> io::Result<bool> {
     out.clear();
@@ -140,7 +147,7 @@ pub fn apply(
                     }
                 }
                 out.extend_from_slice(&text[copied..span.start]);
-                expand(out, &sub.replacement, text, &groups, posix);
+                expand(out, &sub.replacement, text, &groups, config);
                 copied = span.end;
                 changed = true;
                 if !sub.global {
@@ -151,10 +158,10 @@ pub fn apply(
         previous = Some(span.end);
         from = span.end;
         if span.is_empty() {
-            let Some(c) = text[from..].units().next() else {
+            if from == text.len() {
                 break;
-            };
-            from += c.width();
+            }
+            from += config.charset.first(&text[from..]);
         }
     }
     if changed {

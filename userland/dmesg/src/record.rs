@@ -4,6 +4,9 @@ use std::borrow::Cow;
 pub struct Record<'a> {
     pub pri: usize,
     pub us: u64,
+    /// The thread or processor that wrote the record, where the log says so, and how
+    /// wide a report has it.
+    pub caller: Option<(&'a [u8], usize)>,
     pub text: Cow<'a, [u8]>,
 }
 
@@ -34,6 +37,21 @@ fn timestamp(line: &[u8]) -> Option<(u64, &[u8])> {
     Some((us, rest.strip_prefix(b" ").unwrap_or(rest)))
 }
 
+/// Syslog text has the caller in brackets, `[   T12] ` for a thread and `[    C3] ` for a
+/// processor. The original takes other text for one too, such as the heading of the table
+/// of tasks, `[ pid  ] `, and so do its reports.
+fn caller(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let rest = text.strip_prefix(b"[")?;
+    let (name, after) = pair(rest, b']')?;
+    if !matches!(name.first()?, b' ' | b'T' | b'C') || name.len() > 17 {
+        return None;
+    }
+    let name = name.trim_ascii_start();
+    // Without a space and a message after it, it is part of the text.
+    let after = after.strip_prefix(b" ")?;
+    (!name.is_empty() && !after.is_empty()).then_some((name, after))
+}
+
 /// A newline alone can be embedded in the message. Only a following
 /// priority starts the next record.
 pub fn split_first(data: &[u8]) -> (&[u8], &[u8]) {
@@ -55,9 +73,12 @@ pub fn classic(mut data: &[u8]) -> impl Iterator<Item = Record<'_>> {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let (pri, line) = priority(line).unwrap_or((0, line));
         let (us, text) = timestamp(line).unwrap_or((0, line));
+        let (caller, text) =
+            caller(text).map_or((None, text), |(name, text)| (Some((name, 6)), text));
         Some(Record {
             pri,
             us,
+            caller,
             text: Cow::Borrowed(text),
         })
     })
@@ -70,6 +91,9 @@ pub fn device(data: &[u8]) -> Option<Record<'_>> {
     number(fields.next()?)?;
     let us = number(fields.next()?)?;
     fields.next()?;
+    let caller = fields
+        .find_map(|f| f.strip_prefix(b"caller="))
+        .map(|name| (name, 8));
     // Optional metadata follows the first LF. Embedded LF and literal
     // backslashes in the payload use \xHH, decoded exactly once.
     let text = body.split(|&c| c == b'\n').next()?;
@@ -94,7 +118,12 @@ pub fn device(data: &[u8]) -> Option<Record<'_>> {
     } else {
         Cow::Borrowed(text)
     };
-    Some(Record { pri, us, text })
+    Some(Record {
+        pri,
+        us,
+        caller,
+        text,
+    })
 }
 
 #[test]

@@ -69,6 +69,23 @@ fn force_breaks_links_only_after_success() {
 }
 
 #[test]
+fn the_output_has_no_set_id_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("bzip2-modes-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("s"), b"data").unwrap();
+    fs::set_permissions(dir.join("s"), fs::Permissions::from_mode(0o6755)).unwrap();
+    let status = command().current_dir(&dir).arg("s").status().unwrap();
+    let mode = fs::metadata(dir.join("s.bz2"))
+        .unwrap()
+        .permissions()
+        .mode();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(status.success());
+    assert_eq!(mode & 0o7777, 0o755);
+}
+
+#[test]
 fn verbose_encoder_counts_the_bytes_it_wrote() {
     let mut child = command()
         .arg("-vvc")

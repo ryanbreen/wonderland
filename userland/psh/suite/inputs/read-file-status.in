@@ -1,0 +1,4 @@
+x=$(<none); echo $?
+printf 'a\n\n' >f; n=f
+x=$( <"$n" ); echo $? "$x"
+echo "[$(0<f)] [$(<f; :)] [$(3<f)]"

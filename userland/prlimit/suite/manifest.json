@@ -34,6 +34,9 @@
         "--nofile=9:3"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "equals-sign", "argv": ["-n=100", "--noheadings", "--raw", "-o", "SOFT,HARD", "-n"], "source": "gnu"},
+    {"id": "equals-sign-pair", "argv": ["-n=100:200", "--noheadings", "--raw", "-o", "SOFT,HARD", "-n"], "source": "gnu"},
+    {"id": "equals-sign-empty", "argv": ["-n=", "true"], "source": "gnu"}
   ]
 }

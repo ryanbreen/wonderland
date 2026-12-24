@@ -226,3 +226,202 @@ fn a_mode_needs_an_applied_hunk() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Runs patch -p1 in a directory of its own.
+struct Tree(std::path::PathBuf);
+impl Tree {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let root = std::env::temp_dir().join(format!("patch-{name}-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for (file, text) in files {
+            fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            fs::write(root.join(file), text).unwrap();
+        }
+        Self(root)
+    }
+    /// The exit status, and what patch wrote.
+    fn patch(&self, delta: &str, args: &[&str]) -> (Option<i32>, String) {
+        let input = self.0.with_extension("delta");
+        fs::write(&input, delta).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&self.0)
+            .args(["-f", "-p1", "-i"])
+            .arg(&input)
+            .args(args)
+            .output()
+            .unwrap();
+        fs::remove_file(input).unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.code(), String::from_utf8(text).unwrap())
+    }
+    /// The files at the top, each with its text.
+    fn files(&self) -> Vec<(String, String)> {
+        let mut files: Vec<_> = fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().unwrap().is_file())
+            .map(|e| {
+                let name = e.file_name().into_string().unwrap();
+                (name, fs::read_to_string(e.path()).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    }
+    fn check(&self, expected: &[(&str, &str)]) {
+        let files = self.files();
+        let files: Vec<_> = files.iter().map(|(a, b)| (&a[..], &b[..])).collect();
+        assert_eq!(files, expected);
+    }
+}
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn rename(old: &str, new: &str) -> String {
+    let names = format!("rename from {old}\nrename to {new}\n");
+    format!("diff --git a/{old} b/{new}\nsimilarity index 100%\n{names}")
+}
+fn change(file: &str, old: &str, new: &str) -> String {
+    let heads = format!("diff --git a/{file} b/{file}\n--- a/{file}\n+++ b/{file}\n");
+    format!("{heads}@@ -1 +1 @@\n-{old}\n+{new}\n")
+}
+
+/// On a file system that takes no account of case, the two names are one.
+#[test]
+fn a_name_that_changes_case() {
+    let tree = Tree::new("case", &[("README", "old\n")]);
+    let hunk = "--- a/README\n+++ b/Readme\n@@ -1 +1 @@\n-old\n+new\n";
+    let (status, _) = tree.patch(&(rename("README", "Readme") + hunk), &[]);
+    assert_eq!(status, Some(0));
+    tree.check(&[("Readme", "new\n")]);
+}
+/// A file that a rename replaces is kept, unless the changes made with it have another
+/// place for it.
+#[test]
+fn a_replaced_file_is_kept() {
+    let files = [("a", "A\n"), ("b", "B\n"), ("d", "D\n")];
+    let tree = Tree::new("commits", &files);
+    let commits = [rename("a", "b"), rename("b", "c"), rename("d", "c")];
+    let (status, _) = tree.patch(&commits.join("commit 2\n"), &[]);
+    assert_eq!(status, Some(0));
+    tree.check(&[("b.orig", "B\n"), ("c", "D\n"), ("c.orig", "A\n")]);
+
+    // Within one patch, a chain needs no backup.
+    let tree = Tree::new("chain", &files);
+    tree.patch(&(rename("a", "b") + &rename("b", "c")), &[]);
+    tree.check(&[("b", "A\n"), ("c", "B\n"), ("d", "D\n")]);
+
+    // Here the rename that would have carried the old file away is refused.
+    let tree = Tree::new("refused", &files);
+    let (status, _) = tree.patch(&(rename("a", "b") + &rename("b", "../c")), &[]);
+    assert_eq!(status, Some(1));
+    tree.check(&[("b", "A\n"), ("b.orig", "B\n"), ("d", "D\n")]);
+
+    // Two files get one name in turn, and both of the replaced files stay.
+    let tree = Tree::new("turns", &files);
+    tree.patch(
+        &[rename("a", "b"), rename("d", "b")].join("commit 2\n"),
+        &[],
+    );
+    tree.check(&[("b", "D\n"), ("b.orig", "B\n"), ("b.~1~", "A\n")]);
+}
+/// A rename that cannot be done leaves every file of the patch as it was.
+#[test]
+fn a_folder_that_takes_no_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let files = [("new", "N\n"), ("old", "O\n"), ("ro/x", "")];
+    let tree = Tree::new("locked", &files);
+    let mode = |bits| fs::set_permissions(tree.0.join("ro"), fs::Permissions::from_mode(bits));
+    mode(0o555).unwrap();
+    // The administrator can write anywhere.
+    let bars = fs::write(tree.0.join("ro/y"), "").is_err();
+    let (status, text) = tree.patch(&(rename("new", "old") + &rename("old", "ro/old")), &[]);
+    mode(0o755).unwrap();
+    if bars {
+        assert_eq!(status, Some(2));
+        assert!(text.contains("ro/old"), "{text}");
+        tree.check(&files[..2]);
+    }
+}
+#[test]
+fn a_change_and_a_rename_in_a_row() {
+    let tree = Tree::new("row", &[("a", "1\n")]);
+    let parts = [
+        change("a", "1", "2"),
+        rename("a", "b"),
+        change("b", "2", "3"),
+    ];
+    assert_eq!(tree.patch(&parts.concat(), &[]).0, Some(0));
+    tree.check(&[("b", "3\n")]);
+}
+#[test]
+fn an_empty_file_that_is_renamed_with_remove_empty_files() {
+    let tree = Tree::new("empty", &[("a", "")]);
+    assert_eq!(tree.patch(&rename("a", "b"), &["-E"]).0, Some(0));
+    tree.check(&[]);
+    // The file that it would replace is kept.
+    let tree = Tree::new("empty-over", &[("a", ""), ("b", "B\n")]);
+    assert_eq!(tree.patch(&rename("a", "b"), &["-E"]).0, Some(0));
+    tree.check(&[("b.orig", "B\n")]);
+}
+#[test]
+fn a_link_in_the_place_of_a_rename() {
+    for follow in [false, true] {
+        let tree = Tree::new("link", &[("a", "A\n"), ("real", "R\n")]);
+        std::os::unix::fs::symlink("real", tree.0.join("b")).unwrap();
+        let args: &[&str] = if follow { &["--follow-symlinks"] } else { &[] };
+        let (status, _) = tree.patch(&rename("a", "b"), args);
+        assert_eq!(status, Some(i32::from(!follow)));
+        if follow {
+            tree.check(&[("b", "A\n"), ("b.orig", "R\n"), ("real", "R\n")]);
+        } else {
+            tree.check(&[("a", "A\n"), ("real", "R\n")]);
+        }
+    }
+}
+/// A binary change is reported, and makes no empty file. What follows its data can be
+/// another commit.
+#[test]
+fn binary_changes_are_reported() {
+    let summary = "index 0000000..1234567\nBinary files /dev/null and b/i differ\n";
+    let data =
+        "index 0000000..1234567\nGIT binary patch\nliteral 1\nIcmZPo\n\nliteral 0\nHcmV?d\n\n";
+    for text in [summary, data] {
+        let tree = Tree::new("binary", &[("a", "A\n"), ("b", "B\n")]);
+        let binary = format!("diff --git a/i b/i\nnew file mode 100644\n{text}");
+        let delta = rename("a", "b") + &binary + "-- \n2\n\nFrom 1\n" + &rename("b", "c");
+        let (status, text) = tree.patch(&delta, &[]);
+        assert_eq!(status, Some(1), "{text}");
+        assert!(text.contains("File i: git binary diffs are not supported."));
+        tree.check(&[("b.orig", "B\n"), ("c", "A\n")]);
+    }
+}
+/// The script is from diff3 -e, whose last command takes the dots off again. The original
+/// passes over it, and over every other command that diff does not write.
+#[test]
+fn an_ed_script_applies_whole_or_not_at_all() {
+    let tree = Tree::new("dots", &[("f", "1\n2\n3\n")]);
+    let run = |script: &str| tree.patch(script, &["f"]);
+    assert_eq!(run("2c\n..x\n..y\n.\n2,3s/^\\.//\n").0, Some(0));
+    tree.check(&[("f", "1\n.x\n.y\n3\n")]);
+    for command in [
+        "2s/x/z/",
+        "$d",
+        "2,3j",
+        "1m2",
+        "g/x/d",
+        "/x/d",
+        "9d",
+        "3s/^\\.//",
+    ] {
+        let (status, text) = run(&format!("1d\n{command}\n"));
+        assert_eq!(status, Some(2), "{command}");
+        assert!(text.contains("malformed patch at line 2: "), "{text}");
+        tree.check(&[("f", "1\n.x\n.y\n3\n")]);
+    }
+    // These do not change the text, or are none.
+    assert_eq!(run("Some words.\n1d\nw\nq\n10 lines\n").0, Some(0));
+    tree.check(&[("f", ".x\n.y\n3\n")]);
+}

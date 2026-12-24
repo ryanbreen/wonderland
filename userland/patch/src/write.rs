@@ -3,7 +3,8 @@ use crate::invalid;
 use std::{
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
     time::SystemTime,
 };
 
@@ -51,49 +52,62 @@ pub(crate) fn publish(
     if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
         return Err(invalid("not a regular file"));
     }
-    replace(path, bytes, original, time)
+    let like = original.map(fs::metadata).transpose()?;
+    let staged = stage(path, bytes, like.as_ref(), None, time)?;
+    let result = fs::rename(&staged, path);
+    if result.is_err() {
+        let _ = fs::remove_file(staged);
+    }
+    result
 }
-/// Like publish, but a symbolic link at `path` gives way to the new file.
-pub(crate) fn replace(
+/// Write a file that a rename can put in the place of `path`. Its owner and mode are those
+/// of `like`, or else of the file that is there. `mode` replaces the mode.
+pub(crate) fn stage(
     path: &Path,
     bytes: &[u8],
-    original: Option<&Path>,
+    like: Option<&fs::Metadata>,
+    mode: Option<u32>,
     time: Option<SystemTime>,
-) -> io::Result<()> {
-    let tmp = path.with_file_name(format!(".patch-{}", std::process::id()));
-    use std::os::unix::fs::OpenOptionsExt;
+) -> io::Result<PathBuf> {
+    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let staged = path.with_file_name(format!(".patch-{}-{count}", std::process::id()));
+    let there;
+    let like = match like {
+        None if path.is_file() => {
+            there = fs::metadata(path)?;
+            Some(&there)
+        }
+        like => like,
+    };
     // Keep even new outputs and rejects private while writing. The mode a
     // new file would have had comes last.
     let mut f = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(&tmp)?;
+        .open(&staged)?;
     let result = (|| {
         f.write_all(bytes)?;
-        if let Some(old) = original.or_else(|| path.is_file().then_some(path)) {
-            use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
-            let src = fs::metadata(old)?;
-            let staged = f.metadata()?;
-            if (src.uid(), src.gid()) != (staged.uid(), staged.gid()) {
+        let bits = if let Some(src) = like {
+            let now = f.metadata()?;
+            if (src.uid(), src.gid()) != (now.uid(), now.gid()) {
                 fchown(&f, Some(src.uid()), Some(src.gid()))?;
             }
             // Never reinstate set-id bits on edited contents.
-            f.set_permissions(fs::Permissions::from_mode(src.mode() & 0o777))?
+            src.mode() & 0o777
         } else {
-            use std::os::unix::fs::PermissionsExt;
             let mask = bu_sys::replace_umask(0o077);
             bu_sys::replace_umask(mask);
-            f.set_permissions(fs::Permissions::from_mode(0o666 & !mask))?
-        }
-        if let Some(time) = time {
-            f.set_modified(time)?;
-        }
-        drop(f);
-        fs::rename(&tmp, path)
+            0o666 & !mask
+        };
+        f.set_permissions(fs::Permissions::from_mode(mode.unwrap_or(bits)))?;
+        time.map_or(Ok(()), |time| f.set_modified(time))
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(tmp);
+    if let Err(e) = result {
+        let _ = fs::remove_file(staged);
+        return Err(e);
     }
-    result
+    Ok(staged)
 }

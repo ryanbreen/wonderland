@@ -109,16 +109,27 @@ impl Editor {
                 text.push(b'%')
             } else if c == b'%' {
                 self.checked(&self.name)?;
-                // Quote file names as one shell word, including embedded quotes.
-                text.push(b'\'');
-                for &b in &self.name {
-                    if b == b'\'' {
-                        text.extend_from_slice(b"'\\''")
-                    } else {
-                        text.push(b)
+                // A name that the shell would split or act on is quoted as one
+                // word. So is a name that could be an assignment, and a number
+                // in front of a redirection, whose descriptor it would be. At
+                // the end, `!!>` can add the redirection later.
+                let plain =
+                    |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:@_".contains(b) || *b >= 128;
+                let descriptor = matches!(tail.first(), None | Some(b'<' | b'>'))
+                    && self.name.iter().all(u8::is_ascii_digit);
+                if self.name.iter().all(plain) && !descriptor {
+                    text.extend_from_slice(&self.name)
+                } else {
+                    text.push(b'\'');
+                    for &b in &self.name {
+                        if b == b'\'' {
+                            text.extend_from_slice(b"'\\''")
+                        } else {
+                            text.push(b)
+                        }
                     }
+                    text.push(b'\'');
                 }
-                text.push(b'\'');
                 expanded = true
             } else {
                 text.push(c)
@@ -248,12 +259,6 @@ impl Editor {
         self.buffer.focus(lo);
         Ok(())
     }
-    fn bang(&self, out: &mut dyn Write) -> Result<()> {
-        if !self.options.script && !self.options.ex {
-            writeln!(out, "!").map_err(|_| WRITE)?
-        }
-        Ok(())
-    }
     pub(crate) fn escape(
         &mut self,
         range: Option<(usize, usize)>,
@@ -289,13 +294,13 @@ impl Editor {
                 .stderr(Stdio::inherit())
                 .output()
                 .map_err(|_| "Cannot open input pipe")?;
-            self.bang(out)?;
             child.stdout
         } else {
             match fs::read(OsStr::from_bytes(name)) {
                 Ok(data) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
+                    let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
                     if startup && missing && self.script_lines.is_none() {
                         // GNU ed keeps the failure for h and H without
@@ -306,7 +311,11 @@ impl Editor {
                         }
                         return Ok(Vec::new());
                     }
-                    return Err("Cannot open input file");
+                    return Err(if folder && !self.options.ex {
+                        "Cannot read input file"
+                    } else {
+                        "Cannot open input file"
+                    });
                 }
             }
         };
@@ -390,7 +399,11 @@ impl Editor {
         match cmd {
             b'f' => {
                 if pipe {
-                    return Err("Invalid filename");
+                    return Err(if self.options.ex {
+                        "Invalid filename"
+                    } else {
+                        "Invalid redirection"
+                    });
                 }
                 self.renamed |= self.name != name;
                 self.name = name;
@@ -472,7 +485,6 @@ impl Editor {
                     if sent.is_err() || self.options.ex && !status.success() {
                         return Err(WRITE);
                     }
-                    self.bang(out)?;
                 } else {
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()

@@ -412,6 +412,25 @@
     {"id": "group-no-newline", "argv": ["--changed-group-format=<%<|%>", "open", "other"], "fixture": "condition-no-newline", "source": "gnu"},
     {"id": "old-line-no-newline", "argv": ["--old-line-format=<%L", "open", "other"], "fixture": "condition-no-newline", "source": "gnu"},
     {"id": "trailing-space-no-newline", "argv": ["-Z", "open", "whole"], "fixture": "condition-no-newline", "source": "gnu"},
-    {"id": "same-device", "argv": ["-ry", "--suppress-common-lines", "l/both", "r/both"], "fixture": "special", "source": "gnu"}
+    {"id": "same-device", "argv": ["-ry", "--suppress-common-lines", "l/both", "r/both"], "fixture": "special", "source": "gnu"},
+    {"id": "repeat-after-insert", "argv": ["m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "repeat-after-insert"},
+    {"id": "repeats", "argv": ["m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "repeats"},
+    {"id": "blank-empty-normal", "argv": ["--suppress-blank-empty", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-empty-normal"},
+    {"id": "minimal-choice", "argv": ["-d", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "minimal-choice"},
+    {"id": "ignored-space-choice", "argv": ["-w", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ignored-space-choice"},
+    {"id": "labels-binary", "argv": ["-L", "old", "-L", "new", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "labels-binary"},
+    {"id": "labels-brief", "argv": ["-q", "-L", "old", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "labels-brief"},
+    {"id": "labels-identical", "argv": ["-s", "-L", "old", "-L", "new", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "labels-identical"},
+    {"id": "labels-incomplete", "argv": ["-e", "-L", "old", "-L", "new", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "labels-incomplete"},
+    {"id": "blank-context", "argv": ["--suppress-blank-empty", "-c", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-context"},
+    {"id": "blank-unified-tab", "argv": ["--suppress-blank-empty", "-uT", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-unified-tab"},
+    {"id": "blank-color", "argv": ["--suppress-blank-empty", "--color=always", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-color"},
+    {"id": "function-before-ignored", "argv": ["-p", "-B", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "function-before-ignored"},
+    {"id": "function-letters", "argv": ["-p", "-U1", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "function-letters"},
+    {"id": "line-format-tabs", "argv": ["-t", "--old-line-format=<%L", "--new-line-format=>%l\n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-format-tabs"},
+    {"id": "ifdef-tabs", "argv": ["-t", "-DX", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ifdef-tabs"},
+    {"id": "blank-with-spaces", "argv": ["-B", "-Z", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-with-spaces"},
+    {"id": "brief-ed-incomplete", "argv": ["-q", "-i", "-e", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brief-ed-incomplete"},
+    {"id": "case-choice", "argv": ["-i", "-u", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "case-choice"}
   ]
 }

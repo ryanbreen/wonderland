@@ -191,6 +191,11 @@
     {"id": "lines-then-insert", "argv": ["-l2", "-I{}", "echo", "{}"], "source": "gnu"},
     {"id": "insert-then-args", "argv": ["-I{}", "-n2", "echo"], "source": "gnu"},
     {"id": "end-ignored", "argv": ["-0", "-Ex"], "source": "gnu"},
-    {"id": "killed-command", "argv": ["-n1", "/bin/sh", "-c", "echo $0; kill -9 $$"], "source": "manual"}
+    {"id": "killed-command", "argv": ["-n1", "/bin/sh", "-c", "echo $0; kill -9 $$"], "source": "manual"},
+    {"id": "quote-at-end", "argv": ["echo"], "source": "gnu"},
+    {"id": "trace-control", "argv": ["-0", "-t", "echo"], "source": "gnu"},
+    {"id": "quote-at-end-of-line", "argv": ["-L1", "echo"], "source": "gnu"},
+    {"id": "empty-word-alone", "argv": ["-r", "echo", "x"], "source": "gnu"},
+    {"id": "empty-word-at-the-end", "argv": ["echo"], "source": "gnu"}
   ]
 }

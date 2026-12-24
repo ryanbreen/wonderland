@@ -236,6 +236,14 @@
         "echo",
         "safe"
       ]
-    }
+    },
+    {"id": "read-file-substitution", "argv": [], "source": "gnu"},
+    {"id": "printf-stop-in-format", "argv": [], "source": "gnu"},
+    {"id": "printf-quote", "argv": [], "source": "gnu"},
+    {"id": "unknown-binary", "argv": [], "source": "gnu", "fixture": "unknown-binary"},
+    {"id": "printf-quote-each", "argv": [], "source": "gnu"},
+    {"id": "read-file-status", "argv": [], "source": "gnu"},
+    {"id": "read-file-name-status", "argv": [], "source": "gnu"},
+    {"id": "read-file-negated", "argv": [], "source": "gnu"}
   ]
 }

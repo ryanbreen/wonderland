@@ -300,7 +300,7 @@ impl Search {
                     (false, Err(failure))
                 }
             };
-            let mut status = grep_status(child.wait()?);
+            let mut status = self.status(child.wait()?)?;
             // bzgrep -L succeeds whether or not it lists the file, even one
             // that does not open (cases without-match, without-match-none, and
             // without-match-missing).
@@ -352,15 +352,21 @@ impl Search {
                 }
             }
         }
-        Ok(grep_status(status))
+        self.status(status)
     }
-}
 
-fn grep_status(status: ExitStatus) -> u8 {
-    match status.code() {
-        Some(0) => 0,
-        Some(1) => 1,
-        _ => 2,
+    /// What grep's end says. Without a reader there is nothing more to do, which is an
+    /// error of its own.
+    fn status(&self, status: ExitStatus) -> io::Result<u8> {
+        match status.code() {
+            Some(0) => Ok(0),
+            Some(1) => Ok(1),
+            None if bu_expand::unread(status) => match self.kind {
+                Kind::Zstd => Ok(1),
+                _ => Err(io::ErrorKind::BrokenPipe.into()),
+            },
+            _ => Ok(2),
+        }
     }
 }
 
@@ -395,6 +401,11 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             Ok(1) if every => status = status.max(1),
             Ok(0) if !every && status != 2 => status = 0,
             Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                drop(search);
+                bu_expand::end_unread();
+                return 2.into();
+            }
             Err(e) => {
                 eprintln!("{name}: grep: {}", bu_diag::file_error(&e));
                 return 2.into();

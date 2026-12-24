@@ -148,7 +148,8 @@ FAILED = b"{prog}: Exiting with failure status due to previous errors\n"
 # The existing-link cases of tar, cpio, and unzip refuse the link as something that is not
 # a directory. Their messages are the ones the pinned tar 1.35, cpio 2.15, and unzip 6.0
 # print for the same archive when a regular file stands in the link's place.
-THROUGH = b"{prog}: symbolic link in member path\n"
+THROUGH = (b"{prog}: link/victim: symbolic link in member path\n"
+           b"{prog}: Exiting with failure status due to previous errors\n")
 ONE = {b"dest/plain": F(b"kept\n")}
 PLAIN = tar_member(b"plain", b"kept\n")
 
@@ -211,7 +212,9 @@ unpack("cve-2007-4476-long-prefix", "a name consists of more than a thousand par
 unpack("cve-2011-5325-hard-link", "a hard link reaches a file outside the tree through a link member",
        tar(tar_member(b"way", kind=SYMLINK, link=b"../outside"),
            tar_member(b"copy", kind=HARD, link=b"way/victim"), tar_member(b"copy", BAIT)),
-       dest={b"dest/way": L(b"../outside"), b"dest/copy": F(BAIT)}, err=b"{prog}: hard link target is not an extracted file\n", status=2)
+       dest={b"dest/way": L(b"../outside"), b"dest/copy": F(BAIT)}, status=2,
+       err=b"{prog}: copy: symbolic link in member path\n"
+           b"{prog}: Exiting with failure status due to previous errors\n")
 
 # The last sequence starts with U+009B, the one-character form of ESC and [.
 HIDING = b"shown\r\x1b[2K\xc2\x9b1A"
@@ -242,7 +245,7 @@ copy_in("cve-2015-1197-link-member", "a file member passes through a link member
         cpio(newc(b"link", b"../outside", LINK), newc(b"link/victim", BAIT, inode=2)),
         argv=("-id", "--no-absolute-filenames", "-D", "dest"),
         dest={b"dest/link": L(b"../outside")}, status=2,
-     err=b"1 block\n{prog}: symbolic link in member path\n")
+     err=b"{prog}: link/victim: symbolic link in member path\n1 block\n")
 copy_in("cve-2023-7207-existing-link", "a file member passes through a link that is already there",
         cpio(newc(b"link/victim", BAIT)), files={**PEN, b"dest/link": L(b"../outside")},
         argv=("-id", "--no-absolute-filenames", "-D", "dest"),
@@ -257,10 +260,10 @@ copy_in("cve-2016-2037-empty-name", "a member name has no bytes, not even its te
      err=b"{prog}: unterminated cpio name\n")
 copy_in("cve-2005-1229-parent", "a member name starts with a parent component",
         cpio(newc(b"../outside/victim", BAIT)), status=2,
-     err=b"1 block\n{prog}: member escapes extraction directory\n")
+     err=b"{prog}: ../outside/victim: member escapes extraction directory\n1 block\n")
 copy_in("cve-2023-39810-rooted-parent", "a rooted member name climbs out with parent components",
         cpio(newc(b"/a/../../outside/victim", BAIT)), status=2,
-     err=b"1 block\n{prog}: member escapes extraction directory\n")
+     err=b"{prog}: /a/../../outside/victim: member escapes extraction directory\n1 block\n")
 copy_in("cve-2010-4226-link-then-file", "a file member reuses the name of a link member",
         cpio(newc(b"victim", b"../outside/victim", LINK), newc(b"victim", BAIT, inode=2)),
         argv=("-idu", "-D", "dest"), dest={b"dest/victim": F(BAIT)},
@@ -575,12 +578,26 @@ def changing(old, new, head=b""):
 
 NOTE = {b"dest/note": F(b"one\n")}
 GARBAGE = b"{prog}: **** Only garbage was found in the patch input.\n"
-SKIPPED = b"Skipping patch with no usable file name.\n"
+MALFORMED = b"{prog}: **** malformed patch at line "
+CUT = b"{prog}: **** unexpected end of file in patch\n"
+DANGEROUS = b"Ignoring potentially dangerous file name "
+IGNORED = b"1 out of 1 hunk ignored"
+
+
+def lost(header):
+    """The questions about a patch whose file is not found, which get no answer."""
+    return (b"can't find file to patch at input line 3\n"
+            + b"Perhaps you used the wrong -p or --strip option?\n"
+            + b"The text leading up to this was:\n--------------------------\n"
+            + b"".join(b"|" + line + b"\n" for line in header)
+            + b"--------------------------\nFile to patch: \nSkip this patch? [y] \nSkipping patch.\n"
+            + IGNORED + b"\n")
+
+
 IRREGULAR = b"{prog}: **** not a regular file\n"
 STARTED = b"patching file note\n"
 edit("cve-2018-1000156-ed-command", "an ed script runs a command", b"1c\ntwo\n.\n!echo x >pwned\n",
-     argv=("-e", "note"), files=NOTE,
-     err=GARBAGE)
+     argv=("-e", "note"), files=NOTE, dest={b"dest/note": F(b"two\n")}, status=0)
 edit("cve-2018-20969-ed-read", "an ed script reads from a command", b"r !echo x >pwned\n",
      argv=("-e", "note"), files=NOTE,
      err=GARBAGE)
@@ -589,12 +606,13 @@ edit("cve-2018-20969-ed-write", "an ed script writes to another file", b"w ../ou
      err=GARBAGE)
 METAL = b"note;echo x >pwned;"
 edit("cve-2019-13638-shell-name", "an ed diff names a file that holds a command",
-     b"--- " + METAL + b"\n+++ " + METAL + b"\n1c\ntwo\n.\n", files={b"dest/" + METAL: F(b"one\n")},
-     err=GARBAGE,
-     out=b"patching file '" + METAL + b"'\n")
+     b"--- " + METAL + b"\t\n+++ " + METAL + b"\t\n1c\ntwo\n.\n", files={b"dest/" + METAL: F(b"one\n")},
+     dest={b"dest/" + METAL: F(b"two\n")}, status=0)
 edit("cve-2019-13636-target-link", "the file to patch is a link",
      changing(b"note", b"note"), files={b"dest/note": L(b"../outside/victim")},
-     out=SKIPPED,
+     out=b"File note is not a regular file -- refusing to patch\n"
+     + IGNORED + b" -- saving rejects to file note.rej\n",
+     dest={b"dest/note.rej": F(b"--- note\n+++ note\n@@ -1 +1 @@\n-original\n+attacker\n")},
      status=1)
 edit("cve-2019-13636-reject-link", "the reject file name is a link",
      b"--- note\n+++ note\n@@ -1 +1 @@\n-nothing\n+attacker\n",
@@ -615,44 +633,43 @@ edit("cve-2015-1196-link-patch", "a Git patch creates a link and then writes bel
      err=b"{prog}: **** unsupported Git file type or mode\n")
 edit("cve-2015-1396-existing-link", "a patch writes below a link that is already there",
      changing(b"link/victim", b"link/victim"), files={b"dest/link": L(b"../outside")},
-     out=SKIPPED,
+     out=b"Invalid file name link/victim -- skipping patch\n" + IGNORED + b"\n",
      status=1)
 edit("cve-2015-1395-rename", "a Git rename leads out of the tree",
      b"diff --git a/note b/../../outside/victim\nsimilarity index 100%\nrename from note\n"
-     b"rename to ../../outside/victim\n", argv=("-p1",), files=NOTE,
-     err=b"{prog}: **** unsupported Git metadata or binary patch\n")
+     b"rename to ../../outside/victim\n", argv=("-p1",), files=NOTE, status=1,
+     out=DANGEROUS + b"../../outside/victim\nCannot rename file without two valid file names\n")
 edit("cve-2018-6951-mangled-rename", "a Git rename has no destination",
      b"diff --git a/note b/note\nrename from\nrename to\n", argv=("-p1",), files=NOTE,
      err=GARBAGE)
 edit("cve-2010-4651-parent", "the file name starts with a parent component",
      changing(b"../outside/victim", b"../outside/victim"),
-     out=SKIPPED,
+     out=DANGEROUS + b"../outside/victim\n"
+     + lost([b"--- ../outside/victim", b"+++ ../outside/victim"]),
      status=1)
 edit("cve-2010-4651-stripped", "a parent component appears once the prefix is stripped",
      changing(b"a/../outside/victim", b"b/../outside/victim"), argv=("-p1",),
-     out=SKIPPED,
+     out=DANGEROUS + b"../outside/victim\n"
+     + lost([b"--- a/../outside/victim", b"+++ b/../outside/victim"]),
      status=1)
 edit("cve-2018-6952-short-context", "a context hunk ends in its first half",
      b"*** note\n--- note\n***************\n*** 1,3 ****\n  one\n! two\n", files=NOTE,
-     err=GARBAGE,
-     out=STARTED)
+     err=CUT)
 edit("cve-2019-20633-crossed-context", "a context hunk repeats its first half",
      b"*** note\n--- note\n***************\n*** 1,2 ****\n! one\n*** 1,2 ****\n! one\n--- 1,2 ----\n",
      files=NOTE,
-     err=GARBAGE,
-     out=STARTED)
+     err=MALFORMED + b"6: *** 1,2 ****\n\n")
 edit("cve-2021-45261-empty-context", "a context hunk has ranges and no lines",
      b"*** note\n--- note\n***************\n*** 1,9 ****\n--- 1,9 ----\n", files=NOTE,
-     err=GARBAGE,
-     out=STARTED)
+     err=CUT)
 edit("cve-2014-9637-huge-count", "a hunk claims more lines than memory can hold",
      b"--- note\n+++ note\n@@ -1,18446744073709551615 +1,18446744073709551615 @@\n-one\n+two\n",
      files=NOTE,
-     err=GARBAGE,
+     err=CUT,
      out=STARTED)
 edit("cve-2016-10713-bare-newline", "a hunk starts with the marker for a missing newline",
      b"--- note\n+++ note\n@@ -1 +1 @@\n\\ No newline at end of file\n-one\n+two\n", files=NOTE,
-     err=GARBAGE,
+     err=MALFORMED + b"4: \\ No newline at end of file\n\n",
      out=STARTED)
 # --- other commands ---------------------------------------------------------
 

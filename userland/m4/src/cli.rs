@@ -148,16 +148,7 @@ fn run(mut args: &[OsString]) -> Result<u8> {
                 m.sequence = if pat.is_empty() {
                     None
                 } else {
-                    Some(
-                        bu_regex::Regex::new_bytes(
-                            &bu_regex::emacs(pat),
-                            bu_regex::Options {
-                                extended: false,
-                                ..bu_regex::Options::default()
-                            },
-                        )
-                        .map_err(io::Error::other)?,
-                    )
+                    Some(strings::compile(pat).map_err(io::Error::other)?)
                 };
             }
             "quiet" | "silent" => m.quiet = true,

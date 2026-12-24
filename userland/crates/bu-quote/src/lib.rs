@@ -1,7 +1,7 @@
 //! GNU-style file name quoting. Callers supply QUOTING_STYLE and tty state.
 //! Display policies such as ls -q apply separately to the result.
 #![forbid(unsafe_code)]
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_locale::Class;
 use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -56,27 +56,38 @@ impl Style {
     }
 
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
+        self.write(text, Charset::of_locale(), plain_marks())
+    }
+
+    /// Quote text whose characters are those of CHARSET.
+    pub fn quote_in(self, text: &[u8], charset: Charset) -> Vec<u8> {
+        self.write(text, charset, charset == Charset::Bytes)
+    }
+
+    fn write(self, text: &[u8], charset: Charset, plain: bool) -> Vec<u8> {
         let (open, close) = match self {
             Self::Literal => return text.to_vec(),
-            Self::Shell | Self::ShellAlways | Self::ShellEscape => return shell(text, self, false),
-            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true),
+            Self::Shell | Self::ShellAlways | Self::ShellEscape => {
+                return shell(text, self, false, charset)
+            }
+            Self::ShellEscapeAlways => return shell(text, Self::ShellEscape, true, charset),
             Self::CMaybe => {
                 // Quotation marks only where a character needs its escape.
-                let escaped = text.contains(&b'"') || text.units().any(nonprinting);
+                let escaped = text.contains(&b'"') || charset.units(text).any(nonprinting);
                 return if escaped {
-                    Self::C.quote_bytes(text)
+                    Self::C.write(text, charset, plain)
                 } else {
                     text.to_vec()
                 };
             }
             Self::C => ("\"", "\""),
-            Self::Locale | Self::CLocale if !plain_marks() => ("‘", "’"),
+            Self::Locale | Self::CLocale if !plain => ("‘", "’"),
             Self::Locale => ("'", "'"),
             Self::CLocale => ("\"", "\""),
             Self::Escape => ("", ""),
         };
         let mut out = open.as_bytes().to_vec();
-        for (i, unit) in text.unit_indices() {
+        for (i, unit) in charset.unit_indices(text) {
             let bytes = &text[i..i + unit.width()];
             if nonprinting(unit) {
                 escape(&mut out, bytes);
@@ -97,7 +108,7 @@ impl Style {
 
 /// File diagnostics quote even simple names, escaping nonprinting spans.
 pub fn diagnostic(name: impl AsRef<OsStr>) -> String {
-    String::from_utf8(shell(name.as_ref().as_bytes(), Style::ShellEscape, true))
+    String::from_utf8(Style::ShellEscapeAlways.quote_bytes(name.as_ref().as_bytes()))
         .expect("shell-escape encodes every malformed byte")
 }
 
@@ -122,7 +133,7 @@ pub fn shown(name: &[u8], terminal: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// In the C locale, a curly quotation mark in a name is an escape too: marks()
+/// Where marks are plain, a curly one in a name is an escape too: marks()
 /// would take it for one of the message's own.
 fn nonprinting(unit: Unit) -> bool {
     !unit.scalar().is_some_and(|c| {
@@ -149,8 +160,9 @@ fn escape(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&[b'\\', code]);
 }
 
-fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
-    let ansi = style == Style::ShellEscape && text.units().any(nonprinting);
+fn shell(text: &[u8], style: Style, force: bool, charset: Charset) -> Vec<u8> {
+    let unprintable = charset.units(text).any(nonprinting);
+    let ansi = style == Style::ShellEscape && unprintable;
     let needs_quotes = force
         || ansi
         || style == Style::ShellAlways
@@ -166,7 +178,7 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     let apostrophe = text.contains(&b'\'');
     if apostrophe
         && !ansi
-        && !text.units().any(nonprinting)
+        && !unprintable
         && !text.iter().enumerate().any(|(i, b)| {
             // The two that start a comment or a home do so without quotes.
             b"!\"#$&()*;<=>?[\\^\x60{|}~".contains(b) && (i > 0 || !b"#~".contains(b))
@@ -179,7 +191,7 @@ fn shell(text: &[u8], style: Style, force: bool) -> Vec<u8> {
     // GNU keeps an empty quoted prefix before a leading escape.
     let mut out = vec![b'\''];
     let mut escaping = false;
-    for (i, unit) in text.unit_indices() {
+    for (i, unit) in charset.unit_indices(text) {
         let bytes = &text[i..i + unit.width()];
         let encoded = ansi && nonprinting(unit);
         if escaping != encoded {
@@ -245,7 +257,8 @@ fn adjacent_invalid_bytes() {
         (CMaybe, br#""a\377\376b""#),
         (ShellEscapeAlways, br"'a'$'\377\376''b'"),
     ] {
-        assert_eq!(style.quote_bytes(b"a\xff\xfeb"), expected, "{style:?}");
+        let quoted = style.quote_in(b"a\xff\xfeb", Charset::Utf8);
+        assert_eq!(quoted, expected, "{style:?}");
     }
 }
 
@@ -261,17 +274,40 @@ fn shell_nonprinting_boundaries() {
         (ShellEscape, b"it's\xff", br"'it'\''s'$'\377'"),
         (ShellEscape, b"a\xff'b", br"'a'$'\377'\''b'"),
     ] {
-        assert_eq!(style.quote_bytes(name), expected, "{style:?} {name:?}");
+        let quoted = style.quote_in(name, Charset::Utf8);
+        assert_eq!(quoted, expected, "{style:?} {name:?}");
     }
 }
 
-/// Whether messages are in the C locale, whose quotation mark is `'`.
+// The same in the C locale, where no byte outside ASCII is printable.
+#[test]
+fn the_c_locale_quotes_each_byte_of_an_accent() {
+    use Style::*;
+    for (style, expected) in [
+        (Shell, "né".as_bytes()),
+        (ShellEscape, br"'n'$'\303\251'"),
+        (Escape, br"n\303\251"),
+        (Locale, br"'n\303\251'"),
+        (CLocale, br#""n\303\251""#),
+    ] {
+        let quoted = style.quote_in("né".as_bytes(), Charset::Bytes);
+        assert_eq!(quoted, expected, "{style:?}");
+    }
+}
+
+/// Whether messages have the plain quotation mark `'`. The curly ones need a locale
+/// whose characters are UTF-8, and without one of these variables the locale is C.
 fn plain_marks() -> bool {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
+    !["LC_ALL", "LC_CTYPE", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
         .find(|v| !v.is_empty())
-        .is_some_and(|v| v == "C" || v == "POSIX")
+        .is_some_and(|v| {
+            let name = v.as_bytes().to_ascii_lowercase();
+            [&b"utf-8"[..], b"utf8"]
+                .iter()
+                .any(|set| name.windows(set.len()).any(|part| part == *set))
+        })
 }
 
 /// A message that was written with ‘ and ’, with the marks of the locale.

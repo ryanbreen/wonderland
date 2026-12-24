@@ -236,6 +236,9 @@ fn compare_one(mut cmd: Command, input: Stream, operands: [&OsStr; 2]) -> io::Re
 }
 
 fn code(status: ExitStatus) -> u8 {
+    if bu_expand::unread(status) {
+        bu_expand::end_unread();
+    }
     status.code().unwrap_or(2) as u8
 }
 

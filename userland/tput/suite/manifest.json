@@ -39,6 +39,10 @@
     {"id": "extended-unknown", "argv": ["Tc"], "env": {"TERMINFO": ".", "TERM": "plain"}, "fixture": "terms", "source": "gnu"},
     {"id": "no-type", "argv": ["bold"], "env": {"TERMINFO": "."}, "fixture": "terms", "source": "gnu"},
     {"id": "lines-that-fail", "argv": ["-S"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
-    {"id": "stop-at-unknown", "argv": ["-S"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"}
+    {"id": "stop-at-unknown", "argv": ["-S"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "source": "gnu"},
+    {"id": "end-emphasis-linux", "argv": ["-T", "linux", "sgr0"], "source": "gnu"},
+    {"id": "stand-out-screen", "argv": ["-T", "screen", "smso"], "source": "gnu"},
+    {"id": "end-underline-vt102", "argv": ["-T", "vt102", "rmul"], "source": "gnu"},
+    {"id": "no-faint-vt220", "argv": ["-T", "vt220", "dim"], "source": "gnu"}
   ]
 }
