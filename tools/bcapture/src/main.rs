@@ -306,7 +306,9 @@ impl Oracle {
                 Ok(cmd)
             }
             Self::Debian(path) | Self::Linux { path, .. } => {
-                // A shell's cases also run the scripts in their fixtures.
+                // A shell's cases also run the scripts in their fixtures, and
+                // access(2) finds no file executable on a noexec mount, which
+                // which would report.
                 // The loader must be able to map executable segments of the
                 // trusted version fixture even when tracing dependencies.
                 let process = case.is_some_and(|c| c.env.contains_key("BTEST_PROCESS"));
@@ -315,7 +317,7 @@ impl Oracle {
                 }
                 let mut cmd = container(
                     process
-                        || matches!(self.name(), "bash" | "run-parts")
+                        || matches!(self.name(), "bash" | "run-parts" | "which")
                         || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
                 );
                 // Only these shadow tools need chroot into the private copy.
@@ -348,7 +350,7 @@ impl Oracle {
                 // Both daemons lock their pid file, including in no-action mode.
                 if matches!(
                     path.as_str(),
-                    "/usr/sbin/watchdog" | "/opt/records/shutdown"
+                    "/usr/sbin/watchdog" | "/opt/sysvinit-core/usr/sbin/shutdown"
                 ) {
                     cmd.arg("--tmpfs=/run:mode=0755,size=1m");
                 }
