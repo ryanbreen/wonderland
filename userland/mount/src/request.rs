@@ -142,10 +142,12 @@ fn detect(source: &OsStr, wanted: &OsStr, target: &OsStr) -> Result<OsString, Fa
         io::ErrorKind::NotFound => refuse(&format!("special device {shown} does not exist.")),
         _ => refuse(&format!("cannot open {shown}: {}.", file_error(&e))),
     })?;
-    let found = bu_probe::probe(&mut file).unwrap_or_default();
-    let mut found = found.into_iter().filter(|s| !s.partition);
+    let found = bu_probe::identify_as(&mut file, |s| {
+        wanted.is_empty() || bu_mount::matches(wanted, OsStr::new(s.kind))
+    });
+    let mut found = found.unwrap_or_default().into_iter();
     found
-        .find(|s| wanted.is_empty() || bu_mount::matches(wanted, OsStr::new(s.kind)))
+        .find(|s| !s.partition)
         .map(|s| s.kind.into())
         .ok_or_else(|| {
             refuse(&format!(

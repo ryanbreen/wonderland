@@ -85,7 +85,7 @@ pub fn resolve(root: &Path, tag: &OsStr) -> io::Result<Option<PathBuf>> {
         let Ok(mut f) = File::open(dev.path(root)) else {
             continue;
         };
-        let Ok(sigs) = super::probe(&mut f) else {
+        let Ok(sigs) = super::identify(&mut f) else {
             continue;
         };
         if sigs.iter().any(|s| {

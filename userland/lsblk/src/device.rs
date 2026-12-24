@@ -533,10 +533,10 @@ impl System {
     }
     fn probed(&self, d: &Device) -> Contents {
         let mut found = Contents::default();
-        let probed = File::open(self.node(d)).and_then(|mut f| bu_probe::probe(&mut f));
+        let probed = File::open(self.node(d)).and_then(|mut f| bu_probe::identify(&mut f));
         for s in probed.unwrap_or_default() {
             if s.partition {
-                if s.kind != "PMBR" && found.table.is_empty() {
+                if found.table.is_empty() {
                     found.table = s.kind.into();
                     found.table_uuid = s.uuid.into_bytes();
                 }

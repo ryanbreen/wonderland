@@ -1,0 +1,2 @@
+xfs: TYPE="xfs"
+luks1: TYPE="crypto_LUKS"

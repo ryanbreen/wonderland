@@ -1397,6 +1397,7 @@ dependencies = [
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
+ "bu-crc",
  "bu-mount",
  "bu-sys",
  "bu-uuid",
