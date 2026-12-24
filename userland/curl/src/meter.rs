@@ -190,13 +190,14 @@ impl State {
         let speed = |bytes: u64| (bytes as f64 / seconds) as u64;
         let (down, up) = (speed(self.down.now), speed(self.up.now));
         let share = |flow: &Flow| match flow.total {
-            Some(total) if total > 0 => flow.now.min(total) * 100 / total,
+            // A mail can need more bytes than its file has.
+            Some(total) if total > 0 => flow.now.saturating_mul(100) / total,
             _ => 0,
         };
         let expected = |flow: &Flow| flow.total.filter(|n| *n > 0).unwrap_or(flow.now);
         let total = expected(&self.down) + expected(&self.up);
         let whole = if total > 0 {
-            self.bytes().min(total) * 100 / total
+            self.bytes().saturating_mul(100) / total
         } else {
             0
         };

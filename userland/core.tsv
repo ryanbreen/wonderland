@@ -623,12 +623,14 @@ crates/bu-locale
 crates/bu-login
 crates/bu-lzo
 crates/bu-lzw
+crates/bu-mac
 crates/bu-machine
 crates/bu-magic
 crates/bu-man
 crates/bu-minix
 crates/bu-mount
 crates/bu-netcfg
+crates/bu-ntlm
 crates/bu-num
 crates/bu-opt
 crates/bu-pager

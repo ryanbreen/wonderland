@@ -159,8 +159,8 @@ Some of these names are large programs in their own right:
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
-  certificate checks included. `curl` also speaks HTTP/2, goes through SOCKS proxies,
-  sends multipart forms, and keeps cookies, and `wget` downloads recursively.
+  certificate checks included. `curl` also speaks HTTP/2, goes through HTTPS and SOCKS
+  proxies, sends forms and mail, and keeps cookies, and `wget` downloads recursively.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
@@ -214,7 +214,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   234 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
   missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, FTP
-  over TLS, or NTLM and Kerberos logins, and `wget` cannot use a proxy.
+  over TLS, or Kerberos logins, and `wget` cannot use a proxy.
   `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
   devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
   pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
@@ -355,12 +355,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,933 cases. bcapture records the 8,007 marked
+The suites' manifests hold 9,034 cases. bcapture records the 8,108 marked
 `"source":"gnu"`, and the 926 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 8,390 rows, for 561 commands: 8,275 name a pinned reference program
+ORACLE files hold 8,491 rows, for 561 commands: 8,376 name a pinned reference program
 (327 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 578 of 8,933 cases
+reference (`none`): Breenix-only cases with no reference golden. 578 of 9,034 cases
 have no ORACLE row (578 of the 926 marked `manual`).
 <!-- goldens: end -->
 
