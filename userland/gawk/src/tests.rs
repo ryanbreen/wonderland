@@ -32,6 +32,44 @@ fn execute(source: &str, cfg: cli::Config) -> Vm {
 }
 
 #[test]
+fn a_kept_piece_does_not_hold_the_whole_record() {
+    let source = r#"{ split($1, a, ":"); f($2) } function f(x) { y = x }"#;
+    let mut vm = Vm::new(Default::default(), &parser::parse(source).unwrap()).unwrap();
+    let mut record = vec![b'x'; 40];
+    record.extend_from_slice(b":x yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy ");
+    record.resize(1 << 15, b'z');
+    vm.input_from(record);
+    vm.execute().unwrap();
+    let a = vm.get("a").array().unwrap();
+    let a = a.borrow();
+    let piece = a.get(table::Look::Int(1)).unwrap();
+    assert_eq!((piece.held(), piece.bytes().unwrap().len()), (40, 40));
+}
+
+#[test]
+fn strings_of_waiting_calls_count_toward_the_limit() {
+    // Each call keeps a string of its own, as an argument or in a variable.
+    for call in ["f(s \"x\")", "f(t = s \"x\")"] {
+        let source = format!(
+            "function f(s, t) {{ return length(s) < 1100000 ? {call} : 0 }} \
+             BEGIN {{ s = sprintf(\"%1000000s\", \"\"); f(s) }}"
+        );
+        let mut vm = Vm::new(Default::default(), &parser::parse(&source).unwrap()).unwrap();
+        let Err(Flow::Fail(e)) = vm.execute() else {
+            panic!("{call} has no limit");
+        };
+        assert!(e.text().contains("memory exhausted"), "{}", e.text());
+    }
+    // One string that they all share counts about once.
+    let vm = execute(
+        "function f(s, n) { return n ? 1 + f(s, n - 1) : 0 } \
+         BEGIN { s = sprintf(\"%100000s\", \"\"); answer = f(s s, 20000) }",
+        Default::default(),
+    );
+    assert_eq!(vm.get("answer").num(), 20000.);
+}
+
+#[test]
 fn array_aliases_share_first_insertion() {
     let vm = execute(
         "function put(a,b){a[1]=42; return b[1]} BEGIN{answer=put(x,x)}",

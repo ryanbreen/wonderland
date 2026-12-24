@@ -523,6 +523,10 @@
     {"id": "namespace-print", "argv": ["-o-", "# top\nBEGIN{x=1; print n::x}\n# own\n@namespace \"own\" # it\n# rule\nBEGIN{x=awk::x; f=\"own::twice\"; print @f(4), NR, A_1}\n@namespace \"n\"\nfunction twice(n, i){for (i in y) awk::t++; return own::twice(n) i}\n@namespace \"awk\"\nfunction plain(a){return own::x a}\n"], "source": "gnu"},
     {"id": "identifiers", "argv": ["-v", "x=7", "-v", "n::y=a", "function f(a){return a} BEGIN{i=\"identifiers\"; print PROCINFO[i][\"x\"], PROCINFO[i][\"n::y\"], PROCINFO[i][\"i\"], PROCINFO[i][\"f\"], PROCINFO[i][\"ENVIRON\"], PROCINFO[i][\"sin\"]}"], "source": "gnu"},
     {"id": "tables", "argv": ["BEGIN{x=1; SYMTAB[\"x\"]=5; SYMTAB[\"x\"]++; a[1]=2; SYMTAB[\"a\"][2]=3; print x, a[2], length(SYMTAB[\"a\"]); f=\"split\"; print @f(\"a:b:c\", r, \":\", s), r[3], s[1]; f=\"gsub\"; $0=\"aXa\"; print @f(@/a/,\"b\"), $0; f=\"asort\"; print @f(a), a[1]; y=3; y/=0}"], "source": "gnu"},
-    {"id": "pattern-line", "argv": ["BEGIN{x=1}\n\n{y=1}\n\n$(-1)"], "source": "gnu"}
+    {"id": "pattern-line", "argv": ["BEGIN{x=1}\n\n{y=1}\n\n$(-1)"], "source": "gnu"},
+    {"id": "default-order", "argv": ["BEGIN{a[\"x\"]=3; a[\"y\"]=\"b\"; a[10]=1; n=asort(a,b,o); print n,b[1],b[2],b[3]; n=asorti(a,b,\"\"); print n,b[1],b[2],b[3]; n=asorti(a,b,\"@ind_str_desc\"); print n,b[1],b[2],b[3]}"], "source": "gnu"},
+    {"id": "non-decimal-input", "argv": ["--non-decimal-data", "{print $1+0,$2+0,$3+0,$4+0,$5+0,$6+0; n=split($0,a); print $1,$2==16,typeof($3),a[2]+0; $7=1; print; getline x; print x+1, x}"], "source": "gnu"},
+    {"id": "bignum-printf", "argv": ["-M", "BEGIN{x=2^1024; printf \"%d\\n%x\\n%#o %.3e %g %u\\n\",x,x+255,2^70,-x,x,-x; printf \"%+d|%.25d|%#030x|%-25d|\\n\",2^70,2^70,2^70,2^70} {printf \"%d %x %.0f %s\\n\",$1,$1,$1,$1+1; printf \"%.31g %.3g\\n\",2^100+1,1250*1}"], "source": "gnu"},
+    {"id": "stray-bytes", "argv": ["BEGIN{FS=\"\\251\"} NR==1{print NF; print $1; print $2; n=split($0,a,\"\\251\",s); print n, a[1], length(s); RS=\"\\251\"} NR>1{print NR, $0}"], "source": "gnu"}
   ]
 }

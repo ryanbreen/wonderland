@@ -14,7 +14,7 @@ use super::{
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{integer, number, whole, Array, Text, Value},
+    value::{integer, non_decimal, number, read_non_decimal, whole, Array, Text, Value},
     ByteSlice, Flow, OsStringExt, Res,
 };
 use std::{cell::RefCell, cmp::Ordering, collections::HashMap, rc::Rc};
@@ -26,7 +26,7 @@ struct Frame {
     base: usize,
     function: usize,
     iters: usize,
-    // Bytes of the arguments, so that a growing string counts too.
+    // Bytes of the strings that wait below, so that a growing one counts too.
     held: usize,
 }
 /// The return address of a call made by the machine and not by the program.
@@ -193,6 +193,7 @@ impl Place {
 impl Vm {
     pub(super) fn new(cfg: cli::Config, program: &parser::Program) -> Result<Self, (u8, String)> {
         let mut code = code::compile(program, &cfg)?;
+        read_non_decimal(cfg.non_decimal);
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
             names: std::mem::take(&mut code.names),
@@ -210,7 +211,7 @@ impl Vm {
             iters: Vec::new(),
             depth: 0,
             at: usize::MAX,
-            record: Record::new(&cfg),
+            record: Record::new(cfg.bytes),
             mode: FS,
             splitter: if cfg.csv {
                 Splitter::Csv
@@ -420,6 +421,9 @@ impl Vm {
     }
     fn big(&self, m: Math, a: &Value, b: &Value, y: f64) -> Option<Value> {
         let decimal = |v: &Value| {
+            if non_decimal(v.plain().trim_ascii_start()).is_some() {
+                return v.num().to_string().parse();
+            }
             syntax(&v.plain())
                 .trim_ascii()
                 .parse::<bu_num::Number>()
@@ -628,7 +632,8 @@ impl Vm {
         Ok(match spec {
             b" " => Splitter::Space,
             [] => Splitter::Every,
-            [b] => Splitter::Byte(*b, paragraph),
+            // In UTF-8 any other byte can be part of a character.
+            [b] if b.is_ascii() || self.cfg.bytes => Splitter::Byte(*b, paragraph),
             _ if units(spec, self.cfg.bytes).nth(1).is_none() => {
                 Splitter::Char(spec.to_vec(), paragraph)
             }
@@ -644,7 +649,7 @@ impl Vm {
         self.separator = match rs.as_slice() {
             [] => Separator::Paragraph,
             _ if first < rs.len() && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
-            [b, ..] if first == 1 => Separator::Byte(*b),
+            [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
             _ => Separator::Char(rs[..first].to_vec()),
         };
         Ok(())
@@ -1056,12 +1061,13 @@ impl Vm {
             self.stack.truncate(len - (n - params));
         }
         let base = self.stack.len() - params;
-        let mut held = 0;
-        for v in &self.stack[base..] {
-            if let Long { len, .. } = v {
-                held += *len as usize;
+        for v in &mut self.stack[base..] {
+            if matches!(v, Long { .. }) {
+                *v = std::mem::take(v).kept();
             }
         }
+        // What the caller has on the stack stays there until this returns.
+        let held = self.stack[self.base..base].iter().map(Value::held).sum();
         self.held += held;
         self.frames.push(Frame {
             pc,

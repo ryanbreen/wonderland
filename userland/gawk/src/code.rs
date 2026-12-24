@@ -1451,7 +1451,7 @@ impl<'a> Compiler<'a> {
             builtin,
             Builtin::Length | Builtin::Typeof | Builtin::Isarray
         );
-        for arg in args {
+        for (i, arg) in args.iter().enumerate() {
             match arg {
                 Expr::Var(name) if any && self.table(name).is_none() => {
                     let op = match self.variable(name) {
@@ -1471,7 +1471,7 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Builtin(builtin, 0));
                     return Ok(());
                 }
-                Expr::Regex(_) if builtin == Builtin::Index => {
+                Expr::Regex(_) if builtin == Builtin::Index && i == 1 => {
                     return Err((
                         2,
                         "fatal: index: regexp constant as second argument is not allowed".into(),
