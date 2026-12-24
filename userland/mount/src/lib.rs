@@ -1,5 +1,6 @@
 //! mount(8), fstab(5), and mount(2).
 #![forbid(unsafe_code)]
+mod image;
 mod options;
 mod request;
 use bu_diag::Diagnostics;
@@ -321,7 +322,12 @@ impl<'a> Plan<'a> {
     }
 
     fn list(&self, out: &mut impl Write) -> io::Result<u8> {
-        for m in listing()? {
+        let live = std::env::var_os("LIBMOUNT_MTAB").is_none();
+        for mut m in listing()? {
+            let device = m.source.clone();
+            if let Some(file) = image::listed(&device).filter(|_| live) {
+                m.source = file;
+            }
             let kind = if m.kind == "ufs" && m.source.as_bytes().starts_with(b"//") {
                 OsStr::new("smb")
             } else {
@@ -331,7 +337,7 @@ impl<'a> Plan<'a> {
                 continue;
             }
             let label = if self.has("show-labels") {
-                tags::of(&m.source, "LABEL").filter(|label| !label.is_empty())
+                tags::of(&device, "LABEL").filter(|label| !label.is_empty())
             } else {
                 None
             };
@@ -483,7 +489,10 @@ impl<'a> Plan<'a> {
                 bu_mount::options_match(list.as_bytes(), row.options.as_bytes())
             });
             let key = (row.source.clone(), canonical(&manner.target(&row.target)));
-            let known = || already_mounted(&active, &key.0, &key.1, request.opts.flags);
+            let known = || {
+                already_mounted(&active, &key.0, &key.1, request.opts.flags)
+                    || request.is_image_on(&key.1, &active)
+            };
             let note =
                 if request.opts.noauto || row.kind == "swap" || !wanted || !self.matches(&row.kind)
                 {
@@ -503,7 +512,7 @@ impl<'a> Plan<'a> {
                     failed = true;
                     continue;
                 };
-            fine |= note != "mount successfully forked";
+            fine |= note == "successfully mounted";
             if self.has("verbose") {
                 out.write_all(row.target.as_bytes())?;
                 writeln!(

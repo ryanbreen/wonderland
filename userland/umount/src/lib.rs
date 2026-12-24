@@ -86,6 +86,8 @@ trait System {
     fn unmount(&mut self, target: &OsStr, flags: u32) -> io::Result<()>;
     fn read_only(&mut self, mount: &Mount) -> io::Result<()>;
     fn free_loop(&mut self, device: &OsStr) -> io::Result<()>;
+    /// The loop device that shows a file, if there is just one.
+    fn loop_of(&self, file: &Path) -> Option<OsString>;
 }
 
 struct Kernel;
@@ -119,6 +121,15 @@ impl System for Kernel {
     }
     fn free_loop(&mut self, device: &OsStr) -> io::Result<()> {
         bu_sys::loopdev::detach(&File::open(device)?)
+    }
+    fn loop_of(&self, file: &Path) -> Option<OsString> {
+        let mut loops = bu_loop::Loops {
+            root: Path::new("/"),
+            kernel: &mut bu_loop::System,
+        };
+        let mut found = loops.of_file(file);
+        let device = found.pop().filter(|_| found.is_empty())?;
+        Some(device.path.into_os_string())
     }
 }
 
@@ -332,8 +343,13 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         // A directory is no source, unless the options ask for its name in the table.
         let listed = everywhere || !recursive && !directory;
         let by_source = || of(arg).filter(|_| listed);
+        // The name of an image stands for the loop device that shows it.
+        let by_image = || {
+            let image = full.as_deref().filter(|full| listed && full.is_file())?;
+            of(&system.loop_of(image)?)
+        };
         let absent = || Path::new(target).symlink_metadata().is_err();
-        let Some(i) = on(target).or_else(by_source) else {
+        let Some(i) = on(target).or_else(by_source).or_else(by_image) else {
             if everywhere || recursive {
                 if !has("quiet") {
                     let reason = if absent() { "not found" } else { "not mounted" };
@@ -492,6 +508,10 @@ mod tests {
         fn free_loop(&mut self, device: &OsStr) -> io::Result<()> {
             self.calls.push(format!("free {}", device.display()));
             Ok(())
+        }
+        fn loop_of(&self, file: &Path) -> Option<OsString> {
+            let image = file.ends_with("Cargo.toml");
+            image.then(|| "/dev/loop3".into())
         }
     }
 

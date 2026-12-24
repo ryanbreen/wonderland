@@ -4,8 +4,9 @@ umount \- detach mounted filesystems
 .SH SYNOPSIS
 .B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
-Detach what is mounted on each TARGET, which is a directory or a source. Where
-mounts are stacked on a directory, the one on top goes.
+Detach what is mounted on each TARGET, which is a directory or a source. A disk
+image is the source if just one loop device shows it. Where mounts are stacked on a
+directory, the one on top goes.
 .TP
 .B \-l, \-\-lazy
 Detach now and release held resources later

@@ -1,5 +1,9 @@
 //! One mount: what is asked of the kernel, and what is said when it refuses.
-use crate::options::{Options, BIND, MOVE, REC, REMOUNT};
+use crate::{
+    image::{self, Image},
+    options::{Options, BIND, MOVE, READ_ONLY, REC, REMOUNT},
+    say,
+};
 use bu_diag::file_error;
 use bu_probe::tags;
 use std::{
@@ -15,6 +19,8 @@ use std::{
 mod errno {
     pub const EPERM: i32 = 1;
     pub const ENOENT: i32 = 2;
+    pub const EIO: i32 = 5;
+    pub const EACCES: i32 = 13;
     pub const ENOTBLK: i32 = 15;
     pub const EBUSY: i32 = 16;
     pub const ENODEV: i32 = 19;
@@ -149,6 +155,12 @@ fn detect(source: &OsStr, wanted: &OsStr, target: &OsStr) -> Result<OsString, Fa
 }
 
 impl Request<'_> {
+    /// Whether the source is a file whose filesystem is mounted on `target`.
+    pub fn is_image_on(&self, target: &OsStr, active: &[bu_mount::Mount]) -> bool {
+        Image::of(self.source, self.kind, &self.opts)
+            .is_ok_and(|image| image.is_some_and(|image| image.is_on(target, active)))
+    }
+
     pub fn perform(&self, manner: &Manner<'_>, out: &mut impl Write) -> Result<(), Failure> {
         let flags = self.opts.flags;
         if self.kind == "smb" && flags != 0 {
@@ -188,6 +200,45 @@ impl Request<'_> {
         } else {
             self.source.to_owned()
         };
+        let image = if self.propagation_only || manner.fake && !manner.once {
+            None
+        } else {
+            Image::of(&source, self.kind, &self.opts).map_err(|word| {
+                let text = b": failed to parse mount options '";
+                let text = [named.as_bytes(), text, word.as_bytes(), b"'."].concat();
+                Failure::Said(1, text)
+            })?
+        };
+        let device_kind = image.is_some() || image::has_device(self.kind);
+        let mut source = if device_kind && !self.propagation_only {
+            resolve(&source)
+        } else {
+            source.clone()
+        };
+        let mut held = None;
+        if let Some(image) = image {
+            // Without a table, the kernel alone decides.
+            let active = bu_mount::mounts().unwrap_or_default();
+            if image.is_on(&canonical(&named), &active) {
+                let text = b": filesystem already mounted.";
+                if manner.fake {
+                    let target = canonical(&named);
+                    return Err(Failure::Said(32, [target.as_bytes(), text].concat()));
+                }
+                let text = b" is already mounted.";
+                let text = [named.as_bytes(), b": ", source.as_bytes(), text].concat();
+                return Err(Failure::Said(1, text));
+            }
+            if !manner.fake {
+                let makes = matches!(self.opts.mkdir, Some(Ok(_)));
+                if Path::new(&source).exists() && !makes && !Path::new(&named).exists() {
+                    return Err(refused(&named, "mount point does not exist."));
+                }
+                let device = image.set_up(&source, &named, &active)?;
+                source = device.device.clone().into_os_string();
+                held = Some(device);
+            }
+        }
         if let (Some(Ok(mode)), false) = (&self.opts.mkdir, manner.fake) {
             fs::DirBuilder::new()
                 .recursive(true)
@@ -220,6 +271,8 @@ impl Request<'_> {
                 )?;
             }
         }
+        // The mount keeps a loop device from here on.
+        drop(held);
         if manner.verbose {
             let words: [&[u8]; 4] = if self.propagation_only {
                 [
@@ -281,9 +334,7 @@ impl Request<'_> {
         let _ = (manner.internal, out);
         let mut last = Ok(());
         for kind in &kinds {
-            last = self
-                .attach_as(source, target, kind)
-                .map_err(|e| explain(e, source, target, kind, flags));
+            last = self.attach_or_read(source, target, kind);
             if last.is_ok() {
                 break;
             }
@@ -291,8 +342,46 @@ impl Request<'_> {
         last
     }
 
-    fn attach_as(&self, source: &OsStr, target: &OsStr, kind: &OsStr) -> io::Result<()> {
+    /// Mount the source, and read-only if it takes no writes and none were
+    /// asked for with -w.
+    fn attach_or_read(&self, source: &OsStr, target: &OsStr, kind: &OsStr) -> Result<(), Failure> {
         let flags = self.opts.flags;
+        let failure = match self.attach_as(source, target, kind, flags) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        let protected = matches!(failure.raw_os_error(), Some(errno::EACCES | errno::EROFS));
+        let busy = failure.raw_os_error() == Some(errno::EBUSY);
+        let new = flags & (BIND | MOVE | REMOUNT | READ_ONLY) == 0;
+        // A filesystem that is mounted read-only elsewhere is busy for another
+        // that writes.
+        if new && (protected || busy) && !self.opts.writable {
+            let warning = b": WARNING: source write-protected, mounted read-only.";
+            let read_only = flags | READ_ONLY;
+            return self
+                .attach_as(source, target, kind, read_only)
+                .map(|()| say(&[target.as_bytes(), warning].concat()))
+                .map_err(|e| explain(e, source, target, kind, read_only));
+        }
+        let source_name = source.to_string_lossy();
+        Err(if new && protected {
+            let text = "is write-protected but explicit read-write mode requested.";
+            refused(target, &format!("{source_name} {text}"))
+        } else if flags & (BIND | REMOUNT | READ_ONLY) == REMOUNT && protected {
+            let text = format!("cannot remount {source_name} read-write, is write-protected.");
+            refused(target, &text)
+        } else {
+            explain(failure, source, target, kind, flags)
+        })
+    }
+
+    fn attach_as(
+        &self,
+        source: &OsStr,
+        target: &OsStr,
+        kind: &OsStr,
+        flags: u64,
+    ) -> io::Result<()> {
         let attach = |bits| bu_sys::disk::attach(source, target, kind, bits, &self.opts.data);
         if flags & BIND == 0 || flags & REMOUNT != 0 || flags & !(BIND | REC) == 0 {
             return attach(flags);
@@ -337,7 +426,14 @@ fn explain(e: io::Error, source: &OsStr, target: &OsStr, kind: &OsStr, flags: u6
         ),
         errno::ENODEV => format!("unknown filesystem type '{}'.", kind.to_string_lossy()),
         errno::ENOTBLK => format!("{from} is not a block device."),
-        errno::EBUSY => format!("{from} already mounted or mount point busy."),
+        errno::EBUSY => {
+            let mounts = bu_mount::mounts().unwrap_or_default();
+            match mounts.iter().find(|m| m.source == source) {
+                Some(m) => format!("{from} already mounted on {}.", m.target.to_string_lossy()),
+                None => format!("{from} already mounted or mount point busy."),
+            }
+        }
+        errno::EIO => format!("can't read superblock on {from}."),
         errno::EROFS => format!("cannot mount {from} read-only."),
         _ => format!("mount(2) system call failed: {}.", file_error(&e)),
     };
