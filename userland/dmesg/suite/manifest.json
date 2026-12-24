@@ -48,6 +48,11 @@
     {"id":"follow-file","argv":["-w","-F","log"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1"}},
     {"id": "color-equals", "argv": ["-L=always", "-F", "log"], "fixture": "logs", "env": {"BTEST_ROOT": "1"}, "source": "gnu"},
     {"id": "color-equals-bad", "argv": ["-L=sometimes"], "env": {"BTEST_ROOT": "1"}, "source": "gnu"},
-    {"id": "format-none", "argv": ["--time-format=notime", "-x", "-F", "log"], "fixture": "logs", "env": {"BTEST_ROOT": "1"}, "source": "gnu"}
+    {"id": "format-none", "argv": ["--time-format=notime", "-x", "-F", "log"], "fixture": "logs", "env": {"BTEST_ROOT": "1"}, "source": "gnu"},
+    {"id": "callers", "argv": ["-F", "log"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
+    {"id": "callers-json", "argv": ["-J", "-F", "log"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
+    {"id": "callers-color", "argv": ["--color=always", "-F", "log"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
+    {"id": "callers-device", "argv": ["-xK", "kmsg"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}},
+    {"id": "callers-device-json", "argv": ["-JK", "kmsg"], "source": "gnu", "fixture": "callers", "env": {"BTEST_ROOT": "1"}}
   ]
 }

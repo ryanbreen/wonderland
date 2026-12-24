@@ -21,6 +21,45 @@ fn reading_the_root_fails_before_an_unknown_column() {
     }
 }
 
+/// A machine with processors 0 and 1 on line and 2 and 3 off line, as Breenix lists it on
+/// x86-64: only the first two can be asked for their place. The others then show as the
+/// original shows processor 3 of the suite's fixture `arm`.
+#[test]
+fn only_processors_on_line_are_asked() {
+    let root = std::env::temp_dir().join(format!("lscpu-offline-{}", std::process::id()));
+    let cpu = root.join("sys/devices/system/cpu");
+    std::fs::create_dir_all(&cpu).unwrap();
+    std::fs::create_dir(root.join("proc")).unwrap();
+    for (name, text) in [("possible", "0-3\n"), ("present", "0-3\n"), ("online", "0-1\n")] {
+        std::fs::write(cpu.join(name), text).unwrap();
+    }
+    std::fs::write(root.join("proc/cpuinfo"), "processor\t: 0\n\nprocessor\t: 1\n").unwrap();
+    let mut machine = Machine::read(&root).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(machine.online(), [0, 1]);
+    for id in machine.online() {
+        machine.place(id, id as i64, 0);
+    }
+    machine.unplaced = false;
+    machine.regroup();
+    let options = Options {
+        columns: Some(OsStr::new("CPU,SOCKET,CORE,ONLINE")),
+        every: false,
+        raw: true,
+        json: false,
+        hex: false,
+        bytes: false,
+        physical: false,
+    };
+    let cpus: Vec<&Cpu> = machine.cpus.iter().collect();
+    let mut text = Vec::new();
+    extended(&machine, &cpus, false, &options).unwrap().print(&mut text, Format::Raw, true).unwrap();
+    assert_eq!(
+        String::from_utf8(text).unwrap(),
+        "CPU SOCKET CORE ONLINE\n0 0 0 yes\n1 0 1 yes\n2 - - no\n3 - - no\n"
+    );
+}
+
 fn summary(data: &[u8], native: bool, live: &Live) -> String {
     let options = Options {
         columns: None,

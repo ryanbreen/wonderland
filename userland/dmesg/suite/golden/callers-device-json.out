@@ -1,0 +1,19 @@
+{
+   "dmesg": [
+      {
+         "pri": 3,
+         "time":     1.234567,
+         "msg": "[ pid  ]   uid: tgid"
+      },{
+         "pri": 6,
+         "time":     1.234568,
+         "caller": "T12",
+         "msg": "sub: x\ny"
+      },{
+         "pri": 4,
+         "time":     1.234569,
+         "caller": "C3",
+         "msg": "cpu"
+      }
+   ]
+}

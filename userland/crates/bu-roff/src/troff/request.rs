@@ -51,10 +51,12 @@ pub(crate) const REQUESTS: &[&str] = &[
     "ev",
     "evc",
     "ex",
+    "fc",
     "fcolor",
     "fi",
     "fl",
     "ft",
+    "ftr",
     "gcolor",
     "hc",
     "hlm",
@@ -512,7 +514,7 @@ impl Troff<'_> {
             "rs" => self.top.no_space = false,
             "mk" => {
                 let name = self.word();
-                let at = self.position_now();
+                let at = self.value(".d");
                 if name.is_empty() {
                     match self.diversions.last_mut() {
                         Some(d) => d.mark = at,
@@ -621,6 +623,17 @@ impl Troff<'_> {
             "ft" => {
                 let name = self.word();
                 self.select_font(&name);
+            }
+            "ftr" => {
+                let (name, other) = (self.word(), self.word());
+                if name.is_empty() || name.bytes().all(|b| b.is_ascii_digit()) {
+                    return;
+                }
+                if other.is_empty() {
+                    self.font_names.remove(&name);
+                } else {
+                    self.font_names.insert(name, other);
+                }
             }
             "ul" | "cu" => {
                 self.env.underline = self.count().max(0);
@@ -866,6 +879,7 @@ impl Troff<'_> {
                     trap: None,
                     outside,
                     mark: 0,
+                    no_space: std::mem::take(&mut self.top.no_space),
                 });
             }
             "dt" => {
@@ -931,6 +945,12 @@ impl Troff<'_> {
             }
             "tl" => self.title_line(),
             "pc" => self.page_char = self.character_argument(),
+            "fc" => {
+                self.field = self.character_argument().map(|delimiter| {
+                    self.next();
+                    (delimiter, self.character_argument().unwrap_or(' '))
+                });
+            }
             "if" | "ie" => {
                 self.skip_spaces();
                 let value = self.condition();
@@ -1225,7 +1245,7 @@ impl Troff<'_> {
                 match c {
                     'r' => self.has_register(&name),
                     'd' => self.names.contains_key(&name),
-                    'F' => ["R", "B", "I", "BI", "CW"].contains(&name.as_str()),
+                    'F' => ["R", "B", "I", "BI"].contains(&name.as_str()),
                     _ => false,
                 }
             }
@@ -1270,12 +1290,13 @@ impl Troff<'_> {
         // With nothing at all after a false condition, the next line is what
         // depends on it.
         let bare = self.tok == Tok::Newline;
-        self.skip_spaces();
-        if !value && bare {
-            self.skip_block(false);
-        } else if value {
+        if value {
             self.resume();
+        } else if bare {
+            self.skip_block(false);
         } else if !self.ended() {
+            // The escapes in what is skipped have no effect, not even that of `\\!`, which
+            // would take the line.
             self.skip_block(self.tok == Tok::Left);
             self.tok = Tok::Newline;
         }

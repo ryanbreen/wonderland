@@ -180,6 +180,8 @@ struct Troff<'a> {
     colors: bool,
     in_title: bool,
     page_char: Option<char>,
+    /// `.fc`: what encloses a field, and what pads it.
+    field: Option<(char, char)>,
     characters_read: u64,
 
     env: Env,
@@ -204,6 +206,8 @@ struct Troff<'a> {
     mdoc: Option<Box<mdoc::Mdoc>>,
     /// The macros a page uses are not known yet.
     choosing: bool,
+    /// `.ftr`: the font to use for each name.
+    font_names: HashMap<String, String>,
     www: www::Links,
 }
 
@@ -288,6 +292,7 @@ impl<'a> Troff<'a> {
             colors: true,
             in_title: false,
             page_char: Some('%'),
+            field: None,
             characters_read: 0,
             env: Env::new(),
             env_name: "0".into(),
@@ -310,8 +315,12 @@ impl<'a> Troff<'a> {
             man: None,
             mdoc: None,
             choosing: settings.man && settings.mandoc,
+            font_names: HashMap::new(),
             www: www::Links::default(),
         };
+        if troff.man_ready() {
+            troff.manual_fonts();
+        }
         troff.env.leader_glyph = troff.character('.');
         troff
     }
@@ -384,7 +393,8 @@ impl<'a> Troff<'a> {
             }
             self.done = true;
             // A page that the last line filled is not followed by another.
-            let blank = self.top.position == 0 && self.top.cells.is_empty();
+            let empty = self.top.cells.is_empty() && self.top.lines.is_empty();
+            let blank = self.top.position == 0 && empty;
             if self.top.started && !(blank && self.pages > 0) {
                 self.eject();
             }
@@ -520,6 +530,19 @@ impl<'a> Troff<'a> {
             style: self.env.style(),
             code,
         })
+    }
+
+    /// The constant-width names that both sets of macros give a terminal's fonts.
+    fn manual_fonts(&mut self) {
+        for (name, font) in [
+            ("CW", "R"),
+            ("CR", "R"),
+            ("CI", "I"),
+            ("CB", "B"),
+            ("CBI", "BI"),
+        ] {
+            self.font_names.insert(name.into(), font.into());
+        }
     }
 
     fn man_ready(&self) -> bool {

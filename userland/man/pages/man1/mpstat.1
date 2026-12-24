@@ -9,7 +9,10 @@ A positive interval gives the seconds between readings. Omit COUNT for
 continuous reporting. A finite run ends with an average over the run.
 .PP
 Use \-P ALL for aggregate and individual CPUs, or give a comma-separated
-list of CPU numbers and ranges starting at zero.
+list of CPU numbers and ranges starting at zero. The word all in a list
+stands for the aggregate.
+With \-P or \-I the heading comes with every reading. Without them it comes
+once, or once per screen on a terminal.
 The \-u report separates guest time from user and nice time.
 .PP
 Use \-I CPU for individual interrupt rates per processor. This requires

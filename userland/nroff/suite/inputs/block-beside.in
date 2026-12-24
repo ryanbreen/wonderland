@@ -1,0 +1,21 @@
+.TH BLOCK 1
+.SH TABLE
+.di BL
+.ll 30n
+.in 0
+A block of text that is filled first and set beside its label afterwards.
+.br
+.di
+.ll
+.in
+.nf
+.mk top
+.nr end \n[top]+\n[dn]
+label
+.sp |\n[top]u
+.in +10n
+.BL
+.in
+.sp |\n[end]u
+next label
+.fi

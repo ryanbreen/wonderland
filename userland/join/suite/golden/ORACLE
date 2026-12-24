@@ -21,3 +21,13 @@ empty-rows	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 whole-rows	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
 whole-rows-second	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
 fold-ascii	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+old-field-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+old-field-form-second	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+old-list-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+old-list-form-between	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+old-form-extra-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+conflicting-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+bad-file-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+bad-list-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+bad-list-field	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3
+empty-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 join	coreutils 9.7-3

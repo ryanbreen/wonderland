@@ -122,7 +122,7 @@ pub fn shown(name: &[u8], terminal: bool) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// In the C locale, a curly quotation mark in a name is an escape too: marks()
+/// Where marks are plain, a curly one in a name is an escape too: marks()
 /// would take it for one of the message's own.
 fn nonprinting(unit: Unit) -> bool {
     !unit.scalar().is_some_and(|c| {
@@ -265,13 +265,19 @@ fn shell_nonprinting_boundaries() {
     }
 }
 
-/// Whether messages are in the C locale, whose quotation mark is `'`.
+/// Whether messages have the plain quotation mark `'`. The curly ones need a locale
+/// whose characters are UTF-8, and without one of these variables the locale is C.
 fn plain_marks() -> bool {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
+    !["LC_ALL", "LC_CTYPE", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
         .find(|v| !v.is_empty())
-        .is_some_and(|v| v == "C" || v == "POSIX")
+        .is_some_and(|v| {
+            let name = v.as_bytes().to_ascii_lowercase();
+            [&b"utf-8"[..], b"utf8"]
+                .iter()
+                .any(|set| name.windows(set.len()).any(|part| part == *set))
+        })
 }
 
 /// A message that was written with ‘ and ’, with the marks of the locale.
