@@ -106,16 +106,27 @@ mod apple {
         fn init_groups(name: *const i8, group: i32) -> i32;
     }
 
-    struct Calls {
+    /// The user IDs of the process, or its group IDs.
+    struct Ids {
         group: bool,
-        all: unsafe extern "C" fn(u32) -> i32,
-        effective: unsafe extern "C" fn(u32) -> i32,
-        both: unsafe extern "C" fn(u32, u32) -> i32,
     }
 
-    impl Calls {
+    impl Ids {
         fn read(&self) -> io::Result<[u32; 3]> {
             crate::privilege::ids(self.group)
+        }
+        fn all(&self, id: u32) -> io::Result<()> {
+            // SAFETY: setgid(2) and setuid(2) take one integer. Std cannot
+            // change the IDs of the running process.
+            checked(unsafe { if self.group { setgid(id) } else { setuid(id) } })
+        }
+        fn effective(&self, id: u32) -> io::Result<()> {
+            // SAFETY: setegid(2) and seteuid(2) take one integer, as above.
+            checked(unsafe { if self.group { setegid(id) } else { seteuid(id) } })
+        }
+        fn both(&self, real: u32, effective: u32) -> io::Result<()> {
+            // SAFETY: setregid(2) and setreuid(2) take two integers, as above.
+            checked(unsafe { if self.group { setregid(real, effective) } else { setreuid(real, effective) } })
         }
         fn set(&self, wanted: [u32; 3]) -> io::Result<()> {
             let now = self.read()?;
@@ -123,22 +134,18 @@ mod apple {
             if now == wanted {
                 return Ok(());
             }
-            // SAFETY: the six calls take their IDs by value. Std cannot change
-            // the IDs of the running process.
-            unsafe {
-                if (now[0], now[2]) == (real, saved) {
-                    checked((self.effective)(effective))?;
-                } else if real == effective && effective == saved {
-                    checked((self.all)(real))?;
-                } else if effective == saved {
-                    checked((self.both)(real, effective))?;
-                } else if self.group || saved == 0 || effective == real {
-                    // The saved ID follows the effective one, which then moves.
-                    checked((self.both)(real, saved))?;
-                    checked((self.effective)(effective))?;
-                } else {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
+            if (now[0], now[2]) == (real, saved) {
+                self.effective(effective)?;
+            } else if real == effective && effective == saved {
+                self.all(real)?;
+            } else if effective == saved {
+                self.both(real, effective)?;
+            } else if self.group || saved == 0 || effective == real {
+                // The saved ID follows the effective one, which then moves.
+                self.both(real, saved)?;
+                self.effective(effective)?;
+            } else {
+                return Err(io::ErrorKind::Unsupported.into());
             }
             if self.read()? != wanted {
                 return Err(io::ErrorKind::PermissionDenied.into());
@@ -148,10 +155,10 @@ mod apple {
     }
 
     pub fn setresuid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
-        Calls { group: false, all: setuid, effective: seteuid, both: setreuid }.set([real, effective, saved])
+        Ids { group: false }.set([real, effective, saved])
     }
     pub fn setresgid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
-        Calls { group: true, all: setgid, effective: setegid, both: setregid }.set([real, effective, saved])
+        Ids { group: true }.set([real, effective, saved])
     }
     /// Take every group of an account. The kernel holds 16, and asks the
     /// directory service about the others.
