@@ -96,6 +96,12 @@ pub(super) fn handshake(
         // one that someone else began.
         return Err(invalid("the server lacks secure renegotiation"));
     }
+    if settings.outside && suite.mac > 0 && !outside {
+        return Err(Fault::Outside.into());
+    }
+    if settings.extended && !extended {
+        return Err(Fault::Extended.into());
+    }
 
     let kept = settings.session.filter(|kept| {
         kept.version == Version::Tls12 && !kept.name.is_empty() && kept.name == reply.session
@@ -170,7 +176,9 @@ pub(super) fn handshake(
         let theirs = Theirs::read(suite.by, &mut body)?;
         let params = &whole[..whole.len() - body.len()];
         group = theirs.group();
-        ensure(group == 0 || groups.contains(&group))?;
+        if group != 0 && !groups.contains(&group) {
+            return Err(Fault::Curve.into());
+        }
         if suite.by != By::Password {
             let own = number(&mut body, 2)? as u16;
             let signature = vector(&mut body, 2)?;

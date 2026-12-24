@@ -69,6 +69,9 @@ pub enum Fault {
     Curve,
     /// The field that the server chose for a Diffie-Hellman exchange is too small.
     Field,
+    /// The server lacks what `Settings::extended` or `Settings::outside` asks for.
+    Extended,
+    Outside,
 }
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
@@ -110,7 +113,7 @@ impl Fault {
         match Self::of(error) {
             Some(Self::Alert(_) | Self::Foreign | Self::Untrusted(Reason::Name)) => None,
             Some(Self::Curve) => Some(47),
-            Some(Self::Field) => Some(40),
+            Some(Self::Field | Self::Extended | Self::Outside) => Some(40),
             Some(Self::Unexpected) => Some(10),
             Some(Self::Cut) => Some(50),
             Some(Self::NoGroup | Self::NoScheme | Self::NoSuite) => Some(80),
@@ -137,6 +140,8 @@ impl std::fmt::Display for Fault {
             Self::Group => return f.write_str("the server's group is not one of RFC 5054"),
             Self::Curve => return f.write_str("wrong curve"),
             Self::Field => return f.write_str("dh key too small"),
+            Self::Extended => return f.write_str("no extended master secret"),
+            Self::Outside => return f.write_str("no encrypt-then-MAC"),
             Self::NoScheme => return f.write_str("no suitable signature algorithm"),
             Self::Alert(code) => *code,
         };
@@ -263,6 +268,8 @@ struct Handshake {
     older: bool,
     /// How many warnings came. Something has to come of them at last.
     warnings: u8,
+    /// How many bytes of the caller went out before the server said anything.
+    ahead: usize,
     watch: Option<Arc<dyn Watch>>,
 }
 impl Handshake {

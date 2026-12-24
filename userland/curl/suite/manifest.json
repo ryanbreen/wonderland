@@ -4814,6 +4814,23 @@
       }
     },
     {
+      "id": "web-curves-fields",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tls-max",
+        "1.2",
+        "--curves",
+        "ffdhe2048",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-curves-marked",
       "argv": [
         "-sSk",
@@ -5620,6 +5637,41 @@
       ],
       "source": "gnu",
       "fixture": "chain",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-chain-crossed",
+      "argv": [
+        "-sS",
+        "--cacert",
+        "own.pem",
+        "--crlfile",
+        "lists.pem",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{ssl_verify_result}\\n",
+        "--resolve",
+        "chain.test:29433:127.0.0.1",
+        "https://chain.test:29433/a",
+        "--next",
+        "-sS",
+        "--cacert",
+        "other.pem",
+        "--crlfile",
+        "lists.pem",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{ssl_verify_result}\\n",
+        "--resolve",
+        "chain.test:29433:127.0.0.1",
+        "https://chain.test:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "crossed",
       "env": {
         "LOOPBACK_PEER": "1"
       }

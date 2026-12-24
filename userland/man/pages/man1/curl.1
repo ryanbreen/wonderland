@@ -563,7 +563,8 @@ on case. An unknown name ends with status 59, unless it follows a question mark.
 The groups are X25519, X448, P-256, P-384, P-521, ffdhe2048, ffdhe3072,
 ffdhe4096, ffdhe6144, ffdhe8192, brainpoolP256r1tls13, brainpoolP384r1tls13,
 brainpoolP512r1tls13, MLKEM512, MLKEM768, MLKEM1024, X25519MLKEM768,
-SecP256r1MLKEM768, and SecP384r1MLKEM1024. TLS 1.2 has the first five. DEFAULT
+SecP256r1MLKEM768, and SecP384r1MLKEM1024. TLS 1.2 has the first five, and
+without any of them only the suites that need no curve can work there. DEFAULT
 stands for what curl offers without the option, which is X25519MLKEM768, X25519,
 P-256, X448, P-384, P-521, ffdhe2048, and ffdhe3072. The first message has a key
 for the first group, or for each one that follows an asterisk. A minus takes a
@@ -613,7 +614,11 @@ Refuse the certificates that a list in FILE revokes. FILE holds lists in PEM, on
 from each authority between the server and the root, which must be there and be
 current. It takes the whole way there, even when
 .B \-\-cacert
-names a certificate on it. If two lists from one authority differ, a certificate that either
+names a certificate on it. If several authorities signed the one below them, the
+first certificate that fits decides, and those of
+.B \-\-cacert
+come before those that the server sends. There is no second try with another
+when its list is too old, so put the one with current lists first. If two lists from one authority differ, a certificate that either
 revokes does not count. Lists of changes and lists for some reasons only have no
 support. A file without a list ends the transfer with status 82.
 On macOS, name the authorities with

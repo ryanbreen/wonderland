@@ -106,3 +106,15 @@ openssl x509 -req -sha256 -days 36500 -in chain.csr -CA chain-middle.pem -CAkey 
     list chain-middle '' $late ''
 } >chain.pem
 mv chain.pem "$here"
+
+# Make crossed.pem for the crossed_authorities test in src/cert/tests.rs and the
+# fixture crossed of curl's suite: another certificate of chain-middle, which a
+# second authority signed, that authority, and its list, which is from the past.
+sign chain-other chain-other 'basicConstraints=critical,CA:TRUE\n' 1
+openssl x509 -req -sha256 -days 36500 -in chain-middle.csr -CA chain-other.pem -CAkey chain-other.key \
+    -set_serial 2 -extfile chain-middle.ext -out chain-crossed.pem 2>>log
+{
+    cat chain-crossed.pem chain-other.pem
+    list chain-other '' 20210101000000Z ''
+} >crossed.pem
+mv crossed.pem "$here"

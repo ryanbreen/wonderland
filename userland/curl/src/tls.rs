@@ -612,9 +612,8 @@ pub(crate) fn begin(
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
-    let grounds = || {
-        if let Some(early) = &early {
-            let count = early.data.len();
+    let grounds = |count: usize| {
+        if count > 0 {
             trace::info(&format!("SSL sending {count} bytes of early data"));
         }
         let authorities = match anyone {
@@ -636,7 +635,7 @@ pub(crate) fn begin(
         shown::piece(true, Version::Tls13, Piece::Header, &refusal[..5]);
         shown::piece(true, Version::Tls13, Piece::Alert, &refusal[5..]);
         let _ = wire.write_all(&refusal);
-        grounds()?;
+        grounds(0)?;
         return Err((
             35,
             "TLS connect error: error:0A0000BF:SSL routines::no protocols available",
@@ -644,8 +643,8 @@ pub(crate) fn begin(
     };
     // Reading the authorities can wait until the first message is out.
     let unread = Cell::new(None);
-    let find = || {
-        grounds().map_err(|error| {
+    let find = |count| {
+        grounds(count).map_err(|error| {
             unread.set(Some(error));
             io::Error::other(error.1)
         })
@@ -666,15 +665,14 @@ pub(crate) fn begin(
         shares: &limits.groups.1,
         short: limits.short,
         schemes: &limits.schemes,
-        revoked: None,
         // What the certificate says of the name goes to the user.
         unnamed: true,
-        strict: false,
         status,
         session: session.as_deref(),
         early: early.as_ref().map(|early| early.data),
         watch: Some(&keeper),
         login: login.map(|(name, password)| (&name[..], &password[..])),
+        ..bu_tls::Settings::default()
     };
     let client = Client::connect(wire, peer.server.0, &settings);
     let verdict = match side {
@@ -701,7 +699,7 @@ pub(crate) fn begin(
         // The original reads them even so.
         Some(Fault::NoSuite) => {
             let error = shown::failed(&e).unwrap_or(LOST);
-            grounds().err().unwrap_or(error)
+            grounds(0).err().unwrap_or(error)
         }
         _ if e.kind() == io::ErrorKind::NotFound => {
             message(77, format!("error setting certificate file: {e}"))
@@ -753,7 +751,7 @@ pub(crate) fn begin(
     if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &client.public_key())) {
         return Err((90, "SSL: public key does not match pinned public key"));
     }
-    if early.is_some() {
+    if client.ahead() > 0 {
         shown::early(client.early());
     }
     // A later connection counts on all of the above.

@@ -168,7 +168,8 @@ fn named(error: &io::Error) -> Option<String> {
         Some(Fault::Group) => (0xf1, "insufficient security".into()),
         Some(Fault::NoScheme) => (0x76, "no suitable signature algorithm".into()),
         Some(Fault::Unexpected) => (0xf4, "unexpected message".into()),
-        Some(Fault::Untrusted(_)) => return None,
+        // curl asks for neither of the last two.
+        Some(Fault::Untrusted(_) | Fault::Extended | Fault::Outside) => return None,
         None => match error.kind() {
             io::ErrorKind::UnexpectedEof => cut(),
             io::ErrorKind::InvalidData => return Some(error.to_string()),

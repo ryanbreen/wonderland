@@ -113,26 +113,29 @@ impl Stream for Client<TcpStream> {
 
 impl Security {
     /// The authorities of --ca-certificate and --ca-directory. None leaves it
-    /// to the system, also for a file that has none.
-    fn authorities(&self, opt: &Options) -> Option<Authorities> {
+    /// to the system, also for a file that has none, but never when there is a
+    /// directory, which stands in for the system's even without an authority.
+    pub fn authorities(&self, opt: &Options) -> Option<Authorities> {
         let mut roots = None;
-        if let Some(name) = &self.authority {
-            let text = std::fs::read(name).ok();
-            roots = text.and_then(|text| Authorities::issuers(&text));
-            if roots.is_none() {
-                let name = name.to_string_lossy();
-                opt.note(format_args!("ERROR: Failed to open cert {name}: (-64).\n"));
-            }
-        }
         if let Some(name) = &self.directory {
-            let more = Authorities::directory(Path::new(name));
-            roots = match (roots, more) {
-                (Some(mut roots), Some(more)) => {
-                    roots.join(more);
-                    Some(roots)
+            if !name.is_empty() && std::fs::read_dir(name).is_err() {
+                let name = name.to_string_lossy();
+                opt.note(format_args!("ERROR: Cannot open directory {name}.\n"));
+            }
+            roots = Some(Authorities::directory(Path::new(name)));
+        }
+        if let Some(name) = &self.authority {
+            let text = std::fs::read(name);
+            let code = if text.is_ok() { 0 } else { -64 };
+            match text.ok().and_then(|text| Authorities::issuers(&text)) {
+                Some(more) => roots.get_or_insert_default().join(more),
+                None => {
+                    let name = name.to_string_lossy();
+                    opt.note(format_args!(
+                        "ERROR: Failed to open cert {name}: ({code}).\n"
+                    ));
                 }
-                (roots, more) => roots.or(more),
-            };
+            }
         }
         roots
     }
@@ -193,18 +196,20 @@ impl Security {
         }
         let ciphers = self.ciphers.as_ref();
         let priority = ciphers.map(|text| priority::read(text.as_bytes()));
+        let refuse = |text: &str| {
+            opt.note(format_args!("GnuTLS: {text}\n"));
+            opt.note(format_args!("Unable to establish SSL connection.\n"));
+            opt.say(format_args!("\n"));
+            told(4)
+        };
         let priority = priority.transpose().map_err(|refusal| {
-            let text = match refusal {
+            refuse(match refusal {
                 Refusal::Strict => {
                     return fail(&"--ciphers wants a check that is not supported", 5);
                 }
                 Refusal::Invalid => "The request is invalid.",
                 Refusal::Empty => "No or insufficient priorities were set.",
-            };
-            opt.note(format_args!("GnuTLS: {text}\n"));
-            opt.note(format_args!("Unable to establish SSL connection.\n"));
-            opt.say(format_args!("\n"));
-            told(4)
+            })
         })?;
         // A string takes the place of --secure-protocol, whose PFS is one too.
         let secret = match self.protocol {
@@ -240,17 +245,26 @@ impl Security {
                 suites: &priority.suites,
                 groups: &priority.groups,
                 schemes: &priority.schemes,
+                extended: priority.extended,
+                outside: priority.outside,
                 ..settings
             },
             None => settings,
         };
         let other = tcp.try_clone()?;
         let client = Client::connect(tcp, host, &settings).map_err(|error| {
-            let Some(Fault::Untrusted(doubt)) = Fault::of(&error) else {
-                return fail(&reason(&error), 4);
-            };
-            self.warn(opt, host, doubt);
-            told(5)
+            match Fault::of(&error) {
+                Some(Fault::Untrusted(doubt)) => {
+                    self.warn(opt, host, doubt);
+                    told(5)
+                }
+                // What --ciphers demands, in the words of GNU wget.
+                Some(Fault::Outside) => refuse("An algorithm that is not enabled was negotiated."),
+                Some(Fault::Extended) => {
+                    refuse("One of the involved algorithms has insufficient security level.")
+                }
+                _ => fail(&reason(&error), 4),
+            }
         })?;
         if let Some(doubt) = doubt.get() {
             self.warn(opt, host, doubt);

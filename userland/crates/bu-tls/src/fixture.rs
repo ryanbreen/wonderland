@@ -168,7 +168,8 @@ pub struct Site<'a> {
     /// The only group to accept, or the first one that has a share.
     pub(crate) group: Option<u16>,
     pub(crate) suite: Option<u16>,
-    pub(crate) extended: bool,
+    /// Know the extended master secret, and the HMAC over what is encrypted.
+    pub extended: bool,
     pub(crate) ending: Option<[u8; 8]>,
     pub(crate) identity: Option<&'a Identity>,
     /// Let clients take their sessions up again.
@@ -967,6 +968,37 @@ mod tests {
         }
     }
 
+    /// What `Settings::extended` and `Settings::outside` ask for has to be there,
+    /// but not in a version or a suite that is safe without it.
+    #[test]
+    fn older_servers_lack_what_the_user_asks_for() {
+        for (id, version, extended, outside, wrong) in [
+            (0xc02b, Version::Tls12, true, false, Some(Fault::Extended)),
+            (0xc02b, Version::Tls12, false, true, None),
+            (0xc009, Version::Tls12, true, true, Some(Fault::Outside)),
+            (0xc009, Version::Tls12, false, false, None),
+            (0x1301, Version::Tls13, true, true, None),
+        ] {
+            for has in [true, false] {
+                let site = Site {
+                    newest: version,
+                    suite: Some(id),
+                    extended: has,
+                    ..Site::default()
+                };
+                let settings = Settings {
+                    extended,
+                    outside,
+                    ..Settings::default()
+                };
+                let found = fetch(site, settings).err();
+                let found = found.and_then(|error| Fault::of(&error));
+                let wrong = wrong.filter(|_| !has);
+                assert_eq!(found, wrong, "{id:x} {extended} {outside} {has}");
+            }
+        }
+    }
+
     /// Without a usable group, TLS 1.2 is left with the exchanges that have none.
     #[test]
     fn no_group_at_all() {
@@ -1276,6 +1308,8 @@ mod tests {
                 // No session counts before the caller accepts the server.
                 assert!(last.is_some() || held.0.lock().unwrap().is_none());
                 client.keep();
+                let ahead = early.filter(|_| last.is_some_and(|l| l.early > 0 && l.fresh()));
+                assert_eq!(client.ahead(), ahead.map_or(0, <[u8]>::len));
                 client.write_all(&request[client.early()..]).unwrap();
                 let mut response = Vec::new();
                 client.read_to_end(&mut response).unwrap();
@@ -1335,6 +1369,12 @@ mod tests {
                 ..site
             };
             assert_eq!(run(forgets, &held, Some(&first), early), (false, 0));
+            // Nothing goes ahead with a session that got too old.
+            let old = Session {
+                life: std::time::Duration::ZERO,
+                ..first
+            };
+            assert_eq!(run(site, &held, Some(&old), early), (false, 0));
         }
     }
 }

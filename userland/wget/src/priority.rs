@@ -20,6 +20,9 @@ pub(super) struct Priority {
     pub suites: Vec<u16>,
     pub groups: Vec<u16>,
     pub schemes: Vec<u16>,
+    /// %FORCE_SESSION_HASH and %FORCE_ETM, as in the settings of bu-tls.
+    pub extended: bool,
+    pub outside: bool,
 }
 
 /// The words that this program has a use for, in the order in which it prefers
@@ -94,11 +97,12 @@ const FOREIGN: &str = "AES-128-CCM AES-256-CCM AES-128-CCM-8 AES-256-CCM-8 AES-1
     SIGN-ECDSA-SHA224 SIGN-DSA-SHA1 SIGN-DSA-SHA256 GROUP-SECP192R1 GROUP-SECP224R1 CTYPE-X509 \
     CTYPE-X.509 CTYPE-OPENPGP CTYPE-RAWPK CTYPE-ALL CTYPE-SRV-ALL CTYPE-CLI-ALL CTYPE-SRV-X.509 \
     CTYPE-SRV-X509";
-/// Marks that change nothing here either. They help with old servers, or allow
-/// what this program never does.
+/// Marks that change nothing here either. They help with old servers, allow what
+/// this program never does, or ask for what it always wants. GNU wget compares
+/// names without DISABLE_WILDCARDS.
 const MARKS: &str = "COMPAT DUMBFW NO_STATUS_REQUEST NO_TICKETS NO_TICKETS_TLS12 NO_SESSION_HASH \
     SERVER_PRECEDENCE SSL3_RECORD_VERSION LATEST_RECORD_VERSION DISABLE_TLS13_COMPAT_MODE \
-    DISABLE_WILDCARDS NO_ETM FORCE_ETM FORCE_SESSION_HASH SAFE_RENEGOTIATION \
+    DISABLE_WILDCARDS NO_SHUFFLE_EXTENSIONS NO_ETM SAFE_RENEGOTIATION \
     UNSAFE_RENEGOTIATION DISABLE_SAFE_RENEGOTIATION PARTIAL_RENEGOTIATION STATELESS_COMPRESSION \
     VERIFY_ALLOW_BROKEN VERIFY_ALLOW_SIGN_RSA_MD5 VERIFY_ALLOW_SIGN_WITH_SHA1 \
     VERIFY_DISABLE_CRL_CHECKS VERIFY_ALLOW_X509_V1_CA_CRT ALLOW_SMALL_RECORDS PROFILE_VERY_WEAK \
@@ -131,7 +135,7 @@ fn meaning(word: &str) -> Option<Vec<usize>> {
 pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     let text = std::str::from_utf8(text).map_err(|_| Refusal::Invalid)?;
     let mut parts = text.split(':').map(str::trim);
-    let mut strict = false;
+    let (mut strict, mut extended, mut outside) = (false, false, false);
     let base = parts.next().unwrap_or_default().to_ascii_uppercase();
     let mut kept: Vec<usize> = match &base[..] {
         "NORMAL" | "PERFORMANCE" | "SECURE" | "SECURE128" | "LEGACY" => (0..USUAL).collect(),
@@ -148,6 +152,10 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
         let mark = part.strip_prefix('%');
         if mark.is_some_and(|mark| has(STRICT, mark)) {
             strict = true;
+        } else if mark == Some("FORCE_SESSION_HASH") {
+            extended = true;
+        } else if mark == Some("FORCE_ETM") {
+            outside = true;
         } else if !mark.is_some_and(|mark| has(MARKS, mark)) {
             let word = part.strip_prefix(['+', '-', '!']);
             let found = word.and_then(meaning).ok_or(Refusal::Invalid)?;
@@ -229,6 +237,8 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
         suites,
         groups,
         schemes,
+        extended,
+        outside,
     })
 }
 
@@ -269,6 +279,9 @@ fn priority_strings() {
     assert_eq!(none.suites, [0x9d, 0x9c, 0x2f]);
     let curve = read(b"NORMAL:-VERS-TLS1.3:-CURVE-ALL:+CURVE-SECP384R1").unwrap();
     assert_eq!((curve.newest, curve.groups), (Version::Tls12, vec![24]));
+    let forced = read(b"NORMAL:%FORCE_ETM:%COMPAT").unwrap();
+    assert!(forced.outside && !forced.extended);
+    assert!(read(b"PFS:%FORCE_SESSION_HASH").unwrap().extended);
     for text in [
         "",
         "NORMAL:",

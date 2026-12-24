@@ -446,6 +446,31 @@ fn lists_that_revoke() {
     assert!(Revocations::read(text.split("-----BEGIN X509").next().unwrap().as_bytes()).is_none());
 }
 
+/// Two authorities signed the one below them. As in OpenSSL, the first of the
+/// trusted that fits decides, even if its list is out of date.
+#[test]
+fn crossed_authorities() {
+    let text = include_str!("../../tests/data/chain.pem").to_owned();
+    let text = text + include_str!("../../tests/data/crossed.pem");
+    let mut all = Vec::new();
+    import(text.as_bytes(), false, &mut all);
+    let [server, middle, root, crossed, other] = &all[..] else {
+        panic!("not five certificates");
+    };
+    let lists = Revocations::read(text.as_bytes()).unwrap();
+    for (trusted, lists, verdict) in [
+        ([middle, crossed, root, other], Some(&lists), Ok(())),
+        ([crossed, middle, root, other], Some(&lists), Err(12)),
+        ([crossed, middle, root, other], None, Ok(())),
+    ] {
+        let chain = [server, middle].map(Vec::clone);
+        let trusted = trusted.map(Vec::clone);
+        let now = 1_800_000_000;
+        let found = path::judge(&chain, &trusted, lists, now, false, false, true);
+        assert_eq!(found.map(|_| ()), verdict);
+    }
+}
+
 /// tests/data/generate.sh made these with openssl(1ssl), which signed each
 /// certificate with its own key.
 #[test]

@@ -22,10 +22,12 @@ impl Authorities {
         cert::import(text, true, &mut roots);
         (!roots.is_empty()).then_some(Self(roots))
     }
-    /// Read every certificate file in a directory. None when it holds no
-    /// authority.
-    pub fn directory(path: &std::path::Path) -> Option<Self> {
-        cert::load(path).ok().map(Self)
+    /// Read every certificate file in a directory, without the certificates of
+    /// servers. A directory without an authority leaves no one to trust.
+    pub fn directory(path: &std::path::Path) -> Self {
+        let mut roots = Vec::new();
+        cert::collect(path, true, &mut roots, |_| true);
+        Self(roots)
     }
     /// Read the files of a directory whose names are hashes, as those that
     /// c_rehash(1ssl) makes: eight digits, a period, and a number.
@@ -54,8 +56,9 @@ pub enum Trust<'a> {
     /// These authorities, in place of the system's.
     Only(&'a Authorities),
     /// The caller tells once the first message is on its way, as to read many
-    /// authorities takes a while.
-    Later(&'a dyn Fn() -> io::Result<Grounds>),
+    /// authorities takes a while. It gets the number of bytes that went ahead of
+    /// the handshake.
+    Later(&'a dyn Fn(usize) -> io::Result<Grounds>),
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
@@ -97,6 +100,11 @@ pub struct Settings<'a> {
     pub suites: &'a [u16],
     pub groups: &'a [u16],
     pub schemes: &'a [u16],
+    /// With TLS 1.2, go on only if the server binds the secret to the whole
+    /// handshake (RFC 7627), or only if the HMAC of a CBC suite covers what is
+    /// encrypted (RFC 7366).
+    pub extended: bool,
+    pub outside: bool,
     /// The groups that the first message already has a key for, if not the first.
     pub shares: &'a [u16],
     /// Take RSA keys and fields of 1024 bits, which are weak, and not from 2048 on.
@@ -153,6 +161,8 @@ impl Default for Settings<'_> {
             suites: &[],
             groups: &[],
             schemes: &[],
+            extended: false,
+            outside: false,
             shares: &[],
             short: false,
             revoked: None,
@@ -180,7 +190,8 @@ pub struct Client<S: Read + Write> {
     status: Option<Vec<u8>>,
     scheme: Option<u16>,
     path: Vec<Vec<u8>>,
-    /// The bytes that the server took ahead of the handshake.
+    /// The bytes that went ahead of the handshake, and those that the server took.
+    ahead: usize,
     early: usize,
     watch: Option<Arc<dyn Watch>>,
     short: bool,
@@ -211,6 +222,7 @@ impl<S: Read + Write> Client<S> {
         client.status = agreed.status;
         client.scheme = agreed.scheme;
         client.path = agreed.path;
+        client.ahead = hs.ahead;
         client.early = agreed.early;
         client.short = settings.short;
         client.watch = settings.watch.cloned();
@@ -294,6 +306,7 @@ impl<S: Read + Write> Client<S> {
             stream.write_all(&out)?;
             stream.flush()?;
             early = Some(keys);
+            hs.ahead = ahead;
         } else {
             hs.say(stream, 1, &hs.log)?;
         }
@@ -304,7 +317,7 @@ impl<S: Read + Write> Client<S> {
         let grounds;
         let (trust, revoked) = match trust {
             Trust::Later(find) => {
-                grounds = find()?;
+                grounds = find(hs.ahead)?;
                 let trust = match &grounds.authorities {
                     _ if grounds.anyone => Trust::Anyone,
                     Some(own) => Trust::Only(own),
@@ -525,6 +538,7 @@ impl<S: Read + Write> Client<S> {
             status: None,
             scheme: None,
             path: Vec::new(),
+            ahead: 0,
             early: 0,
             watch: None,
             short: false,
@@ -634,6 +648,11 @@ impl<S: Read + Write> Client<S> {
     /// one: a number of verify(1ssl).
     pub fn trouble(&self) -> io::Result<u8> {
         Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
+    }
+    /// How many bytes went ahead of the handshake. That is none with a session
+    /// that got too old.
+    pub fn ahead(&self) -> usize {
+        self.ahead
     }
     /// How many bytes the server took ahead of the handshake. The others are
     /// still to be sent.

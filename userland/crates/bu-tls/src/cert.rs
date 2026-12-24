@@ -26,7 +26,7 @@ use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, collect, decode, import, load, texts};
+pub(crate) use store::{blocks, collect, decode, import, texts};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {

@@ -2,7 +2,9 @@
 //! files and concatenated PEM bundles (RFC 7468 §5). Follow ordinary links
 //! to certificates, but never open a device or pipe as an anchor.
 use std::fs;
-use std::io::{self, Read};
+#[cfg(any(test, not(target_os = "macos")))]
+use std::io;
+use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 
 pub(crate) fn decode(body: &[u8]) -> Option<Vec<u8>> {
@@ -140,7 +142,8 @@ pub(crate) fn collect(
         }
     }
 }
-pub(crate) fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
+#[cfg(any(test, not(target_os = "macos")))]
+fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
     let mut roots = Vec::new();
     collect(directory, true, &mut roots, |_| true);
     if roots.is_empty() {

@@ -300,7 +300,7 @@ fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
 }
 
 pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
-    let newest = if port == 29434 {
+    let newest = if matches!(port, 29434 | 29441) {
         Version::Tls12
     } else {
         Version::Tls13
@@ -339,6 +339,7 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
             site.newest = newest;
             site.protocols = &[b"h2", b"http/1.1"];
             site.asks = true;
+            site.extended = port != 29441;
             let staple = staples.get(connection - 1).copied();
             site.staple = staple.unwrap_or(Some(Staple::Good));
             (site.keep, site.early) = (keep, early);

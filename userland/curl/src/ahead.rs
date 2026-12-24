@@ -204,11 +204,6 @@ impl Later {
         let mut info = Report::new(b"");
         // Until there is an answer, no one vouches for the server.
         info.verdicts.0 = 1;
-        // A session that got too old on the way lets nothing go ahead.
-        let offered = match start.session.fresh() {
-            true => start.data.len() as i64,
-            false => 0,
-        };
         let (opts, session) = (&start.opts, Some(start.session));
         let (early, wire) = (Some(early), start.wire);
         let client = tls::begin(opts, &peer, start.terms, session, early, wire, &mut info);
@@ -217,8 +212,9 @@ impl Later {
             result: client
                 .as_ref()
                 .map_err(|error| *error)
-                .map(|_| match taken {
-                    0 => -offered,
+                .map(|client| match taken {
+                    // Nothing goes ahead with a session that got too old.
+                    0 => -(client.ahead() as i64),
                     _ => taken as i64,
                 }),
             verdict: info.verdicts.0,
