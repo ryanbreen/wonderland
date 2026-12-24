@@ -18,13 +18,13 @@ counts as 0.
 .B \-r, \-p, \-P
 Reverse a dump, writing at its addresses. Combine -r with -p to read plain
 hex, or with -b to read bits. -P also selects plain format. Output that cannot
-seek must have its addresses in order.
+seek, such as a pipe or FIFO, must have its addresses in order.
 .TP
 .B \-s OFFSET, \-l N, \-o OFFSET
 Set the starting position, limit input length, or adjust displayed
 addresses. A negative position counts from the end, and one after a plus sign
 from where standard input is. -s 0 goes back to the start of standard input that is
-a file. With -r, -s moves the addresses, and with -r -p it is where the output
+a file. A pipe or FIFO is read up to the position. With -r, -s moves the addresses, and with -r -p it is where the output
 starts.
 .TP
 .B \-a

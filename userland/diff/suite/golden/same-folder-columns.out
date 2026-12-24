@@ -1,0 +1,4 @@
+diff -ry -xlink new/empty new/./empty
+diff -ry -xlink new/sub/text new/./sub/text
+1								1
+2								2

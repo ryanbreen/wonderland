@@ -136,19 +136,10 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     if names.iter().all(|s| *s == "-") {
         return Ok(0);
     }
-    // A file is equal to itself, and a directory too.
-    if let (Ok(a), Ok(b)) = (std::fs::metadata(names[0]), std::fs::metadata(names[1])) {
-        let named = names.iter().all(|name| *name != "-");
-        if named && skip[0] == skip[1] && (a.dev(), a.ino()) == (b.dev(), b.ino()) {
-            return Ok(0);
-        }
-    }
     let mut files = Vec::new();
-    let mut length = limit;
-    let mut sizes = [None; 2];
-    for (i, name) in names.iter().enumerate() {
-        let mut f = match bu_io::input(name) {
-            Ok(f) => f,
+    for name in &names {
+        match bu_io::input(name) {
+            Ok(f) => files.push(f),
             Err(_) if quiet => return Ok(2),
             Err(e) => {
                 return Err([
@@ -158,7 +149,18 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
                 ]
                 .concat())
             }
-        };
+        }
+    }
+    // A file that opens is equal to itself, and a directory too.
+    if let (Ok(a), Ok(b)) = (std::fs::metadata(names[0]), std::fs::metadata(names[1])) {
+        let named = names.iter().all(|name| *name != "-");
+        if named && skip[0] == skip[1] && (a.dev(), a.ino()) == (b.dev(), b.ino()) {
+            return Ok(0);
+        }
+    }
+    let mut length = limit;
+    let mut sizes = [None; 2];
+    for (i, name) in names.iter().enumerate() {
         if *name != "-" {
             if let Ok(m) = std::fs::metadata(name) {
                 if m.is_dir() {
@@ -171,9 +173,8 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
                 }
             }
         }
-        io::copy(&mut f.by_ref().take(skip[i]), &mut io::sink())
+        io::copy(&mut files[i].by_ref().take(skip[i]), &mut io::sink())
             .map_err(|e| e.to_string().into_bytes())?;
-        files.push(f);
     }
     if quiet && matches!(sizes,[Some(x),Some(y)] if x != y) {
         return Ok(1);

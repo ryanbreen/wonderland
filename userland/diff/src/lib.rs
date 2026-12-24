@@ -346,8 +346,10 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     let mut status = 0;
     bu_io::stdout(|out| {
         for (mut a, mut b) in pairs {
-            if Path::new(&a).is_dir() != Path::new(&b).is_dir() {
-                let (dir, file) = if Path::new(&a).is_dir() {
+            // Without --dereference a link to a directory is a file too.
+            let is_dir = |path: &Path| job.metadata(path).is_ok_and(|m| m.is_dir());
+            if is_dir(&a) != is_dir(&b) {
+                let (dir, file) = if is_dir(&a) {
                     (&mut a, &b)
                 } else {
                     (&mut b, &a)
@@ -357,13 +359,20 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                     status = 2;
                     continue;
                 }
-                if fs::metadata(file).is_ok() {
+                if job.metadata(file).is_ok() {
                     if let Some(name) = Path::new(file).file_name() {
                         dir.push(name);
+                        // Not even -N compares FILE with a file that the
+                        // directory lacks.
+                        if let Err(e) = job.metadata(dir) {
+                            report_error(&file_error(dir, e));
+                            status = 2;
+                            continue;
+                        }
                     }
                 }
             }
-            match job.compare(&a, &b, true, out) {
+            match job.compare(&a, &b, None, out) {
                 Ok(n) => status = status.max(n),
                 Err(e) => {
                     report_error(&e);
@@ -441,32 +450,72 @@ impl Job<'_> {
             fs::metadata(path)
         }
     }
+    /// Compare two files or directories. PRESENT is whether each is in the
+    /// directory that a recursion reads, and `None` for the operands.
     fn compare(
         &mut self,
         left: &Path,
         right: &Path,
-        root: bool,
+        present: Option<[bool; 2]>,
         out: &mut impl Write,
     ) -> Result<u8> {
+        let root = present.is_none();
         let (a, b) = (left.as_os_str().as_bytes(), right.as_os_str().as_bytes());
-        let (ma, mb) = match (self.metadata(left), self.metadata(right)) {
-            (Err(l), Err(r)) if a != b"-" && b != b"-" => {
-                report_error(&file_error(left, l));
-                return Err(file_error(right, r));
+        let mut info = [left, right].map(|path| Some(self.metadata(path)));
+        match present {
+            // Only what a directory lacks may stand for an empty file. A name
+            // that is there, and leads to nothing, is an error.
+            Some(present) => {
+                for (info, present) in info.iter_mut().zip(present) {
+                    info.take_if(|_| !present);
+                }
             }
-            (ma, mb) => (ma.ok(), mb.ok()),
-        };
+            None => {
+                let found = info.each_ref().map(|m| matches!(m, Some(Ok(_))));
+                for (i, name) in [a, b].into_iter().enumerate() {
+                    let empty =
+                        self.has("new-file") || i == 0 && self.has("unidirectional-new-file");
+                    info[i].take_if(|m| {
+                        let gone = matches!(m, Err(e) if e.kind() == io::ErrorKind::NotFound);
+                        let other = [a, b][1 - i] == b"-" || found[1 - i];
+                        name == b"-" || gone && empty && other
+                    });
+                }
+            }
+        }
+        let mut failed = false;
+        let [ma, mb] = [(left, info[0].take()), (right, info[1].take())].map(|(path, m)| {
+            m.and_then(|m| {
+                m.map_err(|e| {
+                    report_error(&file_error(path, e));
+                    failed = true;
+                })
+                .ok()
+            })
+        });
+        if failed {
+            return Ok(2);
+        }
         let da = ma.as_ref().is_some_and(fs::Metadata::is_dir);
         let db = mb.as_ref().is_some_and(fs::Metadata::is_dir);
         let emit = |out: &mut dyn Write, parts: &[&[u8]]| {
             out.write_all(&parts.concat())
                 .map_err(|e| e.to_string().into_bytes())
         };
+        let brief = self.has("brief");
+        let merged =
+            self.has("ifdef") || self.p.options.iter().any(|o| o.name.ends_with("-format"));
+        let link = |m: &Option<fs::Metadata>| m.as_ref().is_some_and(fs::Metadata::is_symlink);
+        // Links are only said to differ, in every format.
+        let common_output = !(brief || link(&ma) && link(&mb))
+            && (matches!(self.format, Format::SideBySide(_)) || merged);
+        let mut same = false;
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
-            let same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
-            // There is nothing to read, and so nothing to show side by side.
-            if same && special(ma) && !matches!(self.format, Format::SideBySide(_)) {
-                if self.has("report-identical-files") {
+            // A file is equal to itself, and only a format that shows what is
+            // common needs to read it.
+            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            if same && !common_output && !(da && merged) {
+                if !da && self.has("report-identical-files") {
                     emit(out, &[b"Files ", a, b" and ", b, b" are identical\n"])?;
                 }
                 return Ok(0);
@@ -491,11 +540,11 @@ impl Job<'_> {
                 )?;
                 return Ok(1);
             }
-            if da && same {
-                return Ok(0);
-            }
         }
         if da || db {
+            if merged {
+                return Err("-D option not supported with directories".into());
+            }
             if !root && !self.has("recursive") {
                 emit(out, &[b"Common subdirectories: ", a, b" and ", b, b"\n"])?;
                 return Ok(0);
@@ -509,33 +558,32 @@ impl Job<'_> {
                 return Err("recursive directory loop".into());
             }
             self.active.extend(ids.iter().copied());
-            let r = self.tree(left, right, root, out);
+            let r = self.tree(left, right, [ma.is_some(), mb.is_some()], root, out);
             for id in ids {
                 self.active.remove(&id);
             }
             return r;
         }
-        let open =
-            |name: &Path, m: Option<&fs::Metadata>, left: bool| -> Result<Box<dyn BufRead>> {
-                if m.is_some_and(|m| m.is_symlink()) {
-                    return fs::read_link(name)
-                        .map(|v| {
-                            Box::new(io::Cursor::new(v.as_os_str().as_encoded_bytes().to_vec()))
-                                as Box<dyn BufRead>
-                        })
-                        .map_err(|e| e.to_string().into_bytes());
-                }
-                if m.is_none()
-                    && name != Path::new("-")
-                    && !name.is_symlink()
-                    && (self.has("new-file") || left && self.has("unidirectional-new-file"))
-                    && matches!(self.metadata(name),Err(e) if e.kind()==io::ErrorKind::NotFound)
-                {
-                    return Ok(Box::new(io::empty()));
-                }
-                bu_io::input(name.as_os_str()).map_err(|e| file_error(name, e))
-            };
-        let brief = self.has("brief");
+        // An empty file cannot stand for a link.
+        for (m, other, path) in [(&ma, &mb, left), (&mb, &ma, right)] {
+            if m.is_none() && link(other) && path != Path::new("-") {
+                return Err(file_error(path, io::ErrorKind::NotFound.into()));
+            }
+        }
+        let open = |name: &Path, m: Option<&fs::Metadata>| -> Result<Box<dyn BufRead>> {
+            if m.is_some_and(|m| m.is_symlink()) {
+                return fs::read_link(name)
+                    .map(|v| {
+                        Box::new(io::Cursor::new(v.as_os_str().as_encoded_bytes().to_vec()))
+                            as Box<dyn BufRead>
+                    })
+                    .map_err(|e| e.to_string().into_bytes());
+            }
+            if m.is_none() && name != Path::new("-") {
+                return Ok(Box::new(io::empty()));
+            }
+            bu_io::input(name.as_os_str()).map_err(|e| file_error(name, e))
+        };
         let exact = !self.p.options.iter().any(|o| {
             matches!(
                 o.name,
@@ -550,10 +598,6 @@ impl Job<'_> {
             )
         });
         let script = matches!(self.format, Format::Ed | Format::ForwardEd) && !brief;
-        let common_output = !brief
-            && (matches!(self.format, Format::SideBySide(_))
-                || self.has("ifdef")
-                || self.p.options.iter().any(|o| o.name.ends_with("-format")));
         let report = |out: &mut dyn Write, different: bool| -> Result<u8> {
             if different {
                 let prefix = if ma.as_ref().is_some_and(fs::Metadata::is_symlink)
@@ -574,15 +618,24 @@ impl Job<'_> {
             }
             Ok(different.into())
         };
-        let mut first = open(left, ma.as_ref(), true)?;
+        let first = open(left, ma.as_ref());
         if left == right && !common_output {
+            first?;
             return report(out, false);
         }
-        let mut second = if left == right {
-            None
-        } else {
-            Some(open(right, mb.as_ref(), false)?)
-        };
+        let mut second = None;
+        if left != right && !same {
+            match open(right, mb.as_ref()) {
+                Ok(file) => second = Some(file),
+                Err(e) => {
+                    if let Err(e) = first {
+                        report_error(&e);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let mut first = first?;
         let err = |e: io::Error| e.to_string().into_bytes();
         let mut x = vec![];
         let mut y = vec![];
@@ -610,8 +663,8 @@ impl Job<'_> {
                 if !differ(&mut first, other).map_err(err)? {
                     return report(out, false);
                 }
-                first = open(left, ma.as_ref(), true)?;
-                *other = open(right, mb.as_ref(), false)?;
+                first = open(left, ma.as_ref())?;
+                *other = open(right, mb.as_ref())?;
                 x.clear();
                 y.clear();
             }
@@ -687,7 +740,10 @@ impl Job<'_> {
             if self.has("paginate") {
                 bytes = self.paginate(&bytes, a, b)?;
             }
-            if !root && !self.has("paginate") && !bytes.is_empty() {
+            // Two columns are announced even where they are empty.
+            let columns =
+                matches!(self.format, Format::SideBySide(_)) && !self.has("suppress-common-lines");
+            if !root && !self.has("paginate") && (columns || !bytes.is_empty()) {
                 let mut labels = self
                     .p
                     .options
@@ -705,7 +761,15 @@ impl Job<'_> {
         }
         Ok(if incomplete { 2 } else { different.into() })
     }
-    fn tree(&mut self, a: &Path, b: &Path, root: bool, out: &mut impl Write) -> Result<u8> {
+    /// Compare two directories, one of which may not be there.
+    fn tree(
+        &mut self,
+        a: &Path,
+        b: &Path,
+        there: [bool; 2],
+        root: bool,
+        out: &mut impl Write,
+    ) -> Result<u8> {
         let mut entries = BTreeMap::<OsString, [Option<OsString>; 2]>::new();
         let fold = self
             .p
@@ -714,16 +778,17 @@ impl Job<'_> {
             .rev()
             .find(|o| o.name.ends_with("ignore-file-name-case"))
             .is_some_and(|o| o.name == "ignore-file-name-case");
-        for (i, dir) in [a, b].into_iter().enumerate() {
-            let list = match fs::read_dir(dir) {
-                Ok(l) => l,
-                Err(e)
-                    if (!root || self.has("new-file")) && e.kind() == io::ErrorKind::NotFound =>
-                {
-                    continue
-                }
-                Err(e) => return Err(file_error(dir, e)),
-            };
+        let mut lists = Vec::new();
+        for (i, dir) in [a, b].into_iter().enumerate().filter(|(i, _)| there[*i]) {
+            match fs::read_dir(dir) {
+                Ok(list) => lists.push((i, list)),
+                Err(e) => report_error(&file_error(dir, e)),
+            }
+        }
+        if lists.len() < there.iter().filter(|there| **there).count() {
+            return Ok(2);
+        }
+        for (i, list) in lists {
             for item in list {
                 let name = item.map_err(|e| e.to_string())?.file_name();
                 if self.exclude.iter().any(|p| bu_walk::matches(p, &name))
@@ -782,7 +847,7 @@ impl Job<'_> {
             }
             let left = Path::new(a).join(l.as_ref().unwrap_or(name));
             let right = Path::new(b).join(r.as_ref().unwrap_or(name));
-            match self.compare(&left, &right, false, out) {
+            match self.compare(&left, &right, Some([l.is_some(), r.is_some()]), out) {
                 Ok(n) => status = status.max(n),
                 Err(e) => {
                     report_error(&e);

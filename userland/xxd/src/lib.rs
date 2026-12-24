@@ -509,6 +509,31 @@ fn place((relative, from_end, seek): (bool, bool, i64)) -> io::Result<Option<See
         Err(_) => return Err(unseekable()),
     }))
 }
+/// Move INPUT to where -s puts it, and return the address of what follows. A pipe
+/// is read up to there.
+fn skip(
+    file: &mut File,
+    input: &mut dyn Read,
+    start: (bool, bool, i64),
+) -> io::Result<Option<i64>> {
+    let Some(place) = place(start)? else {
+        return Ok(None);
+    };
+    let (_, from_end, seek) = start;
+    match (file.seek(place), place) {
+        // A device may say that it is somewhere else.
+        (Ok(_), SeekFrom::Start(_)) => Ok(Some(seek)),
+        (Ok(at), _) => Ok(Some(at as i64)),
+        (Err(_), _) if from_end => Err(unseekable()),
+        (Err(_), _) => {
+            let n = u64::try_from(seek).map_err(|_| unseekable())?;
+            if io::copy(&mut input.take(n), &mut io::sink())? < n {
+                return Err(unseekable());
+            }
+            Ok(Some(seek))
+        }
+    }
+}
 /// Report a file that does not open, which its name may need as bytes.
 fn opening(status: u8, name: &std::ffi::OsStr, error: &io::Error) -> io::Error {
     let mut err = io::stderr().lock();
@@ -622,10 +647,8 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 cfg.name = Some(n)
             }
             if !cfg.reverse {
-                if let Some(place) = place(start)? {
-                    let start = file.seek(place).map_err(|_| unseekable())?;
-                    cfg.offset = cfg.offset.wrapping_add(start as i64)
-                }
+                let at = skip(&mut file.try_clone()?, &mut file, start)?;
+                cfg.offset = cfg.offset.wrapping_add(at.unwrap_or(0))
             }
             Box::new(Input(file))
         }
@@ -636,19 +659,9 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
             if cfg.reverse {
                 // A file is read from its start, and a pipe from where it is.
                 let _ = file.rewind();
-            } else if let Some(place) = place(start)? {
-                let start = match file.seek(place) {
-                    Ok(start) => start,
-                    Err(_) if start.1 => return Err(unseekable()),
-                    Err(_) => {
-                        let n = u64::try_from(cfg.seek).map_err(|_| unseekable())?;
-                        if io::copy(&mut stdin.by_ref().take(n), &mut io::sink())? < n {
-                            return Err(unseekable());
-                        }
-                        n
-                    }
-                };
-                cfg.offset = cfg.offset.wrapping_add(start as i64)
+            } else {
+                let at = skip(&mut file, &mut stdin, start)?;
+                cfg.offset = cfg.offset.wrapping_add(at.unwrap_or(0))
             }
             Box::new(Input(stdin))
         }
@@ -686,6 +699,10 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 cfg.seek = cfg.seek.saturating_add_unsigned(start);
                 file = Some(out);
             }
+        }
+        // A pipe has no addresses, so what lies between its rows is written.
+        if let Some(mut out) = file.take_if(|out| out.stream_position().is_err()) {
+            return bu_io::buffered(&mut out, |out| cfg.reverse(input, out, None));
         }
         return bu_io::stdout(|out| cfg.reverse(input, out, file.as_mut()));
     }

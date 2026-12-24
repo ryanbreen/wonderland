@@ -605,7 +605,9 @@ Number of vars  = 32767\n"
                 let Some((row, rest)) = self.lexer.string.take() else {
                     break;
                 };
-                self.lexer.illegal.push((row, b'"'));
+                self.lexer
+                    .illegal
+                    .push((row, b'"', self.lexer.tokens.len()));
                 number = row - 1;
                 f = Box::new(io::Cursor::new(
                     rest.chars().map(|c| c as u8).collect::<Vec<_>>(),
@@ -633,7 +635,7 @@ Number of vars  = 32767\n"
     /// Run the statements read so far, whose end counts for line `end`.
     fn transaction(&mut self, path: &OsStr, end: usize) -> Result<bool> {
         let lexer = std::mem::take(&mut self.lexer);
-        for &(row, b) in &lexer.illegal {
+        for &(row, b, _) in &lexer.illegal {
             let shown = match b {
                 0..=31 => format!("^{}", char::from(b + 64)),
                 32..=126 => char::from(b).into(),
@@ -663,11 +665,19 @@ Number of vars  = 32767\n"
             }
         }
         if stop {
-            // An error elsewhere on the line leaves a definition as it is.
-            for step in body.iter().filter(|_| lexer.illegal.is_empty()) {
-                if matches!(&step.stmt, Stmt::Define(.., notes) if !wrong[notes.clone()].contains(&true))
-                {
-                    self.execute(step)?;
+            // An error elsewhere on the line leaves a definition as it is. One
+            // before its body keeps the body that the function had, and one in
+            // its body forgets the function.
+            for step in &body {
+                if let Stmt::Define(name, _, parts) = &step.stmt {
+                    let [header, body] = parts
+                        .each_ref()
+                        .map(|part| part.broken || wrong[part.notes.clone()].contains(&true));
+                    if !header && body {
+                        self.functions.remove(name);
+                    } else if !header {
+                        self.execute(step)?;
+                    }
                 }
             }
             return Ok(false);

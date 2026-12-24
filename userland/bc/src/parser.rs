@@ -31,14 +31,23 @@ pub enum Stmt {
     Block(Vec<Step>),
     If(Expr, Box<Step>, Option<Box<Step>>),
     Loop(Option<Expr>, At, At, Box<Step>),
-    /// A definition, and which of the notes are about it.
-    Define(String, Rc<Function>, Range<usize>),
+    /// A definition, and what is wrong with its header, which its automatic
+    /// variables belong to, and with its body.
+    Define(String, Rc<Function>, [Part; 2]),
     Return(Option<Expr>),
     Print(Vec<Expr>),
     Command(String),
     Text(String),
     /// An expression, and whether its value is printed.
     Eval(Expr, bool),
+}
+/// A part of a definition.
+#[derive(Clone)]
+pub struct Part {
+    /// Which of the notes are about it.
+    pub notes: Range<usize>,
+    /// Whether it holds an illegal character, or does not end.
+    pub broken: bool,
 }
 pub fn assignment(op: &str) -> bool {
     matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=")
@@ -101,8 +110,9 @@ pub struct Lexer {
     pub tokens: Vec<String>,
     /// The line of each token. A new line belongs to the line it starts.
     pub rows: Vec<usize>,
-    /// Bytes that no token can hold, and their lines.
-    pub illegal: Vec<(usize, u8)>,
+    /// Bytes that no token can hold, with their lines and the number of tokens
+    /// before them.
+    pub illegal: Vec<(usize, u8, usize)>,
     pub comment: bool,
     /// The text after an opening quote, and the line of that quote.
     pub string: Option<(usize, String)>,
@@ -183,12 +193,12 @@ impl Lexer {
                     }) {
                         token.push(x)
                     } else if c == '|' {
-                        self.illegal.push((row, c as u8));
+                        self.illegal.push((row, c as u8, self.tokens.len()));
                         continue;
                     }
                 }
                 _ => {
-                    self.illegal.push((row, c as u8));
+                    self.illegal.push((row, c as u8, self.tokens.len()));
                     continue;
                 }
             }
@@ -260,6 +270,7 @@ type Result<T> = std::result::Result<T, Unexpected>;
 struct Parser<'a> {
     words: &'a [String],
     rows: &'a [usize],
+    illegal: &'a [(usize, u8, usize)],
     /// The line that the end of the statements counts for.
     end: usize,
     at: usize,
@@ -267,6 +278,8 @@ struct Parser<'a> {
     /// Whether the last definition of each function is of a void one. The calls
     /// in its own body and after it follow that, even when it had an error.
     voids: &'a mut HashMap<String, bool>,
+    /// Definitions whose bodies do not end.
+    broken: Vec<Step>,
     /// Inside a definition, and whether that is of a void function.
     function: Option<bool>,
     loops: usize,
@@ -289,10 +302,12 @@ pub fn parse(
     let mut p = Parser {
         words: &lexer.tokens,
         rows: &lexer.rows,
+        illegal: &lexer.illegal,
         end,
         at: 0,
         notes: vec![],
         voids,
+        broken: vec![],
         function: None,
         loops: 0,
         compared: false,
@@ -304,8 +319,9 @@ pub fn parse(
     // A closing brace that nothing opened, or an end within the last line.
     while p.at != p.words.len() {
         p.recover();
-        list = p.list();
+        list.extend(p.list());
     }
+    list.append(&mut p.broken);
     (p.notes, list)
 }
 const KEYWORDS: [&str; 18] = [
@@ -710,7 +726,6 @@ impl<'a> Parser<'a> {
             }
         }
         self.long_name(name);
-        self.voids.insert(name.into(), void);
         if params.iter().any(|p| p.reference) {
             self.extension("Variable array parameter");
         }
@@ -729,21 +744,34 @@ impl<'a> Parser<'a> {
                 );
             }
         }
+        self.voids.insert(name.into(), void);
+        let first = self.at;
+        let header = Part {
+            notes: notes..self.notes.len(),
+            broken: self.illegal.iter().any(|&(.., at)| at <= first),
+        };
         self.function = Some(void);
         let outer = std::mem::take(&mut self.code);
         let body = self.list();
-        self.need("}")?;
+        let ends = self.eat("}");
         self.code = outer;
         self.function = None;
-        Ok(Stmt::Define(
-            name.into(),
-            Rc::new(Function {
-                params,
-                locals,
-                body,
-            }),
-            notes..self.notes.len(),
-        ))
+        let inside = first + 1..self.at;
+        let rest = Part {
+            notes: header.notes.end..self.notes.len(),
+            broken: !ends || self.illegal.iter().any(|(.., at)| inside.contains(at)),
+        };
+        let function = Rc::new(Function {
+            params,
+            locals,
+            body,
+        });
+        let stmt = Stmt::Define(name.into(), function, [header, rest]);
+        if ends {
+            return Ok(stmt);
+        }
+        self.broken.push(Step { at: 0, stmt });
+        self.fail()
     }
     fn stmt(&mut self) -> Result<Stmt> {
         let word = self.peek();

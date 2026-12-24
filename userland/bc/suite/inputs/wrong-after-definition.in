@@ -1,0 +1,5 @@
+define f(){return(5)}
+define f(){return(6)}}
+f()
+define f(){return(7)}$
+f()

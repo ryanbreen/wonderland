@@ -45,8 +45,12 @@ fn interval(rest: &[u8]) -> Option<(u32, Option<u32>, &[u8])> {
             Some(n.saturating_mul(10).saturating_add(digit))
         })
     };
-    let end = rest.iter().position(|b| *b == b'}')?;
-    let body = rest[..end].strip_prefix(b"{")?;
+    let rest = rest.strip_prefix(b"{")?;
+    let end = rest
+        .iter()
+        .position(|b| !b.is_ascii_digit() && *b != b',')?;
+    let body = &rest[..end];
+    let after = rest[end..].strip_prefix(b"}")?;
     let (low, high) = match body.iter().position(|b| *b == b',') {
         Some(comma) => (&body[..comma], &body[comma + 1..]),
         None if body.is_empty() => return None,
@@ -54,7 +58,7 @@ fn interval(rest: &[u8]) -> Option<(u32, Option<u32>, &[u8])> {
     };
     let most = number(high)?;
     let most = (!high.is_empty()).then_some(most);
-    Some((number(low)?, most, &rest[end + 1..]))
+    Some((number(low)?, most, after))
 }
 
 /// What grep says of the repetitions that have nothing to repeat.

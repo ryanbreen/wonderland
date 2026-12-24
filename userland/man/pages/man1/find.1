@@ -52,7 +52,8 @@ long listing. %Z reports missing label data.
 .TP
 .B \-exec, \-execdir, \-ok, \-okdir
 Substitute {} in a command ending with a quoted semicolon. End -exec with
-{} + to batch names. The dir forms run locally and the ok forms ask first.
+{} + to batch names. The dir forms run locally and the ok forms ask first. The
+dir forms refuse a PATH that is empty or has an entry that is not absolute.
 .TP
 .B \-prune, \-depth, \-delete, \-quit
 Skip a subtree, process children first, remove matches, or stop the walk.

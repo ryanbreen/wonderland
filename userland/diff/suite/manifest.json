@@ -395,6 +395,17 @@
     {"id": "special-both", "argv": ["-r", "l/both", "r/both"], "fixture": "special", "source": "gnu"},
     {"id": "special-new-file", "argv": ["-rN", "l/one", "r/one"], "fixture": "special", "source": "gnu"},
     {"id": "special-one-side", "argv": ["-r", "l/one", "r/one"], "fixture": "special", "source": "gnu"},
-    {"id": "empty-zero", "argv": ["--new-group-format=[%.0dn %.0oN %.0xn %.0XN %.2dn]\n", "--unchanged-group-format=", "a", "b"], "fixture": "special", "source": "gnu"}
+    {"id": "empty-zero", "argv": ["--new-group-format=[%.0dn %.0oN %.0xn %.0XN %.2dn]\n", "--unchanged-group-format=", "a", "b"], "fixture": "special", "source": "gnu"},
+    {"id": "names-that-lead-nowhere", "argv": ["-rN", "l", "r"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "link-in-folder", "argv": ["--no-dereference", "new/link", "new"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "link-to-folder", "argv": ["--no-dereference", "link", "l"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "one-way-folder", "argv": ["-ruP", "-xlink", "-Lold", "-Lnew", "missing", "new"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "new-link", "argv": ["-rN", "--no-dereference", "missing", "new"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "not-in-folder", "argv": ["-N", "end", "new"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "same-folder-columns", "argv": ["-ry", "-xlink", "new", "new/."], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "same-folder-condition", "argv": ["-DX", "new", "new/."], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "same-file-script", "argv": ["-e", "end", "end-link"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
+    {"id": "same-file-closed", "argv": ["-s", "closed", "closed-link"], "fixture": "same-file-closed", "source": "manual"},
+    {"id": "same-file-closed-columns", "argv": ["-y", "closed", "closed-link"], "fixture": "same-file-closed", "source": "manual"}
   ]
 }

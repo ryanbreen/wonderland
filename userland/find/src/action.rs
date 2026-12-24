@@ -33,17 +33,21 @@ impl Exec {
             if words[0] != "{}" && words[0].as_bytes().windows(2).any(|w| w == b"{}") {
                 return Err("The command name in -execdir may not contain ‘{}’".into());
             }
-            const INSECURE: &str = "is included in the PATH environment variable, which is insecure in combination with the -execdir action of find.  Please remove";
-            let path = env::var_os("PATH").unwrap_or_default();
-            if let Some(entry) =
-                env::split_paths(&path).find(|p| !path.is_empty() && !p.is_absolute())
+            let action = if ask { "-okdir" } else { "-execdir" };
+            let insecure = format!("is included in the PATH environment variable, which is insecure in combination with the {action} action of find.  Please remove");
+            // An empty PATH holds the current directory, as an empty entry does.
+            let path = env::var_os("PATH");
+            if let Some(entry) = path
+                .iter()
+                .flat_map(env::split_paths)
+                .find(|p| !p.is_absolute())
             {
                 let entry = entry.as_os_str().as_bytes();
                 return Err(if matches!(entry, b"" | b".") {
-                    format!("The current directory {INSECURE} the current directory from your $PATH (that is, remove \".\", doubled colons, or leading or trailing colons)")
+                    format!("The current directory {insecure} the current directory from your $PATH (that is, remove \".\", doubled colons, or leading or trailing colons)")
                 } else {
                     format!(
-                        "The relative path ‘{}’ {INSECURE} that entry from $PATH",
+                        "The relative path ‘{}’ {insecure} that entry from $PATH",
                         entry.diagnostic()
                     )
                 });
