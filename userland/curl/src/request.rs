@@ -100,6 +100,9 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// Whether the body waits for the next request, and this one says that it
+    /// has none, whatever length the user gives.
+    pub(crate) withheld: bool,
     /// The logins for the server and for the proxy that gets the request.
     pub(crate) login: Pass,
     pub(crate) entry: Pass,
@@ -116,6 +119,16 @@ pub(crate) fn host(url: &Url) -> &[u8] {
         _ => b":80",
     };
     url.authority.strip_suffix(port).unwrap_or(&url.authority)
+}
+
+/// Whether a server gets this field of -H. The name is in small letters.
+pub(crate) fn goes(name: &[u8], trusted: bool, tunneled: bool) -> bool {
+    match name {
+        // This is a secret of the proxy, and the server would get it.
+        b"proxy-authorization" => trusted && !tunneled,
+        b"authorization" | b"cookie" | b"host" => trusted,
+        _ => true,
+    }
 }
 
 /// The header, and whether the body goes out in chunks.
@@ -164,16 +177,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         if !bu_http::token(&name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
             return Err(BAD);
         }
-        if ask.tunneled && name == b"proxy-authorization" {
-            // This is a secret of the proxy, and the server would get it.
-            continue;
-        }
-        if !ask.trusted
-            && matches!(
-                &name[..],
-                b"authorization" | b"proxy-authorization" | b"cookie" | b"host"
-            )
-        {
+        if ask.withheld && name == b"content-length" || !goes(&name, ask.trusted, ask.tunneled) {
             continue;
         }
         if empty {
@@ -308,9 +312,7 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     buf.extend(&given);
     // --json stands for two fields of -H.
     if json {
-        if let Some(kind) = kind {
-            own(&mut buf, b"Content-Type", kind)?
-        }
+        own(&mut buf, b"Content-Type", b"application/json")?;
         own(&mut buf, b"Accept", b"application/json")?
     }
     let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
@@ -374,6 +376,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             since: None,
             tag: None,
             referer: None,
+            withheld: false,
             login: Pass::default(),
             entry: Pass::default(),
         };

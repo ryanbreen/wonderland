@@ -2,7 +2,10 @@
 //! publishes for its services. The signature covers the method, the path, the
 //! query, the fields of -H, and a digest of the body.
 use super::{door::Pass, options::Options, request::host, split, trace, Error, Payload, Result};
-use bu_http::url::{decode, Url};
+use bu_http::{
+    h2,
+    url::{decode, Url},
+};
 use bu_mac::{digest, hex, hmac};
 use bu_time::{Timestamp, Zone};
 
@@ -128,11 +131,13 @@ fn short(value: &[u8]) -> Vec<u8> {
     words.join(&b' ')
 }
 
-/// What a request needs to carry the signature of `user` and `secret`.
-/// `tag` is the one of --etag-compare.
+/// Which fields of -H the request has in the end.
+type Goes<'a> = &'a dyn Fn(&[u8], &[u8]) -> bool;
+/// What a request needs to carry the signature of `user` and `secret`. `tag` is
+/// the one of --etag-compare.
 pub(crate) fn pass(
     opts: &Options,
-    url: &Url,
+    (url, goes): (&Url, Goes),
     (user, secret): (&[u8], &[u8]),
     verb: &[u8],
     body: Option<&Payload>,
@@ -140,6 +145,7 @@ pub(crate) fn pass(
     now: i64,
 ) -> Result<Pass> {
     let mut given: Vec<_> = opts.headers.iter().filter_map(|row| field(row)).collect();
+    given.retain(|(name, value, _)| goes(name, value));
     // The reference takes these for fields of the user.
     if opts.has("json") {
         for name in [&b"content-type"[..], b"accept"] {
@@ -229,13 +235,17 @@ pub(crate) fn pass(
         lines.extend(value);
     }
     let names = names.join(&b';');
-    let path = url.path();
+    // The server sees the target of --request-target, though the reference
+    // signs the one of the URL.
+    let target = opts.get("request-target").unwrap_or(&url.target);
+    let target = h2::parts(target).1;
+    let (path, own) = split(&target, b'?');
     let path = if ["s3", "s3-express", "s3-outposts"].contains(&&scope.service[..]) {
         String::from_utf8_lossy(path).into_owned()
     } else {
         escape(path, b"/")
     };
-    let query = query(split(&url.target, b'?').1)?;
+    let query = query(own)?;
     let request = [
         verb,
         path.as_bytes(),

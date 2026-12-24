@@ -10,12 +10,17 @@ use super::{
     Error, Result,
 };
 use bu_http::url::Url;
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    time::{Duration, Instant},
+};
 
 /// The most bytes of one line from a server, as in the reference.
 const LONGEST: usize = 64 << 10;
 /// The most connections that wait for another transfer.
 const MOST: usize = 5;
+/// The longest wait for one line from a server, as in the reference.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 pub(crate) const WEIRD: Error = (8, "Weird server reply");
 pub(crate) const URL: Error = (3, "URL using bad/illegal format or missing URL");
@@ -30,12 +35,7 @@ struct Key {
     /// Whether a connection without TLS gets some: --ssl and --ssl-reqd.
     tls: Vec<crate::options::Given>,
 }
-const SHAPE: &[&str] = &[
-    "login-options",
-    "oauth2-bearer",
-    "sasl-authzid",
-    "sasl-ir",
-];
+const SHAPE: &[&str] = &["login-options", "oauth2-bearer", "sasl-authzid", "sasl-ir"];
 impl Key {
     /// Whether a connection with this key serves a transfer with another one.
     /// Without TLS, that is up to the options about TLS only if the transfer
@@ -111,6 +111,7 @@ impl Talk {
                 ));
                 talk.old = true;
                 talk.settle(this);
+                talk.begin(this);
                 return Ok(talk);
             }
             talk.farewell.clear();
@@ -124,6 +125,7 @@ impl Talk {
             this.shared,
             url,
             &key.place.path,
+            connect::Speech::Auto,
             this.deadline,
             &mut head,
             this.info,
@@ -168,8 +170,12 @@ impl Talk {
         this.info.reached = true;
         this.info.version = "0";
         this.info.method = if this.put { b"PUT" } else { b"GET" }.to_vec();
-        self.connection.settle(this.opts, this.deadline);
         (this.info.remote, this.info.local) = self.connection.ends();
+    }
+    /// The server knows the user now, so the time limit for connecting ends,
+    /// and that for the transfer counts.
+    pub(crate) fn begin(&self, this: &Try) {
+        self.connection.settle(this.opts, this.deadline);
     }
     /// Whether the connection can serve another transfer, as far as this side
     /// can tell. A server that has something to say ends it.
@@ -230,8 +236,10 @@ impl Talk {
     /// with numbers, which comes later. Only a server that knows the user by
     /// now hears a farewell.
     pub(crate) fn fail(mut self, this: &mut Try, error: Error) -> Error {
-        if error == TIME {
+        if error.0 == TIME.0 {
             self.farewell.clear();
+        }
+        if error == TIME {
             return error;
         }
         let word = if self.farewell.is_empty() {
@@ -272,6 +280,20 @@ impl Talk {
     }
     /// A line with its end. The trace and the file of -D get it too.
     pub(crate) fn line(&mut self, this: &mut Try) -> Result<Vec<u8>> {
+        let soon = Instant::now() + PATIENCE;
+        let end = self.connection.until(Some(soon));
+        if end.is_some_and(|end| end <= soon) {
+            self.connection.until(end);
+        }
+        let line = self.heard(this);
+        self.connection.until(end);
+        line.map_err(|error| match end {
+            Some(end) if end <= soon => error,
+            _ if error == TIME => failed(TIME.0, "server response timeout".into()),
+            _ => error,
+        })
+    }
+    fn heard(&mut self, this: &mut Try) -> Result<Vec<u8>> {
         let mut seen = 0;
         loop {
             let waiting = self.waiting();

@@ -18,8 +18,9 @@ use super::{
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
 use bu_http::{
+    auth::Login,
     cookies::{Dialect, Jar},
-    date,
+    date, h2,
     url::{Scheme, Url},
     Paced, Response,
 };
@@ -216,7 +217,8 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     let mut pause = 1;
     let mut info = Report::new(&job.url);
     (info.number, info.id) = (job.number, job.id);
-    let (upload, mut sink) = match prepare(job) {
+    let ready = prepare(job).and_then(|ready| Ok(ready.zip(Some(job.plan.body(&job.url)?))));
+    let ((upload, mut sink), body) = match ready {
         Ok(Some(ready)) => ready,
         Ok(None) => return 0,
         Err(error) => {
@@ -234,7 +236,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         return 0;
     }
     shared.began.store(true, Relaxed);
-    let body = upload.as_ref().or(job.plan.body.as_ref());
+    let body = upload.as_ref().or(body);
     if let Some(board) = board {
         meter::join(board);
     }
@@ -703,6 +705,8 @@ impl Try<'_, '_> {
         let mut trusted = true;
         let head = opts.has("head");
         let include = head || opts.has("include");
+        // The requests after the first one, whether a redirect or a login
+        // needs them.
         let limit = match opts.get("max-redirs") {
             None => DEFAULT_REDIRECTS as u64,
             Some(b"-1") => u64::MAX,
@@ -710,14 +714,20 @@ impl Try<'_, '_> {
         };
         let login = login::login(opts, &origin)?;
         let bearer = opts.has("oauth2-bearer");
+        // A signature takes the place of every login.
+        let signs = opts.has("aws-sigv4");
         // The login for the server of this request.
         let mut known = login.clone();
-        let mut door = Door::server(opts, &origin, known.clone().filter(|_| !bearer));
+        let asked = |known: &Option<Login>| known.clone().filter(|_| !bearer && !signs);
+        let mut door = Door::server(opts, &origin, asked(&known));
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = Speech::read(opts);
         let mut refusals = 0;
+        // The kept connections that ended without a reply.
+        let mut deaths = 0;
         let mut asks = true;
+        let mut moves = false;
         let since = self.job.plan.since;
         let tag = request::tag(opts);
         let offset = match self.sink.how {
@@ -784,7 +794,7 @@ impl Try<'_, '_> {
                 continue;
             }
             if binds {
-                speech = Speech::One;
+                speech = Speech::Old;
             }
             let reused = kept.is_some();
             let mut line = match kept {
@@ -821,31 +831,12 @@ impl Try<'_, '_> {
                 let jar = jar.as_ref().filter(|_| store::keeps_cookies(opts));
                 jar.and_then(|jar| jar.field(&url, now()))
             };
-            let bytes = body.map(|body| &body.bytes[..]).unwrap_or_default();
-            // The digest covers the path alone, as the reference makes it.
-            let what = (verb, &url.target[..], bytes);
-            let entry = match gate.as_mut().filter(|_| proxied) {
-                Some(gate) => gate.pass(&mut line.entry, &url, what)?,
-                None => Pass::default(),
-            };
-            // A signature takes the place of every login.
-            let signs = opts.has("aws-sigv4");
-            let pass = match known.as_ref().filter(|_| signs) {
-                Some(login) if !bearer => {
-                    let login = (&login.user[..], &login.password[..]);
-                    sign::pass(opts, &url, login, verb, body, tag.as_deref(), now())?
-                }
-                _ if signs && bearer && trusted => {
-                    sign::pass(opts, &url, (b"", b""), verb, body, tag.as_deref(), now())?
-                }
-                _ if signs => Pass::default(),
-                _ => door.pass(&mut line.login, &url, what)?,
-            };
-            if door.binds(&url) {
-                line.owner = door.owner(&url);
-            }
+            let tunneled = line.place.path.tunneled && !line.place.path.proxies.is_empty();
+            let opens = door.opens(&line.login, &url);
+            let gate = &mut gate.as_mut().filter(|_| proxied);
+            let enters = gate.as_ref().is_some_and(|g| g.opens(&line.entry, &url));
             // A request that only opens a handshake has an empty body.
-            let nothing = body.filter(|_| pass.empty || entry.empty);
+            let nothing = body.filter(|_| opens || enters);
             let nothing = nothing.map(|body| Payload {
                 bytes: Vec::new(),
                 kind: body.kind.clone().filter(|k| !k.starts_with(b"multipart/")),
@@ -853,16 +844,41 @@ impl Try<'_, '_> {
                 asks: false,
             });
             let sends = nothing.as_ref().or(body);
+            let bytes = sends.map(|body| &body.bytes[..]).unwrap_or_default();
+            // The digest covers the path alone, as the reference makes it.
+            let what = (verb, &url.target[..], bytes);
+            let entry = match gate {
+                Some(gate) => gate.pass(&mut line.entry, &url, what)?,
+                None => Pass::default(),
+            };
+            // As the reference does it, a token stands for a login without a
+            // name and a secret.
+            let none = (&b""[..], &b""[..]);
+            let signer = known.as_ref().map(|own| (&own.user[..], &own.password[..]));
+            let signer = signer.or((bearer && trusted).then_some(none));
+            let goes = |name: &[u8], value: &[u8]| {
+                request::goes(name, trusted, tunneled) && (line.old() || !h2::stays(name, value))
+            };
+            let place = (&url, &goes as &dyn Fn(&[u8], &[u8]) -> bool);
+            let pass = match signer.filter(|_| signs) {
+                Some(login) => sign::pass(opts, place, login, verb, sends, tag.as_deref(), now())?,
+                None if signs => Pass::default(),
+                None => door.pass(&mut line.login, &url, what)?,
+            };
+            if door.binds(&url) {
+                line.owner = door.owner(&url);
+            }
             let ask = Ask {
                 login: pass,
                 entry,
                 url: &url,
                 trusted,
                 proxy: line.place.path.reader(),
-                tunneled: line.place.path.tunneled && !line.place.path.proxies.is_empty(),
+                tunneled,
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
                 body: sends,
+                withheld: nothing.is_some(),
                 asks,
                 offset,
                 all: all.len() as u64,
@@ -893,7 +909,13 @@ impl Try<'_, '_> {
                 // when a kept connection ends, and up to five times when an
                 // HTTP/2 server did not take the request.
                 Err((Again::Silent, error)) if reused && error != TIME => {
-                    trace::info("Connection died, retrying a fresh connect (retry count: 1)");
+                    if deaths == 5 {
+                        return Err((55, "Connection died, tried 5 times before giving up"));
+                    }
+                    deaths += 1;
+                    trace::info(&format!(
+                        "Connection died, retrying a fresh connect (retry count: {deaths})"
+                    ));
                     line.leave(false, self.pool);
                     self.pool.0.clear();
                     continue;
@@ -906,8 +928,8 @@ impl Try<'_, '_> {
                     self.pool.0.clear();
                     continue;
                 }
-                Err((_, (_, text))) if text.ends_with(OLDER) && speech != Speech::One => {
-                    speech = Speech::One;
+                Err((_, (_, text))) if text.ends_with(OLDER) && speech != Speech::Old => {
+                    speech = Speech::Old;
                     self.pool.0.clear();
                     continue;
                 }
@@ -945,12 +967,21 @@ impl Try<'_, '_> {
                 401 if !signs => again = door.refused(&mut line.login, &url, &reply),
                 _ => line.login.passed(),
             }
-            match (status, gate.as_mut().filter(|_| proxied)) {
+            match (status, &mut *gate) {
                 (407, Some(gate)) => again = gate.refused(&mut line.entry, &url, &reply),
                 _ => line.entry.passed(),
             }
             let refused = status == 417 && asks && request::expects(&req);
-            let again = again || refused;
+            // No one asks for the login, so the body is still to be sent.
+            // Behind a proxy, the reference forgets it.
+            let unsent = nothing.is_some() && status < 300;
+            if unsent && opens {
+                door.waive();
+            }
+            if let Some(gate) = gate.as_mut().filter(|_| unsent && enters) {
+                gate.waive();
+            }
+            let again = again || refused || unsent;
             self.tell(&headers, next.is_some() || again, body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
@@ -965,15 +996,33 @@ impl Try<'_, '_> {
                     self.put(&text)?;
                 }
             }
+            // The next request can name this one as the page that it is from.
+            let from = |moves: bool| {
+                let own = Parts {
+                    login: None,
+                    fragment: None,
+                    ..parts.clone()
+                };
+                match moves {
+                    true => shown(&url),
+                    false => own.whole(&url.target),
+                }
+            };
+            if (again || next.is_some()) && self.info.hops == limit {
+                return Err(message(47, format!("Maximum ({limit}) redirects followed")));
+            }
             if again {
                 asks = asks && !refused;
-                self.over(line, reply)?;
+                if auto {
+                    referer = Some(from(moves));
+                }
+                // The handshake is about the connection.
+                let gate = gate.as_ref();
+                let needed = door.binds(&url) || gate.is_some_and(|gate| gate.binds(&url));
+                self.over(line, reply, needed)?;
                 continue;
             }
             if let Some(next) = next {
-                if self.info.hops == limit {
-                    return Err(message(47, format!("Maximum ({limit}) redirects followed")));
-                }
                 let mut next =
                     next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
                 route::permitted(opts, address::word(next.scheme), true)?;
@@ -987,20 +1036,12 @@ impl Try<'_, '_> {
                     } else {
                         login::beyond(opts, &next)?
                     };
-                    door = Door::server(opts, &next, known.clone().filter(|_| !bearer));
+                    door = Door::server(opts, &next, asked(&known));
                 }
                 if auto {
-                    let own = Parts {
-                        login: None,
-                        fragment: None,
-                        ..parts.clone()
-                    };
-                    referer = Some(if self.info.hops == 0 {
-                        own.whole(&url.target)
-                    } else {
-                        shown(&url)
-                    });
+                    referer = Some(from(moves));
                 }
+                moves = true;
                 url = next;
                 self.info.effective = shown(&url);
                 trusted = opts.has("location-trusted") || origin.allows(&url, false);
@@ -1015,13 +1056,11 @@ impl Try<'_, '_> {
                     body = None;
                     put = false;
                 }
-                self.info.hops += 1;
                 door.turn();
-                self.over(line, reply)?;
-                let shown = String::from_utf8_lossy(&self.info.effective);
-                trace::info(&format!("Issue another request to this URL: '{shown}'"));
-                self.info.redirect = self.info.start.elapsed();
-                self.info.hop = Instant::now();
+                if let Some(gate) = gate {
+                    gate.turn();
+                }
+                self.over(line, reply, false)?;
                 continue;
             }
 
@@ -1211,11 +1250,17 @@ impl Try<'_, '_> {
         let written = self.sink.write_all(text);
         written.map_err(|_| self.sink.cause(FULL))
     }
-    /// End a request whose reply leads to another one.
-    fn over(&mut self, mut line: Line, reply: Response) -> Result<()> {
-        let lasts = line.skip(reply)?;
+    /// End a request whose reply leads to another one. `needed` tells that it
+    /// has to use this connection.
+    fn over(&mut self, mut line: Line, reply: Response, needed: bool) -> Result<()> {
+        let lasts = line.skip(reply, needed)?;
         meter::turn();
         line.leave(lasts, self.pool);
+        let shown = String::from_utf8_lossy(&self.info.effective);
+        trace::info(&format!("Issue another request to this URL: '{shown}'"));
+        self.info.hops += 1;
+        self.info.redirect = self.info.start.elapsed();
+        self.info.hop = Instant::now();
         Ok(())
     }
     /// Take the body of a reply.

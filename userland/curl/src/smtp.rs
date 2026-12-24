@@ -34,6 +34,8 @@ pub(crate) fn smtp(this: &mut Try, url: &Url, name: &'static str) -> Result<()> 
         if let Err(error) = greet(this, &url, &login, hello, &mut talk) {
             return Err(talk.fail(this, error));
         }
+        // The time for connecting covers all of that.
+        talk.begin(this);
         talk.farewell = b"QUIT\r\n".to_vec();
     }
     let done = match this.body {
@@ -66,7 +68,9 @@ fn reply(
         let Some(digits) = digits else {
             continue;
         };
-        let code = digits.iter().fold(0, |all, d| all * 10 + u16::from(d - b'0'));
+        let code = digits
+            .iter()
+            .fold(0, |all, d| all * 10 + u16::from(d - b'0'));
         each(this, code, &line)?;
         if line.get(3) != Some(&b'-') {
             this.info.status = code;
@@ -98,7 +102,9 @@ fn greet(
         ));
     }
     if hello.is_empty() {
-        let node = bu_sys::system_fields().ok().map(|fields| fields[1].as_bytes().to_vec());
+        let node = bu_sys::system_fields()
+            .ok()
+            .map(|fields| fields[1].as_bytes().to_vec());
         hello = node.unwrap_or_else(|| b"localhost".to_vec());
     }
     let must = opts.has("ssl-reqd");
@@ -136,16 +142,22 @@ fn extend(this: &mut Try, hello: &[u8], must: bool, talk: &mut Talk) -> Result<V
     talk.say(&[b"EHLO ", hello].concat())?;
     let ehlo = reply(this, talk, |_, code, line| {
         let text = line.get(4..).unwrap_or_default().trim_ascii_end();
-        let (word, rest) = text.split_at(text.iter().position(|b| *b == b' ').unwrap_or(text.len()));
+        let (word, rest) =
+            text.split_at(text.iter().position(|b| *b == b' ').unwrap_or(text.len()));
         if code / 100 == 2 {
-            match word {
+            // Capitals and small letters are the same here (RFC 5321 section
+            // 2.4). The reference takes only capitals, and so it can send a
+            // mail without TLS or a login that the server offers.
+            match &word.to_ascii_uppercase()[..] {
                 b"SIZE" => flags |= SIZE,
                 b"SMTPUTF8" => flags |= WIDE,
                 b"STARTTLS" => flags |= TLS,
                 b"AUTH" => {
                     flags |= AUTH;
-                    let words = rest.split(u8::is_ascii_whitespace);
-                    offered.extend(words.filter_map(sasl::known));
+                    for word in rest.split(u8::is_ascii_whitespace) {
+                        let name = sasl::known(&word.to_ascii_uppercase());
+                        offered.extend(name.filter(|name| !offered.contains(name)));
+                    }
                 }
                 _ => {}
             }
@@ -272,9 +284,13 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     let Some(body) = this.body else {
         return Ok(Ok(()));
     };
+    let to = opts
+        .all("mail-rcpt")
+        .map(address)
+        .collect::<Result<Vec<_>>>()?;
     let (from, wide) = address(opts.get("mail-from").unwrap_or_default())?;
     let mut line = [b"MAIL FROM:<", &from[..], b">"].concat();
-    let mut wide = wide;
+    let mut wide = wide || to.iter().any(|(_, wide)| *wide);
     if let Some(auth) = opts.get("mail-auth").filter(|_| talk.flags & KNOWN != 0) {
         let (auth, other) = address(auth)?;
         line.extend([b" AUTH=<", &auth[..], b">"].concat());
@@ -288,7 +304,8 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
         let name = this.job.upload.as_deref().unwrap_or_default();
         let name = Some(name).filter(|name| !matches!(name, [b'-'] | [b'.']));
         let path = name.map(std::ffi::OsStr::from_bytes);
-        path.and_then(|path| std::fs::metadata(path).ok()).map(|m| m.len())
+        path.and_then(|path| std::fs::metadata(path).ok())
+            .map(|m| m.len())
     };
     let size = size.filter(|size| *size > 0 && talk.flags & SIZE != 0);
     if let Some(size) = size {
@@ -304,8 +321,7 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     }
     let forgiving = opts.has("mail-rcpt-allowfails");
     let (mut taken, mut last) = (false, 0);
-    for text in opts.all("mail-rcpt") {
-        let (to, _) = address(text)?;
+    for (to, _) in to {
         talk.say(&[b"RCPT TO:<", &to[..], b">"].concat())?;
         let answer = code(this, talk)?;
         if answer / 100 == 2 {

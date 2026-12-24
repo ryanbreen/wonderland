@@ -84,19 +84,14 @@ enum Step {
 #[derive(Default)]
 pub(crate) struct Handshake(Step);
 impl Handshake {
-    /// Whether the next request only opens the handshake. Its body would go
-    /// out for nothing, so it has none.
-    fn opens(&self) -> bool {
-        matches!(self.0, Step::Fresh | Step::Asked)
-    }
     /// The message for the next request, or None once the connection knows
     /// the user.
     fn message(&mut self, login: &Login) -> Result<Option<Vec<u8>>> {
+        let who = bu_ntlm::Login::new(&login.user, &login.password);
         let Step::Challenged(challenge) = &self.0 else {
             let known = matches!(self.0, Step::Known | Step::Answered);
-            return Ok((!known).then(bu_ntlm::negotiate));
+            return Ok((!known).then(|| bu_ntlm::negotiate(&who)));
         };
-        let who = bu_ntlm::Login::new(&login.user, &login.password);
         let mut own = [0; 8];
         if bu_sys::random_bytes(&mut own).ok() != Some(own.len()) {
             return Err(BAD);
@@ -181,7 +176,12 @@ pub(crate) struct Door {
     answers: usize,
     /// Whether the server refused a login already.
     asked: bool,
+    /// Whether the server took the first request of a handshake, and so asks
+    /// for no login.
+    open: bool,
 }
+/// Whose a connection is: a user and the password.
+pub(crate) type Owner = (Vec<u8>, Vec<u8>);
 /// What a login adds to a request.
 #[derive(Default)]
 pub(crate) struct Pass {
@@ -189,8 +189,6 @@ pub(crate) struct Pass {
     pub(crate) field: Option<Vec<u8>>,
     /// Whether the field goes out beside one that the user gives.
     pub(crate) firm: bool,
-    /// Whether the request leaves its body out, for the next one.
-    pub(crate) empty: bool,
     /// Fields that a signature needs.
     pub(crate) more: Vec<(Vec<u8>, Vec<u8>)>,
 }
@@ -215,6 +213,7 @@ impl Door {
             plain,
             answers: 0,
             asked: false,
+            open: false,
         }
     }
     /// Whether the login is for this URL. A proxy has one for all.
@@ -226,19 +225,29 @@ impl Door {
     }
     /// Another request of the transfer, after a redirect.
     pub(crate) fn turn(&mut self) {
-        (self.answers, self.asked) = (0, false);
+        (self.answers, self.asked, self.open) = (0, false, false);
+    }
+    /// Go on without a login, as the server took a request that only opens a
+    /// handshake.
+    pub(crate) fn waive(&mut self) {
+        self.open = true;
     }
     /// Whose connection a request to this URL can use, if the connection knows
     /// anyone.
-    pub(crate) fn owner(&self, url: &Url) -> Option<Vec<u8>> {
+    pub(crate) fn owner(&self, url: &Url) -> Option<Owner> {
         let login = self.login.as_ref();
         let login = login.filter(|_| self.ways.has(Way::Ntlm) && self.covers(url))?;
-        Some([&login.user[..], b":", &login.password].concat())
+        Some((login.user.clone(), login.password.clone()))
     }
     /// Whether the login is one of a whole connection, which only HTTP/1.1
     /// has.
     pub(crate) fn binds(&self, url: &Url) -> bool {
-        self.ntlm && self.covers(url)
+        self.ntlm && !self.open && self.covers(url)
+    }
+    /// Whether the next request only opens a handshake. Its body would go out
+    /// for nothing, so it has none.
+    pub(crate) fn opens(&self, shake: &Handshake, url: &Url) -> bool {
+        self.binds(url) && matches!(shake.0, Step::Fresh | Step::Asked)
     }
     /// The login for the next request.
     pub(crate) fn pass(
@@ -264,20 +273,18 @@ impl Door {
             Plain::Server(_) => "Server",
             Plain::Proxy(_) => "Proxy",
         };
-        let empty = shake.opens();
         let text = shake.message(login)?;
         let user = String::from_utf8_lossy(&login.user);
         trace::info(&format!("{whose} auth using NTLM with user '{user}'"));
         Ok(Pass {
             field: text.map(|text| [b"NTLM ", &auth::base64(&text)[..]].concat()),
             firm: true,
-            empty,
             ..Pass::default()
         })
     }
     /// Take a refusal, and tell whether another request can do better.
     pub(crate) fn refused(&mut self, shake: &mut Handshake, url: &Url, reply: &Response) -> bool {
-        if self.login.is_none() || !self.covers(url) {
+        if self.login.is_none() || self.open || !self.covers(url) {
             return false;
         }
         let field: &[u8] = match self.plain {
@@ -382,18 +389,19 @@ fn a_handshake_ends() {
     message.resize(32, 0);
     let token = auth::base64(&message);
     let mut shake = Handshake::default();
-    let opens = |shake: &mut Handshake| {
+    let next = |shake: &mut Handshake| {
         let text = shake.message(&login).ok().flatten();
         text.map(|text| text[8])
     };
-    assert_eq!((shake.opens(), opens(&mut shake)), (true, Some(1)));
+    assert_eq!(next(&mut shake), Some(1));
     assert!(shake.refused(b"") && !shake.refused(b""));
-    assert!(shake.refused(&token) && !shake.opens());
-    assert_eq!(opens(&mut shake), Some(3));
+    assert!(shake.refused(&token));
+    assert_eq!(next(&mut shake), Some(3));
     assert!(!shake.refused(&token));
     assert!(shake.refused(&token));
-    assert_eq!(opens(&mut shake), Some(3));
+    assert_eq!(next(&mut shake), Some(3));
     shake.passed();
-    assert_eq!(opens(&mut shake), None);
-    assert!(shake.refused(b"") && shake.opens());
+    assert_eq!(next(&mut shake), None);
+    assert!(shake.refused(b""));
+    assert_eq!(next(&mut shake), Some(1));
 }

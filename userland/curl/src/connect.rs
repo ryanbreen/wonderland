@@ -214,6 +214,10 @@ impl Connection {
             std::thread::sleep(WAIT);
         }
     }
+    /// Set another time limit, and give the one so far.
+    pub(crate) fn until(&self, deadline: Option<Instant>) -> Option<Instant> {
+        self.deadline.replace(deadline)
+    }
     /// Replace the time limit, which TLS and HTTP/2 can own by now.
     pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.deadline.set(deadline);
@@ -391,11 +395,7 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-pub(crate) fn introduce(
-    opts: &Options,
-    (server, own): (End, End),
-    wire: &mut Wire,
-) -> Result<()> {
+pub(crate) fn introduce(opts: &Options, (server, own): (End, End), wire: &mut Wire) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
@@ -809,10 +809,16 @@ fn tunnel(
     let reply = Response::read_raw(&mut &head[..], false, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
     let status = reply.status;
-    let gate = gate.filter(|_| status == 407);
-    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply)) {
-        // The next request follows the body, unless that is long.
-        let lasts = reply.lasts() && reply.length().is_none_or(|n| n <= SPARE);
+    let mut gate = gate.filter(|_| status == 407);
+    let refused = |(door, shake, url): &mut (&mut Door, &mut Handshake, &Url)| {
+        door.refused(shake, url, &reply)
+    };
+    if gate.as_mut().is_some_and(refused) {
+        // The next request follows the body, unless that is long and a new
+        // connection does as well.
+        let needed = gate.is_some_and(|(door, _, url)| door.binds(url));
+        let most = if needed { u64::MAX } else { SPARE };
+        let lasts = reply.lasts() && reply.length().is_none_or(|n| n <= most);
         if !lasts {
             return Ok(Answer::Login(None));
         }
@@ -821,9 +827,9 @@ fn tunnel(
         }
         // It reads no byte beyond the body.
         let input = BufReader::with_capacity(1, &mut stream);
-        let mut rest = reply.body(input).take(SPARE + 1);
+        let mut rest = reply.body(input).take(most.saturating_add(1));
         let read = io::copy(&mut rest, &mut io::sink()).map_err(transport)?;
-        return Ok(Answer::Login((read <= SPARE).then_some(stream)));
+        return Ok(Answer::Login((read <= most).then_some(stream)));
     }
     trace::info("CONNECT phase completed");
     if (200..300).contains(&reply.status) {
@@ -876,11 +882,13 @@ pub(crate) struct Reached {
 /// opens a tunnel go to `headers`. The report counts a connection that opened,
 /// even if what comes next fails. The time limit for connecting stays until
 /// `settle`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reach(
     opts: &Options,
     shared: &Shared,
     url: &Url,
     path: &Path,
+    speech: Speech,
     deadline: Option<Instant>,
     headers: &mut Vec<u8>,
     info: &mut Report,
@@ -929,6 +937,9 @@ pub(crate) fn reach(
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
     let mut gate = path.proxies.last().and_then(|proxy| proxy.door(opts));
+    // It stays for the next connection, so a proxy that closes each one does
+    // not get another for ever.
+    let mut shake = Handshake::default();
     'fresh: loop {
         let connection = open(opts, shared, (&first.host, first.port), dns, end, info)?;
         info.connects += 1;
@@ -943,8 +954,9 @@ pub(crate) fn reach(
             }
             if proxy.secure {
                 // NTLM logs in a whole connection of HTTP/1.1.
-                let binds = gate.as_ref().is_some_and(|gate| gate.binds(url));
-                let protocols: &[&[u8]] = if opts.has("proxy-http2") && !binds {
+                let old = gate.as_ref().is_some_and(|gate| gate.binds(url))
+                    || speech == Speech::Old && path.reader().is_some();
+                let protocols: &[&[u8]] = if opts.has("proxy-http2") && !old {
                     &[b"h2", b"http/1.1"]
                 } else if url.scheme == Scheme::Http {
                     &[]
@@ -964,7 +976,6 @@ pub(crate) fn reach(
                 wire = Box::new(tls);
             }
             if path.tunneled {
-                let mut shake = Handshake::default();
                 loop {
                     let gate = gate.as_mut().map(|gate| (gate, &mut shake, url));
                     match tunnel(opts, next, proxy, gate, wire, two, info)? {
@@ -995,6 +1006,9 @@ pub(crate) enum Speech {
     /// HTTP/2 where TLS agrees on it.
     Auto,
     One,
+    /// HTTP/1.1, and with a proxy that reads the request too, as a login or the
+    /// server needs it.
+    Old,
     /// HTTP/2 without TLS too, if the server takes an Upgrade.
     Two,
     /// HTTP/2 from the first byte.
@@ -1013,7 +1027,7 @@ impl Speech {
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
             _ if opts.lacks("alpn") => &[],
-            Self::One => &[b"http/1.1"],
+            Self::One | Self::Old => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
             Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
         }
@@ -1175,7 +1189,7 @@ pub(crate) struct Line {
     /// the proxy that gets the requests, and whose login the server's is.
     pub(crate) login: Handshake,
     pub(crate) entry: Handshake,
-    pub(crate) owner: Option<Vec<u8>>,
+    pub(crate) owner: Option<door::Owner>,
 }
 
 /// The body of a request, and how it goes out.
@@ -1211,7 +1225,8 @@ impl Line {
         let id = shared.connection();
         trace::connection(id);
         info.connection = Some(id);
-        let reached = reach(opts, shared, url, &place.path, deadline, headers, info);
+        let path = &place.path;
+        let reached = reach(opts, shared, url, path, speech, deadline, headers, info);
         let Reached {
             mut wire,
             connection: kept,
@@ -1418,7 +1433,7 @@ impl Line {
                 let two = input.get_mut();
                 let body = load.map(|load| load.bytes);
                 if trace::on() {
-                    stream(request, &info.effective, 2 * self.count - 1);
+                    stream(request, self.secure, &info.effective, 2 * self.count - 1);
                 }
                 let mut sends = two.ask(request, self.secure, body.is_some());
                 let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", "HTTP/2", 1);
@@ -1471,16 +1486,18 @@ impl Line {
         self.told = Some(0);
     }
     /// Read a body that no one wants, unless it is long. Then the connection
-    /// may be good for the next request, which the result tells.
-    pub(crate) fn skip(&mut self, reply: Response) -> Result<bool> {
+    /// may be good for the next request, which the result tells. `needed` says
+    /// that the next request has to use this connection.
+    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<bool> {
         self.told = None;
+        let most = if needed { u64::MAX } else { SPARE };
         let lasts = reply.lasts() || !self.old();
-        if !lasts || reply.length().is_some_and(|n| n > SPARE) {
+        if !lasts || reply.length().is_some_and(|n| n > most) {
             return Ok(false);
         }
-        let mut rest = reply.body(&mut *self).take(SPARE + 1);
+        let mut rest = reply.body(&mut *self).take(most.saturating_add(1));
         let read = io::copy(&mut rest, &mut io::sink()).map_err(failure)?;
-        Ok(read <= SPARE && self.finish(lasts)?)
+        Ok(read <= most && self.finish(lasts)?)
     }
     /// End a reply after its body, and tell whether the connection is ready
     /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes
@@ -1556,33 +1573,14 @@ fn transport_late(error: &io::Error) -> bool {
     )
 }
 /// Tell what a request looks like as a stream of HTTP/2.
-fn stream(request: &[u8], url: &[u8], id: u32) {
+fn stream(request: &[u8], secure: bool, url: &[u8], id: u32) {
     let url = String::from_utf8_lossy(url);
     trace::info(&format!("[HTTP/2] [{id}] OPENED stream for {url}"));
-    let text = String::from_utf8_lossy(request);
-    let mut lines = text.lines();
-    let first = lines.next().unwrap_or_default();
-    let mut words = first.split(' ');
-    let verb = words.next().unwrap_or_default();
-    let target = h2::path(words.next().unwrap_or_default().as_bytes());
-    let target = std::str::from_utf8(target).unwrap_or_default();
-    let scheme = url.split(':').next().unwrap_or_default();
-    let fields: Vec<_> = lines
-        .filter_map(|line| line.split_once(": "))
-        .map(|(name, value)| (name.to_ascii_lowercase(), value))
-        .collect();
-    let host = fields.iter().find(|(name, _)| name == "host");
-    let own = [
-        (":method", verb),
-        (":scheme", scheme),
-        (":authority", host.map_or("", |(_, value)| value)),
-        (":path", target),
-    ];
-    let others = fields
-        .iter()
-        .filter(|(name, _)| name != "host" && name != "proxy-connection");
-    let others = others.map(|(name, value)| (&name[..], *value));
-    for (name, value) in own.into_iter().chain(others) {
+    for (name, value) in h2::fields(request, secure).into_iter().flatten() {
+        let (name, value) = (
+            String::from_utf8_lossy(&name),
+            String::from_utf8_lossy(&value),
+        );
         trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
     }
 }
@@ -1619,15 +1617,12 @@ impl BufRead for Line {
 
 /// Open connections that wait for another request, the newest last.
 #[derive(Default)]
-pub(crate) struct Pool(
-    pub(crate) Vec<Line>,
-    pub(crate) Vec<crate::talk::Talk>,
-);
+pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
     /// user is for the same user alone, and best for that one.
-    pub(crate) fn take(&mut self, place: &Place, owner: Option<&Vec<u8>>) -> Option<Line> {
-        let find = |owner: Option<&Vec<u8>>| {
+    pub(crate) fn take(&mut self, place: &Place, owner: Option<&door::Owner>) -> Option<Line> {
+        let find = |owner: Option<&door::Owner>| {
             let fits = |line: &Line| line.place == *place && line.owner.as_ref() == owner;
             self.0.iter().rposition(fits)
         };

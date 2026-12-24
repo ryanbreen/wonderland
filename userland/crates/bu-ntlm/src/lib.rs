@@ -31,13 +31,17 @@ pub mod flags {
     pub const TARGET_INFO: u32 = 1 << 23;
 }
 
-/// What the first message of [`negotiate`] offers.
+/// What the first message of [`negotiate`] offers for names in ASCII.
 pub const OFFER: u32 =
     flags::OEM | flags::REQUEST_TARGET | flags::NTLM | flags::ALWAYS_SIGN | flags::EXTENDED;
 
 /// The first message (section 2.2.1.1), without a domain and a workstation.
-pub fn negotiate() -> Vec<u8> {
-    let mut out = [&SIGN[..], &1u32.to_le_bytes(), &OFFER.to_le_bytes()].concat();
+/// It asks for UTF-16 when the names need it, as a server and a client can
+/// have different character sets.
+pub fn negotiate(login: &Login) -> Vec<u8> {
+    let plain = login.user.is_ascii() && login.domain.is_ascii();
+    let offer = OFFER | if plain { 0 } else { flags::UNICODE };
+    let mut out = [&SIGN[..], &1u32.to_le_bytes(), &offer.to_le_bytes()].concat();
     out.resize(32, 0);
     out
 }
@@ -117,10 +121,28 @@ impl<'a> Login<'a> {
     }
 }
 
-/// Text in UTF-16, one unit for each byte. Only ASCII has one form that every
-/// client agrees on, and this is what other clients of HTTP send for the rest.
+/// The characters of a text. One that is not UTF-8 counts as Latin-1, where
+/// each byte is one.
+fn characters(text: &[u8]) -> Vec<char> {
+    match std::str::from_utf8(text) {
+        Ok(text) => text.chars().collect(),
+        Err(_) => text.iter().map(|b| char::from(*b)).collect(),
+    }
+}
+/// Text in UTF-16, which is how a server knows names and passwords.
 fn wide(text: &[u8]) -> Vec<u8> {
-    text.iter().flat_map(|b| [*b, 0]).collect()
+    let text: String = characters(text).into_iter().collect();
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+/// A text in capitals, in UTF-16. A letter whose capital is more than one
+/// character stays, as it does in Windows.
+fn capitals(text: &[u8]) -> Vec<u8> {
+    let capital = |c: char| {
+        let mut all = c.to_uppercase();
+        all.next().filter(|_| all.next().is_none()).unwrap_or(c)
+    };
+    let text: String = characters(text).into_iter().map(capital).collect();
+    wide(text.as_bytes())
 }
 
 /// The key that stands for a password (NTOWFv1 of section 3.3.1).
@@ -129,8 +151,8 @@ pub fn password_key(password: &[u8]) -> [u8; 16] {
 }
 /// The key that stands for a login (NTOWFv2 of section 3.3.2).
 pub fn login_key(login: &Login) -> [u8; 16] {
-    let name = [&login.user.to_ascii_uppercase()[..], login.domain].concat();
-    let key = hmac("md5", &password_key(login.password), &[&wide(&name)]);
+    let name = [capitals(login.user), wide(login.domain)].concat();
+    let key = hmac("md5", &password_key(login.password), &[&name]);
     let mut out = [0; 16];
     out.copy_from_slice(&key);
     out
@@ -319,6 +341,29 @@ mod tests {
         assert_eq!(hex(&proof.key), "8de40ccadbc14a82f15cb0ad0de95ca3");
     }
 
+    /// Letters beyond ASCII are characters, not bytes. The first key is the one
+    /// that Samba's smbpasswd stores, and the second is Python's hmac over it.
+    #[test]
+    fn letters_beyond_ascii() {
+        let password = "p\u{e4}ssw\u{f6}rd\u{20ac}".as_bytes();
+        assert_eq!(
+            hex(&password_key(password)),
+            "7f20bf6e69d97371914a8807579cab5c"
+        );
+        let login = Login {
+            domain: "d\u{f6}".as_bytes(),
+            user: "\u{df}j\u{f6}rg".as_bytes(),
+            password,
+        };
+        assert_eq!(hex(&login_key(&login)), "488ca41c31637c3024115415b4a8c360");
+        let flags = |login| u32::from_le_bytes(negotiate(login)[12..16].try_into().unwrap());
+        assert_eq!(flags(&login), OFFER | flags::UNICODE);
+        assert_eq!(flags(&LOGIN), OFFER);
+        // The same letter in Latin-1, and one beyond 16 bits.
+        assert_eq!(wide(b"\xf6"), [0xf6, 0]);
+        assert_eq!(wide("\u{1f511}".as_bytes()), [0x3d, 0xd8, 0x11, 0xdd]);
+    }
+
     #[test]
     fn names() {
         for (name, domain, user) in [
@@ -368,7 +413,7 @@ mod tests {
     #[test]
     fn messages() {
         assert_eq!(
-            hex(&negotiate()),
+            hex(&negotiate(&LOGIN)),
             "4e544c4d53535000010000000682080000000000000000000000000000000000"
         );
         let challenge = Challenge {

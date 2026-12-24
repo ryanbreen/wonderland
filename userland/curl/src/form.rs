@@ -294,14 +294,17 @@ fn printable(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn read(path: &[u8]) -> Result<Vec<u8>> {
-    use std::{io::Read, os::unix::ffi::OsStrExt};
-    let mut data = Vec::new();
-    let read = if path == b"-" {
-        io::stdin().read_to_end(&mut data).map(|_| data)
-    } else {
-        std::fs::read(std::ffi::OsStr::from_bytes(path))
-    };
-    read.map_err(|_| UNREAD)
+    use std::{io::Read, os::unix::ffi::OsStrExt, sync::OnceLock};
+    /// The standard input ends only once, and a mail can need it after the web.
+    static INPUT: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    if path == b"-" {
+        let input = INPUT.get_or_init(|| {
+            let mut data = Vec::new();
+            io::stdin().read_to_end(&mut data).ok().map(|_| data)
+        });
+        return input.clone().ok_or(UNREAD);
+    }
+    std::fs::read(std::ffi::OsStr::from_bytes(path)).map_err(|_| UNREAD)
 }
 
 /// What follows "NAME=": @FILES, <FILE, or the value itself.

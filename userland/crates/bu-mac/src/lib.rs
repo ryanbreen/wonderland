@@ -59,7 +59,8 @@ pub fn same(one: &[u8], two: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    /// RFC 2202 sections 2 and 3, and RFC 4231 sections 4.3 and 4.7.
+    /// RFC 2202 sections 2 and 3, and RFC 4231 sections 4.3 and 4.7. No RFC has
+    /// the last two, which are what Python's hmac makes.
     #[test]
     fn published_vectors() {
         let what = b"what do ya want for nothing?";
@@ -101,6 +102,19 @@ mod tests {
                 &[0xaa; 131],
                 large,
                 "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
+            ),
+            (
+                "sha512-256",
+                b"Jefe",
+                what,
+                "6df7b24630d5ccb2ee335407081a87188c221489768fa2020513b2d593359456",
+            ),
+            (
+                "blake2b",
+                b"Jefe",
+                what,
+                "6ff884f8ddc2a6586b3c98a4cd6ebdf14ec10204b6710073eb5865ade37a2643\
+                 b8807c1335d107ecdb9ffeaeb6828c4625ba172c66379efcd222c2de11727ab4",
             ),
         ] {
             let (one, two) = text.split_at(9);

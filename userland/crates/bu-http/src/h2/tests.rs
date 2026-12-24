@@ -507,8 +507,7 @@ fn a_tunnel_carries_both_ways() {
     let mut text = String::new();
     tunnel.read_to_string(&mut text).unwrap();
     assert_eq!(text, "early and late");
-    assert!(tunnel.write(b"x").is_err());
-    let sent = &tunnel.0.get_ref().io.get_ref().1;
+    let sent = &tunnel.input.get_ref().io.get_ref().1;
     let mut sent = &sent[PREFACE.len()..];
     let (mut fields, mut data) = (Vec::new(), Vec::new());
     while let Ok(next) = Frame::read(&mut sent) {
@@ -522,14 +521,58 @@ fn a_tunnel_carries_both_ways() {
     assert_eq!(fields, [&b":method"[..], b":authority", b"x-own"]);
     assert_eq!(data, [&b"hel"[..], b"lo"]);
 }
+/// A server can reply and go before it has the whole body. What it said is
+/// still there after a write that no one takes, and then the error.
 #[test]
-fn a_target_for_a_proxy() {
+fn a_tunnel_keeps_an_early_reply() {
+    let head = block(&[(":status", "200")]);
+    let small = [0, 4, 0, 0, 0, 3];
+    let ends: [(u8, u8, &[u8]); 2] = [(DATA, END, b""), (RST_STREAM, 0, &[0, 0, 0, 8])];
+    for (kind, flags, payload) in ends {
+        let frames = [
+            (SETTINGS, 0, 0, &small[..]),
+            (HEADERS, END_HEADERS, 1, &head),
+            (DATA, 0, 1, b"early"),
+            (kind, flags, 1, payload),
+        ];
+        let ask = b"CONNECT h:1 HTTP/1.1\r\nHost: h:1\r\n\r\n";
+        let script = Script::new(server(&frames));
+        let (mut tunnel, _) = Tunnel::open(script, ask, &mut Vec::new()).unwrap();
+        tunnel.write_all(b"a body that is too long").unwrap();
+        tunnel.write_all(b"and more").unwrap();
+        let mut text = Vec::new();
+        let end = tunnel.read_to_end(&mut text);
+        assert_eq!((&text[..], end.is_ok()), (&b"early"[..], kind == DATA));
+    }
+}
+/// The reference's answers, from its -v.
+#[test]
+fn a_target_names_the_server() {
     for (target, want) in [
-        ("http://h/a?b", "/a?b"),
-        ("http://h", "/"),
-        ("/a?u=http://h/", "/a?u=http://h/"),
-        ("*", "*"),
+        ("http://h/a?b", "http h /a?b"),
+        ("http://h:81?a=1", "http h:81 /?a=1"),
+        ("http://h", "http h /"),
+        ("https://h/a?b#c", "https h /a?b"),
+        ("/a?u=http://h/", "https own /a?u=http://h/"),
+        ("*", "https own *"),
     ] {
-        assert_eq!(path(target.as_bytes()), want.as_bytes());
+        let request = format!("GET {target} HTTP/1.1\r\nHost: own\r\nX-A:b\r\nTE: gzip\r\n\r\n");
+        let fields = fields(request.as_bytes(), true).unwrap();
+        let text = |(name, value): &hpack::Field| {
+            let text = [&name[..], b"=", value].concat();
+            String::from_utf8(text).unwrap()
+        };
+        let fields: Vec<_> = fields.iter().map(text).collect();
+        let [scheme, server, path] = want.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{want}");
+        };
+        let want = [
+            ":method=GET".to_owned(),
+            format!(":scheme={scheme}"),
+            format!(":authority={server}"),
+            format!(":path={path}"),
+            "x-a=b".to_owned(),
+        ];
+        assert_eq!(fields, want);
     }
 }
