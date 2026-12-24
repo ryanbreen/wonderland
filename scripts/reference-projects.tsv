@@ -143,7 +143,7 @@ options	klogd	own
 options	psh	none
 options	tar	1.35
 note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
-note	sed	The package is Debian 12's, of the same release of GNU sed.
+note	sed	Most of its cases ran Debian 12's package of the same release.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
 note	crond	The record is of Debian's cron. README.md lists `crond` with cronie, which no case has run. Debian 13 has cronie 1.7.2.

@@ -144,7 +144,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 2 | `fbset` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
-`sed`: The package is Debian 12's, of the same release of GNU sed.
+`sed`: Most of its cases ran Debian 12's package of the same release.
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
 
