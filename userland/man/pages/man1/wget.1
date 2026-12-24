@@ -485,7 +485,9 @@ name or, with *, ?, or [, a pattern for the whole name. A query is not a part
 of the name when links are chosen, but it is in the name of the saved file. So
 .B \-A.png
 downloads image.png?v=1 and then removes it, as GNU wget does. An HTML page that
-does not fit is read for its links and not saved.
+does not fit is read for its links and not saved. A redirect to FTP can bring a file
+that does not fit, and it goes again. GNU wget writes it over a file of that name
+that is here already, and then removes that.
 .TP
 .BI "\-I, \-\-include\-directories=" LIST ", \-X, \-\-exclude\-directories=" LIST
 Follow links only into, or not into, these directories and those below them.
@@ -818,7 +820,8 @@ do not become those of DNS either, as in GNU wget.
 .PP
 A file over FTP that ends before the size that the server gave is asked for
 again, and the run ends with status 4 if the rest never comes. GNU wget keeps the
-short file, and calls it a success.
+short file, and calls it a success. A file that is here already stays as it is until
+the first bytes of the new one arrive.
 .PP
 There is no login with NTLM. A server that offers nothing else gets no answer, and
 the run ends with status 6.
