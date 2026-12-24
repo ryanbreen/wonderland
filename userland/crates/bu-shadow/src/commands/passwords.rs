@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    io::{IsTerminal, Read},
+    io::{BufWriter, IsTerminal, Read, Write},
     os::fd::AsFd,
 };
 
@@ -122,7 +122,7 @@ pub(super) fn new_password_from(
     }
     Err(unchanged())
 }
-fn report(row: &Row) -> Result<()> {
+fn report(out: &mut impl Write, row: &Row) -> Result<()> {
     let state = match row[1].first() {
         None => "NP",
         Some(b'!' | b'*') => "L",
@@ -140,17 +140,20 @@ fn report(row: &Row) -> Result<()> {
             .map_err(|_| Kind::Value.with("invalid date"))?
     };
     let age = |n: usize| parse::id(&row[n]).map(i64::from).unwrap_or(-1);
-    println!(
+    writeln!(
+        out,
         "{} {state} {date} {} {} {} {}",
         std::str::from_utf8(&row[0]).map_err(|_| "invalid login")?,
         age(3),
         age(4),
         age(5),
         age(6)
-    );
-    Ok(())
+    )
+    .map_err(ioerr)
+    .map_err(Failure::from)
 }
-fn updates(a: &Args) -> bool {
+/// Whether an option changes a field of the entry.
+pub(super) fn updates(a: &Args) -> bool {
     [
         "delete", "lock", "unlock", "expire", "mindays", "maxdays", "inactive", "warndays",
     ]
@@ -165,10 +168,11 @@ pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
     if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
         return Err(Kind::Combination.with("incompatible options"));
     }
+    let mut out = BufWriter::new(std::io::stdout().lock());
     for user in &db.users {
-        report(&db.passwords[lookup(&db.passwords, &user[0])?])?;
+        report(&mut out, &db.passwords[lookup(&db.passwords, &user[0])?])?;
     }
-    Ok(())
+    out.flush().map_err(ioerr).map_err(Failure::from)
 }
 
 pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()> {
@@ -178,7 +182,7 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         if updates(a) {
             return Err(Kind::Combination.with("incompatible options"));
         }
-        return report(row);
+        return report(&mut std::io::stdout(), row);
     }
     if !updates(a) {
         if uid != 0 {

@@ -8,6 +8,8 @@ Ordinary callers must verify their existing password. Administrative updates req
 .PP
 The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+.PP
+Without LOGIN, passwd sets the password of the caller, or shows the caller's entry with \-S. The options that change another field need LOGIN, and passwd ends with status 2 without it.
 .SH OPTIONS
 .TP
 .B \-l, \-\-lock
