@@ -79,14 +79,28 @@ impl Output {
     }
 }
 
-/// A name without spaces around it, and without what follows two slashes.
-fn trimmed(name: &[u8]) -> &[u8] {
-    let end = name.windows(2).position(|pair| pair == b"//");
-    let name = &name[..end.unwrap_or(name.len())];
-    name.strip_suffix(b"/").unwrap_or(name).trim_ascii()
+/// A name without quotes and other bytes that are in no name, which the
+/// reference ignores wherever they stand, and without what follows two slashes.
+fn trimmed(name: &[u8]) -> Vec<u8> {
+    let mut name: Vec<u8> = name
+        .iter()
+        .copied()
+        .filter(|b| b.is_ascii_alphanumeric() || b"-_.,:/".contains(b))
+        .collect();
+    if let Some(end) = name.windows(2).position(|pair| pair == b"//") {
+        name.truncate(end);
+    }
+    if name.ends_with(b"/") || name.ends_with(b",") {
+        name.pop();
+    }
+    name
 }
 
-/// A character set that can be converted.
+/// A character set that can be converted. An empty name is that of the locale.
 pub fn charset(name: &[u8]) -> Option<Charset> {
-    Charset::parse(std::str::from_utf8(trimmed(name)).ok()?)
+    let mut name = trimmed(name);
+    if name.is_empty() {
+        name = locale::character_set().0;
+    }
+    Charset::parse(std::str::from_utf8(&name).ok()?)
 }

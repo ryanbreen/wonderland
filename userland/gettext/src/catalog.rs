@@ -213,6 +213,8 @@ pub mod tests {
             ("ISO-8859-1", "UTF-8", Some("café".as_bytes())),
             ("latin1", "UTF-8", Some("café".as_bytes())),
             ("KOI8-R", "UTF-8", Some("cafИ".as_bytes())),
+            ("\"KOI8-R\"", "UTF-8", Some("cafИ".as_bytes())),
+            ("KOI8-R; format=flowed", "'UTF-8'", Some("cafИ".as_bytes())),
             ("KOI8-R", "ISO-8859-5", Some(b"caf\xb8")),
             ("CP850", "ISO-8859-1//IGNORE", Some(b"caf\xda")),
             ("ISO-8859-1", "nosuch", None),
@@ -221,7 +223,6 @@ pub mod tests {
             ("UTF-8", "ISO-8859-1", None),
             ("US-ASCII", "UTF-8", None),
             ("nosuch", "UTF-8", None),
-            ("", "UTF-8", None),
         ] {
             let header = format!("Content-Type: text/plain; charset={name}\n");
             let entries: &[(&[u8], &[u8])] = &[(b"", header.as_bytes()), (b"cup", b"caf\xe9")];

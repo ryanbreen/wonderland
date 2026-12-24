@@ -48,6 +48,7 @@
     {"id": "charset-output-ascii", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "ASCII"}},
     {"id": "charset-output-empty", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": ""}},
     {"id": "charset-output-suffix", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "l1//IGNORE"}},
+    {"id": "charset-output-quoted", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "\"l1\";"}},
     {"id": "charset-output-unknown", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "nosuch"}},
     {"id": "charset-output-mark", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "UTF-16"}},
     {"id": "charset-from-latin1", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "latin", "OUTPUT_CHARSET": "CP850"}},
