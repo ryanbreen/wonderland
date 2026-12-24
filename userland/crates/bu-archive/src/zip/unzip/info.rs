@@ -145,7 +145,7 @@ pub(super) fn archive(
     if info.header {
         talk.say(&[b"Archive:  ", &named, b"\n"])?;
     }
-    let Some(survey) = Survey::read(r, work, &talk.shown(name), o)? else {
+    let Some(survey) = Survey::read(r, work, &talk.shown(name), Vec::new(), o)? else {
         talk.warn(&[b"[", &talk.shown(name), b"]\n", NO_END])?;
         return Ok(None);
     };

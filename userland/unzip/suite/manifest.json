@@ -128,14 +128,6 @@
       "source": "manual"
     },
     {
-      "id": "deflate64",
-      "argv": [
-        "-p",
-        "-"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "encrypted",
       "argv": [
         "-p",
@@ -714,6 +706,24 @@
     {"id": "no-archive-pipe", "argv": ["-p", "text.zip"], "source": "gnu", "fixture": "void"},
     {"id": "several", "argv": ["-tqq", "x*.zip"], "source": "gnu", "fixture": "several"},
     {"id": "several-one", "argv": ["-t", "y*.zip"], "source": "gnu", "fixture": "several"},
+    {"id": "deflate64", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "deflate64"},
+    {"id": "deflate64-damaged", "argv": ["-tq", "z.zip"], "source": "gnu", "fixture": "deflate64-damaged"},
+    {"id": "dos-names", "argv": ["-l", "z.zip"], "source": "gnu", "fixture": "dos-names"},
+    {"id": "dos-names-extract", "argv": ["-q", "z.zip"], "source": "gnu", "fixture": "dos-names", "tree": [{"hex": "636166e92e747874"}]},
+    {"id": "dos-names-kept", "argv": ["-l", "z.zip"], "source": "manual", "fixture": "dos-names-kept"},
+    {"id": "password-latin", "argv": ["-P", {"hex": "70e9"}, "-t", "z.zip"], "source": "gnu", "fixture": "locked-dos"},
+    {"id": "password-ask", "argv": ["-t", "z.zip"], "source": "manual", "fixture": "locked-ask", "env": {"TERM": "xterm"}, "steps": [{"wait": "[z.zip] one password:", "row": 2, "col": 1}, {"send": "wrong\n"}, {"wait": "password incorrect--reenter:", "row": 3, "col": 1}, {"send": "secret\n"}, {"wait": "[z.zip] three password:", "row": 6, "col": 1}, {"send": "other\n"}, {"exit": true}]},
+    {"id": "password-ask-none", "argv": ["-t", "z.zip"], "source": "manual", "fixture": "locked-ask", "env": {"TERM": "xterm"}, "steps": [{"wait": "[z.zip] one password:", "row": 2, "col": 1}, {"send": "\n"}, {"exit": true}]},
+    {"id": "password-ask-empty", "argv": ["-t", "z.zip"], "source": "manual", "fixture": "locked-empty", "env": {"TERM": "xterm"}, "steps": [{"wait": "[z.zip] a password:", "row": 2, "col": 1}, {"send": "\n"}, {"exit": true}]},
+    {"id": "held", "argv": ["z.zip", "-d", "ro"], "source": "gnu", "fixture": "held", "tree": ["ro"]},
+    {"id": "split-last", "argv": ["-t", "z.zip"], "source": "gnu", "fixture": "split-last"},
+    {"id": "split", "argv": ["-t", "z.zip"], "source": "manual", "fixture": "split"},
+    {"id": "split-joined", "argv": ["-t", "joined.zip"], "source": "manual", "fixture": "split"},
+    {"id": "split-missing", "argv": ["-t", "z.zip"], "source": "manual", "fixture": "split-missing"},
+    {"id": "aes", "argv": ["-P", "secret", "-t", "z.zip"], "source": "manual", "fixture": "aes"},
+    {"id": "aes-128", "argv": ["-P", "secret", "-p", "z.zip"], "source": "manual", "fixture": "aes-128"},
+    {"id": "aes-wrong", "argv": ["-P", "wrong", "-t", "z.zip"], "source": "manual", "fixture": "aes"},
+    {"id": "aes-changed", "argv": ["-P", "secret", "-o", "z.zip", "-d", "dest"], "source": "manual", "fixture": "aes-changed", "tree": ["dest"]},
     {"id": "option-unknown", "argv": ["-y", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-together", "argv": ["-n", "-f", "z.zip"], "source": "manual", "fixture": "tree"},
     {"id": "option-pager", "argv": ["-M", "z.zip"], "source": "manual", "fixture": "tree"},

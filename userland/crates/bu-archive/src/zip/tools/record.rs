@@ -670,6 +670,7 @@ impl Item {
             comment: vec![],
             flags: 0,
             method: if level > 0 { 8 } else { 0 },
+            aes: None,
             offset: 0,
             compressed: 0,
             size: 0,
