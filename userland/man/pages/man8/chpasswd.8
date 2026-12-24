@@ -12,7 +12,7 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 Take stored password fields, and write them as they are. Any hash can be written, also one that login cannot check. See passwd(5). An empty field, which would let anyone in, is refused. passwd \-d makes one.
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Use SHA512, the default and the only one. Another method is an error, and the exit status is 2.
+Use SHA512, the default and the only one, where Debian's default is yescrypt. Another method is an error, and the exit status is 2.
 .TP
 .B \-s, \-\-sha\-rounds N
 Set the SHA iteration count (default 500000). This needs \-c.
