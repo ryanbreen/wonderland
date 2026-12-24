@@ -406,12 +406,9 @@ fn run(p: Parsed) -> io::Result<u8> {
     // then, and it is empty, except that a file that was there keeps its text.
     let unmerged = |line: &[u8], out: &mut dyn Write| {
         if let Some(path) = dest {
-            let file = File::options().write(true).create_new(true).open(path);
-            if let Err(e) = file.map(drop) {
-                if e.kind() != io::ErrorKind::AlreadyExists {
-                    return Err(bu_diag::labeled(bu_diag::option_value(path), e));
-                }
-            }
+            let mut options = File::options();
+            let file = options.write(true).create(true).truncate(false).open(path);
+            file.map_err(|e| bu_diag::labeled(bu_diag::option_value(path), e))?;
         }
         out.write_all(line)?;
         out.flush()?;

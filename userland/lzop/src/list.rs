@@ -63,10 +63,10 @@ fn stored(header: &Header, format: &str, width: usize) -> String {
     format!("{date:width$.width$}")
 }
 
-/// Nine letters. A header without permissions stands for 0644.
+/// Nine letters. As from the original, a file that nobody may use is shown as with 0644.
 fn permissions(header: &Header) -> String {
     let mode = match header.mode & 0o7777 {
-        0 => 0o644,
+        mode if mode & 0o777 == 0 => mode | 0o644,
         mode => mode,
     };
     bu_sys::mode_string(mode)[1..].to_owned()
