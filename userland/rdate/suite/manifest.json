@@ -48,6 +48,195 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "datagram",
+      "argv": [
+        "-pu",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "datagram-2036",
+      "argv": [
+        "-up",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "datagram-silent",
+      "argv": [
+        "-usvp",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-options",
+      "argv": [
+        "-4up",
+        "-n",
+        "-b",
+        "5",
+        "-t",
+        "60000",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-alarm",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-mode",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-cookie",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-stratum",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "sntp-unset",
+      "argv": [
+        "-np",
+        "-o",
+        "29491",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-datagram",
+      "argv": [
+        "-up",
+        "-o",
+        "29380",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-sntp",
+      "argv": [
+        "-np",
+        "-o",
+        "29380",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "other-family",
+      "argv": [
+        "-p",
+        "-6",
+        "-o",
+        "29380",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "other-family-6",
+      "argv": [
+        "-p",
+        "-4",
+        "-o",
+        "29380",
+        "::1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

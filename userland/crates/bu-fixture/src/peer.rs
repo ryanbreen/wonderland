@@ -12,6 +12,8 @@ pub mod names;
 mod ntp;
 mod quic;
 mod site;
+#[path = "../../../rdate/suite/peer.rs"]
+mod clock;
 mod socket;
 mod submission;
 mod web;
@@ -35,6 +37,8 @@ const COVERED: u16 = 29437;
 const SECURE: u16 = 29445;
 /// The DNS server of most of dig's, host's, and nslookup's cases.
 const NAMES: u16 = 29461;
+/// The UDP time server of rdate's cases.
+const CLOCK: u16 = 29491;
 /// The server with HTTP/3 of curl's cases, which has no TCP.
 const DATAGRAMS: u16 = 29482;
 fn check(ok: bool) -> io::Result<()> {
@@ -61,6 +65,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("nc", "stream") => 29355,
         ("nc", "datagram") => 29356,
         ("rdate", "clock" | "silent") => 29357,
+        ("rdate", id) if id.starts_with("datagram") || id.starts_with("sntp") => CLOCK,
         ("tftp", "download") => 29358,
         ("tftp", "upload") => 29359,
         ("telnet", "escape") => 29360,
@@ -188,6 +193,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
+        ("rdate", id) if id.starts_with("refused-") => CLOSED,
         _ => return None,
     })
 }
@@ -317,7 +323,7 @@ impl Peer {
                 p.worker = Some(thread::spawn(move || clients::trace(socket)));
             } else {
                 socket.set_read_timeout(Some(TIME))?;
-                p.worker = Some(thread::spawn(move || datagram(socket, port)));
+                p.worker = Some(thread::spawn(move || datagram(socket, port, &id)));
             }
         }
         Ok(p)
@@ -351,12 +357,15 @@ impl Drop for Peer {
         let _ = self.join();
     }
 }
-fn datagram(s: UdpSocket, port: u16) -> io::Result<()> {
+fn datagram(s: UdpSocket, port: u16, id: &str) -> io::Result<()> {
     let mut packet = [0; 4096];
     let (n, client) = s.recv_from(&mut packet)?;
     let q = &packet[..n];
     if port == 29369 {
         return ntp::respond(&s, q, client);
+    }
+    if port == CLOCK {
+        return clock::respond(&s, q, client, id);
     }
     if port == 29452 {
         return clients::tftp_missing(q, client);

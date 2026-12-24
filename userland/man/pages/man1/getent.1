@@ -17,6 +17,8 @@ requires a key. For services, use a name or port, optionally followed by a
 slash and protocol. For protocols and networks, use a name or number.
 Network lookups also accept aliases. For a missing hosts key, try DNS.
 Look up a name with AAAA followed by A if needed, or an address with PTR.
+An IPv4 address with fewer than four parts, such as 127.1, or with a leading
+zero in a part answers with the whole address and with itself as the name.
 .PP
 A name in the hosts file answers with its IPv6 addresses, or else with its
 IPv4 addresses. When several lines have the name, each address gets the names

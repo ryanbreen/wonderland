@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod catalog;
 mod messages;
+mod output;
 mod plural;
 use bu_opt::{Arg, Spec};
 pub use messages::Messages;

@@ -3,40 +3,15 @@
   "program": "localedef",
   "binary": "localedef",
   "cases": [
-    {
-      "id": "archive",
-      "argv": [
-        "--list-archive",
-        "--prefix=."
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "missing",
-      "argv": [
-        "-f",
-        "./map",
-        "-i",
-        "missing",
-        "./output"
-      ],
-      "source": "gnu",
-      "fixture": "missing"
-    },
-    {
-      "id": "numeric",
-      "argv": [
-        "-c",
-        "--quiet",
-        "--no-archive",
-        "-f",
-        "./map",
-        "-i",
-        "./source",
-        "./out"
-      ],
-      "source": "gnu",
-      "fixture": "numeric"
-    }
+    {"id": "archive", "argv": ["--list-archive", "--prefix=."], "source": "gnu"},
+    {"id": "missing", "argv": ["-f", "./map", "-i", "missing", "./output"], "source": "gnu", "fixture": "missing"},
+    {"id": "whole", "argv": ["-f", "./map", "-i", "./whole", "./out"], "source": "gnu", "fixture": "sources", "tree": [{"path": "out/LC_ADDRESS"}, {"path": "out/LC_COLLATE"}, {"path": "out/LC_CTYPE"}, {"path": "out/LC_IDENTIFICATION"}, {"path": "out/LC_MEASUREMENT"}, {"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}, {"path": "out/LC_MONETARY"}, {"path": "out/LC_NAME"}, {"path": "out/LC_NUMERIC"}, {"path": "out/LC_PAPER"}, {"path": "out/LC_TELEPHONE"}, {"path": "out/LC_TIME"}]},
+    {"id": "big-endian", "argv": ["--big-endian", "--no-hard-links", "-f", "./map", "-i", "./whole", "./out"], "source": "gnu", "fixture": "sources", "tree": [{"path": "out/LC_ADDRESS"}, {"path": "out/LC_COLLATE"}, {"path": "out/LC_CTYPE"}, {"path": "out/LC_IDENTIFICATION"}, {"path": "out/LC_MEASUREMENT"}, {"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}, {"path": "out/LC_MONETARY"}, {"path": "out/LC_NAME"}, {"path": "out/LC_NUMERIC"}, {"path": "out/LC_PAPER"}, {"path": "out/LC_TELEPHONE"}, {"path": "out/LC_TIME"}]},
+    {"id": "errors", "argv": ["-f", "./map", "-i", "./errors", "./out"], "source": "gnu", "fixture": "sources"},
+    {"id": "quiet", "argv": ["--quiet", "-f", "./map", "-i", "./errors", "./out"], "source": "gnu", "fixture": "sources"},
+    {"id": "copies", "argv": ["-f", "SMALL", "-i", "changed", "./out"], "source": "gnu", "fixture": "copies", "env": {"I18NPATH": "."}, "tree": [{"path": "out/LC_ADDRESS"}, {"path": "out/LC_COLLATE"}, {"path": "out/LC_CTYPE"}, {"path": "out/LC_IDENTIFICATION"}, {"path": "out/LC_MEASUREMENT"}, {"path": "out/LC_MESSAGES/SYS_LC_MESSAGES"}, {"path": "out/LC_MONETARY"}, {"path": "out/LC_NAME"}, {"path": "out/LC_NUMERIC"}, {"path": "out/LC_PAPER"}, {"path": "out/LC_TELEPHONE"}, {"path": "out/LC_TIME"}]},
+    {"id": "copy-missing", "argv": ["-c", "-f", "SMALL", "-i", "lost", "./out"], "source": "gnu", "fixture": "copies", "env": {"I18NPATH": "."}},
+    {"id": "stdin", "argv": ["-f", "./map", "-i", "-", "./out"], "source": "gnu", "fixture": "sources"},
+    {"id": "unknown", "argv": ["--bogus"], "source": "gnu"}
   ]
 }

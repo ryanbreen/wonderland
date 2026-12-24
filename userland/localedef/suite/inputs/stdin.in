@@ -1,0 +1,6 @@
+comment_char %
+% The rest is no section.
+line
+LC_MEASUREMENT
+measurement 2
+END LC_MEASUREMENT
