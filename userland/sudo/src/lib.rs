@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 mod edit;
 mod env;
+mod insult;
 mod lecture;
 mod list;
 mod logfile;
@@ -27,7 +28,9 @@ use bu_login::{
     session::{self, LoginDefs},
     su,
 };
-use bu_sudoers::{Defaults, Listing, Person, Policy, Tag, Task, Wish};
+use bu_sudoers::{
+    Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Tag, Task, Wish,
+};
 use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
@@ -37,15 +40,21 @@ use notice::Matter;
 use request::{Mode, Refusal, Request, Shell};
 use stamp::Stamp;
 use std::{
+    cell::Cell,
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Write},
     os::{
-        fd::{AsFd, BorrowedFd},
-        unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
+        fd::{AsFd, AsRawFd, BorrowedFd},
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::PermissionsExt,
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::ExitCode,
+    rc::Rc,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -103,13 +112,16 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
     };
     let request = match request::parse(&args, edits) {
         Ok(request) => request,
-        Err(Refusal::Policy(why)) => return fail(&[why.as_bytes()]).into(),
+        Err(Refusal::Option(why)) => return fail(&[why.as_bytes()]).into(),
         Err(Refusal::Usage(why)) => {
             say(&[why.as_bytes()]);
             eprint!("{usage}");
             return ExitCode::FAILURE;
         }
     };
+    if request.bare && bu_sys::user_ids().1 != 0 {
+        return bare().into();
+    }
     match request.mode {
         Mode::Help => return diag.report_help(help, 0),
         Mode::Version => return diag.report_version(env!("CARGO_PKG_VERSION"), 0),
@@ -119,13 +131,52 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
         say(&[b"sudoedit doesn't need to be run via sudo"]);
     }
     if bu_sys::user_ids().1 != 0 {
-        return fail(&[b"this copy does not run as root, so it cannot switch users; use the system's sudo"]).into();
+        return fail(&[
+            b"this copy does not run as root, so it cannot switch users; use the system's sudo",
+        ])
+        .into();
     }
     let umask = bu_sys::replace_umask(0o077);
     let limits = launch::raise_limits();
     run(&request, umask, &limits)
         .unwrap_or_else(|status| status)
         .into()
+}
+
+/// The answer to a call without a command.
+fn bare() -> u8 {
+    say(&[request::BARE.as_bytes()]);
+    eprint!("{}", request::USAGE);
+    1
+}
+
+/// Say what is wrong with the policy. A place in a file comes first, as from
+/// a compiler, and a file as a whole has sudo's name in front.
+fn report(errors: &[Error], files: &[bu_sudoers::File]) {
+    for error in errors {
+        let text = error.explain(files);
+        if error.at.is_some() {
+            let _ = io::stderr().lock().write_all(&[&text[..], b"\n"].concat());
+        } else {
+            say(&[&text]);
+        }
+    }
+}
+
+/// The full name of this host: the first one that /etc/hosts has for it. The
+/// DNS has no say in who may do what.
+fn full_name(hosts: &[u8], own: &[u8]) -> Option<Vec<u8>> {
+    hosts.split(|&b| b == b'\n').find_map(|line| {
+        let line = line.split(|&b| b == b'#').next()?;
+        let mut words = line
+            .split(u8::is_ascii_whitespace)
+            .filter(|word| !word.is_empty());
+        let address = std::str::from_utf8(words.next()?).ok()?;
+        address.parse::<std::net::IpAddr>().ok()?;
+        let names: Vec<_> = words.collect();
+        let listed = names.iter().any(|name| name.eq_ignore_ascii_case(own));
+        listed.then(|| names[0].to_vec())
+    })
 }
 
 /// An account and what the rules need to know about it.
@@ -137,7 +188,10 @@ impl Known {
     fn new(db: &Database, account: Account) -> Self {
         let mut gids = account.groups.clone();
         gids.push(account.gid);
-        let groups = db.group.lines().filter_map(|line| parse::Group::parse(line.as_bytes()));
+        let groups = db
+            .group
+            .lines()
+            .filter_map(|line| parse::Group::parse(line.as_bytes()));
         let own = |group: &parse::Group| {
             let mut members = group.fields[3].split(|b| *b == b',');
             group.gid == account.gid || members.any(|name| name == account.name.as_bytes())
@@ -146,7 +200,10 @@ impl Known {
             name: account.name.clone().into_bytes(),
             uid: account.uid,
             gids,
-            groups: groups.filter(own).map(|group| group.fields[0].to_vec()).collect(),
+            groups: groups
+                .filter(own)
+                .map(|group| group.fields[0].to_vec())
+                .collect(),
         };
         Self { account, person }
     }
@@ -189,6 +246,15 @@ struct Found {
     shown: PathBuf,
     /// The resolved path: the rules judge it, and it is what runs.
     real: PathBuf,
+    /// Whether the search path has it through an entry for the current
+    /// directory.
+    here: bool,
+}
+/// A command that does not run because of its name: there is no such file, or
+/// one in the current directory where that does not count.
+enum Absent {
+    Missing(OsString),
+    Here(OsString),
 }
 
 /// The file a command names.
@@ -200,15 +266,23 @@ fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
         }
         let dir = fs::canonicalize(path.parent()?).ok()?;
         let real = dir.join(path.file_name()?);
-        Some(Found { shown: path, real })
+        Some(Found {
+            shown: path,
+            real,
+            here: false,
+        })
     };
     let here = std::env::current_dir().ok();
     if word.as_bytes().contains(&b'/') {
         return match here {
             Some(here) => program(here.join(word)).map(|found| Found {
                 // An absolute name is shown as written; a relative one, resolved.
-                shown: if Path::new(word).is_absolute() { word.into() } else { found.real.clone() },
-                real: found.real,
+                shown: if Path::new(word).is_absolute() {
+                    word.into()
+                } else {
+                    found.real.clone()
+                },
+                ..found
             }),
             None => program(word.into()).filter(|_| Path::new(word).is_absolute()),
         };
@@ -225,22 +299,36 @@ fn resolve(word: &OsStr, search: &OsStr) -> Option<Found> {
             }
         }
     }
-    dirs.into_iter()
-        .chain(last)
-        .find_map(|dir| program(dir.join(word)))
+    let find = |dirs: Vec<PathBuf>| dirs.into_iter().find_map(|dir| program(dir.join(word)));
+    find(dirs).or_else(|| {
+        find(last).map(|found| Found {
+            here: true,
+            ..found
+        })
+    })
+}
+/// The same, where `ignore_dot` can leave the current directory out.
+fn find(word: &OsStr, defaults: &Defaults) -> Result<Found, Absent> {
+    match resolve(word, &env::search_path(defaults)) {
+        None => Err(Absent::Missing(word.to_owned())),
+        Some(found) if found.here && defaults.ignore_dot => Err(Absent::Here(word.to_owned())),
+        Some(found) => Ok(found),
+    }
 }
 
 /// What a call runs: the file, its arguments, its own name for it, and the shell
 /// of -i or -s.
 struct Program {
     path: PathBuf,
+    /// The path as typed, or as the search path gave it.
+    typed: PathBuf,
     args: Vec<OsString>,
     arg0: OsString,
     shell: OsString,
 }
 impl Program {
     fn task(&self) -> Task<'_> {
-        Task::Run(&self.path, &self.args)
+        Task::Run(&self.path, &self.typed, &self.args)
     }
 }
 
@@ -249,6 +337,12 @@ struct Permit {
     setenv: bool,
     noexec: bool,
     follow: bool,
+    /// Where the command runs, as `runcwd` has it.
+    directory: Option<Vec<u8>>,
+    /// The seconds that the command may take, where 0 has no end.
+    timeout: u32,
+    /// What each rule says about the file.
+    digests: Vec<Rc<Vec<Digest>>>,
 }
 
 /// One invocation, once its caller is known.
@@ -270,14 +364,27 @@ struct Call<'a> {
     event: Option<logfile::Event>,
     /// Why no rule allows the call, for the records of it.
     verdict: Option<(Matter, &'static [u8])>,
+    /// Whether the log file could not be written.
+    unlogged: Cell<bool>,
     /// For the records: the target and the command.
     target: String,
     command: Vec<u8>,
 }
 
-fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
+fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
+    // The policy decides whether a call without a command starts a shell.
+    let shell = Request {
+        shell: Some(Shell::Caller),
+        ..asked.clone()
+    };
+    let request = if asked.bare { &shell } else { asked };
     let uid = session::real_uid();
-    let failed = |e: io::Error| fail(&[b"remembered authentications: ", bu_diag::file_error(&e).as_bytes()]);
+    let failed = |e: io::Error| {
+        fail(&[
+            b"remembered authentications: ",
+            bu_diag::file_error(&e).as_bytes(),
+        ])
+    };
     match request.mode {
         Mode::Remove => return stamp::forget_all(uid).map(|()| 0).map_err(failed),
         Mode::Reset => return stamp::forget(uid).map(|()| 0).map_err(failed),
@@ -308,24 +415,48 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         stamp: None,
         event: None,
         verdict: None,
+        unlogged: Cell::new(false),
         caller,
         host,
     };
-    call.policy = bu_sudoers::installed(root(), &call.host).map_err(|(_, errors)| {
-        for error in errors {
-            say(&[&error.bytes()]);
-        }
+    call.policy = bu_sudoers::installed(root(), &call.host).map_err(|(files, errors)| {
+        report(&errors, &files);
         call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
     })?;
     // Without the addresses, a rule that leaves out a network would hold in it.
+    // Settings can be for a network too, so this comes before any is read.
     if let Err(e) = call.policy.find_networks() {
         let why = bu_diag::file_error(&e);
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
+    let general = call.policy.defaults(None);
+    let quiet = general.ignore_unknown_defaults;
+    let mistakes = &mut call.policy.mistakes;
+    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
+    report(mistakes, &call.policy.files);
+    if general.fqdn {
+        let hosts = fs::read(root().join("etc/hosts")).unwrap_or_default();
+        if let Some(name) = full_name(&hosts, &call.host) {
+            call.policy.host.clone_from(&name);
+            call.host = name;
+        }
+        call.policy.unnamed = !call.host.contains(&b'.');
+    }
     if let Some(host) = &request.host {
         // -l shows what the rules say on that host.
         call.policy.host = host.as_bytes().to_vec();
+        call.policy.unnamed = false;
         call.host = call.policy.host.clone();
+    }
+    call.policy.fold_names();
+    let doubts = call.policy.doubts(&call.caller.person);
+    if !doubts.is_empty() {
+        say(&[
+            b"/etc/hosts has no full name for ",
+            &call.host,
+            b", so it is not known whether this host is ",
+            &doubts.join(&b", "[..]),
+        ]);
     }
     if uid != 0 {
         // An expired account, or one without a login shell, has no rights
@@ -391,19 +522,31 @@ impl Call<'_> {
         self.host.split(|&b| b == b'.').next().unwrap_or_default()
     }
 
+    /// Refuse a call that the policy has no answer for, and name the line.
+    fn unanswered(&self, error: Error) -> u8 {
+        let why = [&b"no answer from "[..], &error.bytes()].concat();
+        report(&[error], &self.policy.files);
+        self.refuse_as(
+            "policy",
+            Matter::Other,
+            &why,
+            &[b"the policy gives no answer for this command"],
+        )
+    }
     /// The settings for this caller, a target, and the command if there is one.
-    fn settings(&self, target: &Person, task: Option<Task>) -> Defaults {
+    fn settings(&self, target: &Person, task: Option<Task>) -> Result<Defaults, u8> {
         let mut defaults = self.policy.defaults(Some((&self.caller.person, target)));
         if let Some(task) = task {
-            self.policy.command_defaults(&mut defaults, task);
+            let done = self.policy.command_defaults(&mut defaults, task);
+            done.map_err(|e| self.unanswered(e))?;
         }
-        defaults
+        Ok(defaults)
     }
     /// Take these settings, and refuse what they refuse to everyone. They also
     /// say whose password counts and what is remembered, so those for a command
     /// have to be among them from the start.
     fn settle(&mut self, db: &Database, target: &Known, task: Option<Task>) -> Result<(), u8> {
-        self.defaults = self.settings(&target.person, task);
+        self.defaults = self.settings(&target.person, task)?;
         let list = matches!(self.request.mode, Mode::List);
         self.asked = if list {
             // What the caller may do is only the caller's to ask.
@@ -441,7 +584,31 @@ impl Call<'_> {
                 &[b"you are not permitted to use the -C option"],
             ));
         }
+        let runs = !matches!(self.request.mode, Mode::List | Mode::Validate);
+        if runs && self.request.timeout.is_some() && !self.defaults.user_command_timeouts {
+            return Err(self.refuse_as(
+                "command-timeout",
+                Matter::Other,
+                b"user not allowed to set a command timeout",
+                &[b"sorry, you are not allowed set a command timeout"],
+            ));
+        }
         Ok(())
+    }
+    /// `runas_check_shell`: refuse a target without a login shell.
+    fn check_shell(&self, target: &Account) -> Result<(), u8> {
+        if !self.defaults.runas_check_shell || session::shells(root()).contains(&target.shell) {
+            return Ok(());
+        }
+        let shell = target.shell.as_bytes();
+        let why = [
+            b"invalid shell for user ",
+            target.name.as_bytes(),
+            b": ",
+            shell,
+        ]
+        .concat();
+        Err(self.refuse_as("target-shell", Matter::Other, &why, &[&why]))
     }
 
     /// Whether -l or -v goes on without a password.
@@ -465,13 +632,13 @@ impl Call<'_> {
     fn list(&mut self, db: &Database) -> Result<u8, u8> {
         let request = self.request;
         let (target, group) = self.target(db, None)?;
-        let command = std::mem::take(&mut self.command);
+        let asked = std::mem::take(&mut self.command);
         self.record(&target, group.as_ref(), vec!["list".into()]);
-        self.command = command;
+        self.command = asked.clone();
         self.settle(db, &target, None)?;
         // As in the original, the target of a rule without a list is that of the
         // caller's settings, also with -U.
-        let usual = self.usual(db, None);
+        let usual = self.usual(db, None)?;
         let other = request.other.as_deref();
         let subject = match other {
             Some(other) => Known::find(db, other)?,
@@ -485,12 +652,14 @@ impl Call<'_> {
         self.authenticate(!free)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
             let zero = Known::find(db, OsStr::new("root"))?;
-            let all = [&zero, &subject].iter().any(|target| {
+            let mut all = false;
+            for target in [&zero, &subject] {
                 let wish = self.wish(&self.caller, target, None, usual);
-                self.policy.allows_everything(&wish)
-            });
+                let grant = self.policy.decide(&wish, Task::List);
+                all |= grant.map_err(|e| self.unanswered(e))?.is_some();
+            }
             if !all {
-                let whose = subject.person.name;
+                let blank: &[u8] = if asked.is_empty() { b"" } else { b" " };
                 return Err(self.refuse_as(
                     "policy",
                     Matter::NoListing,
@@ -498,8 +667,11 @@ impl Call<'_> {
                     &[
                         b"Sorry, user ",
                         &self.caller.person.name,
-                        b" is not allowed to list the rules of ",
-                        &whose,
+                        b" is not allowed to execute 'list",
+                        blank,
+                        &asked,
+                        b"' as ",
+                        &subject.person.name,
                         b" on ",
                         self.short(),
                         b".",
@@ -532,16 +704,19 @@ impl Call<'_> {
                 request.long,
             ));
         } else {
+            self.check_shell(&target.account)?;
             let word = &request.command[0];
-            let found = resolve(word, &env::search_path(&self.defaults))
-                .ok_or_else(|| self.missing(word))?;
+            let found = find(word, &self.defaults).map_err(|absent| self.missing(&absent))?;
             let args = &request.command[1..];
             let wish = self.wish(&subject, &target, group.as_ref(), usual);
-            let Some(grant) = self.policy.decide(&wish, Task::Run(&found.real, args)) else {
+            let task = Task::Run(&found.real, &found.shown, args);
+            let grant = self.policy.decide(&wish, task);
+            let Some(grant) = grant.map_err(|e| self.unanswered(e))? else {
                 return Ok(1);
             };
             if request.long {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
+                out.extend(b"    Matched: ");
             }
             out.extend(found.shown.as_os_str().as_bytes());
             for arg in args {
@@ -568,7 +743,10 @@ impl Call<'_> {
         let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
             stamp.update().map_err(|e| {
-                fail(&[b"authentication not remembered: ", bu_diag::file_error(&e).as_bytes()])
+                fail(&[
+                    b"authentication not remembered: ",
+                    bu_diag::file_error(&e).as_bytes(),
+                ])
             })?;
         }
         Ok(0)
@@ -604,7 +782,7 @@ impl Call<'_> {
             (Some(user), _) => Known::find(db, user)?,
             (None, Some(_)) => Known::new(db, self.caller.account.clone()),
             (None, None) => {
-                let name = self.usual_name(db, task);
+                let name = self.usual_name(db, task)?;
                 let word = OsStr::from_bytes(&name);
                 // As in the original, a name of no account leaves the target at
                 // root, and a number does not.
@@ -618,17 +796,19 @@ impl Call<'_> {
         Ok((target, group))
     }
     /// What `runas_default` says to this caller for this command.
-    fn usual_name(&self, db: &Database, task: Option<Task>) -> Vec<u8> {
+    fn usual_name(&self, db: &Database, task: Option<Task>) -> Result<Vec<u8>, u8> {
         let zero = db
             .account("root")
             .map(|account| Known::new(db, account).person);
-        self.settings(&zero.unwrap_or_default(), task).runas_default
+        let settings = self.settings(&zero.unwrap_or_default(), task)?;
+        Ok(settings.runas_default)
     }
     /// The user ID of that account, if it exists. Rules without a list of
     /// targets are for that one.
-    fn usual(&self, db: &Database, task: Option<Task>) -> Option<u32> {
-        let name = self.usual_name(db, task);
-        Some(Known::look(db, OsStr::from_bytes(&name))?.account.uid)
+    fn usual(&self, db: &Database, task: Option<Task>) -> Result<Option<u32>, u8> {
+        let name = self.usual_name(db, task)?;
+        let known = Known::look(db, OsStr::from_bytes(&name));
+        Ok(known.map(|known| known.account.uid))
     }
     fn wish<'a>(
         &self,
@@ -644,22 +824,39 @@ impl Call<'_> {
             group: group.map(|(name, gid)| (&name[..], *gid)),
         }
     }
-    fn missing(&self, word: &OsStr) -> u8 {
-        self.refuse("not-found", &[word.as_bytes(), b": command not found"])
+    fn missing(&self, absent: &Absent) -> u8 {
+        match absent {
+            Absent::Missing(word) => {
+                self.refuse("not-found", &[word.as_bytes(), b": command not found"])
+            }
+            Absent::Here(word) => {
+                let word = word.as_bytes();
+                let status = self.refuse("not-found", &[b"ignoring \"", word, b"\" found in '.'"]);
+                let advice = [
+                    b"Use \"sudo ./",
+                    word,
+                    b"\" if this is the \"",
+                    word,
+                    b"\" you wish to run.\n",
+                ];
+                let _ = io::stderr().lock().write_all(&advice.concat());
+                status
+            }
+        }
     }
-    /// What to run, or the word that names no file.
-    fn program(&self, target: &Known) -> Result<Program, OsString> {
+    /// What to run, or the word that names nothing to run.
+    fn program(&self, target: &Known) -> Result<Program, Absent> {
         let request = self.request;
-        let search = env::search_path(&self.settings(&target.person, None));
-        let find = |word: &OsStr| match resolve(word, &search) {
-            Some(found) => Ok(found.real),
-            None => Err(word.to_owned()),
-        };
+        let settings = self
+            .policy
+            .defaults(Some((&self.caller.person, &target.person)));
         let Some(kind) = request.shell else {
             // The command sees its name as it was typed.
             let arg0 = request.command[0].clone();
+            let found = find(&arg0, &settings)?;
             return Ok(Program {
-                path: find(&arg0)?,
+                path: found.real,
+                typed: found.shown,
                 args: request.command[1..].to_vec(),
                 arg0,
                 shell: OsString::new(),
@@ -675,8 +872,10 @@ impl Call<'_> {
         if !request.command.is_empty() {
             args = vec!["-c".into(), request::escaped(&request.command)];
         }
+        let found = find(&shell, &settings)?;
         Ok(Program {
-            path: find(&shell)?,
+            path: found.real,
+            typed: found.shown,
             args,
             arg0: match kind {
                 Shell::Login => launch::arg0(&shell, true),
@@ -699,17 +898,40 @@ impl Call<'_> {
                 program = self.program(&target);
             }
         }
+        let task = program.as_ref().ok().map(Program::task);
+        if request.bare && !self.settings(&target.person, task)?.shell_noargs {
+            return Err(bare());
+        }
         self.record(&target, group.as_ref(), request.command.clone());
-        self.settle(db, &target, program.as_ref().ok().map(Program::task))?;
-        let program = program.map_err(|word| self.missing(&word))?;
+        self.settle(db, &target, task)?;
+        let program = match program {
+            Ok(program) => program,
+            Err(absent) => {
+                // Without `path_info` only those who may run it learn that it is
+                // not there.
+                if let (Absent::Missing(word), false) = (&absent, self.defaults.path_info) {
+                    let args = request.command.get(1..).unwrap_or_default();
+                    let word = Path::new(word);
+                    let task = Task::Run(word, word, args);
+                    self.permit(db, &target, group.as_ref(), task)?;
+                }
+                return Err(self.missing(&absent));
+            }
+        };
         let command = [&[program.path.clone().into()], &program.args[..]].concat();
         self.record(&target, group.as_ref(), command);
         let permit = self.permit(db, &target, group.as_ref(), program.task())?;
+        self.check_shell(&target.account)?;
+        let directory = self.directory(db, &target.account, &permit, &program.path)?;
+        if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
+            event.dir = directory.as_bytes().to_vec();
+        }
         let Program {
             path,
             args,
             arg0,
             shell,
+            ..
         } = program;
         let scene = env::Scene {
             request,
@@ -732,7 +954,9 @@ impl Call<'_> {
         self.regroup(&mut target.account, group);
         self.allowed()?;
         if request.background {
-            match shell::fork().map_err(|e| fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()]))? {
+            match shell::fork()
+                .map_err(|e| fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()]))?
+            {
                 Fork::Parent(_) => return Ok(0),
                 Fork::Child => {}
             }
@@ -741,14 +965,17 @@ impl Call<'_> {
         let tell = |end| {
             self.tell(Matter::Ended(end), None);
         };
+        let (file, _open) = self.open(path, &permit.digests)?;
         let start = Start {
             name: name(),
             account: &target.account,
             umask,
-            limits: self.limits,
-            enter_home: request.shell == Some(Shell::Login),
+            limits: &self.limits(),
+            enter_home: request.shell == Some(Shell::Login) && directory.is_none(),
+            directory: directory.as_deref(),
+            timeout: self.timeout(&permit),
             env,
-            file: path.into_os_string(),
+            file,
             arg0,
             args,
             greet: None,
@@ -759,14 +986,17 @@ impl Call<'_> {
         let wanted = self.defaults.use_pty;
         match job::terminal().filter(|_| wanted) {
             Some(tty) => Ok(start.run(Session::Job(tty, !request.background))),
-            None if start.ended.is_some() => {
+            None if start.ended.is_some() || start.timeout.is_some() => {
                 let run = || {
                     start.run(Session::Same);
                     1
                 };
-                let (end, _) = wait::stand_by(run)
-                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?;
-                tell(end);
+                let end = wait::stand_by(run, start.timeout)
+                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?
+                    .end;
+                if let Some(tell) = start.ended {
+                    tell(end);
+                }
                 end.or_else(|sig| input::die(sig))
             }
             None => {
@@ -786,6 +1016,106 @@ impl Call<'_> {
             Some(own) => callers | own,
         }
     }
+    /// The resource limits for a command: the caller's, and in their place those
+    /// that the policy sets.
+    fn limits(&self) -> Limits {
+        let own = |(which, values): &(_, Option<_>)| Some((*which, (*values)?));
+        let own: Limits = self.defaults.limits.iter().filter_map(own).collect();
+        let callers = self
+            .limits
+            .iter()
+            .filter(|(which, _)| own.iter().all(|(named, _)| named != which));
+        callers.chain(&own).copied().collect()
+    }
+    /// How long a command may take. The caller can only choose less.
+    fn timeout(&self, permit: &Permit) -> Option<Duration> {
+        let given = [permit.timeout, self.request.timeout.unwrap_or(0)];
+        let least = given.into_iter().filter(|seconds| *seconds > 0).min();
+        least.map(|seconds| Duration::from_secs(seconds.into()))
+    }
+    /// The directory for the command, if it is not the caller's or, with -i,
+    /// the target's home.
+    fn directory(
+        &self,
+        db: &Database,
+        target: &Account,
+        permit: &Permit,
+        command: &Path,
+    ) -> Result<Option<OsString>, u8> {
+        let own = permit.directory.as_deref();
+        let asked = self.request.directory.as_deref().map(OsStr::as_bytes);
+        let directory = match (own, asked) {
+            (Some(b"*"), asked) => asked,
+            (own, None) => own,
+            (_, Some(asked)) => {
+                let command = command.as_os_str().as_bytes();
+                return Err(self.refuse_as(
+                    "directory",
+                    Matter::Other,
+                    &[b"user not allowed to change directory to ", asked].concat(),
+                    &[b"you are not permitted to use the -D option with ", command],
+                ));
+            }
+        };
+        let Some(directory) = directory else {
+            return Ok(None);
+        };
+        let invalid = || fail(&[b"invalid working directory: ", directory]);
+        let path = match directory.strip_prefix(b"~") {
+            None => directory.to_vec(),
+            Some(rest) => {
+                let end = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
+                let (name, rest) = rest.split_at(end);
+                let home = if name.is_empty() {
+                    target.home.clone()
+                } else {
+                    let account = std::str::from_utf8(name)
+                        .ok()
+                        .and_then(|name| db.account(name));
+                    let home = account.map(|account| account.home);
+                    home.ok_or_else(|| {
+                        say(&[b"unknown user ", name]);
+                        invalid()
+                    })?
+                };
+                [home.as_bytes(), rest].concat()
+            }
+        };
+        if !path.starts_with(b"/") {
+            return Err(invalid());
+        }
+        Ok(Some(OsString::from_vec(path)))
+    }
+    /// The file to run. One with a digest is checked once more and then runs
+    /// from the open file, so nobody can put another one in its place.
+    fn open(
+        &self,
+        path: PathBuf,
+        digests: &[Rc<Vec<Digest>>],
+    ) -> Result<(OsString, Option<File>), u8> {
+        let kept = match self.defaults.fdexec {
+            Descriptor::Always => true,
+            Descriptor::Digest => !digests.is_empty(),
+            Descriptor::Never => false,
+        };
+        if digests.is_empty() && !kept {
+            return Ok((path.into_os_string(), None));
+        }
+        let name = path.as_os_str().as_bytes();
+        let failed = |e: io::Error| fail(&[name, b": ", bu_diag::file_error(&e).as_bytes()]);
+        let mut file = File::open(&path).map_err(failed)?;
+        if digests.iter().any(|own| !Digest::any(own, &mut file)) {
+            return Err(fail(&[name, b": the file has changed"]));
+        }
+        if !kept {
+            return Ok((path.into_os_string(), None));
+        }
+        // A script is read once more by its interpreter.
+        let number = file.as_raw_fd();
+        bu_sys::launch::inherit(number, false).map_err(failed)?;
+        Ok((format!("/dev/fd/{number}").into(), Some(file)))
+    }
+
     /// Close the descriptors that a command does not get.
     fn close(&self) -> Result<(), u8> {
         let lowest = self.request.close_from.unwrap_or(self.defaults.closefrom);
@@ -811,6 +1141,9 @@ impl Call<'_> {
         self.log(None)
             .map_err(|why| fail(&[b"auth log: ", why.as_bytes()]))?;
         self.tell(Matter::Allowed, None);
+        if self.unlogged.get() && !self.defaults.ignore_logfile_errors {
+            return Err(1);
+        }
         Ok(())
     }
     /// The groups that the command gets, with -P and -g.
@@ -834,16 +1167,19 @@ impl Call<'_> {
         group: Option<&Group>,
         task: Task,
     ) -> Result<Permit, u8> {
-        let usual = self.usual(db, Some(task));
+        let usual = self.usual(db, Some(task))?;
         let wish = self.wish(&self.caller, target, group, usual);
         let found = self.policy.last_match(&wish, task);
+        let found = found.map_err(|e| self.unanswered(e))?;
         if let Some((rule, _)) = &found {
             rule.mail(&mut self.defaults);
         }
         // A rule that forbids the command also says whether that takes a password.
-        let asks = found.as_ref().map_or(self.defaults.authenticate, |(rule, _)| {
-            rule.needs_password(&self.defaults)
-        });
+        let asks = found
+            .as_ref()
+            .map_or(self.defaults.authenticate, |(rule, _)| {
+                rule.needs_password(&self.defaults)
+            });
         let grant = found.and_then(|(grant, allowed)| Some(grant).filter(|_| allowed));
         // Callers who keep their own identity need no password.
         let same = target.account.uid == self.caller.account.uid
@@ -863,6 +1199,9 @@ impl Call<'_> {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
                 follow: grant.follow(&self.defaults),
+                directory: grant.directory(&self.defaults).map(<[u8]>::to_vec),
+                timeout: grant.timeout(&self.defaults),
+                digests: grant.digests.into_iter().cloned().collect(),
             });
         }
         let (matter, record) = self.verdict.unwrap_or((Matter::NoRule, NOT_ALLOWED));
@@ -888,7 +1227,7 @@ impl Call<'_> {
             whom.push(b':');
             whom.extend(name);
         }
-        Err(self.refuse_as(
+        let status = self.refuse_as(
             "policy",
             matter,
             record,
@@ -903,7 +1242,11 @@ impl Call<'_> {
                 self.short(),
                 b".",
             ],
-        ))
+        );
+        if let Some(text) = &self.defaults.cmddenial_message {
+            let _ = io::stderr().lock().write_all(&[&text[..], b"\n"].concat());
+        }
+        Err(status)
     }
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
@@ -930,7 +1273,10 @@ impl Call<'_> {
         self.ask()?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
-                say(&[b"authentication not remembered: ", bu_diag::file_error(&e).as_bytes()]);
+                say(&[
+                    b"authentication not remembered: ",
+                    bu_diag::file_error(&e).as_bytes(),
+                ]);
             }
         }
         Ok(true)
@@ -970,22 +1316,19 @@ impl Call<'_> {
 
     /// Ask for the password until it is right or the tries are used.
     fn ask(&self) -> Result<(), u8> {
-        let terminal;
         let stdin = io::stdin();
-        let fd: BorrowedFd = if self.request.stdin {
-            stdin.as_fd()
+        let terminal = if self.request.stdin {
+            None
         } else {
-            terminal = File::options()
-                .read(true)
-                .write(true)
-                .open("/dev/tty")
-                .map_err(|_| {
-                    self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[
-                        b"a terminal is required to read the password; use the -S option to read it from standard input",
-                    ])
-                })?;
-            terminal.as_fd()
+            let open = File::options().read(true).write(true).open("/dev/tty").ok();
+            if open.is_none() && !self.defaults.visiblepw {
+                return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[
+                    b"a terminal is required to read the password; use the -S option to read it from standard input",
+                ]));
+            }
+            open
         };
+        let fd: BorrowedFd = terminal.as_ref().map_or(stdin.as_fd(), |tty| tty.as_fd());
         let error = |e: io::Error| fail(&[bu_diag::file_error(&e).as_bytes()]);
         let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = Held::set(&ENDING, Sigaction::counted()).map_err(error)?;
@@ -997,7 +1340,7 @@ impl Call<'_> {
         let patience = Some(self.defaults.passwd_timeout).filter(|minutes| *minutes > 0.0);
         let patience = patience.map(|minutes| Duration::from_secs_f64(minutes * 60.0));
         if let Some(text) = self.lecture() {
-            if self.request.stdin {
+            if terminal.is_none() {
                 let _ = io::stderr().lock().write_all(&text);
             } else {
                 Input::new(fd, None, &[]).print(&text);
@@ -1006,9 +1349,11 @@ impl Call<'_> {
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
             let input = Input::new(fd, patience.map(|wait| Instant::now() + wait), &ENDING);
-            let typed = if self.request.stdin {
+            let typed = if terminal.is_none() {
                 let _ = io::stderr().lock().write_all(&prompt);
                 input.secret_line()
+            } else if self.defaults.pwfeedback {
+                input.starred(&prompt)
             } else {
                 input.secret(&prompt)
             };
@@ -1070,20 +1415,53 @@ impl Call<'_> {
             self.defs.fail_wait();
             wrong += 1;
             if wrong < self.defaults.passwd_tries {
-                let text = [&self.defaults.badpass_message[..], b"\n"].concat();
-                let _ = io::stderr().lock().write_all(&text);
+                let text = if self.defaults.insults {
+                    insult::random().as_bytes()
+                } else {
+                    &self.defaults.badpass_message[..]
+                };
+                let _ = io::stderr().lock().write_all(&[text, b"\n"].concat());
             }
         }
         let plural = if wrong == 1 { "" } else { "s" };
         let text = format!("{wrong} incorrect password attempt{plural}");
         self.tell_guesses(text.as_bytes());
-        Err(fail(&[text.as_bytes()]))
+        let shown = self.defaults.authfail_message.as_ref();
+        Err(fail(&[
+            &shown.map_or(text.into_bytes(), |own| counted(own, wrong))
+        ]))
     }
+}
+/// `authfail_message` with the number of wrong passwords for `%d`.
+fn counted(text: &[u8], count: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((&byte, tail)) = rest.split_first() {
+        rest = tail;
+        match tail.first().filter(|_| byte == b'%') {
+            Some(b'd') => out.extend(count.to_string().bytes()),
+            Some(b'%') => out.push(b'%'),
+            _ => {
+                out.push(byte);
+                continue;
+            }
+        }
+        rest = &tail[1..];
+    }
+    out
 }
 
 fn print(text: &[u8]) -> Result<(), u8> {
     bu_diag::stdout(|out| out.write_all(text))
         .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))
+}
+
+#[test]
+fn small_texts() {
+    assert_eq!(counted(b"%d of %d%% %x %", 3), b"3 of 3% %x %");
+    let hosts = b"# 1.2.3.4 a box\n127.0.0.1 localhost\nx y box\n10.0.0.1 box.lan BOX # c\n";
+    assert_eq!(full_name(hosts, b"box").as_deref(), Some(&b"box.lan"[..]));
+    assert_eq!(full_name(hosts, b"c"), None);
 }
 
 #[test]
@@ -1101,5 +1479,8 @@ fn a_named_path_is_shown_as_written_and_judged_resolved() {
     let canonical = fs::canonicalize(&tool).unwrap();
     fs::remove_dir_all(&base).unwrap();
     assert_eq!((found.shown, &found.real), (named, &canonical));
-    assert_eq!((searched.shown, searched.real), (base.join("bin/tool"), canonical));
+    assert_eq!(
+        (searched.shown, searched.real),
+        (base.join("bin/tool"), canonical)
+    );
 }

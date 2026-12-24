@@ -6,7 +6,7 @@ visudo \- edit the sudo policy safely
 .br
 .B visudo \-c [\-IOPqs] [[\-f] FILE]
 .SH DESCRIPTION
-visudo edits /etc/sudoers, or FILE, and then each file that it includes. It locks the files against a second visudo, gives the editor a copy with the suffix .tmp, and checks the whole policy with the edited copies in place. Only a policy without errors is installed. For /etc/sudoers, or with both \-O and \-P, a file or include directory that sudo does not trust is an error too. Each file is then replaced in one step.
+visudo edits /etc/sudoers, or FILE, and then each file that it includes. It locks the files against a second visudo, gives the editor a copy with the suffix .tmp, and checks the whole policy with the edited copies in place. Only a policy without mistakes is installed. For /etc/sudoers, or with both \-O and \-P, a file or include directory that sudo does not trust is an error too. Each file is then replaced in one step.
 .PP
 If a .tmp file already exists, visudo names it and stops before starting the editor. Check the saved draft before moving it aside. If another visudo is editing a new file, visudo reports that file as busy instead.
 .PP
@@ -14,7 +14,10 @@ Every .tmp file that remains when visudo ends was made during this run, either b
 .PP
 A file in an include directory is edited only when it has an error. Use \-f to edit such a file on its own.
 .PP
-After an error visudo names the file, the line, and the column, shows the line with a mark below the wrong word, and asks what to do. A form that sudo has and this sudo does not support is an error with its reason and without the line.
+After a mistake visudo names the file, the line, and the column, shows the line with a mark below the wrong word, and asks what to do. The value of a setting that is wrong is named without the line. sudo goes on without most lines that have a mistake, as sudoers(5) says, but for visudo each one is an error.
+.PP
+A setting, a tag, an option, or a netgroup that the original has and that sudo here does not support is an error too, if sudo refuses the policy because of it. If sudo goes on without it, visudo only warns, also with \-c.
+.PP
 The answers are:
 .TP
 .B e
@@ -24,7 +27,7 @@ Edit again, at the line of the error.
 Leave without changes. The end of the input means the same.
 .TP
 .B Q
-Install the policy with its errors. sudo then refuses everyone, root included, until the policy is repaired.
+Install the policy with its errors. sudo then goes on without the lines that have them, or refuses everyone, root included, until the policy is repaired. sudoers(5) says when.
 .PP
 An editor that fails changes nothing.
 .SH OPTIONS

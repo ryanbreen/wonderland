@@ -2,7 +2,7 @@
 .SH NAME
 sudoedit \- edit files as another user
 .SH SYNOPSIS
-.B sudoedit [\-BkNnS] [\-C NUM] [\-g GROUP] [\-p PROMPT] [\-u USER] FILE...
+.B sudoedit [\-BkNnS] [\-C NUM] [\-g GROUP] [\-p PROMPT] [\-T TIME] [\-u USER] FILE...
 .br
 .B sudoedit \-h | \-V
 .SH DESCRIPTION
@@ -44,6 +44,9 @@ Open them with the primary group GROUP, a name or # and a group ID.
 .B \-C, \-\-close\-from=NUM
 Close the editor's descriptors from NUM up, and not those from the policy's closefrom setting up. NUM is at least 3. The policy has to have the closefrom_override setting.
 .TP
+.B \-T, \-\-command\-timeout=TIME
+End the editor after TIME, as sudo(8) describes, and write nothing back, also when the editor catches the signals and ends with status 0. The original then writes back what is there. The same goes for a time in the policy. For this option the policy has to have the user_command_timeouts setting.
+.TP
 .B \-k, \-\-reset\-timestamp
 Ask for the password whatever is remembered, and do not remember the answer.
 .TP
@@ -71,7 +74,7 @@ Show the version.
 .B \-\-
 End the options.
 .PP
-sudoedit refuses \-A (askpass), \-D (chdir), \-R (chroot), and \-T (command\-timeout), because no policy can allow them here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+sudoedit refuses \-A (askpass), because no such program can be named here, and \-D (chdir) and \-R (chroot), because no policy can allow them here. \-r (role) and \-t (type) are for SELinux, and are not options here.
 .SH EXIT STATUS
 The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
 .SH EXAMPLES

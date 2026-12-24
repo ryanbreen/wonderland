@@ -110,6 +110,11 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     editor.chmod(0o700)
     run("vipw", "-s", editor=editor, success=False)
     assert shadow.read_bytes() == before
+    # The shell reads the value, as the original's does, and its status counts.
+    editor.write_text('#!/bin/sh\nprintf "<%s>" "$@" >&2\nexit "$1"\n')
+    run("vipw", "-s", editor=f"{editor} 7 'a b'", success=False,
+        says=b"<7><a b><shadow>vipw: " + os.fsencode(editor) + b" 7 'a b' returned with status 7\n"
+             b"vipw: /etc/shadow is unchanged\n")
     assert sorted(p.name for p in etc.iterdir()) == [".pwd.lock", "group", "gshadow", "passwd", "shadow"]
     foreign = etc / "group.lock"
     foreign.write_bytes(b"busy")

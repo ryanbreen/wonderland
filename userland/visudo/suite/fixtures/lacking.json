@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "policy",
+      "kind": "file",
+      "text": "+net ALL=ALL\nDefaults set_utmp, runchroot=*, ignore_unknown_defaults, nosuch\nua +lan=ALL\n%:unix ALL=ALL\nua ALL=ALL\n"
+    }
+  ]
+}

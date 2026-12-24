@@ -1,8 +1,10 @@
 //! Reading the policy files: whom they may belong to, and includes.
 use super::{
     alias,
+    defaults::Fault,
     parse::{parse, Draft},
-    Error, Policy,
+    rules::Fold,
+    Error, Kind, Policy,
 };
 use std::{
     ffi::OsString,
@@ -57,38 +59,56 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
     let mut draft = Draft::default();
     loader.file(path, (0, false), &mut draft);
     let files = loader.files;
-    if !draft.errors.is_empty() {
-        return Err((files, draft.errors));
+    let mut mistakes = std::mem::take(&mut draft.errors);
+    if mistakes.iter().any(|e| e.kind == Kind::Stop) {
+        return Err((files, mistakes));
     }
     match alias::link(&mut draft) {
         Ok(mut unused) => {
             let order = |e: &Error| (files.iter().position(|f| f.path == e.file), e.at);
             unused.sort_by_key(order);
-            Ok(Policy {
+            let mut policy = Policy {
                 settings: draft.settings,
                 specs: draft.specs,
                 host: host.to_vec(),
+                fold: Fold::default(),
+                unnamed: false,
                 networks: Vec::new(),
                 addressed: draft.addressed,
                 unused,
+                mistakes,
                 files,
-            })
+            };
+            policy.fold_names();
+            Ok(policy)
         }
-        Err(errors) => Err((files, errors)),
+        Err(errors) => {
+            mistakes.extend(errors);
+            Err((files, mistakes))
+        }
     }
 }
 
 impl Loader<'_> {
-    fn file(
-        &mut self,
-        path: &Path,
-        (depth, directory): (usize, bool),
-        draft: &mut Draft,
-    ) {
+    fn file(&mut self, path: &Path, (depth, directory): (usize, bool), draft: &mut Draft) {
         let bytes = match (self.read)(path, false) {
-            Ok(bytes) => bytes,
+            Ok(mut bytes) => {
+                // A line can end as those of other systems do.
+                let mut at = 0..bytes.len();
+                let text = bytes.clone();
+                bytes.retain(|&b| {
+                    let next = at.next().and_then(|at| text.get(at + 1));
+                    b != b'\r' || next.is_some_and(|&next| next != b'\n')
+                });
+                bytes
+            }
             Err(why) => {
+                // Without a file that is not there nothing is lost that the
+                // author could still mean. What another file says is not known.
+                let gone = depth > 0
+                    && matches!(fs::metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound);
                 draft.errors.push(Error {
+                    kind: if gone { Kind::Broken } else { Kind::Stop },
                     file: path.to_owned(),
                     at: None,
                     why,
@@ -103,7 +123,10 @@ impl Loader<'_> {
         });
         let mut include = |directive: Directive, draft: &mut Draft| {
             if depth == DEPTH {
-                return Err("too many levels of includes".into());
+                return Err(Fault {
+                    kind: Kind::Stop,
+                    why: "too many levels of includes".into(),
+                });
             }
             let target = self.target(path, &directive.path);
             if !directive.directory {
@@ -114,12 +137,14 @@ impl Loader<'_> {
             if fs::metadata(&target).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
                 return Ok(());
             }
-            let found = (self.read)(&target, true)
-                .and_then(|_| directory_files(&target).map_err(|e| format!(": {}", bu_sys::errno::reason(&e))));
+            let found = (self.read)(&target, true).and_then(|_| {
+                directory_files(&target).map_err(|e| format!(": {}", bu_sys::errno::reason(&e)))
+            });
             let files = match found {
                 Ok(files) => files,
                 Err(why) => {
                     draft.errors.push(Error {
+                        kind: Kind::Stop,
                         file: target,
                         at: None,
                         why,
@@ -184,10 +209,9 @@ pub fn trusted(path: &Path, directory: bool) -> Result<Vec<u8>, String> {
             Err(format!(" is owned by uid {uid}, should be 0"))
         } else if mode & 0o002 != 0 {
             Err(" is world writable".into())
-        } else if gid != 0 {
+        } else if gid != 0 && mode & 0o020 != 0 {
+            // The members of group 0 are root.
             Err(format!(" is owned by gid {gid}, should be 0"))
-        } else if mode & 0o020 != 0 {
-            Err(" is group writable".to_string())
         } else {
             Ok(())
         }

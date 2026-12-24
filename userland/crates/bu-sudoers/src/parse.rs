@@ -1,10 +1,14 @@
 //! The sudoers(5) grammar.
 use super::{
     alias::{Aliases, Kind, Place},
-    defaults::{Entry as Settings, Operator, Scope, Setting},
+    date,
+    defaults::{restricts, seconds, Entry as Settings, Fault, Operator, Scope, Setting},
     load::Directive,
-    rules::{Alias, Args, Command, Host, Item, Runas, Spec, Tag, Tags, What, Who},
-    Defaults, Error,
+    rules::{
+        Alias, Args, Command, Digest, Expression, Host, Item, Options, Runas, Spec, Tag, Tags,
+        What, Who,
+    },
+    Defaults, Error, Kind as Does,
 };
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -12,7 +16,35 @@ use std::{
     rc::Rc,
 };
 
-type Parsed<T> = Result<T, String>;
+type Parsed<T> = Result<T, Fault>;
+impl From<String> for Fault {
+    fn from(why: String) -> Self {
+        Self {
+            kind: Does::Broken,
+            why,
+        }
+    }
+}
+impl From<&str> for Fault {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
+}
+/// What this does not carry out, and what a policy may go on without.
+fn lacking<T>(what: &str) -> Parsed<T> {
+    Err(Fault {
+        kind: Does::Lacking,
+        why: format!("{what} not supported"),
+    })
+}
+/// The same where the policy may not.
+fn refused<T>(what: String) -> Parsed<T> {
+    Err(Fault {
+        kind: Does::Stop,
+        why: format!("{what} is not supported"),
+    })
+}
+
 /// Reads the files of an include directive into the same policy.
 type Include<'a> = &'a mut dyn FnMut(Directive, &mut Draft) -> Parsed<()>;
 
@@ -31,8 +63,14 @@ struct Parser<'a> {
     file: &'a Path,
     bytes: &'a [u8],
     at: usize,
+    /// Whom this rule is for, once that is read, if no alias has to say it.
+    users: Option<Vec<Item<Who>>>,
     /// The alias names of this entry, and where they stand.
     uses: Vec<(Kind, String, usize)>,
+    /// The aliases that this entry defines.
+    defined: Vec<(Kind, String)>,
+    /// The settings of this entry that are left out, and why.
+    left: Vec<(usize, Fault)>,
     /// Whether a host list has an address.
     addressed: bool,
 }
@@ -58,19 +96,132 @@ fn tag(word: &str) -> Option<(Tag, bool)> {
     Tag::ALL.iter().find_map(named)
 }
 
-/// Read the entries of one file. After an error, go on behind the entry, so
-/// that one look shows the other bad lines too. `include` gets each include directive
-/// at its place among the rules.
+/// The tags and options that keep a caller from something.
+const RESTRICTING: &[&str] = &[
+    "APPARMOR_PROFILE",
+    "CHROOT",
+    "CWD",
+    "INTERCEPT",
+    "LIMITPRIVS",
+    "LOG_INPUT",
+    "LOG_OUTPUT",
+    "MAIL",
+    "NOEXEC",
+    "NOFOLLOW",
+    "NOSETENV",
+    "NOTAFTER",
+    "NOTBEFORE",
+    "PASSWD",
+    "PRIVS",
+    "ROLE",
+    "TIMEOUT",
+    "TYPE",
+    "sha224",
+    "sha256",
+    "sha384",
+    "sha512",
+];
+
+/// Whether an entry is for aliases.
+fn defines(entry: &[u8]) -> bool {
+    let entry = entry.trim_ascii_start();
+    let mut words = ALIASES.iter().map(|(word, _)| word.as_bytes());
+    words.any(|word| entry.starts_with(word))
+}
+
+/// Whether the users of a rule are only groups whose database this does not read.
+fn foreign(entry: &[u8]) -> bool {
+    let users = entry.split(|&b| b == b'=').next().unwrap_or_default();
+    users.split(|&b| b == b',').all(|member| {
+        let member = member.trim_ascii();
+        let member = member.strip_prefix(b"\"").unwrap_or(member);
+        member.starts_with(b"+") || member.starts_with(b"%:")
+    })
+}
+
+/// Where the text of an entry ends, and where the next one starts. A comment is
+/// not part of the text, and it ends with its line, continued or not.
+fn extent(bytes: &[u8]) -> (usize, usize) {
+    let mut quoted = false;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
+            b'\n' => return (at, at + 1),
+            b'\\' => at += 1,
+            b'"' => quoted = !quoted,
+            // In front of a digit it can be a user ID.
+            b'#' if !quoted && !bytes.get(at + 1).is_some_and(u8::is_ascii_digit) => {
+                let end = bytes[at..].iter().position(|&b| b == b'\n');
+                return (at, end.map_or(bytes.len(), |end| at + end + 1));
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    (bytes.len(), bytes.len())
+}
+
+/// Whether a policy without this broken entry could let someone do more.
+fn lifts(entry: &[u8]) -> bool {
+    let entry = entry.trim_ascii_start();
+    // What stands in the files of an include is not known.
+    if entry.starts_with(b"@") || entry.starts_with(b"#include") {
+        return true;
+    }
+    let entry = &entry[..extent(entry).0];
+    // A rule that uses an alias without a definition refuses the policy.
+    if defines(entry) {
+        return false;
+    }
+    let settings = entry.starts_with(b"Defaults");
+    let part = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    let mut on = true;
+    let mut at = 0;
+    while let Some(&byte) = entry.get(at) {
+        if !part(&byte) {
+            on = match byte {
+                b'!' => !on,
+                b' ' | b'\t' => on,
+                _ => true,
+            };
+            if byte == b'!' && !settings {
+                return true;
+            }
+            at += 1;
+            continue;
+        }
+        let end = entry[at..].iter().position(|b| !part(b));
+        let end = end.map_or(entry.len(), |size| at + size);
+        let word = String::from_utf8_lossy(&entry[at..end]);
+        let adds = word == "env_keep" && entry[end..].trim_ascii_start().starts_with(b"+=");
+        if settings && restricts(&word, on) && !adds
+            || !settings && RESTRICTING.contains(&&word[..])
+        {
+            return true;
+        }
+        on = true;
+        at = end;
+    }
+    false
+}
+
+/// Read the entries of one file. After an error, go on behind the entry. The
+/// policy does without it, unless that could lift a restriction. `include` gets
+/// each include directive at its place among the rules.
 pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>) {
     let mut parser = Parser {
         file,
         bytes,
         at: 0,
+        users: None,
         uses: Vec::new(),
+        defined: Vec::new(),
+        left: Vec::new(),
         addressed: false,
     };
     while parser.at < bytes.len() {
         let start = parser.at;
+        parser.users = None;
         let parsed = parser.entry(draft).and_then(|entry| match entry {
             Entry::Nothing => Ok(()),
             Entry::Rule(users, lists) => {
@@ -81,6 +232,7 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
                         hosts,
                         commands,
                         file: file.to_owned(),
+                        lost: Vec::new(),
                     }));
                 Ok(())
             }
@@ -93,18 +245,54 @@ pub fn parse(file: &Path, bytes: &[u8], draft: &mut Draft, include: Include<'_>)
                 included
             }
         });
-        for (kind, name, at) in std::mem::take(&mut parser.uses) {
-            let place = parser.place(at);
-            draft.aliases.uses.push((kind, name, place));
+        let uses = std::mem::take(&mut parser.uses);
+        let defined = std::mem::take(&mut parser.defined);
+        if parsed.is_err() {
+            parser.left.retain(|(_, fault)| fault.kind == Does::Stop);
         }
-        if let Err(why) = parsed {
+        for (at, Fault { kind, why }) in std::mem::take(&mut parser.left) {
             draft.errors.push(Error {
+                kind,
                 file: file.to_owned(),
-                at: Some(parser.position(parser.at)),
+                at: Some(parser.position(at)),
                 why,
             });
-            parser.skip_entry();
         }
+        let Err(Fault { mut kind, why }) = parsed else {
+            for (kind, name, at) in uses {
+                let place = parser.place(at);
+                draft.aliases.uses.push((kind, name, place));
+            }
+            continue;
+        };
+        // An alias without some of its members would mean something else.
+        for (kind, name) in defined {
+            draft.aliases.forget(kind, &name);
+        }
+        let at = Some(parser.position(parser.at));
+        parser.at += extent(&bytes[parser.at..]).1;
+        let entry = &bytes[start..parser.at];
+        let settings = entry.trim_ascii_start().starts_with(b"Defaults");
+        let alias = defines(entry);
+        if lifts(entry) {
+            kind = Does::Stop;
+        }
+        // The rule that is lost could have asked its users for a password, say,
+        // where one before it does not. One for a group without a database is
+        // for nobody.
+        let users = parser.users.take().map(Rc::new);
+        let nobody = kind == Does::Lacking && users.is_none() && foreign(entry);
+        if !nobody && !settings && !alias {
+            for spec in &mut draft.specs {
+                spec.lost.push(users.clone());
+            }
+        }
+        draft.errors.push(Error {
+            kind,
+            file: file.to_owned(),
+            at,
+            why,
+        });
     }
     draft.addressed |= parser.addressed;
 }
@@ -216,16 +404,6 @@ impl<'a> Parser<'a> {
             Some(_) => Err("syntax error: unexpected text".into()),
         }
     }
-    fn skip_entry(&mut self) {
-        while let Some(byte) = self.peek() {
-            self.at += 1;
-            match byte {
-                b'\n' => return,
-                b'\\' => self.at = (self.at + 1).min(self.bytes.len()),
-                _ => {}
-            }
-        }
-    }
 
     fn entry(&mut self, draft: &mut Draft) -> Parsed<Entry> {
         self.blank();
@@ -252,7 +430,9 @@ impl<'a> Parser<'a> {
         if let Some(scope) = self.scope()? {
             let settings = self.settings()?;
             self.end()?;
-            draft.settings.push(Settings { scope, settings });
+            if !settings.is_empty() {
+                draft.settings.push(Settings { scope, settings });
+            }
             return Ok(Entry::Nothing);
         }
         if let Some(&(_, kind)) = ALIASES.iter().find(|(word, _)| self.keyword(word)) {
@@ -260,6 +440,8 @@ impl<'a> Parser<'a> {
             return self.end().map(|()| Entry::Nothing);
         }
         let users = self.list(|p| p.who(Kind::User))?;
+        let named = |item: &Item<Who>| !matches!(item.value, Who::Alias(_));
+        self.users = Some(users.clone()).filter(|users| users.iter().all(named));
         let mut lists = Vec::new();
         loop {
             let hosts = self.list(Self::host)?;
@@ -286,12 +468,20 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         self.at += b"Defaults@".len();
-        Ok(Some(match mark {
+        let scope = match mark {
             Some(b'@') => Scope::Host(self.list(Self::host)?),
             Some(b':') => Scope::User(self.list(|p| p.who(Kind::User))?),
             Some(b'>') => Scope::Runas(self.list(|p| p.who(Kind::Runas))?),
             _ => Scope::Command(self.list(|p| p.command(false))?),
-        }))
+        };
+        // `Defaults:al!authenticate` has no setting.
+        if !matches!(self.peek(), None | Some(b'\n'))
+            && !matches!(self.bytes[self.at - 1], b' ' | b'\t' | b'\n')
+        {
+            self.at += usize::from(self.peek() == Some(b'!'));
+            return Err("syntax error: a blank was expected".into());
+        }
+        Ok(Some(scope))
     }
 
     /// `NAME = MEMBER, ...`, and more of them, each behind a `:`.
@@ -313,6 +503,7 @@ impl<'a> Parser<'a> {
                 return Err("syntax error: '=' was expected".into());
             }
             let place = self.place(start);
+            let own = name.clone();
             match kind {
                 Kind::User => {
                     let members = self.list(|p| p.who(kind))?;
@@ -327,11 +518,18 @@ impl<'a> Parser<'a> {
                     aliases.hosts.define(name, members, place)
                 }
                 Kind::Command => {
-                    let members = self.list(|p| p.command(true))?;
+                    let members = self.items(Self::item)?;
                     aliases.commands.define(name, members, place)
                 }
             }
-            .inspect_err(|_| self.at = start)?;
+            .map_err(|why| {
+                self.at = start;
+                Fault {
+                    kind: Does::Stop,
+                    why,
+                }
+            })?;
+            self.defined.push((kind, own));
             if !self.next_is(b':') {
                 return Ok(());
             }
@@ -341,7 +539,7 @@ impl<'a> Parser<'a> {
     fn include_path(&mut self) -> Parsed<Vec<u8>> {
         self.blank();
         let path = if self.next_is(b'"') {
-            self.quoted()?
+            self.quoted(false)?
         } else {
             let mut path = Vec::new();
             while let Some(byte) = self.peek() {
@@ -369,22 +567,19 @@ impl<'a> Parser<'a> {
         self.at += 2;
         Ok(byte)
     }
-    /// The same in a name, where `\xHH` is the byte with that number.
-    fn escaped_in_name(&mut self) -> Parsed<u8> {
+    /// In a name, `\xHH` is the byte with that number.
+    fn numbered(&mut self) -> Option<u8> {
         let hex = |byte: u8| char::from(byte).to_digit(16).map(|digit| digit as u8);
-        if let Some(&[b'x', high, low]) = self.bytes.get(self.at + 1..self.at + 4) {
-            if let (Some(high), Some(low)) = (hex(high), hex(low)) {
-                self.at += 4;
-                return Ok(high << 4 | low);
-            }
-        }
-        self.escaped()
+        let Some(&[b'\\', b'x', high, low]) = self.bytes.get(self.at..self.at + 4) else {
+            return None;
+        };
+        let byte = hex(high)? << 4 | hex(low)?;
+        self.at += 4;
+        Some(byte)
     }
-    /// The rest of a quoted string.
-    fn quoted(&mut self) -> Parsed<Vec<u8>> {
-        self.quoted_with(Self::escaped)
-    }
-    fn quoted_with(&mut self, escaped: fn(&mut Self) -> Parsed<u8>) -> Parsed<Vec<u8>> {
+    /// The rest of a quoted string, in which a backslash is one, except in front
+    /// of a quote.
+    fn quoted(&mut self, name: bool) -> Parsed<Vec<u8>> {
         let mut text = Vec::new();
         loop {
             match self.peek() {
@@ -393,10 +588,16 @@ impl<'a> Parser<'a> {
                     self.at += 1;
                     return Ok(text);
                 }
-                Some(b'\\') => text.push(escaped(self)?),
                 Some(byte) => {
-                    text.push(byte);
-                    self.at += 1;
+                    if name {
+                        if let Some(byte) = self.numbered() {
+                            text.push(byte);
+                            continue;
+                        }
+                    }
+                    let quote = self.bytes[self.at..].starts_with(b"\\\"");
+                    self.at += 1 + usize::from(quote);
+                    text.push(if quote { b'"' } else { byte });
                 }
             }
         }
@@ -413,10 +614,7 @@ impl<'a> Parser<'a> {
             }
             let start = self.at;
             let mut name = String::new();
-            while let Some(byte) = self
-                .peek()
-                .filter(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            {
+            while let Some(byte) = self.peek().filter(|b| b.is_ascii_lowercase() || *b == b'_') {
                 name.push(byte.into());
                 self.at += 1;
             }
@@ -431,22 +629,23 @@ impl<'a> Parser<'a> {
                 _ => None,
             };
             let mut value = None;
+            // Where the original puts what is wrong.
+            let mut place = if on { start + name.len() } else { start };
             if let Some(operator) = operator {
                 self.at += usize::from(operator != Operator::Set);
-                if !self.next_is(b'=') {
-                    return Err("syntax error: '=' was expected".into());
+                if !on || self.peek() != Some(b'=') {
+                    return Err("syntax error: '=' was not expected".into());
                 }
+                self.at += 1;
                 self.blank();
+                place = self.at;
                 value = Some((operator, self.value()?));
             }
-            let end = self.at;
             let setting = Setting { name, on, value };
-            if let Err(why) = Defaults::default().apply(&setting) {
-                self.at = start;
-                return Err(why);
+            match Defaults::default().apply(&setting) {
+                Ok(()) => settings.push(setting),
+                Err(fault) => self.left.push((place, fault)),
             }
-            settings.push(setting);
-            self.at = end;
             self.blank();
             if !self.next_is(b',') {
                 return Ok(settings);
@@ -455,7 +654,11 @@ impl<'a> Parser<'a> {
     }
     fn value(&mut self) -> Parsed<Vec<u8>> {
         if self.next_is(b'"') {
-            return self.quoted();
+            let value = self.quoted(false)?;
+            if value.is_empty() {
+                return Err("empty string".into());
+            }
+            return Ok(value);
         }
         let mut value = Vec::new();
         while let Some(byte) = self.peek() {
@@ -476,11 +679,19 @@ impl<'a> Parser<'a> {
 
     /// One or more members, separated by commas.
     fn list<T>(&mut self, mut member: impl FnMut(&mut Self) -> Parsed<T>) -> Parsed<Vec<Item<T>>> {
+        self.items(|p| {
+            let negated = p.negation();
+            let value = member(p)?;
+            Ok(Item { negated, value })
+        })
+    }
+    fn items<T>(
+        &mut self,
+        mut item: impl FnMut(&mut Self) -> Parsed<Item<T>>,
+    ) -> Parsed<Vec<Item<T>>> {
         let mut items = Vec::new();
         loop {
-            let negated = self.negation();
-            let value = member(self)?;
-            items.push(Item { negated, value });
+            items.push(item(self)?);
             self.blank();
             if !self.next_is(b',') {
                 return Ok(items);
@@ -505,7 +716,10 @@ impl<'a> Parser<'a> {
                 b' ' | b'\t' | b'\n' | b',' | b':' | b'=' | b'(' | b')' | b'!' | b'"' | b'#' => {
                     break
                 }
-                b'\\' => name.push(self.escaped_in_name()?),
+                b'\\' => {
+                    let numbered = self.numbered();
+                    name.push(numbered.map_or_else(|| self.escaped(), Ok)?);
+                }
                 _ => {
                     name.push(byte);
                     self.at += 1;
@@ -533,13 +747,16 @@ impl<'a> Parser<'a> {
     fn who_or_group(&mut self, kind: Kind, group: bool) -> Parsed<Who> {
         let start = self.at;
         let who = if self.next_is(b'"') {
-            self.quoted_with(Self::escaped_in_name).and_then(|text| {
+            self.quoted(true).and_then(|text| {
                 // Quotes hold the prefix too.
                 let mut inner = Parser {
+                    users: None,
                     file: self.file,
                     bytes: &text,
                     at: 0,
                     uses: Vec::new(),
+                    defined: Vec::new(),
+                    left: Vec::new(),
                     addressed: false,
                 };
                 let who = inner.who_text(kind, group, true)?;
@@ -574,8 +791,8 @@ impl<'a> Parser<'a> {
             return Ok(if group { Who::GroupId(id) } else { Who::Id(id) });
         }
         match self.peek() {
-            Some(b'+') => return Err("netgroups are not supported".into()),
-            Some(b':') if group => return Err("groups of other databases are not supported".into()),
+            Some(b'+') => return lacking("netgroups are"),
+            Some(b':') if group => return lacking("groups of other databases are"),
             Some(b'%') if plain => return Err("syntax error: a runas group has no '%'".into()),
             _ => {}
         }
@@ -595,14 +812,18 @@ impl<'a> Parser<'a> {
     fn host(&mut self) -> Parsed<Host> {
         let start = self.at;
         if self.peek() == Some(b'+') {
-            return Err("netgroups are not supported".into());
+            return lacking("netgroups are");
         }
         if let Some(address) = self.address()? {
             self.addressed = true;
             return Ok(address);
         }
         let quoted = self.next_is(b'"');
-        let name = if quoted { self.quoted()? } else { self.name()? };
+        let name = if quoted {
+            self.quoted(false)?
+        } else {
+            self.name()?
+        };
         Ok(match &name[..] {
             b"ALL" if !quoted => Host::All,
             _ if !quoted && alias(&name) => Host::Alias(self.alias(Kind::Host, &name, start)),
@@ -649,47 +870,35 @@ impl<'a> Parser<'a> {
     fn commands(&mut self) -> Parsed<Vec<Command>> {
         let mut commands = Vec::new();
         let mut runas = None;
+        let mut options = Rc::new(Options::default());
         let mut tags = Tags::default();
         loop {
             self.blank();
             if self.next_is(b'(') {
                 runas = Some(Rc::new(self.runas()?));
             }
-            loop {
-                self.blank();
-                let start = self.at;
-                let word = self.word();
-                self.blank();
-                let named = tag(&word);
-                match self.peek() {
-                    // An alias can stand before a colon too.
-                    Some(b':') if named.is_some() || word.starts_with("sha") => match named {
-                        Some((tag, on)) if !(on && LACKING.contains(&tag)) => {
-                            tags.set(tag, on);
-                            self.at += 1;
-                        }
-                        _ => {
-                            self.at = start;
-                            return Err(format!("the tag or digest {word} is not supported"));
-                        }
-                    },
-                    Some(b'=') if !word.is_empty() => {
-                        self.at = start;
-                        return Err(format!("the option {word} is not supported"));
-                    }
-                    _ => {
-                        self.at = start;
-                        break;
-                    }
-                }
+            while let Some((word, start)) = self.word_before(b'=') {
+                self.option(Rc::make_mut(&mut options), &word, start)?;
             }
-            let negated = self.negation();
-            let what = self.command(true)?;
+            // An alias can stand before a colon too.
+            while let Some((word, start)) = self.word_before(b':') {
+                let Some((tag, on)) = tag(&word) else {
+                    self.at = start;
+                    break;
+                };
+                if on && LACKING.contains(&tag) {
+                    self.at = start;
+                    return refused(format!("the tag {word}"));
+                }
+                tags.set(tag, on);
+            }
+            let Item { negated, value } = self.item()?;
             commands.push(Command {
                 runas: runas.clone(),
+                options: options.clone(),
                 tags,
                 negated,
-                what,
+                what: value,
             });
             self.blank();
             if !self.next_is(b',') {
@@ -697,6 +906,121 @@ impl<'a> Parser<'a> {
             }
         }
     }
+    /// A word in front of this mark, and where it starts. Otherwise nothing is
+    /// taken.
+    fn word_before(&mut self, mark: u8) -> Option<(String, usize)> {
+        self.blank();
+        let start = self.at;
+        let word = self.word();
+        self.blank();
+        if !word.is_empty() && self.next_is(mark) {
+            return Some((word, start));
+        }
+        self.at = start;
+        None
+    }
+    /// The value of an option.
+    fn option(&mut self, options: &mut Options, word: &str, start: usize) -> Parsed<()> {
+        self.blank();
+        let at = self.at;
+        let value = if self.next_is(b'"') {
+            self.quoted(false)?
+        } else {
+            let ends = |b: u8| b.is_ascii_whitespace() || b",:=#()!\"".contains(&b);
+            let mut value = Vec::new();
+            while let Some(byte) = self.peek().filter(|&b| !ends(b)) {
+                if byte == b'\\' {
+                    value.push(self.escaped()?);
+                } else {
+                    value.push(byte);
+                    self.at += 1;
+                }
+            }
+            value
+        };
+        let text = String::from_utf8_lossy(&value);
+        let end = std::mem::replace(&mut self.at, at);
+        match word {
+            "CWD" if matches!(value.first(), Some(b'/' | b'~')) || value == b"*" => {
+                options.cwd = Some(value);
+            }
+            "CWD" => return Err("values for \"CWD\" must start with a '/', '~', or '*'".into()),
+            "TIMEOUT" => {
+                options.timeout = Some(seconds(&text).ok_or("invalid timeout value")?);
+            }
+            "NOTBEFORE" => {
+                options.not_before = Some(date::read(&text).ok_or("invalid notbefore value")?);
+            }
+            "NOTAFTER" => {
+                options.not_after = Some(date::read(&text).ok_or("invalid notafter value")?);
+            }
+            "APPARMOR_PROFILE" | "CHROOT" | "LIMITPRIVS" | "PRIVS" | "ROLE" | "TYPE" => {
+                self.at = start;
+                return refused(format!("the option {word}"));
+            }
+            _ => {
+                self.at = start;
+                return Err("syntax error: a command was expected".into());
+            }
+        }
+        self.at = end;
+        Ok(())
+    }
+
+    /// One command of a list, with its digests and its negation.
+    fn item(&mut self) -> Parsed<Item<What>> {
+        let mut digests = Vec::new();
+        let mut wrong = false;
+        let first = loop {
+            let Some((name, start)) = self.word_before(b':') else {
+                if digests.is_empty() {
+                    break self.at;
+                }
+                return Err("syntax error: a digest was expected".into());
+            };
+            let size = match &name[..] {
+                "sha224" => 28,
+                "sha256" => 32,
+                "sha384" => 48,
+                "sha512" => 64,
+                _ => {
+                    self.at = start;
+                    break start;
+                }
+            };
+            self.blank();
+            let mut text = String::new();
+            while let Some(byte) = self
+                .peek()
+                .filter(|b| b.is_ascii_alphanumeric() || b"+/=".contains(b))
+            {
+                text.push(byte.into());
+                self.at += 1;
+            }
+            let bytes = digest(&text).filter(|bytes| bytes.len() == size);
+            wrong |= bytes.is_none();
+            let bytes = bytes.unwrap_or_default();
+            digests.push(Digest { name, text, bytes });
+            self.blank();
+            if !self.next_is(b',') {
+                break start;
+            }
+        };
+        let negated = self.negation();
+        let mut value = self.command(true)?;
+        if wrong {
+            return Err("syntax error: a digest is not correct".into());
+        }
+        if !digests.is_empty() {
+            if !matches!(value, What::All | What::Path(..) | What::Match(..)) {
+                self.at = first;
+                return Err("a digest requires a path name".into());
+            }
+            value = What::Digest(Rc::new(digests), Box::new(value));
+        }
+        Ok(Item { negated, value })
+    }
+
     /// A tag, an option, a digest, or a reserved word.
     fn word(&mut self) -> String {
         let mut word = String::new();
@@ -732,6 +1056,16 @@ impl<'a> Parser<'a> {
     /// A Defaults entry for a command has no room for `arguments`.
     fn command(&mut self, arguments: bool) -> Parsed<What> {
         let start = self.at;
+        const WANTED: &str = "syntax error: an absolute path or ALL was expected";
+        if self.peek() == Some(b'^') {
+            let path = self.expression(true)?.ok_or(WANTED)?;
+            let args = if arguments {
+                self.arguments()?
+            } else {
+                Args::Any
+            };
+            return Ok(What::Match(path, args));
+        }
         if self.peek() != Some(b'/') {
             let word = self.word();
             if word == "ALL" {
@@ -747,16 +1081,16 @@ impl<'a> Parser<'a> {
             if word == "sudoedit" {
                 return self.edit(arguments);
             }
+            if word == "list" {
+                return Ok(What::List);
+            }
             self.at = start;
-            return match &word[..] {
-                "list" => Err("the command list is not supported".into()),
-                _ if self.peek() == Some(b'^') => {
-                    Err("regular expressions are not supported".into())
-                }
-                _ => Err("syntax error: an absolute path or ALL was expected".into()),
-            };
+            return Err(WANTED.into());
         }
-        let path = self.pattern()?;
+        let path = self.pattern(b",:=# \t").map_err(|_| {
+            self.at = start;
+            WANTED
+        })?;
         // As in the original, the path of sudoedit is its name.
         if path.ends_with(b"/sudoedit") {
             return self.edit(arguments);
@@ -764,56 +1098,116 @@ impl<'a> Parser<'a> {
         if !arguments {
             return Ok(What::Path(path, Args::Any));
         }
+        self.blank();
+        let start = self.at;
         let args = self.arguments()?;
-        if path.ends_with(b"/") && args.is_some() {
-            return Err("a directory takes no arguments".into());
+        if path.ends_with(b"/") && args != Args::Any {
+            self.at = start;
+            return Err("syntax error: a directory takes no arguments".into());
         }
-        Ok(What::Path(
-            path,
-            match args {
-                None => Args::Any,
-                Some(args) if args.is_empty() => Args::None,
-                Some(args) => Args::Like(args.join(&b' ')),
-            },
-        ))
+        Ok(What::Path(path, args))
     }
     /// The files behind `sudoedit`.
     fn edit(&mut self, arguments: bool) -> Parsed<What> {
-        let files = if arguments { self.arguments()? } else { None };
-        Ok(What::Edit(files))
+        if !arguments {
+            return Ok(What::Edit(None));
+        }
+        self.blank();
+        Ok(match self.expression(false)? {
+            Some(own) => What::EditMatch(own),
+            None => What::Edit(self.patterns()?),
+        })
+    }
+    /// What a rule says about arguments.
+    fn arguments(&mut self) -> Parsed<Args> {
+        self.blank();
+        if let Some(own) = self.expression(false)? {
+            return Ok(Args::Match(own));
+        }
+        Ok(match self.patterns()? {
+            None => Args::Any,
+            Some(args) if args.is_empty() => Args::None,
+            Some(args) => Args::Like(args.join(&b' ')),
+        })
+    }
+    /// A regular expression, from a `^` to a `$` with nothing behind it.
+    /// Everything between them belongs to it, and in one for a path no blank does.
+    fn expression(&mut self, path: bool) -> Parsed<Option<Expression>> {
+        if self.peek() != Some(b'^') {
+            return Ok(None);
+        }
+        let start = self.at;
+        let mut text = Vec::new();
+        loop {
+            let byte = self.peek();
+            match byte {
+                None | Some(b'\n' | b'#') => {}
+                Some(b' ' | b'\t') if path => {}
+                Some(byte) => {
+                    text.push(byte);
+                    self.at += 1;
+                    match byte {
+                        b'\\' => {
+                            text.extend(self.peek().filter(|&b| b != b'\n'));
+                            self.at += usize::from(self.peek().is_some_and(|b| b != b'\n'));
+                        }
+                        b'$' if matches!(
+                            self.peek(),
+                            None | Some(b' ' | b'\t' | b'\n' | b',' | b':' | b'#')
+                        ) =>
+                        {
+                            return match Expression::new(text, self.place(start)) {
+                                Ok(own) => Ok(Some(own)),
+                                Err(why) => {
+                                    self.at = start;
+                                    Err(why.into())
+                                }
+                            };
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+            }
+            if path {
+                self.at = start;
+                return Ok(None);
+            }
+            return Err("unterminated regular expression".into());
+        }
     }
     /// The patterns behind a command. `""` alone stands for no argument.
-    fn arguments(&mut self) -> Parsed<Option<Vec<Vec<u8>>>> {
+    fn patterns(&mut self) -> Parsed<Option<Vec<Vec<u8>>>> {
         let mut args: Option<Vec<Vec<u8>>> = None;
-        // Escaped quotes are an argument.
         let mut quotes = false;
         loop {
             self.blank();
             if matches!(self.peek(), None | Some(b'\n' | b'#' | b',' | b':')) {
                 break;
             }
-            if args.is_none() && self.peek() == Some(b'^') {
-                return Err("regular expressions are not supported".into());
-            }
             let start = self.at;
-            let word = self.pattern()?;
+            let word = self.pattern(b",:=# \t\\*?[]!^")?;
             quotes = args.is_none() && self.bytes[start..self.at] == *b"\"\"";
             args.get_or_insert_with(Vec::new).push(word);
         }
         Ok(if quotes { Some(Vec::new()) } else { args })
     }
-    /// One word of a command. Only the escapes that this grammar needs end
-    /// here. The matcher gets the others.
-    fn pattern(&mut self) -> Parsed<Vec<u8>> {
+    /// One word of a command, in which a backslash stands only in front of the
+    /// `special` characters. Those that this grammar needs end here. The matcher
+    /// gets the others.
+    fn pattern(&mut self, special: &[u8]) -> Parsed<Vec<u8>> {
         let start = self.at;
         let mut word = Vec::new();
         while let Some(byte) = self.peek() {
             match byte {
                 b' ' | b'\t' | b'\n' | b',' | b':' | b'#' => break,
-                b'=' => return Err("'=' in a command needs a backslash".into()),
                 b'\\' => {
+                    let next = self.bytes.get(self.at + 1);
+                    if next.is_none_or(|b| !special.contains(b)) {
+                        return Err("syntax error: a backslash was not expected".into());
+                    }
                     let byte = self.escaped()?;
-                    if !b",:=#\\ \t\"".contains(&byte) {
+                    if !b",:=#\\ \t".contains(&byte) {
                         word.push(b'\\');
                     }
                     word.push(byte);
@@ -829,6 +1223,32 @@ impl<'a> Parser<'a> {
         }
         Ok(word)
     }
+}
+
+/// The bytes of a digest in hexadecimal or in base64.
+fn digest(text: &str) -> Option<Vec<u8>> {
+    let hex: Option<Vec<u8>> = (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok())
+        .collect();
+    // Base64 uses more letters, so its text is not taken for hexadecimal.
+    if let Some(hex) = hex.filter(|hex| [28, 32, 48, 64].contains(&hex.len())) {
+        return Some(hex);
+    }
+    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::new();
+    let (mut bits, mut held) = (0u32, 0);
+    for letter in text.trim_end_matches('=').bytes() {
+        let value = LETTERS.iter().position(|&own| own == letter)?;
+        bits = bits << 6 | value as u32;
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            bytes.push((bits >> held) as u8);
+            bits &= (1 << held) - 1;
+        }
+    }
+    Some(bytes)
 }
 
 /// Whether a name has the form of an alias.
