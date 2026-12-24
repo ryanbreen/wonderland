@@ -9,6 +9,7 @@ which lets it read the memory of su. A build that links the C library dynamicall
 that library for each method but SHA-crypt, and a static build refuses them.
 """
 from contextlib import contextmanager
+import ctypes
 import os
 from pathlib import Path
 import shutil
@@ -55,6 +56,13 @@ def quick():
 def made(method, password=GOOD):
     return subprocess.run(["mkpasswd", "-m", method, "-s"], input=password, capture_output=True,
                           check=True).stdout.decode().strip()
+
+
+def bigcrypt(password=GOOD):
+    """mkpasswd has no name for this method, which a setting of 14 characters asks for."""
+    crypt_r = ctypes.CDLL("libcrypt.so.1").crypt_r
+    crypt_r.restype = ctypes.c_char_p
+    return crypt_r(password, b"xY" + b"." * 12, ctypes.create_string_buffer(256 * 1024)).decode()
 
 
 def field(name):
@@ -195,12 +203,40 @@ def test_every_program():
                 assert program(GOOD) and not program(b"First-secret"), (method, name)
             elif name in ("sulogin", "vlock"):
                 continue
-            elif name in ("newgrp", "sg") and method == "descrypt":
-                continue
             else:
                 assert not program(GOOD), (method, name)
             shadow("root", 1, "!")
     assert GOOD.decode() not in log()
+
+
+def test_bigcrypt():
+    """The length of this hash follows the password. So a wrong password gives one
+    of another length, and that must not look like a damaged hash."""
+    quick()
+    stored = bigcrypt()
+    assert len(stored) == 24, stored
+    wrong = (b"First-secret", GOOD[:8], b"x", b"", GOOD * 2)
+    shadow("ua", 1, stored)
+    for typed in (GOOD, *wrong):
+        assert su(typed, ORIGINAL / "su") == (typed == GOOD), typed
+        assert su(typed) == (typed == GOOD and DYNAMIC), typed
+        if typed != GOOD:
+            why = "password" if DYNAMIC else "password-hash-not-supported"
+            assert f"refused:{why} " in log().splitlines()[-1], (typed, log().splitlines()[-1])
+    for name, program in ALL.items():
+        shadow("ua", 1, stored)
+        if DYNAMIC:
+            assert program(GOOD) and not program(b"First-secret") and not program(b"x"), name
+        elif name not in ("sulogin", "vlock"):
+            assert not program(GOOD), name
+        shadow("root", 1, "!")
+    # Another password may be right, unless no build here checks the hash.
+    for hashed in (stored, made("descrypt"), made("bsdicrypt")):
+        shadow("ua", 1, hashed)
+        for ask, *argv in ((ASK, "/usr/bin/sudo", "-k", "id"), (b"Current password: ", "/usr/bin/passwd"),
+                           (b"Password: ", "/usr/bin/chsh", "-s", "/bin/ash")):
+            seen = Terminal(*argv, uid=2001).password(b"x", ask).end()
+            assert (FOREIGN in seen) != DYNAMIC, (hashed, argv, seen)
 
 
 def test_accounts_made_by_debian():
@@ -224,10 +260,11 @@ def test_accounts_made_by_debian():
 
 def test_fields_that_nothing_matches():
     quick()
-    whole = made("yescrypt")
-    damaged = ["$y$", "$y$j9T$", whole[:-1], whole[:-20], whole.rsplit("$", 1)[0], whole + ".", whole[:-2] + "!.",
+    whole, sha256, sha512 = made("yescrypt"), made("sha256crypt"), made("sha512crypt")
+    damaged = [sha256[:-1], sha256[:20], sha512[:-1], sha512 + ".", sha512[:-1] + "-", whole[:-1] + "-",
+               "$y$", "$y$j9T$", whole[:-1], whole[:-20], whole.rsplit("$", 1)[0], whole + ".", whole[:-2] + "!.",
                whole.replace("$j9T$", "$!!!$"), whole.replace("$y$", "$zz$"), whole.replace("$y$", "$Y$"), "$"]
-    for stored in ["", "!", "*", "!!", "!" + whole, "*" + whole, "x", "NP", "*0", *damaged]:
+    for stored in ["", "!", "*", "!!", "!" + whole, "*" + whole, "x", "NP", "*0", bigcrypt()[:-1], *damaged]:
         shadow("ua", 1, stored)
         for typed in (GOOD, b"", stored.encode()):
             assert not su(typed), (stored, typed)
@@ -243,7 +280,7 @@ def test_fields_that_nothing_matches():
     for stored in damaged:
         shadow("root", 1, stored)
         assert b"# " not in Terminal(BINS / "sulogin", "-e").expect(b"cannot be read").send(b"\n").end(1), stored
-    shadow("ua", 1, damaged[2])
+    shadow("ua", 1, whole[:-1])
     for ask, *argv in ((ASK, "/usr/bin/sudo", "id"), (b"Current password: ", "/usr/bin/passwd"),
                        (b"Password: ", "/usr/bin/chsh", "-s", "/bin/ash")):
         assert FOREIGN in Terminal(*argv, uid=2001).password(GOOD, ask).end(), argv

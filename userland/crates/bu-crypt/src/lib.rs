@@ -75,7 +75,9 @@ pub fn check(stored: &[u8], password: &[u8]) -> Checked {
         }
         // crypt(5): the whole hash is the setting that makes it again.
         Some(By::System) => match libcrypt::crypt(password, stored) {
-            Ok(made) if made.0.len() == stored.len() => (same(&made.0, stored), Some(By::System)),
+            Ok(made) if made.0.len() == stored.len() || is_bigcrypt(stored) => {
+                (same(&made.0, stored), Some(By::System))
+            }
             // The stored hash is cut short, or has more behind it.
             Ok(_) | Err(Refusal::Setting) => (false, None),
             Err(Refusal::Phrase) => (false, Some(By::System)),
@@ -85,8 +87,8 @@ pub fn check(stored: &[u8], password: &[u8]) -> Checked {
     Checked { matches, by }
 }
 
-/// Whether some password could match the field. This hashes one with the
-/// system's library, so it takes as long as a check does.
+/// Whether some password could match the field, as far as its form tells. This
+/// may hash one with the system's library, and then takes as long as a check.
 pub fn can_check(stored: &[u8]) -> bool {
     match maker(stored) {
         Some(By::Own) => true,
@@ -101,30 +103,53 @@ pub const UNCHECKED: &str =
 
 /// Whether the field looks like a hash, also one that nobody here can check.
 pub fn is_hash(stored: &[u8]) -> bool {
-    stored.starts_with(b"$") || maker(stored).is_some()
+    stored.starts_with(b"$") || is_des(stored)
 }
 
-/// Who would check this field. crypt(5) gives the form of each method's hash,
-/// and the characters that none of them has.
+/// Who would check this field. A field that is no whole hash has nobody, as
+/// far as its form tells.
 fn maker(stored: &[u8]) -> Option<By> {
     if stored.starts_with(b"$5$") || stored.starts_with(b"$6$") {
-        return Some(By::Own);
+        return own_setting(stored).map(|_| By::Own);
     }
+    // crypt(5): the characters that no hash has, and those of its last part.
     let printable = |b: &u8| b.is_ascii_graphic() && !b":;*!\\".contains(b);
-    let digits = |text: &[u8]| text.iter().all(|b| ALPHABET.contains(b));
     let known = match stored {
-        [b'$', rest @ ..] => rest.iter().all(printable),
-        // BSDI's extended DES.
-        [b'_', rest @ ..] => rest.len() == 19 && digits(rest),
-        // Traditional DES, and bigcrypt.
-        _ => (13..=178).contains(&stored.len()) && digits(stored),
+        [b'$', rest @ ..] => {
+            rest.iter().all(printable) && rest.rsplit(|&b| b == b'$').next().is_some_and(digits)
+        }
+        _ => is_des(stored),
     };
     (known && libcrypt::LOADS).then_some(By::System)
 }
 
-/// The setting of a SHA-crypt hash is what comes before its last `$`.
+fn digits(text: &[u8]) -> bool {
+    text.iter().all(|b| ALPHABET.contains(b))
+}
+
+/// The three forms that crypt(5) gives for DES: BSDI's, the traditional one,
+/// and bigcrypt.
+fn is_des(stored: &[u8]) -> bool {
+    match stored {
+        [b'_', rest @ ..] => rest.len() == 19 && digits(rest),
+        _ => stored.len() == 13 && digits(stored) || is_bigcrypt(stored),
+    }
+}
+
+/// A bigcrypt hash has 2 characters of salt, and 11 for each 8 characters of
+/// the password, up to 128. So its length depends on the password, and a hash of
+/// another length says that the password is wrong, not that the hash is damaged.
+/// The library takes one of 13 characters for traditional DES.
+fn is_bigcrypt(stored: &[u8]) -> bool {
+    (24..=178).contains(&stored.len()) && (stored.len() - 2) % 11 == 0 && digits(stored)
+}
+
+/// The setting of a whole SHA-crypt hash, which is what comes before its last
+/// `$`. After it are 43 characters for SHA256, and 86 for SHA512.
 fn own_setting(stored: &[u8]) -> Option<&str> {
-    std::str::from_utf8(stored).ok()?.rsplit_once('$').map(|(setting, _)| setting)
+    let (setting, hash) = std::str::from_utf8(stored).ok()?.rsplit_once('$')?;
+    let length = if parse(setting).ok()?.bits == 256 { 43 } else { 86 };
+    (hash.len() == length && digits(hash.as_bytes())).then_some(setting)
 }
 
 /// Compare each byte, so the time does not tell where the two differ.
@@ -133,10 +158,14 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, differ) == 0
 }
 
-pub fn crypt(password: &[u8], setting: &str) -> Result<String, &'static str> {
-    if password.len() > MAX_PASSWORD || password.contains(&0) {
-        return Err("invalid password length or NUL");
-    }
+/// What a SHA-crypt setting says.
+struct Setting<'a> {
+    bits: usize,
+    rounds: u32,
+    salt: &'a [u8],
+}
+
+fn parse(setting: &str) -> Result<Setting<'_>, &'static str> {
     let (bits, tail) = if let Some(t) = setting.strip_prefix("$5$") {
         (256, t)
     } else if let Some(t) = setting.strip_prefix("$6$") {
@@ -155,10 +184,18 @@ pub fn crypt(password: &[u8], setting: &str) -> Result<String, &'static str> {
     } else {
         (5000, tail)
     };
-    if !(1..=16).contains(&salt.len()) || !salt.as_bytes().iter().all(|b| ALPHABET.contains(b)) {
+    let salt = salt.as_bytes();
+    if !(1..=16).contains(&salt.len()) || !digits(salt) {
         return Err("invalid salt");
     }
-    let salt = salt.as_bytes();
+    Ok(Setting { bits, rounds, salt })
+}
+
+pub fn crypt(password: &[u8], setting: &str) -> Result<String, &'static str> {
+    if password.len() > MAX_PASSWORD || password.contains(&0) {
+        return Err("invalid password length or NUL");
+    }
+    let Setting { bits, rounds, salt } = parse(setting)?;
     let start = || bu_hash::new("sha2", Some(bits)).expect("fixed SHA-2 size");
     let mut a = start();
     a.update(password);
@@ -258,6 +295,12 @@ mod tests {
         b"$6$KGgCXse6NbBAv8e/$LbwP4CZoJKaSMSrwZhpJcxDBONeLLCRNLyEDmsjG2Xbsw.CI3JemlzR8Ok9urq6kAZiyuBk33EbqHeVDo4qxN0",
         b"$5$LPYQlCCVPRw7WlJU$EPxTRHuFTwE3mUip6fi51wweFVemA14hsFPHwfrCg49",
     ];
+    /// bigcrypt from crypt_r(3) of the same library: `first-secret`, and 128
+    /// characters, which are `first-secret` again and again.
+    const BIGCRYPT: [&[u8]; 2] = [
+        b"xYSrLTdUgwAjAH0zD0v57iI.",
+        b"xYSrLTdUgwAjAlnfOZU6ZJLg6.NcNWPbYN./1L.OlJKHCchAXkxJmzUqUBRacvIeXdes6xv/diFf3kwNNwV6zwCTgwqeY9sE5B4S.lWR45fcTdSE5bLG4FI8Zbk1FuujT1.Yjo.VbY6fODz/UC83JvNbJYtgTflzOLgrmGkvkpTERuhJ.s",
+    ];
     const NOBODY: Checked = Checked { matches: false, by: None };
 
     #[test]
@@ -285,6 +328,44 @@ mod tests {
             assert_eq!(can_check(hash), there, "{shown}");
             // Too long for the library, which says nothing about the hash.
             assert_eq!(check(hash, &[b'a'; 1024]), Checked { matches: false, by }, "{shown}");
+        }
+    }
+
+    /// The length of what the library makes follows the typed password here.
+    #[test]
+    fn a_password_of_another_length_is_wrong_and_the_hash_is_whole() {
+        let there = libcrypt::crypt(b"", b"ab").is_ok();
+        let by = there.then_some(By::System);
+        let long = b"first-secret".repeat(11);
+        for (hash, right) in [(BIGCRYPT[0], &long[..12]), (BIGCRYPT[1], &long[..128])] {
+            assert!(can_check(hash) == there && is_hash(hash));
+            assert_eq!(check(hash, right), Checked { matches: there, by });
+            for wrong in [&b""[..], &long[..8], &long[..11], &long[..13], &long[..24], &long[..100]] {
+                assert_eq!(check(hash, wrong), Checked { matches: false, by }, "{wrong:?}");
+            }
+            for end in [14, 20, hash.len() - 1] {
+                assert!(!can_check(&hash[..end]) && !is_hash(&hash[..end]), "{end}");
+            }
+        }
+    }
+
+    /// A program that locks a terminal asks can_check first.
+    #[test]
+    fn a_damaged_hash_cannot_be_checked() {
+        for hash in SYSTEM.into_iter().chain(OWN) {
+            let end = hash.len();
+            for cut in [end - 1, end - 2, end - 9] {
+                assert!(!can_check(&hash[..cut]), "{:?}", &hash[..cut]);
+                assert_eq!(check(&hash[..cut], b"first-secret"), NOBODY);
+            }
+            assert!(!can_check(&[hash, b"."].concat()));
+            // A character that no hash has there.
+            assert!(!can_check(&[&hash[..end - 1], b"-"].concat()));
+        }
+        let tail = OWN[0].rsplit(|&b| b == b'$').next().unwrap();
+        for setting in ["$6$$", "$6$rounds=999$salt$", "$6$rounds=05000$salt$", "$6$rounds=5000$",
+                        "$6$seventeen-letters$", "$6$salt$more$", "$5$salt$"] {
+            assert!(!can_check(&[setting.as_bytes(), tail].concat()), "{setting}");
         }
     }
 

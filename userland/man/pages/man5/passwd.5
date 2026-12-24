@@ -46,6 +46,8 @@ when another account or another field changes.
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock
 check a typed password. They check SHA512 with their own code everywhere. SHA256
 ($5$) too, though off Linux only chfn, chsh, newgrp, passwd, and sg take it.
+The salt of such a hash can have letters, digits, dots, and slashes, as passwd
+makes it. A hash with another character in its salt counts as damaged.
 .PP
 For every other method that crypt(5) names, such as the yescrypt ($y$) that
 Debian's passwd writes, bcrypt, or MD5, they ask the system's libcrypt on Linux,
@@ -71,7 +73,10 @@ them. In any other command, the library is not loaded while LD_LIBRARY_PATH is
 set, even to nothing, and the password is refused.
 .PP
 A field that is empty, that starts with ! or *, or that holds a damaged hash
-matches no password.
+matches no password. A hash that is too short, too long, or has a character that
+its method does not use is known to be damaged. sulogin does not ask for the
+password then, and vlock does not lock unless it can check another one. A
+character that was changed to another one that the method uses is not noticed.
 .SH EDITS
 The commands that change accounts write back every other line as it was,
 also a line that is no record. The new files keep the owner, the group, and the
