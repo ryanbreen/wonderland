@@ -1,0 +1,5 @@
+kern  :info  : boot: online
+kern  :err   : disk: failed
+               continued
+daemon:warn  : service: warn
+user  :info  : hello

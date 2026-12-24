@@ -57,3 +57,5 @@ follow-file	refused-name	macos
 color-equals	run	unprivileged
 color-equals-bad	run	unprivileged
 color-equals	refused-name	macos
+format-none	run	unprivileged
+format-none	refused-name	macos

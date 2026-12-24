@@ -75,7 +75,7 @@ Read the kernel log or change its console settings.
   -e --reltime           mark minute changes and intervening intervals
   -d --show-delta        show elapsed seconds between messages
   -t --notime            omit timestamps
-     --time-format FMT   raw, ctime, reltime, iso or delta (repeatable)
+     --time-format FMT   raw, ctime, reltime, iso, delta (repeatable), or notime
   -H --human             relative timestamps, terminal colors and paging
   -P --nopager           write directly to stdout
   -L --color[=WHEN]      auto, always or never
@@ -248,7 +248,7 @@ impl<'a> Options<'a> {
         };
         let human = has("human");
         let delta = has("show-delta");
-        let notime = has("notime");
+        let mut notime = has("notime");
         let mut color = None;
         for opt in parsed.options {
             let v = opt.value.unwrap_or_default();
@@ -315,6 +315,7 @@ impl<'a> Options<'a> {
                 }
                 "ctime" => fmt = Some(Ctime),
                 "reltime" => fmt = Some(Rel),
+                "time-format" if v == "notime" => notime = true,
                 "time-format" => {
                     fmt = Some(match v.as_bytes() {
                         b"raw" => Raw,
