@@ -18,6 +18,7 @@ mod logfile;
 mod notice;
 mod request;
 mod stamp;
+mod tape;
 mod wait;
 
 use bu_accounts::{self as accounts, parse, parse::PasswordAge, Account, Database};
@@ -55,7 +56,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -344,6 +345,8 @@ struct Permit {
     directory: Option<Vec<u8>>,
     /// The seconds that the command may take, where 0 has no end.
     timeout: u32,
+    /// The streams that go into a log.
+    logs: [bool; 5],
     /// What each rule says about the file.
     digests: Vec<Rc<Vec<Digest>>>,
 }
@@ -954,21 +957,37 @@ impl Call<'_> {
         if !self.defaults.umask_set {
             umask = self.defs.session_umask(root(), &target.account, umask);
         }
+        // Before the log has files that the command does not get either.
+        self.close()?;
+        let words = [&[arg0.clone()], &args[..]].concat();
+        let scene = tape::Scene {
+            target: &target,
+            group: group.as_ref(),
+            path: &path,
+            words: &words,
+            env: &env,
+        };
+        let tape = self.tape(db, &permit, &scene)?;
+        // Nothing follows in the log of a command that does not start.
+        let over = |status| {
+            self.untape(tape.as_deref());
+            status
+        };
         self.regroup(&mut target.account, group);
-        self.allowed()?;
+        self.allowed().map_err(over)?;
         if request.background {
             match shell::fork()
-                .map_err(|e| fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()]))?
+                .map_err(|e| over(fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()])))?
             {
                 Fork::Parent(_) => return Ok(0),
                 Fork::Child => {}
             }
         }
-        self.close()?;
         let tell = |end| {
+            self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
         };
-        let (file, _open) = self.open(path, &permit.digests)?;
+        let (file, _open) = self.open(path, &permit.digests).map_err(over)?;
         let start = Start {
             name: name(),
             account: &target.account,
@@ -984,23 +1003,27 @@ impl Call<'_> {
             greet: None,
             noexec: permit.noexec,
             shell_scripts: true,
-            ended: (self.defaults.mail_always || self.defaults.log_exit_status).then_some(&tell),
+            tape: tape.as_ref(),
+            ended: Some(&tell),
         };
-        let wanted = self.defaults.use_pty;
+        // What goes over the terminal can only get into a log on another one.
+        let wanted = self.defaults.use_pty || tape.is_some();
+        let waits = self.defaults.mail_always || self.defaults.log_exit_status || tape.is_some();
         match job::terminal().filter(|_| wanted) {
-            Some(tty) => Ok(start.run(Session::Job(tty, !request.background))),
-            None if start.ended.is_some() || start.timeout.is_some() => {
-                let run = || {
-                    start.run(Session::Same);
+            Some(tty) => Ok(over(start.run(Session::Job(tty, !request.background)))),
+            None if waits || start.timeout.is_some() => {
+                let run = |taps| {
+                    start.run(Session::Taped(taps));
                     1
                 };
-                let end = wait::stand_by(run, start.timeout)
-                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?
-                    .end;
-                if let Some(tell) = start.ended {
-                    tell(end);
+                let failed = |e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]);
+                let ran = wait::stand_by(run, start.timeout, start.tape);
+                let job::Outcome { end, lost, .. } = ran.map_err(|e| over(failed(e)))?;
+                tell(end);
+                match lost {
+                    Some(why) => Err(fail(&[why.as_bytes()])),
+                    None => end.or_else(|sig| input::die(sig)),
                 }
-                end.or_else(|sig| input::die(sig))
             }
             None => {
                 // This returns only when the command could not start.
@@ -1134,6 +1157,7 @@ impl Call<'_> {
             dir: here.into_os_string().into_encoded_bytes(),
             target: target.person.name.clone(),
             group: group.map(|(name, _)| name.clone()),
+            log: None,
             set: self.request.set.clone(),
             command,
         });
@@ -1204,6 +1228,7 @@ impl Call<'_> {
                 follow: grant.follow(&self.defaults),
                 directory: grant.directory(&self.defaults).map(<[u8]>::to_vec),
                 timeout: grant.timeout(&self.defaults),
+                logs: grant.logs(&self.defaults),
                 digests: grant.digests.into_iter().cloned().collect(),
             });
         }

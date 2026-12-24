@@ -472,6 +472,7 @@ const COMMANDS: &[Command] = &[
     ("su", "su", Pipe::Ignore, su::main),
     ("sudo", "sudo", Pipe::Ignore, sudo::main),
     ("sudoedit", "sudo", Pipe::Ignore, sudoedit::main),
+    ("sudoreplay", "sudoreplay", Pipe::Ignore, sudoreplay::main),
     ("sulogin", "sulogin", Pipe::Ignore, sulogin::main),
     ("sum", "sum", Pipe::Default, sum::main),
     ("swaplabel", "swaplabel", Pipe::Inherit, swaplabel::main),

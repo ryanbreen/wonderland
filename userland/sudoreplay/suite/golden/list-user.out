@@ -1,0 +1,2 @@
+Sep  9 01:46:40 2001 : al : TTY=tty1 ; CWD=/home/al ; USER=root ; TSID=000001 ; COMMAND=/bin/ls -l one
+Mar 13 07:06:40 2011 : al : TTY=unknown ; CWD=/ ; USER=bo ; TSID=alan/00/0A ; COMMAND=/bin/cat
