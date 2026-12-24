@@ -670,6 +670,7 @@ impl Troff<'_> {
             self.man_strings();
         }
         if std::mem::take(&mut self.choosing) || changed {
+            self.manual_fonts();
             self.env.hyphenation = self.man_state().hyphenation;
             for name in MACROS {
                 self.names.insert((*name).into(), Name::Man(name));

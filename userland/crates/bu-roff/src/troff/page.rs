@@ -3,10 +3,10 @@
 use super::{
     input::{Item, Kind, Text},
     layout::{width, Partial, Style},
-    tty::Cell,
+    tty::{joined, Cell, DOWN, LEFT, RIGHT, UP},
     Fault, Node, Troff, HORIZONTAL, VERTICAL,
 };
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 
 /// The page itself, below every diversion.
 #[derive(Debug, Default)]
@@ -25,6 +25,8 @@ pub(crate) struct Top {
     /// negative, and macro names.
     pub traps: Vec<(i64, String)>,
     pub cells: Vec<Cell>,
+    /// The arms of the lines that `\D` drew, by row and column.
+    pub lines: BTreeMap<(i64, i64), u8>,
 }
 
 #[derive(Debug)]
@@ -38,6 +40,17 @@ pub(crate) struct Diversion {
     /// `.box`: the partial line outside, which stays there.
     pub outside: Option<Partial>,
     pub mark: i64,
+    /// `.ns` outside, which holds again at the end.
+    pub no_space: bool,
+}
+
+/// The row of a position. One halfway between two rows belongs to the lower one.
+fn row_of(v: i64) -> i64 {
+    (v + VERTICAL / 2).div_euclid(VERTICAL)
+}
+
+fn column_of(h: i64) -> i64 {
+    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0)
 }
 
 /// How many traps may run inside one another.
@@ -214,6 +227,7 @@ impl Troff<'_> {
         let spacing = self.env.spacing;
         let below = below + (self.env.line_spacing - 1).max(0) * spacing;
         if let Some(d) = self.diversions.last_mut() {
+            self.top.no_space = false;
             d.width = d.width.max(width(&nodes));
             d.items
                 .extend(nodes.into_iter().map(|n| Item::Node(Rc::new(n))));
@@ -251,6 +265,10 @@ impl Troff<'_> {
                     }
                 }
                 Node::Raise(n) => v -= n,
+                Node::Draw(across, down) => {
+                    self.draw_line((h, v), (h + across, v + down));
+                    v += down;
+                }
                 Node::Over(parts, width) => {
                     for part in parts {
                         let at = h + super::quantum((width - part.width()) / 2, HORIZONTAL);
@@ -283,20 +301,50 @@ impl Troff<'_> {
         (h, v)
     }
 
+    /// Draw a line across or down, both ends included. A terminal has no others.
+    fn draw_line(&mut self, from: (i64, i64), to: (i64, i64)) {
+        if from.0 != to.0 && from.1 != to.1 {
+            return;
+        }
+        let place = |(h, v): (i64, i64)| (row_of(v), column_of(h));
+        let ((top, left), (bottom, right)) = (
+            place((from.0.min(to.0), from.1.min(to.1))),
+            place((from.0.max(to.0), from.1.max(to.1))),
+        );
+        if top < 1 {
+            self.say("error: output above first line discarded");
+        }
+        // What is above or below the page does not print.
+        let last = self.top.length / VERTICAL;
+        for row in top.max(1)..=bottom.min(last) {
+            for column in left..=right {
+                let mut arms = 0;
+                for (there, arm) in [
+                    (row > top, UP),
+                    (row < bottom, DOWN),
+                    (column > left, LEFT),
+                    (column < right, RIGHT),
+                ] {
+                    arms |= if there { arm } else { 0 };
+                }
+                *self.top.lines.entry((row, column)).or_default() |= arms;
+            }
+        }
+    }
+
     fn cell(&mut self, h: i64, v: i64, text: Rc<str>, mut style: Style, link: bool) {
         if !self.colors {
             style.color = None;
             style.fill = None;
         }
-        // A position halfway between two rows belongs to the lower one.
-        let row = (v + VERTICAL / 2).div_euclid(VERTICAL);
+        let row = row_of(v);
         if row < 1 {
             self.say("error: output above first line discarded");
             return;
         }
         self.top.cells.push(Cell {
             row,
-            column: (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0),
+            column: column_of(h),
             text,
             style,
             link,
@@ -305,7 +353,19 @@ impl Troff<'_> {
 
     /// Print the page so far.
     pub(crate) fn flush_page(&mut self) {
-        let mut cells = std::mem::take(&mut self.top.cells);
+        // Lines come before the text over them.
+        let device = self.settings.device;
+        let mut cells: Vec<Cell> = std::mem::take(&mut self.top.lines)
+            .into_iter()
+            .map(|((row, column), arms)| Cell {
+                row,
+                column,
+                text: joined(arms, device).to_string().into(),
+                style: Style::default(),
+                link: false,
+            })
+            .collect();
+        cells.append(&mut self.top.cells);
         let wanted = self.settings.pages.is_empty()
             || self
                 .settings
@@ -349,6 +409,7 @@ impl Troff<'_> {
         let Some(d) = self.diversions.pop() else {
             return;
         };
+        self.top.no_space = d.no_space;
         if let Some(outside) = d.outside {
             self.env.partial = outside;
         }

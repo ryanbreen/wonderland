@@ -4,15 +4,10 @@ use super::{
     input::{text, Item, Kind},
     layout::{quantum, width, Glyph, Partial, Style},
     page::Diversion,
-    Device, Fault, Node, Troff, HORIZONTAL, VERTICAL,
+    tty::{joined, DOWN, LEFT, RIGHT, UP},
+    Fault, Node, Troff, HORIZONTAL, VERTICAL,
 };
 use std::collections::HashMap;
-
-/// The arms of a line in one character's place.
-const UP: u8 = 1;
-const DOWN: u8 = 2;
-const LEFT: u8 = 4;
-const RIGHT: u8 = 8;
 
 /// The most columns or lines that one number in a table can ask for. No page
 /// needs as many, and each takes memory.
@@ -630,8 +625,8 @@ impl Troff<'_> {
             trap: None,
             outside: None,
             mark: 0,
+            no_space: std::mem::take(&mut self.top.no_space),
         });
-        let no_space = std::mem::replace(&mut self.top.no_space, false);
         let depth = self.diversions.len();
         let fonts = (self.env.font, self.env.previous_font);
         if let Some(font) = &key.font {
@@ -643,8 +638,11 @@ impl Troff<'_> {
         while self.diversions.len() > depth {
             self.end_diversion();
         }
-        let items = self.diversions.pop().map_or(vec![], |d| d.items);
-        self.top.no_space = no_space;
+        let mut items = vec![];
+        if let Some(d) = self.diversions.pop() {
+            self.top.no_space = d.no_space;
+            items = d.items;
+        }
         let from_left = self.env.from_left;
         self.env = outside;
         self.env.from_left = from_left;
@@ -1128,31 +1126,7 @@ impl Troff<'_> {
     }
 
     fn line_piece(&self, arms: u8) -> Node {
-        let across = arms & (LEFT | RIGHT) != 0;
-        let along = arms & (UP | DOWN) != 0;
-        let c = if self.settings.device != Device::Utf8 {
-            match (across, along) {
-                (true, true) => '+',
-                (true, false) => '-',
-                _ => '|',
-            }
-        } else {
-            match (across, along) {
-                (true, false) => '─',
-                (false, true) => '│',
-                _ => match arms {
-                    a if a == DOWN | RIGHT => '┌',
-                    a if a == DOWN | LEFT => '┐',
-                    a if a == UP | RIGHT => '└',
-                    a if a == UP | LEFT => '┘',
-                    a if a == UP | DOWN | RIGHT => '├',
-                    a if a == UP | DOWN | LEFT => '┤',
-                    a if a == DOWN | LEFT | RIGHT => '┬',
-                    a if a == UP | LEFT | RIGHT => '┴',
-                    _ => '┼',
-                },
-            }
-        };
+        let c = joined(arms, self.settings.device);
         Node::Glyph(Glyph {
             text: c.to_string().into(),
             width: HORIZONTAL,

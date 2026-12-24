@@ -353,7 +353,9 @@ impl Troff<'_> {
             ".fam" => return Some("T".into()),
             ".tabs" => return Some(env.tabs.to_string()),
             ".trap" => return Some(self.next_trap().map_or(String::new(), |(_, n)| n)),
-            ".d" => flow.map_or(self.top.position, |d| d.position),
+            // Before the first page begins, the position is above it.
+            ".d" if flow.is_none() && !self.top.started => -1,
+            ".d" => self.position_now(),
             ".h" => flow.map_or(self.top.high, |d| d.position),
             ".t" => self.to_trap(),
             ".p" => self.top.length,

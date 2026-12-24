@@ -1,6 +1,6 @@
 //! Terminal output: rows of characters, with bold, underlining, and color as
 //! ECMA-48 sequences or as overstrikes.
-use super::{layout::Style, Font, Settings};
+use super::{layout::Style, Device, Font, Settings};
 use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Debug)]
@@ -11,6 +11,36 @@ pub(crate) struct Cell {
     pub style: Style,
     /// The text is a hyperlink's control sequence, which takes no room.
     pub link: bool,
+}
+
+/// The arms of a line in one character's place.
+pub(crate) const UP: u8 = 1;
+pub(crate) const DOWN: u8 = 2;
+pub(crate) const LEFT: u8 = 4;
+pub(crate) const RIGHT: u8 = 8;
+
+/// The character for the lines that meet in one place. A point has no arms.
+pub(crate) fn joined(arms: u8, device: Device) -> char {
+    let across = arms & (LEFT | RIGHT) != 0;
+    let along = arms & (UP | DOWN) != 0;
+    match (across, along) {
+        (true, false) if device == Device::Utf8 => '─',
+        (false, true) if device == Device::Utf8 => '│',
+        (true, false) => '-',
+        (false, true) => '|',
+        _ if device != Device::Utf8 => '+',
+        _ => match arms {
+            a if a == DOWN | RIGHT => '┌',
+            a if a == DOWN | LEFT => '┐',
+            a if a == UP | RIGHT => '└',
+            a if a == UP | LEFT => '┘',
+            a if a == UP | DOWN | RIGHT => '├',
+            a if a == UP | DOWN | LEFT => '┤',
+            a if a == DOWN | LEFT | RIGHT => '┬',
+            a if a == UP | LEFT | RIGHT => '┴',
+            _ => '┼',
+        },
+    }
 }
 
 struct Line<'a> {
@@ -201,7 +231,7 @@ pub(crate) fn render(cells: &[Cell], rows: i64, settings: &Settings, out: &mut V
             line.out += "\x1b[0m";
         }
         line.out.push('\n');
-        if settings.device == super::Device::Latin1 {
+        if settings.device == Device::Latin1 {
             out.extend(line.out.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
         } else {
             out.extend_from_slice(line.out.as_bytes());
