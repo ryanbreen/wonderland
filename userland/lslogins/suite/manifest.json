@@ -146,6 +146,38 @@
       ],
       "fixture": "accounts",
       "source": "gnu"
+    },
+    {
+      "id": "two-users",
+      "argv": [
+        "-R",
+        "db",
+        "alpha",
+        "beta"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "unknown-user",
+      "argv": [
+        "-R",
+        "db",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
+    },
+    {
+      "id": "unknown-format",
+      "argv": [
+        "-R",
+        "db",
+        "--time-format",
+        "bogus"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

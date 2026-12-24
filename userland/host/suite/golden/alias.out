@@ -1,0 +1,9 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+alias.test is an alias for www.test.
+www.test has address 192.0.2.1
+www.test has address 192.0.2.2
+www.test has IPv6 address 2001:db8::1

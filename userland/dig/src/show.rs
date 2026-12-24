@@ -1,9 +1,9 @@
 //! Messages as dig shows them: the header, the EDNS record's options, and
 //! the sections.
-use crate::{
-    options::{opcode_name, prefix_address, Lookup, Session},
-    text::{duration, question, rcode, rdata, record, Layout},
-    wire::{grouped, name_text, type_name, Message, Reader, Record, SOA},
+use crate::options::{prefix_address, Lookup, Session};
+use bu_dns::{
+    text::{self, duration, question, rdata, record, Layout},
+    wire::{grouped, name_text, type_name, Message, Question, Reader, Record, SOA},
 };
 use std::fmt::Write;
 
@@ -191,40 +191,8 @@ fn edns(opt: &Record, sent: Option<&[u8]>, padded: bool) -> String {
     out
 }
 fn header(m: &Message, sending: bool) -> String {
-    let mut out = String::from(if sending {
-        ";; Sending:\n"
-    } else {
-        ";; Got answer:\n"
-    });
-    let _ = write!(
-        out,
-        ";; ->>HEADER<<- opcode: {}, status: {}, id: {}\n;; flags:",
-        opcode_name(m.opcode()),
-        rcode(m.rcode()),
-        m.id
-    );
-    let names = [
-        (0x8000, "qr"),
-        (0x400, "aa"),
-        (0x200, "tc"),
-        (0x100, "rd"),
-        (0x80, "ra"),
-        (0x20, "ad"),
-        (0x10, "cd"),
-    ];
-    for (bit, name) in names {
-        if m.flags & bit != 0 {
-            let _ = write!(out, " {name}");
-        }
-    }
-    if m.flags & 0x40 != 0 {
-        out += "; MBZ: 0x4";
-    }
-    let [asked, answers, authority, additional] = m.counts;
-    let _ = writeln!(
-        out,
-        "; QUERY: {asked}, ANSWER: {answers}, AUTHORITY: {authority}, ADDITIONAL: {additional}"
-    );
+    let title = if sending { "Sending" } else { "Got answer" };
+    let mut out = format!(";; {title}:\n{}", text::header(m));
     if !sending && m.flags & 0x180 == 0x100 {
         out += ";; WARNING: recursion requested but not available\n";
     }
@@ -267,7 +235,7 @@ pub fn message(
         false => lines,
     };
     if l.question && (sending || !m.questions.is_empty()) {
-        let line = |q: &crate::wire::Question| {
+        let line = |q: &Question| {
             format!(";{}\n", question(&q.name, q.ty, q.class, &l.style))
         };
         out += &section(titles[0], m.questions.iter().map(line).collect());
@@ -325,22 +293,6 @@ pub fn short(m: &Message, l: &Lookup, s: &Session, after: &str, ordered: bool) -
             let _ = write!(out, "{} ", type_name(r.ty));
         }
         let _ = writeln!(out, "{}{after}", rdata(r, &layout));
-    }
-    out
-}
-/// A message that could not be read.
-pub fn packet(bytes: &[u8], why: &str) -> String {
-    let mut out = format!(";; Got bad packet: {why}\n{} bytes\n", bytes.len());
-    for line in bytes.chunks(16) {
-        let hex: String = line.iter().map(|b| format!("{b:02x} ")).collect();
-        let text = line.iter().map(|b| {
-            if b.is_ascii_graphic() {
-                char::from(*b)
-            } else {
-                '.'
-            }
-        });
-        let _ = writeln!(out, "{hex:<48}         {}", text.collect::<String>());
     }
     out
 }

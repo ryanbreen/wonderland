@@ -141,7 +141,10 @@
       "tree": [
         "db/etc/subuid",
         "db/etc/subgid"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "same-id",
@@ -156,7 +159,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "shared-id",
@@ -174,7 +180,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "aging",
@@ -215,7 +224,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "bad-date",
@@ -230,7 +242,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "bad-name",
@@ -243,7 +258,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "linked-home",

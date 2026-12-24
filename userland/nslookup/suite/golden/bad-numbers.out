@@ -1,0 +1,13 @@
+invalid timeout 'x': not a valid number
+invalid tries '-1': not a valid number
+invalid port '65536': out of range
+Server:		{loopback}
+Address:	{loopback}#29461
+
+Name:	www.test
+Address: 192.0.2.1
+Name:	www.test
+Address: 192.0.2.2
+Name:	www.test
+Address: 2001:db8::1
+

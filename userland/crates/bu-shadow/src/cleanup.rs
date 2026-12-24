@@ -18,7 +18,7 @@ fn watch(root: &Path, mut reader: io::PipeReader, staged: bool) -> Result<()> {
     }
     fs::File::open(root.join("etc"))
         .and_then(|f| f.sync_all())
-        .map_err(ioerr)
+        .map_err(|e| ioerr(e).into())
 }
 
 /// For an operation that publishes without a journal. The cleaner removes its
@@ -44,7 +44,7 @@ fn with_cleaner(root: &Path, operation: impl FnOnce() -> Result<()>, staged: boo
     drop(reader);
     // A foreground process group signal must not kill the cleaner alongside
     // the writer. Establish its group before the first scratch creation.
-    let ready = shell::set_group(pid, 0).map_err(ioerr);
+    let ready = shell::set_group(pid, 0).map_err(|e| ioerr(e).into());
     let result = ready.and_then(|_| operation());
     if result.is_ok() {
         let _ = writer.write_all(b".");

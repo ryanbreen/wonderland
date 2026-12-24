@@ -1,0 +1,26 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+Name:	www.test
+Address: 192.0.2.1
+Name:	www.test
+Address: 192.0.2.2
+Name:	www.test
+Address: 2001:db8::1
+Server:		{loopback}
+Address:	{loopback}#29461
+
+test	mail exchanger = 10 mail.test.
+Server:		{loopback}
+Address:	{loopback}#29461
+
+1.2.0.192.in-addr.arpa	name = www.test.
+Server:		{loopback}
+Address:	{loopback}#29461
+
+** server can't find none.test: NXDOMAIN
+Server:		{loopback}
+Address:	{loopback}#29461
+
+machine.test	hinfo = "ARM64" "Breenix!"
+

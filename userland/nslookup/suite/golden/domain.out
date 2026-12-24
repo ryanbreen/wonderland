@@ -1,0 +1,10 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+Name:	www.test
+Address: 192.0.2.1
+Name:	www.test
+Address: 192.0.2.2
+Name:	www.test
+Address: 2001:db8::1
+

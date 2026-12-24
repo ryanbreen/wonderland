@@ -1,0 +1,136 @@
+//! Why a command stopped. The kind of a failure gives the exit status, and its
+//! words are for the reader only, so new words never change a status.
+use std::fmt::{self, Display};
+
+pub(crate) type Result<T, E = Failure> = std::result::Result<T, E>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Anything without a status of its own.
+    Other,
+    /// An option that the command does not have, or one without its value.
+    Option,
+    /// Options or operands that do not go together, or a wrong number of them.
+    Combination,
+    /// A value that an option, or a field of an account, cannot have.
+    Value,
+    /// A name that a new account cannot have.
+    Login,
+    /// The user or the group does not exist, or is not where it is looked for.
+    Missing,
+    /// The user or the group exists.
+    Exists,
+    /// The user or group ID is taken.
+    IdTaken,
+    /// The account or the group is in use.
+    InUse,
+    /// A new member of a group does not exist.
+    Member,
+    /// The databases changed, and some files of the account did not.
+    Files,
+    /// Another program has the account files.
+    Busy,
+    /// The input ended before an answer.
+    Ended,
+    /// The status that the manual of the one command concerned gives.
+    Status(u8),
+}
+impl Kind {
+    pub(crate) fn with(self, text: impl Into<String>) -> Failure {
+        Failure {
+            kind: self,
+            text: text.into(),
+            whole: false,
+        }
+    }
+    /// The status of a command that stopped with this kind of failure.
+    pub(crate) fn status(self, tool: &str) -> u8 {
+        use Kind::*;
+        match (tool, self) {
+            (_, Status(status)) => status,
+            // deluser, addgroup, and delgroup give every status of their own,
+            // and 82 for a refusal by what they share with userdel.
+            ("addgroup" | "delgroup" | "deluser", _) => super::commands::deluser::FAILED,
+            // The manuals of these have no other status for a failure.
+            ("lslogins" | "newgrp" | "newusers" | "sg", _) => 1,
+            ("pwck" | "grpck", Option | Combination) => 1,
+            // The files have an entry that is wrong.
+            ("pwck" | "grpck", _) => 2,
+            ("adduser", Option | Combination) => 51,
+            ("chage", Value) => 2,
+            ("passwd", Option | Value) => 6,
+            ("passwd", Busy) => 5,
+            ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,
+            ("gpasswd", Missing) => 3,
+            ("useradd", Login) => 19,
+            (_, Option | Combination) => 2,
+            (_, Value | Login) => 3,
+            (_, IdTaken) => 4,
+            (_, Missing) => 6,
+            (_, InUse) => 8,
+            (_, Exists) => 9,
+            (_, Member) => 10,
+            (_, Files) => 12,
+            (_, Other | Busy | Ended) => 1,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    pub kind: Kind,
+    text: String,
+    /// The text is a complete report, which adduser(8) gives without its name.
+    whole: bool,
+}
+impl Failure {
+    /// adduser(8)'s own text, such as "fatal: The user `ann' does not exist."
+    pub(crate) fn whole(status: u8, text: impl Into<String>) -> Self {
+        Failure {
+            whole: true,
+            ..Kind::Status(status).with(text)
+        }
+    }
+    /// The same failure in other words.
+    pub(crate) fn said(mut self, words: impl FnOnce(&str) -> String) -> Self {
+        self.text = words(&self.text);
+        self
+    }
+    /// Report the failure of `tool`. One without words has been reported.
+    pub(crate) fn report(&self, tool: &str) {
+        if self.whole {
+            eprintln!("{self}");
+        } else if !self.text.is_empty() {
+            eprintln!("{tool}: {self}");
+        }
+    }
+}
+impl Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+impl From<String> for Failure {
+    fn from(text: String) -> Self {
+        Kind::Other.with(text)
+    }
+}
+impl From<&str> for Failure {
+    fn from(text: &str) -> Self {
+        Kind::Other.with(text)
+    }
+}
+impl From<bu_accounts::journal::Unopened> for Failure {
+    fn from(why: bu_accounts::journal::Unopened) -> Self {
+        use bu_accounts::journal::Unopened;
+        match why {
+            Unopened::Busy => Kind::Busy.with("password file busy"),
+            Unopened::Failed(why) => why.into(),
+        }
+    }
+}
+impl From<Failure> for String {
+    fn from(why: Failure) -> Self {
+        why.text
+    }
+}

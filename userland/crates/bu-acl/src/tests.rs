@@ -116,3 +116,31 @@ fn chacl_text_reads_entries_in_order() {
         assert_eq!(from_text(bad.as_bytes()), None, "{bad}");
     }
 }
+
+#[test]
+fn a_lost_write_is_remembered() {
+    /// Refuses its first write and takes the rest.
+    struct Once(bool);
+    impl Write for Once {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if std::mem::replace(&mut self.0, true) {
+                return Ok(bytes.len());
+            }
+            Err(io::Error::from_raw_os_error(28))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    for size in [1, 100_000] {
+        let mut out = Output::new(Once(false));
+        out.write_all(&vec![b'a'; size]).unwrap();
+        out.write_all(b"more").unwrap();
+        assert_eq!(out.finish().unwrap_err().raw_os_error(), Some(28), "{size}");
+    }
+    let mut kept = Vec::new();
+    let mut out = Output::new(&mut kept);
+    out.write_all(b"text").unwrap();
+    out.finish().unwrap();
+    assert_eq!(kept, b"text");
+}

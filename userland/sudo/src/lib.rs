@@ -19,7 +19,7 @@ mod request;
 mod stamp;
 mod wait;
 
-use bu_accounts::{self as accounts, parse::PasswordAge, policy, Account, Database};
+use bu_accounts::{self as accounts, parse, parse::PasswordAge, Account, Database};
 use bu_login::{
     input::{self, Held, Input, Stop},
     job,
@@ -137,12 +137,16 @@ impl Known {
     fn new(db: &Database, account: Account) -> Self {
         let mut gids = account.groups.clone();
         gids.push(account.gid);
-        let groups = policy::group_names(&db.group, &account.name, account.gid);
+        let groups = db.group.lines().filter_map(|line| parse::Group::parse(line.as_bytes()));
+        let own = |group: &parse::Group| {
+            let mut members = group.fields[3].split(|b| *b == b',');
+            group.gid == account.gid || members.any(|name| name == account.name.as_bytes())
+        };
         let person = Person {
             name: account.name.clone().into_bytes(),
             uid: account.uid,
             gids,
-            groups: groups.into_iter().map(String::into_bytes).collect(),
+            groups: groups.filter(own).map(|group| group.fields[0].to_vec()).collect(),
         };
         Self { account, person }
     }

@@ -1,0 +1,10 @@
+change	run	unprivileged
+unlock	run	unprivileged
+unknown	run	unprivileged
+fields	run	unprivileged
+remove-group	run	unprivileged
+ranges	run	unprivileged
+same-id	run	unprivileged
+no-change	run	unprivileged
+bad-range	run	unprivileged
+password	unsupported	privileged

@@ -326,30 +326,30 @@ zless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -
 zmore	@input	-n: -s -l -f -d -e -p -c -u @input
 znew	-f -t -K	-f -t -v -9 -P -K
 mkpasswd	-m -S -s	-m:,--method: -S:,--salt: -s,--stdin
-useradd	-m -s -G -u -d -r -c	-b:,--base-dir: -c:,--comment: -d:,--home-dir: -D,--defaults -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -k:,--skel: -K:,--key: -l,--no-log-init -m,--create-home -M,--no-create-home -N,--no-user-group -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--user-group -Z:,--selinux-user: --badname -F,--add-subids-for-system
+useradd	-m -s -G -u -d -r -c	-b:,--base-dir: -c:,--comment: -d:,--home-dir: -D,--defaults -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -k:,--skel: -K:,--key: -l,--no-log-init -m,--create-home -M,--no-create-home -N,--no-user-group -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--user-group -Z:,--selinux-user: --badname --btrfs-subvolume-home --selinux-range: -F,--add-subids-for-system
 userdel	-r -f	-r,--remove -f,--force -R:,--root: -P:,--prefix: -Z,--selinux-user
 usermod	-G -s -l -L -U -d -m	-a,--append -b,--badname -c:,--comment: -d:,--home: -e:,--expiredate: -f:,--inactive: -g:,--gid: -G:,--groups: -l:,--login: -L,--lock -m,--move-home -o,--non-unique -p:,--password: -r,--remove -R:,--root: -P:,--prefix: -s:,--shell: -u:,--uid: -U,--unlock -v:,--add-subuids: -V:,--del-subuids: -w:,--add-subgids: -W:,--del-subgids: -Z:,--selinux-user: --selinux-range:
 groupadd	-g -r	-f,--force -g:,--gid: -K:,--key: -o,--non-unique -p:,--password: -r,--system -R:,--root: -P:,--prefix: -U:,--users:
-groupdel	@group	@group -R:,--root: -P:,--prefix:
+groupdel	@group	@group -f,--force -R:,--root: -P:,--prefix:
 groupmod	-n -g	-g:,--gid: -n:,--new-name: -o,--non-unique -p:,--password: -R:,--root: -P:,--prefix: -a,--append -U:,--users:
-pwck	-r -s	-r,--read-only -s,--sort -R:,--root: -q,--quiet
+pwck	-r -s	-b,--badname -r,--read-only -s,--sort -R:,--root: -q,--quiet
 grpck	-r -s	-r,--read-only -s,--sort -R:,--root: -S,--silence-warnings
 chage	-l -M -E -d	-l,--list -M:,--maxdays: -E:,--expiredate: -d:,--lastday: -i,--iso8601 -m:,--mindays: -I:,--inactive: -W:,--warndays: -R:,--root: -P:,--prefix:
 dig	+short +trace -x	+short +trace -x: -4 -6 -b: -c: -f: -k: -m -p: -q: -t: -v -y: +aaflag +additional +adflag +all +answer +authority +besteffort +bufsize: +cdflag +class +cmd +comments +cookie +crypto +defname +dnssec +domain: +edns +ednsflags +ednsnegotiation +ednsopt: +expire +fail +header-only +identify +ignore +keepalive +multiline +ndots: +nsid +nssearch +opcode: +qr +question +recurse +retry: +search +showsearch +stats +subnet: +tcp +timeout: +tries: +ttlid +vc
 dnsdomainname	-f -s -d -I	-s,--short -f,--fqdn,--long -d,--domain -a,--alias -i,--ip-address -I,--all-ip-addresses -A,--all-fqdns -b,--boot -F:,--file: -v,--verbose
-host	-t	-a -A -C -d -l -n -r -s -T -U -w -v -c: -N: -p: -R: -t: -W: -m: -4 -6 -V
+host	-t	-a -A -C -d,-v -i -l -n -r -s -T -U -w -c: -N: -p: -R: -t: -W: -m: -4 -6 -V,--version --help
 nc	-l -p -z -v -w -u -k -n -N -U -4 -6 -q -s	-l -p: -z -v -w: -u -k -4 -6 -b -C -D -d -I: -i: -N -n -O: -q: -s: -T: -t -U -V: -X: -F -h -M: -m: -P: -r -S -W: -x: -Z
-nslookup	-type	-type:,-querytype:
+nslookup	-type	-type:,-ty:,-querytype:,-query:,-qu:,-q: -class:,-cl: -domain:,-do: -ndots: -port:,-po: -retry:,-ret: -timeout:,-t: -search,-nosearch,-defname,-nodefname -recurse,-norecurse -vc,-novc -fail,-nofail -debug,-nodebug -all @commands -version,--version --help
 rdate	-p -s	-p -s
 ss	-tulpn -s -a @state	-tulpn -s,--summary -a,--all @state -t,--tcp -u,--udp -l,--listening -p,--processes -n,--numeric -H,--no-header -4,--ipv4 -6,--ipv6 -h,--help -V,--version -N:,--net: -O,--oneline -r,--resolve -o,--options -e,--extended -m,--memory -i,--info --inet-sockopt -K,--kill -w,--raw -x,--unix -S,--sctp --vsock --tipc --xdp -d,--dccp -0,--packet -f:,--family: -A:,--query: -D:,--diag: -F:,--filter: -E,--events -Z,--context -z,--contexts --cgroup --bpf
 telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -x,--encrypt
 tftp	-m	-m:
 ftp	-n -p -v	-n,--no-login -p,--passive -v,--verbose -4,--ipv4 -6,--ipv6 -A,--active -d,--debug -e,--no-edit -g,--no-glob -i,--no-prompt -N:,--netrc: --prompt? -t,--trace @user @get @put @mget @ls @cd @binary
 sendmail	-t -f -i -oi	-t -f: -i -oi
-passwd	-l -u -d -e -S	-l,--lock -u,--unlock -d,--delete -e,--expire -S,--status -a,--all -i:,--inactive: -k,--keep-tokens -n:,--mindays: -q,--quiet -r:,--repository: -R:,--root: -P:,--prefix: -w:,--warndays: -x:,--maxdays:
+passwd	-l -u -d -e -S	-l,--lock -u,--unlock -d,--delete -e,--expire -s,--stdin -S,--status -a,--all -i:,--inactive: -k,--keep-tokens -n:,--mindays: -q,--quiet -r:,--repository: -R:,--root: -P:,--prefix: -w:,--warndays: -x:,--maxdays:
 chpasswd	-e -c	-e,--encrypted -c:,--crypt-method: -m,--md5 -R:,--root: -P:,--prefix: -s:,--sha-rounds:
 chsh	-s -l	-s:,--shell: -l,--list-shells -h,--help -V,--version
-chfn	-f -r -w	-f:,--full-name: -r:,-o:,--office:,--room: -w:,-p:,--office-phone:,--work-phone: -h:,--home-phone: -u,--help -V,--version
+chfn	-f -r -w	-f:,--full-name: -r:,--room: -o:,--other: -w:,--work-phone: -h:,--home-phone: -u,--help -R:,--root:
 gpasswd	-a -d -A -M	-a:,--add: -d:,--delete: -A:,--administrators: -M:,--members: -r,--remove-password -R,--restrict -Q:,--root: -h,--help
 newgrp	@group	@group
 sg	-c	-c:,--command:
@@ -531,7 +531,7 @@ switch_root	-h -V	-h,--help -V,--version
 #witness	pidwait	-x	partial-name	-c	-x	-P	{parent}	^bt
 #witness	pidwait	-u	wrong-user	-c	-u	2147483647	-P	{parent}	{name}
 chgpasswd	-e -c	-c:,--crypt-method: -e,--encrypted -m,--md5 -s:,--sha-rounds: -R:,--root: -h,--help
-newusers	-r -R	-r,--system --badname -R:,--root: -h,--help
+newusers	-r -R	-r,--system -b,--badname -R:,--root: -h,--help
 groupmems	-g -a -d -l -p	-a:,--add: -d:,--delete: -g:,--group: -l,--list -p,--purge -R:,--root: -h,--help
 pwconv	-R	-R:,--root: -h,--help
 pwunconv	-R	-R:,--root: -h,--help
@@ -539,7 +539,7 @@ grpconv	-R	-R:,--root: -h,--help
 grpunconv	-R	-R:,--root: -h,--help
 expiry	-c -f	-c,--check -f,--force -R:,--root: -h,--help
 faillog	-a -u -r -m -l -t	-a,--all -l:,--lock-secs: -m:,--maximum: -r,--reset -t:,--time: -u:,--user: -R:,--root: -h,--help
-lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -H,--list-columns -p,--pwd -r,--raw -J,--json -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
+lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -p,--pwd -r,--raw -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: --lastlog2-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
 logoutd	-R	-R:,--root: -h,--help
 # Lane 16. chrt's real-time policies are refused without privilege, klogd refuses a level
 # outside 1 to 8, and ntpd's failures come from the file -c names, -q's single attempt,

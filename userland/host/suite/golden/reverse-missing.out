@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Host 9.2.0.192.in-addr.arpa. not found: 3(NXDOMAIN)

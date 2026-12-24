@@ -3,3 +3,11 @@ system	run	unprivileged
 allocate	run	unprivileged
 exists	run	unprivileged
 linked-home	unsupported	privileged
+ranges	run	unprivileged
+same-id	run	unprivileged
+shared-id	run	unprivileged
+bad-field	run	unprivileged
+bad-date	run	unprivileged
+bad-name	run	unprivileged
+fields	unsupported	privileged
+aging	unsupported	privileged

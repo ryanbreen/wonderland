@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+1.2.0.192.in-addr.arpa domain name pointer www.test.

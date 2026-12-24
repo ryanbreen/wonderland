@@ -1,0 +1,7 @@
+;; communications error to {loopback}#29461: timed out
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Host lost.test not found: 3(NXDOMAIN)

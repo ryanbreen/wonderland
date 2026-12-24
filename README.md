@@ -114,7 +114,7 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | `ip ss` |
 | **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | **iputils** | 4 | `arping clockdiff ping6 tracepath` |
-| **GNU Inetutils** | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
 | **BIND 9**<br>DNS lookups | 3 | `dig host nslookup` |
 | **whois** | 2 | `mkpasswd whois` |
 | **OpenBSD netcat** | 1 | `nc` |
@@ -185,7 +185,9 @@ And some facts about the whole:
 
 - **The commands keep unsafe code in one crate.** The workspace sets
   `unsafe_code = "forbid"`, and every package inherits it except `userland/crates/bu-sys`,
-  which talks to the operating system. There, each unsafe block carries a comment that says why it is sound.
+  which talks to the operating system. There, each unsafe block carries a comment that says
+  why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
+  only while the program has one thread, the function's documentation states the rule.
 - **Sometimes matching the reference is the wrong answer.** In
   [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
@@ -227,8 +229,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
   systems of up to 4 GiB, and `fdisk` does not handle logical partitions. `objdump`
   disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  accepts connections only on Breenix; elsewhere it checks its configuration and keys. The
-  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its configuration
+  and keys, and `ftpd` its command line. The manual pages in
+  [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
@@ -364,13 +367,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,482 cases. bcapture records the 9,537 marked
-`"source":"gnu"`, and the 945 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 9,943 rows, for 573 commands: 9,828 name a pinned reference program
-(334 of them with a `manual:` note, for a case bcapture did not record), 101 record
+The suites' manifests hold 10,616 cases. bcapture records the 9,663 marked
+`"source":"gnu"`, and the 953 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 10,081 rows, for 573 commands: 9,966 name a pinned reference program
+(346 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 574 of 10,482 cases
-have no ORACLE row (574 of the 945 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 570 of 10,616 cases
+have no ORACLE row (570 of the 953 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

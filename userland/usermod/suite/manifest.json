@@ -27,7 +27,10 @@
         "db/etc/shadow",
         "db/etc/group",
         "db/etc/gshadow"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "unlock",
@@ -41,7 +44,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/shadow"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "unknown",
@@ -53,7 +59,10 @@
         "nobody"
       ],
       "fixture": "accounts",
-      "source": "gnu"
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "fields",
@@ -78,7 +87,10 @@
         "db/etc/passwd",
         "db/etc/shadow",
         "db/etc/group"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "remove-group",
@@ -95,7 +107,10 @@
       "tree": [
         "db/etc/group",
         "db/etc/gshadow"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "ranges",
@@ -115,7 +130,10 @@
       "tree": [
         "db/etc/subuid",
         "db/etc/subgid"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "same-id",
@@ -130,7 +148,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "no-change",
@@ -145,7 +166,10 @@
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "bad-range",
@@ -160,7 +184,10 @@
       "fixture": "ranges",
       "tree": [
         "db/etc/subuid"
-      ]
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     },
     {
       "id": "password",

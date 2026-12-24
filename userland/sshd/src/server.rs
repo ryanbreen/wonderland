@@ -20,11 +20,14 @@
 //!   shell and environment. Each session start is recorded in `/var/log/auth.log`.
 //! - A PTY session is in utmp, wtmp, and lastlog while it runs, and a connection
 //!   that ends without a key the account authorizes is in btmp.
+//! - A connection has LoginGraceTime to log in, and MaxStartups limits how many
+//!   can be waiting to (`door.rs`).
 //! - `--allow-peer ADDR [--lease-done PATH]` serves one peer in the
 //!   foreground and stops after 45 seconds, or once PATH exists.
 
 use std::ffi::CString;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::io::{PipeWriter, Write as _};
+use std::net::{Ipv4Addr, TcpStream};
 use std::os::fd::IntoRawFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -49,6 +52,7 @@ use libbreenix::termios;
 use libbreenix::types::Fd;
 
 use crate::config::{self, Settings};
+use crate::door::{Door, Event};
 use crate::keys::Loaded;
 use crate::{log, peer, report, Exit};
 
@@ -103,17 +107,11 @@ impl Lease {
         }
     }
 
-    fn reap(&mut self) {
-        while process::waitpid(-1, core::ptr::null_mut(), 1).is_ok_and(|pid| pid.raw() > 0) {
-            self.active -= 1;
-        }
-    }
-
-    fn finish(&mut self, listener: TcpListener, mut reason: &str) {
-        drop(listener);
+    fn finish(&mut self, door: Door, mut reason: &str) {
+        drop(door);
         // Give the authenticated completion command time to send its SSH exit status.
         while self.active > 0 && Instant::now() < self.deadline {
-            self.reap();
+            self.active -= reap();
             if self.active > 0 {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -123,6 +121,15 @@ impl Lease {
         }
         println!("sshd: lease-end reason={reason} refused={}", self.refused);
     }
+}
+
+/// Collect the connections that ended, and count them.
+fn reap() -> u32 {
+    let mut ended = 0;
+    while process::waitpid(-1, core::ptr::null_mut(), 1).is_ok_and(|pid| pid.raw() > 0) {
+        ended += 1;
+    }
+    ended
 }
 
 /// Fill `buffer` from the kernel's random pool; getrandom without flags waits
@@ -141,7 +148,11 @@ fn credited_random(buffer: &mut [u8]) -> Result<(), &'static str> {
 /// The host key: the first one named, or the default key, loaded or
 /// generated and kept in the machine state store. Prints its fingerprint.
 fn prepare(keys: &Loaded) -> Result<HostKey, Exit> {
-    if let Some(named) = keys.keys.first() {
+    if let Some((named, others)) = keys.keys.split_first() {
+        // Of several keys of one type, OpenSSH shows a client the first too.
+        for other in others {
+            println!("sshd: host key {} is not used", other.path.display());
+        }
         let key = std::str::from_utf8(&named.text)
             .map_err(|_| "invalid format")
             .and_then(HostKey::from_openssh);
@@ -248,67 +259,60 @@ fn detach() -> Result<(), Exit> {
 }
 
 pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
-    let (address, port) = settings.listen();
+    let addresses = settings.listen();
     let mut lease = settings.lease.map(|lease| Lease {
         lease,
         deadline: Instant::now(),
         refused: 0,
         active: 0,
     });
-    println!("sshd: starting on port {port}");
-
-    // Std's listener sets SO_REUSEADDR: a restarted server binds while its
-    // predecessor's sessions, and connections in TIME_WAIT, still use the
-    // port (a second listener is still refused).
-    let listener = TcpListener::bind(SocketAddr::from((address, port))).map_err(|error| {
-        report(
-            &[format!("sshd: Bind to port {port} on {address} failed: {error}").as_bytes()],
-            1,
-        )
-    })?;
-    // The listener is bound before the host key is read or generated, which
+    for address in &addresses {
+        println!("sshd: starting on port {}", address.port());
+    }
+    let Some(mut door) = Door::open(&addresses, settings.startups) else {
+        return Err(log(&[b"Cannot bind any address."], 255));
+    };
+    // The listeners are bound before the host key is read or generated, which
     // can wait for the random pool: early clients queue in the backlog
     // rather than being refused. A detaching server prepares the key first,
     // so a refused key fails the command that started it.
     let host_key = prepare(&keys)?;
     drop(keys);
-    // A leased listener must be able to close even if accept blocks.
     if let Some(lease) = lease.as_mut() {
         lease.deadline = Instant::now() + Duration::from_secs(45);
-        listener.set_nonblocking(true).map_err(|error| {
-            report(
-                &[format!("sshd: nonblocking listener: {error}").as_bytes()],
-                1,
-            )
-        })?;
     }
-    println!("sshd: listening on {address}:{port}");
+    for address in door.addresses() {
+        println!("sshd: listening on {address}");
+    }
     if !settings.foreground && lease.is_none() {
         detach()?;
     }
 
+    let grace = settings.grace.unwrap_or(config::GRACE);
+    // A lease looks for its end between the connections.
+    let timeout = if lease.is_some() { 20 } else { -1 };
     loop {
+        let ended = reap();
         if let Some(lease) = &mut lease {
-            lease.reap();
+            lease.active -= ended;
             if let Some(reason) = lease.stop_reason() {
-                lease.finish(listener, reason);
+                lease.finish(door, reason);
                 return Ok(());
             }
         }
         // Take the next connection. A lease then refuses any other peer.
-        let (client, from) = match listener.accept() {
-            Ok(accepted) => accepted,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && lease.is_some() => {
-                std::thread::sleep(Duration::from_millis(20));
+        let (client, from) = match door.next(timeout) {
+            Ok(Event::Client(client, from)) => (client, from),
+            Ok(Event::Quiet) => continue,
+            Ok(Event::Gone(from)) => {
+                println!("sshd: connection from {from} ended without a login");
                 continue;
             }
             Err(error) => {
                 eprintln!("sshd: accept: {error}");
+                std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
-        };
-        let SocketAddr::V4(from) = from else {
-            continue;
         };
         let client = match &mut lease {
             Some(lease) => match peer::admit(
@@ -323,19 +327,27 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
             None => client,
         };
         println!("sshd: connection from {from}");
+        // The connection holds the pipe until its login.
+        let (waiting, login) = match std::io::pipe() {
+            Ok(ends) => ends,
+            Err(error) => {
+                eprintln!("sshd: pipe: {error}");
+                continue;
+            }
+        };
 
         match process::fork() {
             Ok(process::ForkResult::Child) => {
-                drop(listener);
-                handle_connection(client, *from.ip(), &host_key, settings.pubkey);
+                drop((door, waiting));
+                let pubkey = settings.pubkey.unwrap_or(true);
+                handle_connection(client, *from.ip(), &host_key, pubkey, grace, login);
                 process::exit(0);
             }
             Ok(process::ForkResult::Parent(_child_pid)) => {
-                drop(client);
+                drop((client, login));
+                door.count(waiting, from);
                 if let Some(lease) = &mut lease {
                     lease.active += 1;
-                } else {
-                    let _ = process::waitpid(-1, core::ptr::null_mut(), 1); // WNOHANG
                 }
             }
             Err(error) => eprintln!("sshd: fork: {error:?}"),
@@ -344,11 +356,25 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
 }
 
 /// Handle a single SSH connection.
-fn handle_connection(client: TcpStream, peer: Ipv4Addr, host_key: &HostKey, pubkey: bool) {
+fn handle_connection(
+    client: TcpStream,
+    peer: Ipv4Addr,
+    host_key: &HostKey,
+    pubkey: bool,
+    grace: u32,
+    mut login: PipeWriter,
+) {
     if let Err(error) = client.set_nodelay(true) {
         eprintln!("sshd: connection setup failed: TCP_NODELAY: {error}");
         return;
     }
+    // The alarm's signal ends this process.
+    let action = signal::Sigaction::default_action();
+    if let Err(error) = signal::sigaction(signal::SIGALRM, Some(&action), None) {
+        eprintln!("sshd: connection setup failed: SIGALRM: {error:?}");
+        return;
+    }
+    signal::alarm(grace);
     let fd = Fd::from_raw(client.into_raw_fd() as u64);
     let mut authorizer = Refusals {
         files: account::FileAuthorizer::new("/"),
@@ -370,6 +396,9 @@ fn handle_connection(client: TcpStream, peer: Ipv4Addr, host_key: &HostKey, pubk
             return;
         }
     };
+    signal::alarm(0);
+    let _ = login.write_all(&[1]);
+    drop(login);
     let account = match session::validate(Path::new("/"), &username)
         .map_err(account::Refusal)
         .and_then(|entry| account::may_log_in(&entry.account).map(|_| entry.account))

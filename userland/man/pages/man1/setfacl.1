@@ -126,7 +126,10 @@ be a directory's. The owner and group are set first, then the ACLs, and
 the special bits last. Special bits a block does not name are cleared.
 When a change fails, the ones before it are undone, so the file keeps its
 owner, group, ACLs, and mode; an undo that fails is reported with the ACL
-or owner it could not put back. With
+or owner it could not put back. An owner or group this system does not have
+is reported, and the file keeps the one it has; the rest of its block is
+restored, without the set-user-ID bit when the owner is unknown, and
+without the set-group-ID bit when the group is. With
 .BR \-P ,
 a block whose path has a symbolic link in it, as its last name or as a
 directory on the way, is passed over; each name is looked up in the
@@ -136,7 +139,9 @@ directory opened before it.
 Change nothing; for each file print its name and the access and default
 ACLs it would get, in the short text form, with
 .B *
-for a list that would not change.
+for a list that would not change. The owner, group, and special bits of a
+.B \-\-restore
+are not shown or checked.
 .TP
 .BR \-v ", " \-\-version
 Show the version and exit.
@@ -144,8 +149,9 @@ Show the version and exit.
 .BR \-h ", " \-\-help
 Show the help and exit.
 .SH EXIT STATUS
-0 on success, 1 when a file cannot be changed or its new ACL is not valid,
-and 2 for a usage error or an ACL argument or file that cannot be read.
+0 on success, 1 when a file cannot be changed, its new ACL is not valid, a
+backup names an owner or group that does not exist, a directory cannot be
+read, or the output cannot be written, and 2 for a usage error or an ACL argument or file that cannot be read.
 .SH NOTES
 Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
 BreenFS, where only the owner or root may set one and a
@@ -156,6 +162,14 @@ On Linux with /proc mounted,
 .B \-\-restore
 needs no permission to read a file; elsewhere it reports a file it cannot
 open for reading and leaves it unchanged.
+.PP
+The original setfacl is quieter when a restore is not complete. It says
+nothing about an unknown owner or group, returns 0, and still sets the
+set-user-ID and set-group-ID bits, which then lend the rights of whoever has
+the file; when the owner cannot be changed it reports that and sets the mode
+all the same. It also returns 0 when the output of
+.B \-\-test
+is lost.
 .SH EXAMPLE
 .EX
 setfacl \-m u:lisa:r file

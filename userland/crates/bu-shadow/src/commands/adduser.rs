@@ -4,7 +4,22 @@ use std::os::unix::fs::PermissionsExt;
 
 const EXCLUSIVE: &str =
     "fatal: The --group, --ingroup, and --gid options are mutually exclusive.";
+// The exit values of adduser(8).
+const EXISTS: u8 = 11;
+const MISSING: u8 = 12;
+const WRONG_KIND: u8 = 13;
+const ID_USED: u8 = 21;
+const NO_FREE_ID: u8 = 22;
+const BAD_NAME: u8 = 31;
+const BAD_HOME: u8 = 32;
+const CONFLICT: u8 = 53;
+/// useradd refused, and the original relays it.
+const FAILED: u8 = 82;
 
+/// Refuse with the reference's text.
+fn fatal<T>(status: u8, text: impl Into<String>) -> Result<T> {
+    Err(Failure::whole(status, text))
+}
 fn free(rows: &Table, id: u32) -> bool {
     !rows.iter().any(|r| parse::id(&r[2]) == Some(id))
 }
@@ -17,31 +32,15 @@ fn range(a: &Args, system: bool) -> Result<(u32, u32)> {
 fn allocate(rows: &Table, other: Option<&Table>, (first, last): (u32, u32)) -> Option<u32> {
     (first..=last).find(|id| free(rows, *id) && other.is_none_or(|table| free(table, *id)))
 }
-/// The exit values of adduser(8).
-pub(crate) fn status(error: &str) -> Option<u8> {
-    let last = error.lines().last()?;
-    Some(match last {
-        _ if last.ends_with("' already exists.") => 11,
-        _ if last.starts_with("fatal: The ") && last.ends_with("' does not exist.") => 12,
-        _ if last.ends_with(", but is not a system user. Exiting.") => 13,
-        _ if last.ends_with("' already exists with a different UID. Exiting.") => 13,
-        _ if last.starts_with("fatal: The GID ") => 21,
-        _ if last.ends_with("' was not created.") => 22,
-        _ if error.starts_with("err: ") => 31,
-        _ if last.ends_with(" must be an absolute path.") => 32,
-        _ if last.ends_with(" are mutually exclusive.") => 53,
-        // The original relays this refusal of useradd.
-        _ if last.starts_with("UID ") && last.ends_with(" is not unique") => 82,
-        _ => return None,
-    })
-}
 /// The names that adduser(8) takes, fewer than useradd does.
 fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
     if !parse::valid_name(user) {
-        return Err("err: To avoid problems, the username should consist only of\n            \
+        return fatal(
+            BAD_NAME,
+            "err: To avoid problems, the username should consist only of\n            \
              letters, digits, underscores, periods, and dashes, and\n            \
-             not start with a dash."
-            .into());
+             not start with a dash.",
+        );
     }
     let body = user.strip_suffix(b"$").unwrap_or(user);
     let first = user[0].is_ascii_alphabetic() || system && user[0] == b'_';
@@ -54,19 +53,21 @@ fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
         return Ok(());
     }
     let key = if system { "SYS_NAME_REGEX" } else { "NAME_REGEX" };
-    Err(format!(
+    let text = format!(
         "err: Please enter a username matching the regular expression\n            \
          configured via the {key} configuration variable.  Use the\n            \
          `--allow-bad-names' option to relax this check or reconfigure\n            \
          {key} in configuration."
-    ))
+    );
+    fatal(BAD_NAME, text)
 }
 /// A missing group or user, as adduser(8) says it.
 fn existing(rows: &Table, kind: &str, wanted: &[u8]) -> Result<()> {
     if rows.iter().any(|r| r[0] == wanted || kind == "group" && r[2] == wanted) {
         return Ok(());
     }
-    Err(format!("fatal: The {kind} `{}' does not exist.", shown(wanted)))
+    let text = format!("fatal: The {kind} `{}' does not exist.", shown(wanted));
+    fatal(MISSING, text)
 }
 fn option<'a>(key: &'static str, value: Option<&'a [u8]>) -> bu_opt::OptionValue<'a> {
     bu_opt::OptionValue {
@@ -83,7 +84,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
             .iter()
             .any(|o| !matches!(o.name, "root" | "quiet"))
         {
-            return Err("incompatible options".into());
+            return Err(Kind::Combination.with("incompatible options"));
         }
         existing(&db.users, "user", user)?;
         existing(&db.groups, "group", name(group.as_bytes())?)?;
@@ -97,7 +98,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     one(a)?;
     let groups = ["group", "ingroup", "gid"];
     if groups.iter().filter(|key| a.has(key)).count() > 1 {
-        return Err(EXCLUSIVE.into());
+        return fatal(CONFLICT, EXCLUSIVE);
     }
     if index(&db.users, user).is_none() {
         check_name(user, system, a.has("allow-bad-names") || a.has("force-badname"))?;
@@ -108,10 +109,11 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
             .iter()
             .any(|o| !matches!(o.name, "root" | "group" | "quiet" | "allow-bad-names" | "force-badname"))
         {
-            return Err("incompatible options".into());
+            return Err(Kind::Combination.with("incompatible options"));
         }
         if index(&db.groups, user).is_some() {
-            return Err(format!("fatal: The group `{}' already exists.", shown(user)));
+            let text = format!("fatal: The group `{}' already exists.", shown(user));
+            return fatal(EXISTS, text);
         }
         let gid = allocate(&db.groups, None, range(a, false)?).ok_or("ID range exhausted")?;
         edit::insert_group(db, user, gid)?;
@@ -125,12 +127,14 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
             return Ok(edit::Files::default());
         }
         if system {
-            return Err(format!(
+            let text = format!(
                 "fatal: The user `{}' already exists, but is not a system user. Exiting.",
                 shown(user)
-            ));
+            );
+            return fatal(WRONG_KIND, text);
         }
-        return Err(format!("fatal: The user `{}' already exists.", shown(user)));
+        let text = format!("fatal: The user `{}' already exists.", shown(user));
+        return fatal(EXISTS, text);
     }
     db.reserve_login(user)?;
     let private = a.has("group") || !system && !a.has("ingroup") && !a.has("gid");
@@ -138,35 +142,38 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         existing(&db.groups, "group", group)?;
     }
     if a.get("home").is_some_and(|home| !home.starts_with(b"/")) {
-        return Err("fatal: The home dir must be an absolute path.".into());
+        return fatal(BAD_HOME, "fatal: The home dir must be an absolute path.");
     }
     let ids = range(a, system)?;
     let kind = if system { "SYSTEM_" } else { "" };
     let uid = match a.get("uid") {
         Some(uid) if system && !free(&db.users, number(uid)?) => {
-            return Err(format!(
+            let text = format!(
                 "fatal: The user `{}' already exists with a different UID. Exiting.",
                 shown(user)
-            ));
+            );
+            return fatal(WRONG_KIND, text);
         }
         Some(uid) => number(uid)?,
         // The group of a system user takes the same ID only when it is free.
         None => allocate(&db.users, (private && !system).then_some(&db.groups), ids).ok_or_else(
             || {
-                format!(
+                let text = format!(
                     "warn: No {} is available in the range {}-{} (FIRST_{kind}UID - LAST_{kind}UID).\n\
                      fatal: The user `{}' was not created.",
                     if private { "UID/GID pair" } else { "UID" },
                     ids.0,
                     ids.1,
                     shown(user)
-                )
+                );
+                Failure::whole(NO_FREE_ID, text)
             },
         )?,
     };
     let gid: &[u8] = if private {
         if !system && index(&db.groups, user).is_some() {
-            return Err(format!("fatal: The group `{}' already exists.", shown(user)));
+            let text = format!("fatal: The group `{}' already exists.", shown(user));
+            return fatal(EXISTS, text);
         }
         if index(&db.groups, user).is_none() {
             let gid = if free(&db.groups, uid) {
@@ -174,7 +181,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
             } else if system {
                 allocate(&db.groups, None, ids).ok_or("ID range exhausted")?
             } else {
-                return Err(format!("fatal: The GID {uid} is already in use."));
+                return fatal(ID_USED, format!("fatal: The GID {uid} is already in use."));
             };
             edit::insert_group(db, user, gid)?;
         }
@@ -233,7 +240,11 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
         options,
         operands: vec![],
     });
-    let files = edit::add(db, &args, &root_path("adduser", a)?, user)?;
+    let added = edit::add(db, &args, &root_path("adduser", a)?, user);
+    let files = added.map_err(|why| match why.kind {
+        Kind::IdTaken => Kind::Status(FAILED).with(why),
+        _ => why,
+    })?;
     if !system && !a.has("disabled-password") && !a.has("disabled-login") {
         let n = lookup(&db.passwords, user)?;
         db.passwords[n][1] = passwords::new_password(1)?;
@@ -263,7 +274,7 @@ pub(super) fn create(
         Ok(m) if m.is_dir() => return Ok(made),
         Ok(_) => return Err("unsafe home".into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(ioerr(e)),
+        Err(e) => return Err(ioerr(e).into()),
     }
     let (uid, gid) = (number(&row[2])?, number(&row[3])?);
     if !a.has("system") && bu_sys::user_ids().1 == 0 {
