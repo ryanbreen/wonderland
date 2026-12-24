@@ -550,8 +550,6 @@ lacks-dns-interface	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98c
 lacks-dns-ipv4-addr	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 lacks-dns-ipv6-addr	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 lacks-dns-servers	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
-lacks-http3	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --http3 http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-http3-only	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --http3-only http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-proxy-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 smtp-mail	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
@@ -762,3 +760,39 @@ pop3-login-digest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 ftp-way-tunnel-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-way-tunnel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-active-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-get	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-untrusted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-race	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-post	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-upload	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-head	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-interim	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-trailers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-hop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-login	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-certificate	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-retry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-versions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-protocol	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-big	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-keys	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-reset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-reset-early	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-leave	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-leave-early	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-forget	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-lost	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-silent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-services	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-http3-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-http3-only-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-after	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-http3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+http3-only-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+http3-only-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-http3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-http3-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+h3-service	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

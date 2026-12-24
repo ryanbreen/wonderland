@@ -1,0 +1,12 @@
+connection 1, request 1
+:method: POST
+:scheme: https
+:authority: {loopback}:29482
+:path: /a
+accept: */*
+cookie: c=d
+x-own: yes
+content-length: 3
+content-type: application/x-www-form-urlencoded
+
+abc

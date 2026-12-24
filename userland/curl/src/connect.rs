@@ -2037,6 +2037,12 @@ impl Line {
         let stream = input.get_mut();
         stream.write_all(bytes).and_then(|()| stream.flush())
     }
+    /// Show the end of a reply over HTTP/3, as the reference does.
+    pub(crate) fn over(&self) {
+        if matches!(self.talk, Talk::Three(_)) {
+            trace::got(b"");
+        }
+    }
     /// The fields after a body over HTTP/2 and 3, once the reply is over.
     pub(crate) fn trailer(&mut self) -> Vec<u8> {
         match &mut self.talk {

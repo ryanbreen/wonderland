@@ -9483,22 +9483,6 @@
       "source": "gnu"
     },
     {
-      "id": "lacks-http3",
-      "argv": [
-        "--http3",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-http3-only",
-      "argv": [
-        "--http3-only",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "lacks-negotiate",
       "argv": [
         "--negotiate",
@@ -13624,6 +13608,633 @@
         "-P",
         "none..invalid",
         "ftp://127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-get",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--http3-only",
+        "--cacert",
+        "ca.pem",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a",
+        "https://127.0.0.1:29482/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "h3-untrusted",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--http3-only",
+        "--cacert",
+        "other.pem",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "h3-race",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3",
+        "--happy-eyeballs-timeout-ms",
+        "4000",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-post",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-d",
+        "abc",
+        "-b",
+        "c=d",
+        "-H",
+        "X-Own: yes",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-upload",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-X",
+        "PATCH",
+        "-T",
+        "-",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-head",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-I",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-verbose",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-v",
+        "-I",
+        "-H",
+        "Host: h.test",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-interim",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-i",
+        "https://127.0.0.1:29482/interim"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-trailers",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-i",
+        "https://127.0.0.1:29482/trailers"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-hop",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-L",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/hop"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-login",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--anyauth",
+        "-u",
+        "a:b",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/login"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-certificate",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--cert",
+        "both.pem",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "identity"
+    },
+    {
+      "id": "h3-retry",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-versions",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-protocol",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-big",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-o",
+        "out",
+        "-w",
+        "%{size_download}\\n",
+        "https://127.0.0.1:29482/big"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-keys",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/keys"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-last",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/last",
+        "https://127.0.0.1:29482/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-short",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/short"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-reset",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/reset"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-reset-early",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/none/reset"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-leave",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/leave"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-leave-early",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/none/fail"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-forget",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/forget"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-lost",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/a",
+        "https://127.0.0.1:29482/none/lost"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-silent",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-m",
+        "1",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/silent"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-services",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--happy-eyeballs-timeout-ms",
+        "4000",
+        "--alt-svc",
+        "known",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://z.test:29380/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "service-http3"
+    },
+    {
+      "id": "web-http3-closed",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-http3-only-closed",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-after",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "-i",
+        "https://127.0.0.1:29433/after"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-http3",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3",
+        "https://127.0.0.1:29380/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http3-only-plain",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "http://127.0.0.1:29380/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "http3-only-proxy",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "-x",
+        "http://127.0.0.1:29380",
+        "https://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "refused-libcurl-http3",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "-k",
+        "--libcurl",
+        "-",
+        "--http3",
+        "https://127.0.0.1:29380/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-libcurl-http3-only",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "-k",
+        "--libcurl",
+        "-",
+        "--http3-only",
+        "https://127.0.0.1:29380/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "h3-service",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-k",
+        "--http3-only",
+        "--alt-svc",
+        "known",
+        "-w",
+        "%{http_version} %{num_connects} %{http_code} %{exitcode}\\n",
+        "https://127.0.0.1:29482/service"
       ],
       "source": "gnu",
       "env": {

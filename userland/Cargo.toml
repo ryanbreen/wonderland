@@ -92,12 +92,6 @@ opt-level = 3
 [profile.release.package.bu-crypt]
 opt-level = 3
 
-[profile.release.package.bu-quic]
-opt-level = 3
-
-[profile.release.package.bu-http3]
-opt-level = 3
-
 [profile.release.package.bu-zstd]
 opt-level = 3
 

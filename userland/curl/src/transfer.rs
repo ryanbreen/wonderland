@@ -1434,6 +1434,7 @@ impl Try<'_, '_> {
             }
             if head {
                 self.sink.finish()?;
+                line.over();
                 line.leave(lasts, self.pool);
             } else {
                 if opts.has("ignore-content-length") {
@@ -1455,6 +1456,7 @@ impl Try<'_, '_> {
                         file.write_all(&trailer).map_err(|_| FULL)?;
                     }
                 }
+                line.over();
                 self.sink.finish()?;
                 meter::last();
                 line.leave(lasts, self.pool);

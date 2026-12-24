@@ -1,0 +1,12 @@
+HTTP/3 200 
+trailer: after
+
+connection 1, request 1
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /trailers
+accept: */*
+
+
+after: all

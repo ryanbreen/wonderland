@@ -263,6 +263,7 @@ impl Plan<'_> {
                         new.map_err(|error| match unread.take() {
                             // The user knows this one already.
                             Some(error) => (error, false),
+                            None if lacking(address, &error) => (LACKS, true),
                             None => (reason(error).1, true),
                         })
                     });
@@ -391,6 +392,16 @@ fn quit(tries: Vec<(&SocketAddr, Endpoint<Probe, Client>)>) {
         other.close(0, false);
     }
 }
+/// Whether the system has no UDP over IPv6, as Breenix.
+fn lacking(address: &SocketAddr, error: &io::Error) -> bool {
+    const EAFNOSUPPORT: i32 = 97;
+    let own = cfg!(target_os = "breenix") && address.is_ipv6();
+    own && error.raw_os_error() == Some(EAFNOSUPPORT)
+}
+const LACKS: Error = (
+    7,
+    "HTTP/3 over IPv6 needs UDP over IPv6, which Breenix lacks",
+);
 /// Why a connection did not begin, with a number for the certificate.
 fn reason(error: io::Error) -> (u8, Error) {
     if let Some(error) = origin::unbound(&error) {
