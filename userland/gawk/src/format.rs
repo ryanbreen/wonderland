@@ -345,11 +345,8 @@ impl Vm {
         }
         let n = self.number(v);
         if !n.is_finite() {
-            let text = number(n);
-            if side == Pad::Zeros {
-                side = Pad::Left;
-            }
-            pad(out, &text, text.len(), width, side);
+            // The width is for digits.
+            out.extend_from_slice(&number(n));
             return Ok(());
         }
         let mut text = Vec::new();

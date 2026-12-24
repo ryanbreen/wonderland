@@ -472,6 +472,27 @@
         "BEGIN { printf \"%9$s%1$s\\n\", \"a\" }"
       ],
       "source": "manual"
+    },
+    {
+      "id": "huge-numbers",
+      "argv": [
+        "BEGIN{printf \"%d %i %x %c|\\n\",2^70,-2^64,2^60,65.9; printf \"%d %5.1f\\n\",-log(0),-log(0); print 2^53+1,1e17,-2^63,1e300*1e300}"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "operand-order",
+      "argv": [
+        "BEGIN{i=1; a[i++]=i++; for(k in a) print k,a[k]; $(i++)=i; print $0,i; x=1; print x (x=2) x; s=\"ab\"; s=s s; s=s x s; print s; t=t t \"z\"; t=t t; print t}"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "field-edits",
+      "argv": [
+        "function f(r,n){r=$0; $2=\"f\"; n=NF; $0=r; return n} BEGIN{for(n=split(\"a b c|one|p q r s\",r,\"|\");i++<n;){$0=r[i]; k=$1; $4=\"4\"; print; print f(),$2,k,NF; NF=2; print; gsub(/[a-m]/,\"<&>\"); print $1,NF}}"
+      ],
+      "source": "gnu"
     }
   ]
 }

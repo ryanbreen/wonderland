@@ -310,7 +310,12 @@ pub(super) fn number(n: f64) -> Text<'static> {
         return integer(i);
     }
     Text::Own(if n.is_nan() {
-        b"+nan".to_vec()
+        if n.is_sign_negative() {
+            b"-nan"
+        } else {
+            b"+nan"
+        }
+        .to_vec()
     } else if n.is_infinite() {
         format!("{n:+}").into_bytes()
     } else if n.abs() >= EXACT {

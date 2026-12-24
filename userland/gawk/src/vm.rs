@@ -147,13 +147,14 @@ fn holds(cmp: Cmp, order: Ordering) -> bool {
     }
 }
 #[inline]
-fn order(x: f64, y: f64) -> Ordering {
-    if x < y {
-        Ordering::Less
-    } else if x > y {
-        Ordering::Greater
-    } else {
-        Ordering::Equal
+fn compares(cmp: Cmp, x: f64, y: f64) -> bool {
+    match cmp {
+        Cmp::Eq => x == y,
+        Cmp::Ne => x != y,
+        Cmp::Lt => x < y,
+        Cmp::Gt => x > y,
+        Cmp::Le => x <= y,
+        Cmp::Ge => x >= y,
     }
 }
 
@@ -406,28 +407,29 @@ impl Vm {
         }
         Some(Big(s.into()))
     }
-    fn compare(&self, a: &Value, b: &Value) -> Res<Ordering> {
-        if let (Num(x), Num(y)) = (a, b) {
-            return Ok(order(*x, *y));
-        }
+    fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
         let text = |v: &Value| v.bytes().is_some() && !v.is_input();
         if !text(a) && !text(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
                 if self.cfg.big {
-                    return Ok(a.cmp_value(b));
+                    return Ok(holds(cmp, a.cmp_value(b)));
                 }
-                return Ok(order(x, y));
+                return Ok(compares(cmp, x, y));
             }
         }
         let (a, b) = (self.text(a)?, self.text(b)?);
-        Ok(if self.icase {
+        let order = if self.icase {
             folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
         } else {
             a.cmp(&b)
-        })
+        };
+        Ok(holds(cmp, order))
     }
     #[inline]
     fn satisfies(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
+        if let (Num(x), Num(y)) = (a, b) {
+            return Ok(compares(cmp, *x, *y));
+        }
         // Most strings differ in length, which settles equality.
         if let (Cmp::Eq | Cmp::Ne, false, Some(x), Some(y)) =
             (cmp, self.icase, a.bytes(), b.bytes())
@@ -436,7 +438,7 @@ impl Vm {
                 return Ok((x == y) == (cmp == Cmp::Eq));
             }
         }
-        Ok(holds(cmp, self.compare(a, b)?))
+        self.compare(cmp, a, b)
     }
 
     // Regular expressions.
@@ -1210,7 +1212,10 @@ impl Vm {
                     } else {
                         Math::Sub
                     };
-                    let v = self.math(m, &Num(0.), &v, false)?;
+                    let v = match v {
+                        Num(n) if n.is_nan() && matches!(op, Op::Negate) => Num(-n),
+                        v => self.math(m, &Num(0.), &v, false)?,
+                    };
                     self.stack.push(v);
                 }
                 Op::Not => {
@@ -1254,7 +1259,7 @@ impl Vm {
                 Op::JumpCompareNum(cmp, when, to, y) => {
                     let a = self.pop();
                     let hit = match a {
-                        Num(x) => holds(cmp, order(x, y)),
+                        Num(x) => compares(cmp, x, y),
                         _ => self.satisfies(cmp, &a, &Num(y))?,
                     };
                     if hit == when {
@@ -1265,7 +1270,7 @@ impl Vm {
                     let v = &self.globals[i as usize];
                     let y = f64::from(y);
                     let hit = match v {
-                        Num(x) => holds(cmp, order(*x, y)),
+                        Num(x) => compares(cmp, *x, y),
                         _ => {
                             let v = self.scalar(v, || Place::Global(i as usize))?;
                             self.satisfies(cmp, &v, &Num(y))?
