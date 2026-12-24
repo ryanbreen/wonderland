@@ -266,6 +266,24 @@ pub fn nonblocking(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
     flag_word(fd, FlagWord::SetStatus, flags | O_NONBLOCK).map(|_| ())
 }
 
+/// Set and clear status flags of an open file, such as O_APPEND. The result
+/// holds those it has afterward: a system may leave out one that it lacks.
+pub fn change_status(
+    fd: std::os::fd::BorrowedFd<'_>,
+    set: i32,
+    clear: i32,
+) -> io::Result<i32> {
+    use std::os::fd::AsRawFd;
+    let fd = fd.as_raw_fd();
+    let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
+    let wanted = flags & !clear | set;
+    if wanted == flags {
+        return Ok(flags);
+    }
+    flag_word(fd, FlagWord::SetStatus, wanted)?;
+    flag_word(fd, FlagWord::GetStatus, 0)
+}
+
 /// Lock or unlock a numeric descriptor, which may be closed.
 fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
     extern "C" {
