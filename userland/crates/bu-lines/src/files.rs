@@ -238,7 +238,6 @@ impl Editor {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
-        self.buffer.yank(lo, hi, b'"', true);
         self.buffer
             .replace(lo - 1, hi - lo + 1, buffer::split(&data));
         self.buffer.focus(lo);
@@ -256,18 +255,18 @@ impl Editor {
         cmd: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        let result = if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
-            self.filter(lo, hi, cmd, out)
-        } else {
-            self.shell(cmd, out)?
-                .status()
-                .map_err(|_| "Cannot execute shell")?;
-            Ok(())
-        };
-        if !self.options.script && matches!(result, Ok(()) | Err(FILTER_FAILED)) {
+        if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
+            self.filter(lo, hi, cmd, out)?;
+            self.note(hi - lo + 1, "filtered");
+            return Ok(());
+        }
+        self.shell(cmd, out)?
+            .status()
+            .map_err(|_| "Cannot execute shell")?;
+        if !self.options.script {
             writeln!(out, "!").map_err(|_| WRITE)?;
         }
-        result
+        Ok(())
     }
     fn read(
         &mut self,
@@ -324,7 +323,7 @@ impl Editor {
         }
         self.toggle = false;
         self.buffer
-            .load(data, !data.is_empty() && !data.ends_with(b"\n"));
+            .load(data, !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"));
         self.renamed = false;
         if self.options.ex || !name.starts_with(b"!") {
             self.name = name.to_vec()

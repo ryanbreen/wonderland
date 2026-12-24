@@ -27,13 +27,13 @@ fn argument_navigation_and_counted_macro() {
 }
 
 #[test]
-fn stage3_register_shapes_and_marks_follow_lines() {
+fn register_shapes_and_marks_follow_lines() {
     let vi = edit(b"a\xffz\nnext", b"lma\"ayl\"byyGp`a\"ap");
     assert_eq!(vi.editor.buffer.bytes(), b"a\xff\xffz\nnext\na\xffz\n");
 }
 
 #[test]
-fn stage3_mappings_and_abbreviations() {
+fn mappings_and_abbreviations() {
     let vi = edit(
         b"here",
         b":map qq A!\r:ab hw hello\rqq hw \x1b:unmap qq\r:una hw\rA hw \x1b",
@@ -52,19 +52,19 @@ fn line_undo_follows_the_line_that_became_current() {
 }
 
 #[test]
-fn stage3_shift() {
+fn shift() {
     let vi = edit(b"one\ntwo\nthree", b":set sw=2\r>>");
     assert_eq!(vi.editor.buffer.bytes(), b"  one\ntwo\nthree\n");
 }
 
 #[test]
-fn stage3_find_replace_and_repeat() {
+fn find_replace_and_repeat() {
     let vi = edit(b"abcabc\nfoo", b"fb;rZ0Rxy\x1bJ");
     assert_eq!(vi.editor.buffer.bytes(), b"xycaZc foo\n");
 }
 
 #[test]
-fn stage3_filter_preserves_bytes_and_undo() {
+fn filter_preserves_bytes_and_undo() {
     let mut vi = edit(b"\xff\nkeep", b"!!printf 'head\\n'; cat\r");
     assert_eq!(vi.editor.buffer.bytes(), b"head\n\xff\nkeep\n");
     vi.editor.buffer.undo().unwrap();
@@ -72,7 +72,7 @@ fn stage3_filter_preserves_bytes_and_undo() {
 }
 
 #[test]
-fn stage3_failed_filter_is_atomic() {
+fn failed_filter_is_atomic() {
     let vi = edit(b"keep", b":%!printf partial; exit 1\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep\n");
     assert!(!vi.message.is_empty());
@@ -85,7 +85,7 @@ fn ex_shell_repeats_history_inside_arguments() {
 }
 
 #[test]
-fn stage3_filename_never_becomes_shell_syntax() {
+fn filename_never_becomes_shell_syntax() {
     let mut ed = Editor::new(Options {
         ex: true,
         ..Default::default()
@@ -151,4 +151,107 @@ fn a_visual_put_replaces_the_selection_as_one_change() {
         vi.editor.buffer.bytes(),
         b"\xff\xe7\x95\x8c!\n\xff\xe7\x95\x8cc!\n"
     );
+}
+
+// The table's fields, as tests/keys.py quotes them.
+fn unquote(field: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut bytes = field.bytes();
+    while let Some(b) = bytes.next() {
+        let quoted = (b == b'\\').then(|| bytes.next()).flatten();
+        out.push(match quoted {
+            None => b,
+            Some(b'n') => b'\n',
+            Some(b't') => b'\t',
+            Some(b'r') => b'\r',
+            Some(b'e') => 27,
+            Some(b'x') => {
+                let digits = [bytes.next().unwrap(), bytes.next().unwrap()];
+                u8::from_str_radix(std::str::from_utf8(&digits).unwrap(), 16).unwrap()
+            }
+            Some(c) => c,
+        });
+    }
+    out
+}
+
+/// Every row of tests/keys.tsv, which tests/keys.py records from Vim.
+#[test]
+fn keys_match_vim() {
+    let path = std::env::var("VI_KEYS")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/keys.tsv").into());
+    let table = std::fs::read_to_string(path).unwrap();
+    let doc = std::env::temp_dir().join(format!("vi-keys-{}", std::process::id()));
+    let mut texts = std::collections::BTreeMap::new();
+    let mut failed = 0;
+    let mut total = 0;
+    for row in table.lines() {
+        let fields: Vec<_> = row.split('\t').collect();
+        if let ["=", name, text] = fields[..] {
+            texts.insert(name, unquote(text));
+            continue;
+        }
+        let [name, line, col, options, keys, after, to_line, to_col, register] = fields[..] else {
+            panic!("bad row {row}");
+        };
+        total += 1;
+        std::fs::write(&doc, &texts[name]).unwrap();
+        let mut ed = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        ed.open(doc.as_os_str().as_bytes(), &mut io::sink()).unwrap();
+        ed.buffer.focus(line.parse().unwrap());
+        let mut vi = Visual::new(ed);
+        if !options.is_empty() {
+            vi.editor
+                .command(format!("set {options}").as_bytes(), &mut io::empty(), &mut io::sink())
+                .unwrap();
+        }
+        vi.frame(24, 80, None);
+        vi.pos = crate::motion::Pos::new(line.parse().unwrap(), col.parse::<usize>().unwrap() - 1);
+        for b in unquote(keys) {
+            let key = match b {
+                27 => Key::Escape,
+                13 => Key::Enter,
+                8 => Key::Backspace,
+                _ => Key::Byte(b),
+            };
+            vi.key(key, &mut Vec::new());
+            vi.frame(24, 80, None);
+        }
+        let mut stored = Vec::new();
+        if let Some((lines, shape)) = vi.editor.buffer.register(b'"') {
+            stored = lines.join(&b'\n');
+            if shape == bu_lines::RegisterShape::Lines {
+                stored.push(b'\n');
+            }
+        }
+        let at = vi.clamp(vi.pos, false);
+        let at = (at.row.to_string(), (at.col + 1).to_string());
+        let bytes = vi.editor.buffer.bytes();
+        let mut wanted = match after {
+            "=" => texts[name].clone(),
+            _ => unquote(after),
+        };
+        if !wanted.ends_with(b"\n") && after == "=" {
+            wanted.push(b'\n');
+        }
+        let same = bytes == wanted
+            && (at.0.as_str(), at.1.as_str()) == (to_line, to_col)
+            && stored == unquote(register);
+        if !same {
+            failed += 1;
+            println!(
+                "{row}\n\tgot\t{}\t{},{}\t[{}]\t{}",
+                bytes.escape_ascii(),
+                at.0,
+                at.1,
+                stored.escape_ascii(),
+                vi.message.escape_ascii()
+            );
+        }
+    }
+    let _ = std::fs::remove_file(doc);
+    assert_eq!(failed, 0, "of {total} rows");
 }

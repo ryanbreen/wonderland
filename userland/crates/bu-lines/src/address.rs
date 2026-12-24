@@ -1,5 +1,5 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
-use super::{Editor, Result, ADDRESS};
+use super::{Editor, Result, ADDRESS, NO_MATCH};
 use bu_regex::{Options, Regex};
 
 pub(crate) fn take(s: &mut &[u8]) -> Result<u8> {
@@ -148,7 +148,7 @@ impl Editor {
         Ok(bre)
     }
 
-    pub fn regex(&mut self, pattern: &[u8], icase: bool) -> Result<Regex> {
+    pub fn regex(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
         if self.options.ex && !pattern.is_empty() {
             let bre = self.basic_pattern(pattern)?;
             if bre.is_empty() {
@@ -159,7 +159,13 @@ impl Editor {
         self.compile_pattern(pattern, icase)
     }
 
-    pub(crate) fn compile_pattern(&mut self, pattern: &[u8], icase: bool) -> Result<Regex> {
+    /// The regular expression of a pattern, or of the last one, without making it the last.
+    pub fn search_again(&self, pattern: &[u8]) -> Option<Regex> {
+        let bre = self.basic_pattern(pattern).ok()?;
+        self.build(&bre, None).ok()
+    }
+
+    fn build(&self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
         let p = if pattern.is_empty() {
             self.last_pattern.as_slice()
         } else {
@@ -168,15 +174,42 @@ impl Editor {
         if p.is_empty() {
             return Err("No previous pattern");
         }
-        let re = Regex::new_bytes(
-            p,
+        // Vim's reference manual, smartcase: a capital letter in the pattern counts.
+        let mut quoted = false;
+        let capital = p.iter().any(|b| {
+            let found = b.is_ascii_uppercase() && !quoted;
+            quoted = *b == b'\\' && !quoted;
+            found
+        });
+        let fold = self.ignore_case && !(capital && self.flag("smartcase"));
+        let mut fold = icase.unwrap_or(fold);
+        let mut text = Vec::new();
+        if self.options.ex {
+            // Vim's \\c and \\C anywhere in a pattern say whether case counts.
+            let mut rest = p;
+            while let Some((&b, tail)) = rest.split_first() {
+                let pair = (b == b'\\').then(|| tail.first()).flatten();
+                match pair {
+                    Some(c @ (b'c' | b'C')) => fold = *c == b'c',
+                    Some(&c) => text.extend([b, c]),
+                    None => text.push(b),
+                }
+                rest = &rest[1 + usize::from(pair.is_some())..];
+            }
+        }
+        Regex::new_bytes(
+            if self.options.ex { &text } else { p },
             Options {
                 extended: self.options.extended,
-                icase: icase || self.ignore_case,
+                icase: fold,
                 ..Options::default()
             },
         )
-        .map_err(|_| "Invalid regular expression")?;
+        .map_err(|_| "Invalid regular expression")
+    }
+
+    pub(crate) fn compile_pattern(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Regex> {
+        let re = self.build(pattern, icase)?;
         if !pattern.is_empty() {
             self.last_pattern = pattern.to_vec()
         }
@@ -203,7 +236,7 @@ impl Editor {
             Some(b'/' | b'?') => {
                 let delim = take(s)?;
                 let (pat, _) = self.pattern_field(s, delim)?;
-                let re = self.regex(&pat, false)?;
+                let re = self.regex(&pat, None)?;
                 let mut i = self.buffer.dot;
                 let mut found = None;
                 let visits = if !self.options.ex || self.flag("wrapscan") {
@@ -230,7 +263,7 @@ impl Editor {
                         break;
                     }
                 }
-                found.ok_or("No match")?
+                found.ok_or(NO_MATCH)?
             }
             Some(b'+' | b'-' | b'^') => self.buffer.dot,
             _ => return Ok(None),

@@ -18,7 +18,8 @@ mod tests;
 
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use buffer::Buffer;
+pub use bu_regex::Regex;
+pub use buffer::{Buffer, RegisterShape};
 use std::{
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
@@ -30,6 +31,7 @@ const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
 const UNKNOWN: &str = "Unknown command";
+const NO_MATCH: &str = "No match";
 
 #[derive(Default)]
 pub struct Options {
@@ -73,6 +75,11 @@ pub struct Editor {
     last_pattern: Vec<u8>,
     last_sub: Option<substitute::Substitution>,
     last_shell: Vec<u8>,
+    last_command: Vec<u8>,
+    /// What the last error was about.
+    detail: Vec<u8>,
+    /// What the last command did, when it did it to more lines than the option report says.
+    note: String,
     last_error: Option<&'static str>,
     prompt: bool,
     numbered: bool,
@@ -227,7 +234,13 @@ impl Editor {
             if self.flag("errorbells") {
                 out.write_all(b"\x07").map_err(|_| WRITE)?;
             }
-            writeln!(out, "{}", if self.flag("terse") { "?" } else { error }).map_err(|_| WRITE)?
+            let mut text = if self.flag("terse") {
+                b"?".to_vec()
+            } else {
+                self.explain(error)
+            };
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
         }
         Ok(())
     }
@@ -239,29 +252,43 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let before = self.buffer.len();
-        let revision = self.buffer.revision();
+        self.note.clear();
         let result = self.execute(line, input, out);
         if self.buffer.finish() {
             self.toggle = false
         }
-        if self.options.ex
-            && !self.options.script
-            && result.is_ok()
-            && revision != self.buffer.revision()
-        {
-            let changed = before.abs_diff(self.buffer.len());
-            if changed > 0 && changed >= self.num("report") {
-                writeln!(out, "{changed} lines changed").map_err(|_| WRITE)?;
-            }
+        let after = self.buffer.len();
+        let changed = before.abs_diff(after);
+        if self.note.is_empty() && changed > self.num("report") {
+            self.note = match (changed, after > before) {
+                (1, true) => "1 more line".to_owned(),
+                (1, false) => "1 line less".to_owned(),
+                (n, true) => format!("{n} more lines"),
+                (n, false) => format!("{n} fewer lines"),
+            };
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
+    }
+    /// Say what a command did to some lines, unless they are few.
+    pub(crate) fn note(&mut self, lines: usize, what: &str) {
+        if lines > self.num("report") {
+            self.note = format!("{lines} line{} {what}", if lines == 1 { "" } else { "s" });
+        }
+    }
+    /// What the last command did to many lines.
+    pub fn take_note(&mut self) -> String {
+        std::mem::take(&mut self.note)
     }
     pub fn numbered(&self) -> bool {
         self.numbered
     }
     pub fn readonly(&self) -> bool {
         self.options.readonly
+    }
+    /// Whether a command has failed.
+    pub fn failed(&self) -> bool {
+        self.failed
     }
     pub fn done(&self) -> bool {
         self.quit
@@ -312,15 +339,21 @@ impl Editor {
                 {
                     return Err(err);
                 }
-            } else if self.options.ex
-                && !self.options.script
-                && previous != self.buffer.revision()
-                && self.buffer.modified()
-            {
-                self.checkpoint_recovery()?;
-                if self.flag("autoprint") && self.buffer.current() != 0 {
+            } else if self.options.ex && !self.options.script {
+                let note = self.take_note();
+                let filtered = note.ends_with("filtered");
+                let mut shown = false;
+                if previous != self.buffer.revision() && self.buffer.modified() {
+                    self.checkpoint_recovery()?;
                     let row = self.buffer.current();
-                    self.print(row, row, b'p', out)?;
+                    if self.flag("autoprint") && row != 0 && !filtered {
+                        self.print(row, row, b'p', out)?;
+                        shown = true;
+                    }
+                }
+                // The line that a command leaves says more than how many it changed.
+                if !shown && !note.is_empty() {
+                    writeln!(out, "{note}").map_err(|_| WRITE)?;
                 }
             }
         }

@@ -20,8 +20,8 @@ fn ex_filter_merges_streams_and_reports_completion() {
     )
     .unwrap();
     assert_eq!(e.buffer.bytes(), b"first\nerr\nlast\r.\n");
-    assert_eq!(out, b"!\n");
-    out.clear();
+    assert_eq!(out, b"");
+    assert_eq!(e.take_note(), "");
     assert!(e
         .command(b"%!echo bad >&2; exit 1", &mut io::empty(), &mut out)
         .is_err());

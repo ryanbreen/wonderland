@@ -4,6 +4,18 @@ use super::{Result, ADDRESS};
 use std::{collections::BTreeMap, rc::Rc};
 
 pub(crate) type Text = Rc<[u8]>;
+
+/// How a register's text goes back into the buffer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RegisterShape {
+    /// Within a line.
+    Chars,
+    #[default]
+    Lines,
+    /// As columns, one piece on each line, with this display width.
+    Block(usize),
+}
+
 #[derive(Clone)]
 pub(crate) struct Line {
     pub id: u64,
@@ -13,6 +25,8 @@ pub(crate) struct Line {
 #[derive(Default)]
 struct Change {
     dot: usize,
+    /// Where a screen editor's cursor was before the change.
+    place: Option<(usize, usize)>,
     edits: Vec<Edit>,
     version: u64,
     partial: bool,
@@ -27,8 +41,8 @@ struct Edit {
 pub struct Buffer {
     pub(crate) lines: Vec<Line>,
     pub(crate) dot: usize,
-    pub(crate) registers: BTreeMap<u8, Vec<Text>>,
-    characterwise: std::collections::BTreeSet<u8>,
+    registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
+    place: Option<(usize, usize)>,
     columns: BTreeMap<u8, usize>,
     pub(crate) marks: BTreeMap<u8, u64>,
     clock: u64,
@@ -86,7 +100,6 @@ impl Buffer {
         *self = Self {
             clock: self.clock,
             registers: std::mem::take(&mut self.registers),
-            characterwise: std::mem::take(&mut self.characterwise),
             ..Self::default()
         };
         self.lines = self.fresh(split(data));
@@ -105,7 +118,7 @@ impl Buffer {
             })
             .collect()
     }
-    pub(crate) fn position(&self, id: u64) -> Option<usize> {
+    pub fn position(&self, id: u64) -> Option<usize> {
         self.lines.iter().position(|l| l.id == id).map(|i| i + 1)
     }
     pub(crate) fn check(&self, lo: usize, hi: usize) -> Result<()> {
@@ -115,12 +128,12 @@ impl Buffer {
             Ok(())
         }
     }
-    pub(crate) fn yank(&mut self, lo: usize, hi: usize, reg: u8, deleted: bool) {
+    pub(crate) fn yank(&mut self, lo: usize, hi: usize, reg: Option<u8>, deleted: bool) {
         let text: Vec<_> = self.lines[lo - 1..hi]
             .iter()
             .map(|l| l.text.clone())
             .collect();
-        self.store(reg, text, false, deleted);
+        self.store(reg, text, RegisterShape::Lines, deleted.then_some(true));
     }
     pub(crate) fn replace(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
         let mut insert = self.fresh(lines);
@@ -138,6 +151,7 @@ impl Buffer {
         }
         if self.pending.edits.is_empty() {
             self.pending.dot = self.dot;
+            self.pending.place = self.place;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
             self.clock += 1;
@@ -182,6 +196,18 @@ impl Buffer {
         }
         Ok(())
     }
+    /// Give a line a step in the undo history, though its text stays as it is.
+    pub fn touch(&mut self, line: usize) {
+        if let Some(text) = line.checked_sub(1).and_then(|at| self.lines.get(at)) {
+            let text = text.text.clone();
+            let version = self.version;
+            let changed = !self.pending.edits.is_empty();
+            let _ = self.edit(line - 1, 1, vec![text]);
+            if !changed {
+                self.version = version;
+            }
+        }
+    }
     pub fn focus(&mut self, line: usize) {
         self.dot = line.max(1).min(self.len());
     }
@@ -198,50 +224,89 @@ impl Buffer {
             self.columns.get(&key).copied().unwrap_or(0),
         ))
     }
-    // POSIX ex and vi, Buffers. Uppercase appends to the corresponding
-    // lowercase register. Only characterwise pieces share a boundary line.
-    pub fn store(&mut self, reg: u8, mut data: Vec<Text>, mut chars: bool, deleted: bool) {
-        if deleted {
+    /// Remember where the cursor is. Undoing the change that starts next returns to it.
+    pub fn place(&mut self, row: usize, col: usize) {
+        self.place = Some((row, col));
+    }
+    /// Undoing the change that starts next goes to the first line that it reaches: to its
+    /// first column, or else to its first text.
+    pub fn place_there(&mut self, first_column: bool) {
+        self.place = first_column.then_some((0, 0));
+    }
+    /// Put text that was yanked or deleted in the registers. POSIX ex and vi, Buffers, and
+    /// Vim's reference manual, registers: a large deletion goes to 1, and moves 1 to 9 on.
+    /// Text that no register is named for goes to 0 if it was yanked, and to - if it was a
+    /// small deletion. `deleted` says whether it was a deletion, and a large one. An
+    /// uppercase name appends, _ keeps nothing, and " follows the register last filled.
+    pub fn store(
+        &mut self,
+        register: Option<u8>,
+        mut data: Vec<Text>,
+        mut shape: RegisterShape,
+        deleted: Option<bool>,
+    ) {
+        if register == Some(b'_') {
+            return;
+        }
+        if deleted == Some(true) {
+            // A named register takes a large deletion too.
             for key in (b'2'..=b'9').rev() {
                 if let Some(old) = self.registers.remove(&(key - 1)) {
-                    let shape = self.characterwise.remove(&(key - 1));
-                    self.assign(key, old, shape);
+                    self.registers.insert(key, old);
                 }
             }
-            self.assign(b'1', data.clone(), chars);
+            self.registers.insert(b'1', (data.clone(), shape));
         }
-        self.assign(b'"', data.clone(), chars);
-        if reg.is_ascii_alphabetic() {
-            let name = reg.to_ascii_lowercase();
-            if reg.is_ascii_uppercase() {
-                if let Some(mut old) = self.registers.remove(&name) {
-                    chars &= self.characterwise.contains(&name);
-                    if chars && !old.is_empty() && !data.is_empty() {
-                        let end = old.pop().unwrap();
-                        old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
-                    }
-                    old.extend(data);
-                    data = old;
+        let name = register.unwrap_or(match deleted {
+            None => b'0',
+            Some(false) => b'-',
+            Some(true) => b'1',
+        });
+        if name.is_ascii_uppercase() {
+            if let Some((mut old, before)) = self.registers.remove(&name.to_ascii_lowercase()) {
+                let chars = RegisterShape::Chars;
+                if (before, shape) == (chars, chars) && !old.is_empty() && !data.is_empty() {
+                    // Only pieces of lines share the line where they meet.
+                    let end = old.pop().unwrap_or_default();
+                    old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
+                } else {
+                    shape = RegisterShape::Lines;
                 }
+                old.extend(data);
+                data = old;
             }
-            self.assign(name, data, chars);
         }
+        self.registers.insert(b'"', (data.clone(), shape));
+        self.registers
+            .insert(name.to_ascii_lowercase(), (data, shape));
     }
-    fn assign(&mut self, key: u8, data: Vec<Text>, chars: bool) {
-        self.registers.insert(key, data);
-        if chars {
-            self.characterwise.insert(key);
-        } else {
-            self.characterwise.remove(&key);
+    /// Fill one register and no other, as recording a macro does.
+    pub fn set_register(&mut self, name: u8, data: Vec<Text>, shape: RegisterShape) {
+        let key = name.to_ascii_lowercase();
+        let mut data = data;
+        if name.is_ascii_uppercase() {
+            if let Some((mut old, _)) = self.registers.remove(&key) {
+                let end = old.pop().unwrap_or_default();
+                if !data.is_empty() {
+                    old.push([end.as_ref(), data.remove(0).as_ref()].concat().into());
+                }
+                old.extend(data);
+                data = old;
+            }
         }
+        self.registers.insert(key, (data, shape));
     }
-    pub fn register(&self, reg: u8) -> Option<(&[Text], bool)> {
-        let key = reg.to_ascii_lowercase();
-        Some((self.registers.get(&key)?, self.characterwise.contains(&key)))
+    pub fn register(&self, name: u8) -> Option<(&[Text], RegisterShape)> {
+        let (data, shape) = self.registers.get(&name.to_ascii_lowercase())?;
+        Some((data, *shape))
     }
     pub fn finish(&mut self) -> bool {
-        if self.pending.edits.is_empty() {
+        let Some(edit) = self.pending.edits.last() else {
             return false;
+        };
+        // The mark . is where the last change was. A screen editor sets its column.
+        if self.version != self.pending.version {
+            let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
         self.undo.push(std::mem::take(&mut self.pending));
         true
@@ -261,18 +326,31 @@ impl Buffer {
         }
         change
     }
-    pub fn undo(&mut self) -> Result<()> {
+    /// Where to go after a change is undone or done again: to where the cursor was before
+    /// it, if that is the first line that it reached or the one above, and otherwise to
+    /// that first line.
+    fn first_changed(change: &Change) -> (usize, Option<usize>) {
+        let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
+        match change.place {
+            Some((0, col)) => (row, Some(col)),
+            Some((line, col)) if line == row || line + 1 == row => (line, Some(col)),
+            _ => (row, None),
+        }
+    }
+    pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
         self.finish();
         let change = self.undo.pop().ok_or("Nothing to undo")?;
         let inverse = self.reverse(change);
+        let place = Self::first_changed(&inverse);
         self.redo.push(inverse);
-        Ok(())
+        Ok(place)
     }
-    pub fn redo(&mut self) -> Result<()> {
+    pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.redo.pop().ok_or("Nothing to redo")?;
         let inverse = self.reverse(change);
+        let place = Self::first_changed(&inverse);
         self.undo.push(inverse);
-        Ok(())
+        Ok(place)
     }
 }
 pub(crate) fn split(data: &[u8]) -> Vec<Text> {
