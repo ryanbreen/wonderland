@@ -59,6 +59,8 @@
         }
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "control-names", "argv": ["d"], "fixture": "control-names", "source": "gnu"},
+    {"id": "escaped-target", "argv": ["d"], "fixture": "escaped-target", "source": "gnu"}
   ]
 }

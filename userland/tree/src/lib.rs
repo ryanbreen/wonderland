@@ -55,6 +55,31 @@ struct Entry {
     depth: usize,
 }
 
+/// Write a name with octal escapes for its control characters. In a name that is not
+/// UTF-8, each byte that is no plain character is escaped, and so is a space.
+fn show(out: &mut impl Write, name: &OsStr) -> io::Result<()> {
+    if let Some(name) = name.to_str() {
+        for c in name.chars() {
+            if c.is_control() {
+                write!(out, "\\{:03o}", u32::from(c))?;
+            } else {
+                write!(out, "{c}")?;
+            }
+        }
+        return Ok(());
+    }
+    for &b in name.as_bytes() {
+        let letter = b"abtnvfr".get(usize::from(b).wrapping_sub(7));
+        match (b, letter) {
+            (b' ' | b'\\', _) => out.write_all(&[b'\\', b])?,
+            (_, Some(&letter)) => out.write_all(&[b'\\', letter])?,
+            (b'!'..=b'~', _) => out.write_all(&[b])?,
+            _ => write!(out, "\\{b:03o}")?,
+        }
+    }
+    Ok(())
+}
+
 impl Tree {
     fn children(&self, path: &Path, depth: usize) -> io::Result<Vec<Entry>> {
         Ok(self.entries(Disk.children(path)?, depth))
@@ -106,7 +131,7 @@ impl Tree {
     fn draw(&mut self, out: &mut impl Write, root: &Path) -> io::Result<()> {
         let Ok(meta) = fs::metadata(root) else {
             self.errors += 1;
-            out.write_all(root.as_os_str().as_encoded_bytes())?;
+            show(out, root.as_os_str())?;
             return writeln!(out, "  [error opening dir]");
         };
         let mut stack = vec![Entry {
@@ -144,7 +169,7 @@ impl Tree {
             } else {
                 path.file_name().unwrap_or_default()
             };
-            out.write_all(name.as_encoded_bytes())?;
+            show(out, name)?;
             if directory {
                 self.dirs += 1;
             } else {
@@ -174,7 +199,7 @@ impl Tree {
                 if meta.is_symlink() {
                     if let Ok(target) = fs::read_link(&path) {
                         out.write_all(b" -> ")?;
-                        out.write_all(target.as_os_str().as_encoded_bytes())?;
+                        show(out, target.as_os_str())?;
                     }
                 }
             }

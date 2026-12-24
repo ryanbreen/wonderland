@@ -1,0 +1,3 @@
+{prog}: unrecognized option '--foo'
+{prog}: invalid option -- 'Z'
+{prog}: no nosuch in (/usr/bin:/bin)

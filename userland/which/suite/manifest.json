@@ -11,6 +11,8 @@
     {"id":"aliases","argv":["--read-alias","sh"],"env":{},"source":"manual"},
     {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu"},
     {"id": "relative-subdir", "argv": ["--show-dot", "./sub/tool"], "source": "gnu", "env": {}, "fixture": "relative-subdir"},
-    {"id": "missing-direct", "argv": ["./sub/missing"], "source": "gnu", "env": {}, "fixture": "missing-direct"}
+    {"id": "missing-direct", "argv": ["./sub/missing"], "source": "gnu", "env": {}, "fixture": "missing-direct"},
+    {"id": "mistaken-options", "argv": ["-Z", "--foo", "/bin/sh", "--all=3"], "source": "gnu"},
+    {"id": "mistaken-only", "argv": ["--foo", "-aZ", "nosuch"], "source": "gnu"}
   ]
 }

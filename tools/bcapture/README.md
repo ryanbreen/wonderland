@@ -229,11 +229,6 @@ writes. bu-harness puts a case's own directory in place of the container's in
 the messages of mandb and catman. manconv and zsoelim run from
 `/usr/libexec/man-db`.
 
-Use `--debian` for util-linux rev and column. For column, build a local
-image from the pinned Debian base with the bsdextrautils binary package
-installed. Set `BCAPTURE_COLUMN_IMAGE` to its full sha256 image ID when
-building bcapture. The capture records this ID and the util-linux version.
-
 All backends use bu-case's manifest and fixture code, optional
 `inputs/<id>.in`, a cleared environment with `PATH=/usr/bin:/bin`,
 `HOME=.` (the scratch tree), `TZ=UTC` and `LC_ALL=C.UTF-8` as in btest.
@@ -277,12 +272,11 @@ its portable prefix cases into capture in a temporary manifest.
 `patch.Dockerfile` made the older captures of patch. Use `--linux` for it, whose
 image has the editor that ed scripts need.
 
-For the dump, conversion, getopt, and calendar suites, build the two
-local oracle images from this directory before using --debian.
-The driver selects the image by binary name. The calendar uses
-Fedora's util-linux package because Debian's cal has a different interface.
+`dump.Dockerfile` made the older captures of the dump, conversion, and getopt
+suites, which `--linux` makes now. For the calendar, build a local image from this
+directory before using --debian. It has Fedora's util-linux package, because
+Debian's cal has a different interface.
 
-    docker build -t breenix-p2c-oracle -f dump.Dockerfile .
     docker build -t breenix-p2c-util -f cal.Dockerfile .
 
 kbd builds resizecons for x86 only, so its reference runs in an amd64 image

@@ -105,12 +105,6 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
-image	debian@sha256:e67eeead736f	getconf	libc-bin 2.36-9+deb12u14
-image	debian@sha256:e67eeead736f	rev	util-linux 2.38.1-5+deb12u3
-image	sha256:9d9c6971feee	column	bsdextrautils 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	getopt	util-linux 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	hd hexdump	bsdextrautils 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	dos2unix unix2dos	dos2unix 7.4.3-1
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 program	beep	beep
@@ -138,7 +132,7 @@ options	tar	1.35
 note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
-note	crond	Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run.
+note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`.
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.

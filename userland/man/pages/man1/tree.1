@@ -5,15 +5,17 @@ tree \- draw a directory hierarchy with entry counts
 .B tree [OPTION]... [DIRECTORY]...
 .SH DESCRIPTION
 Start at the given roots or the current directory. The summary counts
-entries visible after filtering.
+entries visible after filtering. A control character in a name is shown as a
+backslash and three octal digits. In a name that is not UTF-8, so are the bytes
+that are not ASCII, and a backslash stands before a space.
 .SH OPTIONS
 .TP
 .B \-L N, \-d, \-a
 Limit depth with immediate children at level one, restrict the display to
-directories or include hidden names.
+directories, or include hidden names.
 .TP
 .B \-f, \-h, \-\-dirsfirst
-Prefix entries with their path, scale sizes in powers of 1024 or put
+Prefix entries with their path, scale sizes in powers of 1024, or put
 directories ahead of files.
 .TP
 .B \-I PATTERN

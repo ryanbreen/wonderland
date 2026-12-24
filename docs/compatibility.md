@@ -13,8 +13,8 @@ Debian's package can differ. The 595 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 539 | Debian stable's version, in every recorded case |
-| 20 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 555 | Debian stable's version, in every recorded case |
+| 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 19 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -52,13 +52,13 @@ the one that these cases were run from.
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 86 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 80 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 57 | `m4` |
-| [GNU which](https://ftp.gnu.org/gnu/which/) | 2.26 | 2.21 | unknown (Homebrew) | 6 | `which` |
+| [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 8 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 101 | `file` |
-| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.3.2 | 2.2.1 | unknown (Homebrew) | 7 | `tree` |
+| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 9 | `tree` |
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 6 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 3 | `ts` |
-| [dos2unix](https://dos2unix.sourceforge.io/) | 7.4.3 | 7.5.2 | dos2unix 7.4.3-1 | 20 | `dos2unix unix2dos` |
+| [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 20 | `dos2unix unix2dos` |
 | [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 327 | `tar` |
 | [GNU Gzip](https://ftp.gnu.org/gnu/gzip/) | 1.13 | same | gzip 1.13-1+deb13u1 | 165 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
 | [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | same | bzip2 1.0.8-6 | 176 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
@@ -77,12 +77,10 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 235 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 62 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,156 | `agetty blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getty hardlink hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,223 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 31 | `last lastb mesg utmpdump write` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | 2.41.5 | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 41 | `column getopt hd hexdump rev` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 5 | `bits` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 156 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
@@ -97,16 +95,14 @@ the one that these cases were run from.
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 8 | `crontab` |
 | [anacron](https://tracker.debian.org/pkg/anacron) | 2.3 | same | anacron 2.3-43 | 1 | `anacron` |
 | [logrotate](https://github.com/logrotate/logrotate/releases) | 3.22.0 | same | logrotate 3.22.0-1+b2 | 1 | `logrotate` |
-| [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.06 | 3.14 | sysvinit-core 3.06-4 | 13 | `halt poweroff reboot runlevel shutdown` |
-| [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-utils 3.14-4 | 10 | `killall5 pidof` |
+| [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-core 3.14-4, sysvinit-utils 3.14-4 | 23 | `halt killall5 pidof poweroff reboot runlevel shutdown` |
 | [GNU Accounting Utilities](https://ftp.gnu.org/gnu/acct/) | 6.6.4 | same | acct 6.6.4-8 | 156 | `ac accton dump-acct dump-utmp lastcomm sa` |
 | [sysklogd](https://github.com/troglobit/sysklogd/releases) | 1.5.1 | no package | sysklogd 1.5.1-r5 | 2 | `klogd` |
 | [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 7 | `start-stop-daemon` |
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 10 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 4 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 2 | `adjtimex` |
-| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 44 | `getent iconv ldd locale localedef tzselect zdump zic` |
-| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.36 | 2.41 | libc-bin 2.36-9+deb12u14 | 6 | `getconf` |
+| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 50 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 256 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 55 | `wget` |
@@ -146,6 +142,9 @@ another program.
 `ipcalc`: Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another
 program.
 
+`which`: Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in
+debianutils.
+
 ## Commands on another version
 
 Some of these commands' cases, or all of them, came from a version that Debian stable does
@@ -155,25 +154,9 @@ cases are to be captured again from Debian stable's.
 | Program | Versions, with the cases from each | Debian 13 | Note |
 |---|---|---|---|
 | `awk` | GNU Awk 5.4.2 (14), GNU Awk 5.2.1 (2) | 5.2.1 |  |
-| `bits` | util-linux 2.42.4 (5) | 2.41.5 |  |
 | `chsh` | shadow-utils 4.17.5 (2), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
-| `column` | util-linux 2.38.1 (15) | 2.41.5 |  |
-| `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run. |
-| `dos2unix` | dos2unix 7.4.3 (10) | 7.5.2 |  |
+| `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
 | `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) | 5.2.1 |  |
-| `getconf` | GNU C Library 2.36 (6) | 2.41 |  |
-| `getopt` | util-linux 2.38.1 (9) | 2.41.5 |  |
-| `halt` | sysvinit 3.06 (2) | 3.14 |  |
-| `hd` | util-linux 2.38.1 (5) | 2.41.5 |  |
-| `hexdump` | util-linux 2.38.1 (7) | 2.41.5 |  |
-| `poweroff` | sysvinit 3.06 (1) | 3.14 |  |
-| `reboot` | sysvinit 3.06 (2) | 3.14 |  |
-| `rev` | util-linux 2.38.1 (5) | 2.41.5 |  |
-| `runlevel` | sysvinit 3.06 (3) | 3.14 |  |
-| `shutdown` | sysvinit 3.06 (5) | 3.14 |  |
-| `tree` | tree 2.3.2 (7) | 2.2.1 |  |
-| `unix2dos` | dos2unix 7.4.3 (10) | 7.5.2 |  |
-| `which` | GNU which 2.26 (6) | 2.21 | Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils. |
 
 ## Commands that Debian stable does not have
 
@@ -265,7 +248,7 @@ written by hand.
 | `ed` | none | 35 | `cve-2008-3916-long-name` |
 | `fbset` | fbset 2.1 | 2 | `info show mode database timing unknown` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
-| `halt` | sysvinit 3.06 | 2 | `operand` |
+| `halt` | sysvinit 3.14 | 2 | `operand` |
 | `hexedit` | hexedit 1.6 | 5 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 2 | `usage` |
 | `kbd_mode` | kbd 2.7.1 | 3 | `ascii unicode keycode scancode guard query` |
@@ -283,10 +266,10 @@ written by hand.
 | `pidof` | sysvinit 3.14 | 9 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 1 | `usage` |
 | `pkill` | procps 4.0.4 | 9 | `release` |
-| `poweroff` | sysvinit 3.06 | 1 | `invalid` |
+| `poweroff` | sysvinit 3.14 | 1 | `invalid` |
 | `ps` | procps 4.0.4 | 28 | `security groups namespace` |
 | `pstree` | psmisc 23.7 | 4 | `security namespace` |
-| `reboot` | sysvinit 3.06 | 2 | `invalid` |
+| `reboot` | sysvinit 3.14 | 2 | `invalid` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |

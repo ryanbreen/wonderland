@@ -9,21 +9,29 @@ and align corresponding fields across rows.
 .SH OPTIONS
 .TP
 .B \-c N, \-x, \-S N
-Set grid width, fill across rows first or pad using spaces in steps of N.
+Set grid width, fill across rows first, or put at least N spaces between cells
+instead of tabs.
 .TP
 .B \-t, \-s CHARS, \-\-separator=CHARS, \-o TEXT
 Build a table. Choose input separator characters and the string between
 output fields.
 .TP
 .B \-N LIST, \-d, \-J, \-n NAME
-Name columns, hide headings, request JSON or name the JSON table.
+Name columns, hide headings, request JSON, or name the JSON table. Empty names
+in a list are left out.
 .TP
 .B \-R LIST, \-H LIST, \-O LIST
-Right align, hide or move selected columns to the front.
+Right align, hide, or move selected columns to the front. A list holds names,
+numbers from 1, and numbers from the last column, such as -1. For -R and -H it
+also holds ranges such as 2-4 and a dash for the columns without a name, and 0
+alone means every column.
 .TP
 .B \-l N, \-L
 Keep remaining text together in field N or preserve empty lines. The
 accepted -e switch has no effect.
+.SH LIMITS
+-C, -E, -m, -T, and -W, which describe, trim, and wrap columns, and the tree
+options -i, -p, and -r are refused.
 .SH EXAMPLE
 .EX
 column -t -s, -N item,count data
