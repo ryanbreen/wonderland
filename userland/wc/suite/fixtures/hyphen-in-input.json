@@ -1,0 +1,7 @@
+{"entries": [
+  {"path": "one", "kind": "file", "text": "a b\n"},
+  {"path": "two", "kind": "file", "text": "c\n"},
+  {"path": "list", "kind": "file", "hex": "6f6e65000074776f00"},
+  {"path": "empty", "kind": "file", "text": ""},
+  {"path": "null", "kind": "file", "hex": "00"}
+]}

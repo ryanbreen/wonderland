@@ -1034,10 +1034,11 @@ fn capture(
         && status.code() == Some(125)
         && (raw.starts_with(b"runcon: ")
             || raw.starts_with(format!("{}: ", oracle.path()).as_bytes()));
-    // So does chroot(1), and with 126 or 127 for a command that it cannot run.
-    let chroot_failure = oracle.name() == "chroot"
+    // So do chroot(1) and nice(1), and with 126 or 127 for a command that they
+    // cannot run.
+    let runner_failure = matches!(oracle.name(), "chroot" | "nice")
         && matches!(status.code(), Some(125..=127))
-        && raw.starts_with(b"chroot: ");
+        && raw.starts_with(format!("{}: ", oracle.name()).as_bytes());
     // iptunnel exits 255 for an address, a number, or a device it refuses,
     // after a diagnostic.
     let iptunnel_failure =
@@ -1049,7 +1050,7 @@ fn capture(
     if !matches!(oracle, Oracle::Brew(_))
         && !sigpipe
         && !runcon_failure
-        && !chroot_failure
+        && !runner_failure
         && !iptunnel_failure
         && !swap_failure
         && !matches!(status.code(), Some(0..=123))

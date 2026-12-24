@@ -74,19 +74,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         diag.error("using scalar line counting", 0);
     }
     let implicit = files.is_empty() && list.is_none();
+    // A name of the list that names nothing is kept as its message, in its turn.
+    let mut refused = std::collections::BTreeMap::new();
+    let mut streamed = false;
     let mut names: Vec<OsString> = files.into_iter().map(OsStr::to_owned).collect();
     if let Some(path) = list {
         if !names.is_empty() {
-            return diag.usage("file operands cannot be combined with --files0-from", 1);
+            let extra = bu_quote::diagnostic(&names[0]);
+            return diag.usage(
+                format!("extra operand {extra}\nfile operands cannot be combined with --files0-from"),
+                1,
+            );
         }
-        let read = if path == "-" {
-            let mut bytes = Vec::new();
-            io::stdin().read_to_end(&mut bytes).map(|_| bytes)
+        let opened = if path == "-" {
+            bu_sys::stdin_file()
         } else {
-            fs::read(path)
+            fs::File::open(path)
         };
-        let data = match read {
-            Ok(d) => d,
+        let mut list = match opened {
+            Ok(list) => list,
             Err(e) => {
                 return diag.error(
                     format!(
@@ -98,28 +104,41 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 )
             }
         };
-        for field in data.split_inclusive(|&b| b == 0) {
+        let mut data = Vec::new();
+        let read = list.read_to_end(&mut data);
+        if let Err(e) = read {
+            let name = bu_diag::input_name(path);
+            return diag.error(format!("{name}: read error: {}", bu_diag::file_error(&e)), 1);
+        }
+        // The columns are only as wide as they must be when the list is a pipe,
+        // which the original reads as it counts.
+        streamed = !list.metadata().is_ok_and(|m| m.is_file());
+        for (index, field) in data.split_inclusive(|&b| b == 0).enumerate() {
             let field = field.strip_suffix(&[0]).unwrap_or(field);
             if field.is_empty() {
-                return diag.error("invalid zero-length file name", 1);
-            }
-            if field == b"-" && path == "-" {
-                return diag.error(
-                    "when reading file names from stdin, no file name of ‘-’ allowed",
-                    1,
-                );
+                let name = bu_diag::input_name(path);
+                let at = index + 1;
+                refused.insert(index, format!("{name}:{at}: invalid zero-length file name"));
+            } else if field == b"-" && path == "-" {
+                let text = "when reading file names from stdin, no file name of '-' allowed";
+                refused.insert(index, text.into());
             }
             names.push(OsString::from_vec(field.into()))
         }
     } else if implicit {
         names.push("-".into())
     }
-    let width = if total == "only" || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1 {
+    let width = if streamed
+        || total == "only"
+        || names.len() == 1 && show.iter().filter(|&&v| v).count() == 1 {
         1
     } else {
         let mut size = 0u128;
         let mut minimum = 1;
-        for n in &names {
+        for (index, n) in names.iter().enumerate() {
+            if refused.contains_key(&index) {
+                continue;
+            }
             use std::os::fd::AsFd;
             let metadata = if n == "-" {
                 io::stdin()
@@ -159,7 +178,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             writeln!(out)
         };
-        for name in &names {
+        for (index, name) in names.iter().enumerate() {
+            if let Some(message) = refused.get(&index) {
+                diag.error(message, 1);
+                failed = true;
+                continue;
+            }
             let result = if name == "-" {
                 count(io::stdin().lock(), single_byte, show)
             } else {

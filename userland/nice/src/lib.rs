@@ -8,13 +8,14 @@ use std::{
 };
 
 fn error(what: &str, operand: &[u8], suffix: &str) {
+    let (open, close) = (bu_quote::marks("‘"), bu_quote::marks("’"));
     let _ = io::stderr().lock().write_all(
         &[
             b"nice: ",
             what.as_bytes(),
-            "‘".as_bytes(),
+            open.as_bytes(),
             operand,
-            "’".as_bytes(),
+            close.as_bytes(),
             suffix.as_bytes(),
             b"\n",
         ]
@@ -111,7 +112,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let e = bu_sys::preserve_sigpipe(&mut Command::new(&cmd))
         .args(args)
         .exec();
-    error("cannot run ", cmd.as_encoded_bytes(), &format!(": {}", bu_diag::file_error(&e)));
+    error("", cmd.as_encoded_bytes(), &format!(": {}", bu_diag::file_error(&e)));
     if e.kind() == io::ErrorKind::NotFound {
         127.into()
     } else {

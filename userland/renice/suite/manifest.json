@@ -37,6 +37,11 @@
       }
     },
     {"id": "group", "argv": ["-n", "4", "-g", "0"], "source": "gnu"},
-    {"id": "user", "argv": ["-n", "4", "-u", "0"], "source": "gnu"}
+    {"id": "user", "argv": ["-n", "4", "-u", "0"], "source": "gnu"},
+    {"id": "missing-process", "argv": ["5", "2147483646"], "source": "gnu"},
+    {"id": "missing-group", "argv": ["5", "-g", "2147483646"], "source": "gnu"},
+    {"id": "unknown-user", "argv": ["5", "-u", "no-such-user"], "source": "gnu"},
+    {"id": "bad-process", "argv": ["5", "abc"], "source": "gnu"},
+    {"id": "bad-priority", "argv": ["x", "1"], "source": "gnu"}
   ]
 }
