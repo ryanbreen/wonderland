@@ -515,17 +515,26 @@ impl<'a> Plan<'a> {
             }
         }
         out.flush()?;
+        // The caller holds the lock of standard output, which a thread must not wait
+        // for, not even to flush it for a helper. So this thread writes for them.
         std::thread::scope(|scope| {
             let started: Vec<_> = forked
                 .iter()
-                .map(|r| scope.spawn(|| status(r.perform(manner, &mut io::stdout())) == 0))
+                .map(|r| {
+                    scope.spawn(|| {
+                        let mut said = Vec::new();
+                        (status(r.perform(manner, &mut said)) == 0, said)
+                    })
+                })
                 .collect();
             for one in started {
-                let worked = one.join().unwrap_or(false);
+                let (worked, said) = one.join().unwrap_or_default();
                 fine |= worked;
                 failed |= !worked;
+                out.write_all(&said)?;
             }
-        });
+            out.flush()
+        })?;
         // Breenix's /etc/shares table belongs to the SMB helper, which reports
         // its own lines and failures.
         #[cfg(target_os = "breenix")]
