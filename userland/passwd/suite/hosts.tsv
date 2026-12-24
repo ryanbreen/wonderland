@@ -4,3 +4,9 @@ lock	unsupported	privileged
 unlock	unsupported	privileged
 delete	unsupported	privileged
 unknown	run	unprivileged
+lock-no-name	run	unprivileged
+unlock-no-name	run	unprivileged
+delete-no-name	run	unprivileged
+expire-no-name	run	unprivileged
+maxdays-no-name	run	unprivileged
+status-all	run	unprivileged

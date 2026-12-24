@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"a.log\" {\n rotate 1\n}\n"
+    },
+    {
+      "path": "state",
+      "kind": "file",
+      "mode": "0600",
+      "text": "junk\n"
+    },
+    {
+      "path": "a.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    }
+  ]
+}

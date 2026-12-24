@@ -7,7 +7,8 @@
 //! in its output, and after a change in the state that ip(8) then shows.
 //! What the kernel told it becomes the fixture's `kernel` file, so that the
 //! case replays on every host. See bu-netcfg's README.
-use super::{container, cross, scratch_tree, tokens, Oracle, Result};
+use super::container::docker_run;
+use super::{cross, scratch_tree, tokens, Oracle, Result};
 use bu_case::json::Json;
 use bu_case::{Case, Fixture, Goldens, Suite, MAX_OUTPUT};
 use std::collections::{BTreeMap, HashMap};
@@ -143,7 +144,9 @@ impl Bench<'_> {
         }
         let driver = dir.path().join("network.pl");
         fs::write(&driver, include_bytes!("network.pl"))?;
-        let mut cmd = container(false);
+        // A container of its own: the case changes its network, or looks at one that a script set up.
+        let mut cmd = docker_run(16);
+        cmd.args(["--tmpfs=/tmp", "--tmpfs=/work:size=64m"]);
         // Both capabilities reach only the container's own network, which
         // has no way out.
         cmd.args([

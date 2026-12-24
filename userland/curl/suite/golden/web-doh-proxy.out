@@ -1,0 +1,6 @@
+connection 2, request 1
+GET http://h.test/x HTTP/1.1
+Host: h.test
+Accept: */*
+Proxy-Connection: Keep-Alive
+

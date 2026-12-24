@@ -5,13 +5,14 @@ fn code(field: &str, value: &[u8]) -> Result<u16> {
     let v = value.to_ascii_lowercase();
     let table: &[(&[u8], u16)] = match field {
         "mach" => &[
+            (b"none", 0),
             (b"i386", 3),
             (b"iamcu", 6),
             (b"l1om", 180),
             (b"k1om", 181),
             (b"x86-64", 62),
         ],
-        "type" => &[(b"rel", 1), (b"exec", 2), (b"dyn", 3)],
+        "type" => &[(b"none", 0), (b"rel", 1), (b"exec", 2), (b"dyn", 3)],
         "osabi" => &[
             (b"none", 0),
             (b"hpux", 1),
@@ -44,7 +45,18 @@ fn code(field: &str, value: &[u8]) -> Result<u16> {
         .ok_or_else(|| bad("invalid ELF field value"))
 }
 
-pub(super) fn update(data: &[u8], args: &Args) -> Result<Vec<u8>> {
+/// The one class, ELFCLASS32 or ELFCLASS64, that the files of a machine have. The
+/// files of x86-64 have either, and `none` says nothing.
+fn class(machine: u16) -> Option<u8> {
+    match machine {
+        3 | 6 => Some(1),
+        180 | 181 => Some(2),
+        _ => None,
+    }
+}
+
+/// Change the header of the file `label`.
+pub(super) fn update(data: &[u8], args: &Args, label: &[u8]) -> Result<Vec<u8>> {
     if !data.starts_with(b"\x7fELF")
         || data.len() < 52
         || data[5] != 1
@@ -53,17 +65,34 @@ pub(super) fn update(data: &[u8], args: &Args) -> Result<Vec<u8>> {
     {
         return Err(bad("invalid little-endian ELF header"));
     }
+    let unmatched = |field: &str, is: u16, wanted: u16| {
+        let why = format!(": Unmatched {field}: {is} is not {wanted}");
+        args.report(&[b"Error: ", label, why.as_bytes()].concat())
+    };
+    for way in ["input", "output"] {
+        let Some(v) = args.get(&format!("{way}-mach")) else {
+            continue;
+        };
+        if let Some(wanted) = class(code("mach", v)?).filter(|&c| c != data[4]) {
+            let field = format!("{way} EI_CLASS");
+            return Err(unmatched(&field, data[4].into(), wanted.into()));
+        }
+    }
     let mut output = data.to_vec();
     let mut changed = false;
-    for (name, offset, size) in [
-        ("mach", 18, 2),
-        ("type", 16, 2),
-        ("osabi", 7, 1),
-        ("abiversion", 8, 1),
+    for (name, field, offset, size) in [
+        ("mach", "e_machine", 18, 2),
+        ("type", "e_type", 16, 2),
+        ("osabi", "EI_OSABI", 7, 1),
+        ("abiversion", "EI_ABIVERSION", 8, 1),
     ] {
         if let Some(v) = args.get(&format!("input-{name}")) {
-            if data[offset..offset + size] != code(name, v)?.to_le_bytes()[..size] {
-                return Err(bad("ELF input field does not match"));
+            let wanted = code(name, v)?;
+            let mut is = [0; 2];
+            is[..size].copy_from_slice(&data[offset..offset + size]);
+            let is = u16::from_le_bytes(is);
+            if is != wanted {
+                return Err(unmatched(field, is, wanted));
             }
         }
         if let Some(v) = args.get(&format!("output-{name}")) {
@@ -135,9 +164,9 @@ mod tests {
                 .map(OsString::from),
         )
         .unwrap();
-        assert!(update(&input, &args).is_err());
+        assert!(update(&input, &args, b"f").is_err());
         input[16] = 1;
-        let actual = update(&input, &args).unwrap();
+        let actual = update(&input, &args, b"f").unwrap();
         input[7] = 3;
         assert_eq!(actual, input);
     }

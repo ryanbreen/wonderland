@@ -5,7 +5,10 @@ install \- copy files with selected permissions and ownership
 .B install [OPTION]... SOURCE... DEST
 .SH DESCRIPTION
 Install a file with mode 755 unless another mode is given. In directory
-mode every operand names a directory to create.
+mode every operand names a directory to create. A symbolic mode starts from no
+permissions. A directory that is there already keeps the bits that the mode does not
+name. A copy, such as g=u, copies from the clauses before it and not from that
+directory, so alone it takes the group's permissions away.
 .SH OPTIONS
 .TP
 .B \-d, \-D

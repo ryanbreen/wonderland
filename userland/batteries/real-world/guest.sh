@@ -1,5 +1,5 @@
 #!/bin/bash
-# One run of one script, inside its throwaway container (see README.md).
+# One run of one script, in its private space of the throwaway container (see README.md).
 #   guest.sh SIDE MODE SECONDS RUN ABSENT NAME...  < tar of the work folder  > tar of the results
 # SIDE is reference or wonderland, and says what the NAMEs lead to. Either way each NAME is
 # a link in /box/first, which comes first in PATH, so the two sides look alike to the

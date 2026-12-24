@@ -89,6 +89,35 @@
       ],
       "source": "gnu",
       "fixture": "jobs"
+    },
+    {
+      "id": "last-status",
+      "argv": [
+        "-v",
+        "-a",
+        "x",
+        "--arg=y z",
+        "jobs"
+      ],
+      "fixture": "failures",
+      "source": "gnu"
+    },
+    {
+      "id": "report-failures",
+      "argv": [
+        "--report",
+        "jobs"
+      ],
+      "fixture": "failures",
+      "source": "gnu"
+    },
+    {
+      "id": "signal-last",
+      "argv": [
+        "last"
+      ],
+      "fixture": "failures",
+      "source": "gnu"
     }
   ]
 }
