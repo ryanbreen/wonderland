@@ -109,14 +109,11 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     }
     Ok(text)
 }
-/// proc_meminfo(5), or on macOS the same counters from the host.
 fn meminfo() -> io::Result<Counters> {
-    #[cfg(target_os = "macos")]
-    return Ok(bu_sys::sysinfo::memory()?
-        .into_iter()
-        .map(|(key, kib)| (key.as_bytes().to_vec(), kib))
-        .collect());
-    #[cfg(not(target_os = "macos"))]
+    // macOS counts neither shared memory nor reclaimable slabs.
+    if cfg!(target_os = "macos") {
+        return Err(io::Error::other("not supported on macOS"));
+    }
     bu_proc::Proc::new("/").meminfo()
 }
 fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {

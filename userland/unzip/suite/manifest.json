@@ -526,6 +526,40 @@
         "dest",
         "outside"
       ]
+    },
+    {
+      "id": "sealed",
+      "argv": [
+        "-P",
+        "secret",
+        "z.zip"
+      ],
+      "source": "gnu",
+      "tree": [
+        "a",
+        "numbers"
+      ],
+      "fixture": "sealed"
+    },
+    {
+      "id": "sealed-pipe",
+      "argv": [
+        "-Psecret",
+        "-p",
+        "z.zip",
+        "numbers"
+      ],
+      "source": "gnu",
+      "fixture": "sealed"
+    },
+    {
+      "id": "sealed-list",
+      "argv": [
+        "-l",
+        "z.zip"
+      ],
+      "source": "gnu",
+      "fixture": "sealed"
     }
   ]
 }

@@ -42,13 +42,13 @@ const OPTIONS: &[Spec] = &[
     Spec::new("", Some('r'), Arg::Flag),
     Spec::new("in-place", Some('i'), Arg::Optional),
     Spec::new("follow-symlinks", None, Arg::Flag),
+    Spec::new("sandbox", None, Arg::Flag),
     Spec::new("separate", Some('s'), Arg::Flag),
     Spec::new("null-data", Some('z'), Arg::Flag),
     Spec::new("unbuffered", Some('u'), Arg::Flag),
     Spec::new("line-length", Some('l'), Arg::Required),
     Spec::new("binary", Some('b'), Arg::Flag),
     Spec::new("posix", None, Arg::Flag),
-    Spec::new("sandbox", None, Arg::Flag),
     Spec::new("debug", None, Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
@@ -86,6 +86,7 @@ fn process(config: &Config, program: &script::Program, files: &[ByteString]) -> 
             let mut input = Input::new(group, config);
             let mut quit = None;
             if let Some(suffix) = &config.edit {
+                streams::editable(group[0].as_os_str().as_ref())?;
                 if input.last()? && input.failed {
                     failed = true;
                     continue;
@@ -229,7 +230,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 .downcast_ref::<streams::FileFailure>()
                 .unwrap();
             let _ = io::stderr().write_all(&[b"sed: ".as_slice(), &failure.0, b"\n"].concat());
-            4.into()
+            failure.1.into()
         }
         Err(e) => diag.error(
             &e,

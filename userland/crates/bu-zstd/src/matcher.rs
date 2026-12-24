@@ -161,6 +161,29 @@ impl Matcher {
         }
     }
 
+    /// Describe a short sample by itself, and forget it again.
+    pub fn sample(&mut self, data: &[u8]) -> Vec<Sequences> {
+        let size = self.buf.len();
+        self.insert_to(size);
+        let next = self.next;
+        let found = data.chunks(crate::BLOCK).map(|b| self.block(b)).collect();
+        let mask = self.chain.len() - 1;
+        for at in next..self.next {
+            let Some(h) = self.hash(at) else { break };
+            while self.head[h] as usize > next {
+                let entry = self.head[h];
+                let older = self.chain[(entry as usize - 1) & mask];
+                self.head[h] = if older < entry { older } else { 0 };
+            }
+        }
+        self.buf.truncate(size);
+        self.next = next;
+        self.low = 0;
+        self.dict = size;
+        self.recent = [1, 4, 8];
+        found
+    }
+
     /// Change the search, keeping the most recent history.
     pub fn retune(&mut self, p: Params) {
         self.p = p;

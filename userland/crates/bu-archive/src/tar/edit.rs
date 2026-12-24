@@ -354,7 +354,8 @@ pub(crate) fn run(
         .write(true)
         .create(o.op != DELETE)
         .truncate(false)
-        .open(path(&o.archive))?;
+        .open(path(&o.archive))
+        .map_err(|err| o.unopened(err))?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(bad("expected a regular archive"));

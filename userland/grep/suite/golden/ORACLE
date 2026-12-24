@@ -88,3 +88,4 @@ fragment-fixed	Homebrew ggrep	ggrep (GNU grep) 3.12
 fragment-backref	Homebrew ggrep	ggrep (GNU grep) 3.12
 fragment-mixed	Homebrew ggrep	ggrep (GNU grep) 3.12
 fragment-chain	Homebrew ggrep	ggrep (GNU grep) 3.12
+line-buffered	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 grep	grep 3.11-4+b1

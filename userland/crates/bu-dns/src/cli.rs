@@ -3,14 +3,12 @@ use super::*;
 use std::{ffi::OsString, process::ExitCode};
 #[derive(PartialEq, Clone, Copy)]
 pub enum Tool {
-    Dig,
     Host,
     Nslookup,
 }
 use Tool::*;
 fn usage(tool: Tool) -> &'static str {
     match tool{
- Dig=>"Usage: dig [@SERVER] [NAME] [TYPE] [-x ADDRESS] [-p PORT] [+short] [+trace] [+tcp]\nAsk for a record, follow referrals with +trace, or print just the data with +short.",
  Host=>"Usage: host [-t TYPE] [-p PORT] [-T] [-v] NAME [SERVER]\nLook up addresses and mail routing. A numeric NAME selects a reverse query.",
  Nslookup=>"Usage: nslookup [-type=TYPE] [-port=PORT] NAME [SERVER]\nQuery the selected resolver for a record or the name belonging to an address."
  }
@@ -30,7 +28,6 @@ impl std::fmt::Display for Diagnostic {
 impl std::error::Error for Diagnostic {}
 fn name(tool: Tool) -> &'static str {
     match tool {
-        Dig => "dig",
         Host => "host",
         Nslookup => "nslookup",
     }
@@ -54,15 +51,6 @@ fn server(tool: Tool, s: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
         )
     })
 }
-/// The name +trace resolves for a glue-less NS target. A target is an
-/// absolute name and stays one; only a numeric address written with the
-/// root's trailing dot loses the dot, so that it parses as an address.
-fn ns_target(data: &[u8]) -> &[u8] {
-    match bare(data) {
-        b if bu_inet::parse_ip(b).is_some() => b,
-        _ => data,
-    }
-}
 struct Options {
     tool: Tool,
     name: Vec<u8>,
@@ -70,7 +58,6 @@ struct Options {
     port: u16,
     ty: Option<u16>,
     short: bool,
-    trace: bool,
     verbose: bool,
     rd: bool,
     tcp: bool,
@@ -169,13 +156,12 @@ impl Options {
             port: 53,
             ty: None,
             short: false,
-            trace: false,
             verbose: false,
             rd: true,
             tcp: false,
             timeout: Duration::from_secs(5),
-            edns: tool == Dig,
-            search: tool != Dig,
+            edns: false,
+            search: true,
         };
         let bad = || io::Error::other(usage(tool));
         while let Some(s) = args.next() {
@@ -198,7 +184,6 @@ impl Options {
             };
             match b {
                 b"+short" => o.short = true,
-                b"+trace" => o.trace = true,
                 b"+tcp" | b"-T" | b"-vc" => o.tcp = true,
                 b"+norecurse" | b"-r" | b"-norecurse" => o.rd = false,
                 b"+noedns" => o.edns = false,
@@ -227,25 +212,16 @@ impl Options {
                     o.timeout = Duration::from_secs(number(&b[9..])?.into())
                 }
                 [b'-' | b'+', ..] | [] => return Err(bad()),
-                _ if matches!(tool, Dig | Host)
-                    && kind(b).is_some()
-                    && (tool == Dig || !o.name.is_empty()) =>
-                {
-                    o.ty = kind(b)
-                }
+                _ if tool == Host && kind(b).is_some() && !o.name.is_empty() => o.ty = kind(b),
                 _ if o.name.is_empty() => o.name = b.to_vec(),
-                _ if tool != Dig && o.server.is_none() => o.server = Some(b.to_vec()),
+                _ if o.server.is_none() => o.server = Some(b.to_vec()),
                 _ => return Err(bad()),
             }
         }
         if o.name.is_empty() {
-            if tool != Dig {
-                return Err(bad());
-            }
-            o.name.push(b'.');
-            o.ty.get_or_insert(2);
+            return Err(bad());
         }
-        if tool != Dig && o.ty.is_none() {
+        if o.ty.is_none() {
             if let Some(ip) = bu_inet::parse_ip(&o.name) {
                 o.ty = Some(12);
                 o.name = reverse(ip)
@@ -262,7 +238,7 @@ impl Options {
         server: SocketAddr,
     ) -> Result<()> {
         let status = rcode(m.flags);
-        if m.flags & 15 != 0 && self.tool != Dig {
+        if m.flags & 15 != 0 {
             if self.tool == Host {
                 out.write_all(b"Host ")?;
                 out.write_all(owner(name))?;
@@ -277,8 +253,8 @@ impl Options {
         if self.tool == Nslookup && !m.records.iter().any(|r| r.section == 0) {
             return Ok(());
         }
-        let long = self.tool == Dig || self.verbose;
-        if !self.short && long && !self.trace {
+        let long = self.verbose;
+        if !self.short && long {
             writeln!(
                 out,
                 "\n;; ->>HEADER<<- opcode: QUERY, status: {status}, id: {}",
@@ -309,15 +285,12 @@ impl Options {
         }
         let mut section = None;
         for rr in &m.records {
-            if rr.ty == 41
-                || rr.section != 0 && (!long || self.short)
-                || self.trace && rr.section == 2
-            {
+            if rr.ty == 41 || rr.section != 0 && (!long || self.short) {
                 continue;
             }
             if !self.short {
                 if long {
-                    if !self.trace && section != Some(rr.section) {
+                    if section != Some(rr.section) {
                         section = Some(rr.section);
                         writeln!(
                             out,
@@ -348,30 +321,11 @@ impl Options {
                     nslookup_label(out, rr)?
                 }
             }
-            if self.trace && self.short {
-                write!(out, "{} ", typename(rr.ty))?;
-            }
             out.write_all(&rr.data)?;
-            if self.trace && self.short {
-                write!(
-                    out,
-                    " from server {} in {} ms.",
-                    server.ip(),
-                    m.elapsed.as_millis()
-                )?;
-            }
             out.write_all(b"\n")?;
         }
         if !self.short {
-            if self.trace {
-                writeln!(
-                    out,
-                    ";; Received {} bytes from {}#{}",
-                    m.size,
-                    server.ip(),
-                    server.port()
-                )?
-            } else if long {
+            if long {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_err(io::Error::other)?;
@@ -400,7 +354,7 @@ impl Options {
         } else {
             Resolver::default()
         };
-        let mut servers = match &self.server {
+        let servers = match &self.server {
             Some(s) => server(self.tool, s, self.port)?,
             None if config.servers.is_empty() => vec![SocketAddr::new(
                 std::net::Ipv4Addr::LOCALHOST.into(),
@@ -440,56 +394,10 @@ impl Options {
         let types: &[u16] = match &self.ty {
             Some(n) => std::slice::from_ref(n),
             None => match self.tool {
-                Dig => &[1],
                 Host => &[1, 28, 15],
                 Nslookup => &[1, 28],
             },
         };
-        if self.trace {
-            let mut qname = &b"."[..];
-            let mut ty = 2;
-            for level in 0..32 {
-                let m = c.ask_servers(&servers, qname, ty, level == 0)?;
-                self.print(&mut out, qname, ty, &m, c.server)?;
-                if level != 0
-                    && (m.flags & 0x400 != 0
-                        || m.records.iter().any(|r| r.section == 0)
-                        || m.flags & 15 != 0)
-                {
-                    return Ok(ExitCode::SUCCESS);
-                }
-                servers.clear();
-                for rr in m
-                    .records
-                    .iter()
-                    .filter(|r| r.ty == 2 && r.section != 2)
-                    .take(16)
-                {
-                    let before = servers.len();
-                    for ip in m
-                        .records
-                        .iter()
-                        .filter(|a| {
-                            a.section == 2
-                                && matches!(a.ty, 1 | 28)
-                                && a.name.eq_ignore_ascii_case(&rr.data)
-                        })
-                        .filter_map(|a| bu_inet::parse_ip(&a.data))
-                        .take(16)
-                    {
-                        servers.push(SocketAddr::new(ip, self.port));
-                    }
-                    if servers.len() == before {
-                        if let Ok(addrs) = bu_inet::endpoints(ns_target(&rr.data), self.port) {
-                            servers.extend(addrs.into_iter().take(16));
-                        }
-                    }
-                }
-                qname = &name;
-                ty = types[0];
-            }
-            return Err(io::Error::other("too many referrals"));
-        }
         // nslookup reports once all of its queries are answered.
         let collect = self.tool == Nslookup && !self.short && !self.verbose;
         let mut replies = Vec::new();
@@ -519,7 +427,7 @@ impl Options {
                 continue;
             }
             self.print(&mut out, &name, ty, &message, c.server)?;
-            if message.flags & 15 != 0 && self.tool != Dig {
+            if message.flags & 15 != 0 {
                 return Ok(ExitCode::FAILURE);
             }
         }
@@ -533,7 +441,6 @@ pub fn lookup(tool: Tool, version: &str, argv: impl Iterator<Item = OsString>) -
     let mut args = argv.skip(1).peekable();
     if args.peek().is_some_and(|a| a == "--version") {
         let name = match tool {
-            Dig => "dig",
             Host => "host",
             Nslookup => "nslookup",
         };
@@ -552,17 +459,13 @@ pub fn lookup(tool: Tool, version: &str, argv: impl Iterator<Item = OsString>) -
                 return ExitCode::from(d.status);
             }
             eprintln!("{e}");
-            if tool == Dig && e.kind() == io::ErrorKind::TimedOut {
-                ExitCode::from(9)
-            } else {
-                ExitCode::FAILURE
-            }
+            ExitCode::FAILURE
         }
     }
 }
 #[cfg(test)]
 mod tests {
-    use super::{ns_target, nslookup_report, Message, Record};
+    use super::{nslookup_report, Message, Record};
 
     fn reply(flags: u16, records: &[(u16, &[u8], &[u8])]) -> Message {
         Message {
@@ -636,14 +539,5 @@ mod tests {
     fn nslookup_keeps_name_bytes() {
         let (out, _) = report(b"\xff.test.", &[(1, reply(0x8483, &[]))]);
         assert_eq!(out, b"** server can't find \xff.test: NXDOMAIN\n\n");
-    }
-
-    #[test]
-    fn ns_targets_stay_absolute_unless_numeric() {
-        assert_eq!(ns_target(b"ns1.example."), b"ns1.example.");
-        assert_eq!(ns_target(b"a.root-servers.net."), b"a.root-servers.net.");
-        assert_eq!(ns_target(b"\xffns."), b"\xffns.");
-        assert_eq!(ns_target(b"127.0.0.1."), b"127.0.0.1");
-        assert_eq!(ns_target(b"::1."), b"::1");
     }
 }

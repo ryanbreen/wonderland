@@ -1,7 +1,8 @@
 """Drive the session programs on pseudoterminals, as root, in a container.
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
-sulogin, vlock, chpasswd, deluser, addgroup, and delgroup. The test replaces
+sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd, and
+userdel. The test replaces
 /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
@@ -525,6 +526,36 @@ def test_account_removal():
         assert not {"ub", "extra"} & set(re.split("[:,\n]", text)), text
     assert os.stat("/etc/shadow").st_mode & 0o777 == 0o600
     assert subprocess.run([BINS / "deluser", "ua"], user=2001, capture_output=True).returncode == 54
+
+
+def test_missing_auth_log():
+    """Debian installs no auth log, and a container has no /dev/kmsg."""
+    path = Path("/var/log/auth.log")
+
+    def run(*argv):
+        done = subprocess.run([BINS / argv[0], *argv[1:]], capture_output=True, text=True)
+        assert done.returncode == 0, (argv, done)
+        return done
+
+    Path("/dev/kmsg").unlink()
+    for argv in (("useradd", "-m", "bob"), ("groupadd", "crew"), ("userdel", "bob"),
+                 ("su", "root", "-c", "id")):
+        path.unlink(missing_ok=True)
+        done = run(*argv)
+        assert done.stderr == "", done
+        found = path.stat()
+        assert (found.st_uid, found.st_gid, found.st_mode & 0o7777) == (0, 0, 0o640), (argv, found)
+        assert f" {argv[0]}[" in log() and "result=ok" in log(), log()
+    # A log that is not safe to write stops a session. An account has changed
+    # by then, so that is a warning.
+    path.chmod(0o666)
+    before = log()
+    done = run("useradd", "carol")
+    assert done.stderr.startswith("useradd: warning: no record of this in the auth log: /var/log/auth.log: "), done
+    assert "carol:" in Path("/etc/passwd").read_text() and log() == before
+    refused = subprocess.run([BINS / "su", "root", "-c", "id"], capture_output=True, text=True)
+    assert refused.returncode == 1 and refused.stdout == "", refused
+    assert refused.stderr.startswith("su: auth log: /var/log/auth.log: "), refused
 
 
 def test_interrupted_writer():

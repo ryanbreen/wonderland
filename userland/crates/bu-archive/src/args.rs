@@ -1,6 +1,8 @@
 //! GNU tar manual, Invoking GNU tar and Choosing Files and Names.
 //! GNU cpio manual, Copy-in Mode and Copy-out Mode.
 use super::*;
+#[path = "args/names.rs"]
+pub(crate) mod long;
 use filter::Codec;
 use names::Transform;
 use std::os::unix::ffi::OsStringExt;
@@ -12,6 +14,7 @@ const LIST_LIMIT: usize = 8 * 1024 * 1024;
 pub struct Options {
     pub version: &'static str,
     pub xattrs: tar::xattrs::Policy,
+    pub labels: tar::acls::Policy,
     pub tar: bool,
     pub display: display::Display,
     pub progress: progress::Progress,
@@ -49,6 +52,7 @@ pub struct Options {
     pub(super) no_unquote: bool,
     pub(super) has_list: bool,
     pub(super) list_error: Option<io::Error>,
+    pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
     pub(super) operand_bytes: usize,
     pub dereference: bool,
     pub check_links: bool,
@@ -67,18 +71,15 @@ pub struct Options {
     pub unconditional: bool,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
+    pub cpio: cpio::options::Settings,
 }
-fn fmt(value: &[u8], tar: bool) -> Result<Format> {
+fn fmt(value: &[u8]) -> Result<Format> {
     use Format::*;
-    Ok(match (tar, value) {
-        (true, b"gnu" | b"oldgnu") => Gnu,
-        (true, b"posix" | b"pax") => Pax,
-        (true, b"ustar") => Ustar,
-        (true, b"v7") => V7,
-        (false, b"newc") => Newc,
-        (false, b"crc") => Crc,
-        (false, b"odc") => Odc,
-        (false, b"bin") => Bin,
+    Ok(match value {
+        b"gnu" | b"oldgnu" => Gnu,
+        b"posix" | b"pax" => Pax,
+        b"ustar" => Ustar,
+        b"v7" => V7,
         _ => return Err(bad("unsupported archive format")),
     })
 }
@@ -101,7 +102,7 @@ fn help(tar: bool, out: &mut bu_diag::Reports) {
   -a   choose by output suffix. Named inputs are detected automatically.
   -I COMMAND, --use-compress-program=COMMAND   use COMMAND (add -d to read)
   --zstd                   use Zstandard compression
-  --lzip, --lzop           run an external filter
+  --lzip                   use lzip compression   --lzop   run the lzop command
   -C DIR   resolve following names under DIR     -v   show members
   -R, --block-number   label archive blocks    -w, --interactive   ask before copying
   --index-file=FILE   save the listing          --show-transformed-names   display rewrites
@@ -169,7 +170,9 @@ fn help(tar: bool, out: &mut bu_diag::Reports) {
   --keep-directory-symlink   retain safe directory links inside the destination
   --overwrite-dir   apply archived directory attributes
   --no-same-owner   use local ownership   --no-delay-directory-restore   finish subtrees early
+  --acls   save and restore access control lists   --selinux   the same for contexts
   --no-xattrs, --no-acls, --no-selinux   leave these attributes disabled
+  --rmt-command=PROGRAM, --rsh-command=PROGRAM   accepted, with no remote archives
   --[no-]ignore-command-error   ignore or check the status of each command
   --no-overwrite-dir   keep existing directory attributes
   --same-owner   restore ownership               --no-same-permissions   apply umask
@@ -179,13 +182,30 @@ fn help(tar: bool, out: &mut bu_diag::Reports) {
         ))
     } else {
         out.line(format_args!(
-            "Usage: cpio -o|-i|-t [OPTION]... [PATTERN]...
-Create from a name list, unpack from stdin, or list an archive.
-  -H bin|odc|newc|crc   select format     -0   read NUL-delimited names
-  -d   make parents   -m   keep times    -v   show processed names
-  --no-absolute-filenames   strip roots   -F FILE   use FILE as archive
-  --ignore-dirnlink   record 2 links for each directory
-  --reproducible   normalize inode and device numbers and directory links"
+            "Usage: cpio -o [OPTION]... <NAMES >ARCHIVE
+       cpio -i|-t [OPTION]... [PATTERN]... <ARCHIVE
+       cpio -p [OPTION]... DIRECTORY <NAMES
+Copy the files named on standard input into an archive, take members out of
+one or list them, or copy the named files to a directory.
+Any mode:
+  -v names   -V dots   --quiet   no block count   -D DIR   change to DIR
+  -B, -C N, --block-size=N   blocks of 5120 bytes, N bytes, or N times 512 bytes
+  -R [USER][:GROUP]   set the owner
+Archives:
+  -F FILE   use FILE   -I FILE   read FILE   -O FILE   write FILE   -A   append
+  -H bin|odc|newc|crc   select the format   -c   the same as -H odc
+  --reproducible   normalize inode and device numbers and directory links
+  --renumber-inodes, --ignore-devno, --ignore-dirnlink   the same, one at a time
+  --[no-]absolute-filenames   keep or strip leading slashes
+Reading files (-o and -p):
+  -0   names end with NUL   -a   reset access times   -L   follow links
+Writing files (-i and -p):
+  -d   make directories   -m   keep times   -u   replace newer files
+  --sparse   make holes   --no-preserve-owner   -l   make links (-p)
+Copy-in:
+  -t   list   -n   show owners as numbers   -f   take files that match no PATTERN
+  -E FILE   read patterns from FILE   -r   ask for new names   --to-stdout
+  -s, -S, -b   swap bytes, halfwords, or both   --only-verify-crc"
         ))
     }
 }
@@ -204,16 +224,14 @@ impl Options {
     }
 
     fn operation(&mut self, op: u8) -> Result<()> {
-        if !self.tar && matches!((self.op, op), (b'x', b't') | (b't', b'x')) {
-            self.op = b't'
-        } else if self.op != 0 && self.op != op {
+        if self.op != 0 && self.op != op {
             return Err(bad("conflicting archive operations"));
         } else {
             self.op = op
         }
         Ok(())
     }
-    fn operand(&mut self, mut name: Vec<u8>, literal: bool) -> Result<()> {
+    pub fn operand(&mut self, mut name: Vec<u8>, literal: bool) -> Result<()> {
         if self.tar && !literal && !self.no_unquote {
             names::unquote(&mut name);
         }
@@ -253,7 +271,14 @@ impl Options {
             self.display.stdin_used = true;
             Box::new(io::stdin().lock())
         } else {
-            Box::new(std::fs::File::open(path(file))?)
+            Box::new(std::fs::File::open(path(file)).map_err(|err| {
+                let err = bu_diag::file_error(&err);
+                let action = if exclude { "" } else { "Cannot stat: " };
+                io::Error::other(format!(
+                    "{}: {action}{err}\ntar: Error is not recoverable: exiting now",
+                    String::from_utf8_lossy(file)
+                ))
+            })?)
         };
         let mut buf = vec![];
         input
@@ -265,8 +290,12 @@ impl Options {
         }
         let delimiter = if self.null && !exclude { 0 } else { b'\n' };
         self.has_list |= !exclude;
+        let last = buf.iter().filter(|&&b| b == delimiter).count();
         for (index, line) in buf.split(|&b| b == delimiter).enumerate() {
             if line.is_empty() {
+                if !self.tar && index < last {
+                    eprintln!("cpio: blank line ignored");
+                }
                 continue;
             }
             if line.len() > PATH_LIMIT {
@@ -289,7 +318,7 @@ impl Options {
                     .map(<[u8]>::trim_ascii_start)
                     .filter(|dir| !dir.is_empty())
                 {
-                    Rc::make_mut(&mut self.dir).push(path(dir));
+                    self.enter(dir);
                 } else {
                     let location = [file, b":", (index + 1).to_string().as_bytes()].concat();
                     self.list_error =
@@ -301,13 +330,39 @@ impl Options {
         }
         Ok(())
     }
-    fn file(&mut self, name: Vec<u8>) -> Result<()> {
-        if self.tar {
-            if self.volume.add_file(&name) {
-                return Ok(());
+    pub fn enter(&mut self, name: &[u8]) {
+        Rc::make_mut(&mut self.dir).push(path(name));
+        if self.unusable.is_none() {
+            let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
+                true => Ok(()),
+                false => Err(io::ErrorKind::NotADirectory.into()),
+            });
+            if let Err(err) = found {
+                self.unusable = Some((name.to_vec(), self.dir.clone(), err));
             }
-        } else {
-            tar::volume::local(&name)?;
+        }
+    }
+    /// A directory of -C is reported only when the operation would enter it.
+    fn enter_failure(&mut self) -> Option<io::Error> {
+        let (name, dir, err) = self.unusable.take()?;
+        if !self.tar {
+            return Some(io::Error::other(format!(
+                "cannot change to directory `{}': {}",
+                String::from_utf8_lossy(&name),
+                bu_diag::file_error(&err)
+            )));
+        }
+        let used = match self.op {
+            _ if self.files.is_empty() => true,
+            b't' => false,
+            b'x' => self.files.iter().any(|f| f.base.starts_with(&*dir)),
+            _ => true,
+        };
+        used.then(|| display::open_error(&name, err))
+    }
+    fn file(&mut self, name: Vec<u8>) -> Result<()> {
+        if self.volume.add_file(&name) {
+            return Ok(());
         }
         self.archive = name;
         Ok(())
@@ -329,6 +384,7 @@ impl Options {
         let mut start = None;
         let mut first = true;
         let mut literal = false;
+        let mut portable = false;
         while let Some(word) = args.pop_front() {
             let old = first && tar && !word.starts_with(b"-");
             first = false;
@@ -341,9 +397,14 @@ impl Options {
                 continue;
             }
             if let Some(long) = word.strip_prefix(b"--") {
-                let mut pieces = long.splitn(2, |&b| b == b'=');
-                let key = pieces.next().unwrap_or_default();
-                let mut inline = pieces.next();
+                let (name, needs) = long::resolve(tar, long)?;
+                let key = name.as_bytes();
+                let mut inline = long.splitn(2, |&b| b == b'=').nth(1);
+                let missing = needs && inline.is_none() && args.is_empty();
+                if missing {
+                    let text = format!("option '--{name}' requires an argument");
+                    return Err(long::usage(tar, text));
+                }
                 let mut arg = || {
                     inline
                         .take()
@@ -352,7 +413,7 @@ impl Options {
                         .ok_or_else(|| bad("option requires an argument"))
                 };
                 match key {
-                    b"help" => {
+                    b"help" | b"usage" => {
                         help(tar, out);
                         return Ok(None);
                     }
@@ -361,8 +422,14 @@ impl Options {
                         out.line(format_args!("{}", bu_diag::version_line(name, version)));
                         return Ok(None);
                     }
+                    _ if !tar => {
+                        if !o.cpio_option(name, &mut arg)? {
+                            let text = format!("option '--{name}' is not supported");
+                            return Err(io::Error::other(text));
+                        }
+                    }
                     b"create" => o.operation(b'c')?,
-                    b"extract" => o.operation(b'x')?,
+                    b"extract" | b"get" => o.operation(b'x')?,
                     b"list" => o.operation(b't')?,
                     b"append" if tar => o.operation(b'r')?,
                     b"update" if tar => o.operation(b'u')?,
@@ -395,9 +462,18 @@ impl Options {
                         o.extraction.top = Some(inline.take().unwrap_or_default().to_vec())
                     }
                     b"no-xattrs" if tar => o.xattrs.enabled = false,
-                    // Neither backend is available. Positive requests
-                    // still get the explicit unsupported-backend errors below.
-                    b"no-acls" | b"no-selinux" if tar => {}
+                    b"no-acls" if tar => o.labels.acls = false,
+                    b"no-selinux" if tar => o.labels.selinux = false,
+                    b"acls" | b"selinux" if tar => {
+                        *if key == b"acls" {
+                            &mut o.labels.acls
+                        } else {
+                            &mut o.labels.selinux
+                        } = true;
+                        o.format = Some(Format::Pax);
+                    }
+                    // Only a remote archive, which local() refuses, uses these programs.
+                    b"rmt-command" | b"rsh-command" if tar => drop(arg()?),
                     b"same-owner" | b"no-same-owner" if tar => {
                         o.no_owner = key == b"no-same-owner";
                         o.extraction.same_owner = !o.no_owner;
@@ -445,7 +521,9 @@ impl Options {
                     b"info-script" | b"new-volume-script" if tar => o.volume.script(arg()?),
                     b"volno-file" if tar => o.volume.counter = Some(arg()?),
                     b"label" if tar => o.volume.label = Some(arg()?),
-                    b"format" => o.format = Some(fmt(&arg()?, tar)?),
+                    b"posix" if tar => o.format = Some(Format::Pax),
+                    b"old-archive" | b"portability" if tar => o.format = Some(Format::V7),
+                    b"format" => o.format = Some(fmt(&arg()?)?),
                     b"xattrs" | b"xattrs-include" | b"xattrs-exclude" if tar => {
                         o.xattrs.enabled = true;
                         o.format = Some(Format::Pax);
@@ -455,7 +533,7 @@ impl Options {
                             _ => {}
                         }
                     }
-                    b"directory" => Rc::make_mut(&mut o.dir).push(path(&arg()?)),
+                    b"directory" => o.enter(&arg()?),
                     b"auto-compress" if tar => o.auto = true,
                     b"no-auto-compress" if tar => o.auto = false,
                     b"gzip" | b"gunzip" | b"ungzip" if tar => o.compress(Codec::Gzip)?,
@@ -464,7 +542,8 @@ impl Options {
                     b"lzma" if tar => o.compress(Codec::Lzma)?,
                     b"compress" | b"uncompress" if tar => o.compress(Codec::Compress)?,
                     b"zstd" if tar => o.compress(Codec::Zstd)?,
-                    b"lzip" | b"lzop" if tar => o.compress(Codec::Program(key.to_vec()))?,
+                    b"lzip" if tar => o.compress(Codec::Lzip)?,
+                    b"lzop" if tar => o.compress(Codec::Program(key.to_vec()))?,
                     b"use-compress-program" if tar => o.compress(Codec::Program(arg()?))?,
                     b"checkpoint" if tar => o.progress.checkpoint(inline.take())?,
                     b"blocking-factor" if tar => o.blocking.factor(&arg()?)?,
@@ -489,7 +568,13 @@ impl Options {
                     }
                     b"to-command" if tar => o.extraction.command = Some(arg()?),
                     _ if tar && o.extraction.flag(key)? => {}
-                    b"strip-components" if tar => o.strip = number(digits(&arg()?, 10)?)?,
+                    b"strip-components" if tar => {
+                        let value = arg()?;
+                        o.strip = digits(&value, 10).and_then(number).map_err(|_| {
+                            let value = String::from_utf8_lossy(&value);
+                            tar::metadata::usage(&format!("{value}: Invalid number of elements"))
+                        })?
+                    }
                     b"exclude" if tar => o.selection.exclude(arg()?),
                     b"exclude-tag" | b"exclude-tag-all" | b"exclude-tag-under" if tar => {
                         o.selection.tag(key, arg()?)?
@@ -514,31 +599,10 @@ impl Options {
                     b"clamp-mtime" if tar => o.metadata.clamp(),
                     b"remove-files" if tar => o.metadata.remove_files(),
                     b"atime-preserve" if tar => o.metadata.preserve(inline.take())?,
-                    b"acls" => return Err(bad("ACLs are not supported")),
-                    b"selinux" => return Err(bad("SELinux are not supported")),
-                    b"rmt-command" | b"rsh-command" => {
-                        return Err(bad("remote archives (rmt) are not supported"))
+                    _ => {
+                        let text = format!("option '--{name}' is not supported");
+                        return Err(io::Error::other(text));
                     }
-                    b"null" if !tar => o.null = true,
-                    b"make-directories" if !tar => o.parents = true,
-                    b"preserve-modification-time" if !tar => o.times = true,
-                    b"no-absolute-filenames" if !tar => o.absolute = false,
-                    b"quiet" if !tar => o.quiet = true,
-                    b"only-verify-crc" if !tar => o.verify = true,
-                    b"no-preserve-owner" if !tar => o.no_owner = true,
-                    b"unconditional" if !tar => o.unconditional = true,
-                    b"renumber-inodes" if !tar => o.renumber = true,
-                    b"ignore-devno" if !tar => o.ignore_dev = true,
-                    b"ignore-dirnlink" if !tar => o.ignore_dirnlink = true,
-                    b"reproducible" if !tar => {
-                        o.ignore_dev = true;
-                        o.ignore_dirnlink = true;
-                        o.renumber = true
-                    }
-                    _ => return Err(bad("unsupported archive option")),
-                }
-                if inline.is_some() {
-                    return Err(bad("unexpected option value"));
                 }
                 continue;
             }
@@ -547,19 +611,31 @@ impl Options {
                 let takes = if tar {
                     b"fCTXHINgbLFVK".contains(&c)
                 } else {
-                    b"HDFIOR".contains(&c)
+                    b"CDEFHIMORW".contains(&c)
                 };
                 let mut arg = || {
                     if !old && i + 1 < flags.len() {
                         Ok(flags[i + 1..].to_vec())
                     } else {
-                        args.pop_front().ok_or_else(|| bad("missing argument"))
+                        args.pop_front().ok_or_else(|| long::missing(tar, old, c))
                     }
                 };
+                if !tar {
+                    if c == b'?' {
+                        help(tar, out);
+                        return Ok(None);
+                    }
+                    let name = cpio::options::letter(c).ok_or_else(|| long::unknown(tar, c))?;
+                    o.cpio_option(name, &mut arg)?;
+                    if takes {
+                        break;
+                    }
+                    continue;
+                }
                 match (tar, c) {
-                    (true, b'c') | (false, b'o') => o.operation(b'c')?,
+                    (true, b'c') => o.operation(b'c')?,
                     (true, b'r' | b'u' | b'A' | b'd') => o.operation(c)?,
-                    (true, b'x') | (false, b'i') => o.operation(b'x')?,
+                    (true, b'x') => o.operation(b'x')?,
                     (_, b't') => o.operation(b't')?,
                     (_, b'v') => o.verbose(),
                     (true, b'g') => o.listed(&arg()?),
@@ -571,9 +647,9 @@ impl Options {
                     (true, b'L') => o.volume.length(&arg()?)?,
                     (true, b'F') => o.volume.script(arg()?),
                     (true, b'V') => o.volume.label = Some(arg()?),
-                    (true, b'f') | (false, b'F' | b'I' | b'O') => o.file(arg()?)?,
-                    (true, b'C') | (false, b'D') => Rc::make_mut(&mut o.dir).push(path(&arg()?)),
-                    (_, b'H') => o.format = Some(fmt(&arg()?, tar)?),
+                    (true, b'f') => o.file(arg()?)?,
+                    (true, b'C') => o.enter(&arg()?),
+                    (_, b'H') => o.format = Some(fmt(&arg()?)?),
                     (true, b'a') => o.auto = true,
                     (true, b'z') => o.compress(Codec::Gzip)?,
                     (true, b'j') => o.compress(Codec::Bzip)?,
@@ -595,29 +671,33 @@ impl Options {
                     (true, b'T' | b'X') => o.names(&arg()?, c == b'X')?,
                     (true, b'K') => start = Some(arg()?),
                     (true, b's') => o.ordered = true,
-                    (true, b'N') => o.selection.date(arg()?, false)?,
-                    (false, b'0') => o.null = true,
-                    (false, b'd') => o.parents = true,
-                    (false, b'm') => o.times = true,
-                    (false, b'u') => o.unconditional = true,
-                    (false, b'c') => o.format = Some(Format::Odc),
-                    (false, b'R') => {
-                        let v = arg()?;
-                        let mut fields = v.splitn(2, |&c| c == b':');
-                        o.uid = Some(number(digits(fields.next().unwrap_or_default(), 10)?)?);
-                        if let Some(gid) = fields.next() {
-                            o.gid = Some(number(digits(gid, 10)?)?)
-                        }
+                    (true, b'n') => o.seek = Some(true),
+                    (true, b'o') => {
+                        // The meaning depends on the operation, as the manual describes.
+                        portable = true;
+                        o.no_owner = true;
                     }
-                    _ => return Err(bad("unsupported archive option")),
+                    (true, b'N') => o.selection.date(arg()?, false)?,
+                    _ => return Err(long::unknown(tar, c)),
                 }
                 if takes && !old {
                     break;
                 }
             }
         }
+        if !tar {
+            o.finish_cpio()?;
+        }
         if o.op == 0 {
-            return Err(bad("choose an archive operation"));
+            return Err(tar::metadata::usage(
+                "You must specify one of the '-Acdtrux', '--delete' or '--test-label' options",
+            ));
+        }
+        if let Some(err) = o.enter_failure() {
+            return Err(err);
+        }
+        if portable && matches!(o.op, b'c' | b'r' | b'u' | b'A') {
+            o.format = Some(Format::V7);
         }
         if tar {
             let incompatible = |key: &str| {
@@ -668,18 +748,29 @@ impl Options {
             }
             o.extraction.resolve_top(&o.archive, o.absolute)?;
         }
-        if o.xattrs.enabled && matches!(o.op, b'c' | b'r' | b'u') && o.format != Some(Format::Pax) {
-            return Err(bad("--xattrs can be used only on POSIX archives\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
+        let pax_only = [
+            ("--acls", o.labels.acls),
+            ("--selinux", o.labels.selinux),
+            ("--xattrs", o.xattrs.enabled),
+        ];
+        if let Some((name, _)) = pax_only.iter().find(|(_, on)| *on) {
+            if matches!(o.op, b'c' | b'r' | b'u') && o.format != Some(Format::Pax) {
+                return Err(io::Error::other(format!("{name} can be used only on POSIX archives\nTry 'tar --help' or '/usr/bin/tar --usage' for more information.")));
+            }
         }
         if o.incremental && o.op == b'c' && matches!(o.format, Some(Format::V7 | Format::Ustar)) {
             return Err(bad("GNU features wanted on incompatible archive format\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
         }
-        if o.op == b'c' {
-            if !tar {
-                o.names(b"-", false)?
-            } else if o.files.is_empty() && !o.has_list {
-                return Err(bad("refusing to create an empty archive"));
+        if !tar && matches!(o.op, b'c' | b'p') {
+            o.names(b"-", false)?;
+            if o.cpio.append {
+                o.resume()?;
             }
+        }
+        if tar && o.op == b'c' && o.files.is_empty() && !o.has_list {
+            return Err(tar::metadata::usage(
+                "Cowardly refusing to create an empty archive",
+            ));
         }
         if tar {
             if o.blocking.size == 0 {

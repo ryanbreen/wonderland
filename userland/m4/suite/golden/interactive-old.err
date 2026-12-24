@@ -1,0 +1,1 @@
+{prog}: warning: `m4 -e' is deprecated, use `-i' instead

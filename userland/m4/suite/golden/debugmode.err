@@ -1,0 +1,6 @@
+m4trace: -1- len
+m4trace: -1- len(b) -> 1
+m4trace: -1- len(`c') -> `1'
+m4trace: -1- len(`d')
+m4trace: -1- len(`e') -> `1'
+{prog}:stdin:1: Debugmode: bad debug flags: `z'

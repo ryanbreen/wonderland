@@ -906,6 +906,8 @@
     {"id": "output-files", "argv": ["f", "x", "-fprint0", "names", "-fprintf", "sizes", "%f %s\\n"], "source": "gnu", "fixture": "kinds", "tree": ["names", "sizes"]},
     {"id": "ask", "argv": ["f", "x", "-ok", "echo", "got", "{}", ";"], "source": "gnu", "fixture": "kinds"},
     {"id": "ask-local", "argv": ["d/g", "-okdir", "echo", "got", "{}", ";"], "source": "gnu", "fixture": "kinds"},
-    {"id": "file-listing", "argv": ["f", "-fls", "/dev/stdout"], "source": "gnu", "fixture": "kinds", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " -rw-r--r--   1 ", "row": 1, "any_col": true}, {"wait": "        3 Feb 13  2009 f", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]}
+    {"id": "file-listing", "argv": ["f", "-fls", "/dev/stdout"], "source": "gnu", "fixture": "kinds", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " -rw-r--r--   1 ", "row": 1, "any_col": true}, {"wait": "        3 Feb 13  2009 f", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
+    {"id": "debug", "argv": ["-D", "exec", "one"], "source": "gnu", "fixture": "debug"},
+    {"id": "debug-missing", "argv": ["-D"], "source": "gnu"}
   ]
 }

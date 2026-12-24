@@ -115,6 +115,8 @@ fn failed_redirect(args: &[&str], name: &str) {
 #[test]
 fn failed_explicit_output() {
     failed_redirect(&["-o", "out"], "out");
+    // The headers of the redirect wait until the file is to be written.
+    failed_redirect(&["-i", "-o", "out"], "out");
 }
 #[test]
 fn failed_remote_name() {

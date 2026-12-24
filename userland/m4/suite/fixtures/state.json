@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "state",
+      "kind": "file",
+      "text": "# made by hand\nV1\nQ1,1\n[]\nC2,2\n/**/\nT5,8\ngreetHello $1\nF4,3\nsizelen\nF3,4\nnewnone\nD1,6\nlater\n\nD0,0\n\n"
+    },
+    {
+      "path": "main",
+      "kind": "file",
+      "text": "greet([you]) size([abc]) /* size(1) */ divnum\nnew([1])undivert"
+    }
+  ]
+}

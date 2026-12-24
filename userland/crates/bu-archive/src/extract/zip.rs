@@ -56,6 +56,7 @@ impl Destination {
             mode: mode & 0o777 & !self.mask,
             owner: None,
             time: time.map(|t| (t, 0)),
+            acls: None,
         };
         if kind == DIR {
             decode(&mut io::sink())?;
@@ -89,7 +90,7 @@ impl Destination {
             entry(&parent, &tmp).symlink(OsStr::from_bytes(&target))?;
         } else {
             let mut f = create_new(&parent, &tmp)?;
-            if let Err(err) = decode(&mut f).and_then(|_| attr.apply(&f)) {
+            if let Err(err) = decode(&mut f).and_then(|_| attr.apply(&f, b"")) {
                 unlink(&parent, &tmp, false)?;
                 return Err(err);
             }
@@ -131,7 +132,7 @@ impl Destination {
 
     pub(crate) fn finish(self) -> Result<()> {
         for (name, attr) in self.dirs.into_iter().rev() {
-            attr.apply(&walk(self.root.try_clone()?, &name, false)?)?;
+            attr.apply(&walk(self.root.try_clone()?, &name, false)?, b"")?;
         }
         Ok(())
     }

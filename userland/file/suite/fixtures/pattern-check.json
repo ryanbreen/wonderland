@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": "quiet",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tAB\\001\n>4\tbyte\t!1\n>4\tubelong&0xff\t<32\n>(4.b+3)\tsearch/12/c\tfoo\\ x\n0\tname\tpart\n>0\tregex/2l\ta+\n>0\tdefault\tx\n>0\tuse\t\\^part\n"
+    },
+    {
+      "path": "wrong",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tOK\tfine\nnowhere\tbyte\t1\tx\n0\tunknown\t1\tx\n0\tbyte\tword\tx\n0\tbyte\t300\tx\n0\tbyte\tx\t%s\n0\tbyte\tx\t%d %d\n0\tstring\tx\n!:mime\ta/b\n0\tstring\tOK\tfine\n!:color\tred\n>>0\tbyte\t1\tdeep\n>0\tname\tinner\n0\tregex\ta(\tx\n0\tstring/q\ta\tx\n"
+    },
+    {
+      "path": "a.db",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "1c041ef114000000"
+    },
+    {
+      "path": "words",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "hello\n"
+    },
+    {
+      "path": "magic",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "# note\n\n0 string hello greeting %s\n!:mime text/x-hello\n>0 byte >64 \\b, over 64\n>>1 byte 1 \\b, one\n0 string hel weaker\n"
+    }
+  ]
+}

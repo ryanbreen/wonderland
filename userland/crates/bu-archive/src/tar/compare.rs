@@ -24,7 +24,7 @@ impl Comparison {
     }
 
     fn member(&mut self, o: &Options, base: &Path, e: &Entry, body: &mut impl Read) -> Result<()> {
-        let name = &e.name;
+        let mut name = e.name.as_slice();
         if o.verbose {
             let mut out = o.messages();
             if o.verify {
@@ -34,11 +34,22 @@ impl Comparison {
             out.write_all(b"\n")?;
         }
         let local = |s: &[u8], kind| -> Result<_> {
-            let name = extract::clean(&o.rewrite(s.to_vec(), kind)?, o.strip, o.absolute)?;
+            let name = o.rewrite(s.to_vec(), kind)?;
+            let name = if o.absolute {
+                extract::rooted(&name, o.strip)?
+            } else {
+                extract::clean(&name[o.unrooted(&name, kind != 0)?..], o.strip, false)?
+            };
             Ok(base.join(path(&name)))
         };
         let p = local(name, 0)?;
-        let name: &[u8] = if e.kind() == DIR && name.len() > 1 {
+        let target = if e.hard {
+            Some(local(&e.link, 2)?)
+        } else {
+            None
+        };
+        name = &name[o.unrooted(name, false)?..];
+        name = if e.kind() == DIR && name.len() > 1 {
             name.strip_suffix(b"/").unwrap_or(name)
         } else {
             name
@@ -55,8 +66,8 @@ impl Comparison {
             }
             Err(err) => return Err(err),
         };
-        if e.hard {
-            let target = o.source_metadata(&local(&e.link, 2)?);
+        if let Some(target) = target {
+            let target = o.source_metadata(&target);
             if !target.is_ok_and(|t| (t.dev(), t.ino()) == (m.dev(), m.ino())) {
                 self.differs = true;
                 let mut out = io::stdout().lock();

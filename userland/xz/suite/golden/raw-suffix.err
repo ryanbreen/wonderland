@@ -1,0 +1,1 @@
+{prog}: With --format=raw, --suffix=.SUF is required unless writing to stdout

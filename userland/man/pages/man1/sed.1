@@ -30,11 +30,16 @@ Restart ranges for each file, read NUL records, flush promptly or select
 native byte streams.
 .TP
 .B \-l N, \-\-debug, \-\-posix
-Set the wrap width of the l command, trace execution or restrict
-extensions.
+Set the wrap width of the l command, trace execution, or keep to what
+POSIX defines. With --posix the commands e, F, Q, R, T, v, W, and z, the
+flags I, M, and e, the addresses FIRST~STEP, 0, +N, and ~N, one-line text
+for a, c, and i, the case conversions, and the expression operators \ew,
+\eb, \e+, and their kind are not special, and N at the end of the input
+prints nothing.
 .TP
 .B \-\-sandbox
-Reject script commands that read files, write files or execute shell text.
+Reject the commands e, r, and w, their variants R and W, and the flags e and
+w, before any input is read.
 .SH EXAMPLE
 .EX
 sed -n '2,5p' notes

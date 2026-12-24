@@ -6,7 +6,11 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-diag = { path = "../crates/bu-diag" }
 bu-dns = { path = "../crates/bu-dns" }
+bu-hash = { path = "../crates/bu-hash" }
+bu-inet = { path = "../crates/bu-inet" }
+bu-time = { path = "../crates/bu-time" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true

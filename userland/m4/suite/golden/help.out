@@ -1,0 +1,20 @@
+Usage: m4 [OPTION]... [FILE]...
+Expand macros in each FILE or read standard input with -.
+  -D NAME[=TEXT]    Define a macro before reading the next file
+  -U NAME           Remove a definition
+  -I DIR            Search this directory for input files
+  -P                Put builtins in the m4_ namespace
+  -g, -G            Enable GNU extensions, or select traditional builtins
+  -Q, -E            Silence warnings, or make them affect the exit status
+  -i                Ignore interrupts
+  -s                Emit line directives
+  -L N              Limit nesting to N macro calls
+  -F FILE, -R FILE  Save the definitions in FILE, or load them from it
+  -t NAME           Trace calls to NAME
+  -d[FLAGS]         Choose what traces and debug output show
+  -l N              Cut the text that traces show to N bytes
+  -o FILE           Write debug and trace output to FILE
+  --warn-macro-sequence[=PATTERN]
+                    Warn about definitions that match PATTERN
+  --help, --version Show command information
+See the manual page for the debug flags and the remaining options.

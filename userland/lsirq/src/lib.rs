@@ -335,14 +335,15 @@ fn run(mut o: Options) -> Result<()> {
     let root = PathBuf::from(std::env::var_os("BREENIX_SYSROOT").unwrap_or_else(|| "/".into()));
     #[cfg(not(feature = "fixture-root"))]
     let root = PathBuf::from("/");
+    if cfg!(target_os = "macos") && o.path.is_none() && root == OsStr::new("/") {
+        return Err(io::Error::other("not supported on macOS"));
+    }
     let path = o.path.take().unwrap_or_else(|| {
-        root.join(
-            if o.soft {
-                "proc/softirqs"
-            } else {
-                "proc/interrupts"
-            },
-        )
+        root.join(if o.soft {
+            "proc/softirqs"
+        } else {
+            "proc/interrupts"
+        })
     });
     let mut term = if o.top && !o.batch {
         Some(Terminal::open_in(InputMode::Prompt)?)

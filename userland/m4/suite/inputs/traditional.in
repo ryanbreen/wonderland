@@ -1,0 +1,2 @@
+define(`f',`<$10>')f(a,b) format(1) __file__ len(`abc')
+m4wrap(`x',`y')

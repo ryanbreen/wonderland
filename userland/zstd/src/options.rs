@@ -1,6 +1,6 @@
 //! The command line, zstd(1). Each message in the reference's form was captured
 //! from zstd 1.5.7.
-use bu_zstd::{Dictionary, Long, Params, Settings, MAX_LEVEL, MIN_LEVEL};
+use bu_zstd::{Dictionary, Long, Params, Settings, Training, MAX_LEVEL, MIN_LEVEL};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -39,6 +39,16 @@ impl Format {
         }
     }
 }
+/// -b, and the options that go with it.
+#[derive(Clone, Copy)]
+pub struct Bench {
+    /// The last level.
+    pub end: i32,
+    /// The shortest time to measure for, in seconds.
+    pub seconds: u64,
+    /// -S: one result for each file.
+    pub separate: bool,
+}
 /// Where --output-dir-flat and --output-dir-mirror put the outputs.
 pub struct Directory {
     pub path: OsString,
@@ -76,6 +86,9 @@ pub struct Options {
     pub pass_through: Option<bool>,
     pub exclude_compressed: bool,
     pub show_params: bool,
+    pub trace: Option<OsString>,
+    pub bench: Option<Bench>,
+    pub train: Option<Training>,
     /// --zstd= settings, in order.
     advanced: Vec<(Field, u32)>,
     pub files: Vec<OsString>,
@@ -194,10 +207,31 @@ Compression:
       --patch-from=FILE      use FILE as a dictionary, for -d also
       --format=FORMAT        write zstd, gzip, xz, or lzma
 
+Dictionaries:
+      --train                make a dictionary from the inputs, one sample in
+                             each file, or one in each -BN bytes; write it to
+                             -o OUTPUT, or to a file named dictionary
+      --train-cover[=k=N,d=N,steps=N,split=N,shrink[=N]]
+                             count every string, and try more segment lengths
+      --train-fastcover[=k=N,d=N,f=N,steps=N,split=N,accel=N,shrink[=N]]
+                             the default, with settings
+      --train-legacy[=selectivity=N]
+                             use strings that one sample in 2^N has (default 9)
+      --maxdict=N            largest dictionary (default 112640)
+      --dictID=N             its ID (default: derived from its content)
+
+Measurements:
+  -b[N]                      time level N in memory, and write no output
+  -eN                        go on to level N
+  -iN                        measure for at least N seconds (default 3)
+  -S                         give a result for each file
+      --trace=FILE           add a line for each file to FILE, as CSV
+
 Frames:
   -C, --[no-]check           store or verify a checksum (the default)
       --[no-]content-size    store the original size (the default)
       --no-dictID            leave out the dictionary's ID
+      --[no-]mmap-dict       accepted, with no effect
       --stream-size=N        the exact size of standard input, for zstd frames;
                              0 is unknown
       --size-hint=N          the likely size of standard input
@@ -289,6 +323,59 @@ fn bounded(mut text: &[u8], most: u64) -> Result<u64> {
 fn integer(text: &[u8]) -> Option<i32> {
     std::str::from_utf8(text).ok()?.parse().ok()
 }
+/// Take the digits of a level from the start of `text`.
+fn level(text: &mut &[u8]) -> i32 {
+    let end = text.iter().take_while(|c| c.is_ascii_digit()).count();
+    let (digits, rest) = text.split_at(end);
+    *text = rest;
+    match digits {
+        [] => 0,
+        _ => integer(digits).unwrap_or(i32::MAX),
+    }
+}
+/// The settings of --train-cover, --train-fastcover, or --train-legacy.
+fn training(key: &[u8], list: Option<&[u8]>) -> Option<Training> {
+    let mut t = Training::default();
+    let fast = key == b"--train-fastcover";
+    if key == b"--train-legacy" {
+        let n = match list {
+            None => 9,
+            Some(v) => integer(v.strip_prefix(b"selectivity=")?)?,
+        };
+        t.rare = Some(u32::try_from(n).ok()?);
+        return Some(t);
+    }
+    // zstd(1): these are the defaults when settings are given, too.
+    t.d = None;
+    t.steps = 40;
+    if !fast {
+        t.split = 100;
+        t.table = 24;
+    }
+    let Some(list) = list else {
+        return Some(t);
+    };
+    for item in list.split(|&c| c == b',') {
+        if item == b"shrink" {
+            t.shrink = Some(1);
+            continue;
+        }
+        let at = item.iter().position(|&c| c == b'=')?;
+        let n = whole(&item[at + 1..]).ok()?;
+        let some = (n != 0).then_some(n as usize);
+        match &item[..at] {
+            b"k" => t.k = some,
+            b"d" => t.d = some,
+            b"steps" => t.steps = some.unwrap_or(t.steps),
+            b"split" => t.split = some.unwrap_or(t.split),
+            b"shrink" => t.shrink = Some(n as usize),
+            b"f" if fast => t.table = some.map_or(t.table, |n| n as u32),
+            b"accel" if fast => t.stride = some.unwrap_or(1),
+            _ => return None,
+        }
+    }
+    Some(t)
+}
 /// The argument that follows an option.
 fn following(args: &mut impl Iterator<Item = OsString>) -> Result<OsString> {
     let arg = args
@@ -355,6 +442,9 @@ impl Options {
             pass_through: None,
             exclude_compressed: false,
             show_params: false,
+            trace: None,
+            bench: None,
+            train: None,
             advanced: Vec::new(),
             files: Vec::new(),
         }
@@ -371,6 +461,15 @@ impl Options {
         let mut threads = (name == "zstdmt").then_some(0);
         o.environment(&mut threads);
         let (mut ultra, mut single, mut logical, mut named) = (false, false, false, false);
+        let (mut bench, mut measure) = (
+            false,
+            Bench {
+                end: MIN_LEVEL,
+                seconds: 3,
+                separate: false,
+            },
+        );
+        let (mut size, mut id) = (None, None);
         let mut args = args.skip(1);
         while let Some(arg) = args.next() {
             let whole_arg = arg.as_bytes().to_vec();
@@ -391,9 +490,7 @@ impl Options {
                 let mut s = &b[1..];
                 while let Some((&flag, rest)) = s.split_first() {
                     if flag.is_ascii_digit() {
-                        let end = s.iter().take_while(|c| c.is_ascii_digit()).count();
-                        o.level = integer(&s[..end]).unwrap_or(i32::MAX);
-                        s = &s[end..];
+                        o.level = level(&mut s);
                         continue;
                     }
                     s = rest;
@@ -414,6 +511,15 @@ impl Options {
                         b'T' => threads = Some(attached(flag, &mut s)?),
                         b'M' => o.memory = attached(flag, &mut s)?,
                         b'B' => o.job = attached(flag, &mut s)? as usize,
+                        b'b' => {
+                            bench = true;
+                            if s.first().is_some_and(u8::is_ascii_digit) {
+                                o.level = level(&mut s);
+                            }
+                        }
+                        b'e' => measure.end = level(&mut s),
+                        b'i' => measure.seconds = attached(flag, &mut s)?,
+                        b'S' => measure.separate = true,
                         b'h' | b'H' => return help(name),
                         b'V' => return o.version(name, version),
                         _ => return Err(incorrect(&[b'-', flag])),
@@ -491,6 +597,15 @@ impl Options {
                 (b"--show-default-cparams", None) => o.show_params = true,
                 // zstd(1): this has an effect on Windows only.
                 (b"--priority", Some(b"rt")) => {}
+                // A dictionary is read, not mapped, so that it cannot change.
+                (b"--mmap-dict" | b"--no-mmap-dict", None) => {}
+                (b"--trace", _) => o.trace = Some(text()?),
+                (b"--train" | b"--train-fastcover", None) => o.train = Some(Training::default()),
+                (b"--train-cover" | b"--train-fastcover" | b"--train-legacy", list) => {
+                    o.train = Some(training(key, list).ok_or_else(|| incorrect(b))?);
+                }
+                (b"--maxdict", _) => size = Some(whole(text()?.as_bytes())? as usize),
+                (b"--dictID", _) => id = Some(whole(text()?.as_bytes())? as u32),
                 (b"--filelist", _) => {
                     let list = text()?;
                     let data = std::fs::read(&list).map_err(|_| {
@@ -533,7 +648,13 @@ impl Options {
         if single {
             o.workers = 1;
         }
-        let high = if ultra { MAX_LEVEL } else { 19 };
+        if let Some(train) = &mut o.train {
+            train.size = size.unwrap_or(train.size);
+            train.id = id;
+            train.level = o.level;
+        }
+        o.bench = (bench && o.train.is_none()).then_some(measure);
+        let high = if ultra || bench { MAX_LEVEL } else { 19 };
         if o.level > high {
             if o.display >= 2 {
                 eprintln!("Warning : compression level higher than max, reduced to {high} ");

@@ -1,0 +1,6 @@
+m4wrap(`first __line__
+')
+m4wrap(`second __line__
+')m4wrap(`define(`x',3)x
+')dnl
+body
