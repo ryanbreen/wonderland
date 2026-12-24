@@ -91,7 +91,8 @@ class Operations(unittest.TestCase):
             self.tar("-cSf", "a", "--format=" + fmt, name, "member", name)
             self.tar("--catenate", "-f", "a", "tail")
             self.tar("--delete", "-f", "a", name)
-            self.assertEqual(self.tar("-tf", "a"), b"member\n" + raw + b"\n")
+            # A listing escapes the bytes that are not text.
+            self.assertEqual(self.tar("-tf", "a"), b"member\nf\\377\\376ile\n")
             self.tar("-df", "a", "member")
             self.tar("--delete", "-f", "a", raw)
             self.assertEqual(self.tar("-tf", "a"), b"member\n")

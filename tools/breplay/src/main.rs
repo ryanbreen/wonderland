@@ -927,12 +927,14 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
 
 // renice -u reaches the account's other processes that the caller can see.
 // Run it only where the host shows that the suite has the account to itself.
+// A user that does not exist has no processes to reach.
 fn shared_account(
     program: &str,
     case: &Case,
     private: impl FnOnce() -> io::Result<bool>,
 ) -> io::Result<bool> {
-    Ok(program == "renice" && case.argv.iter().any(|a| a == "-u" || a == "--user") && !private()?)
+    let reaches = |w: &[OsString]| (w[0] == "-u" || w[0] == "--user") && w[1] != "no-such-user";
+    Ok(program == "renice" && case.argv.windows(2).any(reaches) && !private()?)
 }
 
 fn root_suite(suite: &Suite, package: Option<&str>) -> Result<()> {
