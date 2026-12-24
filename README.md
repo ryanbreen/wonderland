@@ -229,14 +229,15 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, DNS
   over HTTPS, or Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or
   RTMP. `wget` has no logins with NTLM, and reads links in UTF-8 or a single-byte encoding
-  only. `sudo`, `su`, and `login` check SHA-512 password hashes, but not the yescrypt ones
-  that Debian makes. `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and
-  refuses damage with more than one possible repair, such as a block claimed twice.
-  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump`
-  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its configuration
-  and keys, and `ftpd` its command line. `shutdown`, `reboot`, `halt`, and `poweroff` can
-  stop or restart only Breenix, and refuse to on other systems. The manual pages in
+  only. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only
+  on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary).
+  `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and refuses damage with
+  more than one possible repair, such as a block claimed twice. `fdisk` and `sfdisk` show
+  logical partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and
+  `nroff` do not format equations or pictures. `sshd` and `ftpd` accept connections only on
+  Breenix; elsewhere `sshd` checks its configuration and keys, and `ftpd` its command line.
+  `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse
+  to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -322,6 +323,11 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 ```
 
 `bu` is then in `userland/target/TARGET/release/`.
+
+A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
+the other commands that ask for a password check SHA-256 and SHA-512 hashes in it, and refuse
+the yescrypt ones that Debian makes. The build above, for a system with the GNU C library,
+checks those too. [`passwd(5)`](userland/man/pages/man5/passwd.5) has the details.
 
 ## Run the tests
 
@@ -424,12 +430,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,193 cases. bcapture records the 10,230 marked
+The suites' manifests hold 11,202 cases. bcapture records the 10,239 marked
 `"source":"gnu"`, and the 963 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,652 rows, for 573 commands: 10,537 name a pinned reference
+ORACLE files hold 10,659 rows, for 573 commands: 10,544 name a pinned reference
 program (348 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,193
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,202
 cases have no ORACLE row (578 of the 963 marked `manual`).
 <!-- goldens: end -->
 

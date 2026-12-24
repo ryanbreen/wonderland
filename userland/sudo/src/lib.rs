@@ -1035,7 +1035,7 @@ impl Call<'_> {
             let unblock = input::all_signals().block().map_err(error)?;
             let found = session::inspect(root(), &self.asked.name);
             let checked = su::check(found, &secret).and_then(|status| {
-                if status.age == PasswordAge::Current && status.entry.password_matches(&secret.0) {
+                if status.age == PasswordAge::Current {
                     return Ok(());
                 }
                 // The right password, but it has to be changed first.
@@ -1057,6 +1057,11 @@ impl Call<'_> {
             logged.map_err(|why| fail(&[b"auth log: ", why.as_bytes()]))?;
             if why == "password expired" {
                 return Err(fail(&[b"your password has expired; change it with passwd"]));
+            }
+            if why == su::FOREIGN {
+                // Another try would end the same way.
+                self.defs.fail_wait();
+                return Err(fail(&[bu_crypt::UNCHECKED.as_bytes()]));
             }
             self.defs.fail_wait();
             wrong += 1;

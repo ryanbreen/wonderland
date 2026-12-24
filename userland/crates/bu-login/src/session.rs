@@ -107,37 +107,28 @@ pub fn shells(root: &Path) -> Vec<String> {
 pub struct Entry {
     pub account: Account,
     hash: String,
-    password_usable: bool,
 }
 impl Entry {
-    /// Whether `password` is this account's: a SHA-512-crypt hash that has
-    /// not aged out matches it. Locked, `*`, empty and other hashes do not match.
-    pub fn password_matches(&self, password: &[u8]) -> bool {
-        self.password_usable && self.secret_matches(password)
+    /// Compare `password` with the stored hash, whatever the hash's age. The
+    /// caller acts on `Status::age` itself.
+    pub fn check(&self, password: &[u8]) -> bu_crypt::Checked {
+        bu_crypt::check(self.checked_field(), password)
     }
-    /// Whether `password` matches the stored hash, whatever its age. A caller
-    /// that uses this must act on `Status::age` itself.
-    pub fn secret_matches(&self, password: &[u8]) -> bool {
-        // crypt(5): the setting is the hash up to its last `$`, and hashing
-        // the password with it yields the whole hash again.
-        let Some(end) = self.hash.rfind('$').filter(|_| self.hash.starts_with("$6$")) else {
-            return false;
-        };
-        let Ok(made) = bu_crypt::crypt(password, &self.hash[..end]) else {
-            return false;
-        };
-        // Compare each byte, so the time does not tell where they differ.
-        made.len() == self.hash.len()
-            && made
-                .bytes()
-                .zip(self.hash.bytes())
-                .fold(0, |diff, (a, b)| diff | (a ^ b))
-                == 0
+    /// Whether some password could match. If not, the field is empty, locked,
+    /// or a hash that this system cannot check.
+    pub fn password_usable(&self) -> bool {
+        bu_crypt::can_check(self.checked_field())
     }
-    /// Whether the account's password is locked or unset, so that no input
-    /// can match it.
-    pub fn password_locked(&self) -> bool {
-        !self.hash.starts_with("$6$")
+    /// Whether the field holds a hash that this system cannot check, given
+    /// that nobody has checked it.
+    pub fn foreign_hash(&self) -> bool {
+        bu_crypt::is_hash(self.hash.as_bytes())
+    }
+    /// The programs that start a session take every method on Linux, and only
+    /// SHA512 elsewhere.
+    fn checked_field(&self) -> &[u8] {
+        let taken = cfg!(target_os = "linux") || self.hash.starts_with("$6$");
+        if taken { self.hash.as_bytes() } else { b"" }
     }
 }
 
@@ -165,7 +156,6 @@ pub fn inspect(root: &Path, name: &str) -> Result<Status> {
         entry: Entry {
             account,
             hash: std::str::from_utf8(shadow.fields[1]).unwrap_or("").to_owned(),
-            password_usable: shadow.password_allowed(today),
         },
     })
 }
@@ -370,9 +360,8 @@ mod tests {
                 groups: vec![2001],
             },
             hash,
-            password_usable: true,
         };
-        assert!(entry.password_matches(b"secret"));
-        assert!(!entry.password_matches(b"secreT") && !entry.password_locked());
+        assert!(entry.check(b"secret").matches);
+        assert!(!entry.check(b"secreT").matches && entry.password_usable());
     }
 }

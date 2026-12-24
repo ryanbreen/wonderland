@@ -111,7 +111,7 @@ impl Keys {
         let mut entries = Vec::new();
         for name in names {
             let status = session::inspect(root(), name).map_err(|why| format!("{name}: {why}"))?;
-            if !status.entry.password_locked() {
+            if status.entry.password_usable() {
                 entries.push(status.entry);
             }
         }
@@ -273,7 +273,7 @@ fn wait(
         };
         match typed {
             Ok(secret) => {
-                if entries.iter().any(|entry| entry.secret_matches(&secret.0)) {
+                if entries.iter().any(|entry| entry.check(&secret.0).matches) {
                     let _ = log(NAME, user, user, &tty, None, "unlock");
                     return Ok(None);
                 }
