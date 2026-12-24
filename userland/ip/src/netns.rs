@@ -10,7 +10,7 @@ use crate::out::Json;
 use crate::Ip;
 use bu_diag::file_error;
 use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
-use bu_netcfg::{invalid, refuse, Refusal, Result};
+use bu_netcfg::{invalid, refuse, Net, Refusal, Result};
 use bu_sys::{disk, namespace, unmount};
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -53,9 +53,21 @@ fn mount(source: &OsStr, target: &OsStr, kind: &str, flags: u64) -> io::Result<(
     disk::attach(source, target, kind.as_ref(), flags, "".as_ref())
 }
 /// The file that gives a namespace its name. It is never a path of its own.
-fn file(name: &[u8]) -> PathBuf {
+pub fn file(name: &[u8]) -> PathBuf {
     let path = [DIRECTORY.as_bytes(), b"/", name].concat();
     std::ffi::OsString::from_vec(path).into()
+}
+/// Where to find a file of the system: a fixture has its own ones.
+pub fn under(net: &Net, path: &Path) -> PathBuf {
+    net.root.join(path.strip_prefix("/").unwrap_or(path))
+}
+/// A fixture stands in for the kernel, which must not change then, and no
+/// command must run in one of its namespaces.
+fn real(net: &Net) -> Result<()> {
+    match net.fixture() {
+        true => Err(unsupported()),
+        false => Ok(()),
+    }
 }
 /// A file name's text in a diagnostic.
 fn quoted(path: &Path) -> &[u8] {
@@ -76,12 +88,13 @@ fn name<'a>(words: &mut Words<'a>) -> Result<&'a [u8]> {
     )
 }
 /// Move this thread to a named network namespace.
-pub fn enter(name: &[u8]) -> Result<()> {
-    let opened = File::open(file(name)).map_err(|e| {
+pub fn enter(net: &Net, name: &[u8]) -> Result<()> {
+    let opened = File::open(under(net, &file(name))).map_err(|e| {
         let why = file_error(&e);
         let what = b"Cannot open network namespace \"";
         say(&[what, name, b"\": ", why.as_bytes()], 255)
     })?;
+    real(net)?;
     namespace::setns(opened.as_fd(), namespace::NEWNET).map_err(|e| {
         let why = file_error(&e);
         let what = b"setting the network namespace \"";
@@ -140,9 +153,9 @@ fn exec_error(word: &OsStr, e: &io::Error) -> io::Error {
     say(&[&what, why.as_bytes()], 1)
 }
 /// Run a command in a namespace, and come back.
-fn run(name: &[u8], command: &[&OsStr]) -> Result<ExitStatus> {
+fn run(net: &Net, name: &[u8], command: &[&OsStr]) -> Result<ExitStatus> {
     apart(|| {
-        enter(name)?;
+        enter(net, name)?;
         dress(name)?;
         Command::new(command[0])
             .args(&command[1..])
@@ -151,16 +164,16 @@ fn run(name: &[u8], command: &[&OsStr]) -> Result<ExitStatus> {
     })
 }
 /// Become a command in a namespace. This returns only on failure.
-fn become_command(name: &[u8], command: &[&OsStr]) -> Result<()> {
-    enter(name)?;
+fn become_command(net: &Net, name: &[u8], command: &[&OsStr]) -> Result<()> {
+    enter(net, name)?;
     dress(name)?;
     let e = bu_sys::shell::Environment::current().exec(command);
     Err(exec_error(command[0], &e))
 }
 
 /// The namespaces that have a name, in order.
-fn names(directory: &Path) -> Result<Option<Vec<Vec<u8>>>> {
-    let list = match fs::read_dir(directory) {
+fn names(net: &Net) -> Result<Option<Vec<Vec<u8>>>> {
+    let list = match fs::read_dir(under(net, Path::new(DIRECTORY))) {
         Ok(list) => list,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
@@ -260,15 +273,21 @@ fn create(name: &[u8], process: Option<&[u8]>) -> Result<()> {
     }
     made
 }
-fn delete(name: &[u8]) -> Result<()> {
+fn delete(net: &Net, name: &[u8]) -> Result<()> {
     let path = file(name);
-    // A name whose mount is gone can still be deleted.
-    let _ = unmount(path.as_os_str(), DETACH);
-    fs::remove_file(&path).map_err(|e| {
+    let removed = if net.fixture() {
+        under(net, &path).symlink_metadata().map(drop)
+    } else {
+        // A name whose mount is gone can still be deleted.
+        let _ = unmount(path.as_os_str(), DETACH);
+        fs::remove_file(&path)
+    };
+    removed.map_err(|e| {
         let why = file_error(&e);
         let what = b"Cannot remove namespace file \"";
         say(&[what, quoted(&path), b"\": ", why.as_bytes()], 1)
-    })
+    })?;
+    real(net)
 }
 
 /// The number in an attribute. The kernel's -1 is no number.
@@ -332,10 +351,7 @@ impl Ip<'_> {
     /// A name made among the mounts that -netns gave this command would be
     /// seen by no other process.
     fn new_name(&self) -> Result<()> {
-        // A fixture stands in for the kernel, which must not change then.
-        if self.net.fixture() {
-            return Err(unsupported());
-        }
+        real(self.net)?;
         if self.opt.dressed {
             let what = "a batch that uses the files of /etc/netns cannot name a namespace";
             return Err(refuse(format!("{what}\n"), 1));
@@ -345,7 +361,7 @@ impl Ip<'_> {
 
     /// The number that this namespace knows another one by.
     fn namespace_number(&mut self, name: &[u8]) -> Result<Option<u32>> {
-        let Ok(file) = File::open(file(name)) else {
+        let Ok(file) = File::open(under(self.net, &file(name))) else {
             return Ok(None);
         };
         let mut r = Request::new(GET, 0, &ANY);
@@ -363,7 +379,7 @@ impl Ip<'_> {
             return None;
         }
         if self.namespaces.is_none() {
-            let names = names(Path::new(DIRECTORY)).ok().flatten();
+            let names = names(self.net).ok().flatten();
             let mut known = vec![];
             for name in names.unwrap_or_default() {
                 // A file that stands for no namespace has no number.
@@ -381,7 +397,7 @@ impl Ip<'_> {
     }
 
     fn namespace_list(&mut self) -> Result<()> {
-        let Some(names) = names(&self.net.root.join(&DIRECTORY[1..]))? else {
+        let Some(names) = names(self.net)? else {
             return Ok(());
         };
         for name in names {
@@ -473,7 +489,7 @@ impl Ip<'_> {
             [b'-', rest @ ..] if process(rest) => id(word, "netnsid")?,
             _ => id(word, "").map_err(|_| wrong(word, "Invalid \"netnsid\" value"))?,
         };
-        let file = File::open(file(name)).map_err(|e| unopened(&e))?;
+        let file = File::open(under(self.net, &file(name))).map_err(|e| unopened(&e))?;
         if !self.net.netlink() {
             return Err(unsupported());
         }
@@ -483,10 +499,10 @@ impl Ip<'_> {
     }
     fn namespace_delete(&mut self, mut words: Words) -> Result<()> {
         if !self.opt.all {
-            return delete(name(&mut words)?);
+            return delete(self.net, name(&mut words)?);
         }
-        let names = names(Path::new(DIRECTORY))?.unwrap_or_default();
-        names.iter().try_for_each(|name| delete(name))
+        let names = names(self.net)?.unwrap_or_default();
+        names.iter().try_for_each(|name| delete(self.net, name))
     }
     fn namespace_identify(&mut self, mut words: Words) -> Result<()> {
         let given = words.next();
@@ -497,22 +513,25 @@ impl Ip<'_> {
             let what = b"Specified string '";
             return Err(say(&[what, word, b"' is not a pid"], 1));
         }
-        let wanted = identity(network(given.unwrap_or(b"self"))).map_err(|e| unopened(&e))?;
-        let names = names(Path::new(DIRECTORY))?.unwrap_or_default();
+        let process = network(given.unwrap_or(b"self"));
+        let wanted = identity(under(self.net, &process)).map_err(|e| unopened(&e))?;
+        let names = names(self.net)?.unwrap_or_default();
         let found = names
             .into_iter()
-            .find(|name| identity(file(name)).is_ok_and(|i| i == wanted));
+            .find(|name| identity(under(self.net, &file(name))).is_ok_and(|i| i == wanted));
         self.w.write_all(&found.unwrap_or_default())?;
         writeln!(self.w)
     }
     fn namespace_processes(&mut self, mut words: Words) -> Result<()> {
-        let wanted = identity(file(name(&mut words)?)).map_err(|e| unopened(&e))?;
+        let file = under(self.net, &file(name(&mut words)?));
+        let wanted = identity(file).map_err(|e| unopened(&e))?;
         let mut found = vec![];
-        for entry in fs::read_dir("/proc")? {
+        for entry in fs::read_dir(under(self.net, Path::new("/proc")))? {
             let name = entry?.file_name().into_vec();
+            let namespace = under(self.net, &network(&name));
             // One that ends meanwhile, or that belongs to another user, has
             // no namespace to compare.
-            if process(&name) && identity(network(&name)).is_ok_and(|i| i == wanted) {
+            if process(&name) && identity(namespace).is_ok_and(|i| i == wanted) {
                 found.extend(number(&name))
             }
         }
@@ -535,11 +554,11 @@ impl Ip<'_> {
         self.w.flush()?;
         if let Some(name) = name {
             if !self.opt.batched {
-                return become_command(name, &command);
+                return become_command(self.net, name, &command);
             }
             // One that fails is one failed line of the batch, whatever its
             // status.
-            return match run(name, &command) {
+            return match run(self.net, name, &command) {
                 Ok(status) if status.success() => Ok(()),
                 Ok(_) => Err(refuse("", 1)),
                 Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
@@ -548,11 +567,12 @@ impl Ip<'_> {
                 },
             };
         }
-        for name in names(Path::new(DIRECTORY))?.unwrap_or_default() {
+        for name in names(self.net)?.unwrap_or_default() {
+            real(self.net)?;
             self.w
                 .write_all(&[b"\nnetns: ", &name[..], b"\n"].concat())?;
             self.w.flush()?;
-            match run(&name, &command) {
+            match run(self.net, &name, &command) {
                 // A command that a signal ends stops the round.
                 Ok(status) if status.code().is_none() => return Err(refuse("", 1)),
                 Ok(_) => (),

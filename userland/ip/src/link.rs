@@ -1076,10 +1076,9 @@ impl<'a> Changes<'a> {
                     if let Some(pid) = number(word) {
                         self.attrs.push((NAMESPACE_PID, pid.to_ne_bytes().into()))
                     } else {
-                        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
-                        let path = std::path::Path::new("/run/netns")
-                            .join(std::ffi::OsStr::from_bytes(word));
-                        let file = std::fs::File::open(path)
+                        use std::os::fd::AsRawFd;
+                        let path = crate::netns::file(word);
+                        let file = std::fs::File::open(crate::netns::under(ip.net, &path))
                             .map_err(|_| wrong(word, "Invalid \"netns\" value\n"))?;
                         self.attrs
                             .push((NAMESPACE_FD, file.as_raw_fd().to_ne_bytes().into()));

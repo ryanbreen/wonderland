@@ -86,7 +86,7 @@ struct Options {
 impl Options {
     /// Read the options before the object. Each may be cut short to the
     /// letters ip(8) shows outside brackets, or to any longer prefix.
-    fn read(&mut self, words: &mut Words) -> Result<()> {
+    fn read(&mut self, net: &Net, words: &mut Words) -> Result<()> {
         while let Some(word) = words.peek().filter(|w| w.starts_with(b"-")) {
             words.next();
             let unknown = || {
@@ -153,7 +153,7 @@ impl Options {
                 _ if is("loops", 1) => self.loops = Some(words.number("loops value is invalid\n")?),
                 _ if is("netns", 1) => {
                     let name = words.value()?;
-                    netns::enter(name)?;
+                    netns::enter(net, name)?;
                     self.network = Some(name.into())
                 }
                 _ if is("all", 1) => self.all = true,
@@ -180,7 +180,7 @@ struct Ip<'a> {
 fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let mut words = Words(argv);
     let mut opt = Options::default();
-    opt.read(&mut words)?;
+    opt.read(net, &mut words)?;
     opt.batched = opt.batch.is_some();
     // ip netns names namespaces, which must not happen among other mounts.
     if let Some(name) = &opt.network {
