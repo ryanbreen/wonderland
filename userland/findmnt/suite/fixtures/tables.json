@@ -14,6 +14,21 @@
       "path": "nothing",
       "kind": "file",
       "text": ""
+    },
+    {
+      "path": "mistakes",
+      "kind": "file",
+      "text": "none / tmpfs size=1m 0 0\nnone /usr/bin none ro,bind 0 0\nnone /usr tmpfs defaults,noexec,mode=700,x-initrd.mount,noauto 0 0\nnone /usr overlay defaults 0 0\nnone /no-such-place tmpfs defaults 0 0\nnone /no-such-place tmpfs noauto 0 0\nserver:/x /usr/../usr nfs ro,vers=4.2 0 0\nNAME=x /usr/bin proc ro 0 0\n"
+    },
+    {
+      "path": "good",
+      "kind": "file",
+      "text": "# nothing wrong here\nnone / tmpfs defaults 0 1\nserver:/x /usr nfs ro,noauto\n"
+    },
+    {
+      "path": "bad",
+      "kind": "file",
+      "text": "none /usr\nnone / tmpfs defaults 0 1\nnone /usr tmpfs defaults x\n"
     }
   ]
 }

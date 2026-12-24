@@ -31,14 +31,16 @@
       "argv": [
         "-d"
       ],
-      "source": "manual"
+      "source": "manual",
+      "stdout_prefix_bytes": 160
     },
     {
       "id": "disk-sum",
       "argv": [
-        "-D"
+        "-D",
+        "x"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "partition",

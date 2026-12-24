@@ -1,0 +1,1 @@
+{prog}: cmd. line:3: error: duplicate case values in switch body: 0.1

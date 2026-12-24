@@ -674,7 +674,7 @@
       "source": "gnu"
     },
     {
-      "id": "one-grows",
+      "id": "gpt-grows",
       "argv": [
         "-N",
         "2",
@@ -702,7 +702,7 @@
       "source": "gnu"
     },
     {
-      "id": "one-shrinks",
+      "id": "gpt-shrinks",
       "argv": [
         "-N",
         "2",
@@ -816,6 +816,32 @@
         "60 61"
       ],
       "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-grows",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "one-shrinks",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "fixture": "small",
       "tree": [
         "disk"
       ],

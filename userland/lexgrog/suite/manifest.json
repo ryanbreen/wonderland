@@ -343,6 +343,7 @@
         "--nosuch"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "letters-of-lzip", "argv": ["-c", "one", "two"], "fixture": "letters-of-lzip", "source": "gnu"}
   ]
 }

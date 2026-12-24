@@ -5,18 +5,21 @@ use super::{
     Handler,
 };
 use std::cell::UnsafeCell;
-use std::ffi::{c_char, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::{
-    ffi::OsStrExt,
+    ffi::{OsStrExt, OsStringExt},
     fs::{MetadataExt, OpenOptionsExt},
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 extern "C" {
+    fn link(old: *const c_char, new: *const c_char) -> i32;
+    fn rename(old: *const c_char, new: *const c_char) -> i32;
     fn unlink(path: *const c_char) -> i32;
     fn raise(sig: i32) -> i32;
 }
@@ -33,6 +36,8 @@ static INSTALLED: Mutex<bool> = Mutex::new(false);
 /// meanwhile, and that one stays.
 struct Held {
     path: CString,
+    /// A name beside it that nobody else uses.
+    aside: CString,
     /// The device and inode.
     id: (u64, u64),
     /// The time of the last change and the length, once no descriptor holds the
@@ -40,12 +45,55 @@ struct Held {
     settled: Option<(i64, i64, i64)>,
 }
 impl Held {
-    /// This allocates nothing, because the signal handler calls it.
-    fn in_place(&self) -> bool {
-        crate::Entry::status_of(&self.path).is_ok_and(|now| {
+    fn is_at(&self, path: &CStr) -> bool {
+        crate::Entry::status_of(path).is_ok_and(|now| {
             (now.st_dev, now.st_ino) == self.id
                 && self.settled.is_none_or(|settled| settled == state(&now))
         })
+    }
+
+    /// Remove the file if it is still ours. The signal handler calls this, so it
+    /// allocates nothing.
+    fn remove(&self) -> io::Result<()> {
+        if self.is_at(&self.path) {
+            return self.withdraw();
+        }
+        Ok(())
+    }
+
+    /// No call removes a file only if it is a certain one. So give it the name that
+    /// nobody else uses, look again, and put it back if another program has just
+    /// replaced ours.
+    fn withdraw(&self) -> io::Result<()> {
+        let (path, aside) = (self.path.as_ptr(), self.aside.as_ptr());
+        // SAFETY: rename(2), and link(2) and unlink(2) below, only read the
+        // terminated strings that self owns. Std's functions can allocate, which a
+        // signal handler must not do.
+        checked(unsafe { rename(path, aside) })?;
+        if self.is_at(&self.aside) {
+            // SAFETY: as above.
+            return checked(unsafe { unlink(aside) });
+        }
+        // Do not replace what came to the path since. link(2) can follow a symbolic
+        // link, and some file systems have no hard links.
+        let plain = crate::Entry::status_of(&self.aside).is_ok_and(|now| now.is_file());
+        if plain {
+            // SAFETY: as above.
+            match checked(unsafe { link(aside, path) }) {
+                // SAFETY: as above.
+                Ok(()) => return checked(unsafe { unlink(aside) }),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+                Err(_) => {}
+            }
+        }
+        // SAFETY: as above.
+        checked(unsafe { rename(aside, path) })
+    }
+}
+fn checked(status: i32) -> io::Result<()> {
+    match status {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
     }
 }
 fn state(status: &crate::Status) -> (i64, i64, i64) {
@@ -74,12 +122,7 @@ extern "C" fn terminate(sig: i32) {
         // positive, edit returns Interrupted before touching PATHS.
         // A std lock is not documented as async-signal-safe.
         for held in unsafe { &*PATHS.0.get() } {
-            if held.in_place() {
-                // SAFETY: unlink(2) only reads the terminated string, which the
-                // frozen vector keeps alive. Std's remove_file can allocate,
-                // which a signal handler must not do.
-                unsafe { unlink(held.path.as_ptr()) };
-            }
+            let _ = held.remove();
         }
     }
     let _ = set_disposition(sig, SIG_DFL);
@@ -176,10 +219,21 @@ impl ScratchFile {
         open: impl FnOnce(&Path) -> io::Result<((u64, u64), File)>,
     ) -> io::Result<(Self, File)> {
         let name = CString::new(path.as_os_str().as_bytes())?;
+        // The process, the time, and a count make the name its own. Random bytes would
+        // need /dev/urandom, which a small root directory may not have.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let (process, count) = (std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let aside = format!(".removed-{process:x}-{:x}-{count:x}", time.as_nanos());
+        let aside = path.with_file_name(aside);
+        let aside = CString::new(aside.into_os_string().into_vec())?;
         edit(|paths| {
             let (id, file) = open(&path)?;
             paths.push(Held {
                 path: name,
+                aside,
                 id,
                 settled: None,
             });
@@ -238,9 +292,50 @@ impl Drop for ScratchFile {
     fn drop(&mut self) {
         let _ = edit(
             |paths| match self.position(paths).map(|i| paths.swap_remove(i)) {
-                Some(held) if held.in_place() => std::fs::remove_file(&self.0),
-                _ => Ok(()),
+                Some(held) => held.remove(),
+                None => Ok(()),
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_file_that_replaced_ours_goes_back() {
+        let dir = std::env::temp_dir().join(format!("bu-withdraw-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let name = |name: &str| CString::new(dir.join(name).into_os_string().into_vec()).unwrap();
+        let ours = File::create(dir.join("ours")).unwrap();
+        let held = Held {
+            path: name("path"),
+            aside: name("aside"),
+            id: identity(&ours).unwrap(),
+            settled: None,
+        };
+        let names = || {
+            let mut names: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        // Another program replaces the file after the first look.
+        fs::write(dir.join("path"), "theirs").unwrap();
+        held.withdraw().unwrap();
+        assert_eq!(fs::read(dir.join("path")).unwrap(), b"theirs");
+        fs::remove_file(dir.join("path")).unwrap();
+        std::os::unix::fs::symlink("ours", dir.join("path")).unwrap();
+        held.withdraw().unwrap();
+        assert!(dir.join("path").is_symlink());
+        assert_eq!(names(), ["ours", "path"]);
+        fs::rename(dir.join("ours"), dir.join("path")).unwrap();
+        held.withdraw().unwrap();
+        assert!(names().is_empty());
+        fs::remove_dir(dir).unwrap();
     }
 }

@@ -52,6 +52,7 @@ fstab-tags	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 fstab-label	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 fstab-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 empty-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+exclusive	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 exclusive-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 operand-and-source	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 empty-column	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
@@ -63,3 +64,25 @@ df-pseudo	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 df-invert	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 pairs-shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
 raw-shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+exclusive-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-some	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-good	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+verify-bad-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1; manual: this ends the reference with a segmentation fault, after its first message
+verify-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+vfs-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+vfs-all-fstab	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-first	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-submounts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+filter-text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+poll-quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+poll-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+poll-fstab	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+poll-verify	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1
+timeout-invalid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 findmnt	util-linux 2.41.5-0+deb13u1

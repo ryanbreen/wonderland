@@ -5,13 +5,13 @@ use bu_regex::{Options, Regex};
 use bu_sys::ScratchFile;
 use std::{
     collections::VecDeque,
-    fs::{self, File},
+    fs::File,
     io::{BufRead, BufWriter},
 };
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
 
@@ -179,32 +179,25 @@ impl Outputs<'_> {
         if discard {
             return action(&mut io::sink());
         }
-        let path = self.path(self.created);
-        let named = |e| bu_diag::labeled(bu_diag::input_name(&path), e);
-        let mut f = BufWriter::new(if self.keep {
-            File::create(&path).map_err(named)?
-        } else {
-            let (piece, file) = ScratchFile::overwrite(path.clone().into()).map_err(named)?;
-            self.pieces.push(piece);
-            file
-        });
-        self.created += 1;
-        let result = action(&mut f);
-        f.flush()?;
-        let written = f.get_ref().metadata()?;
-        let len = written.len();
-        if len == 0 && self.elide {
-            // Another program's file at the path stays.
-            let now = fs::symlink_metadata(&path);
-            let id = |m: &fs::Metadata| (m.dev(), m.ino());
-            if now.is_ok_and(|now| now.is_symlink() || id(&now) == id(&written)) {
-                fs::remove_file(path)?;
-            }
-            self.created -= 1;
-            self.pieces.pop();
+        let mut piece = Piece {
+            path: self.path(self.created),
+            file: None,
+            written: 0,
+            keep: self.keep,
+            pieces: &mut self.pieces,
+        };
+        // With -z a file is made for the first byte, so a number that stays
+        // unused touches nothing that is there.
+        if !self.elide {
+            piece.open()?;
+        }
+        let result = action(&mut piece);
+        piece.flush()?;
+        let len = piece.written;
+        if piece.file.take().is_none() {
             return result;
         }
-        drop(f);
+        self.created += 1;
         if let Some(piece) = self.pieces.last() {
             piece.settle()?;
         }
@@ -212,6 +205,45 @@ impl Outputs<'_> {
             writeln!(counts, "{len}")?;
         }
         result
+    }
+}
+
+/// One output file, which `open` or the first byte makes.
+struct Piece<'a> {
+    path: OsString,
+    file: Option<BufWriter<File>>,
+    written: u64,
+    keep: bool,
+    pieces: &'a mut Vec<ScratchFile>,
+}
+impl Piece<'_> {
+    fn open(&mut self) -> io::Result<&mut BufWriter<File>> {
+        let named = |e| bu_diag::labeled(bu_diag::input_name(&self.path), e);
+        let file = if self.keep {
+            File::create(&self.path).map_err(named)?
+        } else {
+            let opened = ScratchFile::overwrite(self.path.clone().into());
+            let (piece, file) = opened.map_err(named)?;
+            self.pieces.push(piece);
+            file
+        };
+        Ok(self.file.insert(BufWriter::new(file)))
+    }
+}
+impl Write for Piece<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let n = match &mut self.file {
+            Some(file) => file.write(bytes)?,
+            None => self.open()?.write(bytes)?,
+        };
+        self.written += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.as_mut().map_or(Ok(()), |file| file.flush())
     }
 }
 

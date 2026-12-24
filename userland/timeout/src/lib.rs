@@ -8,19 +8,33 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
+/// Longer than anyone waits, and short enough for every kind of clock.
+const FOREVER: Duration = Duration::from_secs(i32::MAX as u64);
 fn duration(a: &OsStr) -> Duration {
-    let s = a.to_str().unwrap_or("");
-    let (num, scale) = match s.as_bytes().last() {
-        Some(b's') => (&s[..s.len() - 1], 1.),
-        Some(b'm') => (&s[..s.len() - 1], 60.),
-        Some(b'h') => (&s[..s.len() - 1], 3600.),
-        Some(b'd') => (&s[..s.len() - 1], 86400.),
-        _ => (s, 1.),
+    let parse = || {
+        let s = a.to_str()?.trim_start();
+        let (n, unit) = if let Some((n, used)) = bu_fmt::hex_prefix(s) {
+            (n, &s[used..])
+        } else {
+            let num = s.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(s);
+            (num.parse::<f64>().ok()?, &s[num.len()..])
+        };
+        let scale = match unit {
+            "" | "s" => 1.,
+            "m" => 60.,
+            "h" => 3600.,
+            "d" => 86400.,
+            _ => return None,
+        };
+        let time = Duration::try_from_secs_f64(n * scale).unwrap_or(FOREVER);
+        // Zero is no limit, so a time that is too short to tell from it is not zero.
+        let least = Duration::from_nanos((n > 0.).into());
+        (n >= 0.).then(|| time.clamp(least, FOREVER))
     };
-    num.parse::<f64>()
-        .ok()
-        .and_then(|n| Duration::try_from_secs_f64(n * scale).ok())
-        .unwrap_or_else(|| usage("timeout", "invalid time interval"))
+    parse().unwrap_or_else(|| {
+        let reason = format!("invalid time interval {}", bu_quote::locale(a));
+        usage("timeout", reason)
+    })
 }
 fn signal(a: &OsStr) -> i32 {
     let s = a.as_encoded_bytes().to_ascii_uppercase();
@@ -29,15 +43,21 @@ fn signal(a: &OsStr) -> i32 {
         b"IOT" => SIGABRT,
         b"CLD" => SIGCHLD,
         b"POLL" => SIGIO,
+        b"EXIT" => 0,
         _ => std::str::from_utf8(s)
             .ok()
             .and_then(|s| s.parse().ok())
+            // Also the status that a signal gives, such as 137 for KILL.
+            .map(|n: i32| if n >= 128 { n - 128 } else { n })
             .filter(|n| (0..=64).contains(n))
             .or_else(|| {
                 (SIGHUP..=LAST_NAMED)
                     .find(|&n| signame(n).as_bytes().strip_prefix(b"SIG") == Some(s))
             })
-            .unwrap_or_else(|| usage("timeout", "invalid signal")),
+            .unwrap_or_else(|| {
+                let reason = format!("{}: invalid signal", bu_quote::locale(a));
+                usage("timeout", reason)
+            }),
     }
 }
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
@@ -68,8 +88,14 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
             _ => sig = signal(o.value.unwrap()),
         }
     }
-    let Some((time, words)) = p.operands.split_first() else {
-        usage("timeout", "missing operand")
+    // The reference does not say what is missing.
+    let Some((time, words)) = p
+        .operands
+        .split_first()
+        .filter(|(_, words)| !words.is_empty())
+    else {
+        eprintln!("Try 'timeout --help' for more information.");
+        std::process::exit(125)
     };
     let mut limit = duration(time);
     let mut cmd = command("timeout", words);

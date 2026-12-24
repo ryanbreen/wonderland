@@ -75,7 +75,7 @@ do not ask for a backup, which takes \-b or an imperfect match.
 .TP
 .B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
 Decide whether a patch that does not fit exactly causes a backup. It does,
-unless POSIXLY_CORRECT is set.
+unless \-\-posix is given or POSIXLY_CORRECT is set.
 .TP
 .B \-\-posix
 Keep a file that a patch would delete, empty, unless \-E is given. The other
@@ -86,7 +86,8 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 Redirect the result or the rejected changes, or remove empty files. A FILE of
 \- means standard output, and with \-r it discards the rejects. A FILE that you
 may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
-changed then. A result in a new file is readable by you alone.
+changed then. A result in a new file is readable by you alone. The rejects of
+several patches for one file go into one reject file, one after another.
 .TP
 .B \-\-reject\-format=FORMAT
 Write rejects as context or unified text. The default is the format of the

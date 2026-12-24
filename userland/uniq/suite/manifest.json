@@ -57,6 +57,10 @@
         "-i"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "bad-fields", "argv": ["-f", "x"], "source": "gnu"},
+    {"id": "many-fields", "argv": ["-f", "99999999999999999999"], "source": "gnu"},
+    {"id": "group-count", "argv": ["--group", "-c"], "source": "gnu"},
+    {"id": "three-files", "argv": ["a", "b", "c"], "source": "gnu"}
   ]
 }

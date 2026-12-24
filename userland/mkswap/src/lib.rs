@@ -254,6 +254,11 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             Err(bad) => fail!(err, "{}", bu_intarg::message("invalid block count argument", arg, bad)),
         },
     };
+    let shown = device.display();
+    // A name that cannot be examined is reported when it is opened.
+    if let Ok(Some(how)) = bu_probe::in_use(device) {
+        fail!(err, "error: {shown} {}; will not make swapspace", how.text());
+    }
     let system_page = system.page_size();
     let page_size = if o.page_size == 0 {
         system_page
@@ -291,7 +296,6 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             None => fail!(err, "error: parsing UUID failed"),
         },
     };
-    let shown = device.display();
     // The reference reports an existing file under -F this way, with
     // ENOENT's text, and leaves the file alone.
     let existing = |err: &mut dyn Write| {
@@ -383,9 +387,11 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             warn(err, format_args!("warning: checking bad blocks from swap file is not supported: {shown}"));
         }
     }
-    if !block && meta.permissions().mode() & 0o077 != 0 {
-        let mode = meta.permissions().mode() & 0o7777;
-        warn(err, format_args!("{shown}: insecure permissions {mode:04o}, fix with: chmod 0600 {shown}"));
+    let mode = meta.permissions().mode() & 0o7777;
+    // A device's group, which is disk as a rule, may read and write it.
+    let (allowed, right) = if block { (0o770, "0660") } else { (0o700, "0600") };
+    if mode & !allowed != 0 {
+        warn(err, format_args!("{shown}: insecure permissions {mode:04o}, fix with: chmod {right} {shown}"));
     }
     if !block && !o.quiet {
         let holes = holes(&file, size);
@@ -405,6 +411,13 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
                 let _ = write!(err, "        Use --verbose for more details.\n\n");
             }
         }
+    }
+    // A program that held the lock, or one that came while the pages were read, may
+    // have mounted the image.
+    match bu_probe::image_in_use(&file) {
+        Ok(None) => {}
+        Ok(Some(how)) => fail!(err, "error: {shown} {}; will not make swapspace", how.text()),
+        Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
     }
     let (label, truncated) = bu_swap::label(o.label.map(OsStr::as_bytes).unwrap_or_default());
     let result = (|| -> io::Result<()> {

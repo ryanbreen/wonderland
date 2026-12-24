@@ -155,6 +155,36 @@
         "99999"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "careful-file",
+      "argv": [
+        "-b",
+        "-w",
+        "."
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "tasks-not-found",
+      "argv": [
+        "-V",
+        "-a",
+        "-K",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "ends-nothing",
+      "argv": [
+        "-w",
+        "-E",
+        "-p",
+        "99999999"
+      ],
+      "source": "gnu"
     }
   ]
 }

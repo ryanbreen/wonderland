@@ -35,7 +35,10 @@ impl Error {
         Self::at(path.as_os_str().as_bytes(), &bu_sys::errno::reason(&e))
     }
     fn context(self, path: &Path) -> Self {
-        Self([path.as_os_str().as_bytes(), b": ", &self.0].concat(), self.1)
+        Self(
+            [path.as_os_str().as_bytes(), b": ", &self.0].concat(),
+            self.1,
+        )
     }
 }
 impl From<&str> for Error {
@@ -222,12 +225,14 @@ impl Options {
     }
 }
 
-/// The words that ranlib, and ar s, have for a name that holds no archive.
+/// The words that ranlib, and ar s, have for a name that holds no archive. A
+/// pipe gives no more than once, and might never end.
 fn indexable(path: &Path) -> Result<()> {
     let name = path.as_os_str().as_bytes();
     let text = match fs::metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => [b"'", name, b"': No such file"].concat(),
         Ok(m) if m.is_dir() => [b"Warning: '", name, b"' is a directory"].concat(),
+        Ok(m) if !m.is_file() => [b"Warning: '", name, b"' is not an ordinary file"].concat(),
         _ => return Ok(()),
     };
     Err(Error(text, FAILURE))
