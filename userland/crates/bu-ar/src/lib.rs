@@ -179,7 +179,14 @@ impl Options {
             None => (self.thin, Vec::new()),
         };
         if self.thin && !thin {
-            return Err("cannot convert a regular archive to a thin one".into());
+            let name = path.as_os_str().as_bytes();
+            let text = [
+                b"Cannot convert existing library ",
+                name,
+                b" to thin format",
+            ]
+            .concat();
+            return Err(Error(text, FAILURE));
         }
         self.thin = thin;
         if thin {

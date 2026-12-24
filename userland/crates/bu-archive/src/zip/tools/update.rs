@@ -1,7 +1,7 @@
 //! zip(1): choose files and entries, then write the archive that results.
 //! The old archive stays in place until the new one is complete and tested,
 //! and -m deletes files only after that.
-use super::options::{self, Mode, Options, Unicode};
+use super::options::{self, Mode, Options, Refusal, Unicode};
 use super::record::{Output, Verb};
 use super::report::{Progress, Report};
 use super::volumes::{Pause, Source, Volumes};
@@ -19,7 +19,14 @@ const BAD_TEST: &str =
 pub(super) fn run(version: &str, argv: Vec<Vec<u8>>) -> Result<u8> {
     let o = match Options::parse(argv.into_iter()) {
         Ok(o) => o,
-        Err(mut lines) => {
+        Err(Refusal::Patterns(e, option, file)) => {
+            let text = format!(
+                "zip I/O error: {}\nzip error: {NOT_FOUND} ({option} pattern file '",
+                bu_diag::file_error(&e)
+            );
+            return Err(fail(io::stdout(), &[text.as_bytes(), &file, b"')\n"], 18));
+        }
+        Err(Refusal::Words(mut lines)) => {
             let reason = lines.pop().unwrap_or_default();
             let mut text = Vec::new();
             for line in lines {
@@ -80,8 +87,6 @@ pub(super) struct Zip {
     missing: Vec<Vec<u8>>,
     /// The walk began at a bare dot, which messages leave out.
     here: bool,
-    /// -i and -x left out a file that an operand found.
-    filtered: bool,
 }
 
 /// An archive name without a dot gains .zip.
@@ -261,7 +266,6 @@ impl Zip {
             directories: BTreeSet::new(),
             here: false,
             missing: Vec::new(),
-            filtered: false,
         })
     }
 
@@ -600,6 +604,10 @@ impl Zip {
             return Ok(true);
         }
         let name = p.as_os_str().as_bytes();
+        let name = name
+            .strip_prefix(b"./")
+            .filter(|_| self.here)
+            .unwrap_or(name);
         let pipe = meta.mode() & TYPE == crate::FIFO;
         if pipe && self.o.has("FI") {
             self.report.warn(&[b"Reading FIFO (Named Pipe): ", name])?;
@@ -622,7 +630,6 @@ impl Zip {
             return Ok(());
         }
         if !self.o.selected(&name) {
-            self.filtered = true;
             return Ok(());
         }
         if self.o.has("j") {
@@ -830,8 +837,8 @@ impl Zip {
                 return Ok(0);
             } else if matches!(self.o.mode, Mode::Update | Mode::Freshen) {
                 return Ok(12);
-            } else if self.filtered && self.archive.items.is_empty() {
-                // The operands were found, so an empty archive is the answer.
+            } else if !self.o.include.is_empty() && self.archive.items.is_empty() {
+                // An empty archive is the answer to -i, but not to -x.
             } else {
                 return Err(self.nothing());
             }
@@ -998,10 +1005,14 @@ impl Zip {
                 }
             }
             let mut out = io::BufWriter::new(io::stdout().lock());
-            status = self.archive.write(Output::Stream(&mut out), &all)?;
-            out.flush()?;
-            drop(out);
+            // A closed descriptor would take the archive without a word.
+            let written = bu_sys::stdout_ready()
+                .and_then(|()| self.archive.write(Output::Stream(&mut out), &all))
+                .and_then(|status| out.flush().map(|()| status));
+            // What is left after an error is not tried again.
+            drop(out.into_parts());
             self.take_report();
+            status = written.map_err(|e| self.unwritten(e))?;
         } else {
             let (guard, mut file) = self.temporary(&target)?;
             if let Some(size) = split {
@@ -1012,10 +1023,11 @@ impl Zip {
                 });
                 // The scratch file is read back, so it needs its own handle.
                 let mut scratch = File::options().read(true).write(true).open(guard.path())?;
-                status = self
+                let written = self
                     .archive
-                    .write(Output::Volumes(&mut volumes, &mut scratch), &all)?;
+                    .write(Output::Volumes(&mut volumes, &mut scratch), &all);
                 self.take_report();
+                status = written.map_err(|e| self.unwritten(e))?;
                 self.vacant(&volumes.names(&target))?;
                 if self.o.has("T") {
                     let staged = match self.o.tester {
@@ -1029,8 +1041,9 @@ impl Zip {
                     .keep(&target, time)
                     .map_err(|e| self.report.fail_file(&e, NO_OUTPUT, &self.target, 15))?;
             } else {
-                status = self.archive.write(Output::File(&mut file), &all)?;
+                let written = self.archive.write(Output::File(&mut file), &all);
                 self.take_report();
+                status = written.map_err(|e| self.unwritten(e))?;
                 self.vacant(std::slice::from_ref(&target))?;
                 file.sync_all()?;
                 if self.o.has("T") {
@@ -1052,6 +1065,24 @@ impl Zip {
         let (entries, bytes) = self.added();
         self.report.close_log(entries, bytes)?;
         Ok(status)
+    }
+    /// The report of an archive that could not be written.
+    fn unwritten(&mut self, e: io::Error) -> io::Error {
+        use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        let full = matches!(e.kind(), FileTooLarge | QuotaExceeded | StorageFull);
+        if full || bu_sys::stdout_ready().is_err() && self.target == b"-" {
+            // The line of an entry is still open.
+            if self.target != b"-" {
+                if let Err(e) = self.report.say(&[b"\n"]) {
+                    return e;
+                }
+            }
+            let what = "Output file write failure";
+            self.report
+                .fail_file(&e, what, b"write error on zip file", 14)
+        } else {
+            e
+        }
     }
     /// Check the names of the new files before the first one is put in place:
     /// none may belong to an input, even one that is left out, to the archive

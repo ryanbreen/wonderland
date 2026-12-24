@@ -90,3 +90,8 @@ flip-4	sha256:4e93286e0a52f3bee6df285ca36f14c1adf45f9ccf0e7b274f0cb8bd8917fcbe l
 flip-5	sha256:4e93286e0a52f3bee6df285ca36f14c1adf45f9ccf0e7b274f0cb8bd8917fcbe lzop	lzop 1.04-2+b1
 flip-6	sha256:4e93286e0a52f3bee6df285ca36f14c1adf45f9ccf0e7b274f0cb8bd8917fcbe lzop	lzop 1.04-2+b1
 flip-7	sha256:4e93286e0a52f3bee6df285ca36f14c1adf45f9ccf0e7b274f0cb8bd8917fcbe lzop	lzop 1.04-2+b1
+list-like-ls	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lzop	lzop 1.04-2+b1
+list-like-ls-flags	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lzop	lzop 1.04-2+b1
+header-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lzop	lzop 1.04-2+b1
+list-very-verbose	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lzop	lzop 1.04-2+b1
+list-output-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lzop	lzop 1.04-2+b1

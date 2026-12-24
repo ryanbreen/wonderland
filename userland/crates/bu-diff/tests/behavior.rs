@@ -70,7 +70,9 @@ fn swapped_blocks_keep_the_longer_one() {
         (150, 200, false, false),
         (150, 200, false, true),
         (150, 200, true, true),
-        // Past the search budget, which --minimal overrides.
+        // Past the depth of the frontiers.
+        (200, 260, false, false),
+        (200, 260, false, true),
         (200, 260, true, false),
         (200, 260, true, true),
     ] {

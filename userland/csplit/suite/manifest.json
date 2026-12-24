@@ -85,6 +85,16 @@
     {"id": "number-passed-at-end", "argv": ["ten", "/9/+1", "3"], "fixture": "ten", "tree": ["xx00"], "source": "gnu"},
     {"id": "unclosed", "argv": ["ten", "/5"], "fixture": "ten", "source": "gnu"},
     {"id": "faulty-count", "argv": ["ten", "/5/", "{x}"], "fixture": "ten", "source": "gnu"},
-    {"id": "faulty-offset", "argv": ["ten", "/5/x"], "fixture": "ten", "source": "gnu"}
+    {"id": "faulty-offset", "argv": ["ten", "/5/x"], "fixture": "ten", "source": "gnu"},
+    {"id": "line-before-skip", "argv": ["ten", "/5/", "%8%", "/9/"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-before-skip", "tree": ["xx00", "xx01", "xx02"]},
+    {"id": "line-zero", "argv": ["ten", "0"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "line-zero"},
+    {"id": "no-closing-skip", "argv": ["ten", "%5"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-closing-skip"},
+    {"id": "blank-before-numbers", "argv": ["ten", " 3", "{ 1}", "/8/ +1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-before-numbers", "tree": ["xx00", "xx01", "xx02", "xx03"]},
+    {"id": "missing-operand", "argv": ["ten"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "missing-operand"},
+    {"id": "bad-expression", "argv": ["ten", "/a\\{1/"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-expression"},
+    {"id": "suffix-grouped", "argv": ["-b", "%'05d.txt", "ten", "3"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "suffix-grouped", "tree": ["xx00000.txt", "xx00001.txt"]},
+    {"id": "suffix-letter", "argv": ["-b", "%s", "ten", "3"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "suffix-letter"},
+    {"id": "suffix-without-number", "argv": ["-b", "part", "ten", "3"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "suffix-without-number"},
+    {"id": "bad-digits", "argv": ["-n", "3x", "ten", "3"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-digits"}
   ]
 }

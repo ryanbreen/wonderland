@@ -431,6 +431,10 @@
     {"id": "ifdef-tabs", "argv": ["-t", "-DX", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ifdef-tabs"},
     {"id": "blank-with-spaces", "argv": ["-B", "-Z", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-with-spaces"},
     {"id": "brief-ed-incomplete", "argv": ["-q", "-i", "-e", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brief-ed-incomplete"},
-    {"id": "case-choice", "argv": ["-i", "-u", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "case-choice"}
+    {"id": "case-choice", "argv": ["-i", "-u", "-L", "m", "-L", "n", "m", "n"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "case-choice"},
+    {"id": "columns-c-locale", "argv": ["-y", "-W", "30", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-c-locale"},
+    {"id": "columns-malformed-text", "argv": ["-y", "-t", "-W", "16", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "columns-malformed-text"},
+    {"id": "columns-no-room", "argv": ["-y", "-W", "5", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-no-room"},
+    {"id": "columns-control-characters", "argv": ["-y", "-W", "24", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-control-characters"}
   ]
 }
