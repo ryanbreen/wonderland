@@ -10,13 +10,25 @@ use super::{
     vm::{Place, Vm},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
+use std::path::PathBuf;
 use Value::{Arr, Num};
 
 #[derive(Default)]
 pub(super) struct InputFiles {
     index: usize,
     opened: bool,
+    /// The file last opened.
+    path: Vec<u8>,
+    /// Where its name starts, for editing in place.
+    pub(super) folder: PathBuf,
     reader: Option<Reader>,
+}
+
+impl InputFiles {
+    /// The last file, and its place in ARGV.
+    pub(super) fn current(&self) -> (usize, &[u8]) {
+        (self.index, &self.path)
+    }
 }
 
 impl Vm {
@@ -55,10 +67,11 @@ impl Vm {
                 } else if let Some((k, v)) = cli::assignment(&path, &self.cfg) {
                     let function = self.code.functions.iter().any(|f| f.name == k);
                     if function || cli::reserved(&path, &self.cfg) {
-                        self.within("");
+                        self.leave_line();
                         let what = if function { "function" } else { "gawk builtin" };
                         return Err(format!("cannot use {what} `{k}' as variable name").into());
                     }
+                    self.hold_suffix()?;
                     self.set(&k, Value::input(&v))?;
                     continue;
                 }
@@ -128,7 +141,15 @@ impl Vm {
             self.globals[FILENAME as usize] = Value::text(&path);
             self.globals[FNR as usize] = Num(0.);
             self.globals[ERRNO as usize] = Value::text(why.as_bytes());
-            match self.hook(self.code.begin_file, "BEGINFILE") {
+            self.input.path.clone_from(&path);
+            if self.cfg.inplace.is_some() {
+                self.input.folder = self.folder()?;
+            }
+            let begun = self.hook(self.code.begin_file, "BEGINFILE");
+            if matches!(begun, Err(Flow::NextFile | Flow::Exit)) {
+                self.skip_edit()?;
+            }
+            match begun {
                 Err(Flow::NextFile) => {
                     if !directory || list {
                         self.input.reader = reader.ok();

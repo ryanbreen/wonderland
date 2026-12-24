@@ -3,7 +3,7 @@
 use super::{
     builtins,
     cli::Config,
-    modules,
+    inplace, modules,
     parser::{self, Expr, Item, Pattern, Program, Stmt},
     raw,
     report::quoted,
@@ -59,12 +59,7 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         }
     }
     for module in &cfg.modules {
-        let word = if cfg.inplace.is_some() && module == "inplace" {
-            "include"
-        } else {
-            "load"
-        };
-        p.out += &format!("{tab}@{word} \"{module}\"\n");
+        p.out += &format!("{tab}@load \"{module}\"\n");
     }
     if !cfg.modules.is_empty() {
         p.out.push('\n');
@@ -77,22 +72,31 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         (Pattern::EndFile, "ENDFILE rule(s)"),
         (Pattern::End, "END rule(s)"),
     ];
-    for (kind, title) in &order {
-        let mut first = true;
-        for part in &mut parts {
-            let Item::Rule(i) = part.item else { continue };
-            let (pattern, body) = &program.rules[i];
-            let plain = order.iter().all(|(k, _)| k != pattern);
-            if pattern != kind && !(plain && *kind == Pattern::Always) {
-                continue;
+    // The rules in front of the library that edits in place stay there. With its
+    // whole name no other file is read when the program runs.
+    let library = cfg.inplace;
+    for behind in [false, true] {
+        if library.is_some() && behind {
+            p.out += &format!("{tab}@include \"{}\"\n\n", inplace::LIBRARY);
+        }
+        for (kind, title) in &order {
+            let mut first = true;
+            for part in &mut parts {
+                let Item::Rule(i) = part.item else { continue };
+                let (pattern, body) = &program.rules[i];
+                let plain = order.iter().all(|(k, _)| k != pattern);
+                let other = pattern != kind && !(plain && *kind == Pattern::Always);
+                if other || library.is_some_and(|at| at < part.at) != behind {
+                    continue;
+                }
+                if counts.is_some() && std::mem::take(&mut first) {
+                    p.out += &format!("\t# {title}\n\n");
+                }
+                p.enter(part.space.take());
+                p.out += &part.leads;
+                p.comments = std::mem::take(&mut part.comments).into_iter().peekable();
+                p.rule(pattern, body, part.at);
             }
-            if counts.is_some() && std::mem::take(&mut first) {
-                p.out += &format!("\t# {title}\n\n");
-            }
-            p.enter(part.space.take());
-            p.out += &part.leads;
-            p.comments = std::mem::take(&mut part.comments).into_iter().peekable();
-            p.rule(pattern, body, part.at);
         }
     }
     p.out += &end;

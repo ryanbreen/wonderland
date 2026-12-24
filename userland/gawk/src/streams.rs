@@ -13,7 +13,10 @@ use std::{
     ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Write},
-    os::unix::{ffi::OsStringExt, process::CommandExt},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::{ffi::OsStringExt, process::CommandExt},
+    },
     process::{Child, Command, Stdio},
     rc::Rc,
     sync::OnceLock,
@@ -613,6 +616,23 @@ impl Streams {
             .write_all(data)
             .map_err(unwritten("print to", b""))
     }
+    /// Send standard output to FILE, and return where it went before.
+    pub(super) fn redirect(&mut self, file: &File) -> Res<OwnedFd> {
+        self.flush(b"/dev/stdout")?;
+        let before = io::stdout().as_fd().try_clone_to_owned()?;
+        bu_sys::launch::redirect(file, 1)?;
+        // Write to the file itself, because standard output may have been closed.
+        self.stdout = Some(Box::new(io::BufWriter::new(file.try_clone()?)));
+        Ok(before)
+    }
+    /// Send standard output to where it went BEFORE.
+    pub(super) fn restore(&mut self, before: &OwnedFd) -> Res<()> {
+        let flushed = self.flush(b"/dev/stdout");
+        // Bytes that could not be written must not go there instead.
+        self.stdout = None;
+        bu_sys::launch::redirect(before, 1)?;
+        flushed.map(|_| ())
+    }
     pub(super) fn close(&mut self, path: &[u8], direction: &[u8]) -> Res<i32> {
         if !matches!(direction, b"" | b"to" | b"from") {
             return Err("close: expected to or from".into());
@@ -669,6 +689,15 @@ impl Streams {
             }
         }
         Ok(if found { 0 } else { -1 })
+    }
+    /// Write out what was printed to files.
+    pub(super) fn flush_files(&mut self) -> Res<()> {
+        for c in self.open.iter_mut().filter(|c| c.kind == Kind::Output) {
+            if let Some(out) = &mut c.output {
+                out.flush().map_err(unwritten("flush to", &c.path))?;
+            }
+        }
+        Ok(())
     }
     pub(super) fn system(&mut self, cmd: &[u8]) -> Res<i32> {
         self.flush(b"")?;

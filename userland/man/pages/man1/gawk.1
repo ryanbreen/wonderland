@@ -21,6 +21,12 @@ take effect as input reaches them.
 Load a script, add inline rules, or include a library once through AWKPATH.
 With -E treat remaining words as file names.
 .TP
+.B \-i inplace
+Edit the files in place: what the program prints while it reads a file becomes
+the new contents of that file. Nothing is printed for a line that no rule
+prints, so such a line is gone. @include "inplace" does the same. See EDITING
+IN PLACE.
+.TP
 .B \-k, \-\-csv, \-b
 Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .TP
@@ -42,15 +48,6 @@ See LIMITS.
 .TP
 .B \-l MODULE, \-\-load=MODULE
 Load a module of functions, as @load "MODULE" does. See MODULES.
-.TP
-.B \-i inplace
-Replace each file with what the program prints while reading it. Set
-inplace::suffix to keep the old file under a second name, and set
-inplace::enable to 0 between the files to leave some alone. The library has
-BEGINFILE and END rules, which run where \-i stands among the others. A
-BEGINFILE rule in an \-e before it can skip a file with nextfile. In a rule
-after it, nextfile is too late and leaves the file empty, even one that cannot
-be read.
 .TP
 .B \-d[FILE], \-\-dump\-variables[=FILE]
 Write the global variables and their values to FILE at the end, or to
@@ -110,8 +107,78 @@ on failure, and stat then leaves DATA empty.
 A directory among the files is read as INODE/NAME/TYPE records.
 .TP
 .B inplace
-inplace::begin(FILE, SUFFIX) and inplace::end(FILE, SUFFIX), which \-i inplace
-calls.
+inplace::begin(FILE, SUFFIX) sends standard output to a new file, and
+inplace::end(FILE, SUFFIX) puts that in the place of FILE. A SUFFIX that is not
+empty keeps the old file, with SUFFIX behind its name, and only inplace::end
+looks at it. inplace::begin returns \-1 for what is not a file to edit. Without
+inplace::end the new file is dropped. \-i inplace calls both, so a program that
+uses it needs neither.
+.SH EDITING IN PLACE
+With \-i inplace, output goes to a new file in the folder of the old one, from
+the start of a file until the next one starts or the END rules run. This holds
+for print, for /dev/stdout, and for the commands that the program runs. Then the
+new file takes the name. BEGIN rules, and END rules behind the library, print to
+standard output.
+.PP
+The library has its place among the rules. A BEGINFILE rule in front of it, in
+an earlier \-e, \-f, or \-i, prints to the file before, and an END rule in front
+of it prints to the last file. If such a BEGINFILE rule uses nextfile, the file
+is not edited. If such an END rule uses exit, the last file keeps its old
+contents.
+.TP
+.B inplace::suffix
+Keep each old file under its name with this text behind it. The text can have a
+folder in it. An older file of that name is replaced. INPLACE_SUFFIX is used
+when this is empty.
+.TP
+.B inplace::enable
+Set this to 0 to read the files that follow without editing them, and to 1 to
+edit again. Among the operands, inplace::enable=0 does this for the files
+behind it.
+.PP
+The new file gets the permissions, the owner, and the group of the old one, as
+far as the user may give them. If the owner or the group cannot stay, the
+set-user-ID and set-group-ID bits go. Access control lists and extended
+attributes are not copied. A link is replaced by a file of its own: the file
+that a symbolic link leads to stays as it was, and so do the other names of a
+hard link. The folder must be writable, but the old file need not be.
+.PP
+exit in a rule ends the new contents there, and the rest of the old file is
+gone. After an error or a signal, the file that is being edited keeps its old
+contents, and the new file is removed. Files finished before that stay edited.
+Standard input, folders, and devices are read as usual, with a warning.
+.PP
+The original can lose a file where this gawk does not:
+.IP \(bu 2
+A file that cannot be read keeps its contents if a BEGINFILE rule skips it. The
+original leaves it empty.
+.IP \(bu 2
+So does a file that a BEGINFILE rule leaves with nextfile or exit before
+anything is printed for it. What an ENDFILE rule prints then goes to standard
+output.
+.IP \(bu 2
+If a file is named twice, the old file that is kept is the one from before the
+first edit. The original keeps the result of the first edit.
+.IP \(bu 2
+A file is still kept under its suffix if an operand behind it empties
+inplace::suffix, and 0 is a suffix like any other. The original keeps no old
+file in either case.
+.IP \(bu 2
+inplace::enable=0 also works with \-v and in a BEGIN rule in front of the
+library. The original edits the files all the same.
+.IP \(bu 2
+The file that changes is the one that is read, even if a rule gives FILENAME
+another value or goes to another folder with chdir(). The original replaces the
+file with that name there.
+.IP \(bu 2
+What the program printed to other files is written before the new file takes the
+name. If that fails, as on a full disk, the file keeps its old contents. The
+original has replaced it by then.
+.PP
+A file called inplace or inplace.awk in a folder of AWKPATH, which starts with
+the current folder, is read instead of this library. Use
+\-i /usr/share/awk/inplace.awk where others can create files: that always means
+this library, and the file need not exist.
 .SH LIMITS
 The names of network files, which start with /inet/, /inet4/, or /inet6/, are
 refused as files and behind |&. Nothing is connected or run.
@@ -166,6 +233,7 @@ inside one in a pattern.
 .SH EXAMPLE
 .EX
 gawk -F: '{print $1}' /etc/passwd
+gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
 .EE
 .SH SEE ALSO
 awk(1), sed(1)

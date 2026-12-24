@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: inplace::begin: Cannot stat `none' (No such file or directory)
+{prog}: cmd. line:1: warning: inplace::end: in-place editing not active
