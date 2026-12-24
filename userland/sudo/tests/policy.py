@@ -311,7 +311,7 @@ def test_the_old_policy_is_migrated():
     assert not Path("/etc/sudoers").exists() and not DONE.exists()
     subprocess.run(["/usr/sbin/visudo", "-c"], check=True, capture_output=True)
     done = subprocess.run(["/usr/sbin/visudo"], env={"EDITOR": "/bin/true"}, capture_output=True)
-    assert done.returncode == 0 and b"/etc/sudoers unchanged" in done.stderr, done
+    assert done.returncode == 0 and b"/etc/sudoers.tmp unchanged" in done.stderr, done
     stat = os.stat("/etc/sudoers")
     assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (0, 0, 0o440) and DONE.exists() and OLD.exists()
     assert plain("-n", "-u", "ua", "id", "-u", **wheel)[1] == b"2001\n"

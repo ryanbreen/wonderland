@@ -1,0 +1,23 @@
+next: 300
+nextjobs:
+  - user: table
+    cmd: "weekday"
+    flags: 0x04
+    flagnames: DOM_STAR
+    delay: 0
+    next: 300
+    nextstring: Thu Jan  1 00:05:00 1970
+  - user: table
+    cmd: "echo a"
+    flags: 0x0E
+    flagnames: HR_STAR|DOM_STAR|DOW_STAR
+    delay: 0
+    next: 300
+    nextstring: Thu Jan  1 00:05:00 1970
+  - user: other
+    cmd: "two"
+    flags: 0x0E
+    flagnames: HR_STAR|DOM_STAR|DOW_STAR
+    delay: 0
+    next: 300
+    nextstring: Thu Jan  1 00:05:00 1970

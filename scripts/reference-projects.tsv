@@ -108,34 +108,25 @@ project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 program	beep	beep
-program	chroot	GNU Coreutils
-program	clockdiff	iputils
-program	cron	cron
-program	cronnext	cronie
-program	domainname	hostname
-program	findfs	util-linux
 program	logoutd	shadow-utils
-program	nisdomainname	hostname
 program	psh	none
 program	setpgid	util-linux
-program	telinit	sysvinit
 program	vigr	shadow-utils
 program	vipw	shadow-utils
-program	visudo	sudo
-program	vlock	vlock
-program	ypdomainname	hostname
 options	bzip2	1.0.8
 options	crond	own
 options	klogd	own
 options	psh	none
 options	tar	1.35
-note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
 note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`.
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
+note	beep	Debian 13's needs a sound device to do anything but show its usage text, and a container has none.
+note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
+note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 reader	zip	UnZip
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number

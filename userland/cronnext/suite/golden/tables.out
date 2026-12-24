@@ -1,0 +1,60 @@
+spool: /var/spool/cron/crontabs
+crontabs:
+  - user: "table"
+    crontab: table
+    system: 0
+    entries:
+      - user: table
+        cmd: "weekday"
+        flags: 0x04
+        flagnames: DOM_STAR
+        delay: 0
+        next: 300
+        nextstring: Thu Jan  1 00:05:00 1970
+      - user: table
+        cmd: "echo c"
+        flags: 0x05
+        flagnames: MIN_STAR|DOM_STAR
+        delay: 0
+        next: 90000
+        nextstring: Fri Jan  2 01:00:00 1970
+      - user: table
+        cmd: "echo b"
+        flags: 0x00
+        flagnames:
+        delay: 0
+        next: 86400
+        nextstring: Fri Jan  2 00:00:00 1970
+      - user: table
+        cmd: "echo "q\" %x "
+        flags: 0x08
+        flagnames: DOW_STAR
+        delay: 0
+        next: 600
+        nextstring: Thu Jan  1 00:10:00 1970
+      - user: table
+        cmd: "echo a"
+        flags: 0x0E
+        flagnames: HR_STAR|DOM_STAR|DOW_STAR
+        delay: 0
+        next: 300
+        nextstring: Thu Jan  1 00:05:00 1970
+  - user: "other"
+    crontab: other
+    system: 0
+    entries:
+      - user: other
+        cmd: "each hour"
+        flags: 0x02
+        flagnames: HR_STAR
+        delay: 0
+        next: 3600
+        nextstring: Thu Jan  1 01:00:00 1970
+      - user: other
+        cmd: "two"
+        flags: 0x0E
+        flagnames: HR_STAR|DOM_STAR|DOW_STAR
+        delay: 0
+        next: 300
+        nextstring: Thu Jan  1 00:05:00 1970
+next: 300

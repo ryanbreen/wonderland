@@ -1,0 +1,6 @@
+spool: /var/spool/cron/crontabs
+crontabs:
+  - user: "table"
+    crontab: table
+    system: 0
+    entries:

@@ -1,0 +1,4 @@
+{prog}: absent: No such file or directory
+policy:3:8: syntax error
+ua ALL ALL
+       ^~~

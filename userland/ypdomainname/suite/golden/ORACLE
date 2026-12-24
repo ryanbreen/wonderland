@@ -1,0 +1,4 @@
+missing-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ypdomainname	hostname 3.25
+not-root	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ypdomainname	hostname 3.25
+file-not-root	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ypdomainname	hostname 3.25
+unset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ypdomainname	hostname 3.25

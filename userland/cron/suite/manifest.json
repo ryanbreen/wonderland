@@ -25,6 +25,8 @@
         "--once"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "unknown-option", "argv": ["-Z"], "source": "manual"},
+    {"id": "missing-level", "argv": ["-L"], "source": "manual"}
   ]
 }

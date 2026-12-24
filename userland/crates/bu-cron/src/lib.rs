@@ -10,6 +10,11 @@ pub struct Job {
     pub env: Env,
     pub command: Vec<u8>,
     pub input: Vec<u8>,
+    /// The command as its line gives it.
+    pub text: Vec<u8>,
+    /// The fields that start with an asterisk, from bit 0: minute, hour, day of the
+    /// month, and day of the week.
+    pub stars: u8,
     calendar: Option<Calendar>,
     zone: Zone,
 }
@@ -103,6 +108,13 @@ fn command(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
 }
 fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
     let special = line.starts_with(b"@");
+    // Each word stands for a table entry of its own, whatever its fields say here.
+    let mut stars = match line.split(u8::is_ascii_whitespace).next()? {
+        b"@hourly" => 2,
+        b"@weekly" => 4,
+        b"@monthly" | b"@yearly" | b"@annually" => 8,
+        _ => 0,
+    };
     let mut spec = if special {
         match token(&mut line)? {
             b"@reboot" => b"".as_slice(),
@@ -127,8 +139,11 @@ fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
             if i < 2 && word.contains(&b'*') {
                 fixed = false
             }
-            if (i == 2 || i == 4) && word.starts_with(b"*") {
-                either = false
+            if word.starts_with(b"*") {
+                either &= i != 2 && i != 4;
+                if !special {
+                    stars |= [1, 2, 4, 0, 8][i];
+                }
             }
             *slot = mask(word, i)?;
         }
@@ -141,6 +156,7 @@ fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
             fixed,
         })
     };
+    let text = line.to_vec();
     let (command, input) = command(line);
     if command.is_empty() || command.iter().all(u8::is_ascii_whitespace) {
         return None;
@@ -155,17 +171,31 @@ fn entry(mut line: &[u8], env: &Env) -> Option<Job> {
         calendar,
         command,
         input,
+        text,
+        stars,
         zone,
     })
 }
 pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    if data.contains(&0) || (!data.is_empty() && !data.ends_with(b"\n")) {
+    read(data, true)
+}
+/// The entries of a table that may have mistakes, without the lines that have them.
+pub fn valid(data: &[u8]) -> io::Result<Vec<Job>> {
+    read(data, false)
+}
+fn read(data: &[u8], strict: bool) -> io::Result<Vec<Job>> {
+    if strict && (data.contains(&0) || (!data.is_empty() && !data.ends_with(b"\n"))) {
         return Err(invalid());
     }
     let mut env = Env::new();
     let mut jobs = Vec::new();
     let mut size = 0usize;
-    for line in data.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start) {
+    // A last line that nothing ends is no entry.
+    let whole = data.iter().rposition(|&b| b == b'\n').unwrap_or(0);
+    for line in data[..whole]
+        .split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii_start)
+    {
         if line.is_empty() || line[0] == b'#' {
             continue;
         }
@@ -175,7 +205,10 @@ pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
                 let mut val = line[i + 1..].trim_ascii();
                 if matches!(val.first(), Some(b'\'' | b'"')) {
                     if val.len() < 2 || val.last() != val.first() {
-                        return Err(invalid());
+                        if strict {
+                            return Err(invalid());
+                        }
+                        continue;
                     }
                     val = &val[1..val.len() - 1];
                 }
@@ -190,7 +223,11 @@ pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
         if size > 4 * 1024 * 1024 || jobs.len() >= 1000 {
             return Err(invalid());
         }
-        jobs.push(entry(line, &env).ok_or_else(invalid)?)
+        match entry(line, &env) {
+            Some(job) => jobs.push(job),
+            None if strict => return Err(invalid()),
+            None => (),
+        }
     }
     Ok(jobs)
 }

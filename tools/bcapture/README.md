@@ -203,11 +203,12 @@ name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
 which acct(2) needs. A `BTEST_ROOT` case of fsfreeze gets SYS_ADMIN back,
 which FIFREEZE and FITHAW need. A `BTEST_ROOT` case of unshare or nsenter gets
 SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0
-(user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets
-SETPCAP, SETUID, and SETGID. Root cases of other commands keep the dropped set. setarch's cases run without Docker's default seccomp profile,
+(user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, one of chroot gets
+SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets SETPCAP, SETUID, and
+SETGID. Root cases of other commands keep the dropped set. setarch's cases run without Docker's default seccomp profile,
 which refuses most personality(2) values. losetup's cases see an empty
 `/sys/block`, because the Docker host's loop devices are not the container's.
-A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
+A `BTEST_UNPRIVILEGED` case, or any case of telinit, runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
 `etc/shadow` read-only over the image's, as btest's root directory for the
