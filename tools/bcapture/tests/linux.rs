@@ -129,3 +129,47 @@ fn account_keys_reach_the_linux_reference() {
     assert_eq!(fs::read_to_string(golden.join("unprivileged.out")).unwrap(), "65534\n");
     assert_eq!(fs::read_to_string(golden.join("accounts.out")).unwrap(), "wonder\n");
 }
+
+// All cases of a run share one container. A case must find nothing of the case before it, and must not be able to
+// make a namespace, which Docker's own filter refuses only in a container that cannot administer.
+#[test]
+fn a_case_sees_nothing_of_the_one_before() {
+    let suite = tempfile::tempdir().unwrap();
+    fs::write(
+        suite.path().join("manifest.json"),
+        r#"{"format":1,"program":"sh","binary":"sh","cases":[
+        {"id":"leave","source":"gnu","argv":["-c",
+         "setsid sleep 1000 >/dev/null 2>&1 & echo x | tee /tmp/a /work/b /dev/c >/dev/shm/d; ipcmk -Q; ulimit -n 99"]},
+        {"id":"look","source":"gnu","argv":["-c",
+         "ps -e -o comm= | grep -c sleep; ls /tmp /work /dev/c /dev/shm; ipcs -q | grep -c 0x; [ $(ulimit -n) = 99 ]; echo $?; grep -h CapEff /proc/self/status; unshare --user true 2>/dev/null || echo refused"]}]}"#,
+    )
+    .unwrap();
+    let run = capture(suite.path());
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let golden = suite.path().join("golden");
+    assert_eq!(
+        fs::read_to_string(golden.join("look.out")).unwrap(),
+        "0\n/dev/shm:\n\n/tmp:\n\n/work:\n0\n1\nCapEff:\t0000000000000000\nrefused\n"
+    );
+}
+
+#[test]
+fn a_case_that_never_ends_is_named() {
+    let suite = tempfile::tempdir().unwrap();
+    fs::write(
+        suite.path().join("manifest.json"),
+        r#"{"format":1,"program":"sh","binary":"sh","cases":[
+        {"id":"endless","source":"gnu","timeout_ms":1000,"argv":["-c","trap '' TERM; while :; do sleep 1; done"]}]}"#,
+    )
+    .unwrap();
+    let run = capture(suite.path());
+    assert!(!run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stderr),
+        "bcapture: endless: still running after 1 s, so it was killed\n"
+    );
+}
+
+fn capture(suite: &std::path::Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_bcapture")).arg("--linux").arg(suite).output().unwrap()
+}
