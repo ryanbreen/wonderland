@@ -217,6 +217,11 @@
     {"id": "parents-same-file", "argv": ["--parents", "tree/data", "treelink/data", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "same-name-elsewhere", "argv": ["tree/data", "treelink/data", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "directory-twice", "argv": ["-r", "src", "src/.", "out"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["out"]},
-    {"id": "link-twice", "argv": ["-P", "filelink", "./filelink", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}}
+    {"id": "link-twice", "argv": ["-P", "filelink", "./filelink", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
+    {"id": "attributes-of-device", "argv": ["--reflink=always", "--attributes-only", "/dev/null", "victim"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["victim"]},
+    {"id": "attributes-of-link", "argv": ["-a", "--attributes-only", "tree/link", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["old"]},
+    {"id": "attributes-unreadable", "argv": ["--attributes-only", "--preserve=mode", "secret", "old"], "source": "manual", "fixture": "unreadable", "env": {"LC_ALL": "C"}, "tree": ["old"]},
+    {"id": "attributes-of-itself", "argv": ["-bf", "--attributes-only", "--preserve=mode", "script", "script"], "source": "gnu", "fixture": "own-backup", "env": {"LC_ALL": "C"}, "tree": ["old", "script", "script~"]},
+    {"id": "parents-through-link", "argv": ["-a", "--parents", "tree/sub/x", "treelink/sub/x", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]}
   ]
 }

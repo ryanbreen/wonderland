@@ -150,6 +150,11 @@ impl Options {
             m.mode() & 0o1777
         }
     }
+    /// Whether a copy of `m` opens it for its data, and does not make another
+    /// link or special file like it.
+    fn opens(&self, m: &Metadata) -> bool {
+        m.is_file() || stream(m) && (!self.recursive || self.copy_contents)
+    }
     pub fn recursive() -> Self {
         Self {
             recursive: true,
@@ -520,9 +525,8 @@ impl Engine {
         m: &Metadata,
         old: Option<&Metadata>,
     ) -> io::Result<()> {
-        let nodes = self.options.recursive && !self.options.copy_contents;
-        let data = m.is_file() || (stream(m) && !nodes);
-        if !self.options.clone || self.options.operation != Operation::Copy || !data {
+        let copying = self.options.operation == Operation::Copy;
+        if !self.options.clone || !copying || !self.options.opens(m) {
             return Ok(());
         }
         if m.is_file() {
@@ -614,7 +618,7 @@ impl Engine {
             let through = target.is_symlink()
                 && !opts.remove_destination
                 && matches!(opts.operation, Operation::Copy | Operation::AttributesOnly)
-                && (m.is_file() || (!opts.recursive && stream(m)))
+                && opts.opens(m)
                 && first.is_none()
                 && matches!(opts.backup, Backup::None);
             let resolved = if through {
@@ -865,7 +869,8 @@ impl Engine {
             }
             .map_err(refused);
         }
-        if operation == Operation::AttributesOnly && m.is_file() {
+        if operation == Operation::AttributesOnly && self.options.opens(m) {
+            // The reference needs a source that it can read here too.
             open(src)?;
             if exists && self.options.remove_destination {
                 self.clear(dst)?
@@ -879,6 +884,15 @@ impl Engine {
                     .map_err(refused)?;
             }
             return self.attributes(dst, m);
+        }
+        if operation == Operation::AttributesOnly
+            && exists
+            && first.is_none()
+            && !self.options.remove_destination
+            && !(self.options.force && m.is_symlink())
+        {
+            // A link or a special file would take the place of the old contents.
+            return Err(refused(io::ErrorKind::AlreadyExists.into()));
         }
         let replace = self.options.remove_destination
             || (self.options.preserve.links

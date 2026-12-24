@@ -83,3 +83,4 @@ git-mode-verbose	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49
 git-create-remove	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
 git-mode-partly	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
 git-mode-turned	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+git-mode-named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1

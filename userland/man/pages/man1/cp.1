@@ -26,7 +26,9 @@ Recreate the source path under DEST. Use -x to stay on one filesystem.
 .TP
 .B \-l, \-s, \-\-attributes\-only
 Make hard links, make symbolic links or copy metadata without transferring
-file contents.
+file contents. The source of --attributes-only must be readable all the same. A
+link, or with -r a special file, does not take the place of an existing file
+then: use --remove-destination, or -f for a link.
 .TP
 .B \-\-sparse=WHEN, \-\-reflink[=WHEN]
 Choose auto, always or never for hole creation. Cloning in auto mode falls
