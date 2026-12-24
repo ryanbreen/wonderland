@@ -9,7 +9,7 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -673,8 +673,7 @@ fn a_redirect_takes_no_token_to_a_mailbox() {
 #[test]
 fn a_websocket_ends_on_both_sides() {
     let dir = Dir::new("socket");
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let seen = heard.clone();
+    let (seen, heard) = mpsc::channel();
     let port = listen(move |stream| {
         let mut input = BufReader::new(&stream);
         head(&mut input);
@@ -683,13 +682,13 @@ fn a_websocket_ends_on_both_sides() {
         // This server waits for the client to end the connection too.
         let mut frame = [0; 8];
         input.read_exact(&mut frame).unwrap();
-        seen.lock().unwrap().extend(frame);
+        seen.send(frame).unwrap();
         let _ = input.read(&mut [0]);
     });
     let out = dir.curl(&[&format!("ws://127.0.0.1:{port}/")]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(out.stdout, b"hi\x03\xe8bye");
-    let heard = heard.lock().unwrap();
+    let heard = heard.recv_timeout(Duration::from_secs(8)).unwrap();
     assert_eq!(heard[..2], [0x88, 0x82]);
     let code = [heard[6] ^ heard[2], heard[7] ^ heard[3]];
     assert_eq!(code, [3, 0xe8]);

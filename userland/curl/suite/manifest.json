@@ -1987,6 +1987,39 @@
       }
     },
     {
+      "id": "imap-list-large",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "--max-filesize",
+        "50",
+        "imap://127.0.0.1:29472/",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "imap-search-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "10",
+        "-w",
+        "%{size_download}\\n",
+        "imap://127.0.0.1:29472/INBOX?ALL",
+        "-u",
+        "ann:pw"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "imap-no-user",
       "argv": [
         "--no-progress-meter",
@@ -3712,6 +3745,28 @@
         "-w",
         "%{scheme} %{url_effective}\\n",
         "http://127.0.0.1:29478/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-redirect-include",
+      "argv": [
+        "--no-progress-meter",
+        "-L",
+        "-i",
+        "--proto-redir",
+        "+dict",
+        "-o",
+        "out",
+        "-w",
+        "%{size_download}\\n",
+        "http://127.0.0.1:29478/"
+      ],
+      "tree": [
+        "out"
       ],
       "source": "gnu",
       "env": {
