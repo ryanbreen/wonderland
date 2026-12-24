@@ -57,12 +57,18 @@ impl Link<'_> {
     }
     /// A line without its end, or None after the last one.
     fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let line = self.unnoted()?;
+        if let Some(line) = &line {
+            self.note(line.escape_ascii().to_string());
+        }
+        Ok(line)
+    }
+    fn unnoted(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         while let Some(byte) = self.byte()? {
             line.push(byte);
             if line.ends_with(b"\r\n") {
                 line.truncate(line.len() - 2);
-                self.note(line.escape_ascii().to_string());
                 return Ok(Some(line));
             }
             super::check(line.len() < LINE)?;
@@ -84,9 +90,15 @@ impl Link<'_> {
     }
     /// Send a challenge and get the answer, without its Base64.
     fn ask(&mut self, lead: &str, text: &[u8]) -> io::Result<Vec<u8>> {
-        self.say(&format!("{lead}{}\r\n", String::from_utf8_lossy(&base64(text))))?;
+        self.challenge(lead, text)?;
         let line = self.line()?.unwrap_or_default();
         Ok(unbase64(&line).unwrap_or_default())
+    }
+    fn challenge(&mut self, lead: &str, text: &[u8]) -> io::Result<()> {
+        self.say(&format!(
+            "{lead}{}\r\n",
+            String::from_utf8_lossy(&base64(text))
+        ))
     }
     /// Hear out a mechanism of SASL. `lead` starts each challenge.
     fn login(&mut self, name: &str, first: Option<&[u8]>, lead: &str) -> io::Result<bool> {
@@ -118,11 +130,16 @@ impl Link<'_> {
             }
             "DIGEST-MD5" => {
                 let text = b"realm=\"mail.test\",nonce=\"n1\",qop=\"auth\",algorithm=md5-sess,charset=utf-8";
-                let answer = self.ask(lead, text)?;
+                self.challenge(lead, text)?;
+                let answer = unbase64(&self.unnoted()?.unwrap_or_default()).unwrap_or_default();
                 let known = proven(&String::from_utf8_lossy(&answer));
                 // The answer has a random part.
-                let text = if known { "(the right digest)" } else { "(another digest)" };
-                *self.log.lock().unwrap().last_mut().unwrap() = text.into();
+                let text = if known {
+                    "(the right digest)"
+                } else {
+                    "(another digest)"
+                };
+                self.note(text.into());
                 if known {
                     self.ask(lead, b"rspauth=0")?;
                 }
@@ -143,7 +160,9 @@ impl Link<'_> {
 /// Whether an answer of DIGEST-MD5 has the right proof (RFC 2831).
 fn proven(answer: &str) -> bool {
     let field = |name: &str| {
-        let at = answer.split(',').find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
+        let at = answer
+            .split(',')
+            .find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
         at.unwrap_or_default().trim_matches('"')
     };
     let (own, uri) = (field("cnonce"), field("digest-uri"));
@@ -152,7 +171,9 @@ fn proven(answer: &str) -> bool {
     let two = hex(&digest("md5", &[format!("AUTHENTICATE:{uri}").as_bytes()]));
     let all = format!("{one}:n1:00000001:{own}:auth:{two}");
     let want = hex(&digest("md5", &[all.as_bytes()]));
-    field("username") == USER && !own.is_empty() && same(field("response").as_bytes(), want.as_bytes())
+    field("username") == USER
+        && !own.is_empty()
+        && same(field("response").as_bytes(), want.as_bytes())
 }
 
 /// Serve connections, side by side, until one says nothing.
@@ -180,7 +201,9 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
             }));
         }
         for worker in workers {
-            worker.join().map_err(|_| io::Error::other("fixture panicked"))??;
+            worker
+                .join()
+                .map_err(|_| io::Error::other("fixture panicked"))??;
         }
         Ok(())
     })
@@ -198,7 +221,8 @@ fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Resul
     use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof};
     match done {
         // A client can leave at any time.
-        Err(e) if [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof].contains(&e.kind()) => {}
+        Err(e)
+            if [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof].contains(&e.kind()) => {}
         done => done?,
     }
     Ok(link.silent)
@@ -229,6 +253,9 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
                     link.say("502 What?\r\n")?;
                     continue;
                 }
+                if can("silent") {
+                    return link.line().map(drop);
+                }
                 let mut out = String::from("250-mail.test\r\n");
                 if can("size") {
                     out += "250-SIZE 100000\r\n";
@@ -239,10 +266,15 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
                 if can("tls") && matches!(link.wire, Some(Wire::Plain(_))) {
                     out += "250-STARTTLS\r\n";
                 }
-                let names = able.iter().filter(|word| word.starts_with(|c: char| c.is_ascii_uppercase()));
+                let names = able
+                    .iter()
+                    .filter(|word| word.starts_with(|c: char| c.is_ascii_uppercase()));
                 let names: Vec<_> = names.map(String::as_str).collect();
                 if !names.is_empty() {
                     out += &format!("250-AUTH {}\r\n", names.join(" "));
+                }
+                if can("small") {
+                    out.make_ascii_lowercase();
                 }
                 link.say(&(out + "250 HELP\r\n"))?;
             }
@@ -262,7 +294,11 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
                     None => (rest, None),
                 };
                 let known = link.login(name, first, "334 ")?;
-                link.say(if known { "235 Welcome\r\n" } else { "535 Who?\r\n" })?;
+                link.say(if known {
+                    "235 Welcome\r\n"
+                } else {
+                    "535 Who?\r\n"
+                })?;
             }
             "MAIL" if can("nomail") => link.say("451 Not now\r\n")?,
             "RCPT" if rest.contains("<no") => link.say("550 Nobody\r\n")?,
@@ -279,9 +315,15 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
                 if can("cut") {
                     return Ok(());
                 }
-                link.say(if can("spam") { "554 Spam\r\n" } else { "250 Sent\r\n" })?;
+                link.say(if can("spam") {
+                    "554 Spam\r\n"
+                } else {
+                    "250 Sent\r\n"
+                })?;
             }
-            "VRFY" if rest == "two" => link.say("553-Which?\r\n553-<two@a.test>\r\n553 <two@b.test>\r\n")?,
+            "VRFY" if rest == "two" => {
+                link.say("553-Which?\r\n553-<two@a.test>\r\n553 <two@b.test>\r\n")?
+            }
             "VRFY" if rest.starts_with("no") => link.say("550 Nobody\r\n")?,
             "VRFY" => link.say(&format!("250 <{rest}>\r\n"))?,
             "HELP" if rest == "long" => {
@@ -293,7 +335,13 @@ fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
                 return Ok(());
             }
             "HELP" => {
-                let lines = link.log.lock().unwrap().iter().map(|l| format!("214-{l}\r\n")).collect::<String>();
+                let lines = link
+                    .log
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|l| format!("214-{l}\r\n"))
+                    .collect::<String>();
                 link.say(&(lines + "214 done\r\n"))?;
             }
             "NOOP" | "RSET" | "MAIL" | "RCPT" => link.say("250 OK\r\n")?,

@@ -242,7 +242,8 @@ fn answer(message: &[u8]) -> Option<(bool, String)> {
 /// The word that names it chooses the challenge.
 fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
     let mut words = request.target.split(['/', '.', ':']);
-    let kind = words.find(|word| word.starts_with("ntlm"))?;
+    // Nobody needs a login for ntlm-free.
+    let kind = words.find(|word| word.starts_with("ntlm") && *word != "ntlm-free")?;
     let place = usize::from(front);
     let message = &request.ntlm[place];
     way.known[place] |= kind != "ntlm-no" && answer(message).is_some_and(|answer| answer.0);
@@ -664,10 +665,13 @@ fn two_requests(
             _ => ended = false,
         }
         if let Some((id, request, body)) = open.take_if(|_| ended) {
-            if request.target == "/refused" && way.requests > 0 {
-                // REFUSED_STREAM: nothing was done with the request.
+            let refused = request.target == "/refused" && way.requests > 0;
+            if refused || request.target == "/older" {
+                // REFUSED_STREAM: nothing was done with the request, or
+                // HTTP_1_1_REQUIRED.
+                let code = if refused { 7 } else { 13 };
                 let mut out = Vec::new();
-                h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, 7]);
+                h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, code]);
                 stream.write_all(&out)?;
                 stream.flush()?;
                 continue;

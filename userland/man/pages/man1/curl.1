@@ -99,7 +99,10 @@ Request just the headers with HEAD.
 Change the method word. This also applies on redirects.
 .TP
 .B \-\-request\-target TARGET
-Send this instead of the path and the query, as in * with OPTIONS.
+Send this instead of the path and the query, as in * with OPTIONS. A whole URL
+also names the server over HTTP/2, and the signature of
+.B \-\-aws\-sigv4
+covers the target that goes out, not the one in the URL.
 .TP
 .B \-\-path\-as\-is
 Send /./ and /../ in the path as they are, instead of resolving them first.
@@ -219,7 +222,8 @@ Send braces and brackets in the URL as they are.
 .TP
 .B \-L, \-\-location, \-\-max\-redirs N
 Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
-or 303 drops the POST body. An upload goes again, except after a 303.
+or 303 drops the POST body. An upload goes again, except after a 303. Requests
+that a login needs count as redirects here.
 .TP
 .B \-\-post301, \-\-post302, \-\-post303
 Send the POST again after a redirect with this status.
@@ -288,7 +292,8 @@ Add a header for the proxy alone. A Proxy-Authorization field from
 reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .TP
 .B \-\-proxy\-http2
-Speak HTTP/2 with an HTTPS proxy that agrees to it.
+Speak HTTP/2 with an HTTPS proxy that agrees to it. When the proxy then asks for
+HTTP/1.1 after all, the request goes there again that way.
 .TP
 .B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
 Do for the TLS to a proxy what the options without proxy\- in their names do for
@@ -326,7 +331,8 @@ such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. Thi
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively.
+Limit TCP and TLS setup time or total transfer time, respectively. For a mail,
+the setup lasts until the server knows the user.
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
 Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
@@ -387,8 +393,9 @@ or of the URL applies only to the original scheme, host, and port.
 NTLM is for old servers of Windows. The user can be
 .IR DOMAIN\eUSER .
 It takes two more requests on the same connection, and the first of them leaves
-out the body of a POST or PUT. The connection then belongs to that user, so
-other logins get their own.
+out the body of a POST or PUT. When the server takes that one as it is, the
+request goes out again with its body. The connection then belongs to that user, so
+other logins get their own. Names and passwords can have letters beyond ASCII.
 NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
 poorly: whoever records the exchange can try passwords against it.
 .TP
@@ -414,8 +421,8 @@ X\-Amz\-Content\-Sha256 field the digest of the body. For a temporary key, give
 the X\-Amz\-Security\-Token field.
 .B \-\-path\-as\-is
 does not go with a signature.
-Credentials apply only to the original scheme, host, and port.
-Redirects cannot select another login.
+Credentials apply only to the original scheme, host, and port. A redirect to
+another host gets a login only from .netrc, for that host.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only.
@@ -547,7 +554,9 @@ for HTTPS.
 .SH MAIL
 A URL of smtp or smtps names the server that takes a mail, and its path is the
 name that this machine gives itself there. Without a path that is the name of
-the host. The ports are 25 and 465, and smtps starts with TLS.
+the host, or that of the file of
+.BR \-T ,
+which the server then sees. The ports are 25 and 465, and smtps starts with TLS.
 .TP
 .B \-\-mail\-from ADDRESS
 The sender, which the server tells when it cannot deliver the mail.
@@ -766,7 +775,8 @@ over HTTP/1.1.
 .PP
 A login to a mail server cannot use NTLM or GSSAPI. SCRAM is not there either, as
 in Debian's build of the original. The command refuses an address with a control
-character in it, and a line of the server that is longer than 64 KiB.
+character in it, and a line of the server that is longer than 64 KiB. It takes the
+words of a server in small letters too, and it waits two minutes for each reply.
 .PP
 HTTP/3, logins with Negotiate, Kerberos, or SRP, alternative services, name
 servers of one's own choice, DNS over HTTPS, FTP over TLS, private keys with a
