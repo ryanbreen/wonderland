@@ -28,7 +28,7 @@ impl<const N: usize> Point<N> {
         let yy = f.square(y);
         let m = match curve.a {
             None => f.triple(f.mul(f.sub(x, zz), f.add(x, zz))),
-            Some(a) => f.add(f.triple(f.square(x)), f.mul(f.encode(a), f.square(zz))),
+            Some(a) => f.add(f.triple(f.square(x)), f.mul(a, f.square(zz))),
         };
         let s = f.twice(f.twice(f.mul(x, yy)));
         let u = f.sub(f.square(m), f.twice(s));
@@ -60,6 +60,34 @@ impl<const N: usize> Point<N> {
             .select(Self(a, b, f.one()), z.zero_bit())
     }
 
+    /// The sum of any two points, which are public.
+    fn plus(self, other: Self, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
+        if self.2 == Num::ZERO {
+            return other;
+        }
+        if other.2 == Num::ZERO {
+            return self;
+        }
+        let (zz, ww) = (f.square(self.2), f.square(other.2));
+        let x = f.mul(self.0, ww);
+        let y = f.mul(self.1, f.mul(ww, other.2));
+        let dx = f.sub(f.mul(other.0, zz), x);
+        let dy = f.sub(f.mul(other.1, f.mul(zz, self.2)), y);
+        if dx == Num::ZERO && dy == Num::ZERO {
+            return self.double(curve);
+        }
+        let hh = f.square(dx);
+        let hhh = f.mul(hh, dx);
+        let v = f.mul(x, hh);
+        let u = f.sub(f.sub(f.square(dy), hhh), f.twice(v));
+        Self(
+            u,
+            f.sub(f.mul(dy, f.sub(v, u)), f.mul(y, hhh)),
+            f.mul(f.mul(self.2, other.2), dx),
+        )
+    }
+
     fn affine(self, f: &Field<N>) -> Affine<N> {
         let iz = f.inverse(self.2);
         let iz2 = f.square(iz);
@@ -75,7 +103,8 @@ pub(super) struct Curve<const N: usize> {
     pub(super) size: usize,
     field: Field<N>,
     order: Field<N>,
-    /// The first coefficient, or None for -3.
+    /// The first coefficient, or None for -3. This and the rest are elements of
+    /// the field, so `ready` puts them into its form.
     a: Option<Num<N>>,
     b: Num<N>,
     gx: Num<N>,
@@ -83,8 +112,18 @@ pub(super) struct Curve<const N: usize> {
 }
 
 impl<const N: usize> Curve<N> {
+    const fn ready(mut self) -> Self {
+        if let Some(a) = self.a {
+            self.a = Some(self.field.encoded(a));
+        }
+        self.b = self.field.encoded(self.b);
+        self.gx = self.field.encoded(self.gx);
+        self.gy = self.field.encoded(self.gy);
+        self
+    }
+
     fn generator(&self) -> Affine<N> {
-        Affine(self.field.encode(self.gx), self.field.encode(self.gy))
+        Affine(self.gx, self.gy)
     }
 
     // RFC 8446 §4.2.8.2. Uncompressed finite points only. Each group
@@ -103,14 +142,39 @@ impl<const N: usize> Curve<N> {
         let (x, y) = (f.encode(x), f.encode(y));
         let linear = match self.a {
             None => f.negative(f.triple(x)),
-            Some(a) => f.mul(f.encode(a), x),
+            Some(a) => f.mul(a, x),
         };
-        let rhs = f.add(f.add(f.mul(f.square(x), x), linear), f.encode(self.b));
+        let rhs = f.add(f.add(f.mul(f.square(x), x), linear), self.b);
         (f.square(y) == rhs).then_some(Affine(x, y))
     }
 
-    // FIPS 186-5 §6.4.2. Only verification uses this two-scalar loop.
-    // Its inputs, including both scalar bit strings, are public.
+    /// `u` times the generator and `v` times a point, all of which is public.
+    fn both(&self, u: Num<N>, v: Num<N>, point: Affine<N>) -> Point<N> {
+        let sides = [(self.generator(), u), (point, v)].map(|(Affine(x, y), k)| {
+            // The point times 1, 3, 5, and so on up to 15.
+            let mut odd = [Point(x, y, self.field.one()); 8];
+            let twice = odd[0].double(self);
+            for i in 1..8 {
+                odd[i] = odd[i - 1].plus(twice, self);
+            }
+            (odd, digits(k))
+        });
+        let mut acc = Point::INFINITY;
+        for i in (0..=64 * N).rev() {
+            acc = acc.double(self);
+            for (odd, digits) in &sides {
+                let digit = digits[i];
+                if digit != 0 {
+                    let Point(x, y, z) = odd[usize::from(digit.unsigned_abs() / 2)];
+                    let y = if digit < 0 { self.field.negative(y) } else { y };
+                    acc = acc.plus(Point(x, y, z), self);
+                }
+            }
+        }
+        acc
+    }
+
+    // FIPS 186-5 §6.4.2. All of its inputs are public.
     pub(super) fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
         let n = &self.order;
@@ -124,22 +188,42 @@ impl<const N: usize> Curve<N> {
         // Multiplying ordinary z and r by Montgomery w cancels R.
         let u = n.mul(z, w);
         let v = n.mul(r, w);
-        let g = self.generator();
-        let mut acc = Point::INFINITY;
-        for (a, b) in u.bits().zip(v.bits()) {
-            acc = acc.double(self);
-            if a != 0 {
-                acc = acc.add(g, self);
-            }
-            if b != 0 {
-                acc = acc.add(q, self);
-            }
-        }
-        if acc.2 == Num::ZERO {
+        let Point(x, _, z) = self.both(u, v, q);
+        if z == Num::ZERO {
             return None;
         }
-        (acc.affine(&self.field).0.reduce(0, n.m) == r).then_some(())
+        // The coordinate is X/Z², and r is what is left of it modulo n, which is a
+        // little below the size of the field.
+        let f = &self.field;
+        let zz = f.square(z);
+        let same = |r| f.mul(f.encode(r), zz) == x;
+        let above = r.sub(f.m.sub(n.m).0).1 == 1;
+        (same(r) || above && same(f.add(r, n.m))).then_some(())
     }
+}
+
+/// The digits of a public number, the lowest first, one for each bit and one
+/// more. Each is zero or odd and from -15 to 15, and four zeros or more follow
+/// every other one.
+fn digits<const N: usize>(k: Num<N>) -> Vec<i8> {
+    let bit = |i: usize| {
+        k.0.get(i / 64)
+            .map_or(0, |limb| (limb >> (i % 64) & 1) as i8)
+    };
+    let mut out = vec![0; 64 * N + 1];
+    let (mut i, mut carry) = (0, 0);
+    while i <= 64 * N {
+        if (bit(i) + carry) & 1 == 0 {
+            // A one and a carry leave the carry as it is.
+            i += 1;
+            continue;
+        }
+        let sum = (0..5).fold(carry, |sum, j| sum + (bit(i + j) << j));
+        carry = i8::from(sum > 16);
+        out[i] = sum - 32 * carry;
+        i += 5;
+    }
+    out
 }
 
 /// A curve that a certificate can name.
@@ -355,7 +439,8 @@ pub(super) static P256: Curve<4> = Curve {
         0x8ee7eb4a7c0f9e16,
         0x4fe342e2fe1a7f9b,
     ]),
-};
+}
+.ready();
 
 // SP 800-186 §3.2.1.4.
 pub(super) static P384: Curve<6> = Curve {
@@ -401,7 +486,8 @@ pub(super) static P384: Curve<6> = Curve {
         0x5d9e98bf9292dc29,
         0x3617de4a96262c6f,
     ]),
-};
+}
+.ready();
 
 // RFC 5639 §3.
 pub(super) static BRAINPOOL_P256: Curve<4> = Curve {
@@ -418,7 +504,8 @@ pub(super) static BRAINPOOL_P256: Curve<4> = Curve {
     b: Num::hex("26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6"),
     gx: Num::hex("8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262"),
     gy: Num::hex("547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997"),
-};
+}
+.ready();
 
 // RFC 5639 §3.
 pub(super) static BRAINPOOL_P384: Curve<6> = Curve {
@@ -441,7 +528,8 @@ pub(super) static BRAINPOOL_P384: Curve<6> = Curve {
     gy: Num::hex(
         "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864e19c054ff99129280e4646217791811142820341263c5315",
     ),
-};
+}
+.ready();
 
 // RFC 5639 §3.
 pub(super) static BRAINPOOL_P512: Curve<8> = Curve {
@@ -464,7 +552,8 @@ pub(super) static BRAINPOOL_P512: Curve<8> = Curve {
     gy: Num::hex(
         "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
     ),
-};
+}
+.ready();
 
 // SP 800-186 §3.2.1.5.
 pub(super) static P521: Curve<9> = Curve {
@@ -485,7 +574,8 @@ pub(super) static P521: Curve<9> = Curve {
     gy: Num::hex(
         "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
     ),
-};
+}
+.ready();
 
 #[cfg(test)]
 fn bytes(hex: &str) -> Vec<u8> {
@@ -545,4 +635,78 @@ fn signatures_on_every_curve() {
             assert!(!name.verify(&key.public(), &digest, &r, &s), "{name:?}");
         }
     }
+}
+/// The sum that a signature needs, against the ladder that secrets go through.
+#[test]
+fn sums_of_two_points() {
+    fn check<const N: usize>(curve: &'static Curve<N>) {
+        let (n, one) = (&curve.order, Num::<N>::ONE);
+        let last = n.m.sub(one).0;
+        let mut seed = [0; 80];
+        let mut random = || {
+            bu_sys::random_bytes(&mut seed).unwrap();
+            Secret::new(&seed[..curve.size + 14], curve).0
+        };
+        let two = n.add(one, one);
+        let fixed = [(one, one, one), (two, last, two), (one, one, last)];
+        let some = (0..20).map(|_| (random(), random(), random()));
+        let cases: Vec<_> = fixed.into_iter().chain(some).collect();
+        for (u, v, q) in cases {
+            let Affine(x, y) = Secret(q, curve).multiply(curve.generator());
+            let f = &curve.field;
+            let own = curve.both(u, v, Affine(f.encode(x), f.encode(y)));
+            let total = n.add(u, n.mul(n.encode(v), q));
+            if total == Num::ZERO {
+                assert!(own.2 == Num::ZERO);
+                continue;
+            }
+            let (own, want) = (
+                own.affine(f),
+                Secret(total, curve).multiply(curve.generator()),
+            );
+            assert!(own.0 == want.0 && own.1 == want.1);
+        }
+    }
+    check(&P256);
+    check(&P384);
+    check(&P521);
+    check(&BRAINPOOL_P256);
+    check(&BRAINPOOL_P384);
+    check(&BRAINPOOL_P512);
+}
+/// A coordinate can be above the order, and r is then what is left of it.
+#[test]
+fn coordinate_above_the_order() {
+    let (f, n) = (&P256.field, &P256.order);
+    // The first point there. The modulus is 3 modulo 4, which gives the root.
+    let mut x = n.m;
+    let y = loop {
+        x = x.add_mod(Num::ONE, f.m);
+        let own = f.encode(x);
+        let rhs = f.add(f.sub(f.mul(f.square(own), own), f.triple(own)), P256.b);
+        let quarter = std::array::from_fn(|i| f.m.0[i] >> 2 | f.m.0.get(i + 1).unwrap_or(&0) << 62);
+        let y = f.power(rhs, Num(quarter).add_mod(Num::ONE, f.m));
+        if f.square(y) == rhs {
+            break y;
+        }
+    };
+    let r = x.sub(n.m).0;
+    let s = Num::read(&[7; 32]);
+    let digest = [9; 32];
+    // The key for which the sum is that point: (s point - z generator) / r.
+    let w = n.inverse(n.encode(r));
+    let u = n.sub(Num::ZERO, n.mul(Num::read(&digest), w));
+    let key = P256.both(u, n.mul(s, w), Affine(f.encode(x), y)).affine(f);
+    let mut wire = vec![4; 65];
+    key.0.write(&mut wire[1..33]);
+    key.1.write(&mut wire[33..]);
+    let mut own = [[0; 32]; 3];
+    r.write(&mut own[0]);
+    s.write(&mut own[1]);
+    r.add_mod(Num::ONE, n.m).write(&mut own[2]);
+    assert!(P256.verify(&wire, &digest, &own[0], &own[1]).is_some());
+    assert!(P256.verify(&wire, &digest, &own[2], &own[1]).is_none());
+    // An r as large as the order is no answer, although it is the coordinate.
+    x.write(&mut own[2]);
+    assert!(P256.verify(&wire, &digest, &own[2], &own[1]).is_none());
 }

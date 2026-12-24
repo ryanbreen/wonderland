@@ -8,29 +8,30 @@ requests, and ours may take at most 1.20 times as long.
 
 ## The latest result
 
-On 2026-12-24, with our programs built from `fd99ddbc` on main, 98 of the 100 scripts gave the same
-result as with the originals, down to each request.
+On 2026-12-24, with our programs built from `0b6639d7`, all 100 scripts gave the same result as with
+the originals, down to each request. None of the 69 that were long enough to time took more than 1.20
+times as long.
 
 | Scripts | Count | Same in every way | Same, and within 1.20 | Same, but slower | Same, but too short to time |
 |---|---|---|---|---|---|
-| about curl | 35 | 34 | 4 | 27 | 3 |
-| about wget | 25 | 25 | 18 | 2 | 5 |
-| shared | 40 | 39 | 16 | 21 | 2 |
+| about curl | 35 | 35 | 20 | 0 | 15 |
+| about wget | 25 | 25 | 20 | 0 | 5 |
+| shared | 40 | 40 | 29 | 0 | 11 |
 
-The two that differ are faults of our curl. In `ourea-docs-etag` it does not know the encodings br and
-zstd, so it neither asks for them nor reads the recorded answer, which is in br. In
-`php-curl-cookbook-console` its progress meter does not count the bodies of redirects.
+The time is about half the original's in the middle script about curl, and a seventh in the middle script
+about wget, where the original spends much of its time waiting. Processor time is a quarter and a third.
+Two rows stand out, both of scripts that limit the rate:
 
-The 51 slow scripts, the second of these among them, wait for our curl or wget over TLS. Our curl takes
-longer to load the system's root certificates and check a server's, and both take many times the
-original's processor time to decrypt AES-GCM, which shows in large downloads. The original wget spends much
-of its time waiting, so ours is often done sooner although it uses more processor time: see `cpu ratio`.
+- `pious-squid-update-eop-sw` takes 1.64 times the original's processor time, in 20 seconds that are
+  mostly waiting.
+- `cfgov-crawl` is too short to time, but ours took longer in all 20 pairs, 8.3 ms against 5.8 in the
+  last 10.
 
-The machine was not idle. A script whose spread crossed 1.20 was timed again, up to three times, and its row
-is the last timing, not the best. `daily-crypto-fetch-prices` did not settle: its four ratios were 1.05,
-1.04, 1.33, and 0.94.
+The machine was not idle. A script whose spread crossed 1.20 was timed again, and its row is the last
+timing, not the best.
 
-In the first run, on 2026-12-23, built from `76054170`, none of the 100 passed.
+In the first run, on 2026-12-23, built from `76054170`, none of the 100 passed. In the second, built from
+`fd99ddbc`, 98 did, and 51 were slow, all because of TLS.
 
 ## Where a script lives
 

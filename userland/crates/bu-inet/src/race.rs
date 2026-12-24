@@ -60,13 +60,27 @@ pub fn race(
     pause: Duration,
     limit: Option<Duration>,
 ) -> io::Result<TcpStream> {
-    let ready = |stream: TcpStream| {
+    let connect = |address, limit| {
+        let stream = super::connect(address, limit)?;
         // Only a speedup, so a system without it is no reason to stop.
         let _ = stream.set_nodelay(true);
         Ok(stream)
     };
+    race_by(connect, addresses, pause, limit)
+}
+/// The same, with a way of one's own to connect to an address.
+pub fn race_by<T, F>(
+    connect: F,
+    addresses: &[SocketAddr],
+    pause: Duration,
+    limit: Option<Duration>,
+) -> io::Result<T>
+where
+    T: Send + 'static,
+    F: Fn(SocketAddr, Option<Duration>) -> io::Result<T> + Copy + Send + 'static,
+{
     if let [only] = addresses {
-        return super::connect(*only, limit).and_then(ready);
+        return connect(*only, limit);
     }
     let end = limit.and_then(|limit| Instant::now().checked_add(limit));
     let left = || end.map(|end| end.saturating_duration_since(Instant::now()));
@@ -81,13 +95,13 @@ pub fn race(
         if let Some(address) = addresses.next() {
             let (send, time) = (send.clone(), left());
             let attempt = move || {
-                let _ = send.send(super::connect(address, time));
+                let _ = send.send(connect(address, time));
             };
             match thread::Builder::new().spawn(attempt) {
                 Ok(_) => waiting += 1,
                 // Without another thread, the attempts take turns.
-                Err(_) => match super::connect(address, left()) {
-                    Ok(stream) => return ready(stream),
+                Err(_) => match connect(address, left()) {
+                    Ok(stream) => return Ok(stream),
                     Err(error) => last = error,
                 },
             }
@@ -104,7 +118,7 @@ pub fn race(
             None => receive.recv().ok(),
         };
         match result {
-            Some(Ok(stream)) => return ready(stream),
+            Some(Ok(stream)) => return Ok(stream),
             Some(Err(error)) => {
                 waiting -= 1;
                 last = error;

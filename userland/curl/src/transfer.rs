@@ -23,7 +23,7 @@ use bu_http::{
     cookies::{Dialect, Jar},
     date, h2,
     url::{Scheme, Url},
-    Paced, Response,
+    Paced, Response, Undecoded,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -72,27 +72,35 @@ pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(broken) = super::shown::broken(&e) {
         return broken;
     }
+    if let Some(coded) = undecoded(&e) {
+        let status = match coded {
+            Undecoded::More => 23,
+            Undecoded::Cut => 18,
+            _ => 61,
+        };
+        return message(status, coded.to_string());
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
         io::ErrorKind::ConnectionReset => (56, "Recv failure: Connection reset by peer"),
-        _ if e
-            .get_ref()
-            .is_some_and(|e| e.is::<bu_http::UnknownCoding>()) =>
-        {
-            (61, "Unrecognized content encoding type")
-        }
+        // With --tcp-fastopen, the connection begins with the first data.
+        io::ErrorKind::ConnectionRefused => (56, "Recv failure: Connection refused"),
         _ => (56, "failure receiving data"),
     }
+}
+/// What was wrong with the codings of a reply.
+fn undecoded(e: &io::Error) -> Option<&Undecoded> {
+    e.get_ref()?.downcast_ref()
 }
 pub(crate) fn sending(e: io::Error) -> Error {
     if let Some(broken) = super::shown::broken(&e) {
         return broken;
     }
-    if transport(e) == TIME {
-        TIME
-    } else {
-        (55, "Failed sending data")
+    let refused = e.kind() == io::ErrorKind::ConnectionRefused;
+    match transport(e) {
+        error if refused || error == TIME => error,
+        _ => (55, "Failed sending data"),
     }
 }
 /// The reference writes the escapes of a -G query in small letters.
@@ -1027,6 +1035,7 @@ impl Try<'_, '_> {
                 }
             };
             if (again || next.is_some()) && self.info.hops == limit {
+                self.info.size = line.skip(reply, false).map_or(0, |(_, size)| size);
                 return Err(message(47, format!("Maximum ({limit}) redirects followed")));
             }
             if again {
@@ -1275,7 +1284,7 @@ impl Try<'_, '_> {
     /// End a request whose reply leads to another one. `needed` tells that it
     /// has to use this connection.
     fn over(&mut self, mut line: Line, reply: Response, needed: bool) -> Result<()> {
-        let lasts = line.skip(reply, needed)?;
+        let (lasts, _) = line.skip(reply, needed)?;
         meter::turn();
         line.leave(lasts, self.pool);
         let shown = String::from_utf8_lossy(&self.info.effective);
@@ -1321,14 +1330,13 @@ impl Try<'_, '_> {
                     break Ok(consumed.get());
                 }
             }
-        } else if decoded {
-            reply.copy_decoded(&mut tap, &mut paced)
         } else {
-            reply.copy_body(&mut tap, &mut paced)
+            reply.copy_decoded(&mut tap, &mut paced, decoded, opts.has("tr-encoding"))
         };
         let consumed = consumed.get();
         self.info.size = match &result {
             Ok(size) => *size,
+            Err(e) if undecoded(e).is_some_and(|e| *e != Undecoded::Cut) => 0,
             Err(_) => length.map_or(written.get(), |all| consumed.min(all)),
         };
         result.map(drop).map_err(|error| {

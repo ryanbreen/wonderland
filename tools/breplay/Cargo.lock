@@ -16,6 +16,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-brotli"
+version = "0.1.0"
+
+[[package]]
 name = "bu-bytes"
 version = "0.1.0"
 
@@ -75,9 +79,11 @@ dependencies = [
 name = "bu-http"
 version = "0.1.0"
 dependencies = [
+ "bu-brotli",
  "bu-flate",
  "bu-hash",
  "bu-sys",
+ "bu-zstd",
 ]
 
 [[package]]
@@ -121,6 +127,10 @@ dependencies = [
  "bu-hash",
  "bu-sys",
 ]
+
+[[package]]
+name = "bu-zstd"
+version = "0.1.0"
 
 [[package]]
 name = "libbreenix"

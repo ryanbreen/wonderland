@@ -1,0 +1,247 @@
+//! ChaCha20 (RFC 8439 section 2.4), four blocks at a time, with the vector
+//! instructions that every processor of a target has.
+//!
+//! The function is inline, so the caller compiles it at its own optimization
+//! level.
+
+// Each target has the functions called below. A `V` holds the same word of four
+// blocks.
+#[cfg(any(
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "x86_64", target_feature = "sse2")
+))]
+macro_rules! shared {
+    ($features:literal) => {
+        // Each step works on L vectors at once, as one step alone waits for the
+        // one before it longer than it works.
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn mixed<const TURN: i32, const BACK: i32, const L: usize>(
+            state: &mut [[V; L]; 16],
+            a: usize,
+            b: usize,
+            d: usize,
+        ) {
+            for i in 0..L {
+                state[a][i] = add(state[a][i], state[b][i]);
+            }
+            for i in 0..L {
+                state[d][i] = turned::<TURN, BACK>(xor(state[d][i], state[a][i]));
+            }
+        }
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn quarter<const L: usize>(
+            state: &mut [[V; L]; 16],
+            a: usize,
+            b: usize,
+            c: usize,
+            d: usize,
+        ) {
+            mixed::<16, 16, L>(state, a, b, d);
+            mixed::<12, 20, L>(state, c, d, b);
+            mixed::<8, 24, L>(state, a, b, d);
+            mixed::<7, 25, L>(state, c, d, b);
+        }
+
+        /// Add the stream to L groups of four blocks.
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn some<const L: usize>(input: &[u32; 16], first: u32, groups: &mut [[u8; 256]]) {
+            let mut start = [[words([0; 4]); L]; 16];
+            for (slot, word) in start.iter_mut().zip(input) {
+                *slot = [words([*word; 4]); L];
+            }
+            for (i, slot) in start[12].iter_mut().enumerate() {
+                let base = first.wrapping_add(4 * i as u32);
+                *slot = words([0, 1, 2, 3].map(|i| base.wrapping_add(i)));
+            }
+            let mut state = start;
+            for _ in 0..10 {
+                // Not a loop, so that the state stays in registers.
+                quarter(&mut state, 0, 4, 8, 12);
+                quarter(&mut state, 1, 5, 9, 13);
+                quarter(&mut state, 2, 6, 10, 14);
+                quarter(&mut state, 3, 7, 11, 15);
+                quarter(&mut state, 0, 5, 10, 15);
+                quarter(&mut state, 1, 6, 11, 12);
+                quarter(&mut state, 2, 7, 8, 13);
+                quarter(&mut state, 3, 4, 9, 14);
+            }
+            for (i, group) in groups.iter_mut().enumerate() {
+                for row in 0..4 {
+                    let word = |at: usize| add(state[at][i], start[at][i]);
+                    let own = across([0, 1, 2, 3].map(|at| word(4 * row + at)));
+                    for (block, own) in own.into_iter().enumerate() {
+                        let part = &mut group[64 * block + 16 * row..];
+                        let part: &mut [u8; 16] = part.first_chunk_mut().unwrap();
+                        *part = to(xor(from(u128::from_le_bytes(*part)), own)).to_le_bytes();
+                    }
+                }
+            }
+        }
+
+        #[inline]
+        #[target_feature(enable = $features)]
+        pub(super) fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) {
+            let mut count = input[12];
+            for groups in data.chunks_mut(WIDE) {
+                if groups.len() == WIDE {
+                    some::<WIDE>(input, count, groups);
+                } else {
+                    for (i, group) in groups.chunks_mut(1).enumerate() {
+                        some::<1>(input, count.wrapping_add(4 * i as u32), group);
+                    }
+                }
+                count = count.wrapping_add(4 * groups.len() as u32);
+            }
+        }
+    };
+}
+
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+mod own {
+    use core::arch::aarch64::*;
+
+    type V = uint32x4_t;
+    /// This target has 32 registers for them.
+    const WIDE: usize = 2;
+    shared!("neon");
+
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn from(x: u128) -> V {
+        vcombine_u32(vcreate_u32(x as u64), vcreate_u32((x >> 64) as u64))
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn words([a, b, c, d]: [u32; 4]) -> V {
+        let pair = |x: u32, y: u32| vcreate_u32(u64::from(x) | u64::from(y) << 32);
+        vcombine_u32(pair(a, b), pair(c, d))
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn to(x: V) -> u128 {
+        let x = vreinterpretq_u64_u32(x);
+        u128::from(vgetq_lane_u64::<0>(x)) | u128::from(vgetq_lane_u64::<1>(x)) << 64
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn add(a: V, b: V) -> V {
+        vaddq_u32(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn xor(a: V, b: V) -> V {
+        veorq_u32(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn turned<const LEFT: i32, const RIGHT: i32>(x: V) -> V {
+        if LEFT == 16 {
+            return vreinterpretq_u32_u16(vrev32q_u16(vreinterpretq_u16_u32(x)));
+        }
+        vsriq_n_u32::<RIGHT>(vshlq_n_u32::<LEFT>(x), x)
+    }
+    /// Rows from columns.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn across([a, b, c, d]: [V; 4]) -> [V; 4] {
+        let wide = |a: V, b: V| (vreinterpretq_u64_u32(a), vreinterpretq_u64_u32(b));
+        let (low, high) = (
+            wide(vzip1q_u32(a, b), vzip1q_u32(c, d)),
+            wide(vzip2q_u32(a, b), vzip2q_u32(c, d)),
+        );
+        [
+            vreinterpretq_u32_u64(vzip1q_u64(low.0, low.1)),
+            vreinterpretq_u32_u64(vzip2q_u64(low.0, low.1)),
+            vreinterpretq_u32_u64(vzip1q_u64(high.0, high.1)),
+            vreinterpretq_u32_u64(vzip2q_u64(high.0, high.1)),
+        ]
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod own {
+    use core::arch::x86_64::*;
+
+    type V = __m128i;
+    /// This target has 16 registers for them.
+    const WIDE: usize = 1;
+    shared!("sse2");
+
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn from(x: u128) -> V {
+        _mm_set_epi64x((x >> 64) as i64, x as i64)
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn words([a, b, c, d]: [u32; 4]) -> V {
+        _mm_set_epi32(d as i32, c as i32, b as i32, a as i32)
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn to(x: V) -> u128 {
+        let high = _mm_cvtsi128_si64(_mm_unpackhi_epi64(x, x)) as u64;
+        u128::from(_mm_cvtsi128_si64(x) as u64) | u128::from(high) << 64
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn add(a: V, b: V) -> V {
+        _mm_add_epi32(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn xor(a: V, b: V) -> V {
+        _mm_xor_si128(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn turned<const LEFT: i32, const RIGHT: i32>(x: V) -> V {
+        if LEFT == 16 {
+            return _mm_shufflehi_epi16::<0xb1>(_mm_shufflelo_epi16::<0xb1>(x));
+        }
+        _mm_or_si128(_mm_slli_epi32::<LEFT>(x), _mm_srli_epi32::<RIGHT>(x))
+    }
+    /// Rows from columns.
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn across([a, b, c, d]: [V; 4]) -> [V; 4] {
+        let (low, other) = (_mm_unpacklo_epi32(a, b), _mm_unpacklo_epi32(c, d));
+        let (high, more) = (_mm_unpackhi_epi32(a, b), _mm_unpackhi_epi32(c, d));
+        [
+            _mm_unpacklo_epi64(low, other),
+            _mm_unpackhi_epi64(low, other),
+            _mm_unpacklo_epi64(high, more),
+            _mm_unpackhi_epi64(high, more),
+        ]
+    }
+}
+
+/// Add the key stream to groups of four blocks. `input` is the state of RFC 8439
+/// section 2.3 for the first block. Without vector instructions this changes
+/// nothing and says so.
+#[inline]
+pub fn groups(input: &[u32; 16], data: &mut [[u8; 256]]) -> bool {
+    #[cfg(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "x86_64", target_feature = "sse2")
+    ))]
+    {
+        // SAFETY: own::groups is safe code whose one requirement is a feature
+        // that the whole program is compiled for, as the conditions here say.
+        // Core has no safe way to reach these instructions, and the compiler
+        // does not find them in plain loops.
+        unsafe { own::groups(input, data) };
+        true
+    }
+    #[cfg(not(any(
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "x86_64", target_feature = "sse2")
+    )))]
+    {
+        let _ = (input, data);
+        false
+    }
+}

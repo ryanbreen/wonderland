@@ -195,9 +195,16 @@ one in FILE. A file that is missing or empty asks for everything. These take a
 single URL. The tag goes to the file once the transfer has succeeded, and that of
 an HTTP error does not.
 .TP
-.B \-\-compressed, \-\-tr\-encoding
-Ask for a gzip or deflate body, and decompress it. The second asks for a
-transfer coding instead.
+.B \-\-compressed
+Ask for a body in deflate, gzip, br (brotli), or zstd, and decompress it. A server
+can apply up to four codings, one over another, and their names can stand in
+several fields. Anything else ends with status 61. A zstd frame or a brotli stream
+can ask for a window of 128 or 16 MiB, and that is the most memory it takes, twice
+over for brotli.
+.TP
+.B \-\-tr\-encoding
+Ask for a transfer coding, and undo it. Without this option, a reply that has
+one other than chunked ends with status 61.
 .TP
 .B \-\-raw
 Write the body as it arrives, with its chunks and its compression.
@@ -473,7 +480,11 @@ stay with the first server.
 .SH TLS
 HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
 certificate of the server must name the host of the URL and lead to an authority
-that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
+that this machine trusts. These are the authorities in
+/etc/ssl/certs/ca\-certificates.crt, and those in the files of /etc/ssl/certs that
+.B \-\-capath
+would take. Without the first file, Linux trusts no one and curl ends with status
+77, and other systems trust every authority in the directory. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
@@ -920,6 +931,35 @@ verify(1ssl), as 20 for an unknown authority, and 0 when all is well.
 fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
 %output{>>FILE} choose where the text after them goes, and
 %{onerror} leaves out what follows after a success.
+.SH CONNECTIONS
+.TP
+.B \-\-keepalive\-time N, \-\-keepalive\-cnt N, \-\-no\-keepalive
+The system probes a connection on which nothing has moved for N seconds, 60 unless
+given, and again after as many. After 9 probes without an answer, or as many as the
+second option says, the connection ends. The third turns the probes off.
+.TP
+.B \-\-tcp\-fastopen
+Send the first data with the packet that opens the connection, once the server has
+allowed that before. This works on Linux, and other systems open the connection as usual.
+A server that refuses such a connection gives status 56. An FTP or SMTP server without
+TLS speaks first, so a connection to one opens as usual, where the original curl waits for
+the server until its time is over.
+.TP
+.B \-\-mptcp
+Let the connection use several paths at once, with a server that can. Without support
+in the system, the connection fails with status 7.
+.PP
+These options are about new connections. A later transfer after
+.B \-\-next
+goes over a connection that is open already, whatever these options say, as in the
+original.
+.TP
+.B \-\-tftp\-blksize N
+Ask a TFTP server for blocks of N bytes, from 8 to 65464. Without this option, or with a
+smaller N, that is 512. A server can choose smaller ones, or 512 when it knows no options.
+.TP
+.B \-\-tftp\-no\-options
+Ask for the file alone, for a server that fails on requests with options.
 .SH EXIT STATUS
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
@@ -928,10 +968,16 @@ sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
-verification, 61 for an unknown compression, 63 for a file that is too large, 64
+verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
+Compressed data that end too early give status 18, though the body has the length
+that the server named. The original curl reports success, and what is missing
+goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
+original stops after the first one with status 23. Decompressed gzip and deflate data go out in
+parts of 128 KiB, so a stream of events shows late, even with \-N.
+.PP
 Up to five connections stay open for later requests. One that holds bytes past
 the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, interim replies of
@@ -975,13 +1021,13 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen
+.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
@@ -990,9 +1036,9 @@ Change nothing.
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
+RFC 1350, RFC 1928, RFC 1929, RFC 2195, RFC 2347, RFC 2348, RFC 2349, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
 4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
-RFC 7914, RFC 8018, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

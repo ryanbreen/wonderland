@@ -97,27 +97,17 @@ impl Kept {
     }
 }
 
-/// How much went to an output that takes nothing back, and a sum of it, which
+/// How much went to an output that takes nothing back, and its CRC-64, which
 /// tells whether a server sends the same bytes again.
+#[derive(Default)]
 struct Taken {
     size: u64,
     sum: u64,
 }
-impl Default for Taken {
-    /// The 64-bit FNV-1a hash (RFC 9923).
-    fn default() -> Self {
-        Self {
-            size: 0,
-            sum: 0xcbf2_9ce4_8422_2325,
-        }
-    }
-}
 impl Taken {
     fn add(&mut self, data: &[u8]) {
         self.size += data.len() as u64;
-        self.sum = data.iter().fold(self.sum, |sum, byte| {
-            (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
-        });
+        self.sum = bu_crc::crc64(self.sum, data);
     }
 }
 /// Write what such an output does not have yet.

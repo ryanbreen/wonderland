@@ -52,7 +52,7 @@ pub(crate) struct Proof<'a> {
 #[derive(Clone, Copy)]
 pub(crate) enum Judge<'a> {
     /// These authorities, and the lists of what they revoked.
-    Roots(&'a [Vec<u8>], Option<&'a Revocations>),
+    Roots(&'a crate::Authorities, Option<&'a Revocations>),
     /// The operating system, which knows more than a list of authorities.
     #[cfg(target_os = "macos")]
     System(Option<&'a Revocations>),
@@ -206,9 +206,9 @@ fn vouched(
             }
         }
         let found = match judge {
-            Judge::Roots(anchors, lists) => {
+            Judge::Roots(own, lists) => own.judge(|anchors| {
                 path::judge(chain, anchors, lists, now, settings.short, strict, signs)
-            }
+            }),
             #[cfg(target_os = "macos")]
             // The system tells no path, and so no one to answer for a list.
             Judge::System(Some(_)) => Err(3),
