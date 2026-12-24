@@ -513,7 +513,6 @@ sa = { path = "../../sa" }
 lastcomm = { path = "../../lastcomm" }
 dump-acct = { path = "../../dump-acct" }
 ctrlaltdel = { path = "../../ctrlaltdel" }
-# Wave 3 (console).
 setleds = { path = "../../setleds" }
 kbdrate = { path = "../../kbdrate" }
 setvtrgb = { path = "../../setvtrgb" }
@@ -574,7 +573,6 @@ manpath = { path = "../../manpath" }
 nroff = { path = "../../nroff" }
 whatis = { path = "../../whatis" }
 zsoelim = { path = "../../zsoelim" }
-# Wave 9 (console fonts and keyboards, shell archives, and info).
 psfaddtable = { path = "../../psfaddtable" }
 psfgettable = { path = "../../psfgettable" }
 psfstriptable = { path = "../../psfstriptable" }

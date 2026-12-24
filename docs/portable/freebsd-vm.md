@@ -1,60 +1,39 @@
-# FreeBSD replay guest
+# Replay on FreeBSD
 
-This page records how the maintainers replay the suites on FreeBSD: their own Incus
-guest, reached through `scripts/freebsd-vm.sh` and a private configuration file, and
-what the runs showed. On a FreeBSD 15.2 machine of your own, build breplay and the
-commands there and follow the [breplay guide](../../tools/breplay/README.md) instead.
-The [observations](#probe-record) hold for any such machine.
+This page says how to replay the suites on a FreeBSD 15.2 machine and what the
+runs there showed. The commands and the runner are built on a Mac or a Linux
+machine and copied over with SSH. You can also build them on the FreeBSD machine
+itself and follow the [breplay guide](../../tools/breplay/README.md). The
+[observations](#probe-record) hold for any such machine.
 
-Use the unprivileged account on the private Incus guest for trusted suites
-except [chroot](#chroot-in-a-temporary-jail).
-The VM is the isolation boundary. The runner starts a new session, caps CPU
-time, file size, process count, and address space, and gives each case private
-scratch space. It does not confine filesystem access to that directory.
+Use a virtual machine that holds nothing you need, and an account without
+privileges for every suite except [chroot](#chroot-in-a-temporary-jail). The
+virtual machine is what keeps the suites away from your files. The runner starts
+a new session, caps CPU time, file size, process count, and address space, and
+gives each case private scratch space, but it does not confine access to the file
+system to that directory.
 
-## Access and provisioning
+The examples below take the SSH destination from `guest`, for example
+`guest=replay@freebsd.example`. The runs recorded here used a machine with four
+virtual processors, 8 GiB of memory, and a 40 GiB UFS disk.
 
-Run these from the checkout. Each operation holds the deployment lock.
-The SSH command preserves binary stdin and stdout for transfers.
+## Set up a machine
 
-```sh
-scripts/freebsd-vm.sh start
-scripts/freebsd-vm.sh ssh uname -mrs
-scripts/freebsd-vm.sh ssh
-scripts/freebsd-vm.sh stop
-```
-
-The private shell assignments in `~/.config/breenix/freebsd-vm` (mode 0600)
-supply `jump`, `guest`, `identity`, `instance`, `lock`, `gate`, `gate_pins`,
-and `pins`. Use the reviewed expanded CPU lists verbatim. The helper checks
-both before starting. Compare physical socket and core IDs, including sibling
-threads, before choosing a new assignment. The four vCPUs are on a separate
-socket from the gate's dedicated cores. The guest has 8 GiB RAM, a 40 GiB UFS
-disk, a private bridge, no published ports, and autostart disabled.
-
-The distribution's release archive supplied
+The FreeBSD project publishes a disk image that reads its settings from a seed
+at the first start:
 `releases/VM-IMAGES/15.2-RELEASE/amd64/Latest/FreeBSD-15.2-RELEASE-amd64-BASIC-CLOUDINIT-ufs.qcow2.xz`.
-On 2026-12-17 the compressed file passed `sha256sum -c` against the entry
-in the adjacent `CHECKSUM.SHA256` before decompression and import.
+Check the compressed file against the entry in the `CHECKSUM.SHA256` beside it.
+On 2026-12-17 that entry was
 
 ```text
 e07479cac65f61f44623b3251aeae53223887e0fc2347d84ed190f01e9d1425b
 ```
 
-### Rebuilding without a guest administrator
-
-Use a new instance name starting with `freebsd-`, a fresh ISO volume name,
-and a private staging directory on the jump host. Keep the existing VM and
-its host key intact. Use the same reviewed pins, bridge, and storage pool.
-Run the Incus steps under the deployment lock. For an interactive session,
-run `~/.claude/tools/deploy-lock.sh run "$lock" -- sh` locally after
-loading the private assignments, then load them again inside that shell.
-Leave that shell before calling the VM helper, which acquires the lock itself.
-
-On the Mac, choose a new unprivileged account name in `account` and a
-private path in `signer` for a separate Ed25519 bundle signing key. Keep
-the signing key for future builds. Only the two public keys go into the
-seed. Use a new local output directory and the login key from the config.
+`scripts/freebsd-seed.py` writes the seed. Set `account` to a new name for the
+unprivileged account, `identity` to the private half of your Ed25519 login key,
+and `signer` to a path for a second key, which signs the bundles for the chroot
+suite. Only the two public keys go into the seed. Keep the signing key for later
+builds.
 
 ```sh
 umask 077
@@ -63,36 +42,15 @@ ssh-keygen -t ed25519 -f "$signer"
 python3 scripts/freebsd-seed.py target/seed "$account" "$identity.pub" "$signer.pub"
 nice -n 15 xorriso -as mkisofs -R -J -V cidata -o target/seed.iso target/seed
 shasum -a 256 scripts/freebsd-chroot-jail.sh
-scp target/seed.iso "$jump:$stage/"
 ```
 
-On the jump host, enter that staging directory. Set `pool` to the default
-profile's storage pool, `image` to a new image alias, and `seed` to the new
-volume name. Use the new instance name and the private CPU assignments.
-Run with `set -e` so a checksum or pin mismatch stops provisioning.
-
-```sh
-set -e
-file=FreeBSD-15.2-RELEASE-amd64-BASIC-CLOUDINIT-ufs.qcow2.xz
-curl -fSLo disk.qcow2.xz "https://download.freebsd.org/releases/VM-IMAGES/15.2-RELEASE/amd64/Latest/$file"
-printf '%s  disk.qcow2.xz\n' e07479cac65f61f44623b3251aeae53223887e0fc2347d84ed190f01e9d1425b | sha256sum -c -
-nice -n 15 xz -d -T 4 disk.qcow2.xz
-printf 'architecture: x86_64\ncreation_date: %s\nproperties:\n  os: FreeBSD\n  release: 15.2-RELEASE\n' "$(date +%s)" > metadata.yaml
-tar -czf meta.tar.gz metadata.yaml
-incus image import meta.tar.gz disk.qcow2 --alias "$image"
-incus storage volume import "$pool" seed.iso "$seed" --type=iso
-incus init "$image" "$instance" --vm -c security.secureboot=false \
-  -c boot.autostart=false -c limits.cpu="$pins" -c limits.memory=8GiB -d root,size=40GiB
-incus config device add "$instance" seed disk pool="$pool" source="$seed"
-test "$(incus config get "$gate" limits.cpu --expanded)" = "${gate_pins:?}"
-test "$(incus config get "$instance" limits.cpu --expanded)" = "${pins:?}"
-incus start "$instance"
-incus console "$instance"
-```
+Attach the image and `target/seed.iso` to a new virtual machine in the way your
+hypervisor asks for, with UEFI Secure Boot off, and watch its serial console
+during the first start.
 
 The seed locks the root password and checks the lock before configuring
 SSH. Provisioning needs no root console login. Require the serial message
-`Root console password locked` and a final `Seed status 0` on a fresh VM.
+`Root console password locked` and a final `Seed status 0` on a fresh machine.
 
 nuageinit(7) reads the lowercase `cidata` label. xorriso warns that this
 label falls outside the ISO 9660 uppercase character set. The seed prints the
@@ -100,54 +58,36 @@ effective sshd settings, the Ed25519 public host key, the installed script
 digest, and a completion message on the serial console. Require public-key
 authentication, password and keyboard-interactive authentication disabled,
 root login disabled, and the dedicated account alone in AllowUsers.
-Compare the digest with the local one. Get the private address from
-`incus info "$instance"`. Back on the Mac, set `instance` to the new name,
-`address` to that address, and `host_key` to the key type and base64 key
-from the console. Keep `account` from the seed step. In Bash or zsh, write
-a fresh config that sources the default config first to inherit the lock,
-jump settings, identity, and CPU assignments. Override only the instance,
-login destination, and absolute pin path. Leave the default pin file intact.
-
-```sh
-umask 077
-dir=$(mktemp -d "$HOME/.config/breenix/rebuilt.XXXXXXXX")
-printf '%s %s\n' "${address:?}" "${host_key:?}" > "$dir/known_hosts"
-export FREEBSD_VM_CONFIG="$dir/config"
-{
-    printf '%s\n' '. "$HOME/.config/breenix/freebsd-vm"'
-    printf 'instance=%q\nguest=%q\nknown_hosts=%q\n' \
-        "${instance:?}" "${account:?}@$address" "$dir/known_hosts"
-} > "$FREEBSD_VM_CONFIG"
-scripts/freebsd-vm.sh ssh uname -mrs
-```
+Compare the digest with the local one, and put the host key from the console
+into your `known_hosts` file before the first connection.
 
 mac_do(4) controls credential changes by mdo(1). Its executable list
 selects the program that requests the change, leaving mdo's command
 unrestricted. The seed installs doas with one rule for the root-owned
-script. The reviewed FreeBSD 15.2 guest reported doas `6.4_2` with
-`pkg query '%v' doas`. The trailing `args` permits the command only without arguments,
+script. FreeBSD 15.2 reported doas `6.4_2` with `pkg query '%v' doas`.
+The trailing `args` permits the command only without arguments,
 as described in doas.conf(5). Test the rule and
 the rejection of unsigned input and input signed by another key before replay.
 
 ```sh
-scripts/freebsd-vm.sh ssh nice -n 15 sh -s < tests/freebsd-jail-access.sh
+ssh "$guest" nice -n 15 sh -s < tests/freebsd-jail-access.sh
 ```
 
 ## Cross-build
 
-On the Mac use the checkout's rustup toolchain with the
-`x86_64-unknown-freebsd` standard library, LLVM Clang, and LLD. The cache is
-`~/Library/Caches/breenix-freebsd/15.2`. It contains only startup objects
-and libraries from this guest's base system. No headers or guest Rust
-installation are needed. To populate an empty cache, run the following
-from the repository root. Use the local paths to Clang and LLD.
+On a Mac use the checkout's rustup toolchain with the
+`x86_64-unknown-freebsd` standard library, LLVM Clang, and LLD. The build links
+against startup objects and libraries from the machine's base system, which the
+first commands copy to `target/freebsd-15.2`. It needs no headers, and no Rust on
+the machine. Run the following from the repository root. Use the local paths to
+Clang and LLD.
 
 ```sh
 export target=x86_64-unknown-freebsd
 export RAYON_NUM_THREADS=8 CARGO_BUILD_JOBS=8 RUST_TEST_THREADS=8
-root="$HOME/Library/Caches/breenix-freebsd/15.2"
+root="$PWD/target/freebsd-15.2"
 mkdir -p "$root"
-scripts/freebsd-vm.sh ssh tar -chf - -C / usr/lib/Scrt1.o usr/lib/crt1.o \
+ssh "$guest" tar -chf - -C / usr/lib/Scrt1.o usr/lib/crt1.o \
   usr/lib/crti.o usr/lib/crtn.o usr/lib/crtbegin.o usr/lib/crtend.o \
   usr/lib/crtbeginS.o usr/lib/crtendS.o usr/lib/crtbeginT.o \
   usr/lib/libgcc.a usr/lib/libcompiler_rt.a usr/lib/libssp_nonshared.a \
@@ -183,8 +123,8 @@ out=$(jq -r 'select(.reason=="build-script-executed" and (.package_id|contains("
 COPYFILE_DISABLE=1 tar -cf - userland/cat/suite userland/cat/Cargo.toml \
   -C "$PWD/tools/breplay/target/$target/release" breplay \
   -C "$out/artifacts/$target/release" cat |
-  scripts/freebsd-vm.sh ssh tar -xf -
-scripts/freebsd-vm.sh ssh nice -n 15 ./breplay ./cat userland/cat/suite work-cat
+  ssh "$guest" tar -xf -
+ssh "$guest" nice -n 15 ./breplay ./cat userland/cat/suite work-cat
 ```
 
 Copy each command's `Cargo.toml` beside its suite. The version cases read
@@ -200,7 +140,7 @@ time and save each record under the build's commit, as the
 
 ```sh
 set -o pipefail
-scripts/freebsd-vm.sh ssh nice -n 15 ./breplay ./cat userland/cat/suite work-cat |
+ssh "$guest" nice -n 15 ./breplay ./cat userland/cat/suite work-cat |
   python3 scripts/release_records.py --commit "$(git rev-parse HEAD)"
 ```
 
@@ -215,7 +155,7 @@ processes are the runner, its login ancestors, and the probe.
 
 ### Chroot in a temporary jail
 
-Use the guarded build above with `BREPLAY_PACKAGES="chroot id touch psh bu"` or
+Use the build above with `BREPLAY_PACKAGES="chroot id touch psh bu"` or
 the full core selection and `bu`. From the same clean checkout, bundle just the
 runner, the four checked executables, the suite, and its package manifest.
 Keep the commit and both SHA-256 digests with the bundle.
@@ -235,7 +175,7 @@ one that holds `bu` is replayed with `--package bu`, and the runner links
 chroot and its helpers to it. Each bundle gives one record, under
 `freebsd-x86_64-individual` or `freebsd-x86_64-bu`.
 
-Sign only the reviewed bundle from the guarded build. Keep the signing
+Sign only a bundle that you built. Keep the signing
 key on the build machine. A signature authorizes the bundled runner and
 its inputs to run as root inside the jail. Send the base64 signature on
 one line followed by the archive. Use a fresh output path for the signature.
@@ -246,7 +186,7 @@ ssh-keygen -Y sign -f "$signer" -n breplay-chroot target/chroot.tar
 base64 < target/chroot.tar.sig | tr -d '\n' > target/request
 printf '\n' >> target/request
 cat target/chroot.tar >> target/request
-scripts/freebsd-vm.sh ssh doas -n /usr/local/sbin/freebsd-chroot-jail \
+ssh "$guest" doas -n /usr/local/sbin/freebsd-chroot-jail \
   < target/request > target/chroot.json
 ```
 
@@ -265,7 +205,7 @@ pipe refused to the next open output, and the test sees it as a difference.
 The guest keeps the script that its seed installed, and the replay account
 cannot replace it. After a change to the script, compare its digest with
 `sha256 /usr/local/sbin/freebsd-chroot-jail` in the guest, and
-[rebuild the guest](#rebuilding-without-a-guest-administrator) if they differ.
+[set up a new machine](#set-up-a-machine) if they differ.
 
 breplay checks real and effective IDs. For root it requires a successful
 `/sbin/sysctl -n security.jail.jailed` reporting 1, as documented in
@@ -287,9 +227,11 @@ python3 scripts/release_records.py --commit "$(git rev-parse HEAD)" < target/chr
 
 ### Core replay
 
-The [case table](freebsd-15.2/runtime.tsv) comes from a single guarded
+The [case table](freebsd-15.2/runtime.tsv) comes from a single
 breplay run on FreeBSD 15.2 amd64 on 2026-12-18. The origin column names
-the source commit for the runner, commands, and suites. The command and
+the source commit for the runner, commands, and suites. That commit, and those
+named below, are in [Breenix](https://github.com/ryanbreen/breenix), where
+Wonderland was built then. The command and
 case columns identify a manifest case after fuzz expansion. The status
 and reason come from breplay's JSON, with a dash for a null detail.
 
@@ -318,7 +260,7 @@ passed, 0 failed, and 17 were unsupported: 8 privileged, and 9 that need
 procfs, per-descriptor nodes, or O_NOATIME. Those passing cases covered 646
 of the 649 daily options. The other three are chroot's. These totals span
 two commits. No commit has a full run without failures, so they are
-observations and earn no credit on the release page.
+observations and are not counted on the release page.
 
 * The root file system's device is `/dev/gpt/rootfs`. Its 15 characters
   widen the first column of `df -T .` and `df -hi .` by one, so the `types`

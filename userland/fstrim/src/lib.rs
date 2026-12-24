@@ -1,7 +1,7 @@
 //! fstrim(8): ask a mounted filesystem to discard its unused blocks with
-//! FITRIM (Breenix need K38). Breenix lets only root ask and answers
-//! EOPNOTSUPP until a filesystem implements trimming, which this reports as
-//! the reference does for any filesystem without it.
+//! FITRIM. Breenix lets only root ask and answers EOPNOTSUPP until a filesystem
+//! implements trimming, which this reports as the reference does for any
+//! filesystem without it.
 //!
 //! The messages and exit statuses follow util-linux 2.41.5's fstrim as
 //! observed in the pinned capture image. With -a, -A, and -I the manual has

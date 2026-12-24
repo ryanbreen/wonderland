@@ -105,8 +105,8 @@ the one that these cases were run from.
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 2 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 50 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 454 | `curl` |
-| [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 174 | `wget` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 630 | `curl` |
+| [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 197 | `wget` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 22 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 110 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 68 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
@@ -117,7 +117,7 @@ the one that these cases were run from.
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | same | socat 1.8.0.3-1+deb13u1 | 36 | `socat` |
 | [tftp-hpa](https://www.kernel.org/pub/software/network/tftp/) | 5.2+20240610 | same | tftp-hpa 5.2+20240610-3, tftpd-hpa 5.2+20240610-3 | 11 | `tftp tftpd` |
-| [hostname](https://tracker.debian.org/pkg/hostname) | 3.25 | same | hostname 3.25 | 17 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
+| [hostname](https://tracker.debian.org/pkg/hostname) | 3.25 | same | hostname 3.25 | 18 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
 | [ifupdown](https://tracker.debian.org/pkg/ifupdown) | 0.8.44 | same | ifupdown 0.8.44+deb13u1 | 54 | `ifdown ifup` |
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 4 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |

@@ -2,6 +2,7 @@
 //! that hold one, and the url(...) and @import of style sheets. Only an
 //! unfinished token is held back, so the size of a page does not limit the
 //! scan.
+use super::letters::Letters;
 use std::io::{self, Write};
 
 // Longer than any reference the URL parser accepts, with room for the
@@ -92,8 +93,8 @@ pub(super) struct Links {
     tail: Vec<u8>,
     place: Place,
     tag: Tag,
-    /// The document is in ISO 8859-1.
-    pub latin: bool,
+    /// The encoding of the document.
+    pub letters: Letters,
     /// Comments end as SGML has it, with --strict-comments.
     strict: bool,
     /// A meta asks robots to follow nothing.
@@ -432,6 +433,8 @@ impl Links {
             for word in words {
                 self.closed |= same(word, "nofollow") || same(word, "none");
             }
+        } else if tag.kind == b"content-type" {
+            self.letters.meta(&content);
         } else if tag.kind == b"refresh" {
             // `5; url=page` leads there after five seconds.
             let Some(url) = position(&content, b"url=") else {
@@ -543,8 +546,9 @@ impl Links {
 
     /// A reference as it is meant, without the quoting of HTML.
     fn text(&self, value: &[u8]) -> Vec<u8> {
+        let value = self.letters.text(value);
         let mut raw = Vec::with_capacity(value.len());
-        let mut rest = value;
+        let mut rest = &value[..];
         while let Some((&byte, tail)) = rest.split_first() {
             if let Some((char, tail)) = numeric(rest) {
                 raw.extend(char.encode_utf8(&mut [0; 4]).as_bytes());
@@ -556,9 +560,6 @@ impl Links {
                 b'&' => {
                     raw.push(byte);
                     rest = tail.strip_prefix(b"amp;").unwrap_or(tail)
-                }
-                128.. if self.latin => {
-                    raw.extend(char::from(byte).encode_utf8(&mut [0; 4]).as_bytes())
                 }
                 // A line can break inside a long reference.
                 b'\n' | b'\r' => {}
@@ -572,7 +573,7 @@ impl Links {
             return;
         }
         let raw = if mark.css {
-            value.to_vec()
+            self.letters.text(value).into_owned()
         } else {
             self.text(value)
         };

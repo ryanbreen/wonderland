@@ -1,6 +1,6 @@
 use super::Response;
 
-// wget's --post-data and --post-file (#4342): the body follows a form
+// wget's --post-data and --post-file: the body follows a form
 // type and its length, and a GET keeps its fields.
 #[test]
 fn post_carries_the_body() {

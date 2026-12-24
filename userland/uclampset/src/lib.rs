@@ -3,8 +3,8 @@
 //! /proc/sys/kernel.
 //!
 //! A kernel without clamps answers EOPNOTSUPP to a change and has no such
-//! files. Breenix runs each CPU at one speed, so it is one of them (Breenix
-//! PR #4413): it reports the whole range, 0 to 1024, for every task.
+//! files. Breenix runs each CPU at one speed, so it is one of them: it reports
+//! the whole range, 0 to 1024, for every task.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
 use bu_sys::sched::{self, SchedAttr, RESET_ON_FORK, UTIL_CLAMP_MAX, UTIL_CLAMP_MIN};

@@ -1,10 +1,10 @@
 //! kbdrate(8): report or set the keyboard's repeat delay and rate through
-//! KDKBDREP (Breenix's K57; bu_sys::console names its source). The request
-//! carries the delay and the period in milliseconds, so the rate becomes the
-//! period 1000 / RATE. kbdrate(8) lists the IBM keyboard's 32 rates for its
-//! controller interface; KDKBDREP takes any period, as the reference sends it.
-//! The argument forms, the reports, and the statuses follow the reference as
-//! recorded in suite/README.md.
+//! KDKBDREP (bu_sys::console names its source). The request carries the delay
+//! and the period in milliseconds, so the rate becomes the period 1000 / RATE.
+//! kbdrate(8) lists the IBM keyboard's 32 rates for its controller interface;
+//! KDKBDREP takes any period, as the reference sends it. The argument forms,
+//! the reports, and the statuses follow the reference as recorded in
+//! suite/README.md.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Spec};
 use bu_sys::console;

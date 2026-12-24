@@ -2,17 +2,15 @@
 //! RFC 4954). A mail goes out for -T or -F with --mail-rcpt. Without one, the
 //! command asks about addresses or for help.
 use super::{
-    idn, meter,
+    meter,
     options::Options,
-    output::FULL,
     sasl::{self, Login, Turn},
-    talk::{failed, Talk, Upgrade, URL, WEIRD},
-    trace,
-    transfer::{sending, transport, Try},
+    talk::{self, failed, Talk, Upgrade, URL, WEIRD},
+    transfer::Try,
     Result,
 };
 use bu_http::url::{decode, Url};
-use std::{io::Write, os::unix::ffi::OsStrExt};
+use std::os::unix::ffi::OsStrExt;
 
 /// What the server can do (`Talk::flags`).
 const SIZE: u32 = 1;
@@ -26,7 +24,7 @@ pub(crate) fn smtp(this: &mut Try, url: &Url, name: &'static str) -> Result<()> 
     let opts = this.opts;
     let mut url = url.clone();
     let options = sasl::separate(&mut url);
-    let login = Login::read(opts, &url, options.as_deref(), "smtp", &[]);
+    let login = Login::read(this, &url, options.as_deref(), "smtp", &[]);
     let login = login.inspect_err(|_| this.info.ended = true)?;
     let hello = decode(url.path().strip_prefix(b"/").unwrap_or_default());
     let mut talk = Talk::open(this, &url, name, name == "smtps")?;
@@ -227,7 +225,7 @@ fn address(text: &[u8]) -> Result<(Vec<u8>, bool)> {
         return Ok((text.to_vec(), !text.is_ascii()));
     };
     let (user, host) = text.split_at(at + 1);
-    let host = idn::ascii(host).unwrap_or_else(|| host.to_vec());
+    let host = bu_http::idn::ascii(host).unwrap_or_else(|| host.to_vec());
     let whole = [user, &host].concat();
     let wide = !whole.is_ascii();
     Ok((whole, wide))
@@ -261,11 +259,7 @@ fn ask(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
             if quiet || !fine(code) {
                 return Ok(());
             }
-            trace::got(line);
-            meter::got(line.len());
-            let written = this.sink.write_all(line);
-            this.info.size = this.sink.count;
-            written.map_err(|_| this.sink.cause(FULL))
+            talk::pass(this, line)
         })?;
         if !fine(code) {
             return Err(failed(8, format!("Command failed: {code}")));
@@ -358,18 +352,7 @@ fn send(this: &mut Try, talk: &mut Talk) -> Result<Result<()>> {
     } else {
         last = end;
     }
-    let mut paced = bu_http::Paced::new(talk.wire()?, opts.size("limit-rate"), this.deadline);
-    let mut count = 0;
-    for piece in text.chunks(1 << 16).chain([last]).filter(|p| !p.is_empty()) {
-        paced.write_all(piece).map_err(sending)?;
-        trace::sent(piece);
-        meter::sent(piece.len());
-        count += piece.len() as u64;
-        this.info.uploaded = count;
-        this.info.asked = count;
-    }
-    paced.flush().map_err(transport)?;
-    trace::info(&format!("upload completely sent off: {count} bytes"));
+    talk.upload(this, &[&text, last])?;
     let answer = code(this, talk)?;
     Ok(if answer == 250 { Ok(()) } else { Err(WEIRD) })
 }

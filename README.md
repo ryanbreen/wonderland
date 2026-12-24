@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **462,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **484,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 10,200 test cases.** For more than 9,200 of them, the expected output was
+- **More than 11,100 test cases.** For more than 10,100 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -160,7 +160,8 @@ Some of these names are large programs in their own right:
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
   certificate checks included. `curl` also speaks HTTP/2 and FTP over TLS, goes through
-  HTTPS and SOCKS proxies, sends forms and mail, runs transfers in parallel, and keeps
+  HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what
+  a WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel, and keeps
   cookies. `wget` downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
@@ -168,10 +169,12 @@ Some of these names are large programs in their own right:
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
-  TSIG keys.
+  TSIG keys. `host` can list a zone, too, and `nslookup` takes questions at a prompt.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
+  On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
+- **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 587 manual pages come with the
   commands.
@@ -194,8 +197,8 @@ And some facts about the whole:
   `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
   existing symbolic link.
 - **The commands are tested together, too.** Eight
-  [shell batteries](userland/batteries/README.md) run 1,127 steps that pass data between
-  112 commands. After each step, the output, the exit status, and the changed files are
+  [shell batteries](userland/batteries/README.md) run 1,141 steps that pass data between
+  116 commands. After each step, the output, the exit status, and the changed files are
   compared with what the real tools did.
 - **Other people's scripts are a test, too.** The
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
@@ -214,29 +217,34 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 596 names, second spellings included, 568 were compared with Debian stable's
-  version in every recorded case, 19 with another in some cases or all, and 8 with no original
+  with. Of the 596 names, second spellings included, 569 were compared with Debian stable's
+  version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,429 options
-  and modes for these commands. 4,746 of them, or 56.3%, are used by at least one test case.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,455 options
+  and modes for these commands. 4,866 of them, or 57.6%, are used by at least one test case.
   Of the 2,196 marked as being in daily use, 1,999 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, `curl` has one for 245
-  of 258, and `wget` for 147 of 150. But `e2fsck` has one for only 4 of 22, and `fdisk` for
-  8 of 20. An option without a case may work, may be missing, or may be wrong.
+  `sed`, `sort`, `ls`, `cp`, `dd`, and `dig` have a case for every option listed, `curl` has
+  one for 246 of 259, and `wget` for 151 of 154. But `e2fsck` has one for only 4 of 22, and
+  `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, DNS
-  over HTTPS, or Kerberos logins, and does not speak SFTP, IMAP, POP3, or WebSocket. `wget`
-  cannot read certificate revocation lists. `sudo`, `su`, and `login` check SHA-512 password
-  hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
-  systems of up to 4 GiB, and `fdisk` shows logical partitions, but does not change them.
-  `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or pictures.
-  `sshd` and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its
-  configuration and keys, and `ftpd` its command line. The manual pages in
+  over HTTPS, or Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or
+  RTMP. `wget` has no logins with NTLM, and reads links in UTF-8 or a single-byte encoding
+  only. `sudo`, `su`, and `login` check SHA-512 password hashes, but not the yescrypt ones
+  that Debian makes. `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and
+  refuses damage with more than one possible repair, such as a block claimed twice.
+  `fdisk` and `sfdisk` show logical partitions, but do not change them. `objdump`
+  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
+  and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its configuration
+  and keys, and `ftpd` its command line. `shutdown`, `reboot`, `halt`, and `poweroff` can
+  stop or restart only Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
   made before this repository existed, covers 161 commands: 2,464 cases passed, and 31
-  could not run there. For macOS, `docs/portable` holds only the shell's results.
+  could not run there. For macOS, `docs/portable` holds only the shell's results, and for
+  Linux it holds no results of the suites. [Run them yourself](#run-the-tests) to see
+  what passes.
 
 ## How it was built and tested
 
@@ -251,7 +259,8 @@ does the same, and compare. The real program is a black box throughout:
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
 - `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge. It needs Python 3.11 or later.
+  Run it locally before a merge. It needs Python 3.11 or later. It does not replay the
+  suites: [Run the tests](#run-the-tests) says how to do that.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -289,7 +298,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 673 workspace members.
+one, and `--workspace` builds the 675 workspace members.
 
 ### A static Linux binary
 
@@ -313,6 +322,54 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
 ```
 
 `bu` is then in `userland/target/TARGET/release/`.
+
+## Run the tests
+
+`breplay` replays a command's cases against a build of it, and compares the output, the
+exit status, and the files with the goldens. On macOS or FreeBSD, use an ordinary account,
+not root. To run one suite, such as `sort`'s:
+
+```sh
+cargo build --manifest-path tools/breplay/Cargo.toml --release --locked
+cargo build --manifest-path userland/Cargo.toml --release --locked -p sort
+tools/breplay/target/release/breplay userland/target/release/sort userland/sort/suite userland/target/work
+```
+
+`userland/target/work` must not exist yet: breplay makes it and removes it. The result is JSON, with
+each case that passed, failed, or is unsupported, such as one that needs root. Some suites
+run a second command, which must be built too. The
+[breplay guide](tools/breplay/README.md) lists those.
+
+`--all` runs every suite and prints the totals and the failures. It takes a directory of
+commands, and `bu` makes one:
+
+```sh
+cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
+userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
+tools/breplay/target/release/breplay --package bu --all userland/target/links userland \
+  userland/target/work
+```
+
+On Linux, run the suites in the container that recorded the goldens, because many of them
+read the system: its accounts, its processes, and its network. This works on macOS too,
+with Docker. Build `bu` as [a static binary](#a-static-linux-binary), and breplay the same
+way, with `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
+
+```sh
+docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
+  --volume "$PWD:/w:ro" --workdir /w breenix-bcapture-linux sh -c '
+    userland/target/TARGET/release/bu --install /tmp/links --symlink --privileged --object-tools
+    tools/breplay/target/TARGET/release/breplay --package bu --all /tmp/links userland /tmp/work'
+```
+
+The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
+suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need other
+container options, which the guide gives, and some of their cases fail without them.
+
+The Rust tests of a command or a crate run with
+`cargo test --manifest-path userland/Cargo.toml --locked -p sort`.
 
 ## What is where
 
@@ -367,12 +424,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,035 cases. bcapture records the 10,073 marked
+The suites' manifests hold 11,235 cases. bcapture records the 10,273 marked
 `"source":"gnu"`, and the 962 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,494 rows, for 573 commands: 10,379 name a pinned reference
+ORACLE files hold 10,694 rows, for 573 commands: 10,579 name a pinned reference
 program (347 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,035
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,235
 cases have no ORACLE row (578 of the 962 marked `manual`).
 <!-- goldens: end -->
 

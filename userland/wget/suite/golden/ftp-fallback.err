@@ -1,0 +1,15 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftps://127.0.0.1:29435/a
+           => ‘-’
+Connecting to 127.0.0.1:29435... connected.
+==> AUTH TLS ... Server does not support AUTH TLS. Falling back to FTP.
+Logging in as anonymous ... Logged in!
+==> SYST ... done.    ==> PWD ... done.
+==> TYPE I ... done.  ==> CWD not needed.
+==> SIZE a ... 2
+==> PASV ... done.    ==> RETR a ... done.
+Length: 2 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [2]
+

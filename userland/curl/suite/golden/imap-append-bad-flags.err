@@ -1,0 +1,2 @@
+{prog}: option --upload-flags: is unknown
+{prog}: try 'curl --help' or 'curl --manual' for more information

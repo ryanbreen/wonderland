@@ -8,7 +8,11 @@ attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## The rule
 
-The clean-room rule is the one Breenix publishes in its research skill,
+Nobody reads the source of any program that Wonderland stands in for, in any version
+and from any project: not GNU Coreutils, tar, grep, Bash, or curl, and not any other
+package in the [tables of the README](README.md#every-command).
+
+The rest of the rule is the one Breenix publishes in its research skill,
 [`.claude/skills/os-research/SKILL.md`](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/.claude/skills/os-research/SKILL.md),
 which Breenix's
 [AGENTS.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/AGENTS.md)
@@ -17,7 +21,7 @@ and
 link from the line "Follow the clean-room OS research rule". The links are to those
 files at the commit above.
 
-The rule forbids reading, fetching, quoting, copying, or adapting implementation
+It also forbids reading, fetching, quoting, copying, or adapting implementation
 source from another operating system, a copyleft emulator, or another C library, and
 names Linux, BSD, illumos, QEMU, glibc, musl, newlib, and bionic among them. It treats
 BusyBox as a black box too, tells the reader to skip mirrors, vendored copies, and
@@ -75,26 +79,26 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,035 cases. bcapture records the 10,073 marked
+The suites' manifests hold 11,235 cases. bcapture records the 10,273 marked
 `"source":"gnu"`, and the 962 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 10,494 rows, for 573 commands.
+The ORACLE files hold 10,694 rows, for 573 commands.
 
-- 10,379 rows name a pinned reference program:
-  - 10,369 by a container image's SHA-256 ID (`sha256:...`);
+- 10,579 rows name a pinned reference program:
+  - 10,569 by a container image's SHA-256 ID (`sha256:...`);
   - 9 by a local image tag (`breenix-p2c-util`);
   - 1 by a Homebrew package.
 
   347 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 10,032 name the reference without a note.
+  note says why. The other 10,232 name the reference without a note.
 - 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 14 of 10,494 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+- 14 of 10,694 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
   `zip`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-578 of 11,035 cases have no ORACLE row (578 of the 962 marked `manual`).
+578 of 11,235 cases have no ORACLE row (578 of the 962 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

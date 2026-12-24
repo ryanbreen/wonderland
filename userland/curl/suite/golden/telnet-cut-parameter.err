@@ -1,0 +1,30 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+* RCVD DO TERM TYPE
+* SENT WILL TERM TYPE
+* In SUBOPTION processing, RCVD IAC NOP
+* RCVD IAC SB 
+* (terminated by 
+* IAC 
+* NOP
+* , not IAC SE) 
+* TERM TYPE
+*  SEND
+*  ""
+* SENT IAC SB 
+* TERM TYPE
+*  IS
+*  "vt"
+* RCVD IAC NOP
+* RCVD IAC SB 
+* (Empty suboption?)
+* RCVD DO TIMING MARK
+* SENT WONT TIMING MARK
+* SENT WILL BINARY
+* SENT DO BINARY
+* SENT WILL SUPPRESS GO AHEAD
+* SENT DO SUPPRESS GO AHEAD
+{ [42 bytes data]
+* Recv failure: Connection reset by peer
+* shutting down connection #0
+{prog}: (56) Recv failure: Connection reset by peer

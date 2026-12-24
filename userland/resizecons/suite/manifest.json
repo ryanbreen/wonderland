@@ -2,7 +2,7 @@
   "format": 1,
   "program": "resizecons",
   "binary": "resizecons",
-  "provenance": "resizecons(8), ioctl_vt(2) (VT_RESIZE), and Breenix's K60.",
+  "provenance": "resizecons(8) and ioctl_vt(2) (VT_RESIZE).",
   "cases": [
     {"id": "zero", "argv": ["0x0"], "source": "gnu"},
     {"id": "no-rows", "argv": ["80x"], "source": "gnu"},

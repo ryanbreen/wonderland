@@ -1,0 +1,13 @@
+*   Trying 127.0.0.1:29472...
+* Connected to 127.0.0.1 (127.0.0.1) port 29472
+< * OK ready
+> A001 CAPABILITY
+< * CAPABILITY IMAP4rev1
+< A001 OK done
+> A002 LOGIN ann pw
+< A002 OK done
+> A003 SELECT none
+< A003 NO no such mailbox
+* Select failed
+* shutting down connection #0
+{prog}: (67) Select failed

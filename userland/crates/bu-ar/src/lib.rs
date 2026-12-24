@@ -117,8 +117,9 @@ fn publish(
     result
 }
 
-// Only the toolchain knows the E25 output layout. Keep its encoder as
-// a callback so both front ends share parsing, selection, and publication.
+// Breenix's toolchain has an archiver of its own, bar, whose output layout
+// this crate does not know. Its encoder is a callback, so ar and bar share
+// parsing, selection, and publication.
 pub type Encoder = fn(&Path, &mut Option<File>, &[Member]) -> Result<Vec<u8>>;
 
 impl Options {

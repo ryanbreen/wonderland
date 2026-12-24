@@ -93,7 +93,7 @@ class ShellAcidTest(unittest.TestCase):
             self.assertEqual(page["load_acid"](Path(directory)), [])
         self.assertEqual(rows, [["Linux ARM64", shell, "Smoosh", f"{passed} of 3", str(2 - passed), "1", "1" * 12]
                                 for shell, passed in (("psh", 1), ("dash", 0), ("bash --posix", 1))])
-        data = {"commit": COMMIT, "mirror": None, "runs": [], "speed": [], "artifacts": [], "acid": rows}
+        data = {"commit": COMMIT, "runs": [], "speed": [], "artifacts": [], "acid": rows}
         sections = list(page["tables"](data, page["Core"](ROOT / "userland")))
         text = page["render_markdown"](data, sections)
         self.assertIn("| Linux ARM64 | dash | Smoosh | 0 of 3 |", text)
@@ -210,7 +210,7 @@ class ReleasePageTest(unittest.TestCase):
         class Core:
             commands, cases, root = ["renice"], {"renice": ["user", "rest"]}, self.base / "userland"
             host_data, unsafe = staticmethod(dict), {}
-        data = {"commit": COMMIT, "mirror": None, "runs": [mac, linux, guest], "speed": [], "artifacts": []}
+        data = {"commit": COMMIT, "runs": [mac, linux, guest], "speed": [], "artifacts": []}
         table, = [t for t in page["tables"](data, Core()) if t.title == "Privileged options on macOS"]
         self.assertTrue(table.summary)
         self.assertEqual(table.rows, [[mac.name, "renice", "-u", [linux.name, guest.name]]])
@@ -298,7 +298,6 @@ class ReleasePageTest(unittest.TestCase):
 
         def complete(manifest):
             run = manifest["runs"][2]
-            manifest["mirror"] = "4" * 40
             manifest["runs"] = [
                 {**run, "host": host, "arch": arch, "form": form, "published": True, "image": "sha256:" + "3" * 64}
                 for host, arch in hosts for form in ("bu", "individual")]

@@ -1,4 +1,5 @@
-//! Process and I/O support for Breenix userland commands.
+//! What the commands need from the system. It is the only crate with unsafe code,
+//! and it settles most differences between Linux, macOS, FreeBSD, and Breenix.
 
 /// Overwrite secret bytes or words even when the buffer is about to be freed.
 pub fn wipe<T: Copy + Default>(buffer: &mut [T]) {

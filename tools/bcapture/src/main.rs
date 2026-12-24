@@ -908,8 +908,8 @@ fn capture(
             // Docker serializes argv as JSON. Encode malformed arguments
             // before crossing that boundary. The wrapper restores each word.
             // Inetutils ping is IPv4-only, and traceroute prints numeric
-            // addresses by default. The board also asks for Linux's explicit
-            // spellings. Replay passes them through to our commands.
+            // addresses by default, so it takes neither of Linux's options
+            // for that. Replay passes them through to our commands.
             let mut args = container_args.as_slice();
             if case.env.contains_key("LOOPBACK_PEER")
                 && matches!(

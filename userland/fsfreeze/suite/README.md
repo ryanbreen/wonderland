@@ -14,7 +14,7 @@ extra operand, a path that cannot be opened, and one that is not a directory
 after its links are followed.
 
 Linux answers a thaw of `/proc` with EINVAL; Breenix answers EOPNOTSUPP for
-both requests on procfs (Breenix PR #4422), so `unfreeze-proc` differs there.
+both requests on procfs, so `unfreeze-proc` differs there.
 
 Host replay runs as an ordinary account: the cases that end before the
 request run there (`hosts.tsv`), and the others need root.

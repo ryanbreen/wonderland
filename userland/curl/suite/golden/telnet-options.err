@@ -1,0 +1,62 @@
+*   Trying 127.0.0.1:29481...
+* Connected to 127.0.0.1 (127.0.0.1) port 29481
+* RCVD DO TERM TYPE
+* SENT WILL TERM TYPE
+* RCVD DO NAWS
+* SENT WILL NAWS
+* SENT IAC SB 
+* NAWS
+* Width: 255 ; Height: 24
+* RCVD DO XDISPLOC
+* SENT WILL XDISPLOC
+* RCVD DO NEW-ENVIRON
+* SENT WILL NEW-ENVIRON
+* RCVD DO TIMING MARK
+* SENT WONT TIMING MARK
+* SENT WILL BINARY
+* SENT DO BINARY
+* SENT WILL SUPPRESS GO AHEAD
+* SENT DO SUPPRESS GO AHEAD
+* RCVD IAC SB 
+* TERM TYPE
+*  SEND
+*  ""
+* SENT IAC SB 
+* TERM TYPE
+*  IS
+*  "vt100"
+* RCVD IAC SB 
+* XDISPLOC
+*  SEND
+*  ""
+* SENT IAC SB 
+* XDISPLOC
+*  IS
+*  "h.test:0.0"
+* RCVD IAC SB 
+* NEW-ENVIRON
+*  SEND
+* SENT IAC SB 
+* NEW-ENVIRON
+*  IS
+*  
+* U
+* S
+* E
+* R
+*  = 
+* a
+* n
+* n
+* , 
+* A
+*  = 
+* b
+* ,
+* c
+* , 
+* D
+* RCVD DO TIMING MARK
+* SENT WONT TIMING MARK
+{ [212 bytes data]
+* shutting down connection #0

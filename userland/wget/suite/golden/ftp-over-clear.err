@@ -1,0 +1,48 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftps://127.0.0.1:29437/a
+           => ‘-’
+Connecting to 127.0.0.1:29437... connected.
+220 Fixture FTP server ready.
+--> AUTH TLS
+
+234 Go on.
+WARNING: The certificate of ‘127.0.0.1’ is not trusted.
+WARNING: The certificate of ‘127.0.0.1’ doesn't have a known issuer.
+Logging in as anonymous ... 
+--> USER anonymous
+
+331 Password required.
+--> PASS Turtle Power!
+
+230 Login successful.
+--> PBSZ 0
+
+200 OK.
+--> PROT C
+
+200 OK.
+--> SYST
+
+215 UNIX Type: L8
+--> PWD
+
+257 "/" is the current directory.
+--> TYPE I
+
+200 Type set to I.
+==> CWD not needed.
+--> SIZE a
+
+213 2
+--> PASV
+
+227 Entering Passive Mode (127,0,0,1,114,254).
+--> RETR a
+
+150 Opening data connection.
+Length: 2 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+226 Transfer complete.
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [2]
+

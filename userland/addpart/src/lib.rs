@@ -1,8 +1,8 @@
 //! addpart(8): tell the kernel that a disk has a partition, with BLKPG's add
-//! request (Breenix need K42). Breenix takes the request from root on a
-//! whole-disk node and refuses a number or range already taken (EBUSY). The
-//! disk itself is not written. Messages follow util-linux 2.41.6's addpart
-//! as observed in the pinned Fedora capture image.
+//! request. Breenix takes the request from root on a whole-disk node and
+//! refuses a number or range already taken (EBUSY). The disk itself is not
+//! written. Messages follow util-linux 2.41.6's addpart as observed in the
+//! pinned Fedora capture image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

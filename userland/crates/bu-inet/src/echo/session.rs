@@ -107,7 +107,15 @@ impl Session {
             // its own IP_RECVERR, IP_RECVTTL, and IP_RECVOPTS of ip(7).
             let queued: &[(i32, i32)] = &[(1, 29), (0, 11), (0, 12), (0, 6)];
             for &(level, option) in &queued[..if raw { 1 } else { 4 }] {
-                set_bytes(socket.as_fd(), level, option, &1i32.to_ne_bytes())?;
+                match set_bytes(socket.as_fd(), level, option, &1i32.to_ne_bytes()) {
+                    // ENOPROTOOPT: Breenix has no IP_RECVOPTS. Only a request
+                    // with options of its own needs those of the reply.
+                    Err(e)
+                        if (level, option) == (0, 6)
+                            && options.is_empty()
+                            && e.raw_os_error() == Some(92) => {}
+                    result => result?,
+                }
             }
             if !raw {
                 // The kernel chooses the identifier, by our wish if it can.

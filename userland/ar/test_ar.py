@@ -1,4 +1,4 @@
-"""Host checks for archive edits. Set AR to the built Breenix command."""
+"""Checks of archive edits. Set AR to the path of our built ar."""
 
 import json
 import os

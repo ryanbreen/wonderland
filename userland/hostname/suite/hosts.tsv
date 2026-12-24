@@ -5,6 +5,10 @@ boot	unsupported	privileged
 addresses-short	unsupported	privileged
 invalid	run	inherited-name
 addresses	run	unprivileged
+names	run	unprivileged
+names	query	inherited
+names	macos-unsupported	host lacks the facility
+names	freebsd-unsupported	host lacks the facility
 names-version	run	unprivileged
 names-addresses	run	unprivileged
 short	run	inherited-name

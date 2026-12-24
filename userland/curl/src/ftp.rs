@@ -4,7 +4,7 @@
 //! (or PASV), TYPE, and the transfer.
 use super::{
     connect::{self, Connection},
-    login, message, meter,
+    message, meter,
     options::Options,
     output::{How, FULL},
     report::Report,
@@ -65,6 +65,9 @@ struct Control<'a> {
     /// The host and the port of the URL.
     server: (&'a [u8], u16),
     id: u64,
+    /// Whether the server is the one of the user, and not one that a redirect
+    /// names.
+    own: bool,
     /// Whether the data connections have TLS too.
     private: bool,
     dump: &'a Mutex<Option<Box<dyn Write + Send>>>,
@@ -96,7 +99,7 @@ impl Control<'_> {
         tls::Peer {
             side: tls::Side::Server,
             inner: false,
-            own: true,
+            own: self.own,
             server: self.server,
             protocols: &[],
             sessions: &self.shared.sessions,
@@ -464,6 +467,7 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         shared: this.shared,
         server: (&url.host, url.port),
         id,
+        own: !this.away,
         private: false,
         dump: &plan.dump,
         code: 0,
@@ -502,7 +506,12 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
 }
 
 /// Log in, and give the directory of the user to %{ftp_entry_path}.
-fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Result<()> {
+fn enter(
+    opts: &Options,
+    login: Option<(Vec<u8>, Vec<u8>)>,
+    c: &mut Control,
+    info: &mut Report,
+) -> Result<()> {
     let implicit = info.scheme == Some("ftps");
     if implicit {
         c.cover(false, info)?;
@@ -529,7 +538,6 @@ fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Resul
             return Err(LEVEL);
         }
     }
-    let login = login::find(opts, url)?;
     let login = login.unwrap_or_else(|| (b"anonymous".to_vec(), b"ftp@example.com".to_vec()));
     let mut reply = c.send(b"USER", Some(&login.0))?;
     if reply[0] >= b'4' {
@@ -634,7 +642,8 @@ fn joined(names: &[Vec<u8>]) -> Vec<u8> {
 
 fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
     let opts = this.opts;
-    enter(opts, url, c, this.info)?;
+    let login = this.login(url)?;
+    enter(opts, login, c, this.info)?;
     // The time for connecting covers all of that.
     c.line.settle(opts, this.deadline);
     let (path, kind) = kind(url);
@@ -779,7 +788,7 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
         false,
     );
     c.finish(input.data);
-    this.info.size = this.sink.count;
+    this.info.size = written.get();
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
     if c.reply()?[0] != b'2' {
@@ -899,7 +908,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         None => c.finish(input.data),
         Some(_) => drop(input),
     }
-    let count = this.sink.count;
+    let count = written.get();
     this.info.size = count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     if limit == Some(count) {
@@ -971,26 +980,31 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     }
     let binary = !opts.has("use-ascii");
     let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
-    // A server gets a share of the time to connect, or of all the time, to send
-    // again what is lost. These shares are those of the original.
+    // The time to connect, or all the time, has room for some requests, and the
+    // server gets as long as one of them to send again what is lost. These shares
+    // are those of the original.
     let connecting = connect::patience(opts)?;
     let left = this
         .deadline
         .map(|end| end.saturating_duration_since(Instant::now()));
-    let left = left
-        .into_iter()
-        .fold(connecting, Duration::min)
-        .as_secs_f64()
-        .round() as u64;
+    let left = left.into_iter().fold(connecting, Duration::min);
+    let seconds = left.as_secs_f64().round() as u64;
+    let times = (seconds / 5).clamp(3, 50);
+    let wait = (seconds / times).max(1);
+    let patience = bu_tftp::Patience {
+        times: times as u32,
+        // The last request waits until the end.
+        wait: (left / times as u32 + Duration::from_millis(1)).max(Duration::from_secs(1)),
+        answer: Instant::now().checked_add(connecting),
+        end: this.deadline,
+    };
     let put = this.put;
     let terms = bu_tftp::Terms {
         block: match opts.number("tftp-blksize") {
             Some(size @ 8..) => size.min(65464) as u16,
             _ => 512,
         },
-        wait: (left as f64 / (left / 5).clamp(3, 50) as f64)
-            .round()
-            .max(1.0) as u64,
+        wait,
         size: if this.put { bytes.len() as u64 } else { 0 },
         // For an upload, the server says the size that it got.
         known: &|size| {
@@ -1000,15 +1014,22 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         },
     };
     let terms = Some(terms).filter(|_| !opts.has("tftp-no-options"));
+    // A server that says nothing for too long, before all the time is over.
+    let deadline = this.deadline;
+    let quiet = |error| match error {
+        TIME if deadline.is_none_or(|end| Instant::now() < end) => (28, "Timeout was reached"),
+        other => other,
+    };
     if this.put {
-        bu_tftp::put(&addresses, &name, binary, bytes, terms, this.deadline).map_err(tftp_error)?;
+        bu_tftp::put(&addresses, &name, binary, bytes, terms, patience)
+            .map_err(|e| quiet(tftp_error(e)))?;
         this.info.uploaded = bytes.len() as u64;
         return this.sink.finish();
     }
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let result = bu_tftp::get(&addresses, &name, binary, counted, terms, this.deadline);
-    this.info.size = this.sink.count;
-    result.map_err(|e| this.sink.cause(tftp_error(e)))?;
+    let result = bu_tftp::get(&addresses, &name, binary, counted, terms, patience);
+    this.info.size = written.get();
+    result.map_err(|e| this.sink.cause(quiet(tftp_error(e))))?;
     this.sink.finish()
 }

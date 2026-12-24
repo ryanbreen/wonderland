@@ -1,6 +1,6 @@
 //! The console font in setfont(8)'s files. bu-psf reads and writes the PSF
-//! container. Slot counts, row limits, and single u16 keys follow console
-//! contract §1.5.
+//! container. Slot counts, row limits, and single u16 keys are those of
+//! Breenix's console.
 use bu_psf::{Fault, Form};
 use bu_vt::font::Font;
 
@@ -53,7 +53,7 @@ pub fn text_map(data: &[u8], slots: usize) -> Result<Vec<[u16; 2]>> {
         }
         for word in words {
             // psfaddtable(1), TABLE FILE FORMAT. A composed glyph's
-            // components are not individual aliases (contract §1.5).
+            // components are not individual aliases.
             if word.contains(',') {
                 for part in word.split(',') {
                     unicode(part)?;

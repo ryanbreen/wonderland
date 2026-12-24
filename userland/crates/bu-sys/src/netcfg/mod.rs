@@ -51,7 +51,7 @@ const INTERFACE: [u32; 15] = [
     0x8933, // SIOCGIFINDEX
     0x8942, // SIOCGIFTXQLEN
 ];
-/// Breenix's device-private DHCP requests (K33): start and renew. Their
+/// Breenix's device-private DHCP requests: start and renew. Their
 /// numbers are in SIOCDEVPRIVATE's range, which means something else to
 /// every other kernel's drivers.
 const DHCP: [u32; 2] = [0x89f0, 0x89f1];

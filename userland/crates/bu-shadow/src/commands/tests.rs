@@ -701,8 +701,8 @@ fn recoverable(root: &Path, want: &[Vec<u8>], context: &str) {
     }
 }
 
-/// The review's case is a failed lookup of the writer's PID file. This fails
-/// each step of recovery and release, once and from there on.
+/// Fails each step of recovery and release, once and from there on. The lookup
+/// of the writer's PID file is one of them.
 #[test]
 fn an_error_at_any_step_of_recovery_loses_nothing() {
     use Stopped::*;
@@ -909,8 +909,8 @@ fn missed(root: &Path, nth: usize) -> (ac::Result<()>, bool) {
     (done, at < nth)
 }
 
-/// The review's case: the writer is killed, its cleaner cannot undo the edit,
-/// and then `publishing` is deleted, or its lookup returns ENOENT.
+/// The writer is killed, its cleaner cannot undo the edit, and then
+/// `publishing` is deleted, or its lookup returns ENOENT.
 #[test]
 fn a_published_file_without_the_marker_is_refused() {
     let mut wrong = Vec::new();
@@ -971,7 +971,7 @@ fn a_published_file_without_the_marker_is_refused() {
     assert!(half > 0);
 }
 
-/// Issue #4215: the state file and both new contents are deleted by hand, and
+/// The state file and both new contents are deleted by hand, and
 /// the old gshadow is the start of the published one.
 #[test]
 fn a_published_file_with_only_the_originals_left_is_refused() {
@@ -1086,7 +1086,7 @@ fn a_file_that_a_lookup_misses_loses_nothing() {
 }
 
 #[test]
-fn wave8_batch_cost_and_opaque_bytes() {
+fn batch_cost_and_opaque_bytes() {
     let root = tree("batch-cost", false);
     for (cmd, data) in [
         (
@@ -1110,7 +1110,7 @@ fn wave8_batch_cost_and_opaque_bytes() {
 }
 
 #[test]
-fn wave8_roundtrip_without_a_previous_private_table() {
+fn roundtrip_without_a_previous_private_table() {
     let root = tree("roundtrip", true);
     for (tool, file, original) in [
         ("pw", "passwd", &b"ann:!:1:10:opaque\xff:/:/bin/sh\n"[..]),
@@ -1169,7 +1169,7 @@ fn system_accounts_omit_the_regular_maximum_age() {
 }
 
 #[test]
-fn wave8_pwunconv_preserves_live_login() {
+fn pwunconv_preserves_live_login() {
     let root = tree("live-unconv", true);
     let result = convert::run(&root, "pwunconv", true);
     assert_eq!(
@@ -1181,7 +1181,7 @@ fn wave8_pwunconv_preserves_live_login() {
 }
 
 #[test]
-fn wave8_pwunconv_offline_diagnosis() {
+fn pwunconv_offline_diagnosis() {
     let root = tree("offline-unconv", true);
     convert::run(&root, "pwunconv", false).unwrap();
     assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());

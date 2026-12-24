@@ -1,6 +1,6 @@
 # Microsoft Learn, United States-Dvorak Keyboard
 # https://learn.microsoft.com/en-us/globalization/keyboards/kbddv
-# Set 1 positions, modifier weights and Meta bytes: Breenix console contract §9.3.
+# Key positions are set 1 scancodes. Modifier weights and Meta bytes are the Breenix console's.
 include "pc.map"
 keycode 100 = Alt
 keycode 2 = U+0031 U+0021 U+0031 U+0021 U+0031 U+0021 U+0031 U+0021 0xdc31 0xdc21 0xdc31 0xdc21 0xdc31 0xdc21 0xdc31 0xdc21

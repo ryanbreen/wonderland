@@ -2,7 +2,7 @@
   "format": 1,
   "program": "setvtrgb",
   "binary": "setvtrgb",
-  "provenance": "setvtrgb(8), ioctl_kd(2) (PIO_CMAP), and Breenix's K58.",
+  "provenance": "setvtrgb(8) and ioctl_kd(2) (PIO_CMAP).",
   "cases": [
     {"id": "decimal", "argv": ["colours.rgb"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "fixture": "colours"},
     {"id": "hexadecimal", "argv": ["colours.hex"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "fixture": "colours"},

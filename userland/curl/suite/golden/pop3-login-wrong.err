@@ -1,0 +1,16 @@
+*   Trying 127.0.0.1:29474...
+* Connected to 127.0.0.1 (127.0.0.1) port 29474
+< +OK ready
+> CAPA
+< +OK here
+< TOP
+< UIDL
+< USER
+< .
+> USER ann
+< +OK
+> PASS no
+< -ERR what?
+* Access denied. -
+* closing connection #0
+{prog}: (67) Access denied. -

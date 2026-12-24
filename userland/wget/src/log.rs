@@ -53,8 +53,8 @@ impl Options {
     pub fn always(&self, text: Arguments<'_>) {
         self.draw(&harmless(&text.to_string()))
     }
-    /// The same for a bar, which rewrites its own row. No one is left to tell if
-    /// it fails.
+    /// The same for a bar, which rewrites its own row. A reader of the log that
+    /// goes away ends the program, and a full disk under the log does not.
     pub fn draw(&self, text: &str) {
         if self.log.muted.get() {
             return;
@@ -63,10 +63,13 @@ impl Options {
         if let Some(mut copy) = self.log.copy.as_ref() {
             let _ = copy.write_all(text);
         }
-        let _ = match &self.log.file {
+        let result = match &self.log.file {
             Some(file) => (&*file).write_all(text),
             None => io::stderr().lock().write_all(text),
         };
+        if result.is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe) {
+            std::process::exit(1)
+        }
     }
     /// What only a run without -q and -nv says.
     pub fn say(&self, text: Arguments<'_>) {
@@ -77,6 +80,12 @@ impl Options {
     /// What only -q hides.
     pub fn note(&self, text: Arguments<'_>) {
         if !self.quiet {
+            self.always(text)
+        }
+    }
+    /// What -d adds, also to -q.
+    pub fn trace(&self, text: Arguments<'_>) {
+        if self.debug {
             self.always(text)
         }
     }

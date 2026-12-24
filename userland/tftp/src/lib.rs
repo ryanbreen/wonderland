@@ -1,6 +1,6 @@
 //! TFTP command mode and interactive transfers.
 #![forbid(unsafe_code)]
-use bu_tftp::Refused;
+use bu_tftp::{Patience, Refused};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -79,9 +79,9 @@ impl Client {
                     }
                 };
                 let result = if *verb == b"get" {
-                    bu_tftp::get(&self.remote, src, self.binary, file, None, None)
+                    bu_tftp::get(&self.remote, src, self.binary, file, None, Patience::default())
                 } else {
-                    bu_tftp::put(&self.remote, dest, self.binary, file, None, None)
+                    bu_tftp::put(&self.remote, dest, self.binary, file, None, Patience::default())
                 };
                 if let Err(e) = result {
                     let Some(refused) = e.get_ref().and_then(|d| d.downcast_ref::<Refused>())

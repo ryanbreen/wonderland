@@ -1,0 +1,8 @@
+* LIST (\HasNoChildren) "/" INBOX
+* LIST () "/" "a b"
+* XLOG <A001 CAPABILITY>
+* XLOG <A002 AUTHENTICATE DIGEST-MD5>
+* XLOG <(the right digest)>
+* XLOG <>
+* XLOG <A003 LIST \"\" *>
+* XLOG <A004 XLOG>

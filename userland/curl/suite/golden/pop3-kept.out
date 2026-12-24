@@ -1,0 +1,11 @@
+Subject: one
+From: bob@b.test
+
+First.
+Subject: two
+
+A004 OK done
+* 1 FETCH ()
+.
+..
+Last.

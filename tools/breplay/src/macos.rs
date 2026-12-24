@@ -187,7 +187,12 @@ pub fn command(
             // A client can also let the server connect to it.
             profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:*"))"#);
         }
-        if program == "curl" && case.id == "site-local-port" {
+        if program == "curl" && case.id == "refused-tftp" {
+            // Waiting for a reply needs the right to receive one.
+            profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
+            profile.push_str(r#"(allow network-inbound (local udp "localhost:*"))"#);
+        }
+        if matches!((program, &case.id[..]), ("curl", "site-local-port") | ("wget", "web-bound")) {
             profile.push_str(r#"(allow network-bind (local tcp "*:*"))"#);
         }
         if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {

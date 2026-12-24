@@ -1,0 +1,28 @@
+220 ready
+250 ok
+501 DEFINE ! word
+221 bye
+220 ready
+250 ok
+501 DEFINE db a\\ b\\\"
+221 bye
+220 ready
+250 ok
+501 MATCH db exact it\\\\
+221 bye
+220 ready
+250 ok
+501 MATCH db . default
+221 bye
+220 ready
+250 ok
+501 show info db
+221 bye
+220 ready
+250 ok
+501 help
+221 bye
+220 ready
+250 ok
+501 
+221 bye

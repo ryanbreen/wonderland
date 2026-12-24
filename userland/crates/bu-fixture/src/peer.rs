@@ -4,11 +4,14 @@
 mod advisory;
 mod clients;
 mod download;
+mod early;
 mod mail;
+mod mailbox;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
 mod site;
+mod socket;
 mod submission;
 mod web;
 use std::{
@@ -156,14 +159,24 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         // This one has TLS 1.2 without the extensions that make it safer.
         ("wget", id) if id.starts_with("web-bare") => 29441,
         ("curl" | "wget", id) if id.starts_with("web-") => 29433,
-        ("curl", id) if id.starts_with("ftp-over-") => COVERED,
-        ("curl", id) if id.starts_with("ftp-implicit-") => SECURE,
+        ("curl" | "wget", id) if id.starts_with("ftp-over-") => COVERED,
+        ("curl" | "wget", id) if id.starts_with("ftp-implicit-") => SECURE,
         ("curl" | "wget", id) if id.starts_with("ftp-") => FILES,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 29405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
         ("curl", id) if id.starts_with("smtp-") => 29470,
         ("curl", id) if id.starts_with("smtps-") => 29471,
+        ("curl", id) if id.starts_with("imap-") => 29472,
+        ("curl", id) if id.starts_with("imaps-") => 29473,
+        ("curl", id) if id.starts_with("pop3-") => 29474,
+        ("curl", id) if id.starts_with("pop3s-") => 29475,
+        ("curl", id) if id.starts_with("ws-") => 29476,
+        ("curl", id) if id.starts_with("wss-") => 29477,
+        ("curl", id) if id.starts_with("dict-") => 29478,
+        ("curl", id) if id.starts_with("gopher-") => 29479,
+        ("curl", id) if id.starts_with("gophers-") => 29480,
+        ("curl", id) if id.starts_with("telnet-") => 29481,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
@@ -221,7 +234,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453 | 29454 | 29470..=29471)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453 | 29454 | 29470..=29481)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -254,7 +267,7 @@ impl Peer {
                     29410 => bu_tls::fixture::serve_retry(stream, 32).map(drop),
                     29363..=29365 => submission::ftp(stream, port),
                     29451 => submission::ftp_remove(stream),
-                    29470..=29471 => mail::serve(stream, &listener, &id),
+                    29470..=29481 => mail::serve(stream, &listener, &id),
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
                     29366..=29368 => submission::smtp(stream, port),

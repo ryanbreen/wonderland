@@ -1,5 +1,5 @@
-//! The live `/etc` is the v2 shared binding of `/.breenix-shared/etc`.
-//! Keep account updates in that binding rather than a second copy or a generation factory tree.
+//! The account files under `/etc`, or under the tree that -R names: their
+//! locks, their owners and modes, and replacing them whole.
 use crate::{home_path, parse};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};

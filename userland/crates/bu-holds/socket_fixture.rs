@@ -1,7 +1,7 @@
 use super::fixture::Fixture;
 use std::{fs, net::Ipv4Addr, os::unix::fs::symlink};
 
-// K23 rows (kernel/src/net/socket_rows.rs). Only readable socket links can
+// Rows of the socket tables in proc_pid_net(5). Only readable socket links can
 // identify holders, even if a different descriptor has the same inode.
 pub fn sockets(name: &str) -> Fixture {
     let f = Fixture::new(name);

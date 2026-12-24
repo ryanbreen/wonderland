@@ -1,6 +1,6 @@
 //! mapscrn(8): load the console's screen map, the table that turns the bytes
 //! a program writes into the characters the console shows. A direct map goes
-//! in with PIO_SCRNMAP (Breenix's K59), a map to Unicode with PIO_UNISCRNMAP;
+//! in with PIO_SCRNMAP, a map to Unicode with PIO_UNISCRNMAP;
 //! -o saves the map in use first, read with GIO_SCRNMAP and GIO_UNISCRNMAP.
 //! The console is looked up before anything else, as the reference does.
 //!
