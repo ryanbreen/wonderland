@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "left",
+      "text": "\na\nb:\nc:1\n"
+    },
+    {
+      "kind": "file",
+      "path": "right",
+      "text": "\nx\n:1:2\n"
+    }
+  ]
+}

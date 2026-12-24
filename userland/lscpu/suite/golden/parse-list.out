@@ -1,0 +1,8 @@
+# The following is the parsable format, which can be fed to other
+# programs. Each different item in every column has an unique ID
+# starting usually from zero.
+# CACHE,CPU,DRAWER,Book,Polarization,Configured
+,0,0,0,H,Y
+,1,0,0,VL,Y
+,2,0,1,VM,Y
+,3,0,1,U,N

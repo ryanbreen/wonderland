@@ -1,0 +1,17 @@
+Architecture:        aarch64
+Address sizes:       39 bits physical, 48 bits virtual
+Byte Order:          Little Endian
+CPU(s):              4
+On-line CPU(s) list: 0-3
+Vendor ID:           GenuineIntel
+Model name:          Test(R) Processor 9000 @ 3.00GHz
+CPU family:          6
+Model:               151
+Thread(s) per core:  1
+Core(s) per socket:  1
+Socket(s) per book:  2
+Book(s) per drawer:  2
+Drawer(s):           1
+Stepping:            2
+BogoMIPS:            5990.40
+Flags:               fpu

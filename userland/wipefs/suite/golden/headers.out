@@ -1,0 +1,5 @@
+DEVICE OFFSET LENGTH TYPE        USAGE           UUID                                 LABEL
+luks2  0x0    6      crypto_LUKS crypto          11111111-2222-3333-4444-555555555555 llabel
+xfs    0x0    4      xfs         filesystem      11111111-2222-3333-4444-555555555555 xlabel
+ntfs   0x3    8      ntfs        filesystem      0901B41C3A317AE1                     nlabel
+ntfs   0x1fe  2      dos         partition-table                                      

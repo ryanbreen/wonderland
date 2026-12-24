@@ -7,16 +7,14 @@
 #![forbid(unsafe_code)]
 use bu_intarg::Bad;
 use bu_opt::{Arg::*, Spec};
+use bu_loop::{standard, Device, Kernel, Loops, Refused, System};
 use bu_sys::loopdev::{self, Setup, Status};
 use bu_table::{Column, Format, Table};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, OpenOptions},
+    fs,
     io::{self, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
-    },
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -124,273 +122,53 @@ Options:
 Columns:
 ";
 
-/// Why a device could not be set up.
-pub enum Refused {
-    /// The device or the backing file did not open.
-    Open(io::Error),
-    /// The kernel refused the pair.
-    Attach(io::Error),
-}
-
-/// What the command asks of the kernel. Paths are the system's own.
-pub trait Kernel {
-    fn status(&mut self, device: &Path) -> io::Result<Status>;
-    fn attach(&mut self, device: &Path, file: &Path, setup: &Setup) -> Result<(), Refused>;
-    fn detach(&mut self, device: &Path) -> io::Result<()>;
-    fn refresh_size(&mut self, device: &Path) -> io::Result<()>;
-    fn set_sector_size(&mut self, device: &Path, bytes: u64) -> io::Result<()>;
-    fn set_direct_io(&mut self, device: &Path, on: bool) -> io::Result<()>;
-    /// The number of an unused device.
-    fn free_device(&mut self) -> io::Result<u32>;
-    /// Make the device with this number, unless it exists.
-    fn add_device(&mut self, number: u32) -> io::Result<()>;
-}
-
-struct System;
-
-fn control() -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).open("/dev/loop-control")
-}
-
-impl Kernel for System {
-    fn status(&mut self, device: &Path) -> io::Result<Status> {
-        loopdev::status(&File::open(device)?)
-    }
-    fn attach(&mut self, device: &Path, file: &Path, setup: &Setup) -> Result<(), Refused> {
-        let mut setup = setup.clone();
-        let mut open = OpenOptions::new();
-        open.read(true);
-        if setup.flags & loopdev::DIRECT_IO != 0 {
-            open.custom_flags(loopdev::OPEN_DIRECT);
+/// `NAME: [DEVICE]:INODE (FILE), offset N, sizelimit N`, or nothing for a
+/// device without a file.
+fn line(device: &Device) -> Option<Vec<u8>> {
+    let mut line = [&device.name(), &b": ["[..]].concat();
+    let file = device.file()?;
+    let id = |status: &Status| format!("{:04}]:{}", status.device, status.inode);
+    line.extend(device.status.as_ref().map_or("]:".into(), id).as_bytes());
+    line.extend([&b" ("[..], &file, b")"].concat());
+    for (name, value) in [("offset", device.offset()), ("sizelimit", device.size_limit())] {
+        if let Some(value) = value.filter(|value| *value != 0) {
+            line.extend(format!(", {name} {value}").as_bytes());
         }
-        let writable = setup.flags & loopdev::READ_ONLY == 0;
-        let file = match open.clone().write(writable).open(file) {
-            // A file that takes no writes makes a read-only device.
-            Err(e) if writable && matches!(e.kind(), io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied) => {
-                setup.flags |= loopdev::READ_ONLY;
-                open.open(file)
-            }
-            opened => opened,
-        }
-        .map_err(Refused::Open)?;
-        let device = OpenOptions::new().read(true).write(true).open(device).map_err(Refused::Open)?;
-        loopdev::attach(&device, &file, &setup).map_err(Refused::Attach)
     }
-    fn detach(&mut self, device: &Path) -> io::Result<()> {
-        loopdev::detach(&File::open(device)?)
-    }
-    fn refresh_size(&mut self, device: &Path) -> io::Result<()> {
-        loopdev::refresh_size(&File::open(device)?)
-    }
-    fn set_sector_size(&mut self, device: &Path, bytes: u64) -> io::Result<()> {
-        loopdev::set_sector_size(&File::open(device)?, bytes)
-    }
-    fn set_direct_io(&mut self, device: &Path, on: bool) -> io::Result<()> {
-        loopdev::set_direct_io(&File::open(device)?, on)
-    }
-    fn free_device(&mut self) -> io::Result<u32> {
-        loopdev::free_device(&control()?)
-    }
-    fn add_device(&mut self, number: u32) -> io::Result<()> {
-        loopdev::add_device(&control()?, number)
-    }
+    line.push(b'\n');
+    Some(line)
 }
 
-/// The `loopN` in a device's name, and its number.
-fn number(device: &Path) -> Option<(&str, u32)> {
-    let name = device.file_name()?.to_str()?;
-    let digits = name.strip_prefix("loop")?;
-    let plain = digits.bytes().all(|b| b.is_ascii_digit()) && (digits == "0" || !digits.starts_with('0'));
-    Some((name, digits.parse().ok().filter(|_| plain)?))
-}
-
-/// The same for a device in /dev alone. A path that ends in `loop0` elsewhere
-/// can lead to any device.
-fn standard(device: &Path) -> Option<(&str, u32)> {
-    number(device).filter(|_| device.parent() == Some(Path::new("/dev")))
-}
-
-/// A device name on the command line: `loop0` is /dev/loop0, and a path is
-/// itself.
-fn device_path(name: &OsStr) -> PathBuf {
-    if name.as_bytes().contains(&b'/') { name.into() } else { Path::new("/dev").join(name) }
-}
-
-/// The system whose `/sys` and `/dev` are under `root`.
-struct Loops<'a> {
-    root: &'a Path,
-    kernel: &'a mut dyn Kernel,
-}
-
-/// One device with the values read so far.
-struct Device {
-    path: PathBuf,
-    /// Its directory under /sys/block, when there is one.
-    sys: Option<PathBuf>,
-    /// The kernel has the device, but /dev does not.
-    lost: bool,
-    status: Option<Status>,
-}
-
-impl Loops<'_> {
-    fn under(&self, path: &Path) -> PathBuf {
-        path.strip_prefix("/").map_or_else(|_| path.into(), |path| self.root.join(path))
-    }
-
-    fn device(&mut self, path: PathBuf) -> Device {
-        let node = fs::metadata(self.under(&path)).ok();
-        let sys = match standard(&path) {
-            Some((name, _)) => self.root.join("sys/block").join(name),
-            // A device node with another name or in another place.
-            None => {
-                let id = node.as_ref().filter(|node| node.file_type().is_block_device()).map(MetadataExt::rdev);
-                let (major, minor) = bu_mount::device(id.unwrap_or(0));
-                self.root.join(format!("sys/dev/block/{major}:{minor}"))
-            }
-        };
-        let sys = Some(sys).filter(|sys| sys.join("dev").exists());
-        let status = self.kernel.status(&path).ok();
-        Device { lost: node.is_none() && sys.is_some(), path, sys, status }
-    }
-
-    /// The devices in use, in order of their numbers.
-    fn used(&mut self) -> Vec<Device> {
-        let mut numbers: Vec<u32> = ["sys/block", "dev"]
-            .iter()
-            .filter_map(|dir| fs::read_dir(self.root.join(dir)).ok())
-            .flatten()
-            .filter_map(|entry| Some(number(Path::new(&entry.ok()?.file_name()))?.1))
-            .collect();
-        numbers.sort_unstable();
-        numbers.dedup();
-        let mut found = Vec::new();
-        for n in numbers {
-            let device = self.device(format!("/dev/loop{n}").into());
-            if device.file().is_some() {
-                found.push(device);
-            }
-        }
-        found
-    }
-
-    /// The first device not in use.
-    fn free(&mut self) -> io::Result<PathBuf> {
-        let number = match self.kernel.free_device() {
-            // Without a control device, look for a gap in the devices in use.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let used = self.used();
-                (0..).find(|n| !used.iter().any(|device| number(&device.path).is_some_and(|(_, m)| m == *n))).unwrap_or(0)
-            }
-            found => found?,
-        };
-        Ok(format!("/dev/loop{number}").into())
-    }
-
-    /// The devices whose backing file is `file`.
-    fn of_file(&mut self, file: &Path) -> Vec<Device> {
-        let real = fs::canonicalize(file).ok();
-        let node = fs::metadata(file).ok();
-        let mut found = self.used();
-        found.retain(|device| match (&device.status, &node) {
-            (Some(status), Some(node)) => (status.device, status.inode) == (node.dev(), node.ino()),
-            _ => device.file().is_some_and(|name| {
-                let name = Path::new(OsStr::from_bytes(&name)).to_owned();
-                name == file || Some(&name) == real.as_ref()
-            }),
-        });
-        found
-    }
-}
-
-impl Device {
-    fn attribute(&self, name: &str) -> Option<Vec<u8>> {
-        let mut text = fs::read(self.sys.as_ref()?.join(name)).ok()?;
-        if text.ends_with(b"\n") {
-            text.pop();
-        }
-        Some(text)
-    }
-
-    fn number(&self, name: &str, from_status: impl Fn(&Status) -> u64) -> Option<u64> {
-        let text = self.attribute(name).and_then(|text| String::from_utf8(text).ok()?.trim().parse().ok());
-        text.or_else(|| self.status.as_ref().map(from_status))
-    }
-
-    /// The backing file. A device without one is not in use.
-    fn file(&self) -> Option<Vec<u8>> {
-        // Without sysfs, the reference string holds the start of the name.
-        self.attribute("loop/backing_file").or_else(|| self.status.as_ref().map(|status| status.reference.clone()))
-    }
-    fn offset(&self) -> Option<u64> {
-        self.number("loop/offset", |status| status.offset)
-    }
-    fn size_limit(&self) -> Option<u64> {
-        self.number("loop/sizelimit", |status| status.size_limit)
-    }
-
-    fn flag(&self, name: &str, flag: u32) -> bool {
-        self.number(name, |status| (status.flags & flag).into()).is_some_and(|value| value != 0)
-    }
-
-    fn name(&self) -> Vec<u8> {
-        let mut name = self.path.as_os_str().as_bytes().to_vec();
-        if self.lost {
-            name.extend(b" (lost)");
-        }
-        name
-    }
-
-    /// `NAME: [DEVICE]:INODE (FILE), offset N, sizelimit N`, or nothing for a
-    /// device without a file.
-    fn line(&self) -> Option<Vec<u8>> {
-        let mut line = [&self.name(), &b": ["[..]].concat();
-        let file = self.file()?;
-        let id = |status: &Status| format!("{:04}]:{}", status.device, status.inode);
-        line.extend(self.status.as_ref().map_or("]:".into(), id).as_bytes());
-        line.extend([&b" ("[..], &file, b")"].concat());
-        for (name, value) in [("offset", self.offset()), ("sizelimit", self.size_limit())] {
-            if let Some(value) = value.filter(|value| *value != 0) {
-                line.extend(format!(", {name} {value}").as_bytes());
-            }
-        }
-        line.push(b'\n');
-        Some(line)
-    }
-
-    fn cell(&self, column: &str, padded: bool) -> Vec<u8> {
-        let status = self.status.as_ref();
-        let pair = |(major, minor): (u64, u64)| match padded {
-            true => format!("{major:>3}:{minor:<3}"),
-            false => format!("{major}:{minor}"),
-        };
-        let back = status.map(|status| bu_mount::device(status.device));
-        let own = || {
-            let text = String::from_utf8(self.attribute("dev")?).ok()?;
-            let (major, minor) = text.trim().split_once(':')?;
-            Some((major.parse().ok()?, minor.parse().ok()?))
-        };
-        let flag = |on: bool| Some(u8::from(on).to_string());
-        let text = match column {
-            "NAME" => return self.name(),
-            "BACK-FILE" => return self.file().unwrap_or_default(),
-            "REF" => return status.map(|status| status.reference.clone()).unwrap_or_default(),
-            "BACK-INO" => status.map(|status| status.inode.to_string()),
-            "BACK-MAJ:MIN" => back.map(pair),
-            "BACK-MAJ" => back.map(|(major, _)| major.to_string()),
-            "BACK-MIN" => back.map(|(_, minor)| minor.to_string()),
-            "MAJ:MIN" => own().map(pair),
-            "MAJ" => own().map(|(major, _)| major.to_string()),
-            "MIN" => own().map(|(_, minor)| minor.to_string()),
-            "OFFSET" => self.offset().map(|value| value.to_string()),
-            "SIZELIMIT" => self.size_limit().map(|value| value.to_string()),
-            "AUTOCLEAR" => flag(self.flag("loop/autoclear", loopdev::AUTOCLEAR)),
-            "PARTSCAN" => flag(self.flag("loop/partscan", loopdev::PARTSCAN)),
-            "DIO" => flag(self.flag("loop/dio", loopdev::DIRECT_IO)),
-            "RO" => flag(self.flag("ro", loopdev::READ_ONLY)),
-            _ => self.attribute("queue/logical_block_size").map(|text| String::from_utf8_lossy(&text).into_owned()),
-        };
-        text.unwrap_or_default().into_bytes()
-    }
+/// What the table shows of a device.
+fn cell(device: &Device, column: &str, padded: bool) -> Vec<u8> {
+    let status = device.status.as_ref();
+    let pair = |(major, minor): (u64, u64)| match padded {
+        true => format!("{major:>3}:{minor:<3}"),
+        false => format!("{major}:{minor}"),
+    };
+    let back = status.map(|status| bu_mount::device(status.device));
+    let own = || device.id();
+    let flag = |on: bool| Some(u8::from(on).to_string());
+    let text = match column {
+        "NAME" => return device.name(),
+        "BACK-FILE" => return device.file().unwrap_or_default(),
+        "REF" => return status.map(|status| status.reference.clone()).unwrap_or_default(),
+        "BACK-INO" => status.map(|status| status.inode.to_string()),
+        "BACK-MAJ:MIN" => back.map(pair),
+        "BACK-MAJ" => back.map(|(major, _)| major.to_string()),
+        "BACK-MIN" => back.map(|(_, minor)| minor.to_string()),
+        "MAJ:MIN" => own().map(pair),
+        "MAJ" => own().map(|(major, _)| major.to_string()),
+        "MIN" => own().map(|(_, minor)| minor.to_string()),
+        "OFFSET" => device.offset().map(|value| value.to_string()),
+        "SIZELIMIT" => device.size_limit().map(|value| value.to_string()),
+        "AUTOCLEAR" => flag(device.flag("loop/autoclear", loopdev::AUTOCLEAR)),
+        "PARTSCAN" => flag(device.flag("loop/partscan", loopdev::PARTSCAN)),
+        "DIO" => flag(device.flag("loop/dio", loopdev::DIRECT_IO)),
+        "RO" => flag(device.flag("ro", loopdev::READ_ONLY)),
+        _ => device.attribute("queue/logical_block_size").map(|text| String::from_utf8_lossy(&text).into_owned()),
+    };
+    text.unwrap_or_default().into_bytes()
 }
 
 /// A message without the command's name, or None to fail in silence.
@@ -492,12 +270,12 @@ impl<'a> Options<'a> {
                 None => columns(OsStr::new(&DEFAULT.join(",")))?,
             };
             let padded = self.format == Format::Table;
-            let row = |device: &Device| columns.iter().map(|column| device.cell(column.name, padded)).collect();
+            let row = |device: &Device| columns.iter().map(|column| cell(device, column.name, padded)).collect();
             let rows = devices.iter().map(row).collect();
-            let table = Table { name: "loopdevices", columns, rows, tree: None };
+            let table = Table { name: "loopdevices", columns, rows, ..Table::default() };
             table.print(out, self.format, !self.has("noheadings"))
         } else {
-            devices.iter().filter_map(Device::line).try_for_each(|line| out.write_all(&line))
+            devices.iter().filter_map(line).try_for_each(|line| out.write_all(&line))
         };
         written.map_err(|e| Some(format!("write error: {}", reason(&e))))
     }
@@ -521,7 +299,7 @@ impl Work<'_> {
         self.complain(message);
         let device = self.loops.device(path.into());
         if device.lost {
-            let id = String::from_utf8_lossy(&device.cell("MAJ:MIN", false)).into_owned();
+            let id = String::from_utf8_lossy(&cell(&device, "MAJ:MIN", false)).into_owned();
             let name = path.display();
             self.complain(&format!("device node {name} ({id}) is lost. You may use mknod(1) to recover it."));
         }
@@ -541,23 +319,18 @@ impl Work<'_> {
     /// The device to use for `file` under --nooverlap: one that shows exactly
     /// this data, or None for a new one.
     fn without_overlap(&mut self, o: &Options<'_>, file: &OsStr, find: bool) -> Result<Option<PathBuf>, Failure> {
-        let end = |start: u64, limit: u64| if limit == 0 { u64::MAX } else { start.saturating_add(limit) };
-        let (start, limit) = (o.offset.unwrap_or(0), o.size_limit.unwrap_or(0));
-        for device in self.loops.of_file(Path::new(file)) {
-            let (other, its_limit) = (device.offset().unwrap_or(0), device.size_limit().unwrap_or(0));
-            if start >= end(other, its_limit) || other >= end(start, limit) {
-                continue;
-            }
-            if find && (start, limit) == (other, its_limit) {
-                if o.has("read-only") && !device.flag("ro", loopdev::READ_ONLY) {
-                    let (file, device) = (file.to_string_lossy(), device.path.display());
-                    return fail(format!("{file}: {device} shows this data, but is not read-only"));
-                }
-                return Ok(Some(device.path));
-            }
-            return fail(format!("{}: overlapping loop device exists", file.to_string_lossy()));
+        let part = (o.offset.unwrap_or(0), o.size_limit.unwrap_or(0));
+        let Some(device) = self.loops.overlapping(Path::new(file), part.0, part.1).into_iter().next() else {
+            return Ok(None);
+        };
+        let file = file.to_string_lossy();
+        if !find || device.part() != part {
+            return fail(format!("{file}: overlapping loop device exists"));
         }
-        Ok(None)
+        if o.has("read-only") && !device.flag("ro", loopdev::READ_ONLY) {
+            return fail(format!("{file}: {} shows this data, but is not read-only", device.path.display()));
+        }
+        Ok(Some(device.path))
     }
 
     fn set_up(&mut self, o: &Options<'_>, device: Option<PathBuf>, file: &OsStr) -> Result<(), Failure> {
@@ -607,7 +380,7 @@ impl Work<'_> {
             };
             tries -= 1;
             match self.loops.kernel.attach(&device, Path::new(file), &setup) {
-                Ok(()) => break device,
+                Ok(_) => break device,
                 Err(Refused::Attach(e)) if find && tries > 0 && e.kind() == io::ErrorKind::ResourceBusy => {}
                 Err(refused) => {
                     let (name, e) = match refused {
@@ -676,7 +449,7 @@ impl Work<'_> {
         match action {
             Some("detach") => {
                 for device in o.detach.iter().chain(operands) {
-                    done &= self.request(&device_path(device), "detach", |kernel, path| kernel.detach(path));
+                    done &= self.request(&bu_loop::path(device), "detach", |kernel, path| kernel.detach(path));
                 }
             }
             Some("detach-all") => {
@@ -685,7 +458,7 @@ impl Work<'_> {
                 }
             }
             Some("set-capacity") => {
-                let device = device_path(o.capacity.unwrap_or_default());
+                let device = bu_loop::path(o.capacity.unwrap_or_default());
                 done = self.request(&device, "set capacity", |kernel, path| kernel.refresh_size(path));
             }
             Some("associated") => {
@@ -705,7 +478,7 @@ impl Work<'_> {
             },
             _ => match operands {
                 [device] if action.is_none() => {
-                    let path = device_path(device);
+                    let path = bu_loop::path(device);
                     if o.sector_size.is_some() || o.direct_io.is_some() {
                         if let Some(on) = o.direct_io {
                             done = self.request(&path, "set direct io", |kernel, path| kernel.set_direct_io(path, on));
@@ -722,7 +495,7 @@ impl Work<'_> {
                         o.show(&[device], o.table(), self.out)?;
                     }
                 }
-                [device, file, ..] if action.is_none() => self.set_up(o, Some(device_path(device)), file)?,
+                [device, file, ..] if action.is_none() => self.set_up(o, Some(bu_loop::path(device)), file)?,
                 _ => {
                     let devices = self.loops.used();
                     o.show(&devices, list || o.table(), self.out)?;

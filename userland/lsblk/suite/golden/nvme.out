@@ -1,0 +1,2 @@
+NAME    TYPE MODEL    SERIAL REV TRAN   RQ-SIZE MQ
+nvme0n1 disk FAST_256 NV-1       nvme            1

@@ -39,6 +39,7 @@
     {"id": "ctype-utf8", "argv": ["-lwmcL", "source"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "ctype"},
     {"id": "source-c", "argv": ["source"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ctype"},
     {"id": "separators", "argv": ["-w", "-m"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "cut-character", "argv": ["-w"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "cut-character", "argv": ["-w"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "list-directory", "argv": ["--files0-from=."], "source": "gnu"}
   ]
 }

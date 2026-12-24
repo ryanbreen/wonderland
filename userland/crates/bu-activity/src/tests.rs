@@ -166,6 +166,18 @@ ram0             3.00     30.00     0.00   0.00    0.00    10.00    0.00      0.
     ] {
         assert_eq!(rows(&args), format!("\n{expected}\n"), "{args:?}");
     }
+    let names = |args: &[&str]| {
+        let report = rows(args);
+        let names = report
+            .lines()
+            .skip(2)
+            .filter_map(|line| line.split(' ').next());
+        names.collect::<Vec<_>>().join(" ").trim_end().to_owned()
+    };
+    assert_eq!(names(&["-d", "-p", "ALL"]), "vda ram0");
+    assert_eq!(names(&["-d", "-p", "ALL", "ram0"]), "ram0 vda");
+    assert_eq!(names(&["-d", "-p", "ram0", "-p", "ALL"]), "ram0 vda");
+    assert_eq!(names(&["-d", "ram0", "vda"]), "vda ram0");
     let split = rows(&["-dxh"]);
     assert_eq!(split.matches("Device").count(), 4);
     assert!(split.contains("    1.23      3.8G     0.06   4.3%    0.64     3.0G vda\n"));

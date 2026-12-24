@@ -1,5 +1,6 @@
-use super::digits;
-use std::cmp::Ordering;
+fn digits(input: &str) -> (&str, &str) {
+    input.split_at(input.bytes().take_while(u8::is_ascii_digit).count())
+}
 
 /// Return the valid exponent and the remaining input. An incomplete
 /// exponent terminates the number before the marker.
@@ -107,13 +108,17 @@ fn number(s: &str) -> Option<f64> {
     Some(if s.starts_with('-') { -value } else { value })
 }
 
-/// Compare numeric prefixes at binary64 precision. Non-numbers form the
+/// The place of a numeric prefix at binary64 precision. Non-numbers form the
 /// first equivalence class, then NaNs, then numbers including infinities.
-pub fn general_numeric(a: &str, b: &str) -> Ordering {
-    match (number(a), number(b)) {
-        (Some(x), Some(y)) => x
-            .partial_cmp(&y)
-            .unwrap_or_else(|| y.is_nan().cmp(&x.is_nan())),
-        (x, y) => x.is_some().cmp(&y.is_some()),
+pub fn general_rank(s: &[u8]) -> u64 {
+    // No number has a byte outside ASCII.
+    let end = s.iter().position(|b| !b.is_ascii()).unwrap_or(s.len());
+    let text = std::str::from_utf8(&s[..end]).unwrap_or("");
+    match number(text) {
+        None => 0,
+        Some(n) if n.is_nan() => 1,
+        Some(n) if n < 0.0 => !n.to_bits(),
+        // Both zeros are one number.
+        Some(n) => n.abs().to_bits() | 1 << 63,
     }
 }

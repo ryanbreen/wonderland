@@ -233,7 +233,8 @@ fn render(out: &mut dyn Write, o: &Options, block_size: u64, blocks: &[Block]) -
             _ => Kind::Text,
         };
         let least = if column == Column::Size { 5 } else { 0 };
-        bu_table::Column { name: header(column), kind, right: column != Column::Range, least }
+        let right = column != Column::Range;
+        bu_table::Column { kind, right, least, ..bu_table::Column::text(header(column)) }
     });
     let cells = |range: &Range<'_>| {
         let cell = |&c| cell(range, c, block_size, o.bytes).unwrap_or_default().into_bytes();
@@ -243,7 +244,7 @@ fn render(out: &mut dyn Write, o: &Options, block_size: u64, blocks: &[Block]) -
         name: "memory",
         columns: columns.collect(),
         rows: ranges(blocks, o).iter().map(cells).collect(),
-        tree: None,
+        ..Table::default()
     };
     table.print(out, o.format, o.headings)
 }

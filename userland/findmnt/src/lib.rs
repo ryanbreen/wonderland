@@ -304,7 +304,9 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
             column,
             parents: parents(&mounts, &rows),
             ascii: given.has("ascii") || bu_table::ascii_only(),
+            ..Tree::default()
         }),
+        ..Table::default()
     };
     table
         .print(out, format, !given.has("noheadings"))
@@ -351,7 +353,7 @@ fn list_columns(out: &mut dyn Write, format: Format) -> io::Result<()> {
         name: "findmnt-columns",
         columns: vec![holder, Column::text("TYPE"), Column::text("DESCRIPTION")],
         rows: rows.collect(),
-        tree: None,
+        ..Table::default()
     }
     .print(out, format, false)
 }
@@ -445,7 +447,12 @@ impl<'a> Finder<'a> {
                 (Some(full), _) => full.starts_with(&m.target),
             };
             let holder = mounts.iter().filter(holds).max_by_key(|m| m.target.len());
-            finder.holder = holder.map(|m| m.target.clone());
+            finder.holder = if given.has("invert") {
+                // Only what is mounted on the path itself is left out.
+                Some(full.map_or(path.to_owned(), PathBuf::into_os_string))
+            } else {
+                holder.map(|m| m.target.clone())
+            };
             finder.missing = finder.holder.is_none();
         }
         if given.has("shadowed") {
@@ -499,6 +506,9 @@ impl<'a> Finder<'a> {
         let bare = bare && !given.has("all");
         let fits = |i: &usize| {
             let m = &self.mounts[*i];
+            // The view of df shows tmpfs, and nothing else that keeps no data.
+            let shown = bare && (m.kind == "tmpfs" || m.kind == "devtmpfs");
+            let pseudo = is_pseudo(&m.kind);
             types.is_none_or(|types| bu_mount::matches(types, &m.kind))
                 && options.is_none_or(|list| bu_mount::options_match(list, m.options.as_bytes()))
                 && source.as_ref().is_none_or(|source| source.fits(m))
@@ -510,17 +520,17 @@ impl<'a> Finder<'a> {
                     .as_ref()
                     .is_none_or(|holder| *holder == m.target)
                 && self.id.is_none_or(|id| m.id == Some(id))
-                && (!given.has("real") || !is_pseudo(&m.kind))
-                && (!given.has("pseudo") || is_pseudo(&m.kind))
+                && (!given.has("real") || !pseudo || shown)
+                && (!given.has("pseudo") || pseudo)
+                && (!bare || !pseudo || shown)
                 && (!given.has("shadowed") || self.shadowed.contains(i))
         };
         let invert = given.has("invert");
         (0..self.mounts.len())
             .filter(|i| fits(i) != invert)
             .filter(|&i| {
-                let m = &self.mounts[i];
-                let last = self.last.get(&*m.target).is_none_or(|&last| last == i);
-                last && !(bare && is_pseudo(&m.kind) && m.kind != "tmpfs" && m.kind != "devtmpfs")
+                let target = &*self.mounts[i].target;
+                self.last.get(target).is_none_or(|&last| last == i)
             })
             .collect()
     }

@@ -11,7 +11,7 @@ use std::{
     path::Path,
 };
 pub mod columns;
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Mount {
     pub id: Option<u64>,
     pub parent: Option<u64>,

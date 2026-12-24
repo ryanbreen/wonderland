@@ -1,0 +1,13 @@
+{
+   "blockdevices": [
+      {
+         "name": "vg-root",
+         "size": "400G",
+         "type": "lvm"
+      },{
+         "name": "vg-swap",
+         "size": "8G",
+         "type": "lvm"
+      }
+   ]
+}

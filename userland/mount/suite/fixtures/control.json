@@ -1,0 +1,9 @@
+{
+ "entries": [
+  {
+   "path": "mountinfo",
+   "kind": "file",
+   "text": "1 0 0:1 / /a\u001b[31m\u0007 rw - tmpfs s\u001b[1m rw\n2 1 0:2 / /b\\011c\\012d\\040é rw - tmpfs t rw\n"
+  }
+ ]
+}

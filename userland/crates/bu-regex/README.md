@@ -38,6 +38,15 @@ Reverse visits, verification instructions and individual reference
 comparisons share the step budget. Exhaustion returns `Error::Limit`.
 `is_match` ends at the first success, which can take far fewer steps.
 
+## Many lines at a time
+
+`Union::line` finds the first line of a block that matches. Where every match
+has to hold one of a few texts, such as `.` in `[0-9]+\.[0-9]+` or one of the
+arms in `one|two|three`, a scan for those texts passes the lines that hold
+none, and only the others are searched. An end of a line counts as a byte of
+such a text, so `^!` and `x$` are texts too. Lines that hold one and do not
+match cost time, so after some of them the automaton takes over.
+
 ## Suite
 
 The binary is a suite adapter only. To refresh the fixtures, make two

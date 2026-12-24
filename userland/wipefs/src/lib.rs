@@ -300,8 +300,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             "TYPE" => sig.kind.into(),
             "OFFSET" => format!("{:#x}", sig.offset).into_bytes(),
             "USAGE" if sig.partition => b"partition-table".to_vec(),
-            "USAGE" if sig.kind == "swap" => b"other".to_vec(),
-            "USAGE" => b"filesystem".to_vec(),
+
+            "USAGE" => sig.usage().into(),
             _ => device.to_vec(),
         }
     };

@@ -1,0 +1,7 @@
+loop0   loop
+sda     disk
+sdb     disk
+sr0     disk
+nvme0n1 disk
+
+Summary:

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod devices;
 pub mod entry;
+mod formats;
 pub mod tags;
 mod target;
 use bu_uuid::Uuid;
@@ -22,6 +23,52 @@ pub struct Signature {
     pub block: u64,
     pub blocks: u64,
     pub partition: bool,
+    /// Its checksum is wrong. The signature is there, but what it says is not
+    /// to be trusted.
+    pub damaged: bool,
+    /// What a newer format says, as blkid's tags in the order it prints them.
+    /// The older formats leave this empty.
+    pub tags: Vec<(&'static str, Vec<u8>)>,
+}
+
+/// The bytes of the largest floppy disk that counts as one.
+const FLOPPY: u64 = 1440 << 10;
+
+/// The types `probe` can identify, in the order it looks for them.
+pub const KINDS: [&str; 21] = [
+    "crypto_LUKS",
+    "linux_raid_member",
+    "LVM2_member",
+    "DM_verity_hash",
+    "vfat",
+    "swap",
+    "xfs",
+    "ext4",
+    "ext3",
+    "ext2",
+    "jbd",
+    "iso9660",
+    "ntfs",
+    "minix",
+    "squashfs",
+    "squashfs3",
+    "btrfs",
+    "exfat",
+    "f2fs",
+    "erofs",
+    "breenfs",
+];
+
+impl Signature {
+    /// filesystem, raid, crypto, or other.
+    pub fn usage(&self) -> &'static str {
+        match self.kind {
+            "crypto_LUKS" | "DM_verity_hash" => "crypto",
+            "linux_raid_member" | "LVM2_member" => "raid",
+            "swap" | "jbd" => "other",
+            _ => "filesystem",
+        }
+    }
 }
 fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
     Signature {
@@ -36,6 +83,8 @@ fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
         block: 0,
         blocks: 0,
         partition: matches!(kind, "dos" | "gpt" | "PMBR"),
+        damaged: false,
+        tags: Vec::new(),
     }
 }
 fn u16at(b: &[u8], i: usize) -> u16 {
@@ -186,7 +235,54 @@ fn swap(b: &[u8]) -> Option<Signature> {
     s.blocks = u64::from(u32at(b, 1028)) + 1;
     Some(s)
 }
-/// Read the first 80 KiB, bounded FAT root data, and selected backup sectors.
+/// What a device holds, of the kinds that `wanted` allows: one signature at
+/// most that is not a partition table's, then those of its table. A damaged
+/// one does not count, and where two contradict each other, neither does. On
+/// what is no larger than a floppy disk, the first in the order of KINDS does.
+pub fn identify_as(
+    f: &mut (impl Read + Seek),
+    wanted: impl Fn(&Signature) -> bool,
+) -> io::Result<Vec<Signature>> {
+    let mut found = probe(f)?;
+    found.retain(|s| !s.damaged);
+    let has = |found: &[Signature], kind| found.iter().any(|s| s.kind == kind);
+    // A GPT needs its protective MBR, which then only stands for it. With
+    // another MBR, or with none, the GPT is what is left of an older table.
+    if has(&found, "gpt") {
+        let protected = has(&found, "PMBR");
+        found.retain(|s| s.kind != if protected { "PMBR" } else { "gpt" });
+    }
+    // The boot sectors of these end as a partition table does.
+    if has(&found, "ntfs") || has(&found, "exfat") {
+        found.retain(|s| s.kind != "dos");
+    }
+    found.retain(|s| s.partition || wanted(s));
+    // The data in an encrypted volume, or in a member of an array, starts
+    // where it likes and can look like anything.
+    let container = |s: &Signature| matches!(s.usage(), "raid" | "crypto");
+    if let Some(first) = found.iter().position(container) {
+        return Ok(vec![found.swap_remove(first)]);
+    }
+    found.dedup_by_key(|s| s.kind);
+    let several = found.iter().filter(|s| !s.partition).count() > 1;
+    if several && f.seek(SeekFrom::End(0))? > FLOPPY {
+        found.retain(|s| s.partition);
+    } else if several {
+        found.retain({
+            let mut first = true;
+            move |s| s.partition || std::mem::take(&mut first)
+        });
+    }
+    Ok(found)
+}
+
+/// What a device holds, whatever its kind.
+pub fn identify(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
+    identify_as(f, |_| true)
+}
+
+/// Find every signature. This reads the first 80 KiB, labels where the header
+/// says they are, and the places of backups and of headers at the end.
 pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     let size = f.seek(SeekFrom::End(0))?;
     f.rewind()?;
@@ -196,7 +292,9 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     if b.len() < 512 {
         return Ok(out);
     }
-    if let Some(mut s) = fat(&b) {
+    // Nothing but a partition table is as small as two sectors.
+    let whole = b.len() > 1024;
+    if let Some(mut s) = fat(&b).filter(|_| whole) {
         if let Some(name) = root_label(f, &b, size)? {
             s.label = name;
         }
@@ -226,12 +324,28 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             } else {
                 "ext2"
             };
+            let kind = if u32at(sb, 96) & 8 != 0 { "jbd" } else { kind };
             let mut s = signature(kind, 1080, &sb[56..58]);
-            s.label = label(&sb[120..136]);
-            s.uuid = uuid(&sb[104..], false);
+            let summed = u32at(sb, 100) & 0x400 != 0;
+            s.damaged = summed && formats::crc32c(!0, &sb[..1020]) != u32at(sb, 1020);
             s.block = 1024 << u32at(sb, 24);
             s.blocks = u32at(sb, 4).into();
-            s.version = format!("{}.{}", u32at(sb, 76), u16at(sb, 62));
+            s.tag("LABEL", label(&sb[120..136]));
+            s.id(uuid(&sb[104..], false));
+            if kind != "jbd" && u32at(sb, 92) & 4 != 0 {
+                s.tag("EXT_JOURNAL", uuid(&sb[208..], false));
+            }
+            if kind == "ext3" {
+                s.tag("SEC_TYPE", "ext2");
+            }
+            s.version(format!("{}.{}", u32at(sb, 76), u16at(sb, 62)));
+            s.number("FSBLOCKSIZE", s.block);
+            s.number("BLOCK_SIZE", s.block);
+            s.number("FSLASTBLOCK", s.blocks);
+            s.number("FSSIZE", s.blocks * s.block);
+            if kind == "jbd" {
+                s.tag("LOGUUID", s.uuid.clone());
+            }
             out.push(s);
         }
         let version = match u16at(sb, 16) {
@@ -259,9 +373,15 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         }
         out.push(s)
     }
-    if let Some(s) = swap(&b) {
+    // A swap area has ten pages or more.
+    if let Some(s) = swap(&b).filter(|_| size >= 40960) {
         out.push(s)
     }
+    if whole {
+        out.extend(formats::find(f, &b, size)?);
+    }
+    let rank = |s: &Signature| KINDS.iter().position(|kind| *kind == s.kind);
+    out.sort_by_key(rank);
     let blocks = size / 4096;
     if blocks >= 20 {
         for block in (16..20).chain(blocks - 4..blocks) {
@@ -283,27 +403,21 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             continue;
         }
         for offset in [sector, size - sector] {
-            let mut header = [0; 92];
-            f.seek(SeekFrom::Start(offset))?;
-            f.read_exact(&mut header)?;
-            if &header[..8] == b"EFI PART" {
-                let mut s = signature("gpt", offset, &header[..8]);
-                s.uuid = uuid(&header[56..], true);
-                out.push(s)
-            }
+            out.extend(formats::gpt(f, sector, offset, size)?);
         }
     }
     if b[510..512] == [85, 170]
-        && !out.iter().any(|s| s.kind == "vfat")
+        && fat(&b).is_none()
         && (0..4).all(|i| matches!(b[446 + 16 * i], 0 | 128))
     {
         let protected = (0..4).any(|i| b[450 + 16 * i] == 0xee);
         let mut s = signature(if protected { "PMBR" } else { "dos" }, 510, &b[510..512]);
         let id = u32at(&b, 440);
-        if id != 0 {
+        if id != 0 && !protected {
             s.uuid = format!("{id:08x}")
         }
-        out.push(s)
+        let first = out.iter().position(|s| s.partition && !protected);
+        out.insert(first.unwrap_or(out.len()), s)
     }
     Ok(out)
 }

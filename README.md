@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **388,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **462,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 8,500 test cases.** For more than 7,500 of them, the expected output was
+- **More than 10,200 test cases.** For more than 9,200 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -154,13 +154,14 @@ Some of these names are large programs in their own right:
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
-- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
-  mode.
+- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
+  profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
-  certificate checks included. `curl` also speaks HTTP/2, goes through HTTPS and SOCKS
-  proxies, sends forms and mail, and keeps cookies, and `wget` downloads recursively.
+  certificate checks included. `curl` also speaks HTTP/2 and FTP over TLS, goes through
+  HTTPS and SOCKS proxies, sends forms and mail, runs transfers in parallel, and keeps
+  cookies. `wget` downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
@@ -168,12 +169,17 @@ Some of these names are large programs in their own right:
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
   TSIG keys.
-- **`man`** and **`nroff`** format pages with a roff formatter written here. 585 manual
-  pages come with the commands.
+- **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
+  can serve many clients at once.
+- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
+- **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
+  formatter written here. `man` also reads compressed pages. 587 manual pages come with the
+  commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
+  `sudoedit` runs your editor without the other user's rights.
 
 And some facts about the whole:
 
@@ -191,11 +197,11 @@ And some facts about the whole:
   compared with what the real tools did.
 - **Other people's scripts are a test, too.** The
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
-  projects, that use `curl` or `wget`. In the only
-  [recorded run](userland/batteries/real-world/results.tsv), none of them passed: each did
-  something that it does not do with the original programs. In 40, only the requests
-  differed. Of the 88 that were timed, 62 took more than 1.2 times as long. That run came
-  before `curl` and `wget` gained TLS 1.2 and kept connections, and `curl` gained HTTP/2.
+  projects, that use `curl` or `wget`. In the latest
+  [recorded run](userland/batteries/real-world/results.tsv), 98 of them gave the same output,
+  files, and requests as with the original programs, and the two that differed show faults of
+  our `curl`. They are not as fast yet: of the 99 that were timed, 51 took more than 1.2 times
+  as long, because of TLS. In the first run, a day earlier, none of the 100 matched.
 - **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
   Breenix.
 
@@ -206,20 +212,23 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with: most with Debian stable's version, some with another, and a few with no original yet.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
-  and modes for these commands. 4,420 of them, or 53.4%, are used by at least one test case.
-  Of the 2,171 marked as being in daily use, 1,986 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, and `curl` has one for
-  234 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
-  missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, FTP
-  over TLS, or Kerberos logins, and `wget` cannot use a proxy.
-  `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
-  devices. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations
-  or pictures. `sshd` accepts connections only on Breenix; elsewhere it checks its
-  configuration and keys. The manual pages in [`userland/man/pages`](userland/man/pages)
-  state limits like these.
+  with. Of the 596 names, second spellings included, 568 were compared with Debian stable's
+  version in every recorded case, 19 with another in some cases or all, and 8 with no original
+  yet. The other is `psh`.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,429 options
+  and modes for these commands. 4,746 of them, or 56.3%, are used by at least one test case.
+  Of the 2,196 marked as being in daily use, 1,999 are, or 91%. `tar`, `find`, `grep`,
+  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, `curl` has one for 245
+  of 258, and `wget` for 147 of 150. But `e2fsck` has one for only 4 of 22, and `fdisk` for
+  8 of 20. An option without a case may work, may be missing, or may be wrong.
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, DNS
+  over HTTPS, or Kerberos logins, and does not speak SFTP, IMAP, POP3, or WebSocket. `wget`
+  cannot read certificate revocation lists. `sudo`, `su`, and `login` check SHA-512 password
+  hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
+  systems of up to 4 GiB, and `fdisk` does not handle logical partitions. `objdump`
+  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
+  accepts connections only on Breenix; elsewhere it checks its configuration and keys. The
+  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
@@ -277,7 +286,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 670 workspace members.
+one, and `--workspace` builds the 673 workspace members.
 
 ### A static Linux binary
 
@@ -355,13 +364,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,288 cases. bcapture records the 9,350 marked
-`"source":"gnu"`, and the 938 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 9,757 rows, for 573 commands: 9,642 name a pinned reference program
+The suites' manifests hold 10,481 cases. bcapture records the 9,536 marked
+`"source":"gnu"`, and the 945 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 9,942 rows, for 573 commands: 9,827 name a pinned reference program
 (334 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 567 of 10,288 cases
-have no ORACLE row (567 of the 938 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 574 of 10,481 cases
+have no ORACLE row (574 of the 945 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

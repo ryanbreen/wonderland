@@ -537,6 +537,7 @@
         "backup",
         "data"
       ]
-    }
+    },
+    {"id": "store-missing", "argv": ["-q", "-o", "data", "-U", "store", "data"], "source": "gnu", "tree": ["data", "store"]}
   ]
 }

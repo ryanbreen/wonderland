@@ -1,4 +1,5 @@
 //! What -o, an fstab row, and the options that stand for either ask for.
+use crate::image::Words;
 use bu_opt::Parsed;
 use std::{
     ffi::{OsStr, OsString},
@@ -46,6 +47,9 @@ pub struct Options {
     pub mkdir: Option<Result<u32, OsString>>,
     pub noauto: bool,
     pub nofail: bool,
+    pub image: Words,
+    /// -w was given, which rules out a read-only mount instead.
+    pub writable: bool,
 }
 
 /// Which options count when both an fstab row and the command line have some.
@@ -88,6 +92,7 @@ impl Options {
                     self.noauto = word == b"noauto";
                     continue;
                 }
+                w if self.image.take(w) => continue,
                 b"ro" | b"rw" => (READ_ONLY, word == b"ro"),
                 b"nosuid" | b"suid" => (2, word == b"nosuid"),
                 b"nodev" | b"dev" => (4, word == b"nodev"),
@@ -139,7 +144,10 @@ impl Options {
                 "options" => self.add(o.value.unwrap()),
                 "bind" | "move" | "rbind" => self.add(OsStr::new(o.name)),
                 "read-only" | "ro" => self.add(OsStr::new("ro")),
-                "rw" | "read-write" => self.add(OsStr::new("rw")),
+                "rw" | "read-write" => {
+                    self.writable = true;
+                    self.add(OsStr::new("rw"))
+                }
                 "mkdir" => self.make_directory(o.value.unwrap_or_default().as_bytes()),
                 name => {
                     if let Some(kind) = name.strip_prefix("make-") {

@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 bu-locale = { path = "../bu-locale" }
-bu-mount = { path = "../bu-mount" }
 
 [lints]
 workspace = true

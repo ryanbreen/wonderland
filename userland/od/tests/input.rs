@@ -30,3 +30,45 @@ fn a_limit_leaves_the_rest_of_standard_input() {
         }
     }
 }
+
+/// Run with a standard input that is closed, or that can only be written.
+fn unreadable(redirect: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = Command::new("sh")
+        .args(["-c", &format!("exec \"$0\" \"$@\" {redirect}")])
+        .arg(env!("CARGO_BIN_EXE_od"))
+        .args(args)
+        .env_clear()
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
+
+#[test]
+fn an_input_that_cannot_be_read_is_an_error() {
+    let unread = "od: 'standard input': Bad file descriptor\n";
+    let closed = "od: standard input: Bad file descriptor\n";
+    let short = "od: cannot skip past end of combined input\n";
+    for (redirect, args, stdout, stderr) in [
+        ("<&-", &[][..], "0000000\n", [unread, closed].concat()),
+        ("<&-", &["-N0"], "0000000\n", closed.to_owned()),
+        ("<&-", &["-S1"], "", [unread, closed].concat()),
+        ("<&-", &["-j1"], "", [unread, short].concat()),
+        ("0>/dev/null", &["-An"], "", unread.to_owned()),
+        // A limit that ends before standard input leaves it alone.
+        (
+            "<&-",
+            &["-N0", "/dev/null", "-"],
+            "0000000\n",
+            String::new(),
+        ),
+    ] {
+        let status = Some(i32::from(!stderr.is_empty()));
+        assert_eq!(
+            unreadable(redirect, args),
+            (status, stdout.to_owned(), stderr),
+            "{args:?} {redirect}"
+        );
+    }
+}

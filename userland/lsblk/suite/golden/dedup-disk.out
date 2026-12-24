@@ -1,0 +1,8 @@
+NAME   WWN
+sda    0x5000
+├─sda1 0x5000
+└─sda2 0x5000
+sdc    0x6000
+└─a    
+sdd    0x7000
+└─sdd1 0x7000

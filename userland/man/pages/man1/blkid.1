@@ -27,7 +27,8 @@ Print the name of the device that has this UUID
 Show only devices with this tag
 .TP
 .B \-l, \-\-list\-one
-With \-t, stop after one device
+With \-t, stop after one device. With \-o device the reference then looks at
+every device and not at the operands, which are what this one looks at.
 .TP
 .B \-s, \-\-match\-tag TAG
 Select a tag, repeat to select several
@@ -51,7 +52,8 @@ Accepted, and without effect: there is no cache
 Accepted, and without effect: there is no cache
 .TP
 .B \-p, \-\-probe
-Show every detail, and refuse a device with signatures of several types
+Show every detail of each DEVICE. The first one without a result ends the
+command. \-t, \-l, and \-o list are for the other mode.
 .TP
 .B \-D, \-\-no\-part\-details
 With \-p, leave out the partition's table entry
@@ -63,25 +65,35 @@ Accept only these types, or none of them when the list starts with no
 Accept only filesystem, raid, crypto, or other, or none of them after no
 .TP
 .B \-O, \-\-offset BYTES
-Start probing here
+With \-p, start probing here
 .TP
 .B \-S, \-\-size BYTES
-Probe this much
+With \-p, probe this much
 .TP
 .B \-h, \-\-help
 Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH WHAT COUNTS AS A RESULT
+A header whose checksum is wrong does not count, and neither do two that
+contradict each other, such as those of two file systems on one device. The
+data in an encrypted volume, or in a member of an array or of a volume group,
+can look like anything, so only the container is shown. wipefs(1) lists every
+signature, those of damaged headers included.
 .SH EXIT STATUS
-0 when something was found, 2 when nothing was, 4 for a usage error of low\-level
-probing, 8 for a device that \-p finds ambiguous, and 1 for other errors.
+0 when something was found, 2 when nothing was or when \-p ended early, 4 for a
+usage error of low\-level probing, and 1 for other errors.
 .SH LIMITS
-Only vfat, swap, ext2, ext3, ext4, iso9660, minix, and breenfs are identified,
-and GPT and DOS partition tables. Others, such as xfs, btrfs, LUKS, and LVM2,
-are not. Every run reads the devices, because results are never cached.
-Reads cover the first 80 KiB, the fixed FAT root or first FAT32 root cluster,
-the ends of swap pages, and selected backup headers. Listing devices needs
-/proc and /sys, which macOS does not have.
+These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal
+devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix,
+breenfs, swap areas, crypto_LUKS, DM_verity_hash, linux_raid_member,
+LVM2_member, and GPT and DOS partition tables. Other types are not, among them
+udf, jfs, reiserfs, nilfs2, bcache, zfs_member, hfsplus, apfs, BitLocker, the
+arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in
+big\-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660.
+Of the checksums of btrfs only CRC\-32C is verified.
+\-H (\-\-hint) is missing. Every run reads the devices, because results are never
+cached. Listing devices needs /proc and /sys, which macOS does not have.
 .SH SEE ALSO
 findfs(1), lsblk(1), wipefs(1)

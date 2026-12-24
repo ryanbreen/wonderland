@@ -3,7 +3,9 @@
 //! and put a fake driver behind them. The expected lines are util-linux
 //! 2.41.5's losetup's, observed as a black box.
 use super::*;
-use std::collections::BTreeMap;
+use bu_loop::number;
+
+use std::{collections::BTreeMap, fs::File, os::unix::fs::MetadataExt};
 
 // errno(3): the same numbers on every host here.
 const ENXIO: i32 = 6;
@@ -84,7 +86,7 @@ impl Kernel for Fake {
     fn status(&mut self, device: &Path) -> io::Result<Status> {
         self.held(device).cloned()
     }
-    fn attach(&mut self, device: &Path, file: &Path, setup: &Setup) -> Result<(), Refused> {
+    fn attach(&mut self, device: &Path, file: &Path, setup: &Setup) -> Result<File, Refused> {
         let node = fs::metadata(file).map_err(Refused::Open)?;
         let n = self.number(device).map_err(Refused::Open)?;
         self.calls.push(format!("attach {n} sector={} flags={}", setup.sector_size, setup.flags));
@@ -115,7 +117,10 @@ impl Kernel for Fake {
             fs::write(sys.join("loop").join(name), format!("{value}\n")).unwrap();
         }
         fs::write(sys.join("loop/backing_file"), format!("{}\n", file.display())).unwrap();
-        Ok(())
+        File::open(file).map_err(Refused::Open)
+    }
+    fn open(&mut self, device: &Path) -> io::Result<File> {
+        File::open(self.root.join(device.strip_prefix("/").unwrap_or(device)))
     }
     fn detach(&mut self, device: &Path) -> io::Result<()> {
         self.held(device)?;
