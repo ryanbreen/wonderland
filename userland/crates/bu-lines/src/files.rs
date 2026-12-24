@@ -282,18 +282,19 @@ impl Editor {
         }
         Ok(())
     }
+    /// What a file or a command holds, and for a file of ex what to say about it.
     fn read(
         &mut self,
         name: &[u8],
         startup: bool,
         pipe: bool,
         out: &mut dyn Write,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<(Vec<u8>, Option<String>)> {
         self.checked(name)?;
         let mut data = if pipe {
             let cmd = &name[1..];
             if self.options.ex {
-                return self.read_command(cmd);
+                return Ok((self.read_command(cmd)?, None));
             }
             let child = self
                 .shell(cmd, out)?
@@ -318,7 +319,7 @@ impl Editor {
                         } else {
                             self.last_error = Some("Cannot open input file");
                         }
-                        return Ok(Vec::new());
+                        return Ok((Vec::new(), None));
                     }
                     if folder && !self.options.ex {
                         return Err("Cannot read input file");
@@ -337,19 +338,14 @@ impl Editor {
             strip_crlf(&mut data);
         }
         self.count(data.len(), out)?;
-        if self.options.ex {
-            let partial = !data.is_empty() && !data.ends_with(b"\n");
-            let lines = data.iter().filter(|&&b| b == b'\n').count() + usize::from(partial);
-            let mut flags = String::new();
-            if self.options.readonly && startup {
-                flags += " [readonly]";
-            }
-            if partial {
-                flags += " [noeol]";
-            }
-            self.tell_file(name, &flags, (lines, data.len()), "");
+        let mut flags = String::new();
+        if self.options.readonly && startup {
+            flags += " [readonly]";
         }
-        Ok(data)
+        if !data.is_empty() && !data.ends_with(b"\n") {
+            flags += " [noeol]";
+        }
+        Ok((data, self.options.ex.then_some(flags)))
     }
     /// What a command prints, its errors too, for :r with a command.
     fn read_command(&mut self, cmd: &[u8]) -> Result<Vec<u8>> {
@@ -389,8 +385,12 @@ impl Editor {
         }
     }
     pub fn open(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
-        let data = self.read(name, true, !self.options.ex && name.starts_with(b"!"), out)?;
+        let pipe = !self.options.ex && name.starts_with(b"!");
+        let (data, flags) = self.read(name, true, pipe, out)?;
         self.load(name, &data);
+        if let Some(flags) = flags {
+            self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
+        }
         Ok(())
     }
     pub(crate) fn filename(&self, arg: &[u8]) -> Result<Vec<u8>> {
@@ -498,8 +498,12 @@ impl Editor {
                 {
                     return Err(MODIFIED);
                 }
-                let data = self.read(&name, self.options.ex, pipe && !self.options.ex, out)?;
+                let pipe = pipe && !self.options.ex;
+                let (data, flags) = self.read(&name, self.options.ex, pipe, out)?;
                 self.load(&name, &data);
+                if let Some(flags) = flags {
+                    self.tell_file(&name, &flags, (self.buffer.len(), data.len()), "");
+                }
                 if self.options.ex {
                     self.buffer.focus(1);
                 }
@@ -513,8 +517,12 @@ impl Editor {
                     },
                     |r| r.1,
                 );
-                let data = self.read(&name, false, pipe, out)?;
-                self.buffer.replace(at, 0, buffer::split(&data));
+                let (data, flags) = self.read(&name, false, pipe, out)?;
+                let lines = buffer::split(&data);
+                if let Some(flags) = flags {
+                    self.tell_file(&name, &flags, (lines.len(), data.len()), "");
+                }
+                self.buffer.replace(at, 0, lines);
                 if self.ask && self.buffer.len() > at {
                     self.went = Some((at + 1, None));
                 }
