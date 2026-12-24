@@ -337,10 +337,10 @@ to check the result.
 
 ## Breenix
 
-Breenix consumes Wonderland at pinned commits. Builds for Breenix come from the
-Breenix tree, which supplies the real `libs/libbreenix`. The copy here is a
-placeholder: `scripts/check.py` requires each dependency on it to be gated to
-`target_os = "breenix"`, so builds for other hosts do not compile it.
+Breenix builds its commands from a Wonderland checkout and supplies the real
+`libs/libbreenix`. The copy here is a placeholder: `scripts/check.py` requires each
+dependency on it to be gated to `target_os = "breenix"`, so builds for other hosts do not
+compile it. Its `Cargo.toml` names the oldest Breenix commit that the commands need.
 
 ## Contributing
 
