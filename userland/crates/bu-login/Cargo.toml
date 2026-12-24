@@ -9,6 +9,7 @@ publish.workspace = true
 bu-accounts = { path = "../bu-accounts" }
 bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
+bu-iolog = { path = "../bu-iolog" }
 bu-opt = { path = "../bu-opt" }
 bu-shadow = { path = "../bu-shadow" }
 bu-sys = { path = "../bu-sys" }

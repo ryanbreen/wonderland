@@ -3,7 +3,7 @@
     {
       "path": "policy",
       "kind": "file",
-      "text": "Defaults log_output, runchroot=/srv\nua, !+net ALL=ALL\nua ALL=INTERCEPT: ALL, CHROOT=/srv ALL\nua ALL=LOG_INPUT: ALL\n"
+      "text": "Defaults log_subcmds, runchroot=/srv\nua, !+net ALL=ALL\nua ALL=INTERCEPT: ALL, CHROOT=/srv ALL\nua ALL=ROLE=r ALL\n"
     }
   ]
 }

@@ -206,6 +206,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         status = Start {
             noexec: false,
             shell_scripts: false,
+            tape: None,
             ended: None,
             directory: None,
             timeout: None,

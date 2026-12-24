@@ -13,6 +13,8 @@ const NO_FREE_ID: u8 = 22;
 const BAD_NAME: u8 = 31;
 const BAD_HOME: u8 = 32;
 const CONFLICT: u8 = 53;
+/// adduser stopped, and took back its changes.
+const ABORTED: u8 = 61;
 /// useradd refused, and the original relays it.
 const FAILED: u8 = 82;
 
@@ -247,7 +249,8 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     })?;
     if !system && !a.has("disabled-password") && !a.has("disabled-login") {
         let n = lookup(&db.passwords, user)?;
-        db.passwords[n][1] = passwords::new_password(1)?;
+        let password = passwords::new_password(1);
+        db.passwords[n][1] = password.map_err(|why| Kind::Status(ABORTED).with(why))?;
     }
     Ok(files)
 }

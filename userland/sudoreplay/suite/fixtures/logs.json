@@ -1,0 +1,106 @@
+{
+  "entries": [
+    {
+      "path": "logs",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/00",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/00/00",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/00/00/01",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/00/00/02",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/alan",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/alan/00",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/alan/00/0A",
+      "kind": "directory"
+    },
+    {
+      "path": "logs/00/00/01/log",
+      "kind": "file",
+      "text": "1000000000:al:root::/dev/tty1:24:80\n/home/al\n/bin/ls -l one\n"
+    },
+    {
+      "path": "logs/00/00/01/timing",
+      "kind": "file",
+      "text": "4 0.1 3\n3 0.2 2\n1 5.0 4\n2 0.1 4\n5 0.1 30 90\n4 1.5 3\n"
+    },
+    {
+      "path": "logs/00/00/01/ttyout",
+      "kind": "file",
+      "text": "ab\ncd\n"
+    },
+    {
+      "path": "logs/00/00/01/ttyin",
+      "kind": "file",
+      "text": "k\n"
+    },
+    {
+      "path": "logs/00/00/01/stdout",
+      "kind": "file",
+      "text": "out\n"
+    },
+    {
+      "path": "logs/00/00/01/stderr",
+      "kind": "file",
+      "text": "err\n"
+    },
+    {
+      "path": "logs/00/00/02/log",
+      "kind": "file",
+      "text": "1253181660:bo:www:web:/dev/pts/4:24:80\n/srv/ab\n/usr/bin/printf %s a b c'd\n"
+    },
+    {
+      "path": "logs/00/00/02/log.json",
+      "kind": "file",
+      "text": "{\n    \"timestamp\": {\n        \"seconds\": 1253181660,\n        \"nanoseconds\": 5\n    },\n    \"submituser\": \"bo\",\n    \"command\": \"/usr/bin/printf\",\n    \"runuser\": \"www\",\n    \"rungroup\": \"web\",\n    \"ttyname\": \"/dev/pts/4\",\n    \"submithost\": \"box\",\n    \"submitcwd\": \"/srv/ab\",\n    \"rungid\": 33,\n    \"runuid\": 33,\n    \"columns\": 80,\n    \"lines\": 24,\n    \"runargv\": [\n        \"printf\",\n        \"%s\",\n        \"a b\",\n        \"c'd\",\n        \"e\\\\f\",\n        \"g\\nh\",\n        \"i\\u001bj\"\n    ],\n    \"runenv\": [\n        \"A=1\"\n    ],\n    \"submitenv\": [\n        \"A=1\"\n    ]\n}\n"
+    },
+    {
+      "path": "logs/00/00/02/timing",
+      "kind": "file",
+      "text": "4 0.0 1\n7 0.1 TSTP\n7 60.5 CONT\n4 0.0 1\n"
+    },
+    {
+      "path": "logs/00/00/02/ttyout",
+      "kind": "file",
+      "text": "xy"
+    },
+    {
+      "path": "logs/alan/00/0A/log",
+      "kind": "file",
+      "text": "1300000000:al:bo::unknown\n/\n/bin/cat\n"
+    },
+    {
+      "path": "logs/alan/00/0A/timing",
+      "kind": "file",
+      "text": "0 0.0 3\n1 0.0 3\n4 0.0 x\n"
+    },
+    {
+      "path": "logs/alan/00/0A/stdin",
+      "kind": "file",
+      "text": "in\n"
+    },
+    {
+      "path": "logs/alan/00/0A/stdout",
+      "kind": "file",
+      "text": "in\n"
+    }
+  ]
+}

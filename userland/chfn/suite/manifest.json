@@ -98,6 +98,114 @@
       "tree": [
         "db/etc/passwd"
       ]
+    },
+    {
+      "id": "asked",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-kept",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-short",
+      "argv": [
+        "-R",
+        "db",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-none",
+      "argv": [
+        "-R",
+        "db",
+        "base"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-bad",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "asked-all-clear",
+      "argv": [
+        "-R",
+        "db",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "keeps-other",
+      "argv": [
+        "-R",
+        "db",
+        "-f",
+        "X",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "clears-other",
+      "argv": [
+        "-R",
+        "db",
+        "-o",
+        "",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "full",
+      "tree": [
+        "db/etc/passwd"
+      ]
     }
   ],
   "provenance": "The board room and phone spellings map to the second and third GECOS fields."
