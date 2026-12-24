@@ -427,7 +427,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             named(chunk, git.as_ref(), strip, &mut names);
         }
     }
-    later.keeper = Some(Keeper::new(p, backup, quoting, names.into_iter()));
+    later.keeper = Some(Keeper::new(p, backup, quoting, names));
     // A line that ends the input early does not count, except for the one about a missing
     // newline.
     let last = data.split_inclusive(|&c| c == b'\n').next_back();
@@ -1071,6 +1071,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 let path = raw("reject-file").map(PathBuf::from).unwrap_or_else(|| {
                     let mut path = OsString::from(output.unwrap_or(target.as_os_str()));
                     path.push(".rej");
+                    let keeper = later.keeper.as_ref().expect("made above");
+                    while keeper.names(Path::new(&path)) {
+                        path.push(".rej");
+                    }
                     path.into()
                 });
                 let text = format!(
@@ -1080,7 +1084,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     if skipped { "ignored" } else { "FAILED" }
                 );
                 if !dry && !unsaved && path != Path::new("-") {
-                    if path == target {
+                    if same_entry(&path, &target)? {
                         return Err(invalid("reject file is the input file"));
                     }
                     let plain = delta[offsets[0]].is_ascii_digit();

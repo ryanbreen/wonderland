@@ -75,7 +75,8 @@ A folder that a rename or a deletion leaves empty is removed.
 In a patch that renames or copies, all of the new files and backups are written, in a
 folder beside their places whose name starts with .patch\-, before any file changes. If
 one cannot be written, or two of them have one place, no file changes, and the exit status
-is 2. Two names have one place when the file system takes them for one, as README and
+is 2. If one cannot take its place, or a mode cannot be set, the files that have changed by
+then get their old text and mode back. Two names have one place when the file system takes them for one, as README and
 Readme on most Macs.
 .SS Backups
 .TP
@@ -92,7 +93,8 @@ These make simple names, and combine. Missing directories are created. They
 do not ask for a backup, which takes \-b or an imperfect match.
 .PP
 A backup never takes the name of a file that the patch names, in either case of its
-letters. It is numbered then, as in x.~1~.
+letters, and by whatever path. It is numbered then, as in x.~1~. A reject file does not
+take such a name either: for x it is then x.rej.rej.
 .TP
 .B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
 Decide whether a patch that does not fit exactly causes a backup. It does,
@@ -152,6 +154,11 @@ is an error, but see \-\-follow\-symlinks.
 A backup in the place of a file of the patch
 With \-b, a patch for x and x.orig gives x the backup x.~1~. GNU patch writes it over
 x.orig.
+.TP
+A reject file in the place of a file of the patch, or of its own file
+With a patch for x that is refused and one for x.rej, the rejects of x go to x.rej.rej.
+With \-r ./x they do not replace x, and the exit status is 2. GNU patch writes them over
+both files.
 .TP
 Several commits in one input
 They apply one after another when there is text between them. GNU patch loses the first

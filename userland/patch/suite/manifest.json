@@ -636,6 +636,8 @@
     {"id": "cut-before-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-before-changes", "tree": ["f"]},
     {"id": "context-cut-in-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-in-changes", "tree": ["f"]},
     {"id": "context-cut-later", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-later", "tree": ["f"]},
-    {"id": "cut-in-removal", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-in-removal", "tree": ["f"]}
+    {"id": "cut-in-removal", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-in-removal", "tree": ["f"]},
+    {"id": "backup-of-file-in-new-folder", "argv": ["-p1", "-b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "backup-of-file-in-new-folder", "tree": ["d/x", "d/x.orig", "z", "z.orig"]},
+    {"id": "rename-into-new-folder-offset", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "rename-into-new-folder-offset", "tree": ["m", "m.orig", "new/m", "new/m.orig", "z"]}
   ]
 }

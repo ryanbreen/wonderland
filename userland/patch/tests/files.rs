@@ -459,6 +459,85 @@ fn a_backup_and_a_rename_with_one_name() {
         ]);
     }
 }
+/// A name can have a dot in front, in the patch or in -B, and -B can lead through a link.
+#[test]
+fn a_backup_and_a_file_of_the_patch_in_two_spellings() {
+    let plain =
+        |f: &str, old: &str, new: &str| format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-{old}\n+{new}\n");
+    let tree = Tree::new("dots-in-names", &[("x", "1\n"), ("x.orig", "7\n")]);
+    let delta = plain("./x", "1", "2") + &plain("./x.orig", "7", "8");
+    assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+    let changed = [("x", "2\n"), ("x.orig", "8\n")];
+    let kept = [("x.orig.orig", "7\n"), ("x.~1~", "1\n")];
+    tree.check(&[changed, kept].concat());
+
+    for prefix in ["./bak/", "link/"] {
+        let tree = Tree::new("prefix", &[("x", "1\n"), ("bak/x", "7\n")]);
+        std::os::unix::fs::symlink("bak", tree.0.join("link")).unwrap();
+        let delta = plain("x", "1", "2") + &plain("bak/x", "7", "8");
+        assert_eq!(tree.patch(&delta, &["-p0", "-b", "-B", prefix]).0, Some(0));
+        tree.check(&[("x", "2\n"), ("x.~1~", "1\n")]);
+        assert_eq!(fs::read(tree.0.join("bak/x")).unwrap(), b"8\n");
+    }
+    // The rejects of x do not replace x.rej either, and never x itself.
+    let tree = Tree::new("rejects", &[("x", "1\n"), ("x.rej", "7\n")]);
+    let refused = plain("x", "9", "2");
+    let delta = refused.clone() + &plain("x.rej", "7", "8");
+    assert_eq!(tree.patch(&delta, &["-p0"]).0, Some(1));
+    tree.check(&[
+        ("x", "1\n"),
+        ("x.orig", "1\n"),
+        ("x.rej", "8\n"),
+        ("x.rej.rej", &refused),
+    ]);
+    let (status, _) = tree.patch(&refused, &["-p0", "-r", "./x"]);
+    assert_eq!(status, Some(2));
+    assert_eq!(fs::read(tree.0.join("x")).unwrap(), b"1\n");
+}
+/// The folder of the first part is in the way of its file, which shows only when the other
+/// files are in their places.
+#[test]
+fn a_failure_after_files_have_changed_takes_all_back() {
+    let files = [
+        ("m", "M\n"),
+        ("n", "user text\n"),
+        ("n.orig", "older\n"),
+        ("z", "Z\n"),
+    ];
+    let tree = Tree::new("undone", &files);
+    let link = tree.0.join("n");
+    fs::hard_link(&link, tree.0.with_extension("link")).unwrap();
+    let make = |f: &str| {
+        let heads = format!("diff --git a/{f} b/{f}\nnew file mode 100644\n--- /dev/null\n");
+        format!("{heads}+++ b/{f}\n@@ -0,0 +1 @@\n+new\n")
+    };
+    let mode = "diff --git a/z b/z\nold mode 100644\nnew mode 100755\n";
+    let delta = make("x") + &make("x/y") + mode + &rename("m", "n");
+    for args in [&[][..], &["-b"]] {
+        let (status, text) = tree.patch(&delta, args);
+        assert_eq!(status, Some(2), "{text}");
+        tree.check(&files);
+        assert_eq!(fs::read_dir(&tree.0).unwrap().count(), files.len());
+    }
+    // It is the same file, too.
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(fs::metadata(link).unwrap().nlink(), 2);
+    fs::remove_file(tree.0.with_extension("link")).unwrap();
+}
+/// README.~1~ holds the first text, also when the next patch says Readme.
+#[test]
+fn numbered_backups_of_a_name_in_two_spellings() {
+    let tree = Tree::new("numbers", &[("README", "1\n")]);
+    if !one_name(&tree, "x", "X") {
+        return;
+    }
+    let args = ["-V", "numbered", "-b"];
+    assert_eq!(tree.patch(&change("README", "1", "2"), &args).0, Some(0));
+    assert_eq!(tree.patch(&change("Readme", "2", "3"), &args).0, Some(0));
+    let mut kept: Vec<_> = tree.files().into_iter().map(|(_, text)| text).collect();
+    kept.sort();
+    assert_eq!(kept, ["1\n", "2\n", "3\n"]);
+}
 /// Whether the file system holds two names that differ in this way as one.
 fn one_name(tree: &Tree, a: &str, b: &str) -> bool {
     fs::write(tree.0.join(a), "").unwrap();
