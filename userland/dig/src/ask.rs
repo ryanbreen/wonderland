@@ -201,7 +201,7 @@ impl Session {
         let last = servers.len().saturating_sub(1);
         let mut tries = l.tries;
         for (at, server) in servers.iter().enumerate() {
-            let to = SocketAddr::new(server.address.ip(), self.port);
+            let to = server.at(self.port);
             let mut tcp = l.tcp || l.ty == wire::AXFR;
             if tcp && self.source.is_some() {
                 return Err(Stop::new(1, "-b is not supported over TCP"));
@@ -304,7 +304,7 @@ impl Session {
                     continue;
                 }
                 if code == 2 && !l.fail {
-                    let ip = bu_inet::presentation(to.ip());
+                    let ip = talk::address(to);
                     let next = if at < last {
                         ", trying next server"
                     } else {
@@ -383,8 +383,7 @@ impl Session {
             let bytes = match next {
                 Ok(bytes) => bytes,
                 Err(e) => {
-                    let to = SocketAddr::new(reply.server.address.ip(), self.port);
-                    say(&talk::trouble(to, &e));
+                    say(&talk::trouble(reply.server.at(self.port), &e));
                     return Outcome::Told;
                 }
             };

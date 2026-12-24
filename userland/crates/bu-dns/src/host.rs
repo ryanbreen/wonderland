@@ -1,7 +1,7 @@
 //! host: ask name servers, and say what they know in sentences.
 use crate::{
     ask::{self, Family, Name, Reply, Rules, Server, Wait},
-    talk::say,
+    talk::{self, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, ANY, AXFR, IXFR, NS, PTR, SOA},
     Resolver,
@@ -231,12 +231,13 @@ impl Host {
             Ok(names) => names,
             Err(why) => return stop(1, why),
         };
+        let alone = config.search.is_empty() || !ask::few_dots(&self.name, ndots);
         self.family.acceptable(&mut servers);
         if servers.is_empty() {
             return Ok(1);
         }
         if self.compare {
-            return self.compare(&servers, &names);
+            return self.compare(&servers, &names, alone);
         }
         if self.list || self.ty == Some(AXFR) {
             return Ok(self.transfer(&servers, &names).into());
@@ -248,7 +249,7 @@ impl Host {
         };
         let name = &names[at];
         self.answer(&reply, name, first, usual);
-        self.trailer(&reply, names.len() == 1);
+        self.trailer(&reply, alone);
         if reply.message.rcode() != 0 {
             return Ok(1);
         }
@@ -280,7 +281,7 @@ impl Host {
         format!(
             "Using domain server:\nName: {}\nAddress: {}\nAliases: \n\n",
             server.name,
-            crate::talk::place(server.address)
+            talk::place(server.address)
         )
     }
     fn answer(&mut self, reply: &Reply, name: &Name, ty: u16, usual: bool) {
@@ -300,7 +301,7 @@ impl Host {
         say(&out);
     }
     /// The size of the reply and the time that it took. The original tells
-    /// twice about a name that does not exist when it had no search list.
+    /// twice about a name that does not exist when no search list was for it.
     fn trailer(&self, reply: &Reply, alone: bool) {
         if self.verbose {
             let line = ask::received(reply);
@@ -382,21 +383,21 @@ impl Host {
         !whole
     }
     /// The SOA record as each of the zone's name servers has it.
-    fn compare(&mut self, servers: &[Server], names: &[Name]) -> Result<u8> {
+    fn compare(&mut self, servers: &[Server], names: &[Name], alone: bool) -> Result<u8> {
         let Some((reply, at)) = self.rules.search(servers, names, NS, |_, _| {}) else {
             return Ok(1);
         };
         let (m, name) = (&reply.message, &names[at]);
         let place = |server: &Server| {
-            let ip = bu_inet::presentation(server.address.ip());
+            let ip = talk::address(server.address);
             format!("Nameserver {ip}:\n\t")
         };
-        if m.rcode() == 3 {
+        if m.rcode() == 3 && names.len() == 1 {
             let mut out = self.introduction(&reply.server);
             out += &format!("{}{}", place(&reply.server), failure(m, name));
             say(&out);
         }
-        self.trailer(&reply, names.len() == 1);
+        self.trailer(&reply, alone);
         let zone = m.sections[0].iter().filter(|r| r.ty == NS);
         let found = match self.family.delegated(m, zone, self.rules.port) {
             _ if m.rcode() != 0 => return Ok(1),
@@ -472,11 +473,9 @@ pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(None) => Ok(0),
         Err(stop) => Err(stop),
     };
-    match status {
-        Ok(status) => status.into(),
-        Err(Stop(text, status)) => {
-            let _ = io::stderr().write_all(&text);
-            status.into()
-        }
-    }
+    let status = status.unwrap_or_else(|Stop(text, status)| {
+        let _ = io::stderr().write_all(&text);
+        status
+    });
+    talk::finish("host", status.into(), 1)
 }

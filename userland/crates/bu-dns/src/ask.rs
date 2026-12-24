@@ -20,8 +20,17 @@ pub struct Server {
 }
 impl From<SocketAddr> for Server {
     fn from(address: SocketAddr) -> Self {
-        let name = bu_inet::presentation(address.ip());
+        let name = talk::address(address);
         Self { address, name }
+    }
+}
+impl Server {
+    /// The address with this port. All else of it stays, also the interface
+    /// that a link-local one is behind.
+    pub fn at(&self, port: u16) -> SocketAddr {
+        let mut to = self.address;
+        to.set_port(port);
+        to
     }
 }
 /// Which kinds of addresses may be asked.
@@ -245,7 +254,7 @@ impl Rules {
         let last = servers.len().saturating_sub(1);
         let mut tries = self.tries;
         for (at, server) in servers.iter().enumerate() {
-            let to = SocketAddr::new(server.address.ip(), self.port);
+            let to = server.at(self.port);
             let mut tcp = self.tcp || ty == wire::AXFR;
             // The tries are for all the servers, and each gets at least one.
             let mut again = true;
@@ -271,6 +280,8 @@ impl Rules {
                     }
                 };
                 let message = Message::read(&bytes);
+                // A reply that stops inside a record is bad even when it says that
+                // it is cut short: unlike dig, the originals do not ask over TCP then.
                 if let Some(why) = message.broken {
                     say(&text::packet(&bytes, why));
                     return None;
@@ -287,7 +298,7 @@ impl Rules {
                 if message.rcode() == 2 && !self.fail {
                     let next = at < last;
                     if self.comments {
-                        let ip = bu_inet::presentation(to.ip());
+                        let ip = talk::address(to);
                         let next = if next { ", trying next server" } else { "" };
                         say(&format!(";; Got SERVFAIL reply from {ip}{next}\n"));
                     }
@@ -336,6 +347,16 @@ pub struct Name {
     pub wire: wire::Name,
     pub text: String,
 }
+/// Whether a name has so few dots that the search list is for it.
+pub fn few_dots(name: &[u8], ndots: usize) -> bool {
+    name.iter().filter(|b| **b == b'.').count() < ndots
+}
+/// Whether a name is whole, with a dot at its end, so that nothing in the
+/// search list makes another one of it.
+pub fn absolute(name: &[u8]) -> bool {
+    let after = |origin| wire::name(name, origin).ok();
+    after(&[0]) == after(b"\x01x\0")
+}
 /// The names that one stands for. One with enough dots stands alone, and
 /// another goes through the search list first.
 pub fn names(name: &[u8], ndots: usize, search: &[Vec<u8>]) -> Result<Vec<Name>, Vec<u8>> {
@@ -343,7 +364,7 @@ pub fn names(name: &[u8], ndots: usize, search: &[Vec<u8>]) -> Result<Vec<Name>,
     let legal = |why: &str| format!("'{text}' is not a legal name ({why})").into_bytes();
     let whole = wire::name(name, &[0]).map_err(legal)?;
     let mut names = Vec::new();
-    if name.iter().filter(|b| **b == b'.').count() < ndots {
+    if few_dots(name, ndots) && !absolute(name) {
         for origin in search {
             let origin = wire::name(origin, &[0]).map_err(legal)?;
             let wire = wire::name(name, &origin).map_err(legal)?;
@@ -429,6 +450,30 @@ pub fn received(reply: &Reply) -> String {
 mod tests {
     use super::*;
     use crate::wire::SOA;
+
+    #[test]
+    fn the_search_list_is_for_names_without_a_dot_at_their_end() {
+        let search = [b"one.test".to_vec(), b"two.test".to_vec()];
+        let asked = |name: &[u8], ndots| {
+            let names = names(name, ndots, &search).unwrap();
+            let names = names.iter().map(|n| wire::name_text(&n.wire));
+            names.collect::<Vec<_>>()
+        };
+        let all = ["a.b.one.test.", "a.b.two.test.", "a.b."];
+        assert_eq!(asked(b"a.b", 5), all);
+        assert_eq!(asked(b"a.b", 1), ["a.b."]);
+        assert_eq!(asked(b"a.b.", 5), ["a.b."]);
+        assert_eq!(asked(b".", 5), ["."]);
+        // This dot belongs to the label.
+        assert_eq!(asked(b"a\\.", 5).len(), 3);
+    }
+    #[test]
+    fn another_port_keeps_the_interface() {
+        let server = Server::from(bu_inet::numeric(b"fe80::1%3", 53).unwrap());
+        assert_eq!(server.name, "fe80::1%3");
+        assert_eq!(place(server.at(5353)), "fe80::1%3#5353");
+        assert_eq!(server.at(53), server.address);
+    }
 
     #[test]
     fn a_zone_that_stops_early_is_not_whole() {

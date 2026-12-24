@@ -2,15 +2,34 @@
 //! TCP, the words for what goes wrong, and where a transfer ends.
 use crate::wire::{Message, Record, SOA};
 use std::{
+    cell::RefCell,
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
+    process::ExitCode,
     time::{Duration, Instant},
 };
 
-/// Show text at once. A closed pipe is no reason to complain.
+thread_local! {
+    /// Why some output was lost. Nothing is written after that.
+    static LOST: RefCell<Option<io::Error>> = const { RefCell::new(None) };
+}
+/// Show text at once.
 pub fn say(text: &str) {
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+    LOST.with_borrow_mut(|lost| {
+        if lost.is_none() {
+            *lost = bu_diag::stdout(|out| out.write_all(text.as_bytes())).err();
+        }
+    })
+}
+/// The exit status of a command that said all it had to: `status`, or
+/// `failure` when that did not arrive. A closed pipe is no reason to complain.
+pub fn finish(command: &str, status: ExitCode, failure: u8) -> ExitCode {
+    match LOST.take() {
+        Some(e) if e.kind() != io::ErrorKind::BrokenPipe => {
+            bu_diag::Diagnostics(command).error(e, failure)
+        }
+        _ => status,
+    }
 }
 /// What an error on a socket is called here.
 pub fn reason(e: &io::Error) -> String {
@@ -22,12 +41,24 @@ pub fn reason(e: &io::Error) -> String {
         AddrNotAvailable => "address not available".into(),
         HostUnreachable => "host unreachable".into(),
         NetworkUnreachable => "network unreachable".into(),
+        // What these commands call EINVAL, which a link-local address without
+        // its interface brings.
+        InvalidInput => "invalid file".into(),
         _ => bu_inet::reason(e).to_lowercase(),
     }
 }
-/// A server's address with the port, as these commands print it.
+/// A server's address as these commands print it, with the number of the
+/// interface that a link-local one needs (RFC 4007).
+pub fn address(to: SocketAddr) -> String {
+    let ip = bu_inet::presentation(to.ip());
+    match to {
+        SocketAddr::V6(to) if to.scope_id() != 0 => format!("{ip}%{}", to.scope_id()),
+        _ => ip,
+    }
+}
+/// The same with the port.
 pub fn place(to: SocketAddr) -> String {
-    format!("{}#{}", bu_inet::presentation(to.ip()), to.port())
+    format!("{}#{}", address(to), to.port())
 }
 /// What to say when no question could leave for a server.
 pub fn unreachable(to: SocketAddr, tcp: bool, name: &str, e: &io::Error) -> String {
@@ -36,7 +67,7 @@ pub fn unreachable(to: SocketAddr, tcp: bool, name: &str, e: &io::Error) -> Stri
     } else {
         "UDP setup with"
     };
-    let ip = bu_inet::presentation(to.ip());
+    let ip = address(to);
     format!(
         ";; {what} {}({ip}) for {name} failed: {}.\n",
         place(to),

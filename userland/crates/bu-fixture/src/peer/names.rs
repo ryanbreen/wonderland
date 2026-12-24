@@ -267,6 +267,15 @@ fn answer(q: &Query, tcp: bool) -> Reply {
                 r.flags |= 0x200
             }
         }
+        // Over UDP, the last record that the header counts stops in its middle.
+        "cut.test." => {
+            let row = |n: u8| record(&name, TXT, 1, 60, &text(&[b'a' + n; 60]));
+            r.sections[0] = (0..3).map(row).collect();
+            if !tcp {
+                r.flags |= 0x200;
+                r.sections[0][2].truncate(40);
+            }
+        }
         // From a server that is no authority for the name, and names those.
         "cached.test." => {
             r.flags = 0x80;

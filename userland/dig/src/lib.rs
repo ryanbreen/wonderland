@@ -7,9 +7,9 @@ mod tsig;
 
 use ask::{Outcome, Reply};
 use bu_dns::{
-    ask::Server,
+    ask::{absolute, few_dots, Server},
     now,
-    talk::say,
+    talk::{self, say},
     text,
     wire::{self, Message, Record, NS, SOA},
 };
@@ -70,15 +70,15 @@ impl Session {
         }
     }
     fn place(&self, reply: &Reply) -> String {
-        let ip = bu_inet::presentation(reply.server.address.ip());
-        format!("{ip}#{}({})", self.port, reply.server.name)
+        let place = talk::place(reply.server.at(self.port));
+        format!("{place}({})", reply.server.name)
     }
     /// Show a reply, and how it came.
     fn reply(&self, l: &Lookup, reply: &Reply) {
         let mut out = String::new();
         if self.short {
             if reply.transfer.is_none() {
-                let ip = bu_inet::presentation(reply.server.address.ip());
+                let ip = talk::address(reply.server.address);
                 let from = format!(" from server {ip} in {}.", self.took(reply));
                 let from = if l.identify { &from } else { "" };
                 out = show::short(&reply.message, l, self, from, false);
@@ -159,18 +159,18 @@ impl Session {
         if l.trace {
             return self.trace(l, &name(&[]).map_err(legal)?, &text, servers);
         }
-        // A name with enough dots stands alone. Another goes through the
-        // search list first.
+        // A name with enough dots, or one at its end, stands alone. Another
+        // goes through the search list first.
         let list = match &self.domain {
             Some(domain) => vec![domain.clone()],
             None if self.search => resolver.search,
             None => Vec::new(),
         };
-        let dots = l.name.iter().filter(|b| **b == b'.').count();
-        let list = if dots >= self.ndots.or(resolver.ndots).unwrap_or(1) {
-            Vec::new()
-        } else {
+        let ndots = self.ndots.or(resolver.ndots).unwrap_or(1);
+        let list = if few_dots(&l.name, ndots) && !absolute(&l.name) {
             list
+        } else {
+            Vec::new()
         };
         let greeting = GREETING.take();
         let count = list.len();
@@ -213,7 +213,7 @@ impl Session {
             let Outcome::Reply(reply) = self.ask(&soa, name, text, &[server])? else {
                 continue;
             };
-            let ip = bu_inet::presentation(reply.server.address.ip());
+            let ip = talk::address(reply.server.address);
             let from = format!(" from server {ip} in {}.", self.took(&reply));
             for r in reply.message.sections[0].iter().filter(|r| r.ty == SOA) {
                 let layout = text::Layout {
@@ -377,13 +377,14 @@ fn dig(words: &[Vec<u8>]) -> Result<u8, Stop> {
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let words: Vec<_> = argv.skip(1).map(OsString::into_vec).collect();
-    match dig(&words) {
+    let status = match dig(&words) {
         Ok(status) => status.into(),
         Err(stop) => {
             let _ = io::stderr().write_all(&stop.text);
             stop.code()
         }
-    }
+    };
+    talk::finish("dig", status, 10)
 }
 #[cfg(test)]
 mod tests {

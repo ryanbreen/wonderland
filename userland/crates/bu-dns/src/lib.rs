@@ -202,9 +202,8 @@ impl Resolver {
                     let mut f = bu_inet::fields(line);
                     match f.next() {
                         Some(b"nameserver") if r.servers.len() < 3 => {
-                            if let Some(ip) = f.next().and_then(bu_inet::parse_ip) {
-                                r.servers.push(SocketAddr::new(ip, port));
-                            }
+                            r.servers
+                                .extend(f.next().and_then(|a| bu_inet::numeric(a, port)));
                         }
                         Some(b"search" | b"domain") => {
                             r.search = f.take(6).map(Vec::from).collect()

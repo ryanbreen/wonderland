@@ -79,11 +79,13 @@ Show the version.
 Show a summary of the options.
 .SH EXIT STATUS
 0 when a server answered, also when it has no record of the type, 1 when the name does not exist,
-the server failed, no server replied, or an option is wrong, and 2 when the type or the class is unknown.
+the server failed, no server replied, an option is wrong, or some output could not be written,
+and 2 when the type or the class is unknown.
 .SH FILES
 .TP
 .B /etc/resolv.conf
-The servers, the search list, and the options ndots and timeout.
+The servers, the search list, and the options ndots and timeout. A link-local server has its interface
+after it, as in fe80::1%eth0. The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP
 .B host \-t MX example.com
@@ -101,6 +103,9 @@ International names are not converted.
 A value that is not a number, and a port above 65535, are errors.
 The original takes a number from what it can, and goes on.
 A transfer that ends early is reported once with exit status 1. The original tries again, and
-then exits with 0.
+then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.
+.PP
+A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut
+short, as in the original. dig(1) asks again over TCP then, and \-T asks over TCP from the start.
 .SH SEE ALSO
 dig(1), nslookup(1), getent(1)

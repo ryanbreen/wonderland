@@ -1672,6 +1672,65 @@
         "-v"
       ],
       "source": "manual"
+    },
+    {
+      "id": "cut",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "cut.test",
+        "TXT"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "absolute",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "+domain=test",
+        "+ndots=5",
+        "+showsearch",
+        "missing.example.",
+        "A"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "lost-output",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "29461",
+        "www.test"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "stdout_closed": true
     }
   ]
 }

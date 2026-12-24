@@ -264,5 +264,7 @@ AMTRELAY, ATMA, DOA, EID, NIMLOC, NSAP, SINK, and WKS records are shown in the f
 unknown types.
 .PP
 +trace and +nssearch ask one server after another, in the order of the reply.
+.PP
+When output is lost, for example on a full disk, the exit status is 10. The original's is not changed.
 .SH SEE ALSO
 host(1), nslookup(1), getent(1)

@@ -954,6 +954,22 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "lost-output",
+      "argv": [
+        "-p",
+        "29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "stdout_closed": true
     }
   ]
 }

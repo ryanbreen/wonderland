@@ -1,7 +1,7 @@
 //! nslookup: ask name servers, for one name or for a conversation.
 use crate::{
     ask::{self, Family, Name, Reply, Rules, Server, Wait},
-    talk::{place, say},
+    talk::{self, place, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, AXFR, IXFR, NS, PTR, SOA},
     Resolver,
@@ -10,7 +10,6 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     io::{self, BufRead, IsTerminal, Write as _},
-    net::SocketAddr,
     os::unix::ffi::OsStringExt,
     process::ExitCode,
 };
@@ -187,7 +186,7 @@ impl Nslookup {
         }
     }
     fn address(&self, server: &Server) -> String {
-        place(SocketAddr::new(server.address.ip(), self.rules.port))
+        place(server.at(self.rules.port))
     }
     fn show_servers(&self) {
         for s in &self.servers {
@@ -504,11 +503,9 @@ fn run(words: &[Vec<u8>], version: &str) -> Result<u8> {
 }
 pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     let words: Vec<_> = argv.skip(1).map(OsString::into_vec).collect();
-    match run(&words, version) {
-        Ok(status) => status.into(),
-        Err(Stop(text, status)) => {
-            let _ = io::stderr().write_all(&text);
-            status.into()
-        }
-    }
+    let status = run(&words, version).unwrap_or_else(|Stop(text, status)| {
+        let _ = io::stderr().write_all(&text);
+        status
+    });
+    talk::finish("nslookup", status.into(), 1)
 }
