@@ -296,7 +296,17 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         other => return Err(format!("unknown time format: {}", shown(other)).into()),
     };
     let zone = zone(root);
-    let date = |s| ut::date(&zone, s, fmt).into_bytes();
+    // Only the short format has the names of the locale.
+    let times = match fmt {
+        "%Y-%b%d" => bu_time::Times::current(),
+        _ => bu_nls::times::C.clone(),
+    };
+    let write = |zone: &bu_time::Zone, seconds, format: &str| {
+        bu_time::Timestamp::new(seconds, 0)
+            .and_then(|t| zone.strftime(t, format.as_bytes(), &times))
+            .unwrap_or_else(|_| b"?".into())
+    };
+    let date = |s| write(&zone, s, fmt);
     let day_format = if fmt.starts_with("%Y-%m") { "%F" } else { fmt };
     let groups = table(root, "group", 4)?;
     let shadow = table(root, "shadow", 9)?;
@@ -428,10 +438,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                 "PWD-WARN" => age(5).to_vec(),
                 "PWD-CHANGE" | "PWD-EXPIR" => {
                     parse::id(age(if col == "PWD-CHANGE" { 2 } else { 7 }))
-                        .map(|n| {
-                            ut::date(&bu_time::Zone::utc(), i64::from(n) * 86400, day_format)
-                                .into_bytes()
-                        })
+                        .map(|n| write(&bu_time::Zone::utc(), i64::from(n) * 86400, day_format))
                         .unwrap_or_default()
                 }
                 "PROC" => counts

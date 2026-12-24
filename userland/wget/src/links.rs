@@ -24,6 +24,8 @@ const PLACES: &[(&str, &[&str], bool)] = &[
     ("body", &["background"], true),
     ("embed", &["src"], true),
     ("fig", &["src"], true),
+    // Converted, and never followed.
+    ("form", &["action"], false),
     ("frame", &["src"], true),
     ("iframe", &["src"], true),
     ("img", &["src", "lowsrc", "srcset"], true),
@@ -65,12 +67,16 @@ pub(super) struct Mark {
     pub end: usize,
     /// A new value here needs no quotes of its own.
     pub quoted: bool,
+    /// It is in an attribute between apostrophes, which can hold more than it.
+    pub single: bool,
     /// In a style sheet itself, which has no HTML references.
     pub css: bool,
     /// The page needs it to be shown: an image, a style sheet, or the like.
     pub inline: bool,
     /// The element, or nothing for a style.
     pub tag: &'static str,
+    /// The seconds before a refresh, where the mark has them too.
+    pub wait: Option<u64>,
 }
 
 /// What the attributes of a tag say together.
@@ -83,7 +89,7 @@ struct Tag {
     needed: bool,
     /// The http-equiv or the name of a meta, and its content with the place.
     kind: Vec<u8>,
-    content: Option<(Vec<u8>, usize)>,
+    content: Option<(Vec<u8>, Mark)>,
 }
 
 #[derive(Default)]
@@ -93,6 +99,8 @@ pub(super) struct Links {
     tail: Vec<u8>,
     place: Place,
     tag: Tag,
+    /// The attribute has apostrophes around it.
+    single: bool,
     /// The encoding of the document.
     pub letters: Letters,
     /// Comments end as SGML has it, with --strict-comments.
@@ -335,7 +343,10 @@ impl Links {
         }
         let end = end.unwrap_or(rest.len());
         let start = page.len() - rest.len();
-        self.value(&page[..n], &rest[..end], start, quote.is_some());
+        if quote.is_some() || end > 0 {
+            self.single = quote == Some(b'\'');
+            self.value(&page[..n], &rest[..end], start, quote.is_some());
+        }
         Some(start + end + usize::from(quote.is_some() && end < rest.len()))
     }
 
@@ -363,10 +374,14 @@ impl Links {
             b"meta" if same(name, "http-equiv") || same(name, "name") => {
                 self.tag.kind = value.trim_ascii().to_ascii_lowercase();
             }
-            b"meta" if same(name, "content") => self.tag.content = Some((value.to_vec(), at)),
+            b"meta" if same(name, "content") => {
+                let mark = self.mark(value, at, quoted, "meta", false);
+                self.tag.content = Some((value.to_vec(), mark));
+            }
             b"link" if same(name, "rel") => {
                 let mut words = value.split(u8::is_ascii_whitespace);
-                self.tag.needed |= words.any(|word| same(word, "stylesheet") || same(word, "icon"));
+                let needed = ["stylesheet", "icon", "manifest"];
+                self.tag.needed |= words.any(|word| needed.iter().any(|own| same(word, own)));
             }
             _ => {
                 let place = PLACES.iter().find(|place| same(&tag, place.0));
@@ -385,14 +400,15 @@ impl Links {
         self.tag.name = tag;
     }
     fn mark(&self, value: &[u8], at: usize, quoted: bool, tag: &'static str, inline: bool) -> Mark {
-        let before = value.len() - value.trim_ascii_start().len();
         Mark {
-            start: at + before,
-            end: at + before + value.trim_ascii().len(),
+            start: at,
+            end: at + value.len(),
             quoted,
+            single: self.single,
             css: false,
             inline,
             tag,
+            wait: None,
         }
     }
     /// The images of a srcset, each with a size after it.
@@ -425,7 +441,7 @@ impl Links {
                 mark.inline = true;
             }
         }
-        let Some((content, at)) = tag.content else {
+        let Some((content, mark)) = tag.content else {
             return;
         };
         if tag.kind == b"robots" {
@@ -440,19 +456,24 @@ impl Links {
             let Some(url) = position(&content, b"url=") else {
                 return;
             };
-            let before = content[..url].trim_ascii();
-            let time = before.strip_suffix(b";").unwrap_or(before);
-            if before.len() == time.len() || !time.iter().all(|b| b.is_ascii_digit() || *b == b' ')
-            {
+            let Some(time) = content[..url].trim_ascii().strip_suffix(b";") else {
                 return;
-            }
-            let mut start = url + 4;
-            let mut value = &content[start..];
+            };
+            let time = std::str::from_utf8(time).map(str::trim);
+            let Some(wait) = time.ok().and_then(|time| match time {
+                "" => Some(0),
+                _ => time.parse().ok(),
+            }) else {
+                return;
+            };
+            let mut value = &content[url + 4..];
             if let Some((quote @ (b'\'' | b'"'), rest)) = value.split_first() {
-                start += 1;
                 value = &rest[..rest.iter().position(|b| b == quote).unwrap_or(rest.len())];
             }
-            let mark = self.mark(value, at + start, true, "meta", false);
+            let mark = Mark {
+                wait: Some(wait),
+                ..mark
+            };
             self.reference(value.trim_ascii(), mark);
         }
     }
@@ -577,7 +598,9 @@ impl Links {
         } else {
             self.text(value)
         };
-        if !raw.is_empty() && !raw.starts_with(b"#") {
+        // In CSS a fragment alone is one of the document that has the style, and an
+        // empty URL is none.
+        if !mark.tag.is_empty() || !raw.is_empty() && !raw.starts_with(b"#") {
             self.found.push(raw.into());
             self.marks.push(mark);
         }
@@ -641,13 +664,18 @@ fn splits_do_not_change_links() {
         <img alt='>' srcset='i 1x, j,k 2x'><p style=\"background:url('l')\">\
         <meta content='3; URL=m' http-equiv=refresh><a href=#top><a href=last";
     let whole = read(Links::default(), page, page.len());
-    let wanted = ["a&b", "c", "e f", "g", "h", "i", "j,k", "l", "m", "last"];
+    let wanted = [
+        "a&b", "c", "e f", "g", "h", "i", "j,k", "l", "m", "#top", "last",
+    ];
     assert_eq!(texts(&whole), wanted);
-    let marked: Vec<&[u8]> = whole.marks.iter().map(|m| &page[m.start..m.end]).collect();
-    assert_eq!(marked[0], b"a&amp;b");
-    for (mark, link) in marked.iter().zip(wanted).skip(1) {
-        assert_eq!(*mark, link.as_bytes());
-    }
+    let marked = whole.marks.iter().map(|m| &page[m.start..m.end]);
+    let written = wanted.map(|link| match link {
+        "a&b" => "a&amp;b",
+        // A refresh is written anew with its time.
+        "m" => "3; URL=m",
+        _ => link,
+    });
+    assert!(marked.eq(written.map(str::as_bytes)));
     assert_eq!(whole.base.as_deref(), Some(b"/d/".as_slice()));
     let bytes = read(Links::default(), page, 1);
     assert_eq!(bytes.found, whole.found);
@@ -683,7 +711,7 @@ fn numeric_references() {
     ] {
         let page = format!("<a href=\"{value}\"><a href='&#35;top'>");
         let links = read(Links::default(), page.as_bytes(), 1);
-        assert_eq!(texts(&links), [url], "{value}");
+        assert_eq!(texts(&links), [url, "#top"], "{value}");
     }
 }
 

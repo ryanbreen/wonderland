@@ -1,0 +1,4 @@
+cut.doc: application/octet-stream; charset=binary
+hwp.hwp: application/x-hwp; charset=binary
+msi.msi: application/x-msi; charset=binary
+msg.msg: application/x-ms-msg; charset=binary

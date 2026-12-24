@@ -1009,6 +1009,191 @@ fn page_requisites_are_not_examples_in_text() {
 }
 
 #[test]
+fn a_converted_page_has_the_time_of_its_original() {
+    const TIME: &str = "Last-Modified: Wed, 01 Jan 2025 10:20:30 GMT\r\n";
+    let site =
+        Site::new(|_, _| html("<a href=x>").replacen("\r\n\r\n", &format!("\r\n{TIME}\r\n"), 1));
+    let url = format!("http://{}/p", site.origin);
+    let dir = format!("-P{}", site.origin);
+    for _ in 0..2 {
+        assert_eq!(wget(&["-qNEkK", &dir, &url]), 0);
+        assert!(site.dir().join("p.orig").exists());
+    }
+    let since = TIME.replace("Last-Modified", "If-Modified-Since");
+    assert_eq!(site.fields().matches(&since).count(), 1);
+}
+
+#[test]
+fn an_original_replaces_no_other_file() {
+    let site = Site::new(|line, _| match line {
+        "GET /" => html("<a href=/page>p</a><a href=/page.orig>o</a>"),
+        "GET /page" => html("<a href=/gone>"),
+        "GET /page.orig" => html("theirs").replace("html", "plain"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}", site.origin);
+    let dir = format!("-P{}", site.origin);
+    // The second run replaces the original that the first one kept.
+    for _ in 0..2 {
+        assert_eq!(wget(&["-qrEkK", &url]), 8);
+        assert_eq!(site.read("page.orig"), "theirs");
+        assert_eq!(site.read("page.html.orig"), "<a href=/gone>");
+        assert_eq!(std::fs::read_dir(site.dir()).unwrap().count(), 5);
+    }
+    // Neither does that of a page that is new here.
+    std::fs::remove_dir_all(site.dir()).unwrap();
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("page.orig"), "mine").unwrap();
+    let page = format!("{url}/page");
+    assert_eq!(wget(&["-qEkK", "-nc", &dir, &page]), 0);
+    assert_eq!(wget(&["-qkK", &dir, &page]), 0);
+    assert_eq!(site.read("page.orig"), "mine");
+    assert_eq!(site.read("page.orig.1"), "<a href=/gone>");
+    assert_eq!(site.read("page.html.orig"), "<a href=/gone>");
+}
+
+#[test]
+fn a_changed_page_replaces_no_original_and_never_looks_current() {
+    const FIRST: &str = "Fri, 02 Jan 2026 03:04:05 GMT";
+    const LATER: &str = "Sat, 03 Jan 2026 03:04:05 GMT";
+    for (args, name, short) in [
+        ("-qNEkK", "page", true),
+        ("-qrNEkK", "page", true),
+        // A run without -N asks for the page in any case.
+        ("-qrEkK", "page", true),
+        ("-qNkK", "page.html", false),
+    ] {
+        let changed = Arc::new(Mutex::new(false));
+        let new = changed.clone();
+        let site = Site::new(move |line, fields| {
+            let (body, time) = match (line.starts_with("GET /page"), *new.lock().unwrap()) {
+                (true, false) => ("<a href=/1>", FIRST),
+                (true, true) => ("<a href=/2>", LATER),
+                _ => return status("404 Not Found", ""),
+            };
+            // Only a client with the first page's time gets the second page.
+            let since = fields.split_once("If-Modified-Since: ");
+            if since.is_some_and(|(_, since)| time == FIRST || !since.starts_with(FIRST)) {
+                return status("304 Not Modified", "");
+            }
+            html(body).replacen("\r\n\r\n", &format!("\r\nLast-Modified: {time}\r\n\r\n"), 1)
+        });
+        let dir = format!("-P{}", site.origin);
+        let url = format!("http://{}/{name}", site.origin);
+        let run = || assert!([0, 8].contains(&wget(&[args, "-nH", "-l1", &dir, &url])));
+        let count = || std::fs::read_dir(site.dir()).unwrap().count();
+        run();
+        // This file is newer than both pages.
+        let (first, mine, last) = match short {
+            true => ("page.orig", "page.html.orig", "page.html.orig.1"),
+            false => ("page.html.orig", "page.html.orig.1", "page.html.orig.2"),
+        };
+        std::fs::write(site.dir().join(mine), "mine").unwrap();
+        *changed.lock().unwrap() = true;
+        // A page that comes again gets no second original.
+        for _ in 0..2 {
+            run();
+            assert!(site.read("page.html").contains("/2"), "{args}");
+            assert_eq!(site.read(first), "<a href=/1>", "{args}");
+            assert_eq!(site.read(mine), "mine", "{args}");
+            assert_eq!(site.read(last), "<a href=/2>", "{args}");
+            assert_eq!(count(), 4, "{args}");
+        }
+        // Neither does a file that is newer than the page tell its time.
+        std::fs::remove_dir_all(site.dir()).unwrap();
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("page.html"), "first").unwrap();
+        let page = File::options()
+            .write(true)
+            .open(site.dir().join("page.html"));
+        let time = http_date(FIRST.as_bytes()).unwrap();
+        page.unwrap().set_modified(time).unwrap();
+        std::fs::write(site.dir().join(first), "mine").unwrap();
+        run();
+        assert!(site.read("page.html").contains("/2"), "{args}");
+        assert_eq!(site.read(first), "mine", "{args}");
+    }
+}
+
+#[test]
+fn a_replaced_file_serves_no_url_that_led_to_it() {
+    // Two logins have a page of the name `start`, and the second one comes whole or
+    // not. Then the first login asks for the page that its own came from.
+    for lost in [0, 1] {
+        let site = Site::new(move |line, fields| {
+            let login = fields.split_once("Basic ").map(|(_, login)| &login[..4]);
+            match (line, login) {
+                ("GET /d/links", _) => html("<a href=/alice>1</a>"),
+                (_, None) => status("401 No", "WWW-Authenticate: Basic realm=r\r\n"),
+                ("GET /start", Some("YTpw")) => status("302 Found", "Location: /alice\r\n"),
+                ("GET /start", _) => status("302 Found", "Location: /bob\r\n"),
+                ("GET /alice", Some("YTpw")) => html("<a href=/a>"),
+                ("GET /bob", Some("Yjpx")) => {
+                    let page = html("<a href=/b>");
+                    page[..page.len() - lost].to_owned()
+                }
+                _ => status("404 Not Found", ""),
+            }
+        });
+        let url = |rest: &str| format!("http://{rest}").replace('@', &format!("@{}", site.origin));
+        let starts = [&url("a:p@/start")[..], &url("b:q@/start")];
+        let run = |more: &str| wget(&[&["-qrkt1", "-np"][..], &starts, &[more]].concat());
+        run(&url("a:p@/alice"));
+        assert!(site.read("start").contains("/b"));
+        assert!(site.read("alice").contains("/a"));
+        std::fs::remove_dir_all(site.dir()).unwrap();
+        // The page of the first login is in no file now, so a link leads to its URL.
+        run(&url("a:p@/d/links"));
+        let link = format!("<a href=\"http://{}/alice\">1</a>", site.origin);
+        assert_eq!(site.read("d/links"), link);
+    }
+}
+
+#[test]
+fn another_login_gets_its_own_file() {
+    let site = Site::new(|_, fields| match fields.split_once("Basic ") {
+        Some((_, login)) => html(&login[..4]),
+        None => status("401 No", "WWW-Authenticate: Basic realm=r\r\n"),
+    });
+    let url = |user: &str| format!("http://{user}@{}/p", site.origin);
+    // The last one has its file already.
+    let args = ["-qr", &url("a:p"), &url("b:q"), &url("b:q")];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(site.read("p"), "Yjpx");
+    let pages = site.lines().iter().filter(|line| *line == "GET /p").count();
+    assert_eq!(pages, 4);
+}
+
+#[test]
+fn a_converted_link_stays_in_its_attribute_and_style() {
+    let site = Site::new(|line, _| match line {
+        "GET /p.html" => html(
+            "<div style=\"background:url(b%281%29);filter:url(#f)\">\
+             <div style='background:url(/x&#39;on=a&#40;1&#41;//)'>\
+             <img srcset='b%281%29 1x, q%27 2x'><img src=\"q%27\">\
+             <style>i{background:url(%3Ca)}</style><link rel=stylesheet href=s.css>",
+        ),
+        "GET /s.css" => html("i{filter:url(#f)} b{background:url(q%27)}").replace("html", "css"),
+        "GET /b%281%29" | "GET /q%27" | "GET /%3Ca" => html("").replace("html", "plain"),
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/p.html", site.origin);
+    assert_eq!(wget(&["-qpkH", &url]), 8);
+    let page = format!(
+        "<div style=\"background:url(b%281%29);filter:url(#f)\">\
+         <div style='background:url(http://{}/x%27on=a%281%29//)'>\
+         <img srcset='b(1) 1x, q&#39; 2x'><img src=\"q'\">\
+         <style>i{{background:url(%3Ca)}}</style><link rel=stylesheet href=\"s.css\">",
+        site.origin
+    );
+    assert_eq!(site.read("p.html"), page);
+    assert_eq!(
+        site.read("s.css"),
+        "i{filter:url(#f)} b{background:url(q%27)}"
+    );
+}
+
+#[test]
 fn a_page_read_for_links_replaces_no_file() {
     let site = Site::pages(&[("/", "<a href=x.pdf>"), ("/x.pdf", "pdf")]);
     std::fs::create_dir(site.dir()).unwrap();

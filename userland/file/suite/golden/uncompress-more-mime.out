@@ -1,0 +1,4 @@
+t.lz:   text/plain; charset=us-ascii compressed-encoding=application/x-lzip; charset=binary
+t.lzma: text/plain; charset=us-ascii compressed-encoding=application/x-lzma; charset=binary
+t.zlib: text/plain; charset=us-ascii compressed-encoding=application/zlib; charset=binary
+t.lzo:  application/x-lzop; charset=binary

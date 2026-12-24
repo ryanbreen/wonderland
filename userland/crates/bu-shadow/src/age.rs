@@ -1,12 +1,13 @@
 use super::*;
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 
 fn instant(day: u32) -> Result<Timestamp> {
     Timestamp::new(i64::from(day) * 86400, 0).map_err(|_| "date out of range".into())
 }
-fn format_day(day: u32, iso: bool) -> Result<String> {
+fn format_day(day: u32, iso: bool, times: &Times) -> Result<Vec<u8>> {
+    let format: &[u8] = if iso { b"%F" } else { b"%b %d, %Y" };
     Zone::utc()
-        .format(instant(day)?, if iso { "%F" } else { "%b %d, %Y" })
+        .strftime(instant(day)?, format, times)
         .map_err(|_| Kind::Value.with("invalid date"))
 }
 pub fn date(value: &[u8]) -> Result<Vec<u8>> {
@@ -24,16 +25,17 @@ pub fn date(value: &[u8]) -> Result<Vec<u8>> {
         .parse(text, instant(0)?)
         .map_err(|_| "invalid calendar date")?;
     let days = u32::try_from(t.seconds().div_euclid(86400)).map_err(|_| "date before epoch")?;
-    if format_day(days, true)? != text {
+    if format_day(days, true, &bu_nls::times::C)? != text.as_bytes() {
         return Err("invalid calendar date".into());
     }
     Ok(days.to_string().into_bytes())
 }
 fn list(row: &Row, iso: bool) -> Result<()> {
+    let times = Times::current();
     let field = |i: usize| parse::id(&row[i]);
     let show = |d: Option<u32>| {
-        d.map(|n| format_day(n, iso))
-            .unwrap_or_else(|| Ok("never".to_owned()))
+        d.map(|n| format_day(n, iso, &times))
+            .unwrap_or_else(|| Ok(b"never".to_vec()))
     };
     let interval = |i| field(i).map(i64::from).unwrap_or(-1);
     let last = field(2);
@@ -44,15 +46,23 @@ fn list(row: &Row, iso: bool) -> Result<()> {
     let inactive = expiry.zip(field(6)).and_then(|(a, b)| a.checked_add(b));
     let display = |d| {
         if last == Some(0) {
-            Ok("password must be changed".to_owned())
+            Ok(b"password must be changed".to_vec())
         } else {
             show(d)
         }
     };
-    println!("Last password change\t\t\t\t\t: {}", display(last)?);
-    println!("Password expires\t\t\t\t\t: {}", display(expiry)?);
-    println!("Password inactive\t\t\t\t\t: {}", display(inactive)?);
-    println!("Account expires\t\t\t\t\t\t: {}", show(field(7))?);
+    let mut dates = Vec::new();
+    for (label, date) in [
+        ("Last password change\t\t\t\t\t", display(last)?),
+        ("Password expires\t\t\t\t\t", display(expiry)?),
+        ("Password inactive\t\t\t\t\t", display(inactive)?),
+        ("Account expires\t\t\t\t\t\t", show(field(7))?),
+    ] {
+        dates.extend([label.as_bytes(), b": ", &date, b"\n"].concat());
+    }
+    use std::io::Write;
+    let written = std::io::stdout().write_all(&dates);
+    written.map_err(|e| e.to_string())?;
     println!(
         "Minimum number of days between password change\t\t: {}",
         interval(3)

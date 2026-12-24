@@ -1,0 +1,96 @@
+a.bc:            LLVM IR bitcode
+a.gdbm:          GNU dbm 1.x or ndbm database, little endian, 64-bit
+a.jar:           Java archive data (JAR)
+a.mo:            GNU message catalog (little endian), revision 0.0, 1 message, b
+a.otf:           OpenType font data
+a.po:            ASCII text
+a.sf2:           RIFF (little-endian) data, SoundFont/Bank
+a.sqlite:        SQLite 3.x database, last written using SQLite version 3046001, file counter 2, database pages 2, cookie 0x1, schema 4, UTF-8, version-valid-for 2
+a.wasm:          WebAssembly (wasm) binary module version 0x1 (MVP)
+a.woff2:         Web Open Font Format (Version 2), TrueType, length 258740, version 1.0
+a54.luac:        Lua bytecode, version 5.4
+arrow:           ASCII text, with no line terminators
+avro:            Apache Avro version 1
+b.sqlite:        SQLite 3.x database, application id 1234, user version 7 (0x7), last written using SQLite version 3046001, writer version 2, read version 2, file counter 4, database pages 2, cookie 0x1, schema 4, UTF-16 little endian, version-valid-for 4
+bdb185:          Berkeley DB 1.85/1.86 (Btree, version 3, big-endian)
+bdb185l:         Berkeley DB 1.85/1.86 (Btree, version 3, little-endian)
+bdb_-40988:      Berkeley DB (Log, version 16, little-endian)
+bdb_-42253:      Berkeley DB (Queue, version 4, big-endian)
+bdb_-61561:      Berkeley DB (Hash, version 9, big-endian)
+be.db:           Berkeley DB (Btree, version 9, big-endian)
+beam:            Erlang BEAM file
+btree.db:        Berkeley DB (Btree, version 9, little-endian)
+c.sqlite:        SQLite 3.x database, last written using SQLite version 3046001, page size 1024, file counter 3, database pages 4, cookie 0x2, schema 4, largest root page 4, UTF-8, version-valid-for 3
+cdf1:            NetCDF Data Format data
+cdf2:            NetCDF Data Format data (64-bit offset)
+class-pre:       compiled Java class data, version 61.65535
+cudafat:         ISO-8859 text, with no line terminators
+dex35:           Dalvik dex file version 035
+dtb:             Device Tree Blob version 17, size=300, boot CPU=0, string block size=60, DT structure block size=100
+elc:             Emacs/XEmacs v27 byte-compiled Lisp data
+gdbm-13579ace:   GNU dbm 1.x or ndbm database, little endian, old
+gdbmB-13579acd:  GNU dbm 1.x or ndbm database, big endian, 32-bit
+gdbmB-13579ace:  GNU dbm 1.x or ndbm database, big endian, old
+git.patch:       Mailbox text, 1st line "From 4d21e7b633f62b843847bffb7955d6759db8c080 Mon Sep 17 00:00:00 2001"
+hash.db:         Berkeley DB (Hash, version 9, little-endian)
+hdf4:            Hierarchical Data Format (version 4) data
+java11.class:    compiled Java class data, version 55.0 (Java SE 11)
+java8.class:     compiled Java class data, version 52.0 (Java 1.8)
+jceks:           Java JCE KeyStore
+jks:             Java KeyStore
+jmod:            Java jmod module version 1.0
+mat5:            Matlab v5 mat-file (little endian) version 0x100, platform GLNXA64, created Mon Jan  1 00:00:00 2024
+npy:             NumPy data file, version 1.0, description {'descr': '<f8', 'fortran_order': False, 'shape': (3, 4), }                                                           
+odex:            Dalvik dex file (optimized for host) version 036
+orc:             Apache ORC
+pack200:         JAR compressed with pack200, version 0.0
+parquet:         Apache Parquet
+pcap:            pcap capture file, microsecond ts (little-endian) - version 2.4 (Ethernet, capture length 262144)
+pcap0:           pcap capture file, microsecond ts (little-endian) - version 2.4 (No link-layer encapsulation, capture length 65535)
+pcap101:         pcap capture file, microsecond ts (little-endian) - version 2.4 (Raw IP, capture length 65535)
+pcap105:         pcap capture file, microsecond ts (little-endian) - version 2.4 (802.11, capture length 65535)
+pcap113:         pcap capture file, microsecond ts (little-endian) - version 2.4 (Linux cooked v1, capture length 65535)
+pcap9:           pcap capture file, microsecond ts (little-endian) - version 2.4 (PPP, capture length 65535)
+pcapn:           pcap capture file, nanosecond ts (little-endian) - version 2.4 (Ethernet, capture length 262144)
+pcapng:          pcapng capture file - version 1.0
+plist:           Apple binary property list
+pm15.pyc:        python 1.5 byte-compiled
+pm310.pyc:       Byte-compiled Python module for CPython 3.10 (magic: 3439), timestamp-based, .py timestamp: Sun Sep 13 12:26:40 2020 UTC, .py size: 5 bytes
+pm35.pyc:        python 3.5.1- byte-compiled
+pm352.pyc:       python 3.5.2+ byte-compiled
+py313.pyc:       Byte-compiled Python module for CPython 3.13 (magic: 3571), timestamp-based, .py timestamp: Thu Dec 24 19:00:38 2026 UTC, .py size: 4 bytes
+py313h.pyc:      Byte-compiled Python module for CPython 3.13 (magic: 3571), hash-based, check-source flag set, hash: 0x3837363534333231
+py313u.pyc:      Byte-compiled Python module for CPython 3.13 (magic: 3571), hash-based, check-source flag unset, hash: 0x3837363534333231
+queue.db:        Berkeley DB (Queue, version 4, little-endian)
+ser:             Java serialization data, version 5
+spirv:           Khronos SPIR-V binary, little-endian, version 0x010500, generator 0x000007
+spirvB:          Khronos SPIR-V binary, big-endian, version 0x010500, generator 0x000007
+sq-app_42503130: SQLite 3.x database, application id 1112551728, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_45737269: SQLite 3.x database (Esri Spatially-Enabled Database), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_47503130: SQLite 3.x database (OGC GeoPackage version 1.0 file), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_47504b47: SQLite 3.x database (OGC GeoPackage file), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_4d504258: SQLite 3.x database (MBTiles tileset), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_f055111:  SQLite 3.x database (Fossil repository), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-app_f055112:  SQLite 3.x database (Fossil checkout), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-big_7:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, largest root page 7, UTF-8, version-valid-for 3
+sq-cache_64:     SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, cache page size 100, UTF-8, version-valid-for 3
+sq-cookie_0:     SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0, schema 4, UTF-8, version-valid-for 3
+sq-enc_0:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, unknown 0 encoding, version-valid-for 3
+sq-enc_2:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-16 little endian, version-valid-for 3
+sq-enc_3:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-16 big endian, version-valid-for 3
+sq-enc_4:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, unknown 0x4 encoding, version-valid-for 3
+sq-freel_2:      SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, 1st free page 2, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-freep_3:      SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, free pages 3, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-inc_1:        SQLite 3.x database, last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, vacuum mode 1, version-valid-for 3
+sq-jrn:          SQLite Rollback Journal
+sq-page_1:       SQLite 3.x database, last written using SQLite version 3046001, page size 65536, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-r_2:          SQLite 3.x database, last written using SQLite version 3046001, read version 2, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-rsv_8:        SQLite 3.x database, last written using SQLite version 3046001, unused bytes 8, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-uv_5:         SQLite 3.x database, user version 5 (0x5), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-uv_ffffffff:  SQLite 3.x database, user version -1 (0xffffffff), last written using SQLite version 3046001, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-w_0:          SQLite 3.x database, last written using SQLite version 3046001, writer version 0, file counter 3, database pages 5, cookie 0x1, schema 4, UTF-8, version-valid-for 3
+sq-wal:          SQLite Write-Ahead Log, version 3007000
+sq2:             SQLite 2.x database
+tz:              timezone data (fat), version 2, 6 gmt time flags, 6 std time flags, no leap seconds, 236 transition times, 6 local time types, 20 abbreviation chars
+utc:             timezone data (fat), version 2, no gmt time flags, no std time flags, no leap seconds, no transition times, 1 local time type, 4 abbreviation chars
+xbdb_-40988:     Berkeley DB (Log, version 16, big-endian)

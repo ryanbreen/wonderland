@@ -10,6 +10,7 @@ bu-bytes = { path = "../crates/bu-bytes" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-fmt = { path = "../crates/bu-fmt" }
 bu-io = { path = "../crates/bu-io" }
+bu-nls = { path = "../crates/bu-nls" }
 bu-num = { path = "../crates/bu-num" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-regex = { path = "../crates/bu-regex" }

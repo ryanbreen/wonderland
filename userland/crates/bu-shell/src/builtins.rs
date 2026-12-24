@@ -98,6 +98,7 @@ static BUILTINS: [Builtin; 40] = [
         utility(shell, args, |shell, argv| {
             let own = printf::Shell {
                 charset: shell.charset(),
+                numbers: shell.numbers(),
                 bash: None,
             };
             printf::builtin(argv, &own)
@@ -442,20 +443,19 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if words.is_empty() {
         return Ok(usage(shell, "printf", SYNOPSIS));
     }
-    let zone = shell.value(b"TZ");
-    let born = shell.born;
-    let time = |seconds: i64, format: &str| {
-        let seconds = match seconds {
-            -1 => prompt::now(),
-            -2 => born,
-            seconds => seconds,
-        };
-        prompt::format_time(zone.as_deref(), seconds, format)
-    };
     let run = |shell: &Shell, words: Vec<OsString>| {
+        let time = |seconds: i64, format: &str| {
+            let seconds = match seconds {
+                -1 => prompt::now(),
+                -2 => shell.born,
+                seconds => seconds,
+            };
+            shell.format_time(seconds, format.as_bytes())
+        };
         let report = |message: &str| shell.error_about(b"printf", message);
         let own = printf::Shell {
             charset: shell.charset(),
+            numbers: shell.numbers(),
             bash: Some(printf::Bash {
                 time: &time,
                 report: &report,
@@ -818,8 +818,15 @@ fn times(shell: &mut Shell, _: &[Bytes]) -> Flow<i32> {
         }
     };
     let clock = |s: f64| format!("{}m{:.3}s", (s / 60.0) as u64, s % 60.0);
-    let [a, b, c, d] = seconds.map(clock);
-    write_out(shell, b"times", format!("{a} {b}\n{c} {d}\n").as_bytes())
+    let numbers = shell.numbers();
+    let [a, b, c, d] = seconds.map(|s| {
+        let text = clock(s);
+        let (minutes, seconds) = text.split_once('m').unwrap_or(("", &text));
+        let seconds = numbers.localize(seconds.as_bytes(), false);
+        [minutes.as_bytes(), b"m", &seconds].concat()
+    });
+    let lines = [&a[..], b" ", &b, b"\n", &c, b" ", &d, b"\n"].concat();
+    write_out(shell, b"times", &lines)
 }
 
 fn echo(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {

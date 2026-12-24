@@ -1,0 +1,140 @@
+ac1:                                    ASCII text
+afm:                                    ASCII font metrics
+am1:                                    automake makefile script, ASCII text
+asm1:                                   assembler source, ASCII text
+awk:                                    awk or perl script, ASCII text
+b0:                                     DOS batch file, ASCII text, with no line terminators
+bat1:                                   DOS batch file, ASCII text, with CRLF line terminators
+bat2:                                   ASCII text, with CRLF line terminators
+bat4:                                   DOS batch file, ASCII text
+bib1:                                   BibTeX text file, ASCII text
+binhex:                                 BinHex binary text, version 4.0, ASCII text
+c1:                                     C source, ASCII text
+cpp1:                                   C++ source, ASCII text
+dia:                                    XML 1.0 document, ASCII text
+diff1:                                  unified diff output, ASCII text
+diff2:                                  diff output, ASCII text
+diff3:                                  context diff output, ASCII text
+diff5:                                  unified diff output text, 1st line "diff -u a b", 2nd line "--- a", 3rd line "+++ b", ASCII text
+diff7:                                  RCS/CVS diff output, ASCII text
+f2:                                     FORTRAN program, ASCII text
+ged2:                                   GEDCOM genealogy, ASCII text, with CRLF line terminators
+gedcom:                                 GEDCOM genealogy, ASCII text
+h0___DOCTYPE_a_:                        exported SGML document, ASCII text
+h29___doctype_html_:                    HTML document, ASCII text, with no line terminators
+h30___xml_version____1.0:               XML document, ASCII text
+h31___xml_version__1.0_:                XML 1.0 document, ASCII text, with no line terminators
+h36___php:                              PHP script, ASCII text, with no line terminators
+hexi:                                   Intel hexadecimal object, 0x10 record length, 0x0100 offset, '00' type, data+checksum 214601360121470136007EFE09D2190140
+html1:                                  HTML document, ASCII text
+i10:                                    Windows Registry text
+i14:                                    GEDCOM genealogy text version 5.5.1, ASCII text
+i15:                                    GEDCOM genealogy text version 5.5, ASCII text
+i18:                                    SubRip, ASCII text, with CRLF line terminators
+i5:                                     MS Windows 95 Internet shortcut text (URL=<http://b>), ASCII text, with CRLF line terminators
+ical:                                   iCalendar calendar file, without CRLF
+ics2:                                   iCalendar calendar file
+ini2:                                   Microsoft Windows Autorun file
+ini5:                                   Windows setup INFormation
+ini6:                                   MS Windows 95 Internet shortcut text (URL=<http://a>), ASCII text
+java1:                                  Java source, ASCII text
+js1___a__1:                             ASCII text, with no line terminators
+js20__:                                 very short file (no magic)
+js3:                                    JavaScript source, ASCII text
+json1:                                  JSON text data
+json3:                                  New Line Delimited JSON text data
+key:                                    PEM certificate
+lisp1:                                  Lisp/Scheme program, ASCII text
+m3u:                                    M3U playlist, ASCII text
+m4:                                     M4 macro processor script, ASCII text
+m5:                                     text/html; charset=a, ASCII text
+m6:                                     multipart/mixed;, ASCII text
+mail1:                                  Mailbox text, 1st line "From a@b Thu Jan  1 00:00:00 1970"
+mail11:                                 news or mail, ASCII text
+mail12:                                 news, ASCII text
+mail16:                                 old news, ASCII text
+mail2:                                  RFC 822 mail, ASCII text
+mail3:                                  SMTP mail, ASCII text
+mail7:                                  MIME entity, ASCII text
+mail8:                                  text/plain, ASCII text
+man1:                                   troff or preprocessor input, ASCII text
+mk1:                                    makefile script, ASCII text
+objc:                                   Objective-C source, ASCII text
+p0:                                     Netpbm image data, size = 2 x 2, bitmap, ASCII text
+p1:                                     Netpbm image data, size = 3 x 4, greymap, ASCII text
+p2:                                     Netpbm image data, size = 5 x 6, pixmap, ASCII text
+p6:                                     xbm image (5x6), ASCII text
+pcf:                                    X11 BDF font, ASCII text
+pem_AGE_ENCRYPTED_FILE:                 age encrypted file, ASCII armored
+pem_CERTIFICATE_REQUEST:                PEM certificate request
+pem_DSA_PRIVATE_KEY:                    PEM DSA private key
+pem_EC_PRIVATE_KEY:                     PEM EC private key
+pem_ENCRYPTED_PRIVATE_KEY:              OpenSSH private key (with password)
+pem_NEW_CERTIFICATE_REQUEST:            RFC1421 Security Certificate Signing Request, ASCII text
+pem_OPENSSH_PRIVATE_KEY:                OpenSSH private key
+pem_PGP_MESSAGE:                        PGP message
+pem_PGP_PRIVATE_KEY_BLOCK:              PGP private key block
+pem_PGP_PUBLIC_KEY_BLOCK:               PGP public key block
+pem_PGP_SIGNATURE:                      PGP signature
+pem_PGP_SIGNED_MESSAGE:                 PGP signed message
+pem_PRIVATE_KEY:                        OpenSSH private key (no password)
+pem_PUBLIC_KEY:                         OpenSSH public key
+pem_RSA_PRIVATE_KEY:                    PEM RSA private key
+pem_RSA_PUBLIC_KEY:                     PEM RSA public key
+pgpb_hQ:                                PGP message Public-Key Encrypted Session Key (old)
+pgpb_iQ:                                PGP message Signature (old)
+pgpb_jA:                                PGP message Symmetric-Key Encrypted Session Key (old)
+pgpb_lQ:                                PGP message Secret-Key (old)
+pgpb_mQ:                                PGP message Public-Key (old)
+pgpb_xc:                                PGP message Secret-Key
+pgpk_hQ:                                PGP public key block Public-Key Encrypted Session Key (old)
+pgpk_iQ:                                PGP public key block Signature (old)
+pgpk_jA:                                PGP public key block Symmetric-Key Encrypted Session Key (old)
+pgpk_lQ:                                PGP public key block Secret-Key (old)
+pgpk_mQ:                                PGP public key block Public-Key (old)
+pgpk_xc:                                PGP public key block Secret-Key
+php1:                                   PHP script, ASCII text
+pl2:                                    Perl5 module source, ASCII text
+pl3:                                    Perl POD document, ASCII text
+pls:                                    PLS playlist, ASCII text
+po:                                     GNU gettext message catalogue, ASCII text
+ps0:                                    PostScript document text conforming DSC level 3.0, Level 3
+ps1:                                    PostScript document text
+ps2:                                    PostScript document text conforming DSC level 3.0
+ps4:                                    PostScript Type 1 font text (Foo 001.001)
+ps5:                                    PostScript document text conforming DSC level 3.0, type EPS, Level 2
+ps8:                                    PostScript document text conforming DSC level 3.0, type ExitServer
+py10:                                   Python script, ASCII text executable
+py24:                                   Python script, ASCII text executable, with no line terminators
+rb2:                                    Ruby script, ASCII text
+reg1:                                   Windows Registry text (Win95 or above)
+reg2:                                   Windows Registry text (Win2K or above)
+rtf:                                    Rich Text Format data, version 1
+sfd:                                    Spline Font Database version 3.0
+srec:                                   Motorola S-Record; binary data in text format
+srt:                                    SubRip, ASCII text
+ssh_ecdsa-sha2-nistp256:                OpenSSH ECDSA public key
+ssh_sk-ecdsa-sha2-nistp256_openssh.com: OpenSSH U2F ECDSA public key
+ssh_sk-ssh-ed25519_openssh.com:         OpenSSH U2F ED25519 public key
+ssh_ssh-dss:                            OpenSSH DSA public key
+ssh_ssh-ed25519:                        OpenSSH ED25519 public key
+ssh_ssh-rsa:                            OpenSSH RSA public key
+tcl2:                                   Tcl script, ASCII text
+tex1:                                   LaTeX 2e document, ASCII text
+tex2:                                   LaTeX document, ASCII text
+tex3:                                   TeX document, ASCII text
+tex5:                                   LaTeX auxiliary file, ASCII text
+tex7:                                   LaTeX table of contents, ASCII text
+torrent:                                BitTorrent file
+uu:                                     uuencoded or xxencoded text, file name "a", ASCII text
+v0:                                     vCard visiting card, version 4.0
+v1:                                     vCard visiting card
+v4:                                     vCalendar calendar file, without VERSION
+v5:                                     vCalendar calendar file
+xml16:                                  XHTML document text (version 1.0), ASCII text
+xml17:                                  SVG Scalable Vector Graphics image, ASCII text
+xml19:                                  XML Sitemap document, ASCII text
+xpmt:                                   X pixmap image text, 4 x 5 x 2, 1 chars/pixel
+xps1:                                   PostScript document text conforming DSC level 2.0, type EPS
+xps2:                                   PostScript Type 1 font text
+xps4:                                   PostScript document text conforming DSC level 3.0, type Query

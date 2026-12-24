@@ -27,7 +27,7 @@ pub fn is_denied(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|e| e.is::<Denied>())
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Login {
     pub user: Vec<u8>,
     pub password: Vec<u8>,
@@ -443,6 +443,14 @@ impl Auth {
     /// Whether a URL belongs to the origin that the login is for.
     pub fn covers(&self, url: &Url) -> bool {
         self.origin.allows(url, false)
+    }
+    /// The login for a URL, for a scheme that the caller speaks.
+    pub fn login(&self, url: &Url) -> Option<&Login> {
+        self.login.as_ref().filter(|_| self.covers(url))
+    }
+    /// Send no field unasked any more.
+    pub fn forget(&mut self) {
+        self.session = None;
     }
     /// The Authorization value for a request, if a session applies to it.
     pub fn field(&mut self, url: &Url, head: bool) -> Option<Vec<u8>> {

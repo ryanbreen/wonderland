@@ -1,0 +1,14 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  https://127.0.0.1:29433/
+Loaded CA certificate 'ca.pem'
+Loaded CRL file 'list.pem'
+Connecting to 127.0.0.1:29433... connected.
+WARNING: The certificate of ‘127.0.0.1’ is not trusted.
+WARNING: The certificate of ‘127.0.0.1’ has been revoked.
+HTTP request sent, awaiting response... 200 Reply
+Length: 143
+Saving to: ‘STDOUT’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - written to stdout [143/143]
+

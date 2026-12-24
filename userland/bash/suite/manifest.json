@@ -158,6 +158,8 @@
     {"id": "errexit-errors", "argv": [], "source": "gnu"},
     {"id": "subscript-commands", "argv": [], "source": "manual"},
     {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "version", "argv": ["--version"], "source": "manual"},
+    {"id": "locale-dates-and-numbers", "argv": [], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales"}},
+    {"id": "locale-one-missing", "argv": [], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY", "LC_TIME": "zz_ZZ"}}
   ]
 }

@@ -1,0 +1,140 @@
+ac1:                                    data
+afm:                                    ASCII font metrics
+am1:                                    data
+asm1:                                   data
+awk:                                    data
+b0:                                     data
+bat1:                                   data
+bat2:                                   data
+bat4:                                   data
+bib1:                                   data
+binhex:                                 data
+c1:                                     data
+cpp1:                                   data
+dia:                                    data
+diff1:                                  data
+diff2:                                  data
+diff3:                                  data
+diff5:                                  data
+diff7:                                  data
+f2:                                     data
+ged2:                                   data
+gedcom:                                 data
+h0___DOCTYPE_a_:                        data
+h29___doctype_html_:                    data
+h30___xml_version____1.0:               data
+h31___xml_version__1.0_:                data
+h36___php:                              data
+hexi:                                   Intel hexadecimal object, 0x10 record length, 0x0100 offset, '00' type, data+checksum 214601360121470136007EFE09D2190140
+html1:                                  data
+i10:                                    Windows Registry text
+i14:                                    data
+i15:                                    data
+i18:                                    data
+i5:                                     data
+ical:                                   iCalendar calendar file, without CRLF
+ics2:                                   iCalendar calendar file
+ini2:                                   Microsoft Windows Autorun file
+ini5:                                   Windows setup INFormation
+ini6:                                   data
+java1:                                  data
+js1___a__1:                             data
+js20__:                                 very short file (no magic)
+js3:                                    data
+json1:                                  JSON text data
+json3:                                  New Line Delimited JSON text data
+key:                                    PEM certificate
+lisp1:                                  data
+m3u:                                    data
+m4:                                     data
+m5:                                     data
+m6:                                     data
+mail1:                                  Mailbox text, 1st line "From a@b Thu Jan  1 00:00:00 1970"
+mail11:                                 data
+mail12:                                 data
+mail16:                                 data
+mail2:                                  data
+mail3:                                  data
+mail7:                                  data
+mail8:                                  data
+man1:                                   data
+mk1:                                    data
+objc:                                   data
+p0:                                     data
+p1:                                     data
+p2:                                     data
+p6:                                     data
+pcf:                                    data
+pem_AGE_ENCRYPTED_FILE:                 age encrypted file, ASCII armored
+pem_CERTIFICATE_REQUEST:                PEM certificate request
+pem_DSA_PRIVATE_KEY:                    PEM DSA private key
+pem_EC_PRIVATE_KEY:                     PEM EC private key
+pem_ENCRYPTED_PRIVATE_KEY:              OpenSSH private key (with password)
+pem_NEW_CERTIFICATE_REQUEST:            data
+pem_OPENSSH_PRIVATE_KEY:                OpenSSH private key
+pem_PGP_MESSAGE:                        PGP message
+pem_PGP_PRIVATE_KEY_BLOCK:              PGP private key block
+pem_PGP_PUBLIC_KEY_BLOCK:               PGP public key block
+pem_PGP_SIGNATURE:                      PGP signature
+pem_PGP_SIGNED_MESSAGE:                 PGP signed message
+pem_PRIVATE_KEY:                        OpenSSH private key (no password)
+pem_PUBLIC_KEY:                         OpenSSH public key
+pem_RSA_PRIVATE_KEY:                    PEM RSA private key
+pem_RSA_PUBLIC_KEY:                     PEM RSA public key
+pgpb_hQ:                                PGP message Public-Key Encrypted Session Key (old)
+pgpb_iQ:                                PGP message Signature (old)
+pgpb_jA:                                PGP message Symmetric-Key Encrypted Session Key (old)
+pgpb_lQ:                                PGP message Secret-Key (old)
+pgpb_mQ:                                PGP message Public-Key (old)
+pgpb_xc:                                PGP message Secret-Key
+pgpk_hQ:                                PGP public key block Public-Key Encrypted Session Key (old)
+pgpk_iQ:                                PGP public key block Signature (old)
+pgpk_jA:                                PGP public key block Symmetric-Key Encrypted Session Key (old)
+pgpk_lQ:                                PGP public key block Secret-Key (old)
+pgpk_mQ:                                PGP public key block Public-Key (old)
+pgpk_xc:                                PGP public key block Secret-Key
+php1:                                   data
+pl2:                                    data
+pl3:                                    data
+pls:                                    data
+po:                                     data
+ps0:                                    PostScript document text conforming DSC level 3.0, Level 3
+ps1:                                    PostScript document text
+ps2:                                    PostScript document text conforming DSC level 3.0
+ps4:                                    PostScript Type 1 font text (Foo 001.001)
+ps5:                                    PostScript document text conforming DSC level 3.0, type EPS, Level 2
+ps8:                                    PostScript document text conforming DSC level 3.0, type ExitServer
+py10:                                   data
+py24:                                   data
+rb2:                                    data
+reg1:                                   Windows Registry text (Win95 or above)
+reg2:                                   Windows Registry text (Win2K or above)
+rtf:                                    Rich Text Format data, version 1
+sfd:                                    Spline Font Database version 3.0
+srec:                                   Motorola S-Record; binary data in text format
+srt:                                    data
+ssh_ecdsa-sha2-nistp256:                OpenSSH ECDSA public key
+ssh_sk-ecdsa-sha2-nistp256_openssh.com: OpenSSH U2F ECDSA public key
+ssh_sk-ssh-ed25519_openssh.com:         OpenSSH U2F ED25519 public key
+ssh_ssh-dss:                            OpenSSH DSA public key
+ssh_ssh-ed25519:                        OpenSSH ED25519 public key
+ssh_ssh-rsa:                            OpenSSH RSA public key
+tcl2:                                   data
+tex1:                                   data
+tex2:                                   data
+tex3:                                   data
+tex5:                                   data
+tex7:                                   data
+torrent:                                BitTorrent file
+uu:                                     data
+v0:                                     vCard visiting card, version 4.0
+v1:                                     vCard visiting card
+v4:                                     vCalendar calendar file, without VERSION
+v5:                                     vCalendar calendar file
+xml16:                                  data
+xml17:                                  data
+xml19:                                  data
+xpmt:                                   X pixmap image text, 4 x 5 x 2, 1 chars/pixel
+xps1:                                   PostScript document text conforming DSC level 2.0, type EPS
+xps2:                                   PostScript Type 1 font text
+xps4:                                   PostScript document text conforming DSC level 3.0, type Query
