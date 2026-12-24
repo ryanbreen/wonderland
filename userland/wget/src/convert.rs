@@ -1,6 +1,7 @@
 //! Make saved pages usable without the network (-k): a link to a saved file
 //! becomes a relative path, and any other a whole URL.
 use super::*;
+use letters::Letters;
 use links::{Links, Mark};
 use std::{collections::HashMap, rc::Rc};
 use table::Table;
@@ -67,6 +68,7 @@ fn quote(out: &mut Vec<u8>, byte: u8) {
 struct Page {
     url: Url,
     place: Rc<Place>,
+    letters: Letters,
 }
 
 #[derive(Default)]
@@ -81,23 +83,24 @@ fn key(url: &Url) -> Vec<u8> {
 }
 impl Saved {
     /// Note a file for the URLs that lead to it. `css` tells the kind of a
-    /// page that needs converting.
+    /// page that needs converting, with its encoding.
     pub fn add(
         &mut self,
         opt: &Options,
         (asked, last): (&Url, &Url),
         place: Place,
-        css: Option<bool>,
+        css: Option<(bool, Letters)>,
     ) {
         let place = Rc::new(place);
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
         }
-        if let Some(css) = css {
+        if let Some((css, letters)) = css {
             let name = opt.path(&place.dirs, &place.name);
             let page = Page {
                 url: last.clone(),
                 place,
+                letters,
             };
             // A page that arrives again replaces the earlier copy.
             if css {
@@ -152,6 +155,7 @@ impl Saved {
         } else {
             Links::page(opt.strict_comments)
         };
+        links.letters = page.letters;
         links.write_all(&text)?;
         links.finish();
         let (new, near, far) = self.text(page, &text, &links, opt);
@@ -182,7 +186,7 @@ impl Saved {
     ) -> (Vec<u8>, usize, usize) {
         let (mut near, mut far) = (0, 0);
         let base = links.base.as_ref();
-        let base = base.and_then(|base| web::resolve(&page.url, base).ok());
+        let base = base.and_then(|base| web::resolve(&page.url, base, opt).ok());
         let base = base.as_ref().unwrap_or(&page.url);
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
@@ -221,7 +225,7 @@ impl Saved {
         dirs: &[OsString],
         opt: &Options,
     ) -> Option<(Vec<u8>, bool)> {
-        let url = web::resolve(base, link).ok()?;
+        let url = web::resolve(base, link, opt).ok()?;
         let fragment = link.iter().position(|b| *b == b'#');
         let fragment = fragment.map_or(&b""[..], |at| &link[at..]);
         let place = self.files.get(&key(&url));

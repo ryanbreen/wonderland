@@ -7039,6 +7039,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-inet",
+ "bu-locale",
  "bu-pcre",
  "bu-quote",
  "bu-regex",

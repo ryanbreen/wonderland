@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "digits", "kind": "directory"},
+    {"path": "digits/kept", "kind": "file", "text": "kept\n"}
+  ]
+}

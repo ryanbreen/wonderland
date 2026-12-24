@@ -220,24 +220,24 @@ Wonderland is pre-release, and being on the list does not mean that every option
   with. Of the 596 names, second spellings included, 569 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,451 options
-  and modes for these commands. 4,862 of them, or 57.5%, are used by at least one test case.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,455 options
+  and modes for these commands. 4,866 of them, or 57.6%, are used by at least one test case.
   Of the 2,196 marked as being in daily use, 1,999 are, or 91%. `tar`, `find`, `grep`,
   `sed`, `sort`, `ls`, `cp`, `dd`, and `dig` have a case for every option listed, `curl` has
-  one for 246 of 259, and `wget` for 147 of 150. But `e2fsck` has one for only 4 of 22, and
+  one for 246 of 259, and `wget` for 151 of 154. But `e2fsck` has one for only 4 of 22, and
   `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, DNS
   over HTTPS, or Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or
-  RTMP. `wget` has no FTP over TLS, and cannot read certificate revocation lists. `sudo`,
-  `su`, and `login` check the yescrypt password hashes that Debian makes only on Linux, with
-  the system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck`
-  checks only classic ext2 file systems of up to 4 GiB, and refuses damage with more than
-  one possible repair, such as a block claimed twice. `fdisk` and `sfdisk` show logical
-  partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and
-  `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
-  connections only on Breenix; elsewhere `sshd` checks its configuration and keys, and
-  `ftpd` its command line. `shutdown`, `reboot`, `halt`, and `poweroff` can stop
-  or restart only Breenix, and refuse to on other systems. The manual pages in
+  RTMP. `wget` has no logins with NTLM, and reads links in UTF-8 or a single-byte encoding
+  only. `sudo`, `su`, and `login` check the yescrypt password hashes that Debian makes only
+  on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary).
+  `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and refuses damage with
+  more than one possible repair, such as a block claimed twice. `fdisk` and `sfdisk` show
+  logical partitions, but do not change them. `objdump` disassembles AArch64 only. `man` and
+  `nroff` do not format equations or pictures. `sshd` and `ftpd` accept connections only on
+  Breenix; elsewhere `sshd` checks its configuration and keys, and `ftpd` its command line.
+  `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse
+  to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -430,12 +430,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 11,153 cases. bcapture records the 10,191 marked
+The suites' manifests hold 11,176 cases. bcapture records the 10,214 marked
 `"source":"gnu"`, and the 962 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,612 rows, for 573 commands: 10,497 name a pinned reference
+ORACLE files hold 10,635 rows, for 573 commands: 10,520 name a pinned reference
 program (347 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,153
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 11,176
 cases have no ORACLE row (578 of the 962 marked `manual`).
 <!-- goldens: end -->
 
