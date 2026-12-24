@@ -76,7 +76,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use bu_diff::program::{consult, Refusal};
+use bu_diff::program::{compare_with, Refusal};
 use std::{ffi::OsStr, fs::File, io::Read, ops::Range, os::unix::ffi::OsStrExt};
 
 type Lines<'a> = Vec<&'a [u8]>;
@@ -117,8 +117,7 @@ struct Finder<'a> {
 }
 
 impl Finder<'_> {
-    // The program compares file `i` with the anchor, as the reference has it
-    // do, and reads an operand of '-' as its standard input.
+    // The program compares file `i` with the anchor, as the reference has it do.
     fn edits(
         &self,
         files: &[Vec<u8>; 3],
@@ -126,32 +125,22 @@ impl Finder<'_> {
         i: usize,
         anchor: usize,
     ) -> io::Result<Edits> {
-        let (input, _guard) = match [i, anchor].into_iter().find(|&n| self.operands[n] == "-") {
-            Some(n) => {
-                let path = std::env::temp_dir().join(format!("diff3.{}", std::process::id()));
-                let (guard, mut file) = bu_sys::ScratchFile::create(path)?;
-                file.write_all(&files[n])?;
-                (File::open(guard.path())?.into(), Some(guard))
-            }
-            None => (std::process::Stdio::inherit(), None),
-        };
-        let args = self.options.iter().copied().chain([
-            OsStr::new("--horizon-lines=100"),
-            OsStr::new("--"),
-            self.operands[i],
-            self.operands[anchor],
-        ]);
-        let counts = [lines[i], lines[anchor]];
+        let pair = [i, anchor].map(|n| (self.operands[n], &files[n][..]));
         let edits =
-            consult(self.program, args, input, counts).map_err(|refusal| match refusal {
-                Refusal::Failed(text) => io::Error::other(text),
-                Refusal::Said(line) => {
-                    let line = String::from_utf8_lossy(&line);
-                    io::Error::other(format!("diff failed: {}", line.trim_end_matches('\n')))
+            compare_with("diff3", self.program, &self.options, pair)?.map_err(|refusal| {
+                match refusal {
+                    Refusal::Failed(text) => io::Error::other(text),
+                    Refusal::Said(line) => {
+                        let line = String::from_utf8_lossy(&line);
+                        io::Error::other(format!("diff failed: {}", line.trim_end_matches('\n')))
+                    }
                 }
             })?;
+        // As many lines as the other file has lie before each change, and after
+        // the last one.
+        let ends = (lines[i]..lines[i], lines[anchor]..lines[anchor]);
         let mut shift = 0;
-        for (a, b) in &edits {
+        for (a, b) in edits.iter().chain([&ends]) {
             if a.start.wrapping_sub(b.start) != shift {
                 return Err(io::Error::other(
                     "diff failed: the changes do not fit the files",
@@ -426,10 +415,14 @@ fn run(p: Parsed) -> io::Result<u8> {
     let anchor = if mode == "report" { 2 } else { 1 };
     let finder = program.map(|program| Finder {
         program,
-        options: [(text, "-a"), (strip, "--strip-trailing-cr")]
-            .into_iter()
-            .filter_map(|(on, option)| on.then_some(OsStr::new(option)))
-            .collect(),
+        options: [
+            (text, "-a"),
+            (strip, "--strip-trailing-cr"),
+            (true, "--horizon-lines=100"),
+        ]
+        .into_iter()
+        .filter_map(|(on, option)| on.then_some(OsStr::new(option)))
+        .collect(),
         operands: &p.operands,
     });
     let find = |i: usize| -> io::Result<(usize, Edits)> {

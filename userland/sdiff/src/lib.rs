@@ -98,7 +98,7 @@ impl std::fmt::Display for Usage {
 }
 impl std::error::Error for Usage {}
 
-use bu_diff::program::{consult, Refusal};
+use bu_diff::program::{compare_with, Refusal};
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -128,7 +128,12 @@ fn edit(choice: &[u8], left: &[u8], right: &[u8]) -> io::Result<Vec<u8>> {
     if !Command::new(editor).arg(guard.path()).status()?.success() {
         return Err(io::Error::other("editor failed"));
     }
-    fs::read(guard.path())
+    // Many editors put a new file in the place of the old one.
+    let mut file = File::open(guard.path())?;
+    guard.adopt(&file)?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text)?;
+    Ok(text)
 }
 
 fn choose(
@@ -355,16 +360,6 @@ fn run(p: Parsed) -> io::Result<u8> {
     let diff = bu_diff::compare(&a_data, &b_data, &opts);
     let edits = match program {
         Some(program) => {
-            // The program reads an operand of '-' as its standard input.
-            let (input, _guard) = match [a, b].into_iter().position(|path| path == "-") {
-                Some(n) => {
-                    let path = std::env::temp_dir().join(format!("sdiff.{}", std::process::id()));
-                    let (guard, mut file) = bu_sys::ScratchFile::create(path)?;
-                    file.write_all([&a_data, &b_data][n])?;
-                    (File::open(guard.path())?.into(), Some(guard))
-                }
-                None => (std::process::Stdio::inherit(), None),
-            };
             let shape = ["-W", "--left-column", "-t"];
             let mut words = passed.into_iter();
             let mut args = Vec::new();
@@ -375,9 +370,8 @@ fn run(p: Parsed) -> io::Result<u8> {
                     words.next();
                 }
             }
-            args.extend([OsStr::new("--"), a, b]);
-            let lines = [diff.lines(true).len(), diff.lines(false).len()];
-            consult(program, args, input, lines).map_err(|refusal| match refusal {
+            let pair = [(a, &a_data[..]), (b, &b_data[..])];
+            compare_with("sdiff", program, &args, pair)?.map_err(|refusal| match refusal {
                 Refusal::Failed(text) => io::Error::other(text),
                 Refusal::Said(line) => {
                     let line = String::from_utf8_lossy(&line);

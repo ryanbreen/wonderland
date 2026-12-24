@@ -1,8 +1,11 @@
 //! The changes that another comparison program lists in the normal format.
+use bu_sys::ScratchFile;
 use std::{
     ffi::OsStr,
-    io,
+    fs::File,
+    io::{self, Write},
     ops::Range,
+    os::unix::ffi::OsStrExt,
     process::{Command, Stdio},
 };
 
@@ -16,9 +19,71 @@ pub enum Refusal {
     Said(Vec<u8>),
 }
 
+/// Whether opening the name again reads the same bytes again. A pipe gives them
+/// once, and what /dev/fd names can go on where the last reader stopped.
+fn rereadable(name: &OsStr) -> bool {
+    !name.as_bytes().starts_with(b"/dev/") && std::fs::metadata(name).is_ok_and(|m| m.is_file())
+}
+
+/// Run `program`, for the command `command`, on two operands whose contents were
+/// read already. An operand of '-' is the program's standard input. The program
+/// gets a copy of what cannot be read twice.
+pub fn compare_with(
+    command: &str,
+    program: &OsStr,
+    options: &[&OsStr],
+    operands: [(&OsStr, &[u8]); 2],
+) -> io::Result<Result<Vec<Edit>, Refusal>> {
+    let copy = |n: usize| {
+        let name = format!("{command}.{}.{n}", std::process::id());
+        let (guard, mut file) = ScratchFile::create(std::env::temp_dir().join(name))?;
+        file.write_all(operands[n].1)?;
+        Ok::<_, io::Error>(guard)
+    };
+    let mut input = Stdio::inherit();
+    let mut copies = [None, None];
+    for (n, (name, _)) in operands.iter().enumerate() {
+        if *name != "-" {
+            copies[n] = (!rereadable(name)).then(|| copy(n)).transpose()?;
+        } else if n == 0 || operands[0].0 != "-" {
+            input = File::open(copy(n)?.path())?.into();
+        }
+    }
+    let names = [0, 1].map(|n| {
+        let copy = copies[n].as_ref();
+        copy.map_or(operands[n].0, |copy| copy.path().as_os_str())
+    });
+    let args = options
+        .iter()
+        .copied()
+        .chain([OsStr::new("--")])
+        .chain(names);
+    let lines = operands.map(|(_, text)| text.split_inclusive(|&b| b == b'\n').count());
+    Ok(
+        consult(program, args, input, lines).map_err(|refusal| match refusal {
+            // The caller knows the operand, and not the name of its copy.
+            Refusal::Said(mut line) => {
+                for (name, (operand, _)) in names.into_iter().zip(operands) {
+                    line = replace(&line, name.as_bytes(), operand.as_bytes());
+                }
+                Refusal::Said(line)
+            }
+            failed => failed,
+        }),
+    )
+}
+
+/// Put `to` in the first place that has `from`.
+fn replace(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    match text.windows(from.len()).position(|part| part == from) {
+        Some(at) => [&text[..at], to, &text[at + from.len()..]].concat(),
+        None => text.to_vec(),
+    }
+}
+
 /// Run `program` and read the changes it lists. `lines` counts the lines of
 /// the two files. A listing that does not fit them is refused.
-pub fn consult<'a>(
+fn consult<'a>(
     program: &OsStr,
     args: impl IntoIterator<Item = &'a OsStr>,
     input: Stdio,
