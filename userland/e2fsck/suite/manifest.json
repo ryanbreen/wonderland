@@ -253,6 +253,9 @@
         "."
       ],
       "source": "manual"
-    }
+    },
+    {"id": "deleted-read", "argv": ["-fn", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "deleted-repair", "argv": ["-fy", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "deleted-preen", "argv": ["-fp", "disk"], "fixture": "deleted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
   ]
 }

@@ -245,8 +245,11 @@ an input that cannot seek. The reference repeats the same error without end.
 .IP \(bu 2
 With
 .BR iflag=fullblock ,
-the bytes that were read before an error in the same block are written. The
-reference drops them.
+the bytes that were read before an error in the same block are written, and
+.B sync
+pads them. The reference drops them, unless
+.B noerror
+is given too.
 .IP \(bu 2
 .B conv=sparse
 has no effect when the output is opened to append. The reference loses the zero

@@ -1,6 +1,7 @@
 //! Command semantics and suffixes: bzip2 1.0.8 manual, §§2.3–2.5.
 //! https://sourceware.org/bzip2/manual/manual.html
 #![forbid(unsafe_code)]
+mod stop;
 mod verbose;
 
 use bu_bzip2::{decode, decode_small, encode, DecodeError, Meter};
@@ -231,6 +232,14 @@ impl Options {
             .map(|_| false)
             .map_err(DecodeError::Io)
         };
+        if stop::stopped() {
+            eprintln!();
+            self.message(&[b"Control-C or similar caught, quitting."]);
+            if let Some(target) = target.filter(|_| !self.quiet) {
+                self.message(&[b"Deleting output file ", target, b", if it exists."]);
+            }
+            return Status::FileError;
+        }
         match result {
             Ok(tail) => {
                 if tail && !self.quiet && !(self.force && self.mode == Mode::Decompress) {
@@ -335,8 +344,11 @@ impl Options {
             Ok(f) => f,
             Err(e) => return self.open_error(name, e),
         };
-        if !replace {
+        if self.stdout {
             return self.stream(Some(name), None, input, bu_sys::Stdout);
+        }
+        if !replace {
+            return self.file_stream(name, None, &input, io::sink());
         }
         let Some(dest) = self.output(path) else {
             return Status::FileError;
@@ -356,7 +368,7 @@ impl Options {
                 return Status::FileError;
             }
         };
-        let status = self.stream(Some(name), Some(target), &input, &out);
+        let status = self.file_stream(name, Some(target), &input, &out);
         if status != Status::Success {
             return status;
         }
@@ -386,6 +398,21 @@ impl Options {
             }
         }
         status
+    }
+
+    /// The same as `stream` for a file, where a signal ends the conversion with a
+    /// message. With -c, and without a file, the signal ends the program.
+    fn file_stream(
+        &mut self,
+        name: &[u8],
+        target: Option<&[u8]>,
+        input: &File,
+        out: impl Write,
+    ) -> Status {
+        match stop::Stoppable::new(input) {
+            Ok(input) => self.stream(Some(name), target, input, out),
+            Err(e) => self.open_error(name, e),
+        }
     }
 
     fn create_error(&self, target: &[u8], e: io::Error) -> Status {
@@ -532,7 +559,8 @@ impl Options {
         let mut status = Status::Success;
         for (i, file) in files.iter().enumerate() {
             status = status.max(self.file(Path::new(file)));
-            if status == Status::Fatal {
+            let stopped = stop::stopped();
+            if status == Status::Fatal || stopped {
                 let remaining = files.len() - i - 1;
                 if remaining != 0 && !self.quiet {
                     self.message(&[b"WARNING: some files have not been processed:"]);
@@ -541,6 +569,9 @@ impl Options {
                         files.len()
                     )
                     .as_bytes()]);
+                }
+                if stopped {
+                    return 1;
                 }
                 break;
             }

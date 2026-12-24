@@ -154,7 +154,6 @@ own	pidof	separator
 own	pidstat	usage
 own	pkill	release
 own	poweroff	invalid
-own	pstree	security namespace
 own	reboot	invalid
 own	sa1	usage
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
@@ -167,7 +166,6 @@ own	sysctl	roundtrip quiet config help
 own	syslogd	inet
 own	top	help geometry once keys inspect-shell
 own	uptime	operand
-own	vmstat	disk disk-sum
 own	watchdog	noact foreground
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.

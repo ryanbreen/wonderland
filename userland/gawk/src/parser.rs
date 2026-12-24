@@ -2,7 +2,7 @@
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
 use super::{
     cli::{Config, Lint},
-    modules, raw, ByteSlice, ByteString, Unit,
+    modules, raw, value, ByteSlice, ByteString, Unit,
 };
 use std::{
     cell::RefCell,
@@ -960,6 +960,39 @@ impl<'a> Parser<'a> {
         let line = self.lines_at.partition_point(|&start| start <= at);
         Spot { line, at }
     }
+    /// The text of a constant that a case can name. Two cases are the same if
+    /// their texts are. A whole number has all of its digits then, and another one
+    /// at most six.
+    fn constant(&self, e: &Expr) -> Option<Vec<u8>> {
+        let (sign, digits) = match e {
+            Expr::Str(s) => return Some(s.clone()),
+            Expr::Num(s) => (1., s),
+            Expr::Unary(op, e) => match (op.as_str(), &**e) {
+                ("-", Expr::Num(s)) => (-1., s),
+                ("+", Expr::Num(s)) => (1., s),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let n = sign * digits.parse::<f64>().ok()?;
+        let mut text = Vec::new();
+        if n.fract() == 0. || n.is_infinite() {
+            // With -M, a number without an exponent keeps the digits that a double
+            // cannot hold.
+            let (whole, rest) = digits.split_once('.').unwrap_or((digits, ""));
+            let exact =
+                whole.bytes().all(|b| b.is_ascii_digit()) && rest.bytes().all(|b| b == b'0');
+            if self.cfg.big && value::whole(n).is_none() && exact {
+                text.extend_from_slice(if sign < 0. { b"-" } else { b"" });
+                text.extend_from_slice(whole.trim_start_matches('0').as_bytes());
+            } else {
+                text.extend_from_slice(value::number(n).as_ref());
+            }
+            return Some(text);
+        }
+        value::float(&mut text, n, b'g', 6);
+        Some(text)
+    }
     fn condition(&mut self) -> Parsed<Expr> {
         self.need("(")?;
         let e = self.expr()?;
@@ -1108,13 +1141,24 @@ impl<'a> Parser<'a> {
                 self.need("{")?;
                 self.separators();
                 let mut arms = Vec::new();
+                let (first, mut seen, mut twice) = (self.rest, HashSet::new(), None);
                 while !self.eat("}") {
                     let label = if self.eat("default") {
+                        if !seen.insert(None) {
+                            twice.get_or_insert("`default' detected in switch body".into());
+                        }
                         None
                     } else {
                         self.note("case")?;
                         self.need("case")?;
-                        Some(self.expr()?)
+                        let label = self.expr()?;
+                        if let Some(value) = self.constant(&label) {
+                            if !seen.insert(Some(value.clone())) {
+                                let value = value.as_slice().diagnostic();
+                                twice.get_or_insert(format!("case values in switch body: {value}"));
+                            }
+                        }
+                        Some(label)
                     };
                     self.need(":")?;
                     self.separators();
@@ -1129,6 +1173,11 @@ impl<'a> Parser<'a> {
                         arm.push(Stmt::Close(self.at()));
                     }
                     arms.push((label, arm));
+                }
+                if let Some(what) = twice {
+                    // The place is that of the first case.
+                    self.rest = first;
+                    return Err(format!("error: duplicate {what}"));
                 }
                 return Ok(Stmt::Switch(x, arms));
             }

@@ -36,16 +36,10 @@
     {
       "id": "security",
       "argv": [
-        "-Z"
+        "-Z",
+        "99999999"
       ],
-      "source": "manual"
-    },
-    {
-      "id": "namespace",
-      "argv": [
-        "-S"
-      ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "parents",
@@ -58,6 +52,30 @@
         "BTEST_PROCESS": "alive"
       },
       "stdout_prefix_bytes": 4
+    },
+    {
+      "id": "no-user",
+      "argv": [
+        "-u",
+        "no-such-user"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-parents",
+      "argv": [
+        "-s",
+        "99999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-terminal",
+      "argv": [
+        "-H",
+        "1"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -282,6 +282,16 @@ fn fields(line: &str) -> Result<Vec<&str>> {
         Ok(parts)
     }
 }
+/// The start or the size that a script gives. For a partition that is there, a sign
+/// means that the value grows or shrinks by so much.
+fn placed(v: &str, was: Option<usize>) -> Result<usize> {
+    let changed = match (was, v.strip_prefix('-')) {
+        (Some(was), Some(less)) => was.checked_sub(sectors(less.trim_start())?),
+        (Some(was), None) if v.starts_with('+') => was.checked_add(sectors(v)?),
+        _ => Some(sectors(v)?),
+    };
+    changed.ok_or_else(|| Error::other("the partition does not fit on the disk"))
+}
 /// Add the partition a script line describes, and give its number. `was` is the
 /// partition the line changes, whose fields it keeps where it is silent.
 fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<usize> {
@@ -336,9 +346,9 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             return Err(invalid());
         };
         match key {
-            "start" => start = Some(sectors(v)?),
+            "start" => start = Some(placed(v, was.as_ref().map(|p| p.start))?),
             "size" if v == "+" => fill = true,
-            "size" => size = Some(sectors(v)?),
+            "size" => size = Some(placed(v, was.as_ref().map(|p| p.size))?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
             "bootable" if !t.gpt => p.boot = true,
             "name" if t.gpt => {

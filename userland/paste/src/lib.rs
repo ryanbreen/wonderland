@@ -50,7 +50,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "zero-terminated" => term = 0,
             "delimiters" => {
                 separators.clear();
-                let bytes = opt.value.unwrap().as_encoded_bytes();
+                let list = opt.value.unwrap();
+                let bytes = list.as_encoded_bytes();
                 let mut chars = bytes.unit_indices().map(|(i, u)| &bytes[i..i + u.width()]);
                 while let Some(ch) = chars.next() {
                     separators.push(if ch != b"\\" {
@@ -66,8 +67,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             Some(b"v") => b"\x0b",
                             Some(c) => c,
                             None => {
-                                return diag
-                                    .error("delimiter list ends with an unescaped backslash", 1)
+                                let list = bu_diag::option_value(list);
+                                let text = format!(
+                                    "delimiter list ends with an unescaped backslash: {list}"
+                                );
+                                return diag.error(text, 1);
                             }
                         }
                     })

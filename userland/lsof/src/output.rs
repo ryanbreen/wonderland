@@ -1,5 +1,6 @@
 //! Rows of the table, and the fields of -F.
 use crate::{
+    ends::End,
     network::Row,
     options::{Amount, Options},
 };
@@ -52,11 +53,17 @@ pub struct Item {
     pub socket: Option<Row>,
     /// What a socket is, as far as anything tells, when no table has it.
     pub fallback: Option<Vec<u8>>,
+    /// The end that the descriptor holds, where -E asks for the others.
+    pub end: Option<End>,
+    /// Whether it is here only in case it belongs to a file that was asked for.
+    pub extra: bool,
+    /// What the name gains: the other ends, or the option that spares the file.
+    pub suffix: Vec<u8>,
 }
 
 /// Keep a row on one line and a word in one piece: ^A for a control character, and \n and
 /// the like for those with a letter.
-fn printable(bytes: &[u8], word: bool) -> Vec<u8> {
+pub fn printable(bytes: &[u8], word: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     for &b in bytes {
         match b {
@@ -149,6 +156,9 @@ impl Item {
         if let Some(row) = &self.socket {
             return String::from_utf8_lossy(&row.device).into_owned();
         }
+        if self.file.spared && self.file.id.is_none() {
+            return "UNKNOWN".into();
+        }
         let device = self.file.rdev.or(self.file.id.map(|id| id.device));
         device.map_or_else(String::new, |(major, minor)| format!("{major},{minor}"))
     }
@@ -159,6 +169,11 @@ impl Item {
         self.file.inode.map_or_else(String::new, |n| n.to_string())
     }
     fn name(&self) -> Vec<u8> {
+        let mut name = self.own_name();
+        name.extend(&self.suffix);
+        name
+    }
+    fn own_name(&self) -> Vec<u8> {
         if let Some(row) = &self.socket {
             return row.name.clone();
         }
@@ -244,6 +259,9 @@ pub fn fields(
             Some(row) if row.device.is_empty() => (),
             Some(row) => put(&mut line, b'd', &row.device),
             None => {
+                if file.spared && file.id.is_none() {
+                    put(&mut line, b'd', item.device().as_bytes());
+                }
                 if let Some(id) = file.id {
                     let device = format!("0x{:x}", packed(id.device));
                     put(&mut line, b'D', device.as_bytes());

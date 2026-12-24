@@ -1,0 +1,3 @@
+TARGET        SOURCE
+/srv          over
+/srv/deep dir /dev/sda3[/sub]

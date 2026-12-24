@@ -1,0 +1,4 @@
+{prog}: bad: parse error at line 1 -- ignored
+{prog}: bad: parse error at line 3 -- ignored
+
+2 parse errors, 0 errors, 0 warnings

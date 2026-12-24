@@ -94,3 +94,4 @@ filter-second-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 filter-every-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsblk	util-linux 2.41.5-0+deb13u1
 counters-second-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsblk	util-linux 2.41.5-0+deb13u1
 counters-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsblk	util-linux 2.41.5-0+deb13u1
+copy-without-proc	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsblk	util-linux 2.41.5-0+deb13u1

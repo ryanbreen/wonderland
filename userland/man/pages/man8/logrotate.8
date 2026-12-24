@@ -76,7 +76,7 @@ Create a new log before the postrotate script runs. What is not given stays as i
 Copy the log and leave it, copy it and then empty it, or rename it and copy it after the postrotate script. A program can write between the copy and the emptying, and those lines are lost.
 .TP
 .B su USER GROUP
-Work on the logs with this account's rights. When root runs the command, a log in a folder that others can write is refused without su.
+Work on the logs with this account's rights, which createolddir uses as well. When root runs the command, a log in a folder that others can write is refused without su.
 .TP
 .B allowhardlink
 Rotate a log that has several links.
@@ -136,6 +136,8 @@ Access control lists and SELinux contexts of a log are not given to the new one.
 In some cases the reference loses an archive that this command keeps. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. The LOG.tmp that an interrupted run with renamecopy left is renamed like a compressed file that is in the way, where the reference writes over it, and a second such file in the same hour gets a number after its name. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
 .PP
 As in the reference, the folders on the way to olddir are not checked. When root runs the command without su, an account that can change one of them can lead the archives elsewhere with a link. Use su, or a DIR below folders of root.
+.PP
+The account of su loses the groups of the caller. In the reference it keeps them, so that createolddir can name the group of root there, and not here.
 .PP
 A log that is not a regular file is refused.
 A block with a wrong line is always skipped, also where the reference goes on.

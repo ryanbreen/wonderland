@@ -212,4 +212,9 @@ fn system_settings_without_a_place_to_make_them_fail() {
     assert!(tree.run(&["--system"]).0);
     fs::write(tree.0.join("etc/sysctl.conf"), "kernel.x = 1\n").unwrap();
     assert!(!tree.run(&["--system"]).0);
+    // An empty folder is what a missing mount leaves.
+    fs::create_dir_all(tree.0.join(PROC)).unwrap();
+    assert!(!tree.run(&["--system"]).0);
+    fs::write(tree.0.join(PROC).join("other"), "1\n").unwrap();
+    assert!(tree.run(&["--system"]).0);
 }
