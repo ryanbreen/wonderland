@@ -174,6 +174,22 @@
     {"id": "exit-if-large", "argv": ["-x", "-n2", "-s", "20", "echo"], "source": "gnu"},
     {"id": "exit-too-large", "argv": ["-x", "-n3", "-s", "10", "echo"], "source": "gnu"},
     {"id": "prompt", "argv": ["-p", "-n1", "echo"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"send": "y\n"}, {"send": "n\n"}, {"exit": true}]},
-    {"id": "open-terminal", "argv": ["-o", "/bin/sh", "-c", "read line; echo got $line, args $*", "sh"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"send": "hello\n"}, {"exit": true}]}
+    {"id": "open-terminal", "argv": ["-o", "/bin/sh", "-c", "read line; echo got $line, args $*", "sh"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"send": "hello\n"}, {"exit": true}]},
+    {"id": "bad-count", "argv": ["-n", "x"], "source": "gnu"},
+    {"id": "small-count", "argv": ["-n0"], "source": "gnu"},
+    {"id": "negative-count", "argv": ["-P-1"], "source": "gnu"},
+    {"id": "large-count", "argv": ["-n", "99999999999999999999"], "source": "gnu"},
+    {"id": "bad-lines", "argv": ["--max-lines=x"], "source": "gnu"},
+    {"id": "small-size", "argv": ["-s0"], "source": "gnu"},
+    {"id": "bad-delimiter", "argv": ["-d", "ab"], "source": "gnu"},
+    {"id": "bad-escape", "argv": ["-d", "\\q"], "source": "gnu"},
+    {"id": "large-escape", "argv": ["-d", "\\777"], "source": "gnu"},
+    {"id": "escape-end", "argv": ["-d", "\\x3ag"], "source": "gnu"},
+    {"id": "empty-insert", "argv": ["-I", "", "echo", "x"], "source": "gnu"},
+    {"id": "slot-name", "argv": ["--process-slot-var=A=B"], "source": "gnu"},
+    {"id": "args-then-lines", "argv": ["-n1", "-L1"], "source": "gnu"},
+    {"id": "lines-then-insert", "argv": ["-l2", "-I{}", "echo", "{}"], "source": "gnu"},
+    {"id": "insert-then-args", "argv": ["-I{}", "-n2", "echo"], "source": "gnu"},
+    {"id": "end-ignored", "argv": ["-0", "-Ex"], "source": "gnu"}
   ]
 }

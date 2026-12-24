@@ -1,0 +1,6 @@
+{prog}: invalid argument ‘x’ for ‘--interactive’
+Valid arguments are:
+  - ‘never’, ‘no’, ‘none’
+  - ‘once’
+  - ‘always’, ‘yes’
+Try '{prog} --help' for more information.

@@ -1,0 +1,7 @@
+{prog}: invalid argument 'x' for '--update'
+Valid arguments are:
+  - 'all'
+  - 'none'
+  - 'none-fail'
+  - 'older'
+Try '{prog} --help' for more information.
