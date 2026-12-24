@@ -35,7 +35,8 @@ Show the space on each mounted filesystem or the ones containing FILE.
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("all", Some('a'), Arg::Flag),
-    Spec::new("block-size", Some('B'), Arg::Required),
+    Spec::new("block-size", None, Arg::Required),
+    Spec::short_value("-B", 'B'),
     Spec::new("human-readable", Some('h'), Arg::Flag),
     Spec::new("si", Some('H'), Arg::Flag),
     Spec::new("inodes", Some('i'), Arg::Flag),
@@ -363,7 +364,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 1,
             );
         }
-        let text = arg.unwrap_or_default();
         match opt.name {
             "help" => return DIAG.help(HELP, 0),
             "version" => return DIAG.version(env!("CARGO_PKG_VERSION"), 0),
@@ -385,22 +385,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     .insert(opt.value.unwrap_or_default().to_owned());
             }
             "print-type" => settings.types = true,
-            "block-size" => match bu_human::parse(text) {
-                Some(unit) => requested = Some(unit),
-                None => {
-                    return DIAG.error(
-                        format!(
-                            "invalid -B argument {}",
-                            String::from_utf8(
-                                Style::Locale
-                                    .quote_bytes(opt.value.unwrap_or_default().as_encoded_bytes())
-                            )
-                            .expect("locale quoting escapes invalid bytes")
-                        ),
-                        1,
-                    )
+            "block-size" | "-B" => {
+                let option = if opt.name == "-B" {
+                    "-B"
+                } else {
+                    "--block-size"
+                };
+                match bu_human::size(option, opt.value.unwrap_or_default()) {
+                    Ok(unit) => requested = Some(unit),
+                    Err(e) => return DIAG.error(e, 1),
                 }
-            },
+            }
             "human-readable" => requested = Some(BlockSize::Human(Scale::Iec)),
             "si" => requested = Some(BlockSize::Human(Scale::Si)),
             "-k" => requested = bu_human::parse("1024"),
@@ -459,7 +454,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     DIAG.error(
                         format!(
                             "{}: {}",
-                            bu_quote::diagnostic(operand),
+                            bu_diag::input_name(operand),
                             bu_diag::file_error(&e)
                         ),
                         1,

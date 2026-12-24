@@ -84,6 +84,14 @@
     {"id": "poll", "argv": ["-f", "-s0.1", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"},
     {"id": "retry", "argv": ["-f", "--retry", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"},
     {"id": "retry-alone", "argv": ["--retry", "-n1", "file"], "source": "gnu", "fixture": "sample"},
-    {"id": "unchanged", "argv": ["-F", "--max-unchanged-stats=2", "-s0.1", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"}
+    {"id": "unchanged", "argv": ["-F", "--max-unchanged-stats=2", "-s0.1", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "huge-count", "argv": ["-n", "99999999999999999999", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "huge-start", "argv": ["-c", "+1Q", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "old-count-context", "argv": ["-2", "file", "link"], "source": "gnu", "fixture": "sample"},
+    {"id": "bad-follow", "argv": ["--follow=x", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "short-follow", "argv": ["--follow=n", "missing"], "source": "gnu"},
+    {"id": "bad-unchanged", "argv": ["--max-unchanged-stats=x"], "source": "gnu"},
+    {"id": "ignored-pid", "argv": ["--pid=1", "-n1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "follow-directory", "argv": ["-f", "."], "source": "gnu"}
   ]
 }

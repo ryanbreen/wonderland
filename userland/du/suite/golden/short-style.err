@@ -1,0 +1,6 @@
+{prog}: invalid argument ‘x’ for ‘time style’
+Valid arguments are:
+  - ‘full-iso’
+  - ‘long-iso’
+  - ‘iso’
+Try '{prog} --help' for more information.
