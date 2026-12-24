@@ -2,31 +2,101 @@
 .SH NAME
 sysctl \- read or change kernel parameters
 .SH SYNOPSIS
-.B sysctl [OPTION]... KEY[=VALUE]...
+.B sysctl
+[OPTION]... KEY[=VALUE]...
+.br
+.B sysctl \-p
+[FILE]...
+.br
+.B sysctl \-\-system
 .SH DESCRIPTION
-Read named values under /proc/sys. An assignment requests a write and
-needs permission. Filenames and dotted names identify the parameter tree.
+Read named values under /proc/sys, or write them, which needs permission.
+A KEY is a path below /proc/sys with dots or slashes between its parts.
+The first of them in the name says which. In a name with dots, a slash
+stands for a dot inside a part, as in net.ipv4.conf.eth0/1.forwarding for
+the interface eth0.1. A KEY that is a directory shows what is below it.
+.PP
+A value of more than one line has every line shown under the name. A key
+that is only written, such as net.ipv4.route.flush, shows nothing.
 .SH OPTIONS
 .TP
-.B \-a, \-A, \-X, \-r ERE
-Walk the tree or filter parameter names with an extended expression.
+.B \-a, \-A, \-X, \-\-all
+Show every key. What can't be read is reported and leaves the exit status
+at 0.
 .TP
-.B \-n, \-N, \-b
-Print values only, names only or data without a final newline.
+.B \-\-deprecated
+Show base_reachable_time and retrans_time in listings too. Names that end
+in _ms replaced them. Without this option they show only when asked for by
+name.
 .TP
-.B \-w, \-q, \-e
-Require assignments, suppress successful write reports or ignore unknown
+.B \-r, \-\-pattern ERE
+Take only names that match an extended regular expression.
+.TP
+.B \-n, \-\-values
+Show values without names.
+.TP
+.B \-N, \-\-names
+Show names without values.
+.TP
+.B \-b, \-\-binary
+Show values without names, and without their newlines.
+.TP
+.B \-e, \-\-ignore
+Skip unknown names.
+.TP
+.B \-w, \-\-write
+Take every operand as an assignment.
+.TP
+.B \-q, \-\-quiet
+Don't show what was written.
+.TP
+.B \-\-dry\-run
+Show what would be written, also with \-q, and write nothing.
+.TP
+.B \-p, \-f, \-\-load[=FILE]
+Make the settings in each FILE, by default /etc/sysctl.conf. A FILE of \-
+is standard input. A FILE that doesn't exist is taken as a pattern.
+.TP
+.B \-\-system
+Make the settings in the files that end in .conf in /etc/sysctl.d,
+/run/sysctl.d, /usr/local/lib/sysctl.d, /usr/lib/sysctl.d, and
+/lib/sysctl.d, and then in /etc/sysctl.conf. Of files with the same name,
+only the one in the first of these directories counts. They are read in the
+order of their names. Unknown keys are skipped.
+.TP
+.B \-o, \-x
+No effect, as in the original.
+.TP
+.B \-d, \-h, \-\-help
+Show a summary of the options.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH FILE FORMAT
+A line is KEY = VALUE. Blank lines and lines that start with # or ; are
+comments. A line that starts with \- may fail: the reason is reported, ends
+in "ignoring", and doesn't change the exit status. Every file is read before
+the first setting is made.
+.SH EXIT STATUS
+0 for success, and 1 when a key is unknown, can't be read, or can't be
+written, or a file can't be opened. A key that the kernel offers only for
+reading is reported, and leaves the status at 0, as in the original.
+.SH LIMITS
+The keys are files of /proc/sys, which Linux and Breenix have. macOS and
+FreeBSD don't, and every request there fails. Their own sysctl reads other
 names.
-.TP
-.B \-p, \-f, \-\-load, \-\-system
-Load files in order, reading - from standard input. --system reads
-sysctl.d settings before /etc/sysctl.conf.
-.TP
-.B \-o, \-x, \-\-deprecated
-Accepted without changing the operation.
+.PP
+vm.stat_refresh is never listed, because reading it makes the kernel gather
+its counters. Name it to read it.
+.SH DIFFERENCES
+The original counts some failures of lines that start with \- in the exit
+status, and shows others as if the value had been set. It applies \-r to the
+files of \-p but not to those of \-\-system, and exits with 1 when \-r takes
+no assignment. Here \-r applies to both, and taking none is no error.
 .SH EXAMPLE
 .EX
 sysctl -a -N
+sysctl --dry-run --system
 .EE
 .SH SEE ALSO
 dmesg(1)

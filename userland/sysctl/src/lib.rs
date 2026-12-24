@@ -7,8 +7,8 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
-    path::Path,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -24,10 +24,15 @@ const HELP: &str = "Usage: sysctl [OPTIONS] KEY[=VALUE] ...
   -e, --ignore         skip unknown keys
   -p, -f, --load       apply files in order (use - for standard input)
       --system         apply sysctl.d files and then /etc/sysctl.conf
-  -o, -x               accepted for compatibility
+      --deprecated     list names that newer ones replaced too
+      --dry-run        show assignments without making them
+  -o, -x               no effect, as in the original
   -d, -h, --help       show this guide
   -V, --version        show the version";
 const PROC: &str = "proc/sys"; // sysctl(8), FILES
+/// The names sysctl(8), --deprecated, keeps out of a listing: arp(7) and
+/// ip-sysctl say to use the ones that end in _ms.
+const DEPRECATED: [&str; 2] = ["base_reachable_time", "retrans_time"];
 
 fn diagnostic(parts: &[&[u8]]) {
     let mut err = io::stderr().lock();
@@ -46,134 +51,252 @@ struct Settings<'a> {
     binary: bool,
     ignore: bool,
     quiet: bool,
+    deprecated: bool,
+    dry: bool,
     pattern: Option<Regex>,
 }
 
+/// One setting asked for: `-KEY=VALUE` in a file may fail.
+struct Assignment {
+    key: Vec<u8>,
+    value: Vec<u8>,
+    optional: bool,
+}
+
+/// A name spelled with dots for one spelled with slashes, and the reverse.
+/// A dot inside a component, as in the interface eth0.1, becomes a slash.
+fn swap(name: &[u8]) -> Vec<u8> {
+    name.iter()
+        .map(|&b| match b {
+            b'.' => b'/',
+            b'/' => b'.',
+            other => other,
+        })
+        .collect()
+}
+
+/// The path below /proc/sys that a user's KEY means. The first separator
+/// says which spelling it is.
+fn relative(key: &[u8]) -> Vec<u8> {
+    match key.iter().find(|b| matches!(b, b'.' | b'/')) {
+        Some(b'/') => key.to_vec(),
+        _ => swap(key),
+    }
+}
+
+fn reason(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound => "No such file or directory".to_owned(),
+        _ => bu_diag::file_error(e),
+    }
+}
+
 impl Settings<'_> {
+    /// Write what KEY holds, each of its lines under the name.
     fn display(&mut self, name: &[u8], data: &[u8]) -> io::Result<()> {
         if self.names {
             self.out.write_all(name)?;
             return self.out.write_all(b"\n");
         }
-        if !(self.values || self.binary) {
-            self.out.write_all(name)?;
-            self.out.write_all(b" = ")?;
+        if data.is_empty() {
+            return Ok(());
         }
-        self.out
-            .write_all(data.strip_suffix(b"\n").unwrap_or(data))?;
-        if !self.binary {
-            self.out.write_all(b"\n")?;
+        for line in data
+            .strip_suffix(b"\n")
+            .unwrap_or(data)
+            .split(|&b| b == b'\n')
+        {
+            if !(self.values || self.binary) {
+                self.out.write_all(name)?;
+                self.out.write_all(b" = ")?;
+            }
+            self.out.write_all(line)?;
+            if !self.binary {
+                self.out.write_all(b"\n")?;
+            }
         }
         Ok(())
     }
 
-    fn list(&mut self, dir: &Path, prefix: &[u8]) -> io::Result<bool> {
-        let entries = fs::read_dir(dir)?;
-        let mut names = entries
-            .map(|e| e.map(|entry| entry.file_name()))
-            .collect::<io::Result<Vec<_>>>()?;
+    fn matches(&self, name: &[u8]) -> io::Result<bool> {
+        self.pattern
+            .as_ref()
+            .map_or(Ok(true), |re| re.is_match_bytes(name))
+            .map_err(io::Error::other)
+    }
+
+    /// Where RELATIVE is, and what it is. Absolute operands and parent
+    /// components name nothing below /proc/sys.
+    fn find(&self, relative: &[u8]) -> io::Result<(PathBuf, fs::Metadata)> {
+        if relative
+            .split(|&b| b == b'/')
+            .any(|s| matches!(s, b"" | b"." | b".."))
+        {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let path = self.root.join(PROC).join(OsStr::from_bytes(relative));
+        let metadata = fs::metadata(&path)?;
+        Ok((path, metadata))
+    }
+
+    /// Show every key below the directory RELATIVE.
+    fn list(&mut self, relative: &[u8]) -> io::Result<bool> {
+        let dir = self.root.join(PROC).join(OsStr::from_bytes(relative));
+        let entries = fs::read_dir(dir).and_then(|entries| {
+            entries
+                .map(|e| e.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()
+        });
+        let mut names = match entries {
+            Ok(names) => names,
+            Err(e) => {
+                let why = reason(&e);
+                diagnostic(&[
+                    b"cannot open directory /proc/sys/",
+                    relative,
+                    b": ",
+                    why.as_bytes(),
+                ]);
+                return Ok(false);
+            }
+        };
         names.sort();
         let mut ok = true;
         for name in names {
-            let mut key = prefix.to_vec();
+            // Reading stat_refresh makes the kernel gather its counters.
+            if name == "stat_refresh"
+                || !self.deprecated && DEPRECATED.iter().any(|&old| name == old)
+            {
+                continue;
+            }
+            let mut key = relative.to_vec();
             if !key.is_empty() {
-                key.push(b'.');
+                key.push(b'/');
             }
             key.extend_from_slice(name.as_bytes());
-            ok &= self.access(&key, None, false)?;
+            // A key that went away with its device is not an error here.
+            if let Ok((path, metadata)) = self.find(&key) {
+                ok &= if metadata.is_dir() {
+                    self.list(&key)?
+                } else {
+                    self.show(&key, &path, &metadata)?
+                };
+            }
         }
         Ok(ok)
     }
 
-    fn access(&mut self, key: &[u8], value: Option<&[u8]>, optional: bool) -> io::Result<bool> {
-        let mut name = key.to_vec();
-        let mut relative = key.to_vec();
-        // The first separator determines the spelling. In slash notation
-        // dots inside a component are literal, and conversely.
-        let dotted = key.iter().find(|&&b| matches!(b, b'.' | b'/')) != Some(&b'/');
-        for byte in if dotted { &mut relative } else { &mut name } {
-            *byte = match *byte {
-                b'.' => b'/',
-                b'/' => b'.',
-                other => other,
-            };
-        }
-        let matches = self
-            .pattern
-            .as_ref()
-            .map_or(Ok(true), |re| re.is_match_bytes(&name))
-            .map_err(io::Error::other)?;
-        if !matches && value.is_some() {
+    fn show(&mut self, relative: &[u8], path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
+        let name = swap(relative);
+        // A key that is only written, such as net.ipv4.route.flush, has
+        // nothing to show.
+        if metadata.permissions().mode() & 0o444 == 0 || !self.matches(&name)? {
             return Ok(true);
         }
-        // Reject absolute operands and parent components before lookup.
-        let path = self.root.join(PROC).join(OsStr::from_bytes(&relative));
-        let metadata = if relative
-            .split(|&b| b == b'/')
-            .any(|s| matches!(s, b"" | b"." | b".."))
-        {
-            Err(io::Error::from(io::ErrorKind::NotFound))
-        } else {
-            fs::metadata(&path)
-        };
-        match metadata {
-            Ok(m) if m.is_dir() && value.is_none() => return self.list(&path, &name),
+        if self.names {
+            self.display(&name, b"")?;
+            return Ok(true);
+        }
+        match fs::read(path) {
+            Ok(data) => self.display(&name, &data)?,
             Err(e) => {
-                if !matches || (self.ignore && e.kind() == io::ErrorKind::NotFound) {
-                    return Ok(true);
+                match e.kind() {
+                    io::ErrorKind::PermissionDenied => {
+                        diagnostic(&[b"permission denied on key '", &name, b"'"]);
+                    }
+                    // A key that has no value now, such as stable_secret.
+                    _ if e.raw_os_error() == Some(bu_sys::errno::EIO) => (),
+                    _ => diagnostic(&[b"reading key \"", &name, b"\": ", reason(&e).as_bytes()]),
                 }
-                let why = if e.kind() == io::ErrorKind::NotFound {
-                    "No such file or directory".to_owned()
-                } else {
-                    bu_diag::file_error(&e)
-                };
-                diagnostic(&[b"cannot stat /proc/sys/", &relative, b": ", why.as_bytes()]);
                 return Ok(false);
             }
-            _ => (),
         }
-        if !matches {
+        Ok(true)
+    }
+
+    /// Show the key or the directory a user named.
+    fn query(&mut self, key: &[u8]) -> io::Result<bool> {
+        let mut relative = relative(key);
+        match self.find(relative.strip_suffix(b"/").unwrap_or(&relative)) {
+            Ok((_, metadata)) if metadata.is_dir() => {
+                // A shell completes the name of a directory with a slash.
+                relative.truncate(
+                    relative
+                        .strip_suffix(b"/")
+                        .map_or(relative.len(), <[u8]>::len),
+                );
+                self.list(&relative)
+            }
+            Ok(_) if relative.ends_with(b"/") => {
+                Ok(self.missing(&relative, &io::ErrorKind::NotADirectory.into(), false))
+            }
+            Ok((path, metadata)) => self.show(&relative, &path, &metadata),
+            Err(e) => Ok(self.missing(&relative, &e, false)),
+        }
+    }
+
+    /// Report a key that is not there. True when that may be.
+    fn missing(&self, relative: &[u8], e: &io::Error, optional: bool) -> bool {
+        if self.ignore && e.kind() == io::ErrorKind::NotFound {
+            return true;
+        }
+        let why = reason(e);
+        let end: &[u8] = if optional { b", ignoring" } else { b"" };
+        diagnostic(&[
+            b"cannot stat /proc/sys/",
+            relative,
+            b": ",
+            why.as_bytes(),
+            end,
+        ]);
+        optional
+    }
+
+    fn set(&mut self, wanted: &Assignment) -> io::Result<bool> {
+        let relative = relative(&wanted.key);
+        let name = swap(&relative);
+        if !self.matches(&name)? {
             return Ok(true);
         }
-        if let Some(value) = value {
-            // A single record including its terminator also clears an empty
-            // UTS field. Open the existing node without O_CREAT.
-            let mut record = value.to_vec();
-            record.push(b'\n');
-            if let Err(e) = fs::OpenOptions::new()
+        let (path, metadata) = match self.find(&relative) {
+            Ok(found) => found,
+            Err(e) => return Ok(self.missing(&relative, &e, wanted.optional)),
+        };
+        let end: &[u8] = if wanted.optional { b", ignoring" } else { b"" };
+        if metadata.is_dir() || metadata.permissions().mode() & 0o222 == 0 {
+            diagnostic(&[
+                b"setting key \"",
+                &name,
+                b"\": Operation not permitted",
+                end,
+            ]);
+            return Ok(true);
+        }
+        // A single record including its terminator also clears an empty
+        // UTS field. Open the existing node without O_CREAT.
+        let mut record = wanted.value.clone();
+        record.push(b'\n');
+        if !self.dry {
+            let written = fs::OpenOptions::new()
                 .write(true)
                 .truncate(true)
                 .open(path)
-                .and_then(|mut f| f.write_all(&record))
-            {
-                if !optional {
-                    diagnostic(&[
-                        b"setting key \"",
-                        &name,
-                        b"\": ",
-                        bu_diag::file_error(&e).as_bytes(),
-                    ]);
+                .and_then(|mut f| f.write_all(&record));
+            if let Err(e) = written {
+                match e.kind() {
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                        diagnostic(&[b"permission denied on key \"", &name, b"\"", end]);
+                    }
+                    _ => {
+                        let why = reason(&e);
+                        diagnostic(&[b"setting key \"", &name, b"\": ", why.as_bytes(), end]);
+                    }
                 }
-                return Ok(optional);
+                return Ok(wanted.optional);
             }
-            if !self.quiet {
-                self.display(&name, &record)?;
-            }
-        } else if self.names {
-            self.display(&name, b"")?;
-        } else {
-            match fs::read(path) {
-                Ok(data) => self.display(&name, &data)?,
-                Err(e) => {
-                    diagnostic(&[
-                        b"reading key \"",
-                        &name,
-                        b"\": ",
-                        bu_diag::file_error(&e).as_bytes(),
-                    ]);
-                    return Ok(false);
-                }
-            }
+        }
+        if self.dry || !self.quiet {
+            self.display(&name, &record)?;
         }
         Ok(true)
     }
@@ -196,6 +319,7 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
             Spec::new("", Some('f'), Optional),
             Spec::new("system", None, Flag),
             Spec::new("deprecated", None, Flag),
+            Spec::new("dry-run", None, Flag),
             Spec::short_only("compat", 'x'),
             Spec::short_only("compat", 'o'),
             Spec::short_only("help", 'd'),
@@ -246,13 +370,19 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
         out,
         names: has("names"),
         values: has("values"),
-        ignore: has("ignore"),
+        // The files of a system name keys that not every kernel has.
+        ignore: has("ignore") || has("system"),
+        deprecated: has("deprecated"),
+        dry: has("dry-run"),
         quiet: has("quiet"),
         binary: has("binary"),
         pattern,
     };
     if has("all") {
-        return sys.list(&root.join(PROC), b"");
+        // Some keys can't be read by everyone, or at all: only a tree
+        // that isn't there fails.
+        let there = root.join(PROC).is_dir();
+        return Ok(sys.list(b"")? || there);
     }
     // A closed pipe can deliver SIGPIPE on the first write. Defer stdout
     // until the batch finishes. Read-only queries can still stream.
@@ -277,9 +407,12 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
         parsed.operands.iter().try_fold(true, |ok, operand| {
             let word = operand.as_bytes();
             let success = if has("write") || word.contains(&b'=') {
-                sys.assignment(word, b"command line", 0)?
+                match sys.assignment(word, b"command line", 0) {
+                    Some(wanted) => sys.set(&wanted)?,
+                    None => false,
+                }
             } else {
-                sys.access(word, None, false)?
+                sys.query(word)?
             };
             Ok(ok && success)
         })

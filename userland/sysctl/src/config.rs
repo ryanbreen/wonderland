@@ -1,5 +1,5 @@
 //! sysctl.conf(5) line syntax and sysctl(8) system file precedence.
-use super::{diagnostic, Settings};
+use super::{diagnostic, Assignment, Settings};
 use bu_regex::Regex;
 use std::{
     collections::BTreeMap,
@@ -21,15 +21,17 @@ const DIRS: [&str; 5] = [
 const LOCAL: &str = "etc/sysctl.conf";
 
 impl Settings<'_> {
+    /// The setting a line asks for. Comments and blank lines ask for none,
+    /// and nor does one that can't be read, which is reported.
     pub(super) fn assignment(
-        &mut self,
+        &self,
         line: &[u8],
         source: &[u8],
         number: usize,
-    ) -> io::Result<bool> {
+    ) -> Option<Assignment> {
         let line = line.trim_ascii();
         if number != 0 && matches!(line.first(), None | Some(b'#' | b';')) {
-            return Ok(true);
+            return None;
         }
         let optional = line.starts_with(b"-");
         let line = line.strip_prefix(b"-").unwrap_or(line);
@@ -40,26 +42,35 @@ impl Settings<'_> {
                 source,
                 format!("({number}): invalid syntax, continuing...").as_bytes(),
             ]);
-            // A syntax warning in a file doesn't stop subsequent lines.
-            return Ok(number != 0);
+            return None;
         };
-        self.access(key, Some(value.trim_ascii()), optional)
+        Some(Assignment {
+            key: key.to_vec(),
+            value: value.trim_ascii().to_vec(),
+            optional,
+        })
     }
 
-    fn lines(&mut self, path: &Path, input: impl BufRead) -> io::Result<bool> {
-        let mut ok = true;
+    fn lines(
+        &self,
+        path: &Path,
+        input: impl BufRead,
+        wanted: &mut Vec<Assignment>,
+    ) -> io::Result<()> {
         for (i, line) in input.split(b'\n').enumerate() {
-            ok &= self.assignment(&line?, path.as_os_str().as_bytes(), i + 1)?;
+            wanted.extend(self.assignment(&line?, path.as_os_str().as_bytes(), i + 1));
         }
-        Ok(ok)
+        Ok(())
     }
 
-    fn file(&mut self, path: &Path) -> io::Result<bool> {
+    /// Add what one file asks for to WANTED. False when it can't be opened.
+    fn file(&self, path: &Path, wanted: &mut Vec<Assignment>) -> io::Result<bool> {
         if path == Path::new("-") {
-            return self.lines(path, io::stdin().lock());
+            self.lines(path, io::stdin().lock(), wanted)?;
+            return Ok(true);
         }
         match fs::File::open(path) {
-            Ok(file) => self.lines(path, BufReader::new(file)),
+            Ok(file) => self.lines(path, BufReader::new(file), wanted)?,
             Err(e) => {
                 diagnostic(&[
                     b"cannot open \"",
@@ -67,22 +78,30 @@ impl Settings<'_> {
                     b"\": ",
                     bu_diag::file_error(&e).as_bytes(),
                 ]);
-                Ok(false)
+                return Ok(false);
             }
         }
+        Ok(true)
+    }
+
+    fn apply(&mut self, wanted: &[Assignment]) -> io::Result<bool> {
+        wanted
+            .iter()
+            .try_fold(true, |ok, assignment| Ok(self.set(assignment)? && ok))
     }
 
     pub(super) fn load(&mut self, files: &[&OsStr]) -> io::Result<bool> {
-        if files.is_empty() {
-            return self.file(&self.root.join(LOCAL));
-        }
+        let mut wanted = Vec::new();
         let mut ok = true;
+        if files.is_empty() {
+            ok = self.file(&self.root.join(LOCAL), &mut wanted)?;
+        }
         for file in files {
             for path in expand(Path::new(file))? {
-                ok &= self.file(&path)?;
+                ok &= self.file(&path, &mut wanted)?;
             }
         }
-        Ok(ok)
+        Ok(self.apply(&wanted)? && ok)
     }
 
     pub(super) fn system(&mut self) -> io::Result<bool> {
@@ -103,6 +122,7 @@ impl Settings<'_> {
             }
         }
         let local = self.root.join(LOCAL);
+        let mut wanted = Vec::new();
         let mut ok = true;
         for path in selected
             .into_values()
@@ -113,9 +133,9 @@ impl Settings<'_> {
                 self.out.write_all(path.as_os_str().as_bytes())?;
                 self.out.write_all(b" ...\n")?;
             }
-            ok &= self.file(&path)?;
+            ok &= self.file(&path, &mut wanted)?;
         }
-        Ok(ok)
+        Ok(self.apply(&wanted)? && ok)
     }
 }
 
