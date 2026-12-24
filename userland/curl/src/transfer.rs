@@ -10,7 +10,7 @@ use super::{
     reason,
     report::Report,
     request::{self, Ask},
-    route, split,
+    route, smtp, split,
     store::{self, Strict},
     trace, Error, Payload, Result, BAD,
 };
@@ -392,7 +392,7 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     Ok(Some((upload, sink)))
 }
 /// Every end of a line as CR LF.
-fn lines(text: &[u8]) -> Vec<u8> {
+pub(crate) fn lines(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for (at, &byte) in text.iter().enumerate() {
         if byte == b'\n' && (at == 0 || text[at - 1] != b'\r') {
@@ -456,14 +456,15 @@ fn timed(error: Error, info: &Report) -> Error {
 
 /// Why another try could go better, or None when it could not.
 fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
-    let ftp = info.url.as_ref().is_some_and(|u| u.scheme == Scheme::Ftp);
+    let ftp = info.scheme == Some("ftp");
+    let http = matches!(info.scheme, Some("http" | "https"));
     let code = info.failure.map(|(code, _)| code);
     match (code, info.status) {
         (Some(28), _) => Some(": timeout"),
         (Some(7), _) if info.refused && opts.has("retry-connrefused") => {
             Some(": connection refused")
         }
-        (_, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) if !ftp => Some(": HTTP error"),
+        (_, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) if http => Some(": HTTP error"),
         (Some(_), 400..=499) if ftp => Some(": FTP error"),
         (Some(_), _) if opts.has("retry-all-errors") => Some("(retrying all errors)"),
         _ => None,
@@ -563,7 +564,7 @@ pub(crate) struct Try<'a, 'o> {
     pub(crate) job: &'a Job,
     pub(crate) opts: &'a Options,
     pub(crate) shared: &'a Shared,
-    pool: &'a mut Pool,
+    pub(crate) pool: &'a mut Pool,
     pub(crate) sink: &'a mut Sink<'o>,
     pub(crate) info: &'a mut Report,
     pub(crate) body: Option<&'a Payload>,
@@ -606,6 +607,7 @@ impl Try<'_, '_> {
         match known {
             "tftp" => ftp::tftp(self, &url),
             "ftp" => ftp::ftp(self, &url),
+            "smtp" | "smtps" => smtp::smtp(self, &url, known),
             _ => self.http(&parts, url),
         }
     }

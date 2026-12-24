@@ -1,0 +1,309 @@
+//! The connection of a protocol that talks in lines, such as SMTP. It can turn
+//! to TLS on the way, and it can serve several transfers.
+use super::{
+    connect::{self, Connection, Place, Speech, Wire},
+    login, message, meter,
+    options::Options,
+    output::FULL,
+    route, trace,
+    transfer::{held, sending, Try, TIME},
+    Error, Result,
+};
+use bu_http::url::Url;
+use std::io::{self, Read, Write};
+
+/// The most bytes of one line from a server, as in the reference.
+const LONGEST: usize = 64 << 10;
+/// The most connections that wait for another transfer.
+const MOST: usize = 5;
+
+pub(crate) const WEIRD: Error = (8, "Weird server reply");
+pub(crate) const URL: Error = (3, "URL using bad/illegal format or missing URL");
+
+/// Which transfers can share a connection: those to one place with the same
+/// protocol, login, and options about both.
+#[derive(PartialEq)]
+struct Key {
+    name: &'static str,
+    place: Place,
+    login: Option<(Vec<u8>, Vec<u8>)>,
+    options: Vec<crate::options::Given>,
+}
+const SHAPE: &[&str] = &[
+    "login-options",
+    "oauth2-bearer",
+    "sasl-authzid",
+    "sasl-ir",
+    "ssl",
+    "ssl-reqd",
+];
+
+pub(crate) struct Talk {
+    /// None only while TLS starts, and after that failed.
+    wire: Option<Wire>,
+    connection: Connection,
+    /// What came from the server, and how much of it is read.
+    ahead: Vec<u8>,
+    at: usize,
+    key: Key,
+    id: u64,
+    host: String,
+    pub(crate) secure: bool,
+    /// Whether another transfer used the connection before.
+    pub(crate) old: bool,
+    /// What the server gets when no transfer needs the connection any more.
+    pub(crate) farewell: Vec<u8>,
+    /// What a protocol keeps from one transfer to the next.
+    pub(crate) flags: u32,
+}
+impl Drop for Talk {
+    fn drop(&mut self) {
+        if let Some(wire) = self.wire.as_mut().filter(|_| !self.farewell.is_empty()) {
+            let _ = wire.write_all(&self.farewell).and_then(|()| wire.flush());
+        }
+    }
+}
+
+/// Say what went wrong now, because the end of the connection comes next.
+pub(crate) fn failed(code: u8, text: String) -> Error {
+    trace::info(&text);
+    message(code, text)
+}
+
+impl Talk {
+    /// A connection to the server of a URL: one that waits, or a new one. With
+    /// `secure`, TLS comes first.
+    pub(crate) fn open(
+        this: &mut Try,
+        url: &Url,
+        name: &'static str,
+        secure: bool,
+    ) -> Result<Self> {
+        let opts = this.opts;
+        let path = route::through(opts, url, name)?;
+        this.info.proxied = !path.proxies.is_empty();
+        let key = Key {
+            name,
+            place: Place::new(opts, url, path)?,
+            login: login::find(opts, url)?,
+            options: opts.uses(SHAPE).collect(),
+        };
+        let kept = this.pool.1.iter().rposition(|talk| talk.key == key);
+        if let Some(mut talk) = kept.map(|at| this.pool.1.remove(at)) {
+            if talk.fit() {
+                trace::connection(talk.id);
+                trace::info(&format!(
+                    "Re-using existing {name}: connection with host {}",
+                    talk.host
+                ));
+                talk.old = true;
+                talk.settle(this);
+                return Ok(talk);
+            }
+            talk.farewell.clear();
+        }
+        let id = this.shared.connection();
+        trace::connection(id);
+        this.info.connection = Some(id);
+        let mut head = Vec::new();
+        let reached = connect::reach(
+            opts,
+            this.shared,
+            url,
+            &key.place.path,
+            this.deadline,
+            &mut head,
+            this.info,
+        );
+        let (mut connection, host) = reached?;
+        connect::introduce(opts, &mut connection)?;
+        let mut talk = Self {
+            wire: Some(Box::new(connection.clone())),
+            connection,
+            ahead: Vec::new(),
+            at: 0,
+            key,
+            id,
+            host: String::from_utf8_lossy(&host).into_owned(),
+            secure: false,
+            old: false,
+            farewell: Vec::new(),
+            flags: 0,
+        };
+        if secure {
+            talk.protect(opts, &url.host)?;
+            this.info.unverified = opts.has("insecure");
+            this.info.secure = this.info.start.elapsed();
+        }
+        talk.settle(this);
+        talk.greet();
+        Ok(talk)
+    }
+    fn greet(&self) {
+        let (address, port) = &self.connection.remote;
+        let address = String::from_utf8_lossy(address);
+        let host = &self.host;
+        trace::info(&format!("Connected to {host} ({address}) port {port}"));
+    }
+    fn settle(&self, this: &mut Try) {
+        this.info.connection = Some(self.id);
+        this.info.reached = true;
+        this.info.version = "0";
+        this.info.method = if this.put { b"PUT" } else { b"GET" }.to_vec();
+        self.connection.settle(this.opts, this.deadline);
+        (this.info.remote, this.info.local) = self.connection.ends();
+    }
+    /// Whether the connection can serve another transfer, as far as this side
+    /// can tell. A server that has something to say ends it.
+    fn fit(&mut self) -> bool {
+        let wire = &mut self.wire;
+        let quiet = || wire.as_mut().is_some_and(|wire| wire.quiet());
+        self.at == self.ahead.len() && self.connection.idle(quiet)
+    }
+    /// Turn to TLS. Bytes that came before it are not under its protection, so
+    /// the server must not have sent any after it agreed.
+    pub(crate) fn upgrade(&mut self, this: &mut Try, host: &[u8]) -> Result<()> {
+        self.protect(this.opts, host).inspect_err(|error| {
+            if *error != WEIRD && *error != TIME {
+                trace::info(error.1);
+            }
+        })?;
+        this.info.unverified = this.opts.has("insecure");
+        this.info.secure = this.info.start.elapsed();
+        self.greet();
+        Ok(())
+    }
+    fn protect(&mut self, opts: &Options, host: &[u8]) -> Result<()> {
+        if self.at < self.ahead.len() {
+            return Err(WEIRD);
+        }
+        self.ahead.clear();
+        self.at = 0;
+        let wire = self.wire.take().ok_or(WEIRD)?;
+        let client = connect::secure(opts, wire, host, Speech::Other)?;
+        self.wire = Some(Box::new(client));
+        self.secure = true;
+        Ok(())
+    }
+    /// The end of a transfer. The connection waits for the next one.
+    pub(crate) fn leave(self, this: &mut Try) {
+        meter::last();
+        trace::info(&format!(
+            "Connection #{} to host {} left intact",
+            self.id, self.host
+        ));
+        if this.pool.1.len() == MOST {
+            this.pool.1.remove(0);
+        }
+        this.pool.1.push(self);
+        this.info.ended = true;
+    }
+    /// End the connection after an error. One that took too long has a text
+    /// with numbers, which comes later. Only a server that knows the user by
+    /// now hears a farewell.
+    pub(crate) fn fail(mut self, this: &mut Try, error: Error) -> Error {
+        if error == TIME {
+            self.farewell.clear();
+            return error;
+        }
+        let word = if self.farewell.is_empty() {
+            "closing"
+        } else {
+            "shutting down"
+        };
+        trace::info(&format!("{word} connection #{}", self.id));
+        this.info.ended = true;
+        error
+    }
+
+    /// Get more bytes, or None at the end of the connection.
+    pub(crate) fn more(&mut self) -> io::Result<Option<usize>> {
+        const PIECE: usize = 16 << 10;
+        if self.at > 0 {
+            self.ahead.drain(..self.at);
+            self.at = 0;
+        }
+        let have = self.ahead.len();
+        self.ahead.resize(have + PIECE, 0);
+        let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+        let read = loop {
+            match wire.read(&mut self.ahead[have..]) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                other => break other,
+            }
+        };
+        self.ahead.truncate(have + *read.as_ref().unwrap_or(&0));
+        read.map(|n| Some(n).filter(|n| *n > 0))
+    }
+    /// What came and is not read yet.
+    pub(crate) fn waiting(&self) -> &[u8] {
+        &self.ahead[self.at..]
+    }
+    pub(crate) fn consume(&mut self, count: usize) {
+        self.at = self.ahead.len().min(self.at + count);
+    }
+    /// A line with its end. The trace and the file of -D get it too.
+    pub(crate) fn line(&mut self, this: &mut Try) -> Result<Vec<u8>> {
+        let mut seen = 0;
+        loop {
+            let waiting = self.waiting();
+            if let Some(end) = waiting[seen..].iter().position(|b| *b == b'\n') {
+                let line = waiting[..=seen + end].to_vec();
+                self.consume(line.len());
+                if line.len() > LONGEST {
+                    return Err((100, "A value or data field grew larger than allowed"));
+                }
+                self.tell(this, &line)?;
+                return Ok(line);
+            }
+            seen = waiting.len();
+            if seen > LONGEST {
+                return Err((100, "A value or data field grew larger than allowed"));
+            }
+            match self.more() {
+                Ok(Some(_)) => {}
+                // The reference shows the last error of the system, which is
+                // left from connecting when the server only went away.
+                Ok(None) => return Err(unanswered(115)),
+                Err(error) => {
+                    let late = matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    );
+                    return Err(match error.raw_os_error().filter(|_| !late) {
+                        Some(code) => unanswered(code),
+                        None => connect::failure(error),
+                    });
+                }
+            }
+        }
+    }
+    fn tell(&self, this: &mut Try, line: &[u8]) -> Result<()> {
+        if let Some(file) = &mut *held(&this.job.plan.dump) {
+            file.write_all(line).map_err(|_| FULL)?;
+        }
+        trace::answered(line);
+        Ok(())
+    }
+    /// Send a command. Its text comes from the user, so nothing in it can end
+    /// the line early.
+    pub(crate) fn say(&mut self, line: &[u8]) -> Result<()> {
+        if line.iter().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
+            return Err(URL);
+        }
+        let line = [line, b"\r\n"].concat();
+        trace::asked(&line);
+        self.give(&line).map_err(sending)
+    }
+    /// Send bytes as they are.
+    pub(crate) fn give(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let wire = self.wire.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+        wire.write_all(bytes).and_then(|()| wire.flush())
+    }
+    pub(crate) fn wire(&mut self) -> Result<&mut Wire> {
+        self.wire.as_mut().ok_or(WEIRD)
+    }
+}
+fn unanswered(code: i32) -> Error {
+    failed(56, format!("response reading failed (errno: {code})"))
+}

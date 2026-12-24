@@ -1,6 +1,7 @@
 //! Which transfers the command makes, and in which order: one for each value
 //! of each URL, one after the other or, with -Z, at the same time.
 use super::{
+    address,
     console, form,
     glob::{self, Glob},
     login, message,
@@ -88,7 +89,12 @@ impl Plan {
             console::complain(error);
             error.0
         };
-        let form = form::build(&opts).map_err(tell)?;
+        let form = {
+            // The first URL tells whether the form is a mail.
+            let first = urls.first().map(|url| address::Parts::read(Some(&opts), url.text));
+            let mail = first.is_some_and(|parts| address::mail(&parts.scheme));
+            form::build(&opts, mail).map_err(tell)?
+        };
         if conflict(&opts, !uploads.is_empty(), form.is_some()) {
             return Err(2);
         }

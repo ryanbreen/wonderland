@@ -227,6 +227,15 @@ impl Connection {
         *self.duplex.borrow_mut() = Some(duplex);
         Ok(until)
     }
+    /// Whether nothing waits on the connection between two transfers, as
+    /// `quiet` finds out while the socket does not block.
+    pub(crate) fn idle(&self, quiet: impl FnOnce() -> bool) -> bool {
+        // The time limit of the last transfer means nothing here.
+        self.deadline.set(None);
+        self.floor.set(None);
+        let quiet = self.socket.set_nonblocking(true).is_ok() && quiet();
+        self.socket.set_nonblocking(false).is_ok() && quiet
+    }
     /// Whether the server closed a connection that HTTP/2 uses. Anything else
     /// that waits is for HTTP/2 to read.
     fn closed(&self) -> bool {
@@ -382,7 +391,7 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
+pub(crate) fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
@@ -855,6 +864,8 @@ pub(crate) enum Speech {
     Two,
     /// HTTP/2 from the first byte.
     OnlyTwo,
+    /// Another protocol, which TLS does not name.
+    Other,
 }
 impl Speech {
     pub(crate) fn read(opts: &Options) -> Self {
@@ -868,6 +879,7 @@ impl Speech {
     /// What to offer in TLS (RFC 7301).
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
+            Self::Other => &[],
             _ if opts.lacks("alpn") => &[],
             Self::One => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
@@ -1004,12 +1016,12 @@ fn authorities(opts: &Options) -> Result<Option<Authorities>> {
 
 /// TLS over a connection, trusting the system's authorities, those that the
 /// user names, or with -k anyone.
-fn secure(
+pub(crate) fn secure(
     opts: &Options,
-    connection: Connection,
+    wire: Wire,
     host: &[u8],
     speech: Speech,
-) -> Result<Client<Connection>> {
+) -> Result<Client<Wire>> {
     let roots = if opts.has("insecure") {
         None
     } else {
@@ -1037,7 +1049,7 @@ fn secure(
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
-    let client = Client::connect(connection, host, &settings);
+    let client = Client::connect(wire, host, &settings);
     let client = client.inspect(|client| {
         let version = match client.version() {
             Version::Tls12 => "TLSv1.2",
@@ -1126,7 +1138,7 @@ impl Limits {
     }
 }
 
-trait Stream: Read + Write {
+pub(crate) trait Stream: Read + Write {
     /// Whether nothing waits on the socket, which does not block now, that the
     /// next request would take for its reply.
     fn quiet(&mut self) -> bool;
@@ -1136,12 +1148,12 @@ impl Stream for Connection {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
 }
-impl Stream for Client<Connection> {
+impl Stream for Client<Wire> {
     fn quiet(&mut self) -> bool {
         Client::quiet(self)
     }
 }
-type Wire = Box<dyn Stream>;
+pub(crate) type Wire = Box<dyn Stream>;
 type Two = h2::Exchange<Wire>;
 
 /// The protocol of a connection, and the bytes read ahead of their use.
@@ -1283,7 +1295,7 @@ impl Line {
         let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
             info.unverified = opts.has("insecure");
-            let tls = self::secure(opts, connection, &url.host, speech)?;
+            let tls = self::secure(opts, Box::new(connection), &url.host, speech)?;
             info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)
@@ -1616,7 +1628,10 @@ impl BufRead for Line {
 
 /// Open connections that wait for another request, the newest last.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>);
+pub(crate) struct Pool(
+    pub(crate) Vec<Line>,
+    pub(crate) Vec<crate::talk::Talk>,
+);
 impl Pool {
     /// A connection to this place that can take a request.
     pub(crate) fn take(&mut self, place: &Place) -> Option<Line> {

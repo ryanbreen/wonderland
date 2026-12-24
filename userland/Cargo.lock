@@ -1253,6 +1253,13 @@ name = "bu-lzw"
 version = "0.1.0"
 
 [[package]]
+name = "bu-mac"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+]
+
+[[package]]
 name = "bu-machine"
 version = "0.1.0"
 dependencies = [
@@ -2657,6 +2664,7 @@ dependencies = [
  "bu-ftp",
  "bu-http",
  "bu-inet",
+ "bu-mac",
  "bu-roff",
  "bu-sys",
  "bu-tftp",
