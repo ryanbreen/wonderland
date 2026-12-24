@@ -57,7 +57,7 @@ impl Text {
         }
         self
     }
-    fn range(&self, start: usize, end: usize) -> Self {
+    pub fn range(&self, start: usize, end: usize) -> Self {
         Self {
             bytes: self.bytes[start..end].to_vec(),
             flags: self.flags[start..end].to_vec(),
@@ -165,7 +165,8 @@ enum Values {
 
 impl arith::Variables for Shell {
     fn value(&mut self, name: &[u8]) -> Result<Option<Bytes>, Bytes> {
-        let value = Shell::value(self, name);
+        // The message of an error is already written.
+        let value = self.read_value(name).map_err(|_| Vec::new())?;
         if value.is_none() && self.option(Opt::NoUnset) {
             return Err([name, arith::UNBOUND].concat());
         }
@@ -173,9 +174,10 @@ impl arith::Variables for Shell {
     }
     fn assign(&mut self, name: &[u8], value: i64) -> Result<(), Bytes> {
         // The message is already written.
-        self.try_assign(name, value.to_string().into())
-            .then_some(())
-            .ok_or_else(Vec::new)
+        match self.try_assign(name, value.to_string().into()) {
+            Ok(true) => Ok(()),
+            _ => Err(Vec::new()),
+        }
     }
     fn is_array(&self, name: &[u8]) -> bool {
         self.bash || name == MATCHES
@@ -335,6 +337,16 @@ impl Shell {
         Ok(Pattern::new(&text, self.rules()))
     }
 
+    /// The same for the expansions where case always matters.
+    fn expand_exact(&mut self, word: &Word) -> Flow<Pattern> {
+        let text = self.expand_one(&word.0, 0)?;
+        let rules = Rules {
+            folds: false,
+            ..self.rules()
+        };
+        Ok(Pattern::new(&text, rules))
+    }
+
     /// Expand a subscript, which is an expression or the key of a map.
     pub fn expand_subscript(&mut self, parts: &[Part]) -> Flow<Bytes> {
         Ok(self.expand_one(parts, 0)?.bytes)
@@ -467,6 +479,7 @@ impl Shell {
         let key = self.index(name, index).map(Key::Index);
         if key.is_none() && self.bash {
             self.error_about(name, "bad array subscript");
+            self.pass_error()?;
         }
         Ok(key)
     }
@@ -484,7 +497,7 @@ impl Shell {
         Ok(match name {
             Name::Element(name, subscript) => return self.read_element(name, subscript),
             Name::Elements(..) => None,
-            Name::Var(name) => self.value(name),
+            Name::Var(name) => return self.read_value(name),
             Name::Positional(0) => Some(self.name.clone()),
             Name::Positional(n) => self.parameters.get(n - 1).cloned(),
             Name::Special(b) => Some(match b {
@@ -602,6 +615,11 @@ impl Shell {
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
         if let (Op::Length, Name::Elements(name, _)) = (op, name) {
+            let has = self.with_variable(name, |v| v.is_array() && !v.bare);
+            if self.option(Opt::NoUnset) && has != Some(true) {
+                self.error_about(name, "unbound variable");
+                return Err(self.abort());
+            }
             let count = self.element_count(name).to_string();
             out.text.extend(count.as_bytes(), result);
             return Ok(Produced::Something);
@@ -722,11 +740,15 @@ impl Shell {
                 Produced::Something
             });
         }
-        let separate = out.splits && (every == b'@' || !quoted);
         let ifs = self.value(b"IFS").unwrap_or_else(|| b" ".to_vec());
+        let first = &ifs[..self.charset().first(&ifs)];
+        // Between unquoted values a separator that is not white space is part
+        // of the text to split, where it also ends an empty field.
+        let blank = matches!(first, b"" | b" " | b"\t" | b"\n");
+        let separate = out.splits && if quoted { every == b'@' } else { blank };
         let joint = match every {
-            b'@' => b" ",
-            _ => &ifs[..self.charset().first(&ifs)],
+            b'@' if !out.splits => b" ",
+            _ => first,
         };
         for (i, value) in values.iter().enumerate() {
             if i > 0 && separate {
@@ -755,7 +777,7 @@ impl Shell {
                 longest,
                 pattern,
             } => {
-                let pattern = self.expand_pattern(pattern)?;
+                let pattern = self.expand_exact(pattern)?;
                 for value in values {
                     *value = pattern.trim(value, *suffix, *longest).to_vec();
                 }
@@ -791,7 +813,7 @@ impl Shell {
             } => {
                 let pattern = match &pattern.0[..] {
                     [] => None,
-                    _ => Some(self.expand_pattern(pattern)?),
+                    _ => Some(self.expand_exact(pattern)?),
                 };
                 let charset = self.charset();
                 for value in values {
@@ -806,7 +828,7 @@ impl Shell {
 
     fn negative_length(&mut self, length: i64) -> crate::shell::Unwind {
         self.error_about(length.to_string().as_bytes(), "substring expression < 0");
-        self.abort()
+        self.discard()
     }
 
     /// `${array[@]:offset:length}` and `${@:offset:length}`. The offset is a
@@ -838,13 +860,15 @@ impl Shell {
             }
             _ => (0..list.len() as u64).collect::<Vec<_>>(),
         };
-        let end = indexes.last().map_or(0, |last| *last as i64 + 1);
+        // Wider, because the last index can be the greatest number.
+        let end = indexes.last().map_or(0, |last| i128::from(*last) + 1);
+        let offset = i128::from(offset);
         let start = if offset < 0 { offset + end } else { offset };
         if start < 0 {
             return Ok(Vec::new());
         }
         let kept = indexes.into_iter().zip(list);
-        let kept = kept.filter(|(index, _)| *index as i64 >= start);
+        let kept = kept.filter(|(index, _)| i128::from(*index) >= start);
         Ok(kept.map(|(_, value)| value).take(count).collect())
     }
 

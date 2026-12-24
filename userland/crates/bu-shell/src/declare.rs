@@ -6,9 +6,9 @@ use crate::{
     input::Input,
     options,
     parser::{is_name, Parser},
-    shell::{Flow, Shell, Value, Variable},
+    shell::{Flow, Shell, Unwind, Value, Variable},
     toggles::Toggle,
-    variables::{split_reference, Item, Letters, Place},
+    variables::{split_reference, Item, Key, Letters, Place},
 };
 
 /// What the letters ask for.
@@ -404,10 +404,10 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         }
         // This is the failed assignment itself, which ends a POSIX script.
         shell.error_about(name, "readonly variable");
-        if shell.lenient() {
-            return Ok(false);
-        }
-        return Err(shell.abort());
+        return match shell.abort() {
+            Unwind::Discard => Ok(false),
+            unwind => Err(unwind),
+        };
     }
     let kind = old.map(|v| (v.is_array(), matches!(v.value, Value::Map(_))));
     let reason = match kind {
@@ -603,8 +603,21 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.remove_variable(&name);
             continue;
         };
-        if !variable.is_array() {
-            if subscript == b"0" {
+        let is_array = variable.is_array();
+        let every = matches!(&subscript[..], b"@" | b"*");
+        if every && is_array && !shell.is_map(&name) {
+            shell.variable(&name).value = Value::List(Default::default());
+            continue;
+        }
+        if !is_array {
+            // It is its own element 0.
+            let index = if every {
+                None
+            } else {
+                let subscript = shell.subscript_text(&name, &subscript)?;
+                Some(shell.evaluate_text(&subscript, b"")?)
+            };
+            if index == Some(0) {
                 shell.remove_variable(&name);
             } else {
                 let subject = [b"unset: ", &name[..]].concat();
@@ -613,22 +626,21 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             continue;
         }
-        if matches!(&subscript[..], b"@" | b"*") && !shell.is_map(&name) {
-            shell.variable(&name).value = Value::List(Default::default());
-            continue;
-        }
         let subscript = shell.subscript_text(&name, &subscript)?;
-        if !shell.is_map(&name) && !subscript.trim_ascii().is_empty() {
+        let key = if shell.is_map(&name) {
+            shell.key(&name, &subscript)?
+        } else {
             let index = shell.evaluate_text(&subscript, b"")?;
-            if shell.index(&name, index).is_none() {
+            let Some(index) = shell.index(&name, index) else {
                 let subject = [b"unset: [", &subscript[..], b"]"].concat();
                 shell.error_about(&subject, "bad array subscript");
                 valid = false;
                 continue;
-            }
-        }
-        let place = shell.place(&name, Some(&subscript))?;
-        shell.remove_element(&place);
+            };
+            Key::Index(index)
+        };
+        let key = Some(key);
+        shell.remove_element(&Place { name, key });
     }
     settle(shell, valid)
 }

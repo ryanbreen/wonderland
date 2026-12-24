@@ -136,3 +136,19 @@ environment-trailing-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767
 environment-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 environment-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 environment-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+redirections-noclobber	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+lastpipe-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+process-substitution-nested	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+trap-err-pipelines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+unset-subscripts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+references-subscripts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+status-unset-lengths	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+mapfile-attributes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+read-counts-nul	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+patterns-case	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+star-separators	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+glob-escapes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+globstar-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+slices-ends	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+errexit-errors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+subscript-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < subscript-commands.in; the reference runs the commands in the text, and prints `ran' for each	bash 5.2.37-2+b10

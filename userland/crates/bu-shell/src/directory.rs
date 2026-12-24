@@ -109,7 +109,11 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let text = [&new[..], b"\n"].concat();
     let old = old.or(before);
-    let set = old.is_none_or(|old| export(shell, b"OLDPWD", old)) & export(shell, b"PWD", new);
+    let kept = match old {
+        Some(old) => export(shell, b"OLDPWD", old)?,
+        None => true,
+    };
+    let set = export(shell, b"PWD", new)? && kept;
     if announce || named {
         write_out(shell, b"cd", &text)?;
     }
@@ -117,12 +121,12 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 /// Set a variable of the environment, as `cd` does.
-fn export(shell: &mut Shell, name: &[u8], value: Bytes) -> bool {
-    let set = shell.try_assign(name, value);
+fn export(shell: &mut Shell, name: &[u8], value: Bytes) -> Flow<bool> {
+    let set = shell.try_assign(name, value)?;
     if set {
         shell.variable(name).export = true;
     }
-    set
+    Ok(set)
 }
 
 /// Change directory and return the new value of `PWD`.

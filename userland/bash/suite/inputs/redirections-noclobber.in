@@ -1,0 +1,10 @@
+echo old > file; set -C
+echo new &> file; echo $?; cat file
+echo new >& file; echo $?; cat file
+echo new 2> file; echo $?; cat file
+echo new <> file >&0; cat file
+echo add &>> file; cat file
+echo new >| file; cat file
+echo fresh &> other; cat other
+echo gone &> /dev/null; echo $?
+set +C; echo new &> other; cat other

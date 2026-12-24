@@ -253,6 +253,9 @@ pub struct Shell {
     pub temporary: Vec<Option<(Bytes, Option<Variable>)>>,
     /// Whether `set -e` is ignored, as in a condition.
     pub guarded: bool,
+    /// Whether that was so when `eval` or `.` started. Then an error in its
+    /// commands does not end the shell either.
+    pub excused: bool,
     pub interactive: bool,
     /// Still true in an interactive shell's children, whose messages name no
     /// line.
@@ -349,6 +352,7 @@ impl Shell {
             frames: Vec::new(),
             temporary: Vec::new(),
             guarded: false,
+            excused: false,
             interactive: false,
             session: false,
             from_string: false,
@@ -492,9 +496,12 @@ impl Shell {
         let prompts = [("PS4", &b"+ "[..]), ("PS1", prompt), ("PS2", b"> ")];
         let count = if self.interactive { prompts.len() } else { 1 };
         for (name, value) in &prompts[..count] {
-            // A raised privilege must not run text from the environment.
-            if real != effective || self.value(name.as_bytes()).is_none() {
-                self.set_default(name, value);
+            // A raised privilege must not run text from the environment. A
+            // program that raised its own can have both numbers of root, so
+            // root never takes the prompt of a trace from there.
+            let raised = real != effective || effective == 0 && *name == "PS4";
+            if raised || self.value(name.as_bytes()).is_none() {
+                self.variable(name.as_bytes()).value = Value::Text(value.to_vec());
             }
         }
         if self.bash {
@@ -530,8 +537,19 @@ impl Shell {
         Charset::named(|name| self.variables.get(name.as_bytes())?.text())
     }
 
-    /// The status of an error that ends the shell.
+    /// The status of an error that ends the shell. Where bash is lenient it
+    /// ends the line, but after `set -e` the shell, also in a condition.
     pub fn abort(&mut self) -> Unwind {
+        let ends = self.lenient() && self.option(Opt::ErrExit) && !self.excused;
+        match self.discard() {
+            Unwind::Discard if ends => Unwind::Exit,
+            unwind => unwind,
+        }
+    }
+
+    /// The same for an error that `set -e` does not watch, such as one of
+    /// arithmetic.
+    pub fn discard(&mut self) -> Unwind {
         // The reference reports 127 for `-c`, which here means only that a
         // command was not found.
         self.status = 1;
@@ -539,6 +557,19 @@ impl Shell {
             Unwind::Discard
         } else {
             Unwind::Abort
+        }
+    }
+
+    /// Go on after an error whose message is written, unless `set -e` ends
+    /// the shell.
+    pub fn pass_error(&mut self) -> Flow {
+        let status = self.status;
+        match self.abort() {
+            Unwind::Exit => Err(Unwind::Exit),
+            _ => {
+                self.status = status;
+                Ok(())
+            }
         }
     }
 

@@ -1,5 +1,4 @@
 + case aab in
-+ false
 + true
 + echo 1 hxBc
 + shopt extglob

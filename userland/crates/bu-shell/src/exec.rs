@@ -202,7 +202,9 @@ impl Shell {
     pub fn run_inside(&mut self, input: &mut Input, label: &str) -> Flow {
         let levels = self.levels;
         self.levels += usize::from(self.bash);
+        let excused = std::mem::replace(&mut self.excused, self.guarded);
         let result = self.run(input, label);
+        self.excused = excused;
         self.levels = levels;
         result
     }
@@ -218,9 +220,7 @@ impl Shell {
     /// Run the traps that a finished command kept waiting, and then apply
     /// `set -e` to it.
     pub fn check(&mut self) -> Flow {
-        if self.traps.handles_any() {
-            self.run_traps()?;
-        }
+        self.check_signals()?;
         if self.status != 0 && !self.guarded {
             if self.traps.pseudo {
                 self.run_pseudo(ERR)?;
@@ -228,6 +228,13 @@ impl Shell {
             if self.option(Opt::ErrExit) {
                 return Err(Unwind::Exit);
             }
+        }
+        Ok(())
+    }
+
+    fn check_signals(&mut self) -> Flow {
+        if self.traps.handles_any() {
+            self.run_traps()?;
         }
         Ok(())
     }
@@ -320,16 +327,23 @@ impl Shell {
         self.announced = false;
         let scope = self.saved.len();
         let result = if self.take_input(reader) {
-            // The pipeline has the errors of its commands.
-            self.guard(|shell| shell.command(last, false))
+            self.command(last, false)
         } else {
             self.status = FAILURE.into();
             Ok(())
         };
         self.restore(scope);
+        if !matches!(result, Ok(()) | Err(Unwind::Break(_) | Unwind::Continue(_))) {
+            // `return` and `exit` do not wait for the other commands.
+            self.leave(job);
+            return result;
+        }
         let status = self.status;
-        let mut statuses = self.finish_foreground(job)?;
-        result?;
+        let mut statuses = match self.finish_foreground(job) {
+            // What the last command asked for comes before an interrupt.
+            Err(_) if result.is_err() => Vec::new(),
+            statuses => statuses?,
+        };
         statuses.push(status);
         self.status = status;
         if self.option(Opt::PipeFail) {
@@ -337,6 +351,7 @@ impl Shell {
             self.status = failed.copied().unwrap_or(0);
         }
         self.statuses = statuses;
+        result?;
         self.check()
     }
 
@@ -456,7 +471,6 @@ impl Shell {
         let pid = match self.spawn(None)? {
             Fork::Child => {
                 drop(reader);
-                self.close_ends(0);
                 if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
                     self.set_option(Opt::ErrExit as usize, false);
                 }
@@ -515,7 +529,8 @@ impl Shell {
         self.line = self.fixed_line.unwrap_or(command.line);
         let ends = self.ends.len();
         let announced = std::mem::take(&mut self.announced);
-        if std::mem::take(&mut self.starts) {
+        let starts = std::mem::take(&mut self.starts);
+        if starts {
             // A process that was started for a subshell is that one subshell.
             self.subshells -= usize::from(matches!(command.kind, Kind::Subshell(_)));
             self.nested |= !matches!(command.kind, Kind::Simple(_));
@@ -532,10 +547,14 @@ impl Shell {
                 self.alone();
             }
             result?;
+            if starts {
+                // The shell that started the process sees the failure.
+                return self.check_signals();
+            }
             return self.check();
         }
         if command.redirects.is_empty() {
-            let result = self.compound(command, tail);
+            let result = self.compound(command, tail, starts);
             if self.ends.len() > ends {
                 self.close_ends(ends);
             }
@@ -545,11 +564,11 @@ impl Shell {
         let result = match self.redirect(&command.redirects) {
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
                 let outer = self.trace_scope.replace(scope);
-                let result = self.compound(command, false);
+                let result = self.compound(command, false, starts);
                 self.trace_scope = outer;
                 result
             }
-            Ok(true) => self.compound(command, false),
+            Ok(true) => self.compound(command, false, starts),
             Ok(false) => {
                 self.status = FAILURE.into();
                 self.check()
@@ -561,7 +580,8 @@ impl Shell {
         result
     }
 
-    fn compound(&mut self, command: &Command, tail: bool) -> Flow {
+    /// `starts` says that this process was started for the command.
+    fn compound(&mut self, command: &Command, tail: bool, starts: bool) -> Flow {
         match &command.kind {
             Kind::Simple(_) => unreachable!("the caller ran it"),
             Kind::Brace(list) => self.list(list, tail),
@@ -583,6 +603,9 @@ impl Shell {
                 self.statuses = statuses;
                 if let (Some(text), None) = (&command.text, &self.trapped) {
                     self.running = Some(text.clone());
+                }
+                if starts {
+                    return self.check_signals();
                 }
                 self.check()
             }
@@ -752,7 +775,8 @@ impl Shell {
                     body: body.clone(),
                     source: source.borrow()[..].into(),
                     file: self.file(),
-                    export: self.option(Opt::AllExport),
+                    // psh has no source of a function to give away.
+                    export: self.bash && self.option(Opt::AllExport),
                     readonly: false,
                     trace: false,
                 };
@@ -778,10 +802,9 @@ impl Shell {
             Err(message) if message.ends_with(crate::arith::UNBOUND) => {
                 Err(self.arithmetic_error(&message, b""))
             }
+            Err(message) if message.is_empty() => self.pass_error().map(|()| None),
             Err(message) => {
-                if !message.is_empty() {
-                    self.error(&[b"((: ", &message[..]].concat());
-                }
+                self.error(&[b"((: ", &message[..]].concat());
                 Ok(None)
             }
         }
@@ -891,7 +914,7 @@ impl Shell {
             Some(variable) if variable.readonly && lenient => {
                 self.can_change(name);
                 self.status = 1;
-                return Ok(false);
+                return self.pass_error().map(|()| false);
             }
             _ => self.assign(name, value)?,
         }
@@ -1057,8 +1080,9 @@ impl Shell {
             }
             let status = self.status;
             let result = self.assign_one(assignment);
+            let ends = matches!(result, Ok(()) | Err(Unwind::Exit));
             let variable = self.variables.get(&assignment.name);
-            if result.is_ok() || !self.bash || !variable.is_some_and(|v| v.readonly) {
+            if ends || !self.bash || !variable.is_some_and(|v| v.readonly) {
                 result?;
             } else if self.lenient() {
                 self.status = status;

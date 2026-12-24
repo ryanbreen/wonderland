@@ -800,6 +800,12 @@ impl Shell {
         self.jobs.add(job);
     }
 
+    /// Let the rest of a pipeline run on without the shell, which left it.
+    pub fn leave(&mut self, mut job: Job) {
+        job.hidden = true;
+        self.jobs.add(job);
+    }
+
     /// How many jobs there are, for the prompt.
     pub fn job_count(&self) -> usize {
         let shown = |job: &&Job| !job.hidden && !job.ended();

@@ -2,14 +2,14 @@
 //! that the shell itself computes.
 use crate::{
     arith,
-    ast::{Bytes, Element, Part},
-    input::Input,
+    ast::{Brace, Bytes, Element, Name, Op, Part},
+    input::{Host, Input},
     operations,
     options::option_names,
     parser::{is_name, Parser},
     pattern::Charset,
     quote,
-    shell::{Flow, Opt, Shell},
+    shell::{Flow, Opt, Shell, Unwind},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -249,10 +249,15 @@ pub struct Item {
 /// value.
 fn runs(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
-        Part::Command(_) | Part::Process { .. } => true,
+        Part::Command(_) | Part::Process { .. } | Part::Raw(_) => true,
         Part::Double(parts) | Part::Arith(parts) => runs(parts),
-        Part::Param(param) => !matches!(param.op, crate::ast::Op::Value),
-        _ => false,
+        Part::Param(param) => {
+            let hides = matches!(&param.name, Name::Element(_, subscript) if runs(subscript));
+            hides || !matches!(param.op, Op::Value)
+        }
+        Part::Brace(Brace::List(words)) => words.iter().any(|parts| runs(parts)),
+        Part::Brace(Brace::Numbers { .. } | Brace::Letters { .. }) => false,
+        Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => false,
     })
 }
 
@@ -331,6 +336,30 @@ impl Shell {
                 Some(use_it(&computed))
             }
         }
+    }
+
+    /// The value of a variable for an expansion or an expression. The
+    /// subscript of a reference to an element is evaluated each time.
+    pub fn read_value(&mut self, name: &[u8]) -> Flow<Option<Bytes>> {
+        match self.variables.get(name) {
+            Some(variable) if variable.reference => {}
+            Some(variable) if variable.own.is_none() => return Ok(variable.text().cloned()),
+            _ => return Ok(self.value(name)),
+        }
+        let (target, Some(subscript)) = self.follow(name) else {
+            return Ok(self.value(name));
+        };
+        if matches!(subscript[..], [b'@' | b'*']) {
+            let values = self.element_values(&target);
+            return Ok((!values.is_empty()).then(|| values.join(&b' ')));
+        }
+        if self.deep() {
+            self.error_about(name, "expression recursion level exceeded");
+            return Err(self.discard());
+        }
+        let subscript = self.subscript_text(&target, &subscript)?;
+        let key = self.read_key(&target, &subscript)?;
+        Ok(key.and_then(|key| self.element(&target, &key)))
     }
 
     /// The value of a variable without a subscript.
@@ -573,7 +602,7 @@ impl Shell {
     }
 
     /// Write the message of an expression that failed, unless it is empty.
-    pub fn arithmetic_error(&mut self, message: &[u8], command: &[u8]) -> crate::shell::Unwind {
+    pub fn arithmetic_error(&mut self, message: &[u8], command: &[u8]) -> Unwind {
         if message.is_empty() {
             return self.abort();
         }
@@ -586,7 +615,7 @@ impl Shell {
         if message.ends_with(arith::UNBOUND) {
             return self.fail_expansion();
         }
-        self.abort()
+        self.discard()
     }
 
     /// The place that a name and the text of its subscript stand for.
@@ -760,11 +789,20 @@ impl Shell {
     }
 
     /// The same for a built-in, which goes on after an error.
-    pub fn try_assign(&mut self, name: &[u8], value: Bytes) -> bool {
+    pub fn try_assign(&mut self, name: &[u8], value: Bytes) -> Flow<bool> {
         let status = self.status;
-        let set = self.assign(name, value).is_ok();
+        let result = self.assign(name, value);
+        self.went_on(result, status)
+    }
+
+    /// Whether an assignment of a built-in worked. After an error it goes on
+    /// with the status from before, unless the shell ends.
+    pub fn went_on(&mut self, result: Flow, status: i32) -> Flow<bool> {
+        if let Err(Unwind::Exit) = result {
+            return Err(Unwind::Exit);
+        }
         self.status = status;
-        set
+        Ok(result.is_ok())
     }
 
     /// Give an array its elements, or add them to those that it has.

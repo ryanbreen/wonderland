@@ -382,8 +382,8 @@ counts from the next line.
 Several coprocesses can run at once without a warning.
 .IP \(bu 2
 Text that names a subscript, as in
-.BR "read 'a[$(date)]'" ,
-does not run commands.
+.BR "read 'a[$(date)]'"
+or in the value of a name reference, does not run commands, and is an error.
 .SH EXIT STATUS
 As in
 .BR psh (1).

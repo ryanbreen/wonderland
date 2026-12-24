@@ -725,12 +725,22 @@ fn find_text(text: &[u8], own: &[u8]) -> Option<usize> {
 /// Whether a field can name more than itself.
 pub fn is_active(text: &Text, groups: bool) -> bool {
     let bytes = text.bytes();
-    let mut active = (0..bytes.len()).filter(|&i| !text.is_quoted(i));
-    active.any(|i| match bytes[i] {
-        b'*' | b'?' => true,
-        b'[' => bytes[i + 1..].contains(&b']'),
-        b'+' | b'@' | b'!' => groups && bytes.get(i + 1) == Some(&b'('),
-        _ => false,
+    let mut escaped = false;
+    (0..bytes.len()).any(|i| {
+        // A backslash in the value of a variable quotes the next character.
+        if std::mem::take(&mut escaped) || text.is_quoted(i) {
+            return false;
+        }
+        match bytes[i] {
+            b'\\' => {
+                escaped = true;
+                false
+            }
+            b'*' | b'?' => true,
+            b'[' => bytes[i + 1..].contains(&b']'),
+            b'+' | b'@' | b'!' => groups && bytes.get(i + 1) == Some(&b'('),
+            _ => false,
+        }
     })
 }
 
@@ -781,12 +791,14 @@ fn component(text: &Text, start: usize, groups: bool) -> usize {
     bytes.len()
 }
 
-/// Extend a path by any number of directories, for `**`.
+/// Extend a path by any number of directories, for `**`. With `last`, nothing
+/// comes after it. `found_before` says that a pattern named the directory.
 fn descend(
     prefix: Vec<u8>,
     how: &Paths,
     end: usize,
     last: bool,
+    found_before: bool,
     paths: &mut Vec<(Vec<u8>, usize)>,
     found: &mut Vec<Vec<u8>>,
 ) {
@@ -794,8 +806,9 @@ fn descend(
     if !last {
         // The slash after `**` belongs to each of the directories.
         paths.push((prefix.clone(), end + 1));
-    } else if !prefix.is_empty() {
-        found.push(prefix.clone());
+    } else if !prefix.is_empty() && fs::metadata(path(&prefix)).is_ok_and(|m| m.is_dir()) {
+        let own = prefix.strip_suffix(b"/").filter(|_| found_before);
+        found.push(own.unwrap_or(&prefix).to_vec());
     }
     let mut waiting = vec![prefix];
     while let Some(prefix) = waiting.pop() {
@@ -851,7 +864,9 @@ fn walk(
     let end = component(text, start, how.rules.groups);
     let quoted = (start..end).any(|i| text.is_quoted(i));
     if how.deep && &bytes[start..end] == b"**" && !quoted {
-        return descend(prefix, how, end, end == bytes.len(), paths, found);
+        let last = end == bytes.len();
+        let found_before = last && is_active(&text.range(0, start), how.rules.groups);
+        return descend(prefix, how, end, last, found_before, paths, found);
     }
     let chars: Vec<Char> = charset
         .unit_indices(&bytes[start..end])

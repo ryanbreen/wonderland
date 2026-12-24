@@ -8,7 +8,8 @@ options are those of
 from the published Bash Reference Manual and from runs. Nobody read bash's source, its
 tests, or the scripts that it installs.
 
-The `manual` cases are the help and the version, which are our own text. bcapture does not
+The `manual` cases are the help and the version, which are our own text, and
+`subscript-commands`, where we differ on purpose. bcapture does not
 record a final status over 123, so a script for such a status runs in another bash, whose
 status the case prints.
 
@@ -20,9 +21,14 @@ bash differs from the reference on purpose, or in a detail, in these places, whi
 cases leave out or avoid. bash(1) here lists the parts of the original that are not there.
 
 - Text that names a subscript, as in `read 'a[$(date)]'` or `printf -v`, does not run
-  commands. The reference runs them.
+  commands. The reference runs them. This holds at any depth, as in `a[${b[$(date)]}]`,
+  and for the subscript of a name reference. The case `subscript-commands` shows it.
 - A function in the environment is imported only when its text is one function and nothing
   else. The message for other text has no line about the syntax.
+- `${#r}` for a name reference to an element is the length of that element, and `[[ -v r ]]`
+  is true when the element is set. The reference gives 0 and false.
+- A division by zero in a subscript or in the value of an integer ends its line. In the
+  reference it ends all of the text after `-c`.
 - `RANDOM` gives other numbers after a seed. The sequence is not documented.
 - An associative array lists its subscripts in the order in which they came. In the
   reference the order has no meaning.

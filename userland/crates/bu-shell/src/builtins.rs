@@ -272,7 +272,7 @@ fn numeric(shell: &Shell, args: &[Bytes]) -> Option<i64> {
 fn at_most_one(shell: &mut Shell, args: &[Bytes]) -> Flow {
     if args.len() > 2 && shell.bash {
         shell.error_about(&args[0], "too many arguments");
-        return Err(shell.abort());
+        return Err(shell.discard());
     }
     Ok(())
 }
@@ -479,15 +479,14 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// error.
 fn set_reference(shell: &mut Shell, word: &[u8], value: Bytes) -> Flow<bool> {
     if !word.contains(&b'[') {
-        return Ok(shell.try_assign(word, value));
+        return shell.try_assign(word, value);
     }
     let status = shell.status;
-    let set = match shell.place_of(word)? {
-        Some(place) => shell.put(&place, value, false).is_ok(),
-        None => false,
+    let Some(place) = shell.place_of(word)? else {
+        return Ok(false);
     };
-    shell.status = status;
-    Ok(set)
+    let result = shell.put(&place, value, false);
+    shell.went_on(result, status)
 }
 
 /// Find the first readable file in `PATH`. Unlike a command, it need not be
@@ -1189,10 +1188,10 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     let index: Bytes = index.to_string().into();
-    let mut set = shell.try_assign(b"OPTIND", index.clone());
+    let mut set = shell.try_assign(b"OPTIND", index.clone())?;
     shell.getopts = (index, offset);
     match argument {
-        Some(argument) => set &= shell.try_assign(b"OPTARG", argument),
+        Some(argument) => set &= shell.try_assign(b"OPTARG", argument)?,
         None => {
             if shell
                 .variables
@@ -1204,7 +1203,7 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     // A name that cannot be set is an error, and the option is still used up.
-    set &= shell.check_name("getopts", name) && shell.try_assign(name, found);
+    set &= shell.check_name("getopts", name) && shell.try_assign(name, found)?;
     let failed = if shell.lenient() { 1 } else { TROUBLE.into() };
     Ok(if set { status } else { failed })
 }
@@ -1253,7 +1252,8 @@ impl Reading {
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }
-            for b in text {
+            // A variable cannot hold a NUL, and it does not count.
+            for b in text.into_iter().filter(|&b| b != 0) {
                 if std::mem::take(&mut backslash) {
                     // A newline after a backslash is not part of the line.
                     if b != b'\n' {
@@ -1470,7 +1470,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         run(shell)
     };
-    let (mut line, mut escaped, end) = match result {
+    let (line, escaped, end) = match result {
         Ok(found) => found,
         Err(error) if error.kind() == io::ErrorKind::Interrupted => {
             return Ok(128 + shell.traps.interrupting().unwrap_or(0));
@@ -1480,10 +1480,6 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
     };
-    // Shell variables cannot hold a NUL.
-    let mut kept = line.iter().map(|&b| b != 0);
-    escaped.retain(|_| kept.next() == Some(true));
-    line.retain(|&b| b != 0);
     let failed = if shell.lenient() { 1 } else { TROUBLE.into() };
     let mut fields = if reply || reading.exact && array.is_none() {
         vec![line]
@@ -1500,9 +1496,8 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let array = shell.follow(array).0;
         let items = fields.into_iter().map(item).collect();
         let kept = shell.status;
-        let set = shell.put_array(&array, items, false).is_ok();
-        shell.status = kept;
-        if !set {
+        let result = shell.put_array(&array, items, false);
+        if !shell.went_on(result, kept)? {
             return Ok(failed);
         }
     } else {

@@ -9,7 +9,7 @@ use crate::{
     options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
     toggles,
-    variables::{Item, Own},
+    variables::{Item, Key, Own, Place},
 };
 use bu_diag::{file_error, TROUBLE};
 use bu_sys::shell::{self as sys, Fork};
@@ -281,10 +281,12 @@ pub fn let_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             Err(message) if message.ends_with(arith::UNBOUND) => {
                 return Err(shell.arithmetic_error(&message, b"let"));
             }
+            Err(message) if message.is_empty() => {
+                shell.pass_error()?;
+                return Ok(1);
+            }
             Err(message) => {
-                if !message.is_empty() {
-                    shell.error(&[b"let: ", &message[..]].concat());
-                }
+                shell.error(&[b"let: ", &message[..]].concat());
                 return Ok(1);
             }
         }
@@ -380,7 +382,9 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 return Ok(usage(shell, &command, SYNOPSIS));
             };
             let number = std::str::from_utf8(value).ok();
-            let number = number.and_then(|n| n.trim().parse::<u64>().ok());
+            // The original has the same limit for each of them.
+            let number = number.and_then(|n| n.trim().parse::<u32>().ok());
+            let number = number.map(u64::from);
             let (valid, reason) = match letter {
                 b'd' => {
                     delimiter = value.first().copied().unwrap_or(0);
@@ -430,6 +434,7 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(1);
     }
     if !shell.can_change(&name) {
+        shell.pass_error()?;
         return Ok(1);
     }
     if let Some(from) = from {
@@ -488,7 +493,18 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 Err(unwind) => return Err(unwind),
             }
         }
-        if let Value::List(list) = &mut shell.variable(&name).value {
+        let variable = shell.variable(&name);
+        if variable.integer || variable.letters.is_some() {
+            if variable.integer {
+                let number = shell.evaluate_text(&line, command.as_bytes())?;
+                line = number.to_string().into();
+            }
+            let place = Place {
+                name: name.clone(),
+                key: Some(Key::Index(index)),
+            };
+            shell.put(&place, line, false)?;
+        } else if let Value::List(list) = &mut variable.value {
             list.insert(index, line);
         }
         index += 1;

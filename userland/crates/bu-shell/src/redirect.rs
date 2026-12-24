@@ -63,7 +63,7 @@ impl Shell {
         };
         // The commands of the script can use it too.
         let kept = self.report(number, sys::replace(number, number));
-        if !kept || !self.try_assign(name, number.to_string().into()) {
+        if !kept || !self.try_assign(name, number.to_string().into())? {
             sys::close(number);
             return Ok(false);
         }
@@ -226,7 +226,6 @@ impl Shell {
         match self.spawn(Some((&mut job, false)))? {
             Fork::Child => {
                 drop(own);
-                self.close_ends(0);
                 let _ = sys::replace(other.as_raw_fd(), stream);
                 drop(other);
                 self.finish_child(|shell| shell.list(list, true));
@@ -272,7 +271,9 @@ impl Shell {
                 open(O_WRONLY | O_APPEND | O_CREAT)
             }
             Target::ReadWrite(_) => open(O_RDWR | O_CREAT),
-            Target::Write { clobber, .. } if !clobber && self.option(Opt::NoClobber) => {
+            Target::Write { clobber: false, .. } | Target::Both { append: false, .. }
+                if self.option(Opt::NoClobber) =>
+            {
                 // Only a regular file is protected, and only if it exists.
                 match open(O_WRONLY | O_CREAT | O_EXCL) {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
