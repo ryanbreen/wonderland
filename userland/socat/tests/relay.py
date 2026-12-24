@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -287,6 +288,51 @@ class Relay(unittest.TestCase):
                     while not (log.exists() and log.read_text()):
                         self.assertLess(time.monotonic(), limit)
                         time.sleep(0.02)
+
+    def test_no_program_is_left_while_an_address_opens(self):
+        with tempfile.TemporaryDirectory(dir=".") as work, listener(
+            socket.AF_INET, (HOST, 0)
+        ) as silent:
+            fifo = f"{work}/fifo"
+            os.mkfifo(fifo)
+            proxy = f"PROXY:{HOST}:target.test:9,proxyport={silent.getsockname()[1]}"
+            for args, stopped in (
+                (["EXEC:sleep 60", proxy], True),
+                (["EXEC:sleep 60", f"OPEN:{fifo}"], True),
+                (["-u", "EXEC:sleep 60", f"EXEC:{work}/missing,nofork"], False),
+                (["-u", "EXEC:sleep 60", f"SHELL:x,nofork,shell={work}/missing"], False),
+            ):
+                with self.subTest(args=args):
+                    # Every process that is left holds the pipe open.
+                    alive, inherited = os.pipe()
+                    proc = subprocess.Popen(
+                        [SOCAT, "-d", "-d", *args], pass_fds=[inherited],
+                        stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    )
+                    os.close(inherited)
+                    try:
+                        if stopped:
+                            # The program has started, and the wait comes next.
+                            while b"forked off child" not in proc.stderr.readline():
+                                self.assertIsNone(proc.poll())
+                            time.sleep(0.2)
+                            proc.terminate()
+                        proc.communicate(timeout=5)
+                        self.assertEqual(
+                            proc.returncode, 128 + signal.SIGTERM if stopped else 1
+                        )
+                        self.assertTrue(select.select([alive], [], [], 5)[0])
+                    finally:
+                        os.close(alive)
+
+    def test_the_end_of_a_program_ends_the_transfer(self):
+        # The other program sends nothing, so no write can fail.
+        for status, wanted in ((0, 0), (3, 1)):
+            with self.subTest(status=status):
+                start = time.monotonic()
+                got = run("-t0.2", "-u", "EXEC:sleep 60", f"SYSTEM:exit {status}")
+                self.assertEqual(got[:2], (wanted, b""), got)
+                self.assertLess(time.monotonic() - start, 5)
 
     def test_programs_get_their_directory_and_descriptors(self):
         with tempfile.TemporaryDirectory(dir=".") as work:

@@ -5,7 +5,7 @@ use super::{
     channel::{within, Datagram, End, Filter, Peer, Shut},
     log::*,
     options::{integer, Options},
-    Context, Family,
+    stopping, Context, Family,
 };
 use bu_inet::{
     socks::{self, Place},
@@ -19,6 +19,7 @@ use std::{
         fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::net::{UnixDatagram, UnixListener, UnixStream},
     },
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -82,6 +83,30 @@ fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
     })
 }
 
+/// The addresses of a name. A name server that does not answer holds up only
+/// a thread, so a signal can still stop socat.
+fn look_up(name: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
+    if bu_inet::parse_ip(name).is_some() {
+        return bu_inet::endpoints(name, port);
+    }
+    let (send, receive) = mpsc::channel();
+    let owned = name.to_vec();
+    let thread = std::thread::Builder::new().spawn(move || {
+        let _ = send.send(bu_inet::endpoints(&owned, port));
+    })?;
+    loop {
+        match receive.recv_timeout(Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) if stopping().is_none() => {}
+            Err(e) => return Err(io::Error::other(e)),
+            Ok(result) => {
+                // A later fork needs a process with one thread.
+                let _ = thread.join();
+                return result;
+            }
+        }
+    }
+}
+
 fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
     let name = host
         .strip_prefix(b"[")
@@ -91,8 +116,7 @@ fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr
         text: format!("getaddrinfo(\"{}\", \"{port}\"): {reason}", show(name)).into_bytes(),
         status: 255,
     };
-    let mut list =
-        bu_inet::endpoints(name, port).map_err(|_| failure("Name or service not known"))?;
+    let mut list = look_up(name, port).map_err(|_| failure("Name or service not known"))?;
     let four = |a: &SocketAddr| a.is_ipv4();
     match versions {
         Versions::Only(family) => {
