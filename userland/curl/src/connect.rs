@@ -2,7 +2,9 @@
 //! TCP or a Unix socket, and with TLS or without.
 use super::*;
 use crate::ahead::{self, Ahead};
+use crate::doh;
 use crate::door::{self, Door, Handshake};
+use crate::origin::{self, Origin};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
@@ -17,7 +19,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
+    net::{SocketAddr, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
@@ -154,6 +156,8 @@ pub(crate) struct Connection {
     /// What %{remote_ip} and %{local_ip} print.
     pub(crate) remote: End,
     pub(crate) local: End,
+    /// How another connection for the same transfer starts.
+    origin: Origin,
 }
 impl Connection {
     fn new(socket: Socket, end: Option<Instant>, (remote, local): (End, End)) -> Self {
@@ -165,6 +169,7 @@ impl Connection {
             duplex: Rc::default(),
             remote,
             local,
+            origin: Origin::default(),
         }
     }
     fn tcp(stream: TcpStream, remote: io::Result<SocketAddr>, limit: Option<Instant>) -> Self {
@@ -303,12 +308,17 @@ impl Connection {
         let left = self.remaining().map_err(transport)?;
         trace::info(&format!("  Trying {peer}..."));
         let time = left.into_iter().chain(timeout).min();
-        let tcp = bu_inet::connect(peer, time).map_err(|e| match transport(e) {
-            TIME => TIME,
-            _ => (7, "Failed to connect"),
+        let tcp = self.origin.connect(peer, time).map_err(|e| {
+            if let Some(error) = origin::unbound(&e) {
+                return error;
+            }
+            match transport(e) {
+                TIME => TIME,
+                _ => (7, "Failed to connect"),
+            }
         })?;
-        let peer = tcp.peer_addr();
-        let mut new = Self::tcp(tcp, peer, None);
+        self.origin.tell(peer, tcp.0.local_addr().ok());
+        let mut new = Self::tcp(tcp.0, Ok(peer), None);
         new.deadline = self.deadline.clone();
         new.floor = self.floor.clone();
         Ok(new)
@@ -515,6 +525,7 @@ pub(crate) fn resolve(
     shared: &Shared,
     (name, port): (&[u8], u16),
     dns: Error,
+    end: Option<Instant>,
 ) -> Result<Vec<SocketAddr>> {
     let place = (name.to_vec(), port);
     let mut addresses = given(opts, name, port)?;
@@ -528,7 +539,18 @@ pub(crate) fn resolve(
         addresses = match known {
             Some(known) => known,
             None => {
-                let found = bu_inet::endpoints(name, port).map_err(|_| dns)?;
+                let server = doh::server(opts).filter(|_| !literal && !doh::local(name));
+                let found = match server {
+                    Some(server) => {
+                        let kinds = match family(opts) {
+                            Family::V4 => (true, false),
+                            Family::V6 => (false, true),
+                            _ => (true, true),
+                        };
+                        doh::lookup(opts, shared, server, (name, port), kinds, end)?
+                    }
+                    None => doh::system(name, port).map_err(|_| dns)?,
+                };
                 if !literal && trace::on() {
                     found_names(name, port, &found);
                 }
@@ -538,7 +560,7 @@ pub(crate) fn resolve(
         };
     }
     let ordered = match family(opts) {
-        Family::Any if name.eq_ignore_ascii_case(b"localhost") => Family::First6,
+        Family::Any if doh::local(name) => Family::First6,
         family => family,
     };
     let ordered = ordered.order(&addresses);
@@ -579,33 +601,22 @@ fn open(
     end: Instant,
     info: &mut Report,
 ) -> Result<Connection> {
-    let addresses = resolve(opts, shared, (name, port), dns)?;
+    let addresses = resolve(opts, shared, (name, port), dns, Some(end))?;
     info.lookup += info.hop.elapsed();
     info.reached = true;
+    // A server that speaks first would never hear of the connection of
+    // --tcp-fastopen.
+    let origin = Origin::read(opts, leads)?;
     let trying = |address: &SocketAddr| trace::info(&format!("  Trying {address}..."));
     trying(&addresses[0]);
     // A head start for the first address, as RFC 8305 has it. The reference's
     // is 200 ms.
     let pause = opts.number("happy-eyeballs-timeout-ms").unwrap_or(200);
     let left = end.saturating_duration_since(Instant::now());
-    let ports = opts.get("local-port").and_then(crate::options::ports);
-    let kind = Kind {
-        multipath: opts.has("mptcp"),
-        // A server that speaks first would never hear of the connection.
-        early: leads && opts.has("tcp-fastopen"),
-    };
-    let tcp = match ports {
-        None => {
-            let connect = move |address, limit| kind.connect(address, None, limit);
-            bu_inet::race_by(
-                connect,
-                &addresses,
-                Duration::from_millis(pause),
-                Some(left),
-            )
-        }
-        Some((first, last)) => bound(kind, &addresses, first..=last, left),
-    };
+    let from = origin.clone();
+    let connect = move |address, limit| from.connect(address, limit);
+    let pause = Duration::from_millis(pause);
+    let tcp = bu_inet::race_by(connect, &addresses, pause, Some(left));
     let reached = tcp.as_ref().ok().map(|(_, address)| *address);
     let refused = match &tcp {
         Err(e) => super::reason(e),
@@ -634,8 +645,12 @@ fn open(
     let (tcp, address) = tcp.map_err(|e| {
         info.refused = e.kind() == io::ErrorKind::ConnectionRefused;
         let (name, spent) = (String::from_utf8_lossy(name), info.spent());
-        if e.kind() == io::ErrorKind::AddrInUse {
-            return message(45, format!("bind failed: {}", super::reason(&e)));
+        if let Some(error) = origin::unbound(&e) {
+            trace::info(&format!(
+                "Failed to connect to {name} port {port} after {spent} ms: \
+                 Failed binding local connection end"
+            ));
+            return error;
         }
         if late || transport(e) == TIME {
             return TIME;
@@ -646,13 +661,16 @@ fn open(
             format!("Failed to connect to {name} port {port} after {spent} ms: {text}"),
         )
     })?;
+    origin.tell(address, tcp.local_addr().ok());
     // Only a speedup, so a system without it is no reason to stop.
     let _ = tcp.set_nodelay(!opts.lacks("tcp-nodelay"));
     if !opts.lacks("keepalive") {
         keep(opts, &tcp);
     }
     info.connect += info.hop.elapsed();
-    Ok(Connection::tcp(tcp, Ok(address), Some(end)))
+    let mut connection = Connection::tcp(tcp, Ok(address), Some(end));
+    connection.origin = origin.second();
+    Ok(connection)
 }
 /// Have the system probe a connection that is silent for a minute, so that one whose
 /// other side is gone ends. A system without the settings keeps its own.
@@ -671,70 +689,6 @@ fn keep(opts: &Options, tcp: &TcpStream) {
         let _ = socket::set(tcp.as_fd(), setting, value);
     }
 }
-/// What the options ask of a socket before it connects.
-#[derive(Clone, Copy)]
-struct Kind {
-    /// --mptcp
-    multipath: bool,
-    /// --tcp-fastopen
-    early: bool,
-}
-impl Kind {
-    fn connect(
-        self,
-        address: SocketAddr,
-        port: Option<u16>,
-        limit: Option<Duration>,
-    ) -> io::Result<(TcpStream, SocketAddr)> {
-        if limit == Some(Duration::ZERO) {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        let tcp = match self.multipath {
-            true => socket::create_multipath(address)?,
-            false => socket::create(address, socket::Kind::Stream)?,
-        };
-        if self.early {
-            // Only a speedup, so a system without it is no reason to stop.
-            let _ = socket::set(tcp.as_fd(), Setting::FastOpen, 1);
-        }
-        if let Some(port) = port {
-            let any = match address {
-                SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-                SocketAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
-            };
-            socket::set_local(tcp.as_fd(), SocketAddr::new(any, port))?;
-        }
-        socket::set_remote(tcp.as_fd(), address, limit)?;
-        let tcp = TcpStream::from(tcp);
-        tcp.set_read_timeout(limit)?;
-        tcp.set_write_timeout(limit)?;
-        // The socket of --tcp-fastopen does not know its other end yet.
-        Ok((tcp, address))
-    }
-}
-/// Connect from the first of these ports that is free.
-fn bound(
-    kind: Kind,
-    addresses: &[SocketAddr],
-    ports: std::ops::RangeInclusive<u16>,
-    left: Duration,
-) -> io::Result<(TcpStream, SocketAddr)> {
-    let mut last = io::Error::from(io::ErrorKind::AddrInUse);
-    for address in addresses {
-        for port in ports.clone() {
-            match kind.connect(*address, Some(port), Some(left)) {
-                Err(e) if e.kind() == io::ErrorKind::AddrInUse => last = e,
-                Err(e) => {
-                    last = e;
-                    break;
-                }
-                done => return done,
-            }
-        }
-    }
-    Err(last)
-}
-
 /// A Unix socket stands for whatever server the URL names.
 fn local(opts: &Options, end: Instant, info: &Report) -> Option<Result<Connection>> {
     let kind = opts.last(&["unix-socket", "abstract-unix-socket"])?;
@@ -802,7 +756,7 @@ fn ask(
         (Way::Socks5 { names: true }, None) => named,
         (way, None) => {
             let dns = unknown(name);
-            let found = resolve(opts, shared, (name, port), dns)?;
+            let found = resolve(opts, shared, (name, port), dns, None)?;
             let four = matches!(way, Way::Socks4 { .. });
             let fits = |a: &&SocketAddr| a.is_ipv4() || !four;
             socks::Place::Address(*found.iter().find(fits).ok_or(dns)?)
@@ -1241,6 +1195,7 @@ const SHAPE: &[&str] = &[
     "http2",
     "http2-prior-knowledge",
     "insecure",
+    "interface",
     "ipv4",
     "ipv6",
     "key",
@@ -1283,6 +1238,7 @@ const SHAPE: &[&str] = &[
 /// about a proxy, which can have TLS of its own.
 const BARE: &[&str] = &[
     "abstract-unix-socket",
+    "interface",
     "ipv4",
     "ipv6",
     "local-port",

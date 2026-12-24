@@ -68,6 +68,9 @@ Connections
                  use a SOCKS proxy (also --socks4, --socks4a, --socks5)
  --unix-socket FILE
                  connect to a socket in the file system
+ --interface NAME, --doh-url URL
+                 start at this interface or address, or look up names
+                 with DNS over HTTPS
  -4, -6          use only IPv4, or only IPv6
  --http1.1, --http2
                  speak this version of HTTP

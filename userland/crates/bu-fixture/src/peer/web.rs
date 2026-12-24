@@ -485,12 +485,74 @@ struct Reply {
     /// The field that asks for a login.
     asks: Option<(&'static str, String)>,
     location: &'static str,
-    body: String,
+    /// The media type, if the reply names one.
+    kind: &'static str,
+    body: Vec<u8>,
     /// End the connection after the reply.
     last: bool,
     /// Over HTTP/2, reset the stream after the body instead of its end.
     cut: bool,
 }
+/// DNS over HTTPS (RFC 8484), for a client that asks as it should. All the names
+/// are at 127.0.0.1, but those of missing.test and of broken.test.
+fn names(request: &Request, body: &[u8]) -> Reply {
+    use crate::dns::question;
+    const KIND: &str = "application/dns-message";
+    let has = |name: &str, value: &str| {
+        let mut fields = request
+            .text
+            .lines()
+            .filter_map(|line| line.split_once(": "));
+        fields.any(|(own, given)| own.eq_ignore_ascii_case(name) && given == value)
+    };
+    let quiet = !request
+        .text
+        .to_ascii_lowercase()
+        .contains("\nauthorization: ");
+    let asks = request.verb == "POST" && has("Content-Type", KIND) && has("Accept", "*/*");
+    let asked = question(body).filter(|_| asks && quiet && body.starts_with(&[0, 0, 1, 0]));
+    let mut reply = Reply {
+        status: 200,
+        asks: None,
+        location: "",
+        kind: KIND,
+        body: Vec::new(),
+        last: false,
+        cut: false,
+    };
+    let Some((name, end, kind)) = asked else {
+        reply.status = 400;
+        return reply;
+    };
+    let mut out = body[..end].to_vec();
+    out[2..4].copy_from_slice(&[0x81, 0x80]);
+    // A record of the name in the question, or of another one.
+    let mut add = |owner: &[u8], kind: u8, data: &[u8]| {
+        out[7] += 1;
+        out.extend(owner);
+        out.extend([0, kind, 0, 1, 0, 0, 0, 60, 0, data.len() as u8]);
+        out.extend(data);
+    };
+    let own = b"\xc0\x0c";
+    match &name[..] {
+        b"missing.test" => out[3] |= 3,
+        b"broken.test" => out[3] |= 2,
+        b"alias.test" => {
+            add(own, 5, b"\x01a\x04test\0");
+            if kind == 1 {
+                add(b"\x01a\x04test\0", 1, &[127, 0, 0, 1]);
+            }
+        }
+        _ if kind == 1 => add(own, 1, &[127, 0, 0, 1]),
+        _ => {}
+    }
+    if name == b"plain.test" {
+        reply.kind = "text/plain";
+    }
+    reply.body = out;
+    reply
+}
+
 /// None ends the connection without a reply.
 fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<Reply>> {
     way.requests += 1;
@@ -506,7 +568,8 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             last: ask.len() > 32 && request.target.ends_with("-last"),
             asks: Some((name, ask)),
             location: "",
-            body: format!("refused {}\n", way.requests),
+            kind: "",
+            body: format!("refused {}\n", way.requests).into_bytes(),
             cut: false,
         }));
     }
@@ -516,18 +579,23 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
     if request.target == "/tag" && request.verb == "PUT" && fits {
         way.tag = (version + 1, body.len());
     }
+    if request.target == "/dns" {
+        return Ok(Some(names(request, &body)));
+    }
     let mut reply = Reply {
         status: 200,
         asks: None,
         location: "",
-        body: std::mem::take(&mut way.before)
+        kind: "",
+        body: (std::mem::take(&mut way.before)
             + &format!(
                 "{}, request {}\n{}\n{}",
                 way.text,
                 way.requests,
                 request.text,
                 text(body)?
-            ),
+            ))
+            .into_bytes(),
         last: request.target == "/last",
         cut: request.target == "/cut",
     };
@@ -536,7 +604,7 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
         "/lost" if way.requests > 1 => return Ok(None),
         "/hop" => {
             (reply.status, reply.location) = (302, "/end");
-            reply.body = "moved\n".into();
+            reply.body = b"moved\n".to_vec();
         }
         // Nothing listens there.
         "/gone" => (reply.status, reply.location) = (302, "https://127.0.0.1:29380/"),
@@ -545,7 +613,8 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
         "/tag" => {
             let (version, size) = way.tag;
             reply.status = if fits { 200 } else { 412 };
-            reply.body += &format!("version {version} has {size} bytes\n");
+            let news = format!("version {version} has {size} bytes\n");
+            reply.body.extend(news.bytes());
         }
         _ => {}
     }
@@ -623,16 +692,20 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
     if let Some((name, value)) = &reply.asks {
         out += &format!("{name}: {value}\r\n");
     }
+    if !reply.kind.is_empty() {
+        out += &format!("Content-Type: {}\r\n", reply.kind);
+    }
     if reply.last {
         out += "Connection: close\r\n";
     }
     out += &format!("Content-Length: {}\r\n\r\n", reply.body.len());
+    let mut out = out.into_bytes();
     if request.verb != "HEAD" {
-        out += &reply.body;
+        out.extend(&reply.body);
     }
     // A reply that no one asked for must not answer the next request.
     let more = b"HTTP/1.1 200 Reply\r\nContent-Length: 6\r\n\r\nforged";
-    let parts = [out.as_bytes(), more];
+    let parts = [&out[..], more];
     let count = if request.target == "/extra" { 2 } else { 1 };
     stream.write_parts(&parts[..count])?;
     Ok(if reply.last { Next::End } else { Next::Request })
@@ -681,6 +754,9 @@ fn two_requests(
         if !reply.location.is_empty() {
             hpack::encode(&mut block, b"location", reply.location.as_bytes());
         }
+        if !reply.kind.is_empty() {
+            hpack::encode(&mut block, b"content-type", reply.kind.as_bytes());
+        }
         if let Some((name, value)) = &reply.asks {
             hpack::encode(&mut block, name.to_lowercase().as_bytes(), value.as_bytes());
         }
@@ -689,7 +765,7 @@ fn two_requests(
         let mut out = Vec::new();
         h2::headers(&mut out, id, &block, bare);
         if !bare {
-            let mut parts = reply.body.as_bytes().chunks(16384).peekable();
+            let mut parts = reply.body.chunks(16384).peekable();
             while let Some(part) = parts.next() {
                 let last = parts.peek().is_none() && !reply.cut;
                 h2::frame(&mut out, h2::DATA, u8::from(last) * h2::END, id, part);

@@ -48,6 +48,21 @@ impl Options {
             ..Self::default()
         }
     }
+    /// These options alone, for a request that is not the user's.
+    pub(crate) fn only(list: impl Iterator<Item = Given>) -> Self {
+        Self {
+            list: list.collect(),
+            ..Self::default()
+        }
+    }
+    /// Turn a switch on.
+    pub(crate) fn switch(&mut self, name: &'static str) {
+        self.list.push(Given {
+            name,
+            value: None,
+            on: true,
+        });
+    }
     /// Whether a switch is on. Its last use counts.
     pub(crate) fn has(&self, key: &str) -> bool {
         self.find(key).is_some_and(|given| given.on)
@@ -150,6 +165,7 @@ enum Fault {
     Bare,
     Improper,
     Negative,
+    Large,
     Misused,
     Blank,
     Fixed,
@@ -166,6 +182,7 @@ impl Fault {
             Self::Bare => (2, "requires parameter"),
             Self::Improper => (2, "expected a proper numerical parameter"),
             Self::Negative => (2, "expected a positive numerical parameter"),
+            Self::Large => (2, "too large number"),
             Self::Misused => (2, "is badly used here"),
             Self::Blank => (2, "blank argument where content is expected"),
             Self::Fixed => (2, "the given option cannot be reversed with a --no- prefix"),
@@ -562,6 +579,19 @@ impl Parser {
             "local-port" => {
                 ports(value).ok_or(Fault::Misused)?;
             }
+            "interface" => {
+                super::origin::named(value).ok_or(Fault::Misused)?;
+            }
+            "ip-tos" => {
+                if value.strip_prefix(b"-").and_then(number).is_some() {
+                    return Err(Fault::Negative);
+                }
+                match super::origin::service(value).ok_or(Fault::Improper)? {
+                    0..=255 => {}
+                    _ => return Err(Fault::Large),
+                }
+            }
+            "vlan-priority" if number(value).is_some_and(|n| n > 7) => return Err(Fault::Large),
             "tls-max"
                 if !b"default 1.0 1.1 1.2 1.3"
                     .split(|b| *b == b' ')

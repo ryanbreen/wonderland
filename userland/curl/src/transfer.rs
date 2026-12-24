@@ -143,6 +143,13 @@ pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 impl Shared {
+    /// What a request that is not a transfer of the user shares with them.
+    pub(crate) fn beside(other: &Self) -> Self {
+        Self {
+            sessions: other.sessions.clone(),
+            ..Self::default()
+        }
+    }
     pub(crate) fn names(&self) -> MutexGuard<'_, Names> {
         held(&self.names)
     }
@@ -499,6 +506,12 @@ fn timed(error: Error, info: &Report) -> Error {
         return error;
     }
     let spent = info.start.elapsed().as_millis();
+    if !info.reached {
+        return message(
+            28,
+            format!("Resolving timed out after {spent} milliseconds"),
+        );
+    }
     let connects = !matches!(info.scheme, Some("tftp" | "file"));
     // The first connection is not there before its TLS is.
     let secure = matches!(

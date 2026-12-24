@@ -6,6 +6,7 @@ use super::{
     connect::{self, Connection},
     message, meter,
     options::Options,
+    origin::{self, Origin},
     output::{How, FULL},
     report::Report,
     route, split, tls, trace,
@@ -938,6 +939,9 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
 
 /// curl's TFTP errors, by the error code of RFC 1350's ERROR packet.
 fn tftp_error(e: io::Error) -> Error {
+    if let Some(error) = origin::unbound(&e) {
+        return error;
+    }
     if let Some(larger) = e
         .get_ref()
         .and_then(|e| e.downcast_ref::<bu_tftp::Larger>())
@@ -973,11 +977,17 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     let name = decode(url.path().strip_prefix(b"/").unwrap_or_default());
     let (host, port) = route::direct(opts, url)?;
     let unknown = connect::unknown(&host);
-    let addresses = connect::resolve(opts, this.shared, (&host, port), unknown)?;
+    let addresses = connect::resolve(opts, this.shared, (&host, port), unknown, this.deadline)?;
     this.info.reached = true;
     if let Some(address) = addresses.first() {
         this.info.remote = (address.ip().to_string().into(), address.port());
     }
+    let origin = Origin::read(opts, false)?;
+    let open = |address| {
+        let socket = origin.packets(address)?;
+        origin.tell(address, socket.local_addr().ok());
+        Ok(socket)
+    };
     let binary = !opts.has("use-ascii");
     let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
     // The time to connect, or all the time, has room for some requests, and the
@@ -997,6 +1007,9 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         wait: (left / times as u32 + Duration::from_millis(1)).max(Duration::from_secs(1)),
         answer: Instant::now().checked_add(connecting),
         end: this.deadline,
+        socket: Some(&open)
+            .filter(|_| !origin.plain())
+            .map(|open| open as _),
     };
     let put = this.put;
     let terms = bu_tftp::Terms {

@@ -271,6 +271,22 @@ Choose a connection address without changing the origin. Commas separate
 several addresses. A * stands for any host without an entry of its own, and - in
 front with no address takes an earlier entry for the same host or * back.
 .TP
+.B \-\-doh\-url URL
+Ask the web server at this https URL for the addresses of names (RFC 8484), and not the
+system. The address of that server itself comes from the system, or from
+.BR \-\-resolve .
+The name localhost, and any name that ends in .localhost, always stands for this machine, and no
+server is asked. An empty URL turns this off. \-\-cacert, \-\-capath, \-\-crlfile,
+\-\-interface, \-\-resolve, and the variables for proxies count for that server too, and
+.B \-k
+does not. If the server gives no address, the transfer ends with status 6, and
+.B \-v
+says why.
+.TP
+.B \-\-doh\-insecure, \-\-doh\-cert\-status
+Skip the check of that server's certificate, which lets anyone in between send you
+to another machine, or ask the server to prove that the certificate still counts.
+.TP
 .B \-\-connect-to HOST1:PORT1:HOST2:PORT2
 For requests to the first host and port, connect to the second instead. The
 URL, the certificate check, and the headers keep the first. An empty part
@@ -1061,6 +1077,20 @@ fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
 %{onerror} leaves out what follows after a success.
 .SH CONNECTIONS
 .TP
+.B \-\-interface NAME
+Start each connection at this interface, such as eth0, or at this address of the
+machine, which can also be a name for it. if!NAME takes only an interface, host!NAME
+only an address or a name for one, and ifhost!NAME!HOST starts at HOST and
+goes out over the interface NAME. Status 45 says that this cannot be done. On Linux, a
+connection stays on the interface. Elsewhere it starts at the interface's address, and
+the system chooses the way.
+.TP
+.B \-\-ip\-tos VALUE, \-\-vlan\-priority N
+Mark the packets of the connection, for a network that treats some of them better. The
+first sets the byte for the type of service, to a number up to 255 or to one of CS0 to
+CS7, AF11 to AF43, EF, VOICE\-ADMIT, LE, ECT0, ECT1, CE, LOWDELAY, THROUGHPUT, RELIABILITY, MINCOST,
+and LOWCOST. The second sets the priority from 0 to 7 on Linux, and nothing on other systems.
+.TP
 .B \-\-keepalive\-time N, \-\-keepalive\-cnt N, \-\-no\-keepalive
 The system probes a connection on which nothing has moved for N seconds, 60 unless
 given, and again after as many. After 9 probes without an answer, or as many as the
@@ -1091,7 +1121,7 @@ Ask for the file alone, for a server that fails on requests with options.
 .SH EXIT STATUS
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
-option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 8 for a reply that makes no
+option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 45 for the start at an interface, 7 for connection, 8 for a reply that makes no
 sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
@@ -1162,13 +1192,39 @@ shows a dot for each control character.
 The original has more protocols: ldap, ldaps, mqtt, rtmp, rtsp, scp, sftp, smb, and smbs. A URL
 with one of them ends with status 1.
 .PP
-HTTP/3, logins with Negotiate or Kerberos, alternative services, name
-servers of one's own choice, and DNS over HTTPS have no support. The options
+.B \-\-interface
+refuses a value with an empty name, such as "host!", with status 2. The original
+ignores it and connects from anywhere. A name with addresses of both families, such as localhost, works with a
+server of either one, where the original tries only the first. The option also counts
+for the server of
+.BR \-\-doh\-url ,
+and
+.B \-\-local\-port
+counts together with an interface. A transfer after
+.B \-\-next
+with another value starts a connection of its own.
+.PP
+An answer of the server of
+.B \-\-doh\-url
+counts only for the name in the question and for the aliases that lead on from it. The original also
+takes the address of any other name in the answer. With
+.B \-4
+or
+.BR \-6 ,
+only that kind of address is asked for.
+.PP
+HTTP/3, logins with Negotiate or Kerberos, and alternative services have no support. The options
 below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-http3, \-\-http3\-only, \-\-libcurl, \-\-negotiate
 Unsupported.
+.TP
+.B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
+Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose
+a name server, use
+.B \-\-doh\-url
+or the system's configuration.
 .TP
 .B \-\-proxy\-negotiate
 Unsupported.
@@ -1180,7 +1236,7 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort
+.B \-\-ca\-native, \-\-false\-start, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
@@ -1195,10 +1251,11 @@ Change nothing.
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
-RFC 854, RFC 855, RFC 856, RFC 858, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
-RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2595, RFC 2831, RFC 3207, RFC 3492, RFC 3501, RFC 4217, RFC 4266, RFC 4422, RFC
-4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
-RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
+RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
+RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3596, RFC 3501, RFC 4217, RFC 4266, RFC 4422, RFC
+4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6761, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

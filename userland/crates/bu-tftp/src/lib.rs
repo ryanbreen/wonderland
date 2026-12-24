@@ -46,9 +46,11 @@ impl std::fmt::Display for Larger {
     }
 }
 impl std::error::Error for Larger {}
-/// How long to wait for a server.
+/// A way of one's own to make a socket for packets to an address.
+pub type Opener<'a> = &'a dyn Fn(SocketAddr) -> io::Result<UdpSocket>;
+/// How long to wait for a server, and with what socket.
 #[derive(Clone, Copy)]
-pub struct Patience {
+pub struct Patience<'a> {
     /// How often the request goes out, and how long each waits for an answer.
     pub times: u32,
     pub wait: Duration,
@@ -57,14 +59,16 @@ pub struct Patience {
     /// When the whole transfer has to end. A server can send blocks without an
     /// end.
     pub end: Option<Instant>,
+    pub socket: Option<Opener<'a>>,
 }
-impl Default for Patience {
+impl Default for Patience<'_> {
     fn default() -> Self {
         Self {
             times: TIMES,
             wait: WAIT,
             answer: None,
             end: None,
+            socket: None,
         }
     }
 }
@@ -179,7 +183,12 @@ struct Transfer {
 impl Transfer {
     fn start(addr: SocketAddr, asks: bool, patience: Patience) -> io::Result<Self> {
         let timeout = Some(WAIT);
-        let socket = if addr.ip().is_loopback() {
+        let socket = if let Some(open) = patience.socket {
+            let s = open(addr)?;
+            s.set_read_timeout(timeout)?;
+            s.set_write_timeout(timeout)?;
+            s
+        } else if addr.ip().is_loopback() {
             // A transfer changes the remote port. Keep the unconnected
             // receive socket local when the request stays on loopback.
             let s = UdpSocket::bind(SocketAddr::new(addr.ip(), 0))?;
@@ -654,7 +663,7 @@ mod tests {
             times: 2,
             wait: Duration::from_millis(80),
             answer: Some(start + Duration::from_secs(1)),
-            end: None,
+            ..Patience::default()
         };
         let error = get(&[to], b"f", true, io::sink(), None, patience).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
@@ -675,7 +684,7 @@ mod tests {
             times: 1,
             wait: Duration::from_millis(500),
             answer: Some(Instant::now() + Duration::from_millis(500)),
-            end: None,
+            ..Patience::default()
         };
         get(&[to], b"f", true, io::sink(), None, patience).unwrap();
         worker.join().unwrap();
