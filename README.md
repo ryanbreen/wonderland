@@ -174,7 +174,7 @@ Some of these names are large programs in their own right:
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
   On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
-- **`sort`** works in several threads, and gives the same output however many it uses.
+- **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 587 manual pages come with the
   commands.
