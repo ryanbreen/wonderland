@@ -8,7 +8,11 @@ attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## The rule
 
-The clean-room rule is the one Breenix publishes in its research skill,
+Nobody reads the source of any program that Wonderland stands in for, in any version
+and from any project: not GNU Coreutils, tar, grep, Bash, or curl, and not any other
+package in the [tables of the README](README.md#every-command).
+
+The rest of the rule is the one Breenix publishes in its research skill,
 [`.claude/skills/os-research/SKILL.md`](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/.claude/skills/os-research/SKILL.md),
 which Breenix's
 [AGENTS.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/AGENTS.md)
@@ -17,7 +21,7 @@ and
 link from the line "Follow the clean-room OS research rule". The links are to those
 files at the commit above.
 
-The rule forbids reading, fetching, quoting, copying, or adapting implementation
+It also forbids reading, fetching, quoting, copying, or adapting implementation
 source from another operating system, a copyleft emulator, or another C library, and
 names Linux, BSD, illumos, QEMU, glibc, musl, newlib, and bionic among them. It treats
 BusyBox as a black box too, tells the reader to skip mirrors, vendored copies, and

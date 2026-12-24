@@ -3,7 +3,7 @@
 
     scripts/bump-versions.py [BASE] [TARGET]
 
-BASE is the commit a box last installed, and TARGET defaults to HEAD. A command
+BASE is the commit an install was last made from, and TARGET defaults to HEAD. A command
 changed if a file of its own package changed between the two commits, or a file
 of a package it is built from. The tool edits each changed command's manifest
 and userland/Cargo.lock, writes userland/VERSIONS-BASE, and prints one
@@ -27,11 +27,6 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "userland/VERSIONS-BASE"
 WORKSPACE = "userland/Cargo.toml"
-# Files a program embeds from a package that it is not built from.
-EMBEDDED = {
-    "userland/btest": {"userland/setfont/fonts/breen-8x12.psf",
-                       "userland/setfont/fonts/breen-8x16.psf"},
-}
 # A missing Git object or Rust toolchain is an error here, not a download.
 ENV = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "RUSTUP_AUTO_INSTALL": "0"}
 VERSION = re.compile(r'(?m)(^\[package\]\n(?:(?!\[).*\n)*?version = ")([^"\n]*)(")')
@@ -192,8 +187,7 @@ def bump(base, target):
     manifests = {f"{directory}/Cargo.toml" for _, directory, _, command in found if command}
     changes = {}
     for path in changed_paths(start, target, manifests):
-        parts = {owner(path, directories),
-                 *(part for part, files in EMBEDDED.items() if path in files)}
+        parts = {owner(path, directories)}
         if path == WORKSPACE:
             parts = inheritors(start, target, directories)
         for part in parts:

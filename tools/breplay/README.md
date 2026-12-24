@@ -14,8 +14,7 @@ packages alone; the case runner it shares with btest is
 `userland/crates/bu-harness`. btest runs the same suites on Breenix. It needs
 that system's own accounts and processes, so it is in the Breenix repository,
 under `userspace/commands/btest`. Only edges gated to Breenix targets reach a
-Breenix package. `tests/userland_workspace_test.py` checks the package
-graph and the files that the runner's own sources include.
+Breenix package.
 
 For a multi-call link, pass `--package bu` to verify the Cargo artifact
 behind the link. Keep the suite manifest unchanged. Its program selects
