@@ -31,7 +31,7 @@ fn hello_with_share(share: &[u8]) -> Vec<u8> {
 
 /// The group and the shared secret after a ServerHello.
 fn agree(hello: &[u8], secrets: &Secrets) -> io::Result<(u16, Vec<u8>)> {
-    let (_, group, key) = server_hello(&Reply::parse(hello)?, &[])?;
+    let (_, group, key, _) = server_hello(&Reply::parse(hello)?, &[], None)?;
     Ok((group, secrets.shared(group, key)?))
 }
 
@@ -102,7 +102,7 @@ fn retry_request_rules() {
     // The echo of the session is part of the compatibility mode.
     assert!(retry_request(&good, &[7; 32]).is_err());
     // A second request is refused where a ServerHello is required.
-    assert!(server_hello(&good, &[]).is_err());
+    assert!(server_hello(&good, &[], None).is_err());
     for bad in [
         // The next ClientHello would be the same.
         vec![version],
@@ -226,7 +226,8 @@ fn a_header_alone_refuses_a_record() {
         };
         let [high, low] = size.to_be_bytes();
         let stream = Stalled(io::Cursor::new(vec![23, 3, 3, high, low]));
-        let mut client = Client::new(stream, keys(), keys(), version, None);
+        let session = fixture::blank(version, AES);
+        let mut client = Client::new(stream, keys(), keys(), session);
         let error = client.read(&mut [0]).unwrap_err();
         assert_eq!(error.kind(), kind, "{version:?} {size}");
     }

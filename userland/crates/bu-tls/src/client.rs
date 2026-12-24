@@ -1,7 +1,7 @@
 use super::cert::Judge;
 use super::hello::*;
 use super::*;
-use std::io::ErrorKind::WouldBlock;
+use std::{io::ErrorKind::WouldBlock, rc::Rc, time::Instant};
 
 /// Certificate authorities that the user names.
 pub struct Authorities(Vec<Vec<u8>>);
@@ -56,6 +56,13 @@ pub struct Settings<'a> {
     pub suites: &'a [u16],
     pub groups: &'a [u16],
     pub schemes: &'a [u16],
+    /// Take this up again if the server still knows it.
+    pub session: Option<&'a Session>,
+    /// What to send first. With a session that allows it, this goes out ahead
+    /// of the handshake, where someone could send it once more (RFC 8446
+    /// section 8).
+    pub early: Option<&'a [u8]>,
+    pub watch: Option<&'a Rc<dyn Watch>>,
 }
 /// Whether one of the lists in the settings has this code.
 pub(super) fn allows(list: &[u16], code: u16) -> bool {
@@ -72,6 +79,9 @@ impl Default for Settings<'_> {
             suites: &[],
             groups: &[],
             schemes: &[],
+            session: None,
+            early: None,
+            watch: None,
         }
     }
 }
@@ -82,9 +92,12 @@ pub struct Client<S: Read + Write> {
     stream: S,
     tx: Traffic,
     rx: Traffic,
-    version: Version,
-    protocol: Option<Vec<u8>>,
-    key: Vec<u8>,
+    /// What a later connection can take up again. A ticket adds its part.
+    session: Session,
+    resumed: bool,
+    /// The bytes that the server took ahead of the handshake.
+    early: usize,
+    watch: Option<Rc<dyn Watch>>,
     /// What arrived of the next record.
     raw: Vec<u8>,
     pending: io::Cursor<Vec<u8>>,
@@ -112,20 +125,71 @@ impl<S: Read + Write> Client<S> {
             Trust::Anyone => Judge::Anyone,
         };
         let secrets = Secrets::new()?;
+        let modern = settings.newest == Version::Tls13;
+        let older = settings.oldest == Version::Tls12;
+        let kept = settings.session.filter(|kept| {
+            let same = |suite: &Suite| suite.bits == kept.suite.bits;
+            let mut own = MODERN.iter().filter(|s| allows(settings.suites, s.id));
+            kept.fresh()
+                && match kept.version {
+                    Version::Tls12 => older && allows(settings.suites, kept.suite.id),
+                    Version::Tls13 => modern && own.any(same),
+                }
+        });
+        let ticket = kept.filter(|kept| kept.version == Version::Tls13);
+        let data = settings.early.unwrap_or_default();
+        // Early data goes with the suite of the ticket, and counts only while
+        // the server settles on the same protocol (section 4.2.10).
+        let ahead = ticket.map_or(0, |ticket| {
+            let fits = ticket.protocol.as_ref().is_none_or(|own| {
+                let mut offered = settings.protocols.iter();
+                offered.any(|other| other == own)
+            });
+            let fits = fits && allows(settings.suites, ticket.suite.id);
+            if fits {
+                ticket.early.min(data.len())
+            } else {
+                0
+            }
+        });
         let offer = Offer {
             host,
             protocols: settings.protocols,
-            modern: settings.newest == Version::Tls13,
-            older: settings.oldest == Version::Tls12,
+            modern,
+            older,
             settings,
-            session: random()?,
+            session: match kept {
+                Some(kept) if kept.version == Version::Tls12 => kept.name.clone(),
+                _ if modern => random::<32>()?.to_vec(),
+                _ => Vec::new(),
+            },
+            ticket: ticket.map(|ticket| (ticket, ahead > 0)),
         };
         let own_random = random()?;
         let mut hs = Handshake {
             log: offer.message(&secrets, &own_random)?,
             ..Handshake::default()
         };
-        plain(&mut stream, &hs.log)?;
+        // The compatibility mode's record comes before the second flight.
+        let change = [20, 3, 3, 0, 1, 1];
+        let mut early = None;
+        if let Some(ticket) = ticket.filter(|_| ahead > 0) {
+            let bits = ticket.suite.bits;
+            let secret = session::early(bits, &ticket.secret);
+            let secret = derive(bits, &secret, b"c e traffic", &hs.log);
+            let mut keys = Traffic::new(ticket.suite, secret);
+            let mut out = Vec::new();
+            plain(&mut out, &hs.log)?;
+            out.extend(change);
+            for part in data[..ahead].chunks(16384) {
+                keys.send(&mut out, 23, part)?;
+            }
+            stream.write_all(&out)?;
+            stream.flush()?;
+            early = Some(keys);
+        } else {
+            plain(&mut stream, &hs.log)?;
+        }
         let mut hello = hs.next(&mut stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;
         if !allows(settings.suites, reply.suite) {
@@ -149,22 +213,30 @@ impl<S: Read + Write> Client<S> {
             let older::Agreed {
                 tx,
                 rx,
-                protocol,
-                key,
+                session,
+                resumed,
             } = agreed;
-            let mut client = Self::new(stream, tx, rx, Version::Tls12, protocol);
-            client.key = key;
+            let mut client = Self::new(stream, tx, rx, session);
+            client.resumed = resumed;
+            if let Some(watch) = settings.watch {
+                if !resumed && !client.session.name.is_empty() {
+                    watch.session(client.session.clone());
+                }
+            }
+            client.write_all(data)?;
             return Ok(client);
         }
         ensure(offer.modern && hs.pending.is_empty())?;
-        // The compatibility mode's record comes before the second flight.
-        let change = [20, 3, 3, 0, 1, 1];
+        let mut ticket = ticket;
         let mut promised = None;
         if reply.retries() {
             let retry = retry_request(&reply, &offer.session)?;
+            ticket = ticket.filter(|ticket| ticket.suite.bits == retry.suite.bits);
             ensure(retry.group.is_none_or(|g| allows(settings.groups, g)))?;
-            let again = hello_again(&hs.log, &retry, &secrets)?;
-            stream.write_all(&change)?;
+            let again = hello_again(&hs.log, &hello, &retry, &secrets, ticket)?;
+            if early.take().is_none() {
+                stream.write_all(&change)?;
+            }
             plain(&mut stream, &again)?;
             hs.log = retried(retry.suite.bits, &hs.log, &hello, &again);
             promised = Some((retry.suite, retry.group));
@@ -172,7 +244,8 @@ impl<S: Read + Write> Client<S> {
             ensure(hs.pending.is_empty())?;
         }
         let reply = Reply::parse(&hello[4..])?;
-        let (suite, group, key) = server_hello(&reply, &offer.session)?;
+        let (suite, group, key, resumed) = server_hello(&reply, &offer.session, ticket)?;
+        let ticket = ticket.filter(|_| resumed);
         ensure(match promised {
             // Section 4.2.8: the group that has a share now.
             Some((kept, Some(only))) => kept == suite && only == group,
@@ -182,39 +255,43 @@ impl<S: Read + Write> Client<S> {
         ensure(allows(settings.groups, group))?;
         let shared = secrets.shared(group, key)?;
         hs.log.extend(&hello);
-        let mut keys = Schedule::new(suite, &shared, &hs.log);
+        let secret = ticket.map(|ticket| &ticket.secret[..]);
+        let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
 
-        let protocol = Self::extensions(&mut stream, &mut hs, &mut keys, settings.protocols)?;
-        let mut certs = hs.next_one_of(&mut stream, Some(&mut keys.server), &[11, 13])?;
+        let offered = settings.protocols;
+        let (protocol, taken) = Self::extensions(&mut stream, &mut hs, &mut keys, offered)?;
+        // A server takes early data only with the ticket that goes with it.
+        let sound = ticket.is_some_and(|t| t.suite == suite && t.protocol == protocol);
+        ensure(!taken || early.is_some() && sound)?;
         let mut requested = None;
-        if certs[0] == 13 {
-            requested = Some(request(&certs[4..])?);
-            hs.log.extend(certs);
-            certs = hs.next(&mut stream, Some(&mut keys.server), 11)?;
-        }
-        let chain = certificates(&certs[4..])?;
-        hs.log.extend(certs);
-        let verify = hs.next(&mut stream, Some(&mut keys.server), 15)?;
-        let mut body = &verify[4..];
-        let scheme = number(&mut body, 2)? as u16;
-        ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
-        ensure(allows(settings.schemes, scheme))?;
-        let signature = vector(&mut body, 2)?;
-        ensure(body.is_empty())?;
-        let proof = cert::Proof {
-            modern: true,
-            scheme,
-            message: &signed("server", suite.bits, &hs.log),
-            signature,
+        let chain = if let Some(ticket) = ticket {
+            ticket.chain.clone()
+        } else {
+            let server = &mut keys.server;
+            Self::certified(
+                &mut stream,
+                &mut hs,
+                server,
+                &mut requested,
+                host,
+                settings,
+                judge,
+            )?
         };
-        cert::verify(&chain, host, judge, &proof)?;
-        let key = cert::public_key_info(&chain);
-        hs.log.extend(&verify);
         let finished = hs.next(&mut stream, Some(&mut keys.server), 20)?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
         hs.log.extend(finished);
         let (tx, rx) = keys.application(&hs.log);
 
+        let mut out = Vec::new();
+        if promised.is_none() && early.is_none() {
+            out.extend(change);
+        }
+        if let Some(keys) = early.as_mut().filter(|_| taken) {
+            let end = message(5, &[]);
+            keys.send(&mut out, 22, &end)?;
+            hs.log.extend(end);
+        }
         let start = hs.log.len();
         if let Some(schemes) = requested {
             let identity = settings.identity;
@@ -232,33 +309,76 @@ impl<S: Read + Write> Client<S> {
             }
         }
         hs.log.extend(message(20, &keys.client.finished(&hs.log)));
-        let mut out = Vec::new();
-        if promised.is_none() {
-            out.extend(change);
-        }
         for part in hs.log[start..].chunks(16384) {
             keys.client.send(&mut out, 22, part)?;
         }
         stream.write_all(&out)?;
         stream.flush()?;
-        let mut client = Self::new(stream, tx, rx, Version::Tls13, protocol);
-        client.key = key;
+        let session = Session {
+            version: Version::Tls13,
+            suite,
+            secret: keys.resumption(&hs.log),
+            name: Vec::new(),
+            mask: 0,
+            life: Default::default(),
+            since: Instant::now(),
+            early: 0,
+            extended: true,
+            protocol,
+            chain,
+        };
+        let mut client = Self::new(stream, tx, rx, session);
+        client.watch = settings.watch.cloned();
+        client.resumed = resumed;
+        client.early = if taken { ahead } else { 0 };
+        let rest = client.early;
+        client.write_all(&data[rest..])?;
         Ok(client)
     }
-    pub(super) fn new(
-        stream: S,
-        tx: Traffic,
-        rx: Traffic,
-        version: Version,
-        protocol: Option<Vec<u8>>,
-    ) -> Self {
+    /// Read the server's certificates and its proof that they are its own.
+    fn certified(
+        stream: &mut S,
+        hs: &mut Handshake,
+        keys: &mut Traffic,
+        requested: &mut Option<Vec<u8>>,
+        host: &[u8],
+        settings: &Settings,
+        judge: Judge,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13])?;
+        if certs[0] == 13 {
+            *requested = Some(request(&certs[4..])?);
+            hs.log.extend(certs);
+            certs = hs.next(stream, Some(keys), 11)?;
+        }
+        let chain = certificates(&certs[4..])?;
+        hs.log.extend(certs);
+        let verify = hs.next(stream, Some(keys), 15)?;
+        let mut body = &verify[4..];
+        let scheme = number(&mut body, 2)? as u16;
+        ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
+        ensure(allows(settings.schemes, scheme))?;
+        let signature = vector(&mut body, 2)?;
+        ensure(body.is_empty())?;
+        let proof = cert::Proof {
+            modern: true,
+            scheme,
+            message: &signed("server", keys.suite.bits, &hs.log),
+            signature,
+        };
+        cert::verify(&chain, host, judge, &proof)?;
+        hs.log.extend(&verify);
+        Ok(chain)
+    }
+    pub(super) fn new(stream: S, tx: Traffic, rx: Traffic, session: Session) -> Self {
         Self {
             stream,
             tx,
             rx,
-            version,
-            protocol,
-            key: Vec::new(),
+            session,
+            resumed: false,
+            early: 0,
+            watch: None,
             raw: Vec::new(),
             pending: io::Cursor::default(),
             post: Vec::new(),
@@ -266,13 +386,14 @@ impl<S: Read + Write> Client<S> {
             failed: false,
         }
     }
-    /// Read EncryptedExtensions, and return the protocol it chose.
+    /// Read EncryptedExtensions, and return the protocol it chose, and whether
+    /// the server took the early data.
     fn extensions(
         stream: &mut S,
         hs: &mut Handshake,
         keys: &mut Schedule,
         offered: &[&[u8]],
-    ) -> io::Result<Option<Vec<u8>>> {
+    ) -> io::Result<(Option<Vec<u8>>, bool)> {
         let ee = hs.next(stream, Some(&mut keys.server), 8)?;
         let mut body = &ee[4..];
         let mut ext = vector(&mut body, 2)?;
@@ -291,23 +412,53 @@ impl<S: Read + Write> Client<S> {
                     ensure(value.is_empty())?;
                 }
                 16 => protocol = Some(chosen(value, offered)?),
+                42 if value.is_empty() => {}
                 _ => return Err(invalid("unexpected encrypted extension")),
             }
         }
         hs.log.extend(&ee);
-        Ok(protocol)
+        Ok((protocol, seen.contains(&42)))
     }
     pub fn version(&self) -> Version {
-        self.version
+        self.session.version
+    }
+    /// The certificates that the server showed, now or when the session began.
+    pub fn certificates(&self) -> &[Vec<u8>] {
+        &self.session.chain
     }
     /// The public key of the server's certificate, as the DER of its
     /// SubjectPublicKeyInfo (RFC 5280 section 4.1).
-    pub fn public_key(&self) -> &[u8] {
-        &self.key
+    pub fn public_key(&self) -> Vec<u8> {
+        cert::public_key_info(self.certificates())
+    }
+    /// Whether this connection took up an earlier one again.
+    pub fn resumed(&self) -> bool {
+        self.resumed
+    }
+    /// How many bytes the server took ahead of the handshake.
+    pub fn early(&self) -> usize {
+        self.early
     }
     /// The protocol that the server chose from those offered, if any.
     pub fn protocol(&self) -> Option<&[u8]> {
-        self.protocol.as_deref()
+        self.session.protocol()
+    }
+    /// End TLS and leave the stream to the caller, which goes on in the clear.
+    /// With `first` this side says so before the server does.
+    pub fn end(&mut self, first: bool) -> io::Result<()> {
+        ensure(!self.failed && !self.buffered())?;
+        if first {
+            self.failed = true;
+            self.tx.send(&mut self.stream, 21, &[1, 0])?;
+            self.stream.flush()?;
+            self.failed = false;
+        }
+        while !self.closed {
+            ensure(self.read(&mut [0])? == 0)?;
+        }
+        // Nothing more goes out through TLS, not even an end.
+        self.failed = true;
+        Ok(())
     }
     /// Whether decrypted data waits to be read.
     pub fn buffered(&self) -> bool {
@@ -352,14 +503,23 @@ impl<S: Read + Write> Client<S> {
             22 if !data.is_empty() => {
                 self.post.extend(data);
                 while let Some(n) = complete(&self.post)? {
-                    match (self.version, self.post[0]) {
+                    match (self.session.version, self.post[0]) {
                         // HelloRequest. This client declines to renegotiate
                         // (RFC 5246 section 7.2.2).
                         (Version::Tls12, 0) if n == 4 => {
                             self.tx.send(&mut self.stream, 21, &[1, 100])?;
                         }
-                        // NewSessionTicket. This client never resumes a session.
-                        (Version::Tls13, 4) => {}
+                        (Version::Tls13, 4) => {
+                            let bits = self.session.suite.bits;
+                            let secret = &self.session.secret;
+                            let make =
+                                |nonce: &[u8]| label(bits, secret, b"resumption", nonce, bits / 8);
+                            let body = &self.post[4..n];
+                            let ticket = Session::ticket(body, make, &self.session)?;
+                            if let (Some(ticket), Some(watch)) = (ticket, &self.watch) {
+                                watch.session(ticket);
+                            }
+                        }
                         (Version::Tls13, 24)
                             if n == self.post.len() && n == 5 && self.post[4] <= 1 =>
                         {
@@ -445,7 +605,7 @@ impl<S: Read + Write> Write for Client<S> {
         let n = data.len().min(16384);
         if n > 0 {
             self.failed = true;
-            if self.tx.worn() && self.version == Version::Tls13 {
+            if self.tx.worn() && self.session.version == Version::Tls13 {
                 self.update()?;
             }
             self.tx.send(&mut self.stream, 23, &data[..n])?;

@@ -77,8 +77,15 @@ pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
     hash(bits, &outer)
 }
 
+/// The proof that a side knows a secret and saw these messages (RFC 8446
+/// section 4.4.4).
+pub(super) fn finish(bits: usize, secret: &[u8], messages: &[u8]) -> Vec<u8> {
+    let key = label(bits, secret, b"finished", &[], bits / 8);
+    hmac(bits, &key, &hash(bits, messages))
+}
+
 // HKDF-Expand-Label. All requested lengths fit T(1) of RFC 5869 §2.3.
-fn label(bits: usize, key: &[u8], name: &[u8], context: &[u8], size: usize) -> Vec<u8> {
+pub(super) fn label(bits: usize, key: &[u8], name: &[u8], context: &[u8], size: usize) -> Vec<u8> {
     let mut info = vec![0, size as u8, (6 + name.len()) as u8];
     info.extend(b"tls13 ");
     info.extend(name);
@@ -189,7 +196,7 @@ const WORN: u64 = 1 << 24;
 pub(super) struct Traffic {
     pub(super) suite: Suite,
     /// What the next keys come from. TLS 1.2 has none, and keeps its keys.
-    secret: Option<Vec<u8>>,
+    pub(super) secret: Option<Vec<u8>>,
     iv: Vec<u8>,
     cipher: Cipher,
     seq: u64,
@@ -197,6 +204,10 @@ pub(super) struct Traffic {
 pub(super) fn frame(r: &mut impl Read) -> io::Result<([u8; 5], Vec<u8>)> {
     let mut header = [0; 5];
     r.read_exact(&mut header)?;
+    // Something else than TLS answers, whose length would mean nothing.
+    if !(20..=24).contains(&header[0]) || header[1] != 3 {
+        return Err(invalid("wrong version number"));
+    }
     let len = u16::from_be_bytes([header[3], header[4]]) as usize;
     ensure(len <= 16640 && len > 0)?;
     let mut body = vec![0; len];
@@ -252,10 +263,8 @@ impl Traffic {
         self.seq >= WORN
     }
     pub(super) fn finished(&self, messages: &[u8]) -> Vec<u8> {
-        let bits = self.suite.bits;
         let secret = self.secret.as_deref().unwrap_or_default();
-        let key = label(bits, secret, b"finished", &[], bits / 8);
-        hmac(bits, &key, &hash(bits, messages))
+        finish(self.suite.bits, secret, messages)
     }
     /// The nonce of the next record, and what precedes its data in TLS 1.2.
     fn nonce(&mut self) -> io::Result<([u8; 12], [u8; 8])> {

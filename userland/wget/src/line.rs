@@ -135,10 +135,7 @@ impl Security {
             protocols: &[],
             identity: identity.as_ref(),
             oldest,
-            newest: Version::Tls13,
-            suites: &[],
-            groups: &[],
-            schemes: &[],
+            ..Settings::default()
         };
         // Status 5 is for a server that no one vouches for.
         Client::connect(tcp, host, &settings).map_err(|e| match Fault::of(&e) {

@@ -6,7 +6,7 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, tftp, file, ipfs, and ipns. A URL without one uses
+schemes are http, https, ftp, ftps, tftp, file, ipfs, and ipns. A URL without one uses
 HTTP, or FTP when its host starts with ftp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
@@ -225,7 +225,7 @@ or 303 drops the POST body. An upload goes again, except after a 303.
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, and tftp, at all or after a redirect.
+Allow only some of http, https, ftp, ftps, and tftp, at all or after a redirect.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
@@ -462,6 +462,11 @@ Do not offer HTTP versions in TLS, which leaves HTTP/1.1.
 .TP
 .B \-k, \-\-insecure
 Skip peer certificate checks. This permits impersonation.
+.TP
+.B \-\-no\-sessionid
+Start every connection anew. Without this, a connection takes up the TLS session of
+an earlier one to the same server with the same options, which spares the
+certificates. Sessions end with the run of curl.
 .SH FTP
 .TP
 .B \-l, \-\-list\-only
@@ -499,9 +504,20 @@ Answer a request for an account, or send COMMAND when the server refuses the nam
 of the user.
 .TP
 .B \-\-ssl, \-\-ssl\-reqd, \-\-ftp\-ssl\-control, \-\-ftp\-ssl\-ccc, \-\-ftp\-ssl\-ccc\-mode MODE
-FTP over TLS is unsupported, so the second and the third end an FTP transfer with
-status 64 before any login. The first goes on without TLS. None of them matters
-for HTTPS.
+Ask the server of an ftp:// URL for TLS before the login. With the first, the
+transfer goes on without TLS when the server refuses, so anyone in between can
+read the password. The second ends with status 64 then. Both protect the data as
+well, and the third only the commands and the login. An ftps:// URL has TLS from the start,
+on port 990 unless it names one, for the commands and for the data.
+.sp
+The connections for data take up the TLS session of the commands, as many servers
+demand, so \-\-no\-sessionid can keep a transfer from working.
+.sp
+The last two go back to clear commands after the login, which helps a firewall
+that has to follow them. MODE tells who ends TLS first: the server (passive, the
+default) or this side (active). The original curl 8.14.1 fails after that. This
+one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
+waits, for as long as \-m lets it.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -644,7 +660,7 @@ option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for 
 35 for a failed start of TLS, 52 for an empty reply, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for an unknown compression, 63 for a file that is too large, 64
-for FTP over TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
+for a server without FTP over TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
 Up to five connections stay open for later requests. One that holds bytes past
@@ -667,7 +683,7 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
 HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, DNS over HTTPS, FTP over TLS,
+services, name servers of one's own choice, DNS over HTTPS,
 private keys with a password, and certificate revocation lists have no support.
 The options below say so and end with status 2, as the original curl
 does when it was built without a feature.
@@ -685,7 +701,7 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-no\-sessionid, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
+.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
@@ -705,7 +721,7 @@ With
 the steps of TLS and the certificate of the server stay out of what this curl
 tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
+RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
 and RFC 9113.
 .SH SEE ALSO
 .BR wget (1)

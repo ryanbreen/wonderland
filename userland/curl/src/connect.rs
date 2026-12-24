@@ -140,7 +140,7 @@ impl Duplex {
 #[derive(Clone)]
 pub(crate) struct Connection {
     socket: Rc<Socket>,
-    deadline: Rc<Cell<Option<Instant>>>,
+    pub(crate) deadline: Rc<Cell<Option<Instant>>>,
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Rc<RefCell<Option<Duplex>>>,
     floor: Rc<Cell<Option<Floor>>>,
@@ -921,8 +921,10 @@ pub(crate) fn reach(
                     side: tls::Side::Proxy,
                     inner: false,
                     own: true,
-                    host: &proxy.host,
+                    server: (&proxy.host, proxy.port),
                     protocols,
+                    sessions: &shared.sessions,
+                    only: None,
                 };
                 let tls = tls::secure(opts, &peer, wire)?;
                 two = tls.protocol() == Some(b"h2");
@@ -1160,8 +1162,10 @@ impl Line {
                 side: tls::Side::Server,
                 inner: place.path.proxies.iter().any(|proxy| proxy.secure),
                 own: place.own,
-                host: &url.host,
+                server: (&url.host, url.port),
                 protocols: speech.protocols(opts),
+                sessions: &shared.sessions,
+                only: None,
             };
             let tls = tls::secure(opts, &peer, wire)?;
             info.secure += info.hop.elapsed();

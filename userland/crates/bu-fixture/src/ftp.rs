@@ -2,24 +2,69 @@
 //! from RFC 3659. Any user and password log in. The tree is read-only;
 //! uploads stay in memory, visible to later sessions, for the server's
 //! lifetime. Passive data uses the control port plus one; active data goes
-//! only to the control connection's own address.
+//! only to the control connection's own address. TLS is as in RFC 4217.
 use crate::fixture::Tree;
+use bu_tls::fixture::{accept, Keep, Server, Site};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::Mutex,
 };
 
+/// When a session gets TLS.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Cover {
+    Never,
+    Asked,
+    Always,
+}
 pub(crate) struct Shared {
     tree: Mutex<Tree>,
     data: TcpListener,
+    cover: Cover,
+    keep: Keep,
 }
 impl Shared {
     pub(crate) fn new(tree: Tree, data: TcpListener) -> Self {
+        Self::covered(tree, data, Cover::Never)
+    }
+    pub(crate) fn covered(tree: Tree, data: TcpListener, cover: Cover) -> Self {
         Self {
             tree: Mutex::new(tree),
             data,
+            cover,
+            keep: Keep::default(),
         }
+    }
+    fn secure(&self, stream: TcpStream) -> io::Result<Server> {
+        let mut site = Site::default();
+        site.keep = Some(&self.keep);
+        accept(stream, &site)
+    }
+}
+
+/// A connection, in the clear or with TLS.
+enum Flow {
+    Clear(TcpStream),
+    Secure(Box<Server>),
+}
+impl Read for Flow {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Clear(stream) => stream.read(buf),
+            Self::Secure(server) => server.read(buf),
+        }
+    }
+}
+impl Write for Flow {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Clear(stream) => stream.write(bytes),
+            Self::Secure(server) => server.write(bytes),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -185,10 +230,17 @@ pub(crate) fn files() -> Tree {
 /// Talk with one client. The result tells whether it said anything. The user
 /// "wrong" cannot log in, and "billed" needs an account.
 pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
-    let mut input = BufReader::new(&stream);
-    let mut out = &stream;
     let peer = stream.peer_addr()?.ip().to_canonical();
-    if out.write_all(b"220 Fixture FTP server ready.\r\n").is_err() {
+    let mut input = Flow::Clear(stream.try_clone()?);
+    if shared.cover == Cover::Always {
+        if stream.peek(&mut [0])? == 0 {
+            return Ok(false);
+        }
+        input = Flow::Secure(Box::new(shared.secure(stream.try_clone()?)?));
+    }
+    let mut input = BufReader::new(input);
+    let mut private = false;
+    if put(&mut input, b"220 Fixture FTP server ready.\r\n").is_err() {
         return Ok(false);
     }
     let mut cwd = String::new();
@@ -218,6 +270,34 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
             "PASS" if user == "billed" => b"332 Account required.\r\n".to_vec(),
             "ACCT" if user == "billed" => format!("230 Welcome, {arg}.\r\n").into_bytes(),
             "PASS" => b"230 Login successful.\r\n".to_vec(),
+            // Clients try the older name first, so refuse it here.
+            "AUTH" if shared.cover == Cover::Asked && arg == "TLS" => {
+                put(&mut input, b"234 Go on.\r\n")?;
+                let secure = shared.secure(stream.try_clone()?)?;
+                input = BufReader::new(Flow::Secure(Box::new(secure)));
+                continue;
+            }
+            "PBSZ" if shared.cover != Cover::Never => b"200 OK.\r\n".to_vec(),
+            "PROT" if shared.cover != Cover::Never => {
+                private = arg == "P";
+                b"200 OK.\r\n".to_vec()
+            }
+            "CCC" if matches!(input.get_ref(), Flow::Secure(_)) => {
+                put(&mut input, b"200 OK.\r\n")?;
+                if let Flow::Secure(server) = input.into_inner() {
+                    server.close()?;
+                }
+                input = BufReader::new(Flow::Clear(stream.try_clone()?));
+                // A client that closes TLS too sends one more record.
+                if matches!(input.fill_buf()?.first(), Some(21 | 23)) {
+                    let mut header = [0; 5];
+                    input.read_exact(&mut header)?;
+                    let size = u16::from_be_bytes([header[3], header[4]]);
+                    let mut rest = vec![0; size.into()];
+                    input.read_exact(&mut rest)?;
+                }
+                continue;
+            }
             "PRET" => b"200 OK.\r\n".to_vec(),
             "REST" => match arg.parse() {
                 Ok(at) => {
@@ -301,28 +381,46 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 let payload = match transfer(&verb, arg, &cwd, binary, shared) {
                     Ok(payload) => payload,
                     Err(reply) => {
-                        out.write_all(reply)?;
+                        put(&mut input, reply)?;
                         continue;
                     }
                 };
-                let mut connection = match std::mem::replace(&mut data, Data::None) {
+                let connection = match std::mem::replace(&mut data, Data::None) {
                     Data::Passive => shared.data.accept()?.0,
                     Data::Active(addr) => TcpStream::connect(addr)?,
                     Data::None => {
-                        out.write_all(b"425 Use PORT or PASV first.\r\n")?;
+                        put(&mut input, b"425 Use PORT or PASV first.\r\n")?;
                         continue;
                     }
                 };
                 connection.set_read_timeout(Some(crate::fixture::IDLE))?;
-                out.write_all(b"150 Opening data connection.\r\n")?;
+                put(&mut input, b"150 Opening data connection.\r\n")?;
+                let mut connection = if private {
+                    let server = shared.secure(connection)?;
+                    if !server.resumed {
+                        // Anyone could be there, as some servers say.
+                        server.close()?;
+                        put(&mut input, b"522 Take up the session.\r\n")?;
+                        continue;
+                    }
+                    Flow::Secure(Box::new(server))
+                } else {
+                    Flow::Clear(connection)
+                };
                 if let Some(bytes) = payload {
                     let from = std::mem::take(&mut rest).min(bytes.len());
                     // A client that wants only a part closes early.
                     let _ = connection.write_all(&bytes[from..]);
-                    connection.shutdown(Shutdown::Write)?;
+                    match connection {
+                        Flow::Clear(stream) => stream.shutdown(Shutdown::Write)?,
+                        Flow::Secure(server) => server.close()?,
+                    }
                 } else {
                     let mut bytes = Vec::new();
                     (&mut connection).take(16 << 20).read_to_end(&mut bytes)?;
+                    if let Flow::Secure(server) = connection {
+                        server.close()?;
+                    }
                     let bytes = if binary { bytes } else { from_crlf(&bytes) };
                     let path = resolve(&cwd, arg);
                     let mut tree = shared.tree.lock().unwrap();
@@ -332,17 +430,19 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                     }
                     file.extend(bytes);
                 }
-                drop(connection);
                 b"226 Transfer complete.\r\n".to_vec()
             }
             "QUIT" => {
-                out.write_all(b"221 Goodbye.\r\n")?;
+                put(&mut input, b"221 Goodbye.\r\n")?;
                 return Ok(true);
             }
             _ => b"502 Command not implemented.\r\n".to_vec(),
         };
-        out.write_all(&reply)?;
+        put(&mut input, &reply)?;
     }
+}
+fn put(input: &mut BufReader<Flow>, text: &[u8]) -> io::Result<()> {
+    input.get_mut().write_all(text)
 }
 
 /// The bytes to send for LIST, NLST, and RETR, or a request to receive, for STOR.

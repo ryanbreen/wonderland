@@ -2,10 +2,12 @@
 //! an HTTPS proxy, each of which has options of its own.
 use super::*;
 use crate::connect::{Stream, Wire};
+use crate::options::Given;
 use crate::trace;
-use crate::transfer::{transport, TIME};
-use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Trust, Version};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use crate::transfer::{held, transport, TIME};
+use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Session, Trust, Version, Watch};
+use std::sync::{Arc, Mutex};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Whose options count.
 #[derive(Clone, Copy, PartialEq)]
@@ -183,13 +185,109 @@ pub(crate) struct Peer<'a> {
     /// Whether it is the server or the proxy of the user, and not a server that
     /// a redirect names. It alone sees the certificate of --cert.
     pub(crate) own: bool,
-    pub(crate) host: &'a [u8],
+    pub(crate) server: (&'a [u8], u16),
     pub(crate) protocols: &'a [&'a [u8]],
+    pub(crate) sessions: &'a Arc<Sessions>,
+    /// The one connection that its sessions belong to. An FTP server wants to
+    /// see that of the commands on the connections for data.
+    pub(crate) only: Option<u64>,
+}
+
+/// The sessions that servers let this curl take up again, the newest first.
+#[derive(Default)]
+pub(crate) struct Sessions(Mutex<Vec<(Key, Session)>>);
+/// What a session belongs to. A certificate that one set of options accepts
+/// says nothing about another set.
+#[derive(Clone, PartialEq)]
+struct Key {
+    proxy: bool,
+    own: bool,
+    host: Vec<u8>,
+    port: u16,
+    only: Option<u64>,
+    options: Vec<Given>,
+}
+impl Key {
+    fn new(opts: &Options, peer: &Peer) -> Self {
+        const OWN: [&str; 9] = [
+            "cert-status",
+            "curves",
+            "pass",
+            "proxy-pass",
+            "sigalgs",
+            "tls-max",
+            "tlsv1",
+            "tlsv1.2",
+            "tlsv1.3",
+        ];
+        let pairs = PAIRS.iter().flat_map(|(own, proxy)| [*own, *proxy]);
+        let names: Vec<&str> = pairs.chain(OWN).collect();
+        Self {
+            proxy: peer.side == Side::Proxy,
+            own: peer.own,
+            host: peer.server.0.to_vec(),
+            port: peer.server.1,
+            only: peer.only,
+            options: opts.uses(&names).collect(),
+        }
+    }
+}
+impl Sessions {
+    /// A ticket of TLS 1.3 counts once, so that no one can tell from it that two
+    /// connections have the same client (RFC 8446 appendix C.4).
+    fn take(&self, key: &Key) -> Option<Session> {
+        let mut list = held(&self.0);
+        list.retain(|(_, session)| session.fresh());
+        let at = list.iter().position(|(own, _)| own == key)?;
+        match list[at].1.version() {
+            Version::Tls13 => Some(list.remove(at).1),
+            Version::Tls12 => Some(list[at].1.clone()),
+        }
+    }
+    fn keep(&self, key: &Key, session: Session) {
+        const MOST: usize = 25;
+        let mut list = held(&self.0);
+        if session.version() == Version::Tls12 {
+            list.retain(|(own, _)| own != key);
+        }
+        list.insert(0, (key.clone(), session));
+        list.truncate(MOST);
+    }
+}
+/// Puts the sessions of a connection where the next one finds them.
+struct Keeper(Arc<Sessions>, Key);
+impl Watch for Keeper {
+    fn session(&self, session: Session) {
+        self.0.keep(&self.1, session);
+    }
+}
+/// The session to take up again with this server, if there is one.
+pub(crate) fn recall(opts: &Options, peer: &Peer) -> Option<Box<Session>> {
+    if opts.lacks("sessionid") {
+        return None;
+    }
+    let session = peer.sessions.take(&Key::new(opts, peer))?;
+    // The reference keeps no protocol for a session of TLS 1.2.
+    let name = session
+        .protocol()
+        .filter(|_| session.version() == Version::Tls13);
+    let name = String::from_utf8_lossy(name.unwrap_or(b"-"));
+    trace::info(&format!("SSL reusing session with ALPN '{name}'"));
+    Some(Box::new(session))
 }
 
 /// TLS over a connection, trusting the system's authorities, those that the
 /// user names, or with -k anyone.
 pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<Wire>> {
+    resume(opts, peer, recall(opts, peer), wire)
+}
+/// TLS that takes up a session, if there is one.
+pub(crate) fn resume(
+    opts: &Options,
+    peer: &Peer,
+    session: Option<Box<Session>>,
+    wire: Wire,
+) -> Result<Client<Wire>> {
     let side = peer.side;
     let anyone = side.has(opts, "insecure");
     let roots = if anyone {
@@ -204,6 +302,8 @@ pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<W
     };
     let (oldest, newest) = versions(opts, side)?;
     let limits = Limits::read(opts, side)?;
+    let keeper = Keeper(peer.sessions.clone(), Key::new(opts, peer));
+    let keeper: Rc<dyn Watch> = Rc::new(keeper);
     let settings = bu_tls::Settings {
         trust: match &roots {
             _ if anyone => Trust::Anyone,
@@ -217,13 +317,16 @@ pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<W
         suites: &limits.suites,
         groups: &limits.groups,
         schemes: &limits.schemes,
+        session: session.as_deref(),
+        early: None,
+        watch: Some(&keeper).filter(|_| !opts.lacks("sessionid")),
     };
     if !settings.protocols.is_empty() {
         let offered = settings.protocols.join(&b","[..]);
         let offered = String::from_utf8_lossy(&offered);
         trace::info(&format!("ALPN: curl offers {offered}"));
     }
-    let client = Client::connect(wire, peer.host, &settings);
+    let client = Client::connect(wire, peer.server.0, &settings);
     let client = client.inspect(|client| {
         let version = match client.version() {
             Version::Tls12 => "TLSv1.2",
@@ -266,7 +369,7 @@ pub(crate) fn secure(opts: &Options, peer: &Peer, wire: Wire) -> Result<Client<W
         return Err((91, "No OCSP response received"));
     }
     let pin = side.get(opts, "pinnedpubkey");
-    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, client.public_key())) {
+    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &client.public_key())) {
         return Err((90, "SSL: public key does not match pinned public key"));
     }
     Ok(client)

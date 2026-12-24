@@ -1,3 +1,3 @@
 curl (Wonderland) {version:curl}
-Protocols: file ftp http https ipfs ipns tftp
-Features: HSTS HTTP2 IPv6 Largefile libz SSL UnixSockets
+Protocols: file ftp ftps http https ipfs ipns tftp
+Features: HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz SSL UnixSockets

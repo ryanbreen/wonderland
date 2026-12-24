@@ -2,7 +2,7 @@
 //! deliberately public and self-signed. Never put this in a trust store.
 use super::hello::*;
 use super::*;
-use std::net::TcpStream;
+use std::{net::TcpStream, sync::Mutex, time::Instant};
 
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -131,6 +131,30 @@ pub struct Site<'a> {
     pub(crate) extended: bool,
     pub(crate) ending: Option<[u8; 8]>,
     pub(crate) identity: Option<&'a Identity>,
+    /// Let clients take their sessions up again.
+    pub keep: Option<&'a Keep>,
+    /// The bytes that a client may send ahead of such a handshake, and whether
+    /// the server keeps to that.
+    pub early: u32,
+    pub takes: bool,
+}
+/// What a server remembers of its connections.
+#[derive(Default)]
+pub struct Keep(Mutex<Vec<Session>>);
+impl Keep {
+    /// Remember a session, whose name `make` gets.
+    fn add(&self, make: impl FnOnce(Vec<u8>) -> io::Result<Session>) -> io::Result<()> {
+        let mut list = self.0.lock().unwrap();
+        let mut name = vec![9; 32];
+        name[0] = list.len() as u8;
+        list.push(make(name)?);
+        Ok(())
+    }
+    fn find(&self, version: Version, name: &[u8]) -> Option<Session> {
+        let list = self.0.lock().unwrap();
+        let mut own = list.iter().filter(|s| s.version == version);
+        own.find(|s| s.name == name).cloned()
+    }
 }
 impl Default for Site<'_> {
     fn default() -> Self {
@@ -144,6 +168,9 @@ impl Default for Site<'_> {
             extended: true,
             ending: None,
             identity: None,
+            keep: None,
+            early: 0,
+            takes: true,
         }
     }
 }
@@ -159,6 +186,9 @@ struct Offer {
     schemes: Vec<u8>,
     shares: Vec<(u16, Vec<u8>)>,
     cookie: Vec<u8>,
+    /// The name of the ticket, and whether data follows.
+    ticket: Option<Vec<u8>>,
+    early: bool,
     /// The whole message except for a cookie extension and the key shares.
     rest: Vec<u8>,
 }
@@ -175,7 +205,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
     while !ext.is_empty() {
         let kind = number(&mut ext, 2)?;
         let mut val = vector(&mut ext, 2)?;
-        if !matches!(kind, 44 | 51) {
+        if !matches!(kind, 41 | 42 | 44 | 51) {
             offer.rest.extend(extension(kind as u16, val));
         }
         match kind {
@@ -187,6 +217,11 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                 }
             }
             23 => offer.extended = true,
+            41 => {
+                let mut list = vector(&mut val, 2)?;
+                offer.ticket = Some(vector(&mut list, 2)?.to_vec());
+            }
+            42 => offer.early = true,
             43 => {
                 let mut versions = vector(&mut val, 1)?.chunks_exact(2);
                 offer.modern = versions.any(|v| v == [3, 4]);
@@ -259,6 +294,8 @@ pub struct Server<S = TcpStream> {
     pub protocol: Option<Vec<u8>>,
     /// Whether the client showed a certificate and proved that it has the key.
     pub known: bool,
+    /// Whether the client took up an earlier session.
+    pub resumed: bool,
 }
 impl<S: Read + Write> Server<S> {
     /// Write a record for each part, all at once.
@@ -325,6 +362,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         return accept_older(stream, site, own, hs, client);
     }
     let suite = client.suite(site, [AES].into_iter().chain(MODERN))?;
+    let mut ahead = client.early;
     let version = extension(43, &[3, 4]);
     let missing = |group: &u16| client.shares.iter().all(|(g, _)| g != group);
     let group = site.group.filter(missing);
@@ -340,13 +378,32 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         let retry = hello(&RETRY, &client.session, suite, &ext);
         plain(&mut stream, &retry)?;
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+        // Early data comes before the answer, and no longer counts.
+        while std::mem::take(&mut ahead) {
+            let (header, data) = frame(&mut stream)?;
+            match header[0] {
+                20 | 23 => ahead = true,
+                _ => hs.pending.extend(data),
+            }
+        }
         let again = hs.next(&mut stream, None, 1)?;
         let first = client;
+        ensure(first.ticket.is_some() || !first.early)?;
         client = offer(&again[4..])?;
         // Nothing else may be new (section 4.1.2).
         ensure(client.cookie == cookie && client.rest == first.rest)?;
+        ensure(!client.early)?;
         ensure(client.shares == first.shares || group.is_some() && client.shares.len() == 1)?;
         hs.log = retried(suite.bits, &hs.log, &retry, &again);
+    }
+    let kept = client.ticket.as_ref().zip(site.keep);
+    let kept = kept.and_then(|(name, keep)| keep.find(Version::Tls13, name));
+    let kept = kept.filter(|kept| kept.suite == suite);
+    if let Some(kept) = &kept {
+        // The binder comes last, and stands for all that is before it.
+        let mut own = hs.log.clone();
+        session::bind(&mut own, &[], suite.bits, &kept.secret);
+        ensure(ct_eq(&own, &hs.log))?;
     }
     let retried = site.cookie.is_some().then_some(P256);
     let choice = |group: &u16| client.shares.iter().find(|(g, _)| g == group);
@@ -356,38 +413,78 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     let secrets = Secrets::new()?;
     let mut ext = version;
     ext.extend(extension(51, &extension(*group, &secrets.public(*group))));
+    if kept.is_some() {
+        ext.extend(extension(41, &[0, 0]));
+    }
+    let taken = ahead && site.takes && kept.is_some() && client.early;
+    let early = kept.as_ref().filter(|_| taken).map(|kept| {
+        let secret = session::early(suite.bits, &kept.secret);
+        Traffic::new(suite, derive(suite.bits, &secret, b"c e traffic", &hs.log))
+    });
     let shared = secrets.shared(*group, peer)?;
     let reply = hello(&random::<32>()?, &client.session, suite, &ext);
     plain(&mut stream, &reply)?;
     hs.log.extend(reply);
-    let mut keys = Schedule::new(suite, &shared, &hs.log);
+    let secret = kept.as_ref().map(|kept| &kept.secret[..]);
+    let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
     let start = hs.log.len();
     let protocol = client.protocol(site);
-    hs.log.extend(message(8, &sized(2, &alpn(&protocol))));
-    if site.asks {
+    let mut ext = alpn(&protocol);
+    if taken {
+        ext.extend(extension(42, &[]));
+    }
+    hs.log.extend(message(8, &sized(2, &ext)));
+    let resumed = kept.is_some();
+    if site.asks && !resumed {
         let schemes = extension(13, &sized(2, &SCHEMES));
         hs.log
             .extend(message(13, &[vec![0], sized(2, &schemes)].concat()));
     }
-    let mut chain = Vec::new();
-    for raw in &own.chain {
-        chain.extend(sized(3, raw));
-        chain.extend([0, 0]);
+    if !resumed {
+        let mut chain = Vec::new();
+        for raw in &own.chain {
+            chain.extend(sized(3, raw));
+            chain.extend([0, 0]);
+        }
+        hs.log
+            .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
+        let scheme = own.scheme(&client.schemes, true);
+        let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+        let signature = own.sign(scheme, &signed("server", suite.bits, &hs.log))?;
+        hs.log.extend(message(15, &extension(scheme, &signature)));
     }
-    hs.log
-        .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
-    let scheme = own.scheme(&client.schemes, true);
-    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
-    let signature = own.sign(scheme, &signed("server", suite.bits, &hs.log))?;
-    hs.log.extend(message(15, &extension(scheme, &signature)));
     hs.log.extend(message(20, &keys.server.finished(&hs.log)));
     // Exercise reassembly across a record boundary inside Certificate.
     keys.server
         .send(&mut stream, 22, &hs.log[start..start + 32])?;
     keys.server.send(&mut stream, 22, &hs.log[start + 32..])?;
-    let (rx, tx) = keys.application(&hs.log);
+    let (rx, mut tx) = keys.application(&hs.log);
+    let mut data = Vec::new();
+    if let Some(mut early) = early {
+        loop {
+            match early.recv(&mut stream, true)? {
+                (23, part) => data.extend(part),
+                (22, end) if end == [5, 0, 0, 0] => break hs.log.extend(end),
+                _ => return Err(invalid("unexpected early record")),
+            }
+        }
+    } else if ahead {
+        // Pass over what these keys do not open (section 4.2.10).
+        loop {
+            let (header, body) = frame(&mut stream)?;
+            let raw = [&header[..], &body].concat();
+            let secret = keys.client.secret.clone().unwrap_or_default();
+            if header[0] == 23
+                && Traffic::new(suite, secret)
+                    .recv(&mut &raw[..], true)
+                    .is_ok()
+            {
+                break hs.pending = keys.client.recv(&mut &raw[..], true)?.1;
+            }
+        }
+    }
     let mut proven = false;
-    if site.asks {
+    if site.asks && !resumed {
         let cert = hs.next(&mut stream, Some(&mut keys.client), 11)?;
         let chain = certificates(&cert[4..])?;
         hs.log.extend(cert);
@@ -401,17 +498,51 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     }
     let finish = hs.next(&mut stream, Some(&mut keys.client), 20)?;
     ensure(ct_eq(&finish[4..], &keys.client.finished(&hs.log)))?;
+    hs.log.extend(finish);
+    if let Some(keep) = site.keep {
+        let secret = keys.resumption(&hs.log);
+        let bits = suite.bits;
+        keep.add(|name| {
+            let mut ticket = vec![0, 0, 1, 0, 9, 8, 7, 6];
+            ticket.extend(sized(1, &name[..2]));
+            ticket.extend(sized(2, &name));
+            let early = extension(42, &site.early.to_be_bytes());
+            ticket.extend(sized(2, if site.early > 0 { &early } else { &[] }));
+            tx.send(&mut stream, 22, &message(4, &ticket))?;
+            let make = |nonce: &[u8]| label(bits, &secret, b"resumption", nonce, bits / 8);
+            let base = blank(Version::Tls13, suite);
+            let session = Session::ticket(&ticket, make, &base)?;
+            session.ok_or_else(|| invalid("a ticket without life"))
+        })?;
+    }
     Ok(Server {
         stream,
         tx,
         rx,
-        pending: io::Cursor::default(),
+        pending: io::Cursor::new(data),
         closed: false,
+        resumed,
         group: *group,
         version: Version::Tls13,
         protocol,
         known: proven,
     })
+}
+
+pub(crate) fn blank(version: Version, suite: Suite) -> Session {
+    Session {
+        version,
+        suite,
+        secret: Vec::new(),
+        name: Vec::new(),
+        mask: 0,
+        life: std::time::Duration::from_secs(300),
+        since: Instant::now(),
+        early: 0,
+        extended: true,
+        protocol: None,
+        chain: Vec::new(),
+    }
 }
 
 fn accept_older<S: Local>(
@@ -440,7 +571,49 @@ fn accept_older<S: Local>(
     }
     ext.extend(alpn(&protocol));
     let start = hs.log.len();
-    hs.log.extend(hello(&random, &[], suite, &ext));
+    let kept = site.keep;
+    let kept = kept.and_then(|keep| keep.find(Version::Tls12, &client.session));
+    if let Some(kept) = kept.filter(|kept| kept.suite == suite && kept.extended == extended) {
+        hs.log.extend(hello(&random, &kept.name, suite, &ext));
+        plain(&mut stream, &hs.log[start..])?;
+        let randoms = [&random[..], &client.random].concat();
+        let (mut rx, mut tx) = Traffic::older(suite, &kept.secret, &randoms);
+        let own = older::finished(suite.bits, &kept.secret, "server", &hs.log);
+        stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+        let own = message(20, &own);
+        tx.send(&mut stream, 22, &own)?;
+        hs.log.extend(own);
+        let (header, data) = frame(&mut stream)?;
+        ensure(header[0] == 20 && data == [1])?;
+        let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
+        let want = older::finished(suite.bits, &kept.secret, "client", &hs.log);
+        ensure(ct_eq(&finish[4..], &want))?;
+        return Ok(Server {
+            stream,
+            tx,
+            rx,
+            pending: io::Cursor::default(),
+            closed: false,
+            resumed: true,
+            group: 0,
+            version: Version::Tls12,
+            protocol,
+            known: false,
+        });
+    }
+    let mut session = Vec::new();
+    if let Some(keep) = site.keep {
+        keep.add(|name| {
+            session.clone_from(&name);
+            let base = blank(Version::Tls12, suite);
+            Ok(Session {
+                name,
+                extended,
+                ..base
+            })
+        })?;
+    }
+    hs.log.extend(hello(&random, &session, suite, &ext));
     let chain: Vec<u8> = own.chain.iter().flat_map(|raw| sized(3, raw)).collect();
     hs.log.extend(message(11, &sized(3, &chain)));
     let secrets = Secrets::new()?;
@@ -488,6 +661,11 @@ fn accept_older<S: Local>(
     ensure(ct_eq(&finish[4..], &want))?;
     hs.log.extend(finish);
     stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+    if let Some(keep) = site.keep {
+        let mut list = keep.0.lock().unwrap();
+        let mut own = list.iter_mut().filter(|own| own.name == session);
+        own.next().unwrap().secret.clone_from(&master);
+    }
     let finish = older::finished(bits, &master, "server", &hs.log);
     tx.send(&mut stream, 22, &message(20, &finish))?;
     Ok(Server {
@@ -496,6 +674,7 @@ fn accept_older<S: Local>(
         rx,
         pending: io::Cursor::default(),
         closed: false,
+        resumed: false,
         group,
         version: Version::Tls12,
         protocol,
@@ -536,7 +715,10 @@ fn answer(mut server: Server) -> io::Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::{
+        net::{Ipv4Addr, TcpListener},
+        rc::Rc,
+    };
 
     /// Fetch the answer of a site. Returns what the client agreed to, and
     /// the server's end of it.
@@ -702,7 +884,7 @@ mod tests {
                 quiet
             };
             if newest == Version::Tls13 {
-                let ticket = message(4, &[0; 13]);
+                let ticket = message(4, &[0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 1, 7, 0, 0]);
                 server.tx.send(&mut server.stream, 22, &ticket).unwrap();
                 assert!(quiet(&mut client));
             }
@@ -765,6 +947,100 @@ mod tests {
             };
             assert!(fetch(site, known).is_err());
             assert!(fetch(site, only_older).is_ok());
+        }
+    }
+
+    /// Keeps what the server lets a client take up again.
+    #[derive(Default)]
+    struct Held(std::cell::RefCell<Option<Session>>);
+    impl Watch for Held {
+        fn session(&self, session: Session) {
+            *self.0.borrow_mut() = Some(session);
+        }
+    }
+    #[test]
+    fn sessions_go_on() {
+        let request = b"GET /secure HTTP/1.1\r\n\r\n";
+        let keep = Keep::default();
+        // Each connection takes up the session of the one before it.
+        let run = |site: Site, held: &Rc<dyn Watch>, last: Option<&Session>, early| {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let server = accept(listener.accept().unwrap().0, &site).unwrap();
+                    answer(server).unwrap();
+                });
+                let settings = Settings {
+                    trust: Trust::Anyone,
+                    session: last,
+                    watch: Some(held),
+                    early,
+                    ..Settings::default()
+                };
+                let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+                if early.is_none() {
+                    client.write_all(request).unwrap();
+                }
+                let mut response = Vec::new();
+                client.read_to_end(&mut response).unwrap();
+                assert!(response.ends_with(b"tls\n"));
+                assert_eq!(client.certificates(), [identity()]);
+                (client.resumed(), client.early())
+            })
+        };
+        let modern = Site {
+            keep: Some(&keep),
+            early: 1000,
+            ..Site::default()
+        };
+        let older = Site {
+            newest: Version::Tls12,
+            ..modern
+        };
+        let short = Site {
+            extended: false,
+            ..older
+        };
+        let again = Site {
+            cookie: Some(9),
+            ..modern
+        };
+        let refuses = Site {
+            takes: false,
+            ..modern
+        };
+        let early = Some(&request[..]);
+        let all = request.len();
+        for (site, early, taken) in [
+            (modern, None, 0),
+            (modern, early, all),
+            (refuses, early, 0),
+            (again, early, 0),
+            (again, None, 0),
+            (older, None, 0),
+            (short, early, 0),
+        ] {
+            let held = Rc::new(Held::default());
+            let watch: Rc<dyn Watch> = held.clone();
+            assert_eq!(run(site, &watch, None, None), (false, 0));
+            let first = held.0.take().unwrap();
+            assert_eq!(
+                first.early(),
+                if site.newest == Version::Tls13 {
+                    1000
+                } else {
+                    0
+                }
+            );
+            assert_eq!(run(site, &watch, Some(&first), early), (true, taken));
+            // A server that knows nothing of it does the whole handshake.
+            let fresh = Keep::default();
+            let forgets = Site {
+                keep: Some(&fresh),
+                ..site
+            };
+            assert_eq!(run(forgets, &watch, Some(&first), early), (false, 0));
         }
     }
 }

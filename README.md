@@ -213,8 +213,8 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `sed`, `sort`, `cp`, and `dig` have a case for every option listed, and `curl` has one for
   234 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
   missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, FTP
-  over TLS, or NTLM and Kerberos logins, and `wget` cannot use a proxy.
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3 and no
+  NTLM or Kerberos logins, and `wget` cannot use a proxy.
   `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
   devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
   pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
@@ -355,13 +355,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,786 cases. bcapture records the 7,865 marked
-`"source":"gnu"`, and the 921 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 8,247 rows, for 561 commands: 8,132 name a pinned reference program
+The suites' manifests hold 8,798 cases. bcapture records the 7,875 marked
+`"source":"gnu"`, and the 923 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 8,257 rows, for 561 commands: 8,142 name a pinned reference program
 (326 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 574 of 8,786 cases
-have no ORACLE row (574 of the 921 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 576 of 8,798 cases
+have no ORACLE row (576 of the 923 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

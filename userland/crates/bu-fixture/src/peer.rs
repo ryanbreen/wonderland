@@ -20,6 +20,9 @@ const TIME: Duration = Duration::from_secs(4);
 const CLOSED: u16 = 49380;
 /// The FTP server of curl's and wget's cases, with its data port after it.
 const FILES: u16 = 49435;
+/// The same with TLS once a client asks for it, and with TLS from the start.
+const COVERED: u16 = 49437;
+const SECURE: u16 = 49445;
 /// The DNS server of dig's option cases.
 const NAMES: u16 = 49461;
 fn check(ok: bool) -> io::Result<()> {
@@ -136,6 +139,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("site-") => 49416,
         ("wget", id) if id.starts_with("site-") => 49417,
         ("curl" | "wget", id) if id.starts_with("web-") => 49433,
+        ("curl", id) if id.starts_with("ftp-over-") => COVERED,
+        ("curl", id) if id.starts_with("ftp-implicit-") => SECURE,
         ("curl" | "wget", id) if id.starts_with("ftp-") => FILES,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
@@ -161,19 +166,27 @@ impl Peer {
             return Ok(p);
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
-        if port == FILES {
+        if matches!(port, FILES | COVERED | SECURE) {
+            let cover = match port {
+                COVERED => crate::ftp::Cover::Asked,
+                SECURE => crate::ftp::Cover::Always,
+                _ => crate::ftp::Cover::Never,
+            };
             let listener = TcpListener::bind(addr)?;
             let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
             p.listener = Some(listener.try_clone()?);
             p.worker = Some(thread::spawn(move || {
-                let shared = crate::ftp::Shared::new(crate::ftp::files(), data);
-                use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+                let shared = crate::ftp::Shared::covered(crate::ftp::files(), data, cover);
+                use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof};
+                let left = [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof];
                 loop {
                     match crate::ftp::session(listener.accept()?.0, &shared) {
                         Ok(true) => {}
                         Ok(false) => return Ok(()),
                         // A client that has what it needs can leave at any time.
-                        Err(e) if [BrokenPipe, ConnectionReset, NotConnected].contains(&e.kind()) => {}
+                        Err(e) if left.contains(&e.kind()) => {}
+                        // A client that trusts no one says so.
+                        Err(e) if bu_tls::Fault::of(&e).is_some() => {}
                         Err(e) => return Err(e),
                     }
                 }

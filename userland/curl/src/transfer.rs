@@ -12,6 +12,7 @@ use super::{
     request::{self, Ask},
     route, split,
     store::{self, Strict},
+    tls::Sessions,
     trace, Error, Payload, Result, BAD,
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
@@ -32,7 +33,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -106,6 +107,7 @@ pub(crate) struct Shared {
     strict: Mutex<Option<Strict>>,
     names: Mutex<Names>,
     connections: AtomicU64,
+    pub(crate) sessions: Arc<Sessions>,
     /// A transfer failed, and --fail-early ends the others.
     pub(crate) stop: AtomicBool,
     /// An upload cannot be read, which ends the command.
@@ -254,8 +256,9 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {
             *error = timed(*error, &info);
-            // The reference tells no reason for this one.
-            let told = !error.1.is_empty() && error.1 != connect::LOST.1;
+            // The reference tells no reason for these.
+            let mute = ["", connect::LOST.1, ftp::LEVEL.1];
+            let told = !mute.contains(&error.1);
             if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);
             }
@@ -615,7 +618,7 @@ impl Try<'_, '_> {
         connect::announce(opts);
         match known {
             "tftp" => ftp::tftp(self, &url),
-            "ftp" => ftp::ftp(self, &url),
+            "ftp" | "ftps" => ftp::ftp(self, &url),
             _ => self.http(&parts, url),
         }
     }

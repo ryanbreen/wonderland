@@ -3266,6 +3266,174 @@
       }
     },
     {
+      "id": "ftp-over-tls",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "ftp://127.0.0.1:49437/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-try",
+      "argv": [
+        "-s",
+        "-k",
+        "--ssl",
+        "ftp://127.0.0.1:49437/dir/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-control",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ftp-ssl-control",
+        "ftp://127.0.0.1:49437/lines"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-put",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "-T",
+        "up.txt",
+        "ftp://127.0.0.1:49437/new",
+        "ftp://127.0.0.1:49437/new"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-alone",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "--no-sessionid",
+        "ftp://127.0.0.1:49437/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-older",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "--tls-max",
+        "1.2",
+        "ftp://127.0.0.1:49437/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-get",
+      "argv": [
+        "-sS",
+        "-k",
+        "ftps://127.0.0.1:49445/a",
+        "-w",
+        "%{scheme} %{num_connects} %{http_code}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-active",
+      "argv": [
+        "-sS",
+        "-k",
+        "-P",
+        "-",
+        "ftps://127.0.0.1:49445/dir/b.txt"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-list",
+      "argv": [
+        "-sS",
+        "-k",
+        "ftps://127.0.0.1:49445/",
+        "ftps://127.0.0.1:49445/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-disabled",
+      "argv": [
+        "-sS",
+        "--proto",
+        "=ftp",
+        "ftps://127.0.0.1:49445/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-clear",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "--ftp-ssl-ccc",
+        "ftp://127.0.0.1:49437/a"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-clear-first",
+      "argv": [
+        "-sS",
+        "-k",
+        "--ssl-reqd",
+        "--ftp-ssl-ccc-mode",
+        "active",
+        "ftp://127.0.0.1:49437/a"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-ftp-tls",
       "argv": [
         "--no-progress-meter",

@@ -1,6 +1,6 @@
 //! TLS client for versions 1.3 (RFC 8446) and 1.2 (RFC 5246). TLS 1.2 is
 //! limited to ECDHE key exchange and AEAD ciphers. Nothing older is offered,
-//! and no session is resumed or renegotiated.
+//! and no session is renegotiated.
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod tests;
@@ -24,10 +24,12 @@ pub mod pin;
 mod poly1305;
 mod record;
 mod rsa;
+mod session;
 mod x25519;
 pub use client::{Authorities, Client, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 use record::*;
+pub use session::{Session, Watch};
 
 /// A failure that the caller may want to tell from other bad data. It is
 /// inside the `io::Error`.
@@ -248,12 +250,13 @@ struct Schedule {
 }
 
 impl Schedule {
-    fn new(suite: Suite, shared: &[u8], log: &[u8]) -> Self {
+    /// `ticket` is the key of a session that both sides take up again.
+    fn new(suite: Suite, ticket: Option<&[u8]>, shared: &[u8], log: &[u8]) -> Self {
         let bits = suite.bits;
         let zero = vec![0; bits / 8];
         let next =
             |secret: &[u8], input: &[u8]| hmac(bits, &derive(bits, secret, b"derived", &[]), input);
-        let hs = next(&hmac(bits, &zero, &zero), shared);
+        let hs = next(&session::early(bits, ticket.unwrap_or(&zero)), shared);
         Self {
             client: Traffic::new(suite, derive(bits, &hs, b"c hs traffic", log)),
             server: Traffic::new(suite, derive(bits, &hs, b"s hs traffic", log)),
@@ -264,5 +267,9 @@ impl Schedule {
         let suite = self.client.suite;
         let traffic = |name| Traffic::new(suite, derive(suite.bits, &self.master, name, log));
         (traffic(b"c ap traffic"), traffic(b"s ap traffic"))
+    }
+    /// What the keys of tickets come from, after the client's Finished.
+    fn resumption(&self, log: &[u8]) -> Vec<u8> {
+        derive(self.client.suite.bits, &self.master, b"res master", log)
     }
 }

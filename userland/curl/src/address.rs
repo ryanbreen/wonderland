@@ -4,7 +4,7 @@ use super::{message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
 
 /// What this curl transfers with. IPFS goes through a gateway over HTTP.
-pub(crate) const SCHEMES: [&str; 5] = ["file", "ftp", "http", "https", "tftp"];
+pub(crate) const SCHEMES: [&str; 6] = ["file", "ftp", "ftps", "http", "https", "tftp"];
 
 /// A URL in pieces, each as typed but for the scheme.
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -91,6 +91,7 @@ impl Parts {
                 b"http" => Some(80),
                 b"https" => Some(443),
                 b"ftp" => Some(21),
+                b"ftps" => Some(990),
                 b"tftp" => Some(69),
                 _ => None,
             },
@@ -120,8 +121,8 @@ fn starts(text: &[u8], start: &[u8]) -> bool {
         .is_some_and(|text| text.eq_ignore_ascii_case(start))
 }
 
-/// Check a URL and read it. A tftp:// URL is read as an ftp:// one with its
-/// own port.
+/// Check a URL and read it. A tftp:// or ftps:// URL is read as an ftp:// one
+/// with its own port.
 pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     const MALFORMED: Error = (3, "URL rejected: Malformed input to a URL function");
     const HOST: Error = (3, "URL rejected: Bad hostname");
@@ -164,7 +165,7 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
         format!(":{}", parts.number().unwrap_or(0))
     });
     let kind: &[u8] = match &parts.scheme[..] {
-        b"tftp" => b"ftp",
+        b"tftp" | b"ftps" => b"ftp",
         scheme => scheme,
     };
     let text = [kind, b"://", &host, port.as_bytes(), path, &query].concat();

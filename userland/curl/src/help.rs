@@ -54,6 +54,7 @@ Credentials and TLS
                  show the server a certificate, and prove it with the key
  -k              skip certificate checks (unsafe)
  --hsts FILE     remember which hosts want HTTPS
+ --ssl-reqd      demand TLS from an FTP server (--ssl only asks for it)
 Connections
  --proto LIST    allow only the listed protocols, as in =https
  -x HOST:PORT    use an HTTP proxy (--noproxy LIST names exceptions)
@@ -76,8 +77,8 @@ Connections
  -g, -N          keep braces in the URL, or do not buffer output
 ";
 const VERSION: &str = "
-Protocols: file ftp http https ipfs ipns tftp
-Features: HSTS HTTP2 IPv6 Largefile libz SSL UnixSockets
+Protocols: file ftp ftps http https ipfs ipns tftp
+Features: HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz SSL UnixSockets
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

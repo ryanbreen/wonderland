@@ -4,18 +4,20 @@ use super::cert::Judge;
 use super::client::allows;
 use super::hello::{chosen, Reply, Secrets, SCHEMES};
 use super::*;
+use std::time::{Duration, Instant};
 
 /// RFC 5246 section 7.1.
 const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 pub(super) const DONE: usize = 12;
+/// How long a session can be of use (RFC 5246 appendix F.1.4).
+const LIFE: Duration = Duration::from_secs(86_400);
 
-/// The keys of each direction, the protocol that the server chose, and the
-/// public key of its certificate.
+/// The keys of each direction, and what a later connection can take up again.
 pub(super) struct Agreed {
     pub(super) tx: Traffic,
     pub(super) rx: Traffic,
-    pub(super) protocol: Option<Vec<u8>>,
-    pub(super) key: Vec<u8>,
+    pub(super) session: Session,
+    pub(super) resumed: bool,
 }
 
 /// The master secret: from the transcript through ClientKeyExchange when both
@@ -85,6 +87,31 @@ pub(super) fn handshake(
         return Err(invalid("the server lacks secure renegotiation"));
     }
 
+    let kept = settings.session.filter(|kept| {
+        kept.version == Version::Tls12 && !kept.name.is_empty() && kept.name == reply.session
+    });
+    if let Some(kept) = kept {
+        // RFC 7627 section 5.3: both connections or neither.
+        ensure(kept.suite == suite && kept.extended == extended)?;
+        let randoms = [reply.random, random].concat();
+        let (mut tx, mut rx) = Traffic::older(suite, &kept.secret, &randoms);
+        theirs(stream, hs, &mut rx, &kept.secret)?;
+        let mut out = CHANGE.to_vec();
+        ours(&mut out, hs, &mut tx, &kept.secret)?;
+        stream.write_all(&out)?;
+        stream.flush()?;
+        let session = Session {
+            protocol,
+            ..kept.clone()
+        };
+        return Ok(Agreed {
+            tx,
+            rx,
+            session,
+            resumed: true,
+        });
+    }
+
     let certs = hs.next(stream, None, 11)?;
     let chain = chain(&certs[4..], false)?;
     hs.log.extend(certs);
@@ -146,28 +173,54 @@ pub(super) fn handshake(
         flight.extend(verify);
     }
     let (mut tx, mut rx) = Traffic::older(suite, &master, &[reply.random, random].concat());
-    let own = message(20, &finished(bits, &master, "client", &hs.log));
-    hs.log.extend(&own);
     let mut out = Vec::new();
     plain(&mut out, &flight)?;
     out.extend(CHANGE);
-    tx.send(&mut out, 22, &own)?;
+    ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
     stream.flush()?;
-
+    theirs(stream, hs, &mut rx, &master)?;
+    Ok(Agreed {
+        tx,
+        rx,
+        session: Session {
+            version: Version::Tls12,
+            suite,
+            secret: master,
+            name: reply.session.to_vec(),
+            mask: 0,
+            life: LIFE,
+            since: Instant::now(),
+            early: 0,
+            extended,
+            protocol,
+            chain,
+        },
+        resumed: false,
+    })
+}
+/// Seal this side's Finished message.
+fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) -> io::Result<()> {
+    let own = message(20, &finished(tx.suite.bits, master, "client", &hs.log));
+    hs.log.extend(&own);
+    tx.send(out, 22, &own)
+}
+/// Read the server's change of keys and its Finished message.
+fn theirs(
+    stream: &mut impl Read,
+    hs: &mut Handshake,
+    rx: &mut Traffic,
+    master: &[u8],
+) -> io::Result<()> {
+    ensure(hs.pending.is_empty())?;
     let (header, data) = frame(stream)?;
     if header[0] == 21 {
         return Err(alert(&data));
     }
     ensure(header[0] == 20 && data == [1])?;
-    let theirs = hs.next(stream, Some(&mut rx), 20)?;
-    let want = finished(bits, &master, "server", &hs.log);
+    let want = finished(rx.suite.bits, master, "server", &hs.log);
+    let theirs = hs.next(stream, Some(rx), 20)?;
     ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
-    let key = cert::public_key_info(&chain);
-    Ok(Agreed {
-        tx,
-        rx,
-        protocol,
-        key,
-    })
+    hs.log.extend(theirs);
+    Ok(())
 }

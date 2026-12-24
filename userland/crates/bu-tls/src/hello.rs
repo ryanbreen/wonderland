@@ -66,7 +66,10 @@ pub(super) struct Offer<'a> {
     pub(super) settings: &'a Settings<'a>,
     /// Section 4.1.2: an echo of this makes TLS 1.3 look like a resumption
     /// to devices that know only TLS 1.2 (appendix D.4).
-    pub(super) session: [u8; 32],
+    /// The number of a session of TLS 1.2 has to be here instead.
+    pub(super) session: Vec<u8>,
+    /// The ticket to use, and whether data follows at once.
+    pub(super) ticket: Option<(&'a Session, bool)>,
 }
 impl Offer<'_> {
     pub(super) fn message(&self, secrets: &Secrets, random: &[u8; 32]) -> io::Result<Vec<u8>> {
@@ -74,7 +77,7 @@ impl Offer<'_> {
         ensure((1..=253).contains(&host.len()) && host.is_ascii() && !host.contains(&0))?;
         let mut hello = vec![3, 3];
         hello.extend(random);
-        hello.extend(sized(1, if self.modern { &self.session } else { &[] }));
+        hello.extend(sized(1, &self.session));
         let modern = MODERN.iter().filter(|_| self.modern);
         let older = OLDER.iter().filter(|_| self.older).map(|(suite, _)| suite);
         let suites: Vec<u8> = modern
@@ -128,10 +131,23 @@ impl Offer<'_> {
                 .filter(group)
                 .flat_map(|group| extension(group, &secrets.public(group)))
                 .collect();
+            // A ticket counts only together with a key exchange (section 4.2.9).
+            ext.extend(extension(45, &[1, 1]));
             ext.extend(extension(51, &sized(2, &shares)));
         }
+        let ticket = self.ticket;
+        if ticket.is_some_and(|(_, early)| early) {
+            ext.extend(extension(42, &[]));
+        }
+        if let Some((session, _)) = ticket {
+            ext.extend(session::offer(session));
+        }
         hello.extend(sized(2, &ext));
-        Ok(message(1, &hello))
+        let mut hello = message(1, &hello);
+        if let Some((session, _)) = ticket {
+            session::bind(&mut hello, &[], session.suite.bits, &session.secret);
+        }
+        Ok(hello)
     }
 }
 
@@ -144,7 +160,7 @@ pub(super) const RETRY: [u8; 32] = [
 /// A ServerHello or HelloRetryRequest, before its extensions are judged.
 pub(super) struct Reply<'a> {
     pub(super) random: &'a [u8],
-    session: &'a [u8],
+    pub(super) session: &'a [u8],
     pub(super) suite: u16,
     pub(super) extensions: Vec<(u16, &'a [u8])>,
 }
@@ -242,7 +258,14 @@ pub(super) fn retry_request<'a>(reply: &Reply<'a>, session: &[u8]) -> io::Result
 }
 
 /// The first ClientHello again, with what the server asked for (section 4.1.2).
-pub(super) fn hello_again(first: &[u8], retry: &Retry, secrets: &Secrets) -> io::Result<Vec<u8>> {
+/// A ticket stays only if it goes with the suite. `asked` is the request.
+pub(super) fn hello_again(
+    first: &[u8],
+    asked: &[u8],
+    retry: &Retry,
+    secrets: &Secrets,
+    ticket: Option<&Session>,
+) -> io::Result<Vec<u8>> {
     let body = &first[4..];
     let mut rest = body;
     take(&mut rest, 34)?;
@@ -256,6 +279,8 @@ pub(super) fn hello_again(first: &[u8], retry: &Retry, secrets: &Secrets) -> io:
         let kind = number(&mut old, 2)? as u16;
         let value = vector(&mut old, 2)?;
         match retry.group.filter(|_| kind == 51) {
+            // The server skips early data then (section 4.2.10).
+            None if matches!(kind, 41 | 42) => {}
             Some(group) => {
                 let share = extension(group, &secrets.public(group));
                 ext.extend(extension(kind, &sized(2, &share)));
@@ -266,9 +291,18 @@ pub(super) fn hello_again(first: &[u8], retry: &Retry, secrets: &Secrets) -> io:
     if let Some(cookie) = retry.cookie {
         ext.extend(extension(44, cookie));
     }
+    if let Some(session) = ticket {
+        ext.extend(session::offer(session));
+    }
     ensure(rest.is_empty() && ext.len() <= 0xffff)?;
     hello.extend(sized(2, &ext));
-    Ok(message(1, &hello))
+    let mut hello = message(1, &hello);
+    if let Some(session) = ticket {
+        let bits = session.suite.bits;
+        let before = retried(bits, first, asked, &[]);
+        session::bind(&mut hello, &before, bits, &session.secret);
+    }
+    Ok(hello)
 }
 
 /// Section 4.4.1: after a retry, a hash stands for the first ClientHello.
@@ -279,18 +313,25 @@ pub(super) fn retried(bits: usize, first: &[u8], retry: &[u8], second: &[u8]) ->
     log
 }
 
-/// The suite, the group, and the server's half of the key exchange.
+/// The suite, the group, the server's half of the key exchange, and whether it
+/// took the one `ticket`.
 pub(super) fn server_hello<'a>(
     reply: &Reply<'a>,
     session: &[u8],
-) -> io::Result<(Suite, u16, &'a [u8])> {
+    ticket: Option<&Session>,
+) -> io::Result<(Suite, u16, &'a [u8], bool)> {
     // A server gets one retry per connection (RFC 8446 section 4.1.4).
     ensure(!reply.retries())?;
     let suite = reply.modern_suite(session)?;
     let mut share = None;
+    let mut resumed = false;
     for &(kind, mut value) in &reply.extensions {
         match kind {
             43 => {}
+            41 if ticket.is_some_and(|ticket| ticket.suite.bits == suite.bits) => {
+                ensure(value == [0, 0])?;
+                resumed = true;
+            }
             51 => {
                 let group = number(&mut value, 2)? as u16;
                 share = Some((group, vector(&mut value, 2)?));
@@ -300,7 +341,7 @@ pub(super) fn server_hello<'a>(
         }
     }
     let (group, key) = share.ok_or_else(|| invalid("missing key share"))?;
-    Ok((suite, group, key))
+    Ok((suite, group, key, resumed))
 }
 
 /// The protocol of RFC 7301 that the server chose from the offer.
