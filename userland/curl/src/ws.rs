@@ -77,17 +77,13 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     };
     let own = this.body.filter(|_| this.put && offset > 0);
     let own = own.map(|body| Payload {
-        bytes: body
-            .bytes
-            .get(offset as usize..)
-            .unwrap_or_default()
-            .to_vec(),
+        bytes: body.bytes.after(offset),
         kind: None,
         sized: body.sized,
         asks: body.asks,
     });
     let body = own.as_ref().or(this.body);
-    let bytes = body.map(|body| &body.bytes[..]).unwrap_or_default();
+    let bytes = request::hashed(opts, body)?;
     let tunneled = line.place.path.tunneled && !line.place.path.proxies.is_empty();
     let tag = request::tag(opts);
     let pass = match signs {
@@ -100,7 +96,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
                 None => Pass::default(),
             }
         }
-        false => door.pass(&mut line.login, &url, (verb, &url.target, bytes))?,
+        false => door.pass(&mut line.login, &url, (verb, &url.target, &bytes))?,
     };
     let referer = match this.away {
         true => this.info.referer.clone(),
@@ -126,7 +122,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         withheld: false,
         asks: true,
         offset,
-        all: this.body.map_or(0, |body| body.bytes.len() as u64),
+        all: this.body.map_or(0, |body| body.bytes.len()),
         cookies: None,
         since: this.job.plan.since,
         tag: tag.as_deref(),

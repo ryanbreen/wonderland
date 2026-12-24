@@ -4,8 +4,13 @@ use crate::edit::{Result, Text, Visual, MAX_COUNT};
 use crate::insert::Edge;
 use crate::motion::{blank, first, next, prev, Keys, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::RegisterShape;
+use bu_lines::{
+    pattern::{Area, Place},
+    RegisterShape,
+};
 use bu_screen::Key;
+
+const NOTHING: &str = "Nothing in the register";
 
 pub(crate) const TOO_LONG: &str = "Too much text";
 /// The most bytes that one command puts in.
@@ -167,11 +172,19 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match op {
             b'!' => {
-                self.filter = Some((from.row, to.row));
-                self.asking = Some(b'!');
+                // Vim types the command line for it, which can still be changed.
+                let range = match rows {
+                    1 => ".!".to_owned(),
+                    _ => format!(".,.+{}!", rows - 1),
+                };
+                self.pos = from;
+                self.filtering = true;
+                self.prompt.edit(Key::Paste(range.into_bytes()));
+                self.asking = Some(b':');
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
+            b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
                     (
@@ -184,8 +197,9 @@ impl Visual {
                 self.pos = from;
                 self.set_place(from);
                 self.change_case(a, b, op)?;
+                self.span(a, b);
                 if rows > self.editor.num("report") {
-                    self.message = format!("{rows} lines changed").into_bytes();
+                    self.say(format!("{rows} lines changed"));
                 }
                 return Ok(());
             }
@@ -211,11 +225,16 @@ impl Visual {
         if op == b'y' {
             self.pos = from;
             self.report(rows, "yanked");
+            match lines {
+                true => self.editor.buffer.span_lines(from.row, to.row),
+                false => self.span(from, to),
+            }
             return Ok(());
         }
         self.set_place(from);
         self.pos = from;
         if !lines {
+            self.span(from, from);
             self.erase(from, to)?;
         } else if op == b'c' {
             let mut indent = self.line(from.row).to_vec();
@@ -246,14 +265,23 @@ impl Visual {
     }
 
     fn report(&mut self, rows: usize, what: &str) {
-        if self.expansion == 0 && rows > self.editor.num("report") {
-            self.message = if what == "deleted" {
-                format!("{rows} fewer lines")
-            } else {
-                format!("{rows} lines {what}")
-            }
-            .into_bytes();
+        if what == "deleted" && self.editor.buffer.is_empty() {
+            self.say("--No lines in buffer--");
+        } else if rows > self.editor.num("report") {
+            self.say(match what {
+                "deleted" if rows == 1 => "1 line less".to_owned(),
+                "deleted" => format!("{rows} fewer lines"),
+                _ if rows == 1 => format!("1 line {what}"),
+                _ => format!("{rows} lines {what}"),
+            });
         }
+    }
+
+    /// Set the marks [ and ] to the first and the last character up to a place.
+    pub(crate) fn span(&mut self, from: Pos, to: Pos) {
+        let last = prev(self.line(to.row), to.col.min(self.line(to.row).len()));
+        let to = (to.row, last).max((from.row, from.col));
+        self.editor.buffer.span((from.row, from.col), to);
     }
 
     /// Undoing the change that follows returns the cursor here.
@@ -325,10 +353,8 @@ impl Visual {
         let rows = last - from.row + 1;
         if rows > self.editor.num("report") {
             let sign = if right { '>' } else { '<' };
-            self.message = format!("{rows} lines {sign}ed {times} time").into_bytes();
-            if times > 1 {
-                self.message.push(b's');
-            }
+            let s = if times > 1 { "s" } else { "" };
+            self.say(format!("{rows} lines {sign}ed {times} time{s}"));
         }
         Ok(())
     }
@@ -345,10 +371,13 @@ impl Visual {
             return Err("No more lines");
         }
         let (joined, col) = self.editor.joined(from, to, plain);
+        let first = self.editor.joined(from, from + 1, plain).1;
+        let end = joined.len();
         let rows = to - from + 1;
         self.editor
             .buffer
             .edit(from - 1, rows, vec![joined.into()])?;
+        self.editor.buffer.span((from, first), (from, end));
         self.pos = Pos::new(from, col);
         Ok(())
     }
@@ -374,6 +403,7 @@ impl Visual {
             self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
         } else {
             self.insert(&character.repeat(n))?;
+            self.span(from, self.pos);
             self.pos.col = prev(self.line(self.pos.row), self.pos.col);
         }
         Ok(())
@@ -410,23 +440,22 @@ impl Visual {
                 RegisterShape::Chars,
             ),
             _ => {
-                let (text, shape) = self
-                    .editor
-                    .buffer
-                    .register(name)
-                    .ok_or("Nothing in the register")?;
+                let (text, shape) = self.editor.buffer.register(name).ok_or(NOTHING)?;
                 (text.to_vec(), shape)
             }
         };
         let empty = found.0.len() < 2 && found.0.iter().all(|line| line.is_empty());
         if found.1 == RegisterShape::Chars && empty {
-            return Err("Nothing in the register");
+            return Err(NOTHING);
         }
         Ok(found)
     }
 
     pub(crate) fn put(&mut self, after: bool, n: usize, follow: bool) -> Result<()> {
-        let (data, shape) = self.contents(self.register.unwrap_or(b'"'))?;
+        let name = self.register.unwrap_or(b'"');
+        let (data, shape) = self
+            .contents(name)
+            .map_err(|error| self.editor.blame(&[name], error))?;
         self.put_text(&data, shape, after, n, follow)
     }
 
@@ -449,6 +478,7 @@ impl Visual {
                 }
                 let start = self.pos;
                 self.insert(&data.join(&b'\n').repeat(n))?;
+                self.span(start, self.pos);
                 if follow {
                     return Ok(());
                 }
@@ -467,13 +497,14 @@ impl Visual {
                 let lines: Vec<_> = (0..n).flat_map(|_| data.iter().cloned()).collect();
                 let count = lines.len();
                 self.editor.buffer.edit(at, 0, lines)?;
+                self.editor.buffer.span_lines(at + 1, at + count);
                 self.pos = if follow {
                     Pos::new((at + count + 1).min(self.end()), 0)
                 } else {
                     Pos::new(at + 1, first(self.line(at + 1)))
                 };
                 if count > self.editor.num("report") {
-                    self.message = format!("{count} more lines").into_bytes();
+                    self.say(format!("{count} more lines"));
                 }
             }
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
@@ -534,10 +565,12 @@ impl Visual {
             old
         };
         self.editor.buffer.edit(row - 1, old, changed)?;
+        let corner = Pos::new(row, columns.reach(self.line(row), left).0);
+        self.span(corner, Pos::new(row + data.len() - 1, end));
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)
         } else {
-            Pos::new(row, columns.reach(self.line(row), left).0)
+            corner
         };
         Ok(())
     }
@@ -563,6 +596,29 @@ impl Visual {
         }
         let _ = self.editor.buffer.mark(b'<', from.row, from.col);
         let _ = self.editor.buffer.mark(b'>', to.row, to.col);
+    }
+
+    /// The last selection, for \%V in a pattern.
+    pub(crate) fn selected_area(&self) -> Option<Area> {
+        let (from, to, shape, goal) = match (self.anchor, self.selected) {
+            (Some((anchor, shape)), _) => (anchor, self.pos, shape, self.goal),
+            (None, Some(last)) => (last.anchor, last.pos, last.shape, last.goal),
+            (None, None) => return None,
+        };
+        let (from, to) = (from.min(to), from.max(to));
+        let place = |p: Pos| Place {
+            row: p.row,
+            col: p.col,
+        };
+        Some(match shape {
+            Shape::Lines => Area::Lines(from.row, to.row),
+            Shape::Block => {
+                let to = self.clamp(to, true);
+                let block = self.block_between(self.clamp(from, true), to, goal.is_some());
+                Area::Block((block.top, block.bottom), (block.left, block.right))
+            }
+            _ => Area::Chars(place(from), place(to)),
+        })
     }
 
     pub(crate) fn select_again(&mut self) -> Result<()> {
@@ -743,7 +799,15 @@ impl Visual {
             let large = block.top != block.bottom;
             self.store(text, RegisterShape::Block(width), op, large)?;
         }
+        // The marks [ and ] are its corners, which are the same column after a deletion.
+        let right = match op {
+            b'd' | b'c' => block.left,
+            _ => block.right,
+        };
+        let last = columns.at_column(self.line(block.bottom), right);
+        let corners = ((from.row, from.col), (block.bottom, last));
         if op == b'y' {
+            self.editor.buffer.span(corners.0, corners.1);
             self.pos = from;
             self.report(block.bottom - block.top + 1, "yanked");
             return Ok(());
@@ -799,6 +863,7 @@ impl Visual {
         self.editor
             .buffer
             .edit(block.top - 1, changed.len(), changed)?;
+        self.editor.buffer.span(corners.0, corners.1);
         self.pos = match op {
             b'>' => from,
             _ => corner(self),
@@ -864,6 +929,7 @@ impl Visual {
             (0, b'C') => (b'c', true),
             (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
+            (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
             (0, b'I' | b'A') if shape == Shape::Block => (k, false),
             (0, b'I' | b'A') => (k, false),
@@ -1108,7 +1174,7 @@ impl Visual {
             self.operate_block(b'd', block, 1)?;
             if kind == RegisterShape::Chars && data.len() == 1 {
                 // Text from within a line goes into each line of the block.
-                self.message.clear();
+                self.unsay();
                 let text = data[0].repeat(n);
                 let at = self.pos;
                 for row in block.top..=block.bottom {
@@ -1125,7 +1191,7 @@ impl Visual {
         } else {
             self.operate(b'd', from, to, lines, false)?;
         }
-        self.message.clear();
+        self.unsay();
         if data.iter().all(|line| line.is_empty()) && kind == RegisterShape::Chars && !lines {
             return Ok(());
         }

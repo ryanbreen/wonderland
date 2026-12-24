@@ -5,7 +5,7 @@
 use bu_tls::fixture;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::PathBuf,
     process::{Command, Output, Stdio},
@@ -911,6 +911,18 @@ fn a_new_jar_takes_the_place_of_a_link() {
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
 }
 
+/// The new file has another name until it is whole, and that one is no longer.
+#[test]
+fn a_jar_can_have_the_longest_name() {
+    let dir = Dir::new("longest");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    let name = "j".repeat(255);
+    dir.write(&name, "");
+    let out = dir.curl(&["-c", &name, &url]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(dir.read(&name).ends_with(b"\ta\tnew\n"));
+}
+
 /// Root can write there, so this is for the other users.
 #[test]
 fn a_file_behind_a_link_stays_where_no_new_one_can_be() {
@@ -1107,4 +1119,187 @@ fn an_old_ftp_server_answers_through_a_proxy_with_ipv6() {
         "{out:?}"
     );
     peer.join().unwrap();
+}
+
+/// The original empties the file, whatever its size, and has nothing left to send.
+#[test]
+fn a_file_survives_an_upload_to_itself() {
+    let dir = Dir::new("itself");
+    // A large file is read as it goes out.
+    for size in [100, (1 << 20) + 5] {
+        let data: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        for name in ["file", "hard", "soft"] {
+            for old in ["file", "hard", "soft"] {
+                let _ = fs::remove_file(dir.0.join(old));
+            }
+            dir.write("file", &data);
+            fs::hard_link(dir.0.join("file"), dir.0.join("hard")).unwrap();
+            std::os::unix::fs::symlink("file", dir.0.join("soft")).unwrap();
+            let url = format!("file://{}/{name}", dir.0.display());
+            let out = dir.curl(&["-T", "file", &url]);
+            assert_eq!(out.status.code(), Some(0), "{size} {name} {out:?}");
+            assert!(dir.read("file") == data, "{size} {name}");
+        }
+        // Another file still loses what it had.
+        dir.write("other", vec![b'x'; size + 10]);
+        let url = format!("file://{}/other", dir.0.display());
+        assert_eq!(dir.curl(&["-T", "file", &url]).status.code(), Some(0));
+        assert!(dir.read("other") == data, "{size}");
+    }
+}
+
+/// The original takes any number of messages, each below the limit.
+#[test]
+fn all_messages_together_have_the_largest_size() {
+    let dir = Dir::new("messages");
+    let port = listen(|mut stream| {
+        let _ = stream.write_all(b"\x20\x02\0\0\x90\x03\0\x01\0");
+        for _ in 0..5 {
+            let message = [&b"\x30\xd8\x04\0\x01t"[..], &[b'x'; 597]].concat();
+            let _ = stream.write_all(&message);
+        }
+        let _ = stream.write_all(b"\xe0\0");
+        let _ = io::copy(&mut stream, &mut io::sink());
+    });
+    let url = format!("mqtt://127.0.0.1:{port}/t");
+    for (most, code, size) in [("3000", 0, 3000), ("1000", 63, 600), ("599", 63, 0)] {
+        let out = dir.curl(&["--max-filesize", most, &url]);
+        assert_eq!(out.status.code(), Some(code), "{most} {out:?}");
+        assert_eq!(out.stdout.len(), size, "{most}");
+    }
+}
+
+/// An RTSP server that answers each request with what `answer` makes of it.
+fn player(answer: impl Fn(&str) -> String + Send + Sync + 'static) -> (String, Log) {
+    let log = Log::default();
+    let seen = log.clone();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        let own = stream.peer_addr().unwrap().port();
+        loop {
+            let head = head(&mut input);
+            let Some(number) = head.lines().find(|line| line.starts_with("CSeq: ")) else {
+                return;
+            };
+            seen.lock().unwrap().push(format!("{own} {head}"));
+            let reply = answer(&head);
+            let (status, rest) = reply.split_once("\r\n").unwrap();
+            let reply = format!("RTSP/1.0 {status}\r\n{number}\r\n{rest}");
+            let _ = (&stream).write_all(reply.as_bytes());
+        }
+    });
+    (format!("rtsp://127.0.0.1:{port}/"), log)
+}
+
+/// The original adds the header of the reply to the file, and then refuses the reply.
+#[test]
+fn a_first_part_stays_without_a_second_one() {
+    let dir = Dir::new("part");
+    let (url, _) = player(|_| "200 OK\r\n\r\n".into());
+    dir.write("part", "12345");
+    for offset in ["5", "-"] {
+        let out = dir.curl(&["-i", "-C", offset, "-o", "part", &url]);
+        assert_eq!(out.status.code(), Some(33), "{out:?}");
+        assert_eq!(dir.read("part"), b"12345");
+    }
+}
+
+/// NTLM logs one connection in, so its answer goes over the one that has the challenge. The
+/// original opens a new one for each request, and never gets in.
+#[test]
+fn a_connection_stays_for_its_challenge() {
+    let dir = Dir::new("challenge");
+    for more in [
+        "\r\n",
+        "Content-Length: 0\r\n\r\n",
+        "Content-Length: 3\r\n\r\nabc",
+    ] {
+        let (url, log) = player(move |head| {
+            if head.contains("NTLM TlRMTVNTUAADAAAA") {
+                return "200 OK\r\n\r\n".into();
+            }
+            let zeros = "A".repeat(27);
+            let ask = format!("WWW-Authenticate: NTLM TlRMTVNTUAACAAAA{zeros}=");
+            format!("401 Who\r\n{ask}\r\n{more}")
+        });
+        let args = ["--ntlm", "-u", "a:b", "-w", "%{response_code}", &url];
+        let out = dir.curl(&args);
+        assert_eq!(out.stdout, b"200", "{more:?} {out:?}");
+        let log = log.lock().unwrap();
+        let ports: Vec<_> = log.iter().map(|head| head.split(' ').next()).collect();
+        assert!(ports.len() == 2 && ports[0] == ports[1], "{more:?} {log:?}");
+    }
+}
+
+/// An LDAP server that takes every login and finds nothing. The log has the type of each request,
+/// and whether it asks for the mechanisms of SASL.
+fn directory(stalls: bool) -> (String, Log) {
+    let log = Log::default();
+    let seen = log.clone();
+    let port = listen(move |mut stream| loop {
+        let mut start = [0; 2];
+        if stream.read_exact(&mut start).is_err() {
+            return;
+        }
+        let mut rest = vec![0; usize::from(start[1])];
+        stream.read_exact(&mut rest).unwrap();
+        let (number, kind) = (rest[2], rest[3]);
+        let ways = rest.windows(9).any(|w| w == b"supported");
+        seen.lock().unwrap().push(format!("{kind:x} {ways}"));
+        let mut say = |own: &[u8]| {
+            let size = own.len() as u8 + 3;
+            let _ = stream.write_all(&[&[0x30, size, 2, 1, number][..], own].concat());
+        };
+        match kind {
+            0x60 => say(b"\x61\x07\x0a\x01\0\x04\0\x04\0"),
+            0x63 => {
+                if ways {
+                    let own = b"\x04\x17supportedSASLMechanisms\x31\x07\x04\x05PLAIN";
+                    say(&[&b"\x64\x28\x04\0\x30\x24\x30\x22"[..], own].concat());
+                } else if stalls {
+                    thread::sleep(Duration::from_secs(8));
+                }
+                say(b"\x65\x07\x0a\x01\0\x04\0\x04\0");
+            }
+            _ => return,
+        }
+    });
+    (format!("ldap://127.0.0.1:{port}/x"), log)
+}
+
+/// The original takes the connection of the simple login.
+#[test]
+fn another_kind_of_login_opens_its_own_connection() {
+    let dir = Dir::new("anyauth");
+    let (url, log) = directory(false);
+    let login = ["-w", "%{num_connects}", "-u", "a:b", &url];
+    let next = ["--next", "-sS"];
+    let out = dir.curl(&[&login[..], &next, &login, &next, &["--anyauth"], &login].concat());
+    assert_eq!(out.stdout, b"101", "{out:?}");
+    assert!(log.lock().unwrap().contains(&"63 true".into()));
+}
+
+#[test]
+fn a_transfer_that_is_too_slow_ran_out_of_time() {
+    let dir = Dir::new("slow");
+    let (ldap, _) = directory(true);
+    let mail = listen(|stream| {
+        let mut input = BufReader::new(&stream);
+        let _ = (&stream).write_all(b"+OK\r\n");
+        let mut line = String::new();
+        while input.read_line(&mut line).is_ok_and(|n| n > 0) {
+            let last = line.starts_with("RETR");
+            let _ = (&stream).write_all(if last { b"+OK\r\nabc\r\n" } else { b"+OK\r\n" });
+            if line.starts_with("CAPA") {
+                let _ = (&stream).write_all(b"USER\r\n.\r\n");
+            }
+            line.clear();
+        }
+    });
+    for url in [ldap, format!("pop3://a:b@127.0.0.1:{mail}/1")] {
+        let out = dir.curl(&["--speed-time", "1", &url]);
+        assert_eq!(out.status.code(), Some(28), "{out:?}");
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(text.contains("Operation too slow"), "{text}");
+    }
 }

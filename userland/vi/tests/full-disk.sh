@@ -8,7 +8,7 @@ printf 'original\n' >doc
 result=$(TERM=xterm /pty 2000 '[{"wait":"original","row":1,"col":1},
  {"send":"ichanged \u001b:wq\r"},
  {"wait":"No space left on device","row":24,"any_col":true},
- {"send":":q\r"},{"wait":"modified","row":24,"any_col":true},
+ {"send":":q\r"},{"wait":"E37: No write since last change","row":24,"any_col":true},
  {"send":":e!\r:q"},{"wait":"original","row":1,"col":1},
  {"screen":true},{"send":"\r"},{"exit":true}]' /editor tty doc)
 printf '%s\n' "$result"

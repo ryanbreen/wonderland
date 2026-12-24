@@ -2,10 +2,12 @@
 //! reply.
 use super::{
     address::{self, Parts},
+    body::{self, Body},
     connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, gopher, imap, login, message,
+    file, ftp, gopher, imap, ldap, login, message,
     meter::{self, Board, Look},
+    mqtt,
     options::{Options, Output},
     output::{self, How, Sink, FULL},
     plan::Job,
@@ -14,7 +16,7 @@ use super::{
     reason,
     report::Report,
     request::{self, Ask},
-    route,
+    route, rtsp,
     sample::{Case, Depth, Sample},
     services::{authority, Services},
     sign, smtp, split,
@@ -79,7 +81,7 @@ pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(large) = e.get_ref().and_then(|e| e.downcast_ref::<Large>()) {
         return message(LARGE.0, large.to_string());
     }
-    if let Some(broken) = super::shown::broken(&e) {
+    if let Some(broken) = body::short(&e).or_else(|| super::shown::broken(&e)) {
         return broken;
     }
     if let Some(coded) = undecoded(&e) {
@@ -89,6 +91,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
             _ => 61,
         };
         return message(status, coded.to_string());
+    }
+    if let Some(slow) = connect::slow(&e) {
+        return slow;
     }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
@@ -104,12 +109,12 @@ fn undecoded(e: &io::Error) -> Option<&Undecoded> {
     e.get_ref()?.downcast_ref()
 }
 pub(crate) fn sending(e: io::Error) -> Error {
-    if let Some(broken) = super::shown::broken(&e) {
+    if let Some(broken) = body::short(&e).or_else(|| super::shown::broken(&e)) {
         return broken;
     }
     let refused = e.kind() == io::ErrorKind::ConnectionRefused;
     match transport(e) {
-        error if refused || error == TIME => error,
+        error if refused || error.0 == TIME.0 => error,
         _ => (55, "Failed sending data"),
     }
 }
@@ -188,7 +193,9 @@ impl Shared {
             if !lasting && !session {
                 continue;
             }
-            let text = read(name).unwrap_or_default();
+            let text = read(name).ok();
+            let text = text.as_ref().and_then(|(text, _)| text.whole().ok());
+            let text = text.unwrap_or_default();
             let ends = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
             let lines = text.split_inclusive(|b| *b == b'\n');
             let kept = lines.filter(|line| if ends(line) { session } else { lasting });
@@ -248,13 +255,17 @@ fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
     }
 }
 
-/// The bytes of a file, or of standard input for "-" and ".".
-fn read(name: &[u8]) -> io::Result<Vec<u8>> {
-    let mut data = Vec::new();
+/// The bytes of a file, or of standard input for "-" and ".", and whether their
+/// count is known before they are read. That of a pipe is not.
+fn read(name: &[u8]) -> io::Result<(Body, bool)> {
     if matches!(name, b"-" | b".") {
-        return io::stdin().read_to_end(&mut data).map(|_| data);
+        let mut data = Vec::new();
+        io::stdin().read_to_end(&mut data)?;
+        return Ok((data.into(), false));
     }
-    std::fs::read(OsStr::from_bytes(name))
+    let file = File::open(OsStr::from_bytes(name))?;
+    let sized = file.metadata()?.is_file();
+    Ok((Body::of(file)?, sized))
 }
 
 /// Whether a transfer shows how far it is.
@@ -344,7 +355,14 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     };
     sample(place(offset), Depth::Set, false);
     let body = upload.as_ref().or(body);
-    let own = body.and_then(|body| converted(job, body, offset.unwrap_or(0)));
+    let own = body.map_or(Ok(None), |body| converted(job, body, offset.unwrap_or(0)));
+    let own = match own {
+        Ok(own) => own,
+        Err(error) => {
+            console::complain(error);
+            return error.0;
+        }
+    };
     let body = own.as_ref().or(body);
     if let Some(board) = board {
         meter::join(board);
@@ -526,19 +544,21 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     if let Some(name) = &job.upload {
         // A conversation takes standard input as it comes.
         let live = telnet::talks(opts, &job.url) && telnet::typed(name);
-        let bytes = if live { Ok(Vec::new()) } else { read(name) };
-        let Ok(bytes) = bytes else {
+        let found = match live {
+            true => Ok((Vec::new().into(), false)),
+            false => read(name),
+        };
+        let Ok((bytes, sized)) = found else {
             let name = String::from_utf8_lossy(name);
             console::say(format!("curl: cannot open '{name}'\n").as_bytes());
             console::hint();
             return Err(UNREAD);
         };
-        let typed = matches!(&name[..], b"-" | b".");
         upload = Some(Payload {
             bytes,
             kind: None,
-            sized: !typed,
-            asks: typed,
+            sized,
+            asks: !sized,
         });
     }
     let how = match resume {
@@ -549,6 +569,12 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
+    if let Some(upload) = &mut upload {
+        // A server can reply before it has all of the file, which the reply replaces.
+        if upload.bytes.place().is_some_and(|file| sink.empties(&file)) {
+            upload.bytes = upload.bytes.whole()?.into_owned().into();
+        }
+    }
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     let begins = |name: &OsString| {
         let mut start = Vec::new();
@@ -564,7 +590,7 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
 }
 /// What --crlf and -B make of a body, or None if it goes out as it is. FTP and
 /// TFTP have a way of their own for -B, and telnet takes every byte.
-fn converted(job: &Job, body: &Payload, place: u64) -> Option<Payload> {
+fn converted(job: &Job, body: &Payload, place: u64) -> Result<Option<Payload>> {
     let opts = &job.plan.opts;
     let text = opts.has("crlf");
     let scheme = Parts::read(Some(opts), &job.url).scheme;
@@ -581,16 +607,17 @@ fn converted(job: &Job, body: &Payload, place: u64) -> Option<Payload> {
         text && job.upload.is_some() && scheme != b"telnet"
     };
     if !converts || body.bytes.is_empty() {
-        return None;
+        return Ok(None);
     }
     // -C counts the bytes of the file.
-    let (before, rest) = body.bytes.split_at(body.bytes.len().min(place as usize));
-    Some(Payload {
-        bytes: [before, &lines(rest)].concat(),
+    let bytes = body.bytes.whole()?;
+    let (before, rest) = bytes.split_at(bytes.len().min(place as usize));
+    Ok(Some(Payload {
+        bytes: [before, &lines(rest)].concat().into(),
         kind: body.kind.clone(),
         sized: false,
         asks: body.asks,
-    })
+    }))
 }
 /// Every end of a line as CR LF.
 fn lines(text: &[u8]) -> Vec<u8> {
@@ -652,7 +679,7 @@ fn timed(error: Error, info: &Report) -> Error {
     // The first connection is not there before its TLS is.
     let secure = matches!(
         info.scheme,
-        Some("https" | "ftps" | "gophers" | "imaps" | "pop3s" | "smtps" | "wss")
+        Some("https" | "ftps" | "gophers" | "imaps" | "ldaps" | "pop3s" | "smtps" | "wss")
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     let waits = (info.connects == 0 || half) && !info.waited;
@@ -768,7 +795,7 @@ fn complete(reply: &Response, offset: u64) -> bool {
         _ => reply.status != 206 && reply.length() == Some(offset),
     }
 }
-fn check_range(reply: &Response, offset: u64) -> Result<()> {
+pub(crate) fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");
     let (unit, span) = split(fields.next().ok_or(RANGE)?, b' ');
     let (bounds, total) = split(span, b'/');
@@ -795,6 +822,16 @@ fn check_range(reply: &Response, offset: u64) -> Result<()> {
         return Err(RANGE);
     }
     Ok(())
+}
+
+/// The most requests after the first one, whether a redirect or a login needs
+/// them.
+pub(crate) fn hops(opts: &Options) -> u64 {
+    match opts.get("max-redirs") {
+        None => DEFAULT_REDIRECTS as u64,
+        Some(b"-1") => u64::MAX,
+        Some(_) => opts.number("max-redirs").unwrap_or(0),
+    }
 }
 
 /// One try of a transfer.
@@ -874,8 +911,11 @@ impl Try<'_, '_> {
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
         let opts = self.opts;
         // A server that cannot begin in the middle sends all of it. FTP can, and
-        // the other two hold a conversation, which has no start to leave out.
-        let whole = !matches!(name, "ftp" | "ftps" | "telnet" | "ws" | "wss");
+        // the others hold a conversation, which has no start to leave out.
+        let whole = !matches!(
+            name,
+            "ftp" | "ftps" | "ldap" | "ldaps" | "mqtt" | "rtsp" | "telnet" | "ws" | "wss"
+        );
         self.sink.skip = match self.sink.how {
             How::Resume(offset) if whole && !self.put => offset,
             _ => 0,
@@ -891,7 +931,10 @@ impl Try<'_, '_> {
             }
             "ftp" | "ftps" => ftp::ftp(self, url, name),
             "imap" | "imaps" => imap::imap(self, url, name),
+            "ldap" | "ldaps" => ldap::ldap(self, url, name),
+            "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "rtsp" => rtsp::rtsp(self, url),
             "ws" | "wss" => ws::ws(self, url, name),
             _ => smtp::smtp(self, url, name),
         }
@@ -952,13 +995,7 @@ impl Try<'_, '_> {
         let mut trusted = self.trusted();
         let head = opts.has("head");
         let include = head || opts.has("include");
-        // The requests after the first one, whether a redirect or a login
-        // needs them.
-        let limit = match opts.get("max-redirs") {
-            None => DEFAULT_REDIRECTS as u64,
-            Some(b"-1") => u64::MAX,
-            Some(_) => opts.number("max-redirs").unwrap_or(0),
-        };
+        let limit = hops(opts);
         let login = match self.away {
             true => login::strange(opts, &origin)?,
             false => login::login(opts, &origin)?,
@@ -992,10 +1029,10 @@ impl Try<'_, '_> {
         };
         let mut put = self.put;
         // An upload starts at the offset of -C.
-        let all = self.body.map_or(&b""[..], |body| &body.bytes);
+        let all = self.body.map_or(0, |body| body.bytes.len());
         let own = match self.body {
             Some(body) if self.put && offset > 0 => Some(Payload {
-                bytes: all.get(offset as usize..).unwrap_or_default().to_vec(),
+                bytes: body.bytes.after(offset),
                 kind: None,
                 sized: body.sized,
                 asks: body.asks,
@@ -1124,15 +1161,15 @@ impl Try<'_, '_> {
             // A request that only opens a handshake has an empty body.
             let nothing = body.filter(|_| opens || enters);
             let nothing = nothing.map(|body| Payload {
-                bytes: Vec::new(),
+                bytes: Vec::new().into(),
                 kind: body.kind.clone().filter(|k| !k.starts_with(b"multipart/")),
                 sized: true,
                 asks: false,
             });
             let sends = nothing.as_ref().or(body);
-            let bytes = sends.map(|body| &body.bytes[..]).unwrap_or_default();
+            let bytes = request::hashed(opts, sends)?;
             // The digest covers the path alone, as the reference makes it.
-            let what = (verb, &url.target[..], bytes);
+            let what = (verb, &url.target[..], &bytes[..]);
             let entry = match gate {
                 Some(gate) => gate.pass(&mut line.entry, &url, what)?,
                 None => Pass::default(),
@@ -1169,7 +1206,7 @@ impl Try<'_, '_> {
                 withheld: nothing.is_some(),
                 asks,
                 offset,
-                all: all.len() as u64,
+                all,
                 cookies,
                 since,
                 tag: tag.as_deref(),
@@ -1186,7 +1223,7 @@ impl Try<'_, '_> {
                 patience: request::expects(&req).then(|| request::patience(opts)),
             });
             if let Some(body) = sends.filter(|_| !chunked) {
-                meter::upload(Some(body.bytes.len() as u64));
+                meter::upload(Some(body.bytes.len()));
             }
             let limits = (opts.size("limit-rate"), self.deadline);
             let mut headers = Vec::new();
@@ -1260,11 +1297,13 @@ impl Try<'_, '_> {
             let next = next.filter(|_| follows);
             let mut again = false;
             match status {
-                401 if !signs => again = door.refused(&mut line.login, &url, &reply),
+                401 if !signs => again = door.refused(&mut line.login, &url, &reply, reply.lasts()),
                 _ => line.login.passed(),
             }
             match (status, &mut *gate) {
-                (407, Some(gate)) => again = gate.refused(&mut line.entry, &url, &reply),
+                (407, Some(gate)) => {
+                    again = gate.refused(&mut line.entry, &url, &reply, reply.lasts())
+                }
                 _ => line.entry.passed(),
             }
             let refused = status == 417 && asks && request::expects(&req);
@@ -1509,6 +1548,11 @@ impl Try<'_, '_> {
 
     /// Tell who the request says the user is.
     pub(crate) fn identify(&self, header: &[u8], known: bool) {
+        let user = || {
+            let own = self.info.url.as_ref();
+            let own = own.and_then(|url| login::find(self.opts, url).ok()?);
+            own.map_or(Vec::new(), |(user, _)| user)
+        };
         for (name, whose) in [
             (&b"Authorization"[..], "Server"),
             (b"Proxy-Authorization", "Proxy"),
@@ -1517,7 +1561,10 @@ impl Try<'_, '_> {
                 let (own, value) = split(line, b':');
                 own.eq_ignore_ascii_case(name).then(|| value.trim_ascii())
             });
-            let Some(value) = value else {
+            let digest = || Ways::server(self.opts).only() == Some(Way::Digest);
+            // Digest is the way from the start, with an answer or without.
+            let own = value.or((whose == "Server" && known && digest()).then_some(b"Digest"));
+            let Some(value) = own else {
                 continue;
             };
             let kind = String::from_utf8_lossy(split(value, b' ').0);
@@ -1526,11 +1573,7 @@ impl Try<'_, '_> {
                     let login = bu_http::auth::unbase64(split(value, b' ').1).unwrap_or_default();
                     split(&login, b':').0.to_vec()
                 }
-                ("Server", "Digest") if known => {
-                    let own = self.info.url.as_ref();
-                    let own = own.and_then(|url| login::find(self.opts, url).ok()?);
-                    own.map_or(Vec::new(), |(user, _)| user)
-                }
+                ("Server", "Digest") if known => user(),
                 ("Proxy", "Digest") => {
                     let own = self.opts.get("proxy-user").unwrap_or_default();
                     split(own, b':').0.to_vec()
@@ -1599,14 +1642,14 @@ impl Try<'_, '_> {
         }
     }
     /// A header as a terminal shows it, with the names in bold.
-    fn styled(&self, headers: &[u8]) -> Vec<u8> {
+    pub(crate) fn styled(&self, headers: &[u8]) -> Vec<u8> {
         if !self.sink.shown() || self.opts.lacks("styled-output") {
             return headers.to_vec();
         }
         let mut out = Vec::new();
         for line in headers.split_inclusive(|b| *b == b'\n') {
             let (name, value) = split(line, b':');
-            if value.is_empty() || line.starts_with(b"HTTP/") {
+            if value.is_empty() || line.starts_with(b"HTTP/") || line.starts_with(b"RTSP/") {
                 out.extend(line);
             } else {
                 out.extend([b"\x1b[1m", name, b"\x1b[0m:", value].concat());

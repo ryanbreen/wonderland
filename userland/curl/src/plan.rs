@@ -349,7 +349,10 @@ fn a_form_for_each_protocol() {
         let form = forms.get(&opts, url.as_bytes()).unwrap().unwrap();
         assert_eq!(form.kind.is_some(), web, "{url}");
         assert_eq!(
-            form.bytes.starts_with(b"Content-Type: multipart/mixed"),
+            form.bytes
+                .whole()
+                .unwrap()
+                .starts_with(b"Content-Type: multipart/mixed"),
             !web
         );
     }
