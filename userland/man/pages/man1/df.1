@@ -25,6 +25,15 @@ request all fields. Append a combined row with --total.
 .B \-\-sync, \-\-no\-sync
 Flush writes first or measure immediately (the default). The compatibility
 flag -v has no effect.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. A decimal mark in a size
+of \-h is that of the locale. \-\-block\-size=\(aq1 also puts its marks between groups of
+digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 df -hT /

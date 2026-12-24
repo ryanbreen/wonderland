@@ -379,7 +379,12 @@ pub fn number_in(spec: &str, input: &str, numbers: &Numbers) -> Option<Vec<u8>> 
     } else {
         ""
     };
-    let digits = numbers.localize(digits.as_bytes(), flags.contains('\''));
+    let grouped = flags.contains('\'');
+    let digits = if grouped && matches!(kind, 'x' | 'X' | 'o') {
+        numbers.group(digits.as_bytes()).into()
+    } else {
+        numbers.localize(digits.as_bytes(), grouped)
+    };
     let columns = if floating {
         String::from_utf8_lossy(&digits).chars().count()
     } else {

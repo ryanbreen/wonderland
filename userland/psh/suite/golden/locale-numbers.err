@@ -1,0 +1,2 @@
+{prog}: line 3: printf: 1.5: invalid number
+{prog}: line 7: printf: 1,5: invalid number

@@ -25,6 +25,18 @@ sets it.
 .TP
 .B \-\-debug, \-\-resolution
 Explain input parsing or print the clock resolution.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names of days and months, of the
+formats %c, %x, %X, %r, and %p, and of the output without a format. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
+.PP
+%E before C, c, X, x, Y, or y asks for the era of the locale, and %O before a number
+for its own digits.
 .SH LIMITS
 --debug traces a plain date with an optional time, and an epoch count. For
 relative words and a zone in the text it shows the date that they lead to, not

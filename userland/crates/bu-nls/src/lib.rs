@@ -98,7 +98,7 @@ impl System<'_> {
     }
 
     fn is_there(&self, name: &OsStr, category: Category) -> bool {
-        self.locales.load(name, category).is_ok() || self.path(name, category.name).exists()
+        self.locales.load(name, category).is_ok() || self.path(name, category.name).is_file()
     }
 }
 

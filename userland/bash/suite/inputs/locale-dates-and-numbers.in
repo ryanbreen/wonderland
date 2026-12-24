@@ -1,0 +1,14 @@
+TZ=UTC
+LC_TIME=xx_YY
+printf '%(%A %B %c|%p|%EY)T\n' 951782400
+printf "%'d %.2f\n" 1234567 1.5
+LC_NUMERIC=xx_YY
+printf -v v "%'d %.2f" 1234567 1,5
+echo "$v"
+t=$EPOCHREALTIME
+echo "${t//[0-9]}"
+TIMEFORMAT=%0R%1lU
+time :
+times | tr -d 0-9
+LC_TIME=C
+printf '%(%A)T\n' 951782400

@@ -261,6 +261,15 @@ How many previous commands the history keeps, 500 unless it is set.
 As POSIX describes them. In PS1, ! stands for the number of the next command,
 and !! for an exclamation mark. A shell that root runs does not take PS4 from
 the environment.
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. The built-in printf
+reads and writes its decimal mark, and takes no point in its place. The flag \(aq, as
+in %\(aqd, puts the marks of the locale between groups of digits. times writes its
+decimal mark.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXIT STATUS
 The status of the last command, or of
 .BR exit .

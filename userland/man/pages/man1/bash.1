@@ -153,6 +153,18 @@ It uses
 .BR PS0 ", " PS1 ", " PS2 ", " PS3 ", " PS4 ", " TIMEFORMAT ,
 and
 .BR TMOUT .
+.PP
+.BR LC_ALL ", " LC_NUMERIC ", " LC_TIME ,
+and
+.B LANG
+name the locale whose decimal mark printf reads and writes, and time, times, and
+EPOCHREALTIME write, and whose names and formats of dates
+.B %(FORMAT)T
+of printf and \eD, \ed, and \e@ of a prompt have. The flag \(aq of printf, as in
+%\(aqd, puts the marks of the locale between groups of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers and dates
+are those of the C locale.
 .SH EXPANSIONS
 .TP
 .BR a{b,c}d ", " {1..9..2} ", " {a..e}

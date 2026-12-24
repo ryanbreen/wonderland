@@ -305,7 +305,7 @@ impl<'a> Arguments<'a> {
         };
         let text = "bcqs".contains(kind);
         if !(self.shell && text)
-            && (flags.contains('\'') && !"diufFgG".contains(kind)
+            && (flags.contains('\'') && !self.shell && !"diufFgG".contains(kind)
                 || flags.contains('#') && !"oxXaAeEfFgG".contains(kind)
                 || flags.contains('0') && "cs".contains(kind)
                 || precision.is_some() && kind == 'c')

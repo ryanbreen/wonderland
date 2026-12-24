@@ -50,6 +50,20 @@ use, and at most 8. The output is the same for every N. Each thread has at least
 .B \-\-sort=WORD, \-\-check[=MODE]
 Select numeric, general-numeric, human-numeric, month, random or version
 order. Check modes are diagnose-first, quiet and silent.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale whose decimal mark \-n, \-g, and
+\-h read. \-n and \-h also read its mark between groups of digits. A mark of more
+than one byte has no effect, as in the original.
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale whose short names of months
+\-M knows.
+.PP
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers and
+names are those of the C locale.
 .SH LIMITS
 Text is ordered by its bytes in every locale, as GNU sort orders it in the C
 locale, so capital letters come before small ones and accented letters after
