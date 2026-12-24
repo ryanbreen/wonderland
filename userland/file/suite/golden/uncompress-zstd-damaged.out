@@ -1,0 +1,3 @@
+short: ERROR:[zstd: invalid Zstandard frame] (Zstandard compressed data (v0.8+), Dictionary ID: None)
+trail: ERROR:[zstd: invalid Zstandard frame] (Zstandard compressed data (v0.8+), Dictionary ID: None)
+named: ERROR:[zstd: Zstandard dictionary mismatch] (Zstandard compressed data (v0.8+), Dictionary ID: 840728991)

@@ -33,7 +33,7 @@ Record a shell on a private terminal. The default log is typescript.
   -q, --quiet              omit start and finish announcements
   -c, --command TEXT       give TEXT to the shell instead of opening a prompt
   -e, --return             propagate the child's exit code
-  -E, --echo WHEN          echo input on the terminal (auto, always or never)
+  -E, --echo WHEN          echo input on the terminal (auto, always, or never)
   -a, --append             retain existing log contents
   -f, --flush              make each record visible immediately
   -I, --log-in FILE        store input, even passwords with echo off

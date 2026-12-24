@@ -1,5 +1,6 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
-use super::{Editor, Result, ADDRESS, MODIFIED, WRITE};
+use super::settings::{INVALID, UNKNOWN_OPTION};
+use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
@@ -71,17 +72,24 @@ impl Editor {
         } else {
             key
         };
-        let (lines, chars) = self.buffer.register(reg).ok_or("Empty register")?;
+        if reg == b':' {
+            if self.last_command.is_empty() {
+                return Err("No previous command");
+            }
+            self.last_macro = Some(reg);
+            return Ok([b":", self.last_command.as_slice(), b"\r"].concat());
+        }
+        let (lines, shape) = self.buffer.register(reg).ok_or("Empty register")?;
         self.last_macro = Some(reg);
         let mut data = lines.join(&b'\n');
-        if !chars {
+        if shape != RegisterShape::Chars {
             data.push(b'\n');
         }
         Ok(data)
     }
     pub fn indentation(&self, bytes: &[u8], right: bool) -> Vec<u8> {
         let ts = self.num("tabstop").max(1);
-        let sw = self.num("shiftwidth").max(1);
+        let sw = self.shift_width();
         let mut width = 0;
         for &b in bytes {
             match b {
@@ -90,14 +98,14 @@ impl Editor {
                 _ => break,
             }
         }
-        let n = if right {
-            width + sw
-        } else {
-            width.saturating_sub(sw)
+        let round = self.flag("shiftround");
+        let n = match right {
+            true if round => (width / sw + 1) * sw,
+            true => width + sw,
+            false if round => width.saturating_sub(1) / sw * sw,
+            false => width.saturating_sub(sw),
         };
-        let mut spaces = vec![b'\t'; n / ts];
-        spaces.resize(spaces.len() + n % ts, b' ');
-        spaces
+        self.gap(0, n)
     }
     pub fn shift(&mut self, lo: usize, hi: usize, right: bool) -> Result<()> {
         self.buffer.check(lo, hi)?;
@@ -105,8 +113,14 @@ impl Editor {
             let line = self.buffer.line(row).ok_or(ADDRESS)?;
             if !line.is_empty() {
                 let mut text = self.indentation(line, right);
-                text.extend_from_slice(line.trim_ascii_start());
+                let blanks = line
+                    .iter()
+                    .take_while(|b| matches!(b, b' ' | b'\t'))
+                    .count();
+                text.extend_from_slice(&line[blanks..]);
                 self.buffer.edit(row - 1, 1, vec![text.into()])?;
+            } else {
+                self.buffer.touch(row);
             }
         }
         Ok(())
@@ -126,7 +140,7 @@ impl Editor {
             } else {
                 name.clone()
             };
-            out.write_all(&data).map_err(|_| WRITE)?;
+            out.write_all(&seen(&data)).map_err(|_| WRITE)?;
         }
         writeln!(out).map_err(|_| WRITE)
     }
@@ -212,6 +226,61 @@ impl Editor {
     }
     pub fn current_name(&self) -> &[u8] {
         &self.name
+    }
+    pub fn alternate_name(&self) -> &[u8] {
+        &self.alternate
+    }
+    pub fn last_pattern(&self) -> &[u8] {
+        &self.last_pattern
+    }
+    /// The text of some lines as one line, and where the last of them starts in it. A space
+    /// goes between two, and with joinspaces two spaces after the end of a sentence, unless
+    /// `plain` is set.
+    pub fn joined(&self, from: usize, to: usize, plain: bool) -> (Vec<u8>, usize) {
+        let blank = |b: &u8| matches!(b, b' ' | b'\t');
+        let mut data = self.buffer.line(from).unwrap_or_default().to_vec();
+        let mut at = data.len();
+        let mut ends = matches!(data.last(), Some(b'.' | b'!' | b'?'));
+        for row in from + 1..=to {
+            let mut part = self.buffer.line(row).unwrap_or_default();
+            at = data.len();
+            if !plain {
+                let blanks = part.iter().take_while(|b| blank(b)).count();
+                part = &part[blanks..];
+                let apart = !part.is_empty() && !part.starts_with(b")");
+                if data.last().is_some_and(|b| apart && !blank(b)) {
+                    data.push(b' ');
+                    if ends && self.flag("joinspaces") {
+                        data.push(b' ');
+                    }
+                }
+                // After an empty line there is one space.
+                ends = matches!(part.last(), Some(b'.' | b'!' | b'?'));
+            }
+            data.extend_from_slice(part);
+        }
+        (data, at)
+    }
+    /// The last command line of a screen editor.
+    pub fn last_command(&self) -> &[u8] {
+        &self.last_command
+    }
+    pub fn remember_command(&mut self, line: &[u8]) {
+        self.last_command = line.to_vec();
+    }
+    /// An error with the option or the command that it is about.
+    pub fn explain(&mut self, error: &str) -> Vec<u8> {
+        let mut detail = std::mem::take(&mut self.detail);
+        let sought = matches!(error, NO_MATCH | "Pattern not found");
+        if sought {
+            detail.clone_from(&self.last_pattern);
+        }
+        let mut text = error.as_bytes().to_vec();
+        if !detail.is_empty() && (sought || matches!(error, UNKNOWN | INVALID | UNKNOWN_OPTION)) {
+            text.extend_from_slice(b": ");
+            text.extend(detail);
+        }
+        text
     }
     pub fn open_mode(&self) -> bool {
         self.open_mode

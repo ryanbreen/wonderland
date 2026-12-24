@@ -4,6 +4,7 @@ use super::{
     layout::{Layout, Page},
     Display, InputFile, Options, Source,
 };
+use crate::options::Amount;
 use bu_bytes::ByteSlice;
 use bu_regex::Regex;
 use std::{io, ops::Range};
@@ -19,6 +20,9 @@ pub struct View<'a> {
 
 pub struct Search {
     re: Regex,
+    /// What was typed, to read it again when the options change.
+    pattern: Vec<u8>,
+    flags: Vec<u8>,
     pub backwards: bool,
     pub hit: Option<usize>,
     pub begin: bool,
@@ -30,19 +34,17 @@ pub struct Search {
 }
 pub fn edit_label(mark: u8, flags: &[u8], line: &[u8]) -> Vec<u8> {
     let mut label = Vec::new();
-    if matches!(mark, b'/' | b'?') {
-        for &flag in flags {
-            let name: &[u8] = match flag {
-                b'E' => b"EOF-ignore ",
-                b'F' => b"First-file ",
-                b'K' => b"Keep-pos ",
-                b'N' => b"Non-match ",
-                b'R' => b"Regex-off ",
-                b'W' => b"Wrap ",
-                _ => continue,
-            };
-            label.extend_from_slice(name);
-        }
+    for &flag in flags {
+        let name: &[u8] = match flag {
+            b'E' => b"EOF-ignore ",
+            b'F' => b"First-file ",
+            b'K' => b"Keep-pos ",
+            b'N' => b"Non-match ",
+            b'R' => b"Regex-off ",
+            b'W' => b"Wrap ",
+            _ => continue,
+        };
+        label.extend_from_slice(name);
     }
     label.push(mark);
     label.extend_from_slice(line);
@@ -56,6 +58,7 @@ impl Search {
         opt: &Options,
         modifiers: &[u8],
     ) -> io::Result<Self> {
+        let typed = pattern.to_vec();
         let mut flags = modifiers.to_vec();
         while let Some((&c, rest)) = pattern.split_first().filter(|_| !opt.more) {
             let modifier = match c {
@@ -102,6 +105,8 @@ impl Search {
         .map_err(io::Error::other)?;
         Ok(Self {
             re,
+            pattern: typed,
+            flags: modifiers.to_vec(),
             backwards,
             hit: None,
             begin: flags.contains(&b'F'),
@@ -117,6 +122,13 @@ impl Search {
         })
     }
 
+    /// The same search under options that changed, such as -i.
+    pub fn renew(self, opt: &Options) -> io::Result<Self> {
+        let mut query = Self::new(&self.pattern, self.backwards, opt, &self.flags)?;
+        query.hit = self.hit;
+        Ok(query)
+    }
+
     // Initial searches and prompted searches use the same horizontal target.
     pub fn visible_shift(
         &self,
@@ -126,7 +138,7 @@ impl Search {
         width: usize,
         shift: usize,
     ) -> io::Result<usize> {
-        if !opt.chop || self.keep || self.invert {
+        if !(opt.chop || shift > 0) || self.keep || self.invert {
             return Ok(shift);
         }
         let end = src.next(pos, false)?;
@@ -150,13 +162,22 @@ impl Search {
         } else {
             0
         };
+        // The last column belongs to the mark of a chopped line.
+        let room = width.saturating_sub(gutter + 1);
         if col >= opt.columns
-            && (col < shift.saturating_add(opt.columns)
-                || last > shift.saturating_add(width.saturating_sub(gutter)))
+            && (col < shift.saturating_add(opt.columns) || last > shift.saturating_add(room))
         {
+            let ahead = match opt.match_shift {
+                Amount::Default => width / 2,
+                amount => amount.size(width, 0),
+            };
+            let line = text.strip_suffix(b"\n").unwrap_or(&text);
+            if col < shift && last <= room {
+                return Ok(0);
+            }
             Ok(col
-                .saturating_sub(opt.match_shift.size(width, 0))
-                .saturating_sub(opt.columns))
+                .saturating_sub(ahead)
+                .min(bu_screen::columns(line).saturating_sub(room)))
         } else {
             Ok(shift)
         }
@@ -270,7 +291,9 @@ impl Search {
                         }
                     }
                     Err(e) => {
-                        display.prompt(&super::open_notice(name, &e))?;
+                        display.prompt(
+                            &super::say(super::open_trouble(name, &e)).unwrap_or_default(),
+                        )?;
                         if !acknowledge(display)? {
                             break;
                         }

@@ -1,7 +1,10 @@
-//! POSIX.1-2024 vi, Command Descriptions. Rows use ex addresses.
-//! Columns are byte offsets at scalar or malformed-byte boundaries.
+//! The motions of POSIX.1-2024 vi, and those that Vim adds (its reference manual,
+//! motion.txt). Where the two differ, Vim's are followed; tests/keys.py records them.
+//! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
+use crate::classes::class;
 use crate::edit::{Result, Visual};
 use bu_bytes::{ByteSlice, Unit};
+use bu_lines::Regex;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pos {
@@ -14,6 +17,73 @@ impl Pos {
     }
 }
 
+/// What an operator takes of the text between the cursor and a motion's destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// Up to the later end, without the character there.
+    Exclusive,
+    /// The character at the later end too.
+    Inclusive,
+    /// Whole lines.
+    Lines,
+    /// The columns between the two ends, on each line. Only a selection has this shape.
+    Block,
+}
+use Shape::{Exclusive, Inclusive, Lines};
+
+/// Where from its match a search goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offset {
+    /// Characters after the start of the match.
+    Start(isize),
+    /// Characters after its last one.
+    End(isize),
+    /// Whole lines.
+    Line(isize),
+}
+
+impl Default for Offset {
+    fn default() -> Self {
+        Offset::Start(0)
+    }
+}
+
+impl Offset {
+    /// Read an offset, and leave what follows it.
+    fn parse(text: &mut &[u8]) -> Result<Self> {
+        let kind = match text.first() {
+            Some(b @ (b'e' | b's' | b'b')) => {
+                *text = &text[1..];
+                *b
+            }
+            _ => 0,
+        };
+        let negative = text.starts_with(b"-");
+        let signed = negative || text.starts_with(b"+");
+        if signed {
+            *text = &text[1..];
+        }
+        let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+        let number = std::str::from_utf8(&text[..digits]).unwrap_or_default();
+        let n = match number.parse::<isize>() {
+            Ok(n) => n,
+            Err(_) if digits > 0 => return Err("Count too large"),
+            Err(_) => isize::from(signed),
+        };
+        let given = signed || digits > 0;
+        *text = &text[digits..];
+        let n = if negative { -n } else { n };
+        Ok(match kind {
+            b'e' => Offset::End(n),
+            0 if given => Offset::Line(n),
+            _ => Offset::Start(n),
+        })
+    }
+}
+
+/// A motion's keys. The first is 0 for a motion of one key.
+pub type Keys = (u8, u8);
+
 pub fn next(line: &[u8], i: usize) -> usize {
     i + line[i..].units().next().map_or(0, Unit::width)
 }
@@ -22,21 +92,23 @@ pub fn prev(line: &[u8], i: usize) -> usize {
 }
 pub fn first(line: &[u8]) -> usize {
     line.iter()
-        .position(|b| !matches!(b, b' ' | b'\t'))
+        .position(|b| !blank(b))
         .unwrap_or_else(|| prev(line, line.len()))
 }
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Blank,
-    Word,
-    Punctuation,
-    Empty,
+/// Where the last character that is not blank starts.
+fn last_text(line: &[u8]) -> usize {
+    let end = line.iter().rposition(|b| !blank(b)).map_or(0, |at| at + 1);
+    prev(line, end)
 }
 
-fn blank(byte: &u8) -> bool {
+pub fn blank(byte: &u8) -> bool {
     matches!(byte, b' ' | b'\t')
 }
+
+/// The kinds of character that bound a word: a class of characters, or an empty line.
+type Kind = u16;
+const BLANK: Kind = 0;
+const EMPTY: Kind = Kind::MAX;
 
 // POSIX vi section/paragraph macros use pairs, with a padded space
 // for a one-character macro at the end of the line.
@@ -48,11 +120,27 @@ fn macro_line(line: &[u8], names: &[u8]) -> bool {
     names.chunks_exact(2).any(|s| s == pair)
 }
 
+/// Whether text ends a sentence: with a period, a question mark, or an exclamation mark,
+/// and any closing marks after it.
 fn terminator(mut text: &[u8]) -> bool {
     while let [prefix @ .., b')' | b']' | b'"' | b'\''] = text {
         text = prefix;
     }
     matches!(text.last(), Some(b'.' | b'!' | b'?'))
+}
+
+/// The other delimiter of a pair.
+fn partner(b: u8) -> u8 {
+    match b {
+        b'(' => b')',
+        b')' => b'(',
+        b'[' => b']',
+        b']' => b'[',
+        b'{' => b'}',
+        b'}' => b'{',
+        b'<' => b'>',
+        _ => b'<',
+    }
 }
 
 impl Visual {
@@ -75,16 +163,19 @@ impl Visual {
         }
         Pos::new(row, col)
     }
-    fn kind(&self, p: Pos, big: bool) -> Kind {
+    pub fn kind(&self, p: Pos, big: bool) -> Kind {
         match self.line(p.row)[p.col..].units().next() {
-            None => Kind::Empty,
-            Some(Unit::Scalar(' ' | '\t')) => Kind::Blank,
-            Some(Unit::Scalar(c)) if c.is_alphanumeric() || c == '_' => Kind::Word,
-            _ if big => Kind::Word,
-            _ => Kind::Punctuation,
+            None => EMPTY,
+            Some(Unit::Scalar(c)) => match class(c) {
+                BLANK => BLANK,
+                _ if big => 1,
+                kind => kind,
+            },
+            Some(Unit::Invalid(_)) => 1,
         }
     }
-    fn step(&self, p: Pos, back: bool) -> Option<Pos> {
+    /// The next or the previous character. An empty line counts as one.
+    pub fn step(&self, p: Pos, back: bool) -> Option<Pos> {
         if back {
             if p.col > 0 {
                 return Some(Pos::new(p.row, prev(self.line(p.row), p.col)));
@@ -104,106 +195,123 @@ impl Visual {
         }
         None
     }
-    fn word(&self, mut p: Pos, key: u8, op: Option<u8>, last: bool) -> Pos {
-        let big = key.is_ascii_uppercase();
-        let k = key.to_ascii_lowercase();
-        let start = self.kind(p, big);
-        // cw changes through the last character, leaving following blanks.
-        let change = op == Some(b'c') && last && k == b'w' && start != Kind::Blank;
-        if k == b'w' && !change {
-            let row = p.row;
-            // A run of blank lines is one word, including lines of spaces
-            // and tabs. Do not cross a line for the last operator step.
-            if (!last || op.is_none()) && self.line(row).iter().all(blank) {
-                while p.row < self.end() && self.line(p.row + 1).iter().all(blank) {
-                    p.row += 1;
-                }
-                if p.row == self.end() {
-                    return Pos::new(p.row, self.line(p.row).len());
-                }
-                return Pos::new(p.row + 1, first(self.line(p.row + 1)));
-            }
-            loop {
-                let Some(q) = self.step(p, false) else {
-                    return Pos::new(p.row, self.line(p.row).len());
-                };
-                if q.row != row && last && op.is_some() {
-                    return Pos::new(row, self.line(row).len());
-                }
-                p = q;
-                if q.row != row || self.kind(p, big) != start {
-                    break;
-                }
-            }
-            while self.kind(p, big) == Kind::Blank {
-                if p.col == 0 && self.line(p.row).iter().all(blank) {
-                    break;
-                }
-                let Some(q) = self.step(p, false) else {
-                    return Pos::new(p.row, self.line(p.row).len());
-                };
-                if last && op.is_some() && q.row != p.row {
-                    return Pos::new(p.row, self.line(p.row).len());
-                }
-                p = q;
-            }
-            return p;
-        }
-        let back = k == b'b';
-        if !change {
-            while let Some(q) = self.step(p, back) {
-                if q.row != p.row && self.line(q.row).iter().all(blank) {
-                    let mut row = q.row;
-                    if back {
-                        while row > 1 && self.line(row - 1).iter().all(blank) {
-                            row -= 1;
-                        }
-                        return Pos::new(row, 0);
-                    }
-                    while row < self.end() && self.line(row + 1).iter().all(blank) {
-                        row += 1;
-                    }
-                    return Pos::new(row, prev(self.line(row), self.line(row).len()));
-                }
-                p = q;
-                if self.kind(p, big) != Kind::Blank && (back || self.kind(p, big) != Kind::Empty) {
-                    break;
-                }
+    /// The last character of the text.
+    fn last(&self) -> Pos {
+        self.clamp(Pos::new(self.end(), usize::MAX), false)
+    }
+    /// Whether a word starts here. An empty line is a word.
+    fn starts_word(&self, p: Pos, big: bool) -> bool {
+        match self.kind(p, big) {
+            EMPTY => true,
+            BLANK => false,
+            kind => {
+                let before = Pos::new(p.row, prev(self.line(p.row), p.col));
+                p.col == 0 || self.kind(before, big) != kind
             }
         }
+    }
+    /// Whether a word ends here.
+    fn ends_word(&self, p: Pos, big: bool) -> bool {
         let kind = self.kind(p, big);
-        while let Some(q) = self.step(p, back) {
-            if q.row != p.row || self.kind(q, big) != kind {
+        let after = next(self.line(p.row), p.col);
+        !matches!(kind, EMPTY | BLANK)
+            && (after == self.line(p.row).len() || self.kind(Pos::new(p.row, after), big) != kind)
+    }
+    /// The next place in a direction where a word starts or ends.
+    fn seek_word(&self, mut p: Pos, big: bool, back: bool, ends: bool) -> Option<Pos> {
+        loop {
+            p = self.step(p, back)?;
+            let found = if ends {
+                // Going back, `ge` stops at an empty line, which `e` passes over.
+                self.ends_word(p, big) || back && self.kind(p, big) == EMPTY
+            } else {
+                self.starts_word(p, big)
+            };
+            if found {
+                return Some(p);
+            }
+        }
+    }
+
+    /// The motions w, e, b, and ge, and with `big` those that only blanks bound.
+    fn words(&mut self, keys: Keys, n: usize, op: Option<u8>) -> Result<(Pos, Shape)> {
+        let big = keys.1.is_ascii_uppercase();
+        let k = keys.1.to_ascii_lowercase();
+        let back = k == b'b' || keys.0 == b'g';
+        let ends = k == b'e';
+        let mut p = self.pos;
+        // "cw" on a word changes to its end, and leaves the blanks after it.
+        if k == b'w' && op == Some(b'c') && !matches!(self.kind(p, big), EMPTY | BLANK) {
+            let n = n - usize::from(self.ends_word(p, big));
+            for _ in 0..n {
+                p = self
+                    .seek_word(p, big, false, true)
+                    .unwrap_or_else(|| self.last());
+            }
+            return Ok((p, Inclusive));
+        }
+        for left in (0..n).rev() {
+            let Some(q) = self.seek_word(p, big, back, ends) else {
+                let edge = if back { Pos::new(1, 0) } else { self.last() };
+                if op.is_some() && k == b'w' {
+                    if edge.col == 0 && self.line(edge.row).is_empty() && edge.row > p.row {
+                        return Ok((edge, Exclusive));
+                    }
+                    // The last word goes up to the end of its line.
+                    return Ok((edge, Inclusive));
+                }
+                if self.anchor.is_some() && (k == b'w' || !back && edge == p) {
+                    // A selection takes the end of the last line too.
+                    p = Pos::new(edge.row, self.line(edge.row).len());
+                    break;
+                }
+                let stuck = ends || self.line(1).is_empty();
+                if edge == self.pos && (back || op.is_none()) || back && stuck && edge == p {
+                    self.pos = p;
+                    return Err("No more words");
+                }
+                p = edge;
                 break;
+            };
+            // The last word an operator takes ends where its line does.
+            if left == 0 && k == b'w' && op.is_some() && q.row > p.row {
+                let line = self.line(p.row);
+                if line.is_empty() {
+                    return Ok((Pos::new(p.row + 1, 0), Exclusive));
+                }
+                return Ok((Pos::new(p.row, prev(line, line.len())), Inclusive));
             }
             p = q;
         }
-        if change {
-            p.col = next(self.line(p.row), p.col)
-        }
-        p
+        Ok((p, if ends { Inclusive } else { Exclusive }))
     }
 
-    pub fn find_char(&self, kind: u8, target: &[u8], n: usize) -> Result<(Pos, bool, bool)> {
+    pub fn find_char(
+        &self,
+        kind: u8,
+        target: &[u8],
+        n: usize,
+        again: bool,
+    ) -> Result<(Pos, Shape)> {
         let line = self.line(self.pos.row);
         let mut i = self.pos.col;
         let forward = matches!(kind, b'f' | b't');
-        if !matches!(kind, b'f' | b'F' | b't' | b'T') || target.units().count() != 1 {
-            return Err("Expected a character");
-        }
-        let mut remaining = n.max(1);
-        while remaining != 0 {
+        let step = |i: usize| {
             if forward {
-                i = next(line, i);
-                if i == line.len() {
-                    return Err("Character not found");
-                }
+                Some(next(line, i)).filter(|&i| i < line.len())
             } else {
-                if i == 0 {
-                    return Err("Character not found");
-                }
-                i = prev(line, i);
+                (i > 0).then(|| prev(line, i))
             }
+        };
+        let mut remaining = n.max(1);
+        // Repeating t or T passes over the character that it stopped at.
+        if again && n < 2 && matches!(kind, b't' | b'T') {
+            if let Some(at) = step(i).filter(|&at| line[at..].starts_with(target)) {
+                i = at;
+            }
+        }
+        while remaining != 0 {
+            i = step(i).ok_or("Character not found")?;
             if &line[i..next(line, i)] == target {
                 remaining -= 1;
             }
@@ -213,430 +321,747 @@ impl Visual {
             b'T' => next(line, i),
             _ => i,
         };
-        Ok((Pos::new(self.pos.row, col), false, forward))
+        let shape = if forward { Inclusive } else { Exclusive };
+        Ok((Pos::new(self.pos.row, col), shape))
     }
 
+    /// The delimiter that pairs with the first one at or after the cursor on its line.
     fn matching(&self) -> Result<Pos> {
         let mut p = self.pos;
         let line = self.line(p.row);
-        let pairs = b"()[]{}";
         p.col += line[p.col..]
             .iter()
-            .position(|b| pairs.contains(b))
+            .position(|b| b"()[]{}".contains(b))
             .ok_or("No delimiter")?;
         let start = line[p.col];
         let back = matches!(start, b')' | b']' | b'}');
-        let mate = match start {
-            b'(' => b')',
-            b')' => b'(',
-            b'[' => b']',
-            b']' => b'[',
-            b'{' => b'}',
-            _ => b'{',
-        };
-        let mut depth = 1usize;
-        while let Some(q) = self.step(p, back) {
+        self.unmatched(p, partner(start), back, 1)
+            .ok_or("No matching delimiter")
+    }
+
+    /// The nth delimiter in a direction that has no partner between it and here.
+    pub fn unmatched(&self, p: Pos, wanted: u8, back: bool, n: usize) -> Option<Pos> {
+        self.outermost(p, wanted, back, n)
+            .and_then(|(p, left)| (left == 0).then_some(p))
+    }
+
+    /// The last of up to n delimiters that have no partner between them and here, and how
+    /// many are missing.
+    fn outermost(&self, mut p: Pos, wanted: u8, back: bool, n: usize) -> Option<(Pos, usize)> {
+        let other = partner(wanted);
+        let mut depth = 0;
+        let mut found = None;
+        let mut left = n;
+        while left > 0 {
+            let Some(q) = self.step(p, back) else { break };
             p = q;
             match self.line(p.row).get(p.col) {
-                Some(&b) if b == start => depth += 1,
-                Some(&b) if b == mate => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Ok(p);
-                    }
+                Some(&b) if b == other => depth += 1,
+                Some(&b) if b == wanted && depth > 0 => depth -= 1,
+                Some(&b) if b == wanted => {
+                    left -= 1;
+                    found = Some(p);
                 }
                 _ => (),
             }
         }
-        Err("No matching delimiter")
+        found.map(|p| (p, left))
     }
 
-    fn section(&self, row: usize) -> bool {
+    /// Whether a section starts here, as the brace in the first column marks it.
+    fn section(&self, row: usize, brace: u8) -> bool {
         let line = self.line(row);
         // ASCII FF and the literal brace are section starts even without macros.
-        row == 1
-            || matches!(line.first(), Some(12 | b'{'))
+        line.first().is_some_and(|&b| b == 12 || b == brace)
             || macro_line(line, self.editor.value("sections"))
     }
 
     fn paragraph(&self, row: usize) -> bool {
         let line = self.line(row);
-        self.section(row)
+        line.is_empty()
+            || line.starts_with(b"\x0c")
             || macro_line(line, self.editor.value("paragraphs"))
-            || (line.iter().all(blank) && !self.line(row - 1).iter().all(blank))
+            || macro_line(line, self.editor.value("sections"))
     }
 
-    // A sentence starts after punctuation plus two spaces or a newline,
-    // or at the first nonblank following a paragraph boundary.
-    fn sentence(&self, p: Pos) -> bool {
-        let line = self.line(p.row);
-        if line.get(p.col).is_none_or(blank) {
-            return false;
-        }
-        let prefix = &line[..p.col];
-        if prefix.last().is_some_and(|b| !blank(b)) {
-            return false;
-        }
-        if let Some(last) = prefix.iter().rposition(|b| !blank(b)) {
-            return prefix[last + 1..].starts_with(b"  ") && terminator(&prefix[..=last]);
-        }
-        if p.col > 0 && self.paragraph(p.row) {
-            return true;
-        }
-        if p.row == 1 {
-            return false;
-        }
-        let previous = self.line(p.row - 1);
-        previous.iter().all(blank)
-            || terminator(previous)
-            || previous
-                .iter()
-                .rposition(|b| !blank(b))
-                .is_some_and(|last| {
-                    previous[last + 1..].starts_with(b"  ") && terminator(&previous[..=last])
-                })
-    }
-
-    fn boundary(&self, key: u8, n: usize) -> Result<Pos> {
-        let back = matches!(key, b'[' | b'{' | b'(');
-        let sentence = matches!(key, b'(' | b')');
-        let mut remaining = n;
-        let mut p = self.pos;
-        while let Some(q) = self.step(p, back) {
-            p = q;
-            let line = self.line(p.row);
-            let at_start = p.col == 0
-                && (match key {
-                    b'[' | b']' => self.section(p.row),
-                    _ => self.paragraph(p.row),
-                } || (p.row == self.end() && (line.is_empty() || matches!(key, b']' | b'}'))));
-            let at_end = p.row == self.end()
-                && !matches!(key, b']' | b'}')
-                && next(line, p.col) == line.len();
-            if at_start || at_end || (sentence && self.sentence(p)) {
-                remaining -= 1;
-                if remaining == 0 {
-                    return Ok(p);
+    /// The motions ]], [[, ][, and [].
+    fn sections(&self, keys: Keys, n: usize, op: Option<u8>) -> Result<(Pos, Shape)> {
+        let back = keys.0 == b'[';
+        let brace = if keys.0 == keys.1 { b'{' } else { b'}' };
+        let mut row = self.pos.row;
+        let ends = |row: usize| {
+            let closed = op.is_some() && !back && brace == b'{';
+            self.section(row, brace) || closed && self.line(row).starts_with(b"}")
+        };
+        for i in 0..n {
+            if row == if back { 1 } else { self.end() } {
+                if ends(row) && i + 1 == n {
+                    // The first or the last line of the text can be a section's too.
+                    continue;
+                }
+                if i > 0 || ends(row) {
+                    return Err("No more sections");
                 }
             }
-            if !sentence && !back && !line.is_empty() {
-                p.col = prev(line, line.len());
-            }
-            if !sentence && back && p.col > 0 {
-                p.col = next(line, 0);
+            loop {
+                if back {
+                    if row <= 1 {
+                        break;
+                    }
+                    row -= 1;
+                } else {
+                    if row >= self.end() {
+                        if i + 1 < n {
+                            return Err("No more sections");
+                        }
+                        // The rest of the text, and for an operator all of it.
+                        let last = self.last();
+                        return if op.is_some() && brace == b'{' {
+                            Ok((last, Inclusive))
+                        } else {
+                            Ok((Pos::new(last.row, first(self.line(last.row))), Exclusive))
+                        };
+                    }
+                    row += 1;
+                }
+                if self.section(row, brace) {
+                    break;
+                }
+                // An operator with ]] also stops after a closing brace.
+                if op.is_some() && !back && brace == b'{' && self.line(row).starts_with(b"}") {
+                    row = (row + 1).min(self.end());
+                    break;
+                }
             }
         }
-        Err("No more boundaries")
+        Ok((Pos::new(row, first(self.line(row))), Exclusive))
+    }
+
+    /// The motions { and }.
+    fn paragraphs(&self, back: bool, n: usize, op: Option<u8>) -> Result<(Pos, Shape)> {
+        let mut row = self.pos.row;
+        for left in (0..n).rev() {
+            // Boundaries that touch the cursor's line are one with it.
+            let mut inside = !self.paragraph(row);
+            loop {
+                if row == if back { 1 } else { self.end() } {
+                    let edge = if back { Pos::new(1, 0) } else { self.last() };
+                    if left > 0 || edge == self.pos && op.is_none() {
+                        return Err("No more paragraphs");
+                    }
+                    let shape = if back { Exclusive } else { Inclusive };
+                    return Ok((edge, shape));
+                }
+                row = if back { row - 1 } else { row + 1 };
+                if !self.paragraph(row) {
+                    inside = true;
+                } else if inside || !self.line(row).is_empty() {
+                    break;
+                }
+            }
+        }
+        Ok((Pos::new(row, 0), Exclusive))
+    }
+
+    /// Whether a sentence starts at this character, which is not a blank.
+    pub(crate) fn starts_sentence(&self, p: Pos) -> bool {
+        let line = self.line(p.row);
+        let before = &line[..p.col];
+        match before.iter().rposition(|b| !blank(b)) {
+            Some(last) => last + 1 < p.col && terminator(&before[..=last]),
+            // The first text of a line follows the end of a line before it.
+            None => {
+                let mut row = p.row;
+                loop {
+                    if row == 1 {
+                        return true;
+                    }
+                    row -= 1;
+                    let above = self.line(row);
+                    if self.paragraph(row) {
+                        return true;
+                    }
+                    if let Some(last) = above.iter().rposition(|b| !blank(b)) {
+                        return terminator(&above[..=last]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The motions ( and ).
+    pub fn sentences(
+        &self,
+        mut p: Pos,
+        back: bool,
+        n: usize,
+        op: Option<u8>,
+    ) -> Result<(Pos, Shape)> {
+        for left in (0..n).rev() {
+            let start = p;
+            let empty = |row: usize| self.line(row).is_empty();
+            // From an empty line, the empty lines around it are passed over, and from the
+            // blanks before a paragraph its first sentence.
+            let mut skipping = empty(p.row);
+            let line = self.line(p.row);
+            let blanks = line.get(p.col).is_some_and(blank) && line[..p.col].iter().all(blank);
+            let mut indent = !back && blanks && p.row > 1 && empty(p.row - 1);
+            loop {
+                let Some(q) = self.step(p, back) else {
+                    if left > 0 || p == start && (op.is_none() || start != self.pos) {
+                        return Err("No more sentences");
+                    }
+                    let shape = if back { Exclusive } else { Inclusive };
+                    return Ok((p, shape));
+                };
+                p = q;
+                if empty(p.row) {
+                    if !skipping {
+                        break;
+                    }
+                    continue;
+                }
+                skipping &= back;
+                let line = self.line(p.row);
+                if !blank(&line[p.col]) {
+                    skipping = false;
+                    if !std::mem::take(&mut indent) && self.starts_sentence(p) {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok((p, Exclusive))
     }
 
     fn bottom(&self) -> usize {
         (self.top + self.height.saturating_sub(1)).min(self.end())
     }
 
-    /// POSIX vi Redraw Window. The count before z is a line address.
-    /// The dispatcher handles the optional window size after z.
+    /// Scroll as little as brings a line into view, or put it in the middle if it is far
+    /// away. Measured: how far that is, and where the middle is.
+    pub(crate) fn follow(&mut self, here: Pos) {
+        let height = self.height.max(1);
+        let end = self.end();
+        // scrolloff keeps lines in view above and below the cursor.
+        let around = self.editor.num("scrolloff").min((height - 1) / 2);
+        let above = here.row.saturating_sub(around).max(1);
+        let below = (here.row + around).min(end);
+        let bottom = self.top + height - 1;
+        if above < self.top {
+            self.top = if self.top - above > (height / 2).saturating_sub(2).max(1) {
+                here.row.saturating_sub((height - 1) / 2).max(1)
+            } else {
+                above
+            };
+        } else if below > bottom {
+            let lines = below - bottom;
+            self.top = if lines > height.div_ceil(2) {
+                let middle = if lines <= height + 1 {
+                    height
+                } else {
+                    height - 1
+                } / 2;
+                let last = (end + 1).saturating_sub(height).max(1);
+                here.row.saturating_sub(middle).clamp(1, last)
+            } else {
+                self.top + lines
+            };
+        }
+    }
+
+    /// The commands after z. The count before z is a line, and the dispatcher takes the
+    /// size of the window that can follow it.
     pub fn reposition(&mut self, key: u8, count: usize) -> Result<()> {
+        self.follow(self.pos);
         let span = self.height.saturating_sub(1);
-        let mut row = if count == 0 {
-            self.pos.row
-        } else {
-            count.min(self.end())
+        let mut row = match count {
+            0 => self.pos.row,
+            _ => count.min(self.end()),
         };
         let top = match key {
-            10 | 13 => row,
-            b'.' => row.saturating_sub(span / 2),
-            b'-' => row.saturating_sub(span),
-            b'+' if count == 0 => {
-                if self.bottom() == self.end() {
-                    return Err("No more lines");
+            10 | 13 | b't' => row,
+            b'.' | b'z' => row.saturating_sub(span / 2),
+            b'-' | b'b' => row.saturating_sub(span),
+            b'+' => {
+                if count == 0 {
+                    row = (self.top + span + 1).min(self.end());
                 }
-                row = self.bottom() + 1;
                 row
             }
-            b'+' => row,
-            b'^' if count == 0 => {
-                if self.top == 1 {
-                    return Err("No previous screen");
-                }
-                row = self.top - 1;
-                row.saturating_sub(span)
-            }
             b'^' => {
-                row = row.saturating_sub(span);
-                if row <= span {
-                    row = if self.top == 1 {
-                        self.pos.row
-                    } else {
-                        (self.top - 1).min(span + 1)
-                    };
-                    1
-                } else {
-                    row - span
+                // The line above the window, or above the one that ends with the count's line.
+                row = match count {
+                    0 => self.top.saturating_sub(1),
+                    _ => row.saturating_sub(span),
                 }
+                .max(1);
+                row.saturating_sub(span)
             }
             _ => return Err("Invalid z command"),
         };
         self.top = top.max(1);
-        self.pos = Pos::new(row, first(self.line(row)));
+        let line = self.line(row);
+        let col = match key {
+            // These keep the column.
+            b't' | b'z' | b'b' if row == self.pos.row => self.pos.col,
+            b't' | b'z' | b'b' => {
+                let columns = self.columns();
+                let goal = columns.column(self.line(self.pos.row), self.pos.col);
+                columns.at_column(line, goal)
+            }
+            _ => first(line),
+        };
+        self.pos = Pos::new(row, col);
         self.goal = None;
         Ok(())
     }
 
     // ASCII Ctrl-B/F (pages), D/U (scroll count), E/Y (lines).
     fn scroll_screen(&mut self, key: u8, count: usize) -> Result<Pos> {
+        self.follow(self.pos);
         let height = self.height.max(1);
         let end = self.end();
-        let last_top = end.saturating_sub(height - 1).max(1);
-        let back = matches!(key, 2 | 21 | 25);
-        let mut row = self.pos.row;
-        if (back && row == 1) || (!back && row == end) {
-            return Err("No more lines");
-        }
         let n = count.max(1);
-        if matches!(key, 5 | 25) {
-            if (back && self.top == 1) || (!back && self.bottom() == end) {
-                return Err("No more lines");
-            }
-            self.top = if back {
-                self.top.saturating_sub(n).max(1)
-            } else {
-                self.top.saturating_add(n).min(last_top)
-            };
-            if (self.top..=self.bottom()).contains(&row) {
-                return Ok(self.pos);
-            }
-            let columns = self.columns();
-            let goal = self
-                .goal
-                .unwrap_or_else(|| columns.column(self.line(row), self.pos.col));
-            self.goal = Some(goal);
-            return Ok(Pos::new(
-                self.top,
-                columns.at_column(self.line(self.top), goal),
-            ));
-        }
-        if matches!(key, 4 | 21) {
-            let configured = self.editor.num("scroll");
-            let distance = if count != 0 {
-                // Share the remembered D/U distance through ex's scroll setting.
-                self.editor.command(
-                    format!("set scroll={count}").as_bytes(),
-                    &mut std::io::empty(),
-                    &mut std::io::sink(),
-                )?;
-                count
-            } else if configured == 0 {
-                (height / 2).max(1)
-            } else {
-                configured
-            };
-            if back {
-                row = row.saturating_sub(distance).max(1);
-                self.top = self.top.saturating_sub(distance).max(1);
-            } else {
-                row = row.saturating_add(distance).min(end);
-                self.top = self
-                    .top
-                    .saturating_add(distance)
-                    .min(last_top)
-                    .max(self.top);
-            }
-        } else {
-            // POSIX vi Page Forward/Backwards: retain two lines of overlap
-            // unless the window is too small, then advance one full window.
-            let distance = if height < 3 {
-                height
-            } else {
-                (height - 2).saturating_mul(n)
-            };
-            let old = self.top;
-            self.top = if back {
-                old.saturating_sub(distance).max(1)
-            } else {
-                let proposed = old.saturating_add(distance);
-                if proposed > end {
-                    last_top
-                } else {
-                    proposed
+        let mut row = self.pos.row;
+        match key {
+            5 | 25 => {
+                let top = match key {
+                    5 => self.top.saturating_add(n).min(end),
+                    _ => self.top.saturating_sub(n).max(1),
+                };
+                if top == self.top {
+                    return Err("No more lines");
                 }
-            };
-            let moved = self.top.abs_diff(old);
-            row = match (back, moved >= height) {
-                (true, true) => self.bottom(),
-                (false, true) => self.top,
-                (true, false) => row.saturating_sub(moved).max(self.top),
-                (false, false) => row.saturating_add(moved).min(self.bottom()),
-            };
+                let columns = self.columns();
+                let goal = self
+                    .goal
+                    .unwrap_or_else(|| columns.column(self.line(row), self.pos.col));
+                self.goal = Some(goal);
+                self.top = top;
+                let there = row.clamp(top, self.bottom());
+                if there == row {
+                    return Ok(self.pos);
+                }
+                return Ok(Pos::new(there, columns.at_column(self.line(there), goal)));
+            }
+            4 | 21 => {
+                if row == if key == 4 { end } else { 1 } {
+                    return Err("No more lines");
+                }
+                if count != 0 {
+                    // The next Ctrl-D and Ctrl-U go as far.
+                    self.editor.command(
+                        format!("set scroll={}", count.min(height)).as_bytes(),
+                        &mut std::io::empty(),
+                        &mut std::io::sink(),
+                    )?;
+                }
+                let distance = match self.editor.num("scroll") {
+                    0 => (height / 2).max(1),
+                    set => set.min(height),
+                };
+                if key == 4 {
+                    row = (row + distance).min(end);
+                    let last = (end + 1).saturating_sub(height).max(self.top);
+                    self.top = (self.top + distance).min(last);
+                } else {
+                    row = row.saturating_sub(distance).max(1);
+                    self.top = self.top.saturating_sub(distance).max(1);
+                }
+            }
+            _ => {
+                // Two lines of the last page stay in view.
+                let page = height.saturating_sub(2).max(1);
+                if self.top == if key == 6 { end } else { 1 } {
+                    return Err("No more lines");
+                }
+                if key == 6 {
+                    // From the last full page it goes to the last line.
+                    let last = self.top + height > end;
+                    let top = self.top.saturating_add(page.saturating_mul(n));
+                    self.top = if last { end } else { top.min(end) };
+                    row = self.top;
+                } else {
+                    // Measured: from past the last full page, the empty rows count too.
+                    let page = page + (self.top + 2).saturating_sub(end);
+                    self.top = self.top.saturating_sub(page.saturating_mul(n)).max(1);
+                    row = self.bottom();
+                }
+            }
         }
         Ok(Pos::new(row, first(self.line(row))))
     }
 
-    /// Return the destination, whether the motion is linewise and whether
-    /// the last character belongs to the operator's range.
-    pub fn motion(&mut self, k: u8, count: usize, op: Option<u8>) -> Result<(Pos, bool, bool)> {
+    /// Where a motion goes, and what an operator takes on the way.
+    pub fn motion(&mut self, keys: Keys, count: usize, op: Option<u8>) -> Result<(Pos, Shape)> {
+        if matches!(keys, (0, b'H' | b'M' | b'L')) {
+            self.follow(self.pos);
+        }
         let mut p = self.pos;
         let n = count.max(1);
         let line = self.line(p.row);
-        let mut whole = false;
-        let mut inclusive = false;
-        match k {
-            b'0' if op.is_some() && p.col == 0 => return Err("Start of line"),
-            b'0' => p.col = 0,
-            b'^' => {
-                p.col = first(line);
-                if op.is_some() && (line.iter().all(blank) || p == self.pos) {
-                    return Err("Empty motion");
+        let mut shape = Exclusive;
+        match keys {
+            (0 | b'g', b'0') => p.col = 0,
+            (0 | b'g', b'^') => p.col = first(line),
+            (0, b'|') => p.col = self.columns().at_column(line, n - 1),
+            (b'g', b'm') => p.col = self.columns().at_column(line, self.cols / 2),
+            (0, b'%') if count > 0 => {
+                if count > 100 {
+                    return Err("No such percentage");
                 }
+                p.row = (self.end() * count).div_ceil(100);
+                p.col = first(self.line(p.row));
+                shape = Lines;
             }
-            b'|' => {
-                p.col = self.columns().at_column(line, n - 1);
-                if op.is_some() && p == self.pos {
-                    return Err("Empty motion");
-                }
-            }
-            b'%' => {
+            (0, b'%') => {
                 p = self.matching()?;
-                let start = p.min(self.pos);
-                let end = p.max(self.pos);
-                whole = start.col <= first(self.line(start.row))
-                    && self.line(end.row)[next(self.line(end.row), end.col)..]
-                        .iter()
-                        .all(blank);
-                inclusive = true;
+                shape = Inclusive;
             }
-            b'[' | b']' | b'(' | b')' | b'{' | b'}' => {
-                p = self.boundary(k, n)?;
-                whole = self.pos.col == 0 && p.col == 0;
-                inclusive = p > self.pos
-                    && p.row == self.end()
-                    && next(self.line(p.row), p.col) == self.line(p.row).len();
+            (b'[', b'(' | b'{') | (b']', b')' | b'}') => {
+                // With fewer than n around the cursor, the outermost.
+                let found = self.outermost(p, keys.1, keys.0 == b'[', n);
+                p = found.ok_or("No matching delimiter")?.0;
             }
-            // ASCII BS, LF, CR, SO, DLE are the POSIX vi aliases for
-            // h, j, +, j and k respectively.
-            b'h' | 8 => {
-                if p.col == 0 {
+            (b'[' | b']', b'[' | b']') => (p, shape) = self.sections(keys, n, op)?,
+            (0, b'{' | b'}') => (p, shape) = self.paragraphs(keys.1 == b'{', n, op)?,
+            (0, b'(' | b')') => (p, shape) = self.sentences(p, keys.1 == b'(', n, op)?,
+            (b'g', b'o') => {
+                let mut left = n - 1;
+                p = Pos::new(1, 0);
+                while left > self.line(p.row).len() && p.row < self.end() {
+                    left -= self.line(p.row).len() + 1;
+                    p.row += 1;
+                }
+                p = self.clamp(Pos::new(p.row, left), false);
+            }
+            // ASCII BS, LF, CR, SO, and DLE are the POSIX vi aliases for
+            // h, j, +, j, and k respectively.
+            (0, b'h') => {
+                // An operator takes nothing at the start of a line, and "ch" inserts there.
+                if p.col == 0 && op.is_none() {
                     return Err("Start of line");
                 }
-                for _ in 0..n {
-                    if p.col == 0 {
-                        break;
-                    }
-                    p.col = prev(line, p.col)
+                for _ in 0..n.min(p.col) {
+                    p.col = prev(line, p.col);
                 }
             }
-            b'l' | b' ' => {
-                for _ in 0..n {
-                    if p.col == line.len() {
-                        break;
-                    }
-                    p.col = next(line, p.col)
+            (0, b'l') => {
+                // An operator, or a selection, can take the last character.
+                let end = if op.is_some() || self.anchor.is_some() {
+                    line.len()
+                } else {
+                    prev(line, line.len())
+                };
+                if p.col >= end && op.is_none() {
+                    return Err("End of line");
                 }
-                // x and s also consume this exclusive byte endpoint.
-                // POSIX vi Move Cursor Forward includes a final character.
-                // Non-text bytes are individual units even next to that boundary.
-                if op.is_some()
-                    && p.col == prev(line, line.len())
-                    && !line[self.pos.col..p.col]
-                        .units()
-                        .any(|u| matches!(u, Unit::Invalid(_)))
-                {
-                    inclusive = true;
+                for _ in 0..n.min(line.len()) {
+                    p.col = next(line, p.col).min(end);
                 }
             }
-            b'$' => {
-                p.row = p.row.saturating_add(n - 1);
-                if p.row > self.end() {
+            // Backspace and Space go on to the line before and after.
+            (0, 8) => {
+                // Only a deletion or a change takes the end of the line above.
+                let ends = matches!(op, Some(b'd' | b'c'));
+                self.exact = ends;
+                for i in 0..n {
+                    if p.col > 0 {
+                        p.col = prev(self.line(p.row), p.col);
+                    } else if p.row > 1 {
+                        p.row -= 1;
+                        let above = self.line(p.row);
+                        p.col = if ends {
+                            above.len()
+                        } else {
+                            prev(above, above.len())
+                        };
+                    } else if i == 0 && op.is_none() {
+                        return Err("Start of buffer");
+                    } else {
+                        break;
+                    }
+                }
+            }
+            (0, b' ') => {
+                for i in 0..n {
+                    let line = self.line(p.row);
+                    let after = next(line, p.col);
+                    if after < line.len() || op.is_some() && p.col < line.len() {
+                        p.col = after;
+                    } else if p.row < self.end() {
+                        p = Pos::new(p.row + 1, 0);
+                    } else if op.is_some() {
+                        p.col = line.len();
+                        break;
+                    } else if i == 0 {
+                        return Err("End of buffer");
+                    } else {
+                        break;
+                    }
+                }
+            }
+            (0 | b'g', b'$') => {
+                if n > 1 && p.row == self.end() && keys.0 == 0 {
                     return Err("No more lines");
                 }
-                if op.is_some() && n == 1 && line.is_empty() {
-                    return Err("Empty line");
+                let beyond = n - 1 > self.end() - p.row;
+                p.row = p.row.saturating_add(n - 1).min(self.end());
+                let line = self.line(p.row);
+                p.col = prev(line, line.len());
+                if self.anchor.is_some() {
+                    // A selection takes the end of the line too.
+                    p.col = line.len();
                 }
-                whole = n > 1 && self.pos.col <= first(line);
-                p.col = self.line(p.row).len();
-                if op.is_none() {
-                    p.col = prev(self.line(p.row), p.col);
-                    self.goal = Some(usize::MAX)
+                self.goal = Some(usize::MAX);
+                shape = Inclusive;
+                if beyond && keys.0 != 0 && op.is_some() {
+                    // The cursor goes there, and the operator does nothing.
+                    self.pos = p;
+                    return Err("No more lines");
                 }
             }
-            2 | 4 | 5 | 6 | 21 | 25 if op.is_none() => {
-                p = self.scroll_screen(k, count)?;
+            (b'g', b'_') => {
+                if n > 1 && p.row == self.end() {
+                    return Err("No more lines");
+                }
+                p.row = p.row.saturating_add(n - 1).min(self.end());
+                p.col = last_text(self.line(p.row));
+                shape = Inclusive;
             }
-            b'j' | b'k' | b'+' | b'-' | b'G' | b'g' | 10 | 13 | 14 | 16 | b'_' | b'H' | b'M'
-            | b'L' => {
-                whole = true;
-                p.row = match k {
+            (0, 2 | 4 | 5 | 6 | 21 | 25) if op.is_none() => {
+                p = self.scroll_screen(keys.1, count)?
+            }
+            (0 | b'g', b'j' | b'k') | (0, 10 | 14 | 16) => {
+                let up = matches!(keys.1, b'k' | 16);
+                if p.row == if up { 1 } else { self.end() } {
+                    return Err("No more lines");
+                }
+                let beyond = n > if up { p.row - 1 } else { self.end() - p.row };
+                p.row = if up {
+                    p.row.saturating_sub(n).max(1)
+                } else {
+                    p.row.saturating_add(n).min(self.end())
+                };
+                let columns = self.columns();
+                let goal = self.goal.unwrap_or_else(|| columns.column(line, p.col));
+                let line = self.line(p.row);
+                p.col = columns.at_column(line, goal);
+                if self.anchor.is_some() && columns.width(line) <= goal {
+                    // A selection takes the end of a shorter line too.
+                    p.col = line.len();
+                }
+                self.goal = Some(goal);
+                if keys.0 == 0 {
+                    shape = Lines;
+                } else if beyond && op.is_some() {
+                    self.pos = p;
+                    return Err("No more lines");
+                }
+            }
+            (0, b'+' | b'-' | b'G' | 13 | b'_' | b'H' | b'M' | b'L') | (b'g', b'g') => {
+                shape = Lines;
+                let edge = match keys.1 {
+                    b'-' => 1,
+                    b'+' | 13 => self.end(),
+                    b'_' if n > 1 => self.end(),
+                    _ => 0,
+                };
+                if p.row == edge {
+                    return Err("No more lines");
+                }
+                p.row = match keys.1 {
                     b'G' if count == 0 => self.end(),
                     b'g' | b'G' => n,
-                    b'k' | b'-' | 16 => p.row.saturating_sub(n),
+                    b'-' => p.row.saturating_sub(n),
                     b'_' => p.row.saturating_add(n - 1),
-                    b'H' => self.top.saturating_add(n - 1),
-                    b'L' => self.bottom().saturating_sub(n - 1),
+                    b'H' => self.top.saturating_add(n - 1).min(self.bottom()),
+                    b'L' => self.bottom().saturating_sub(n - 1).max(self.top),
                     b'M' => self.top + self.bottom().saturating_sub(self.top) / 2,
                     _ => p.row.saturating_add(n),
-                };
-                if !(1..=self.end()).contains(&p.row) {
-                    return Err("No more lines");
                 }
-                // POSIX vi Move Down defines the operator range as the
-                // starting line and the following count - 1 lines.
-                if op.is_some() && matches!(k, b'j' | b'+' | 10 | 13 | 14) {
-                    p.row -= 1;
-                }
-                if matches!(k, b'j' | b'k' | 10 | 14 | 16) {
-                    let columns = self.columns();
-                    let goal = self.goal.unwrap_or_else(|| columns.column(line, p.col));
-                    p.col = columns.at_column(self.line(p.row), goal);
-                    self.goal = Some(goal);
-                } else {
-                    p.col = first(self.line(p.row))
+                .clamp(1, self.end());
+                if keys.1 != b'_' || op != Some(b'y') {
+                    p.col = first(self.line(p.row));
                 }
             }
-            b'w' | b'W' | b'e' | b'E' | b'b' | b'B' => {
-                if self.editor.buffer.is_empty() {
-                    return Err("Empty buffer");
-                }
-                if matches!(k, b'b' | b'B') && p == Pos::new(1, 0) {
-                    return Err("Start of buffer");
-                }
-                if matches!(k, b'w' | b'W') {
-                    if op.is_none() && self.step(p, false).is_none() {
-                        return Err("End of buffer");
-                    }
-                    if op == Some(b'c') && n == 1 && self.kind(p, false) == Kind::Blank {
-                        return Ok((p, false, true));
-                    }
-                }
-                inclusive = matches!(k, b'e' | b'E');
-                for i in 0..n {
-                    let q = self.word(p, k, op, i + 1 == n);
-                    if q == p {
-                        break;
-                    }
-                    p = q;
-                }
+            (0, b'w' | b'W' | b'e' | b'E' | b'b' | b'B') | (b'g', b'e' | b'E') => {
+                (p, shape) = self.words(keys, n, op)?;
             }
-            b'n' | b'N' => {
-                p = self.search(&[], self.backward ^ (k == b'N'), n)?;
-                if op.is_some() {
-                    if p == self.pos {
-                        return Err("Empty motion");
-                    }
-                    let start = p.min(self.pos);
-                    let end = p.max(self.pos);
-                    if p == end && start.row < end.row && end.col <= first(self.line(end.row)) {
-                        whole = start.col <= first(self.line(start.row)) && end.col == 0;
-                        p = Pos::new(end.row - 1, self.line(end.row - 1).len());
-                    }
+            (0, b'n' | b'N') => {
+                let back = self.backward ^ (keys.1 == b'N');
+                let from = self.behind(p, back);
+                (p, shape) = self.search_from(from, &[], back, n)?;
+            }
+            (0 | b'g', b'*' | b'#') => {
+                let pattern = self.word_pattern(keys.0 == 0)?;
+                self.backward = keys.1 == b'#';
+                self.offset = Offset::default();
+                // The search starts at the word, not inside it.
+                let from = self.word_start();
+                if op.is_none() {
+                    self.pos = from;
                 }
+                p = self.search_from(from, &pattern, self.backward, n)?.0;
             }
             _ => return Err("Unknown motion"),
         }
-        Ok((p, whole, inclusive))
+        Ok((p, shape))
     }
-    pub fn search(&mut self, pattern: &[u8], back: bool, count: usize) -> Result<Pos> {
+
+    /// Where the word at or after the cursor on its line starts: one that * looks for.
+    fn word_start(&self) -> Pos {
+        let row = self.pos.row;
+        let line = self.line(row);
+        let kind = |col| self.kind(Pos::new(row, col), false);
+        let after = |wanted: &dyn Fn(Kind) -> bool| {
+            line[self.pos.col..]
+                .unit_indices()
+                .map(|(i, _)| self.pos.col + i)
+                .find(|&col| wanted(kind(col)))
+        };
+        let mut col = after(&|k| k > 1)
+            .or_else(|| after(&|k| k > 0))
+            .unwrap_or(self.pos.col);
+        while col > 0 && kind(prev(line, col)) == kind(col) {
+            col = prev(line, col);
+        }
+        Pos::new(row, col)
+    }
+
+    /// The pattern for the word under the cursor, and with `whole` for that word alone.
+    fn word_pattern(&self, whole: bool) -> Result<Vec<u8>> {
+        let Pos { row, col } = self.word_start();
+        let line = self.line(row);
+        let kind = self.kind(Pos::new(row, col), false);
+        if matches!(kind, BLANK | EMPTY) {
+            return Err("No word under the cursor");
+        }
+        let mut end = col;
+        while end < line.len() && self.kind(Pos::new(row, end), false) == kind {
+            end = next(line, end);
+        }
+        let mut pattern = Vec::new();
+        for &b in &line[col..end] {
+            let special: &[u8] = if self.editor.flag("magic") {
+                br"\/?.*$^~[]"
+            } else {
+                br"\/?$^"
+            };
+            if special.contains(&b) {
+                pattern.push(b'\\');
+            }
+            pattern.push(b);
+        }
+        if whole && kind > 1 {
+            // \< and \> are not between two scripts, as * is.
+            let bounded = |at: usize| self.kind(Pos::new(row, at), false) <= 1;
+            if col == 0 || bounded(prev(line, col)) {
+                pattern.splice(..0, *br"\<");
+            }
+            if end == line.len() || bounded(end) {
+                pattern.extend(br"\>");
+            }
+        }
+        Ok(pattern)
+    }
+
+    /// The line typed after / or ?: a pattern, and where from its match to go. Vim's
+    /// reference manual, search-offset.
+    pub(crate) fn search_line(
+        &mut self,
+        kind: u8,
+        mut line: &[u8],
+        mut n: usize,
+    ) -> Result<(Pos, Shape)> {
+        let mut kind = kind;
+        let mut from = self.behind(self.pos, kind == b'?');
+        loop {
+            let mut end = 0;
+            while end < line.len() && line[end] != kind {
+                end += if line[end] == b'\\' { 2 } else { 1 };
+            }
+            let end = end.min(line.len());
+            let pattern = &line[..end];
+            let mut rest = line.get(end + 1..).unwrap_or_default();
+            if end < line.len() || !pattern.is_empty() {
+                self.offset = Offset::parse(&mut rest)?;
+            }
+            self.backward = kind == b'?';
+            let found = self.search_from(from, pattern, self.backward, n)?;
+            match rest {
+                [b';', next @ (b'/' | b'?'), tail @ ..] => {
+                    (kind, line, from, n) = (*next, tail, found.0, 1);
+                }
+                [] => return Ok(found),
+                _ => return Err("Text after the search"),
+            }
+        }
+    }
+
+    /// Where a search starts. After an offset in lines, the whole line that it led to is
+    /// behind the search.
+    fn behind(&self, from: Pos, back: bool) -> Pos {
+        let line = self.line(from.row);
+        match self.offset {
+            Offset::Line(lines) if lines >= 0 && !back => {
+                Pos::new(from.row, prev(line, line.len()))
+            }
+            Offset::Line(lines) if lines <= 0 && back => Pos::new(from.row, 0),
+            _ => from,
+        }
+    }
+
+    /// Search with the last offset. A search goes on from its match, not from where the
+    /// offset led.
+    fn search_from(
+        &mut self,
+        from: Pos,
+        pattern: &[u8],
+        back: bool,
+        n: usize,
+    ) -> Result<(Pos, Shape)> {
+        self.unlit = false;
+        let re = self.editor.regex(pattern, None)?;
+        let offset = self.offset;
+        let found = self.search_with(&re, from, back, n)?;
+        let line = self.line(found.row);
+        let shift = |mut col: usize, n: isize| {
+            for _ in 0..n.unsigned_abs() {
+                col = if n < 0 {
+                    prev(line, col)
+                } else {
+                    next(line, col)
+                };
+            }
+            col
+        };
+        Ok(match offset {
+            Offset::Start(0) => (found, Exclusive),
+            Offset::Start(n) => (Pos::new(found.row, shift(found.col, n)), Exclusive),
+            Offset::End(n) => {
+                let hit = re.find_at_bytes(line, found.col).ok().flatten();
+                let end = hit.map_or(found.col, |hit| hit.end.max(next(line, hit.start)));
+                let last = prev(line, end);
+                (Pos::new(found.row, shift(last, n)), Inclusive)
+            }
+            Offset::Line(n) => {
+                let row = found.row.saturating_add_signed(n).clamp(1, self.end());
+                (Pos::new(row, 0), Lines)
+            }
+        })
+    }
+
+    /// Where the nth match of a pattern in a direction starts.
+    pub(crate) fn search_with(
+        &self,
+        re: &Regex,
+        mut p: Pos,
+        back: bool,
+        count: usize,
+    ) -> Result<Pos> {
         let wrap = self.editor.flag("wrapscan");
-        let re = self.editor.regex(pattern, false)?;
-        let mut p = self.pos;
         for _ in 0..count {
             let mut found = None;
             let mut row = p.row;
@@ -663,10 +1088,13 @@ impl Visual {
                     if back && visit == 0 && hit.start >= p.col {
                         break;
                     }
-                    if !back && visit == self.end() && hit.start >= p.col {
+                    if !back && visit == self.end() && hit.start > p.col {
                         break;
                     }
-                    if row != p.row || hit.start != p.col {
+                    // A match at the cursor is found last, after all the others. The end
+                    // of a line is where its last character is.
+                    let last = hit.start == line.len() && prev(line, hit.start) == p.col;
+                    if visit > 0 || hit.start != p.col && !last {
                         found = Some(Pos::new(row, hit.start));
                         if !back {
                             break;
@@ -713,46 +1141,42 @@ mod tests {
         v
     }
 
+    fn go(v: &mut Visual, key: u8, count: usize) -> Pos {
+        v.motion((0, key), count, None).unwrap().0
+    }
+
     #[test]
-    fn stage3_worker_motion_pair() {
+    fn a_pair_is_found_past_malformed_bytes() {
         let mut v = visual(&[b" \xff(a(", b")b) "]);
         assert_eq!(
-            v.motion(b'%', 0, Some(b'd')),
-            Ok((Pos::new(2, 2), true, true))
+            v.motion((0, b'%'), 0, Some(b'd')),
+            Ok((Pos::new(2, 2), Inclusive))
         );
         v.pos = Pos::new(2, 2);
-        assert_eq!(v.motion(b'%', 0, None).unwrap().0, Pos::new(1, 2));
+        assert_eq!(go(&mut v, b'%', 0), Pos::new(1, 2));
     }
 
     #[test]
-    fn stage3_worker_motion_boundaries() {
-        let mut v = visual(&[b"A?)  B", b"", b"", b"  C", b"{", b"end"]);
-        assert_eq!(v.motion(b')', 0, None).unwrap().0, Pos::new(1, 5));
-        assert_eq!(v.motion(b'}', 2, None).unwrap().0, Pos::new(5, 0));
-        v.pos = Pos::new(6, 0);
-        assert_eq!(v.motion(b'[', 0, None).unwrap().0, Pos::new(5, 0));
-    }
-
-    #[test]
-    fn stage3_worker_motion_scroll() {
+    fn scrolling_keeps_the_cursor_on_the_screen() {
         let mut v = visual(&[b"a", b" b", b"c", b"d", b"e", b"f"]);
         v.frame(5, 40, None);
-        v.pos = v.motion(5, 1, None).unwrap().0;
+        v.pos = go(&mut v, 5, 1);
         assert_eq!((v.top, v.pos), (2, Pos::new(2, 0)));
-        assert_eq!(v.motion(b'M', 0, None).unwrap().0, Pos::new(3, 0));
-        assert_eq!(v.motion(b'L', 2, None).unwrap().0, Pos::new(4, 0));
+        assert_eq!(go(&mut v, b'M', 0), Pos::new(3, 0));
+        assert_eq!(go(&mut v, b'L', 2), Pos::new(4, 0));
     }
 
     #[test]
-    fn stage3_worker_motion_columns() {
+    fn a_column_counts_the_cells_of_a_tab() {
         let mut v = visual(&[b"a\t\xff"]);
         v.editor
             .command(b"set tabstop=4", &mut &b""[..], &mut Vec::new())
             .unwrap();
-        assert_eq!(v.motion(b'|', 5, None).unwrap().0, Pos::new(1, 2));
+        assert_eq!(go(&mut v, b'|', 5), Pos::new(1, 2));
         v.editor
             .command(b"set list", &mut &b""[..], &mut Vec::new())
             .unwrap();
-        assert_eq!(v.frame(3, 40, None).0[0], b"a^I\xff$");
+        // Vim shows <ff> for the byte.
+        assert_eq!(v.frame(3, 40, None).0[0], b"a^I<ff>$");
     }
 }

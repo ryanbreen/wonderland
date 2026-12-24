@@ -3,25 +3,129 @@
 zipinfo \- list names and attributes in a ZIP archive
 .SH SYNOPSIS
 .B zipinfo
-[ \-12smlhtTzC ] archive [ pattern ... ] [ \-x pattern ... ]
+.RB [ \-12smlhtzCTUW ]
+.I archive
+.RI [ pattern ...]
+.RB [ \-x
+.IR pattern ...]
+.br
+.B unzip \-Z
+.RB [ \-12smlhtzCTUW ]
+.I archive
+.RI [ pattern ...]
 .SH DESCRIPTION
-List members in directory order. Quote patterns so the shell leaves them intact.
-After \-x, matching names are left out. Use \-C to fold ASCII case.
+List members in the order of the archive's directory. The archive is found as in
+.BR unzip (1):
+.I .zip
+is added to a name that does not exist, and a pattern stands for all archives that it matches.
+Quote patterns so the shell leaves them intact. Those behind
+.B \-x
+leave members out.
+.PP
+A line has the permissions, the version and the system of the program that made the member, its size, two
+letters, the method, the date, and the name. The first letter is
+.B t
+for text or
+.B b
+for binary, and uppercase if the member is encrypted. The second one is
+.B l
+for a local header without sizes,
+.B x
+for extra fields,
+.B X
+for both, and a dash for neither. The permissions look as they do on the system that the member comes from.
 .SH OPTIONS
 .TP
-.B \-1, \-2
-Print names only. With \-2, explicit summary switches also work.
+.B \-1
+Print names only.
 .TP
-.B \-s, \-m, \-l
-Select a short listing, add a percentage, or include compressed sizes.
+.B \-2
+Print names, and also what
+.BR \-h ,
+.BR \-t ,
+and
+.B \-z
+ask for.
 .TP
-.B \-h, \-t
-Show the archive header or totals. Combine with a listing switch to include members.
+.B \-s
+Print a line as above. This is the default, with the header and the totals if there are no patterns.
 .TP
-.B \-T
-Write sortable dates with seconds.
+.B \-m
+Add how much smaller the data are, in percent.
+.TP
+.B \-l
+Add the compressed size.
+.TP
+.B \-h
+Show the archive's name, size, and number of members. Alone, it leaves out the members.
+.TP
+.B \-t
+Show how many members there are, their sizes, and the ratio. Alone, it leaves out the members.
 .TP
 .B \-z
-Include the archive comment.
+Include the archive's comment.
+.TP
+.B \-T
+Write dates as digits that can be sorted, with seconds.
+.TP
+.B \-C
+Ignore case in patterns, for ASCII letters.
+.TP
+.B \-W
+Let * and ? in patterns match no slash. Two stars do.
+.TP
+.BR \-U ", " \-UU
+Show characters outside ASCII as #U and hexadecimal digits, or ignore the names that an archive has in
+Unicode beside the others.
+.TP
+.BI \-x " pattern\fR ..."
+Leave out what these patterns match. This goes behind the archive.
+.PP
+A dash in front of a letter turns the option off, as in
+.BR \-s\-t .
+.SH ENVIRONMENT
+.TP
+.BR ZIPINFO ", " ZIPINFOOPT
+Options that go before the ones on the command line. The second counts if the first is not set or
+empty. Quotes hold words together.
+.SH LIMITS
+The options
+.BR \-v ,
+which describes every field of an archive,
+.BR \-M ,
+.BR \-O ,
+and
+.B \-I
+are refused. Names keep the bytes that the archive has, whatever its system or the locale. The permissions
+of members from Theos look like those of Unix.
+.PP
+A directory may take up to 16 MiB and have up to 131072 members, and an archive on standard input may have
+256 MiB.
+.SH EXAMPLES
+.EX
+zipinfo docs.zip
+zipinfo \-1 docs.zip '*.txt'
+zipinfo \-ht docs.zip
+.EE
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+There were warnings, or the archive has no members.
+.TP
+.BR 2 ", " 3
+The archive is damaged.
+.TP
+.B 9
+There is no such archive, or it is none.
+.TP
+.B 10
+The command line can not be used.
+.TP
+.B 11
+No member matches, or the archive is not the last part of one in several parts.
 .SH SEE ALSO
-zip(1), unzip(1)
+.BR unzip (1),
+.BR zip (1)

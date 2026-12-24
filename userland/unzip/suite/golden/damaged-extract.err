@@ -1,0 +1,5 @@
+   skipping: method                  `PPMd' method not supported
+ bad CRC e6c1c582  (should be 00000bad)
+
+  error:  invalid compressed data to inflate
+   skipping: locked                  unable to get password

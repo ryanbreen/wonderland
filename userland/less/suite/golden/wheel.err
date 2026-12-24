@@ -1,1 +1,1 @@
-{prog}: --wheel-lines: terminal mouse reports are unavailable
+The --wheel-lines option is not supported

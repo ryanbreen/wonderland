@@ -1,0 +1,11 @@
+Archive:  z.zip
+arch
+ive^[[1m end
+ Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
+--------  ------  ------- ---- ---------- ----- --------  ----
+       5  Stored        5   0% 2020-02-03 04:05 e6c1c582  x
+one
+two	x^[[2K
+       9  Stored        9   0% 2020-02-03 04:05 b403d2c2  last
+--------          -------  ---                            -------
+      14               14   0%                            2 files

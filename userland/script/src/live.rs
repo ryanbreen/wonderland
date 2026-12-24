@@ -1,6 +1,6 @@
 //! Live input replay shares the recorder's PTY boundary. Only I records
 //! become keystrokes, even if an output record looks like a command.
-use crate::platform;
+use crate::{platform, shell};
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -10,12 +10,11 @@ use bu_sys::{
     terminal::{cc, lflag, TCSANOW},
 };
 use std::{
-    env,
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, BufReader, Read, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
-    process::{Command, ExitCode},
+    process::ExitCode,
     time::{Duration, Instant},
 };
 const OPTIONS: &[Spec] = &[
@@ -257,8 +256,8 @@ fn run(args: &[OsString], version: &str) -> Result<(), Failure> {
         attrs.c_lflag &= !lflag::ECHO
     }
     bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &attrs)?;
-    let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
-    let mut cmd = Command::new(&shell);
+    let shell = shell::name();
+    let mut cmd = shell::command(&shell);
     if let Some(c) = command {
         cmd.arg("-c").arg(c);
     } else {
@@ -274,15 +273,20 @@ fn run(args: &[OsString], version: &str) -> Result<(), Failure> {
     out.write_all(command.unwrap_or(&shell).as_bytes())?;
     writeln!(out, ".")?;
     out.flush()?;
-    let mut child = cmd.spawn()?;
+    let started = cmd.spawn();
     drop(cmd);
-    let result = replay.pump(&mut master, attrs.c_cc[cc::VEOF], &mut out);
-    drop(master);
-    if result.is_err() && child.try_wait()?.is_none() {
-        let _ = child.kill();
+    match started {
+        Ok(mut child) => {
+            let result = replay.pump(&mut master, attrs.c_cc[cc::VEOF], &mut out);
+            drop(master);
+            if result.is_err() && child.try_wait()?.is_none() {
+                let _ = child.kill();
+            }
+            child.wait()?;
+            result?;
+        }
+        Err(e) => out.write_all(&shell::failure("scriptlive", &shell, &e))?,
     }
-    child.wait()?;
-    result?;
     Ok(writeln!(out, "\n>>> scriptlive: done.")?)
 }
 /// scriptlive; `version` is the command's own.

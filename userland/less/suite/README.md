@@ -8,13 +8,15 @@ commands `+G` and `+F` share the single initial-command entry in the full
 list. The end-of-options delimiter has its own entry and a dash-leading
 operand in the files case.
 
-Of the 90 entries, the 81 below cover interactive paging. Help, version,
-pipe logging (`-o`, `-O`), persisted marks (`--save-marks`) and preprocessor
-exit warnings (`--show-preproc-errors`) are outside the count. The other
-three entries have explicit errors. The compiled-keys case loads the binary
-format observed with lesskey 668 through bcapture. Terminal mouse reports are unavailable for
-`--mouse`, `--MOUSE` and `--wheel-lines`. The manual cases lesskey,
-compiled-file, mouse, reverse-mouse, and wheel cover missing key files and mouse errors.
+Of the 90 entries, the 81 below cover interactive paging. Help and version are outside the count.
+The other seven are missing: pipe logging (`-o`, `-O`), saved marks (`--save-marks`), warnings about the
+preprocessor (`--show-preproc-errors`), and the mouse (`--mouse`, `--MOUSE`, `--wheel-lines`). less says so and
+goes on. The manual cases mouse, reverse-mouse, and wheel record that. The compiled-keys case loads the binary
+format observed with lesskey 668 through bcapture.
+
+[less(1)](../../man/pages/man1/less.1) lists what else is missing under LIMITS. Our page for `h` is in our own
+words, so no case shows it. The case help-files opens other files from it. After `:e` there, the original
+counts its page as one of the files, and goes back to it with `:p`. Ours does not.
 
 The tables link options to scripted steps in [manifest.json](manifest.json).
 The screen, cursor, terminal attributes and exit results come from
@@ -25,6 +27,22 @@ particular the follow-name case changes the interrupt key on a static
 file, and pipe-close uses a finite input. The [host PTY cases](../tests/pager.py)
 also replace a followed file with another of the same length and check
 non-UTF-8 bytes in the initial search, prompt and file name.
+
+## Commands and mistakes
+
+| What | Cases |
+| --- | --- |
+| Changing and showing options with `-`, `--`, `_`, `__`, `-+`, and `-!` | option-letters, option-values, option-names, option-search, option-faults |
+| Options that are not there, or whose value is wrong | option-unknown, option-width, option-number, option-missing, option-notice |
+| An option after the first file | operands |
+| Key files with mistakes, and the names of their actions | keys-fault, keys-content, keys-absent, lesskey, compiled-file, keys-actions |
+| Moving by percent, past the end, and with other names of the keys | percent, beyond, more-names |
+| `=`, `:f`, and `^G` | info |
+| Marks, in other files too | marks |
+| `:n`, `:p`, `:x`, `:d`, and `:e`, with files that do not open | list, list-absent, examine, absent-first, device, device-forced |
+| The same commands after a pipe, and on the page of `h` | pipe-again, pipe-stays, help-files |
+| Shifting long lines, and where a match lands | ruler, ruler-folded |
+| Hiding matches, searches that find nothing, and searches across files | matches, matches-none, matches-files |
 
 ## Prompts and display
 
@@ -99,6 +117,6 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 
 Text key bindings follow [lesskey(1) 668](https://manpages.debian.org/trixie/less/lesskey.1.en.html).
 The pager supports bindings to its own actions, including sequences and
-extra input. Unsupported action names produce an error. The tag reader
+extra input. The tag reader
 accepts traditional tab-separated ctags records with line numbers or
 delimited searches. It does not execute editor commands from a tags file.

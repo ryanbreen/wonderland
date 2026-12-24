@@ -1,0 +1,3 @@
+error:  expected central file header signature not found (file #3).
+  (please check that you have transferred or created the zipfile in the
+  appropriate BINARY mode and that you have compiled UnZip properly)
