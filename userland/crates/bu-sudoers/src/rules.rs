@@ -6,7 +6,7 @@ use super::{
 };
 use std::{
     ffi::{OsStr, OsString},
-    fs,
+    fs, io,
     net::IpAddr,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
@@ -168,7 +168,7 @@ pub struct Policy {
     /// The name of this host, which host lists are matched with.
     pub host: Vec<u8>,
     /// The addresses and the network masks of this host's interfaces, for
-    /// host lists that have addresses.
+    /// host lists that have addresses. `find_networks` fills it in.
     pub networks: Vec<(IpAddr, IpAddr)>,
     /// Whether a host list has an address.
     pub addressed: bool,
@@ -437,6 +437,15 @@ fn file_like(pattern: &[u8], file: &[u8]) -> bool {
 }
 
 impl Policy {
+    /// Find the networks of this host, if a host list has an address. Without
+    /// them no address matches, so whoever acts on the policy needs this first.
+    pub fn find_networks(&mut self) -> io::Result<()> {
+        if self.addressed {
+            self.networks = bu_sys::networks()?;
+        }
+        Ok(())
+    }
+
     /// The rules for this caller on this host, in order.
     pub fn entries<'a>(&'a self, caller: &'a Person) -> impl Iterator<Item = &'a Spec> {
         self.specs.iter().filter(|spec| {

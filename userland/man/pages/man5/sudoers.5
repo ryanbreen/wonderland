@@ -132,7 +132,7 @@ The target where the caller names none, and that of a rule without RUNAS. The de
 Keep the caller's supplementary groups, as \-P does. Off by default.
 .TP
 .B umask
-The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask leaves the caller's umask as it is.
+The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask and 0777 leave the caller's umask as it is.
 .TP
 .B umask_override
 Use the umask setting alone. Off by default.
@@ -159,7 +159,7 @@ The directory in which sudo notes who has had the lecture. It, and every directo
 Run every command as with the NOEXEC tag, unless a rule has EXEC. Off by default.
 .TP
 .B sudoedit_checkdir
-Let sudoedit refuse a file in a directory that the caller can write. On by default. Turning it off lets callers make sudoedit write to any file that the target can write.
+Let sudoedit refuse a file in a directory that the caller can write or owns. On by default. Turning it off lets callers make sudoedit write to any file that the target can write.
 .TP
 .B sudoedit_follow
 Let sudoedit follow symbolic links, as the FOLLOW tag does. Off by default.

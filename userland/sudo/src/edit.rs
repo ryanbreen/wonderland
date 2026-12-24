@@ -4,18 +4,21 @@
 //! The files are opened with the target's rights, and the copies with the
 //! caller's. A path is walked from the root one directory at a time, relative
 //! to the open directory before it, so nothing that moves meanwhile leads
-//! anywhere else. In a directory that the caller can write, a name can be
-//! replaced by the caller at any moment, so no link is followed there and no
-//! file is edited there.
+//! anywhere else. In a directory that the caller can write, or that belongs to
+//! the caller, a name can be replaced by the caller at any moment, so no link is
+//! followed there and no file is edited there.
 use super::*;
 use bu_sudoers::{editor, Editor};
 use bu_sys::{process, Entry, OpenFlags};
 use std::{
     collections::VecDeque,
-    io::{Read, Seek, SeekFrom},
+    io::{
+        ErrorKind::{QuotaExceeded, StorageFull},
+        Read, Seek,
+    },
     os::unix::{
         ffi::OsStringExt,
-        fs::{MetadataExt, OpenOptionsExt},
+        fs::{fchown, MetadataExt, OpenOptionsExt},
     },
     time::SystemTime,
 };
@@ -38,7 +41,7 @@ enum As {
 enum Bar {
     /// It is a symbolic link.
     Link,
-    /// The caller can write its directory.
+    /// The caller can change its directory.
     Writable,
     /// The caller can write none of the directories for the copies.
     Nowhere,
@@ -94,11 +97,36 @@ struct Draft {
     first: State,
 }
 
+/// Where a file is: its open directory, the path of that without a link, and
+/// the name there.
+struct Spot {
+    directory: File,
+    above: PathBuf,
+    name: OsString,
+}
+impl Spot {
+    fn entry(&self) -> Entry<'_> {
+        Entry {
+            parent: Some(&self.directory),
+            name: Path::new(&self.name),
+        }
+    }
+    fn path(&self) -> PathBuf {
+        self.above.join(&self.name)
+    }
+}
+
+/// A copy of what a file holds, or is to hold, while sudoedit writes into it.
+struct Spare {
+    file: File,
+    spot: Spot,
+}
+
 struct Work<'a> {
     /// With the IDs and the groups that this process started with.
     caller: Account,
     target: &'a Account,
-    /// Whether directories that the caller can write are a bar.
+    /// Whether directories that the caller can change are a bar.
     check: bool,
     follow: bool,
     /// For files that did not exist.
@@ -138,17 +166,23 @@ impl Work<'_> {
         done
     }
 
-    fn caller_can_write(&self, directory: &File) -> bool {
+    /// Whether the caller can change what is in a directory. The owner of one can
+    /// always take the right to, whatever its mode says now.
+    fn caller_can_change(&self, directory: &File) -> bool {
         let here = Entry {
             parent: Some(directory),
             name: Path::new("."),
         };
-        self.check && self.caller.uid != 0 && self.with(As::Caller, || here.is_writable())
+        let owner = || directory.metadata().map(|meta| meta.uid());
+        self.check
+            && self.caller.uid != 0
+            && (owner().map_or(true, |uid| uid == self.caller.uid)
+                || self.with(As::Caller, || here.is_writable()))
     }
 
     /// Find the directory of a file and its name there. Links are read here
     /// and not by the system, so that their targets get the same checks.
-    fn locate(&self, path: &Path) -> Result<(File, OsString), Bar> {
+    fn locate(&self, path: &Path) -> Result<Spot, Bar> {
         let split = |text: &OsStr| {
             let mut parts: Vec<OsString> = text
                 .as_bytes()
@@ -170,6 +204,7 @@ impl Work<'_> {
             .pin_directory()
         };
         let mut directory = self.with(As::Target, start)?;
+        let mut above = PathBuf::from("/");
         let mut parts = VecDeque::from(split(path.as_os_str()));
         let mut links = 0;
         loop {
@@ -180,7 +215,7 @@ impl Work<'_> {
             };
             let last = parts.is_empty();
             // The name itself can be a link as well, so this comes first.
-            if last && self.caller_can_write(&directory) {
+            if last && self.caller_can_change(&directory) {
                 return Err(Bar::Writable);
             }
             let link = match self.with(As::Target, || entry.status()) {
@@ -196,33 +231,36 @@ impl Work<'_> {
                 if links > LINKS {
                     return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP).into());
                 }
-                if !last && self.caller_can_write(&directory) {
+                if !last && self.caller_can_change(&directory) {
                     return Err(io::Error::from_raw_os_error(ENOTDIR).into());
                 }
                 let to = self.with(As::Target, || entry.read_link(4096))?;
                 let to = OsString::from_vec(to);
                 if to.as_bytes().starts_with(b"/") {
                     directory = self.with(As::Target, start)?;
+                    above = "/".into();
                 }
                 for part in split(&to).into_iter().rev() {
                     parts.push_front(part);
                 }
             } else if last {
-                return Ok((directory, name));
+                return Ok(Spot {
+                    directory,
+                    above,
+                    name,
+                });
             } else {
                 let next = self.with(As::Target, || entry.pin_directory_nofollow())?;
                 directory = next;
+                above.push(&name);
             }
         }
     }
 
     /// Copy a file for the editor. One that does not exist gets an empty copy.
     fn draft(&self, path: &Path) -> Result<Draft, Bar> {
-        let (directory, name) = self.locate(path)?;
-        let entry = Entry {
-            parent: Some(&directory),
-            name: Path::new(&name),
-        };
+        let spot = self.locate(path)?;
+        let entry = spot.entry();
         let old = self.with(As::Target, || {
             match entry.status() {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -286,9 +324,9 @@ impl Work<'_> {
         })
     }
 
-    /// Write a copy back if the editor changed it. The answer is whether that
-    /// went as it should.
-    fn install(&self, draft: &Draft) -> bool {
+    /// Write a copy back if the editor changed it, and if it is `whole`. The
+    /// answer is whether that went as it should.
+    fn install(&self, draft: &Draft, whole: bool) -> bool {
         let path = draft.path.as_os_str().as_bytes();
         let open = || {
             let copy = Entry {
@@ -324,6 +362,11 @@ impl Work<'_> {
             self.discard(&draft.copy);
             return true;
         }
+        if !whole {
+            say(&[path, b" left unmodified"]);
+            self.keep(draft);
+            return false;
+        }
         if now.size == 0 && draft.old.as_ref().is_some_and(|old| old.size > 0) && !confirmed(path) {
             say(&[b"not overwriting ", path]);
             self.discard(&draft.copy);
@@ -351,63 +394,192 @@ impl Work<'_> {
     }
 
     /// Write into the file itself, which keeps its owner, mode, and other
-    /// names. What it grows by comes first, so that a full disk leaves the old
-    /// contents.
+    /// names. Any write can run out of room, on a file system that copies on
+    /// write even one that makes nothing longer. So the old contents and the new
+    /// ones go to files next to it first. Without room for them the file stays as
+    /// it is, and later the old ones can be put back.
     fn write(&self, draft: &Draft, copy: &mut File, size: u64) -> Result<(), Bar> {
-        let (directory, name) = self.locate(&draft.path)?;
-        let entry = Entry {
-            parent: Some(&directory),
-            name: Path::new(&name),
-        };
+        let spot = self.locate(&draft.path)?;
+        let entry = spot.entry();
         let Some(old) = &draft.old else {
             let mask = bu_sys::replace_umask(self.umask);
-            let made = self.with(As::Target, || entry.create_new(0o666));
+            let made = self.with(As::Target, || entry.create_new(0o644));
             bu_sys::replace_umask(mask);
-            let mut file = made?;
-            let written = io::copy(copy, &mut file).and_then(|_| file.sync_all());
+            let file = made?;
+            let written = overwrite(&file, copy, size);
             if written.is_err() {
                 let _ = self.with(As::Target, || entry.remove(false));
             }
             return Ok(written?);
         };
         let file = self.with(As::Target, || entry.open_write_nofollow())?;
-        if State::of(&file)? != *old {
+        let source = self.with(As::Target, || entry.open_read_nofollow())?;
+        if State::of(&file)? != *old || State::of(&source)? != *old {
             return Err(Bar::Changed);
         }
-        self.with(As::Target, || overwrite(&file, old.size, copy, size))?;
-        Ok(())
+        if old.size == 0 {
+            // There is nothing to lose. The files of /proc look like that.
+            let written = self.with(As::Target, || overwrite(&file, copy, size));
+            if written.is_err() {
+                let _ = file.set_len(0);
+            }
+            return Ok(written?);
+        }
+        let here = |from: &File, size| {
+            self.with(As::Target, || {
+                let directory = spot.directory.try_clone()?;
+                spare(from, size, directory, &spot.above, &spot.name)
+            })
+        };
+        let (saved, new) = match here(&source, old.size) {
+            Ok(saved) => match here(copy, size) {
+                Ok(new) => (saved, Some(new)),
+                Err(e) => {
+                    self.forget(saved);
+                    return Err(e.into());
+                }
+            },
+            Err(e) if matches!(e.kind(), StorageFull | QuotaExceeded) => return Err(e.into()),
+            // The target cannot make files there.
+            Err(_) => (self.elsewhere(&source, old.size, &spot.name)?, None),
+        };
+        // Within one file system, such a copy can share the room with its source.
+        let from = new.as_ref().map_or(&*copy, |new| &new.file);
+        let written = self.with(As::Target, || overwrite(&file, from, size));
+        let beside = new.is_some();
+        new.into_iter().for_each(|new| self.forget(new));
+        if written.is_ok() {
+            self.forget(saved);
+        } else {
+            self.restore(saved, beside, &file, old.size, &spot);
+        }
+        Ok(written?)
+    }
+
+    /// Save the old contents of a file in the first of the usual places that will
+    /// do.
+    fn elsewhere(&self, from: &File, size: u64, name: &OsStr) -> io::Result<Spare> {
+        let mut why = io::Error::from(io::ErrorKind::NotFound);
+        for place in TEMPORARY.map(Path::new) {
+            let place_entry = Entry {
+                parent: None,
+                name: place,
+            };
+            let made = self.with(As::Target, || {
+                spare(from, size, place_entry.pin_directory()?, place, name)
+            });
+            match made {
+                Ok(saved) => return Ok(saved),
+                Err(e) => why = e,
+            }
+        }
+        Err(why)
+    }
+
+    /// Give a file its old contents back after a write that failed. If there is no
+    /// room for them in the file itself, the saved ones from `beside` it take its
+    /// place.
+    fn restore(&self, saved: Spare, beside: bool, file: &File, size: u64, spot: &Spot) {
+        // What is in the file now can take up the room that they need.
+        let back = [size, 0].iter().any(|&rest| {
+            let put_back = || {
+                file.set_len(rest)?;
+                file.sync_all()?;
+                overwrite(file, &saved.file, size)
+            };
+            self.with(As::Target, put_back).is_ok()
+        });
+        if back {
+            return self.forget(saved);
+        }
+        let replace = || -> io::Result<bool> {
+            if !beside {
+                return Err(io::ErrorKind::CrossesDevices.into());
+            }
+            let meta = file.metadata()?;
+            fchown(&saved.file, Some(meta.uid()), Some(meta.gid()))?;
+            let mode = fs::Permissions::from_mode(meta.mode() & 0o7777);
+            saved.file.set_permissions(mode)?;
+            saved.file.sync_all()?;
+            self.with(As::Target, || saved.spot.entry().rename(&spot.entry()))?;
+            Ok(meta.nlink() > 1)
+        };
+        let path = spot.path();
+        let path = path.as_os_str().as_bytes();
+        match replace() {
+            Ok(false) => say(&[path, b" has its old contents, in a new file"]),
+            Ok(true) => say(&[
+                path,
+                b" has its old contents, in a new file, and its other names have damaged ones",
+            ]),
+            Err(_) => say(&[
+                path,
+                b" is damaged, and its old contents are in ",
+                saved.spot.path().as_os_str().as_bytes(),
+            ]),
+        }
+    }
+    fn forget(&self, spare: Spare) {
+        if let Err(e) = self.with(As::Target, || spare.spot.entry().remove(false)) {
+            say(&[
+                b"unable to remove ",
+                spare.spot.path().as_os_str().as_bytes(),
+                b": ",
+                bu_diag::file_error(&e).as_bytes(),
+            ]);
+        }
     }
 }
 
 /// ENOTDIR in errno(3), on every system here.
 const ENOTDIR: i32 = 20;
 
-fn overwrite(mut file: &File, old: u64, copy: &mut File, size: u64) -> io::Result<()> {
-    if size > old {
-        let mut grow = || {
-            copy.seek(SeekFrom::Start(old))?;
-            file.seek(SeekFrom::Start(old))?;
-            io::copy(copy, &mut file)?;
-            file.sync_all()
-        };
-        if let Err(e) = grow() {
-            file.set_len(old)?;
-            return Err(e);
-        }
-    }
-    copy.rewind()?;
+/// Give a file the first `size` bytes of another one. Fewer are an error.
+fn overwrite(mut file: &File, mut from: &File, size: u64) -> io::Result<()> {
+    from.rewind()?;
     file.rewind()?;
-    io::copy(&mut copy.take(old.min(size)), &mut file)?;
-    if size < old {
+    if io::copy(&mut from.take(size), &mut file)? < size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if file.metadata()?.len() > size {
         file.set_len(size)?;
     }
     file.sync_all()
 }
 
+/// Make a copy in a directory that is named after a file.
+fn spare(from: &File, size: u64, directory: File, above: &Path, name: &OsStr) -> io::Result<Spare> {
+    // Programs that read every file of a directory, or each with a certain
+    // extension, leave out a name like this one.
+    let name = name.as_bytes();
+    let name = &name[..name.len().min(LONGEST - 10)];
+    let spot = Spot {
+        directory,
+        above: above.into(),
+        name: OsString::from_vec([b".", name, b".", &random()?[..]].concat()),
+    };
+    let entry = spot.entry();
+    let made = entry.create_new(0o600)?;
+    match overwrite(&made, from, size).and_then(|()| entry.open_read_nofollow()) {
+        Ok(file) => Ok(Spare { file, spot }),
+        Err(e) => {
+            let _ = entry.remove(false);
+            Err(e)
+        }
+    }
+}
+
+/// What makes a new name one that nobody has guessed.
+fn random() -> io::Result<[u8; 8]> {
+    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut random = [0; 8];
+    bu_sys::random_bytes(&mut random)?;
+    Ok(random.map(|byte| LETTERS[usize::from(byte) % LETTERS.len()]))
+}
+
 /// Make a new file named after another one, as whoever calls this. The random
 /// part comes before the extension, which tells editors what the text is.
 fn temporary(path: &Path) -> io::Result<Option<(PathBuf, File)>> {
-    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let name = path.file_name().unwrap_or(OsStr::new("file")).as_bytes();
     let dot = name.iter().rposition(|&b| b == b'.').filter(|&at| at > 0);
     let (stem, end) = name.split_at(dot.unwrap_or(name.len()));
@@ -418,10 +590,7 @@ fn temporary(path: &Path) -> io::Result<Option<(PathBuf, File)>> {
     let dot: &[u8] = if dot.is_some() { b"" } else { b"." };
     for directory in TEMPORARY {
         for _ in 0..100 {
-            let mut random = [0; 8];
-            bu_sys::random_bytes(&mut random)?;
-            let random = random.map(|byte| LETTERS[usize::from(byte) % LETTERS.len()]);
-            let name = OsString::from_vec([stem, dot, &random, end].concat());
+            let name = OsString::from_vec([stem, dot, &random()?, end].concat());
             let path = Path::new(directory).join(name);
             let mut options = File::options();
             options.read(true).write(true).create_new(true).mode(0o600);
@@ -471,6 +640,7 @@ impl Call<'_> {
         let mut caller = self.caller.account.clone();
         caller.gid = bu_sys::real_gid();
         caller.groups = session::groups();
+        let umask = self.umask(umask);
         let whole = group.clone();
         self.regroup(&mut target.account, group);
         let work = Work {
@@ -478,7 +648,7 @@ impl Call<'_> {
             target: &target.account,
             check: self.defaults.sudoedit_checkdir,
             follow: permit.follow,
-            umask: umask | self.defaults.umask.unwrap_or(0),
+            umask,
         };
         let editor = work.with(As::Caller, || self.editor())?;
         let command = [
@@ -522,13 +692,13 @@ impl Call<'_> {
             drafts.iter().for_each(|draft| work.discard(&draft.copy));
             fail(&[b"run the editor: ", e.to_string().as_bytes()])
         })?;
+        // An editor that a signal ended, maybe one of its own as at the limit
+        // for the size of a file, can have written half of a copy. A shell
+        // tells it by a status above 128.
+        let whole = told.is_none() && end.is_ok_and(|code| code <= 128);
         let mut good = true;
         for draft in &drafts {
-            match told {
-                // Nobody has said that the edit is complete.
-                Some(_) => work.keep(draft),
-                None => good &= work.install(draft),
-            }
+            good &= work.install(draft, whole);
         }
         self.tell(Matter::Ended(end), None);
         match (end, told) {

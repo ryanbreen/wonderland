@@ -1,8 +1,8 @@
 //! Stay behind while a child runs, and pass on to it what sudo is told.
 use super::*;
 use bu_sys::{
-    launch::wait_signal,
-    signal::{sigmask, SIGALRM, SIGCHLD, SIGCONT, SIGUSR1, SIGUSR2},
+    handlers::sender,
+    signal::{SIGALRM, SIGCHLD, SIGCONT, SIGUSR1, SIGUSR2},
     Signal, SignalSet,
 };
 use std::os::unix::process::ExitStatusExt;
@@ -11,41 +11,48 @@ use std::os::unix::process::ExitStatusExt;
 /// signal that told sudo itself to end meanwhile.
 pub type Outcome = (Result<u8, i32>, Option<i32>);
 
+/// The signals that go on to the child, unless the caller ignores them.
+const RELAYED: [i32; 7] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM];
+
 /// Run `work` in a child, with the signal handling of this process as it was,
 /// and wait for its end.
 pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
-    // The keys of a terminal signal the child too.
-    let keys = [SIGINT, SIGQUIT];
-    let typed = job::terminal().is_some();
-    let ignored = Held::set(if typed { &keys } else { &[] }, Sigaction::ignore())?;
-    // An inherited SIG_IGN would reap the child before its status is read.
-    let reaped = Held::set(&[SIGCHLD], Sigaction::default_action())?;
-    let mut watched = vec![SIGCHLD, SIGHUP, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM];
-    watched.extend(keys.iter().filter(|_| !typed));
-    let mut set = SignalSet::default();
-    for signal in watched.iter().filter_map(|&sig| Signal::from_number(sig)) {
-        set.insert(signal);
+    let mut watched = SignalSet::default();
+    for &sig in RELAYED.iter().chain(&[SIGCHLD]) {
+        if let Some(signal) = Signal::from_number(sig) {
+            watched.insert(signal);
+        }
     }
-    let mask = set.block()?;
+    let mask = watched.block()?;
+    // An inherited SIG_IGN would reap the child before its status is read.
+    let mut held = Held::set(&[SIGCHLD], Sigaction::counted())?;
+    let relayed = held.add_unless_ignored(&RELAYED, Sigaction::counted_with_sender())?;
+    let counts = relayed.iter().map(|&sig| (sig, caught(sig))).collect();
     let child = match shell::fork()? {
         Fork::Child => {
-            drop((ignored, reaped));
+            drop(held);
             let _ = mask.restore();
             std::process::exit(work().into())
         }
         Fork::Parent(pid) => pid,
     };
-    let outcome = supervise(child, &watched);
-    drop((ignored, reaped));
+    let outcome = supervise(child, counts, || mask.suspend_without(watched));
+    drop(held);
     mask.restore()?;
     outcome
 }
 
 /// Wait for the child. When it stops, stop too, so that the caller's shell sees
-/// a stopped job.
-fn supervise(child: i32, watched: &[i32]) -> io::Result<Outcome> {
-    let mask = watched.iter().fold(0, |bits, &sig| bits | sigmask(sig));
+/// a stopped job. `counts` has the signals that go on to the child, and how
+/// often each was caught before. They arrive during `wait` alone.
+fn supervise(
+    child: i32,
+    mut counts: Vec<(i32, u32)>,
+    wait: impl Fn() -> io::Result<()>,
+) -> io::Result<Outcome> {
     let own = std::process::id() as i32;
+    // The keys of a terminal signal the child too.
+    let typed = job::terminal().is_some();
     let mut told = None;
     loop {
         let mut changed = shell::wait(child, false, true)?;
@@ -71,15 +78,25 @@ fn supervise(child: i32, watched: &[i32]) -> io::Result<Outcome> {
         if changed.is_some() {
             continue;
         }
-        match wait_signal(mask, None) {
-            Ok(Some(sig)) if sig != SIGCHLD => {
-                if ENDING.contains(&sig) {
-                    told = Some(sig);
-                }
-                bu_sys::signal::kill(child, sig)?;
-            }
+        match wait() {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
             _ => {}
+        }
+        for (sig, before) in &mut counts {
+            let now = caught(*sig);
+            if std::mem::replace(before, now) == now {
+                continue;
+            }
+            let from = sender(*sig);
+            let key = typed && from.is_none() && [SIGINT, SIGQUIT].contains(sig);
+            // As in the original, the child does not hear from itself.
+            if key || from == Some(child) {
+                continue;
+            }
+            if ENDING.contains(sig) {
+                told = Some(*sig);
+            }
+            bu_sys::signal::kill(child, *sig)?;
         }
     }
 }

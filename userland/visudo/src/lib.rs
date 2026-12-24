@@ -378,7 +378,13 @@ impl Options {
         let mut drafts = vec![Draft::open(&self.path)?];
         // The first look finds the files to edit, and those with errors.
         let (defaults, files, errors) = match self.load(&drafts, false) {
-            Ok(policy) => (policy.defaults(None), policy.files, Vec::new()),
+            Ok(mut policy) => {
+                // A setting for a network can say which editors are allowed.
+                policy
+                    .find_networks()
+                    .map_err(|e| fail(&[b"network interfaces: ", e.to_string().as_bytes()]))?;
+                (policy.defaults(None), policy.files, Vec::new())
+            }
             Err((files, errors)) => (Defaults::default(), files, errors),
         };
         let editor = choose(&defaults)?;

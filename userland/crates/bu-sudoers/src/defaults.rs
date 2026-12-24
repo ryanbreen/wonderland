@@ -640,7 +640,9 @@ impl Defaults {
             "umask" => {
                 let octal = u32::from_str_radix(text, 8).ok();
                 let octal = octal.filter(|n| *n <= 0o777 && !text.starts_with('+'));
-                self.umask = Some(octal.ok_or("\"umask\" needs an octal number up to 0777")?);
+                let octal = octal.ok_or("\"umask\" needs an octal number up to 0777")?;
+                // As in the original, 0777 says the same as !umask.
+                self.umask = Some(octal).filter(|mask| *mask != 0o777);
             }
             "listpw" | "verifypw" => {
                 let when = match text {

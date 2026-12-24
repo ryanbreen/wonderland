@@ -3,7 +3,8 @@
 The first argument is a directory of Linux builds: sudo, sudoedit, visudo, and
 chpasswd.
 The test replaces the account files and /etc/sudoers, so it runs only where
-/.dockerenv exists. The container needs the SYS_RESOURCE capability.
+/.dockerenv exists. The container needs the SYS_RESOURCE capability, and a tmpfs
+of 128 KiB at /small (docker run --tmpfs /small:size=128k,mode=755).
 """
 import os
 from pathlib import Path
@@ -48,6 +49,13 @@ def plain(*argv, uid=2001, groups=(2001,), env=None, **kw):
                           start_new_session=True, capture_output=True, env={"PATH": "/bin", **(env or {})},
                           **({} if "input" in kw else {"stdin": subprocess.DEVNULL}), **kw)
     return done.returncode, done.stdout, done.stderr
+
+
+def runs(pid):
+    try:
+        return "\nState:\tZ" not in Path(f"/proc/{pid}/status").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
 
 
 def last():
@@ -460,7 +468,7 @@ def test_commands_get_their_own_terminal():
     t.child.kill()
     t.end(-signal.SIGKILL)
     end = time.monotonic() + 20
-    while Path(f"/proc/{pid}/status").exists() and "\nState:\tZ" not in Path(f"/proc/{pid}/status").read_text():
+    while runs(pid):
         assert time.monotonic() < end, "the command goes on"
         time.sleep(0.05)
 
@@ -530,6 +538,21 @@ def test_sudoedit():
     assert sudoedit("edit/a", env=editor("echo last > $1; exit 7\n"))[0] == 7 and A.read_text() == "last\n"
     # An empty copy needs a word, and here nobody gives it.
     assert b"not overwriting /srv/edit/a" in sudoedit("edit/a", env=editor(": > $1\n"))[2] and A.read_text() == "last\n"
+    # An editor that a signal ended, itself or below a shell, can have left half a file.
+    for how, code in (("kill -XFSZ $$", -signal.SIGXFSZ), ("sh -c 'kill -XFSZ $$'", 128 + signal.SIGXFSZ)):
+        status, out, err = sudoedit("edit/a", env=editor(f"printf half > $1; {how}\n"))
+        assert status == code and b"/srv/edit/a left unmodified\n" in err and A.read_text() == "last\n", err
+        kept, = copies()
+        assert kept.read_text() == "half" and str(kept).encode() in err
+        kept.unlink()
+    assert b"a unchanged\n" in sudoedit("edit/a", env=editor("kill -INT $$\n"))[2] and not copies()
+    # The editor has the umask of a command, and so has a new file.
+    for own, mask, mode in (("umask=0022", b"0077", 0o600), ("umask=0022, umask_override", b"0022", 0o644),
+                            ("umask=0, umask_override", b"0000", 0o644), ("umask=0777", b"0077", 0o600)):
+        policy(f"Defaults {own}\nua ALL=(root) NOPASSWD: ALL\n")
+        Path("/srv/edit/x.new").unlink(missing_ok=True)
+        assert sudoedit("edit/x.new", env=editor("umask; echo new > $1\n"), umask=0o077)[:2] == (0, mask + b"\n")
+        assert os.stat("/srv/edit/x.new").st_mode & 0o7777 == mode, own
     policy("ua ALL=(root) NOPASSWD: /bin/id, NOEXEC: sudoedit\n")
     assert b"Permission denied" in sudoedit("edit/a", env=editor("/bin/true; echo $? >> $1\n"))[2]
     assert A.read_text() == "last\n126\n"
@@ -549,6 +572,12 @@ def test_sudoedit_cannot_be_led_elsewhere():
                       ("edit/none/a", b"No such file or directory")):
         status, out, err = sudoedit(path, env=more)
         assert status == 1 and why in err, (path, err)
+    # The caller can give the owner of a directory the right to write again.
+    os.chmod("/srv/own", 0o555)
+    for path, why in (("own/file", writable), ("own/way/a", b"Not a directory")):
+        status, out, err = sudoedit(path, env=more)
+        assert status == 1 and why in err, (path, err)
+    os.chmod("/srv/own", 0o755)
     policy("ua ALL=(root) NOPASSWD: FOLLOW: ALL\n")
     assert sudoedit("edit/link", env=more)[0] == 0 and A.read_text() == "one\nmore\n"
     for path, why in (("own/link", writable), ("edit/out", b"Not a directory"), ("own/way/a", b"Not a directory")):
@@ -578,6 +607,60 @@ def test_sudoedit_cannot_be_led_elsewhere():
     kept.unlink()
 
 
+def test_sudoedit_on_a_full_disk():
+    editing("ua ALL=(root, ub) NOPASSWD: ALL\n")
+    assert os.path.ismount("/small")
+    file, other, rest = Path("/small/file"), Path("/small/other"), Path("/small/rest")
+    page = 4096
+
+    def edit(old, new, used, *args):
+        """Give a file of some pages new contents, on a disk of 32 pages."""
+        for path in [*Path("/small").iterdir(), *copies()]:
+            path.unlink()
+        rest.write_bytes(b"x" * used * page)
+        # Nobody has written these pages yet, so that a write to them needs room, as
+        # any write does where a file system copies on write.
+        file.touch()
+        os.truncate(file, old * page)
+        os.chown(file, 2002, 2002)
+        file.chmod(0o604)
+        os.link(file, other)
+        env = editor(f"head -c {new * page} /dev/zero | tr '\\0' y > $1\n")
+        before = file.stat().st_ino
+        status, out, err = sudoedit(*args, str(file), env=env)
+        stat = file.stat()
+        assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (2002, 2002, 0o604)
+        full = b"unable to write to /small/file: No space left on device\n" in err
+        return status, full, file.read_bytes(), stat.st_ino == before, err
+
+    def left():
+        return sorted(path.name for path in Path("/small").iterdir())
+
+    assert edit(10, 10, 0) == (0, False, b"y" * 10 * page, True, b"")
+    assert left() == ["file", "other", "rest"] and not copies() and other.read_bytes() == file.read_bytes()
+    # No room for the new contents next to the old ones, or for neither.
+    for used in (10, 20, 31):
+        status, full, text, same, err = edit(12, 12, used)
+        assert (status, full, text, same) == (1, True, bytes(12 * page), True) and b"old contents" not in err, err
+        assert left() == ["file", "other", "rest"]
+    # The file itself has no room for them, and then has for the old ones.
+    status, full, text, same, err = edit(12, 12, 0)
+    assert (status, full, text, same) == (1, True, bytes(12 * page), True) and b"old contents" not in err, err
+    assert left() == ["file", "other", "rest"]
+    # It has not, and the saved file takes its place.
+    status, full, text, same, err = edit(25, 4, 0)
+    assert (status, full, text, same) == (1, True, bytes(25 * page), False), err
+    assert b"/small/file has its old contents, in a new file, and" in err and left() == ["file", "other", "rest"]
+    # The other user cannot make files there.
+    status, full, text, same, err = edit(10, 10, 27, "-u", "ub")
+    assert (status, full, same) == (1, True, True) and left() == ["file", "other", "rest"], err
+    assert b"/small/file is damaged, and its old contents are in /var/tmp/.file." in err, err
+    saved, = (path for path in copies() if path.name.startswith("."))
+    assert saved.read_bytes() == bytes(10 * page) and (saved.stat().st_uid, saved.stat().st_mode & 0o7777) == (2002, 0o600)
+    for path in copies():
+        path.unlink()
+
+
 def test_sudoedit_and_the_terminal():
     editing("ua ALL=(root) NOPASSWD: ALL\n")
     env = editor("trap 'echo typed >> $1' INT; echo ready; while ! grep -q typed $1; do sleep 0.1; done; echo over\n")
@@ -590,12 +673,23 @@ def test_sudoedit_and_the_terminal():
     t.expect(b"sudoedit /srv/edit/a\r\n").send(b"word\n").expect(b"> ").send(b"exit 4\n").end(4)
     assert A.read_text() == "one\ntyped\nword\n" and not copies()
     # The end of sudoedit is not the end of the edit.
-    t = Terminal("/usr/bin/sudoedit", "/srv/edit/a", uid=2001, env=editor("echo half >> $1; echo ready; exec sleep 100\n"))
-    t.expect(b"ready").child.send_signal(signal.SIGTERM)
-    assert b"contents of edit session left in /var/tmp/a." in t.end(-signal.SIGTERM)
-    kept, = copies()
-    assert A.read_text() == "one\ntyped\nword\n" and kept.read_text().endswith("half\n")
-    kept.unlink()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGQUIT):
+        t = Terminal("/usr/bin/sudoedit", "/srv/edit/a", uid=2001, env=editor("echo half >> $1; echo ready; exec sleep 100\n"))
+        t.expect(b"ready").child.send_signal(sig)
+        assert b"contents of edit session left in /var/tmp/a." in t.end(-sig)
+        kept, = copies()
+        assert A.read_text() == "one\ntyped\nword\n" and kept.read_text().endswith("half\n")
+        kept.unlink()
+    # Without a terminal too, and what the editor sends does not end sudoedit.
+    child = subprocess.Popen(["/usr/bin/sudoedit", "edit/a"], user=2001, group=2001, extra_groups=(), cwd="/srv",
+                             start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             env={"PATH": "/bin", **editor("echo half >> $1; echo ready; exec sleep 100\n")})
+    assert child.stdout.readline() == b"ready\n"
+    child.send_signal(signal.SIGINT)
+    assert child.wait(20) == -signal.SIGINT and A.read_text() == "one\ntyped\nword\n"
+    copies()[0].unlink()
+    assert sudoedit("edit/a", env=editor("trap : TERM; kill -TERM $PPID; echo own >> $1\n"))[0] == 0
+    assert A.read_text().endswith("word\nown\n")
 
 
 def test_noexec():
@@ -698,6 +792,15 @@ def test_syslog_and_mail():
         assert plain("true")[0] == 0 and plain("id")[0] == 0
         assert "COMMAND=/usr/bin/id\n" in mail()
         assert b"reported to the administrator" in plain("-n", "ls")[2] and "command not allowed" in mail()
+        # The host of -l -h is the caller's to choose, but not the lines of the mail.
+        policy("Defaults !syslog, mailerpath=/srv/mailer, mail_no_perms, !authenticate\nua box = ALL\n")
+        assert plain("-l", "-h", "x\nBcc: ub", input=b"")[0] == 1
+        assert "\nSubject: *** SECURITY information for xBcc: ub ***\n\nxBcc: ub : " in mail()
+        # Nobody waits for the mailer, not even for the end of what sudo prints.
+        put("/srv/mailer", "#!/bin/sh\nsleep 30; exec cat > /srv/mail/late\n", 0o755)
+        policy("Defaults !syslog, mailerpath=/srv/mailer, mail_always\nua ALL=(root) NOPASSWD: ALL\n")
+        start = time.monotonic()
+        assert plain("id", "-u")[:2] == (0, b"0\n") and time.monotonic() - start < 10
         heard.setblocking(False)
         try:
             raise AssertionError(heard.recv(4096))
@@ -708,16 +811,29 @@ def test_syslog_and_mail():
         os.unlink("/dev/log")
 
 
+def address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        # No packet goes out. The system picks the address that one would come from.
+        probe.connect(("192.0.2.1", 9))
+        return probe.getsockname()[0]
+
+
 def test_host_addresses():
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    # No packet goes out. The system picks the address that one would come from.
-    probe.connect(("192.0.2.1", 9))
-    own = probe.getsockname()[0]
-    probe.close()
+    own = address()
     for hosts, allowed in ((own, True), (own + "/24", True), (own + "/255.255.0.0", True), ("127.0.0.1", False),
                            ("192.0.2.0/24", False), (f"ALL, !{own}", False)):
         policy(f"ua {hosts} = (root) NOPASSWD: ALL\n")
         assert plain("-n", "true")[0] == (0 if allowed else 1), hosts
+
+
+def test_listing_sudoedit():
+    # As in the original, -l looks for a command of that name, and a rule for
+    # sudoedit is none.
+    policy("ua ALL=(root) NOPASSWD: sudoedit /etc/hosts\n")
+    assert plain("-l", "sudoedit", "/etc/hosts") == (1, b"", b"")
+    assert b"NOPASSWD: sudoedit /etc/hosts\n" in plain("-l")[1]
+    policy("ua ALL=(root) NOPASSWD: ALL\n")
+    assert plain("-l", "sudoedit", "/etc/hosts") == (0, b"/bin/sudoedit /etc/hosts\n", b"")
 
 
 def test_the_old_policy_is_migrated():
@@ -779,6 +895,13 @@ def test_visudo():
         assert name + b" is group writable" in err and b"What now? " in err, err
         assert Path("/etc/sudoers").read_text() == good
         assert plain("-n", "id", "-u")[1] == b"0\n"
+    # The settings for this host's network hold for visudo too.
+    put("/srv/marked", "#!/bin/sh\necho marked\n", 0o755)
+    for network, out in ((address() + "/24", b"marked\n"), ("192.0.2.0/24", b"")):
+        policy(f"Defaults !env_editor, editor=/bin/true\nDefaults@{network} editor=/srv/marked\n" + ROOT_RULE)
+        done = subprocess.run(["/usr/sbin/visudo"], capture_output=True, stdin=subprocess.DEVNULL)
+        assert (done.returncode, done.stdout) == (0, out), (network, done)
+    policy(good)
     done = subprocess.run(["/usr/sbin/visudo"], user=2001, group=2001, extra_groups=(), capture_output=True,
                           env={"EDITOR": "/tmp/edit"})
     assert done.returncode == 1 and Path("/etc/sudoers").read_text() == good, done

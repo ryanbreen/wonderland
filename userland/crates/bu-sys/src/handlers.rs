@@ -8,7 +8,7 @@ use crate::{
 };
 use std::{
     io,
-    sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed},
+    sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed},
 };
 
 // Indexed by signal number, which ends at 64.
@@ -26,6 +26,41 @@ pub fn caught(sig: i32) -> u32 {
     CAUGHT
         .get(sig as usize)
         .map_or(0, |caught| caught.load(Relaxed))
+}
+
+/// What stands for the system itself in `SENDERS`.
+const SYSTEM: i32 = -1;
+static SENDERS: [AtomicI32; 65] = [const { AtomicI32::new(SYSTEM) }; 65];
+
+pub(crate) extern "C" fn count_with_sender(sig: i32, info: *const i32, _: *const ()) {
+    // SAFETY: sigaction(2) gives this handler a live siginfo_t, which is longer
+    // than five integers. Std has no signal handlers.
+    let field = |at| unsafe { info.add(at).read() };
+    // siginfo_t begins with si_signo, si_errno, and si_code. FreeBSD has si_pid
+    // next. Linux and our own kernel have it behind four bytes of padding.
+    // It counts when si_code is that of a sender: on FreeBSD SI_USER, SI_QUEUE,
+    // or SI_LWP, and else 0 or less (sigaction(2)). There the ID 0 is that of a
+    // process that this one cannot see.
+    let sender = if cfg!(target_os = "macos") {
+        None
+    } else if cfg!(target_os = "freebsd") {
+        Some(field(3)).filter(|_| matches!(field(2), 0x10001 | 0x10002 | 0x10007))
+    } else {
+        Some(field(4)).filter(|_| field(2) <= 0)
+    };
+    if let Some(slot) = SENDERS.get(sig as usize) {
+        slot.store(sender.unwrap_or(SYSTEM), Relaxed);
+    }
+    count(sig);
+}
+
+/// The process that sent the last signal of this number that
+/// `Sigaction::counted_with_sender` caught. Nothing means the system, which
+/// sends the signals of a terminal's keys. On macOS nobody can tell, because it
+/// names the program at the other end of the terminal as the sender of these.
+pub fn sender(sig: i32) -> Option<i32> {
+    let sender = SENDERS.get(sig as usize)?.load(Relaxed);
+    (sender != SYSTEM).then_some(sender)
 }
 
 /// xargs -P: USR1 raises the number of parallel jobs, and USR2 lowers it.
@@ -83,7 +118,7 @@ pub mod time_limit {
     };
     use std::{
         os::fd::{AsRawFd, BorrowedFd, OwnedFd},
-        sync::atomic::{AtomicBool, AtomicI32},
+        sync::atomic::AtomicBool,
         time::{Duration, Instant},
     };
 
@@ -258,7 +293,7 @@ pub mod guard {
     use std::{
         os::fd::{AsRawFd, BorrowedFd},
         sync::{
-            atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering},
+            atomic::{AtomicBool, AtomicU8, Ordering},
             OnceLock,
         },
     };

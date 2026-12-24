@@ -163,6 +163,10 @@ impl Call<'_> {
             return false;
         }
         let name = &self.caller.person.name;
+        // The caller of -l can name any host, and a line break in it would
+        // start another line of the head.
+        let host = self.short().iter().filter(|b| !b.is_ascii_control());
+        let host: Vec<u8> = host.copied().collect();
         let mut subject = Vec::new();
         let mut rest = self.defaults.mailsub.iter();
         while let Some(&byte) = rest.next() {
@@ -171,7 +175,7 @@ impl Call<'_> {
             } else {
                 Some(&byte)
             } {
-                Some(b'h') if byte == b'%' => subject.extend(self.short()),
+                Some(b'h') if byte == b'%' => subject.extend(&host),
                 Some(b'u') if byte == b'%' => subject.extend(name),
                 // As in the original, no other letter means anything.
                 other => subject.extend(other),
@@ -186,7 +190,7 @@ impl Call<'_> {
             b"\nAuto-Submitted: auto-generated\nSubject: ",
             &subject,
             b"\n\n",
-            self.short(),
+            &host,
             b" : ",
             time.as_bytes(),
             b" : ",
@@ -212,7 +216,6 @@ impl Call<'_> {
                     .iter()
                     .filter_map(|item| item.split_once('=')),
             )
-            .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -234,9 +237,17 @@ impl Call<'_> {
     fn deliver(&self, mut command: Command, message: &[u8]) -> Result<(), String> {
         let text = |e: io::Error| e.to_string();
         // Away from the keys of the caller's terminal, and from the caller's
-        // open files.
+        // open files and directory. Whoever reads what sudo prints waits for
+        // the last writer to go.
         bu_sys::launch::session(false).map_err(text)?;
+        let nothing = File::options().read(true).write(true).open("/dev/null");
+        let nothing = nothing.map_err(text)?;
+        for stream in 0..3 {
+            bu_sys::launch::redirect(&nothing, stream).map_err(text)?;
+        }
+        drop(nothing);
         bu_sys::accounts::session::close_from(3).map_err(text)?;
+        std::env::set_current_dir("/").map_err(text)?;
         for &(limit, values) in self.limits {
             shell::set_limit(limit, values).map_err(text)?;
         }

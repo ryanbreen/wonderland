@@ -313,14 +313,10 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         }
         call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
     })?;
-    if call.policy.addressed {
-        // Without the addresses, a rule that leaves out a network would hold in it.
-        call.policy.networks = bu_sys::networks().map_err(|e| {
-            call.refuse(
-                "policy",
-                &[b"network interfaces: ", e.to_string().as_bytes()],
-            )
-        })?;
+    // Without the addresses, a rule that leaves out a network would hold in it.
+    if let Err(e) = call.policy.find_networks() {
+        let why = e.to_string();
+        return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
     if let Some(host) = &request.host {
         // -l shows what the rules say on that host.
@@ -740,13 +736,7 @@ impl Call<'_> {
         let start = Start {
             name: name(),
             account: &target.account,
-            // sudoers(5): at least as strict as the caller's own mask, unless
-            // the policy overrides that.
-            umask: match self.defaults.umask {
-                None => umask,
-                Some(own) if self.defaults.umask_override => own,
-                Some(own) => umask | own,
-            },
+            umask: self.umask(umask),
             limits: self.limits,
             enter_home: request.shell == Some(Shell::Login),
             env,
@@ -779,6 +769,15 @@ impl Call<'_> {
         }
     }
 
+    /// The umask for a caller with this one. sudoers(5): at least as strict as
+    /// the caller's own, unless the policy overrides that.
+    fn umask(&self, callers: u32) -> u32 {
+        match self.defaults.umask {
+            None => callers,
+            Some(own) if self.defaults.umask_override => own,
+            Some(own) => callers | own,
+        }
+    }
     /// Close the descriptors that a command does not get.
     fn close(&self) -> Result<(), u8> {
         let lowest = self.request.close_from.unwrap_or(self.defaults.closefrom);
