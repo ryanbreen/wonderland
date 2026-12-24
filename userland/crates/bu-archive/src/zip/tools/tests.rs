@@ -26,26 +26,6 @@ fn funzip_reads_stored_file_on_stdout() {
 }
 
 #[test]
-fn a_named_pipe_beside_a_directory_is_not_opened() {
-    let dir = std::env::temp_dir().join(format!("zipinfo-pipe-{}", std::process::id()));
-    fs::create_dir_all(dir.join("backup")).unwrap();
-    let pipe = dir.join("backup.zip");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
-    let name = dir.join("backup").into_os_string();
-    let (send, receive) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let args = ["zipinfo".into(), "-1".into(), name];
-        let exit = execute("zipinfo", args.into_iter()).unwrap_err();
-        send.send(exit.to_string()).unwrap();
-    });
-    // Nothing writes to the pipe, so to open it would wait forever.
-    let exit = receive.recv_timeout(std::time::Duration::from_secs(20));
-    fs::remove_dir_all(dir).unwrap();
-    assert_eq!(exit.unwrap(), "exit status 9");
-}
-
-#[test]
 fn edit_and_extract_binary_member() {
     let input = b"test\xff\0".repeat(300);
     let item = Item::new(

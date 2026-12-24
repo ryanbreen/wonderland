@@ -178,11 +178,20 @@ When it is not empty, show the formatter's warnings on a terminal too.
 .SH EXAMPLES
 .EX
 man 5 passwd
-man -a printf
-man -k 'keyboard|console'
-man -K -w 5 nsswitch
-man -l ./draft.1
-man --nh --nj ls | head
+man \-a printf
+man \-K \-w 5 passwd
+man \-l ./draft.1
+man \-\-nh \-\-nj ls | head
+.EE
+.PP
+Make the index of a hierarchy of your own, and search the summaries in it. Without an
+index \-k and \-f find nothing.
+.PP
+.EX
+export MANPATH=$HOME/man:
+mandb $HOME/man
+man \-k 'keyboard|console'
+man \-f ed ex
 .EE
 .SH EXIT STATUS
 0 when each page was shown, 1 for a usage or configuration error, 2 for a file
@@ -210,6 +219,10 @@ hierarchy of the page or in another one of the search path, or one such as ls.1,
 is found in the directory of its section. With \-l, and for a PAGE with a slash in it,
 the current directory comes first. A request whose file is missing is reported, and the
 rest of the page is shown. The file has to be a regular one, not a device or a pipe.
+.PP
+The text of a compressed page, and of a page with the files that it includes, may be
+64 MiB at most, so that a small file cannot use up the memory. Text past column 32,766
+is left out, as the original does.
 .PP
 Control characters in a page are left out of the text, so a page cannot send
 commands to the terminal. Nor can it run programs or write files. On a terminal,

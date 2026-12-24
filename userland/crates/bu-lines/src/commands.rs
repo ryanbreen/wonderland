@@ -1,7 +1,7 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    command_line, read_line, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
+    command_line, read_line, seen, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -32,12 +32,14 @@ fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
             _ => return Err("Invalid command suffix"),
         }
     }
-    Ok((first.is_some() || !s.is_empty()).then_some(match (list, numbered) {
-        (true, true) => NUMBERED_LIST,
-        (true, false) => b'l',
-        (false, true) => b'n',
-        (false, false) => b'p',
-    }))
+    Ok(
+        (first.is_some() || !s.is_empty()).then_some(match (list, numbered) {
+            (true, true) => NUMBERED_LIST,
+            (true, false) => b'l',
+            (false, true) => b'n',
+            (false, false) => b'p',
+        }),
+    )
 }
 fn ex_command(s: &mut &[u8]) -> Result<u8> {
     // Unique short forms for the line commands in POSIX ex.
@@ -156,9 +158,14 @@ impl Editor {
             self.checkpoint()?;
             let text = &self.buffer.lines[i - 1].text;
             if self.numbered || matches!(how, b'n' | b'#' | NUMBERED_LIST) {
-                // Number field observed in the ex number capture.
+                // Measured: a script has wider numbers than a terminal.
                 if self.options.ex {
-                    write!(out, "{i:7} ")
+                    let width = if self.options.script {
+                        7
+                    } else {
+                        self.buffer.len().to_string().len().max(3)
+                    };
+                    write!(out, "{i:width$} ")
                 } else {
                     write!(out, "{i}\t")
                 }
@@ -183,12 +190,15 @@ impl Editor {
                 if !self.options.traditional {
                     out.write_all(b"$").map_err(|_| WRITE)?
                 }
+            } else if self.options.ex {
+                out.write_all(&seen(text)).map_err(|_| WRITE)?
             } else {
                 out.write_all(text).map_err(|_| WRITE)?
             }
             out.write_all(b"\n").map_err(|_| WRITE)?;
         }
         self.buffer.dot = hi;
+        self.shown = true;
         Ok(())
     }
     fn global(
@@ -206,7 +216,7 @@ impl Editor {
         self.buffer.check(lo, hi)?;
         let delim = take(&mut s)?;
         let (pattern, _) = self.pattern_field(&mut s, delim)?;
-        let re = self.regex(&pattern, false)?;
+        let re = self.regex(&pattern, None)?;
         let positive = matches!(kind, b'g' | b'G');
         let mut ids = Vec::new();
         for line in &self.buffer.lines[lo - 1..hi] {
@@ -330,13 +340,17 @@ impl Editor {
         let dot = self.buffer.dot;
         let len = self.buffer.len();
         let (mut lo, mut hi) = range.unwrap_or((dot, dot));
-        if s.is_empty() {
+        if s.is_empty() || ex && s.starts_with(b"|") {
+            if let Some(rest) = s.strip_prefix(b"|") {
+                *next = Some(rest);
+            }
             let n = range.map_or(dot + 1, |r| r.1);
             return self.print(n, n, b'p', out);
         }
         let exit_if_clean = ex && s.starts_with(b"x");
         let mut cmd = if ex {
-            ex_command(&mut s)?
+            let name = s;
+            ex_command(&mut s).inspect_err(|_| self.detail = name.trim_ascii_end().to_vec())?
         } else {
             take(&mut s)?
         };
@@ -375,6 +389,7 @@ impl Editor {
                     | b'L'
                     | b'U'
                     | b'K'
+                    | b'x'
                     | b'a'
                     | b'i'
                     | b'c'
@@ -389,14 +404,14 @@ impl Editor {
             cmd = b'W';
             s = &s.trim_ascii_start()[2..]
         }
-        let mut reg = b'"';
+        let mut reg = None;
         if ex && matches!(cmd, b'd' | b'y' | b'x' | b'p' | b'n' | b'l') {
             s = s.trim_ascii_start();
             if matches!(cmd, b'd' | b'y' | b'x')
                 && s.first()
                     .is_some_and(|b| b.is_ascii_alphabetic() || cmd == b'x' && b.is_ascii_digit())
             {
-                reg = take(&mut s)?;
+                reg = Some(take(&mut s)?);
                 s = s.trim_ascii_start();
             }
             if let Some(n) = number(&mut s)? {
@@ -406,6 +421,11 @@ impl Editor {
                 lo = hi;
                 hi = lo.checked_add(n - 1).ok_or(ADDRESS)?;
             }
+        }
+        if ex && lo == 0 && len > 0 && b"dysjgv<>cklpn#z&~T".contains(&cmd) {
+            // Where line 0 has no meaning it is line 1.
+            lo = 1;
+            hi = hi.max(1);
         }
         let mut print = None;
         match cmd {
@@ -483,6 +503,8 @@ impl Editor {
                 }
                 if cmd == b'd' {
                     self.buffer.replace(lo - 1, hi - lo + 1, vec![])
+                } else {
+                    self.note(hi - lo + 1, "yanked");
                 }
             }
             b'x' => {
@@ -490,12 +512,16 @@ impl Editor {
                 if hi > len {
                     return Err(ADDRESS);
                 }
+                if force {
+                    // pu! puts above the line.
+                    hi = hi.saturating_sub(1);
+                }
                 let data = self
                     .buffer
-                    .registers
-                    .get(&reg.to_ascii_lowercase())
+                    .register(reg.unwrap_or(b'"'))
                     .ok_or("Nothing to put")?
-                    .clone();
+                    .0
+                    .to_vec();
                 self.buffer.replace(hi, 0, data)
             }
             b'j' => {
@@ -511,17 +537,7 @@ impl Editor {
                         Ok(())
                     };
                 }
-                let mut data = Vec::new();
-                for l in &self.buffer.lines[lo - 1..hi] {
-                    let mut part = l.text.as_ref();
-                    if ex && !force && !data.is_empty() {
-                        part = part.trim_ascii_start();
-                        if !data.ends_with(b" ") && !part.starts_with(b")") {
-                            data.push(b' ')
-                        }
-                    }
-                    data.extend_from_slice(part)
-                }
+                let (data, _) = self.joined(lo, hi, !ex || force);
                 self.buffer
                     .replace(lo - 1, hi - lo + 1, vec![Text::from(data)])
             }
@@ -550,7 +566,8 @@ impl Editor {
                     if dest >= hi {
                         dest -= hi - lo + 1
                     }
-                    self.buffer.splice(dest, 0, block)
+                    self.buffer.splice(dest, 0, block);
+                    self.note(hi - lo + 1, "moved");
                 } else {
                     let block = self.buffer.lines[lo - 1..hi]
                         .iter()
@@ -565,7 +582,7 @@ impl Editor {
                 // The engine's undo and redo operations remain independent.
                 if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
                     if !ex || self.toggle {
-                        self.buffer.redo()?
+                        self.buffer.redo()?;
                     }
                     self.toggle = false;
                 } else {
@@ -574,6 +591,8 @@ impl Editor {
                 }
             }
             b's' | b'&' => print = self.substitute(lo, hi, s, input, out)?,
+            // The last substitution, with the last pattern of any command.
+            b'~' if ex => print = self.substitute(lo, hi, &[b"r", s].concat(), input, out)?,
             b'V' | b'O' if ex && !self.options.script && !self.in_global => {
                 if !s.trim_ascii().is_empty() {
                     return Err("Invalid visual command");
@@ -620,8 +639,9 @@ impl Editor {
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,
             b'U' if ex => self.tag(s.trim_ascii(), force)?,
-            b'J' if ex => writeln!(out, "Wonderland ex {}", self.options.version)
-                .map_err(|_| WRITE)?,
+            b'J' if ex => {
+                writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
+            }
             b'H' if ex => {
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
@@ -663,6 +683,15 @@ impl Editor {
                 }
                 print = suffix(s)?;
                 self.shift(lo, hi, cmd == b'>')?;
+                self.note(
+                    hi - lo + 1,
+                    if cmd == b'>' {
+                        ">ed 1 time"
+                    } else {
+                        "<ed 1 time"
+                    },
+                );
+                self.buffer.focus(hi);
             }
             4 if ex => {
                 let rows = self.num("scroll").max(1);
@@ -737,7 +766,10 @@ impl Editor {
                 let how = self.print_suffix(s)?.unwrap_or(b'p');
                 self.print(start, end, how, out)?;
             }
-            _ => return Err(UNKNOWN),
+            _ => {
+                self.detail = line.trim_ascii().to_vec();
+                return Err(UNKNOWN);
+            }
         }
         if let Some(how) = print {
             let n = self.buffer.dot;

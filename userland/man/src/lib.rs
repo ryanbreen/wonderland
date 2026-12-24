@@ -653,7 +653,7 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
         }
         known
     } else if env::var_os("TERM").is_some_and(|v| v == "breenix") {
-        // The console's font.
+        // The font of Breenix's console, which has its own terminal type.
         Encoding::named("ascii")
     } else {
         None

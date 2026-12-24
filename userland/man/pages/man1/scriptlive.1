@@ -14,4 +14,6 @@ Divide delays by the positive factor given to \-d and limit them with \-m.
 .PP
 Use \-E with always, never, or auto to control echo.
 Use \-c for a shell command in place of an interactive shell.
-SHELL selects the interpreter.
+SHELL selects the interpreter, or /bin/sh when it is not set.
+When the file it names is missing or not executable, scriptlive looks for the
+last part of the name in PATH. When that fails too, it says why and ends.

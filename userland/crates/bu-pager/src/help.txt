@@ -1,0 +1,105 @@
+
+  Keys and commands of less. This page scrolls like any other file:
+  Space for more, b to go back, /TEXT to search, and q to return.
+  A number typed first is the N below. ^X is Ctrl-X. ESC-x is Esc, then x.
+
+  MOVE
+    Space  f  ^F  ^V       a screen forward, or N lines
+    b  ^B  ESC-v           a screen back, or N lines
+    z  w                   the same, and N becomes the size of a screen
+    ESC-Space              a screen forward, past the end of the text
+    Return  j  e  ^N  ^E   a line forward, or N lines
+    k  y  ^K  ^P  ^Y       a line back, or N lines
+    J                      a line forward, past the end of the text
+    d  ^D   u  ^U          half a screen forward or back, or N lines from now on
+    g  <  ESC-<            the first line, or line N
+    G  >  ESC->            the last line, or line N
+    p  %                   the start, or N percent into the text
+    P                      the line that holds byte N
+    ESC-(  ESC-)           half a screen to the left or right, or N columns
+    ESC-{  ESC-}           all the way to the left or right
+    F                      stay at the end while the text grows; ^X or ^C stops
+
+  SEARCH
+    /PATTERN  ?PATTERN     the next or the previous match, or the Nth
+    n  N                   again, or again in the other direction
+    ESC-n  ESC-N           the same, and on into the other files
+    ESC-u  ESC-U           hide or show the matches, or stop showing them
+    Before a pattern, ^N finds lines without a match, ^W goes around the end,
+    ^F starts in the first file, ^E goes on into the next, ^K stays in place,
+    and ^R takes the pattern as plain text.
+
+  MARKS
+    mx   Mx                give the first or the last line the mark x, a letter
+    'x   ^X^X x            go to the mark x
+    ''   '^   '$           go back to where you were, to the start, to the end
+    ESC-m x                remove the mark x
+
+  FILES
+    :e NAME  E             show another file
+    :n   :p                the next or the previous file, or the Nth from here
+    :x                     the first file, or file N
+    :d                     take this file off the list
+    :t TAG                 the place that the tags file names
+    t   T                  the next or the previous place of that tag
+    =   ^G   :f            the file, the lines, and how far along they are
+
+  OPTIONS
+    -x   --NAME            change an option; a value is asked for
+    -+x  --+NAME           put it back to what it was without options
+    -!x                    the other setting
+    _x   __NAME            show what an option is set to
+
+  OTHER
+    h   H                  this page
+    r  ^R  ^L              draw the screen again
+    R                      read the file again, and draw it
+    V                      the version
+    q   Q   :q   ZZ        leave
+
+  ANSWERS
+    While you type a pattern, a name, or a value: the arrow keys move and
+    bring back earlier lines, Return ends, and Esc or ^C leaves the command.
+
+  OPTIONS OF THE COMMAND LINE
+    -a  -A                 search after the screen, or after the target line
+    -b N   -B              kilobytes kept of a pipe; no more than that
+    -c  -C                 draw from the top
+    -d                     do not complain about a simple terminal
+    -D XCOLOR              the color of X
+    -e  -E                 leave at the end: the second time, or at once
+    -f                     open devices and other special files
+    -F                     leave at once if the text fits on one screen
+    -g  -G                 show only the last match, or no match
+    -h N   -y N            redraw instead of scrolling more than N lines
+    -i  -I                 ignore case, unless the pattern has capitals; always
+    -j N                   where a match or a line that was asked for appears
+    -J                     a column with marks and matches
+    -k FILE                keys from a file that lesskey made
+    -K                     leave at ^C
+    -L                     do not run LESSOPEN
+    -m  -M  -P FORM        a longer prompt, the longest, or your own
+    -n  -N                 no line numbers in prompts; numbers beside the text
+    -p PATTERN             start at the first match
+    -q  -Q                 a quieter bell, or none
+    -r  -R                 all control characters as they are; only colors
+    -s                     show several blank lines as one
+    -S                     cut long lines instead of folding them
+    -t TAG   -T FILE       start at a tag; the file that lists them
+    -u  -U                 backspaces as they are; control characters as ^X
+    -w  -W                 show the first new line after a screen; every time
+    -x N,...               tab stops
+    -X                     leave the terminal's other screen alone
+    -z N                   the size of a screen
+    -"XY                   the characters that quote a file name
+    -~                     nothing after the end of the text, instead of ~
+    -# N                   how far the arrow keys move to the side
+    --exit-follow-on-close  --file-size  --follow-name  --header=L,C,N
+    --incsearch  --intr=X  --lesskey-content=TEXT  --lesskey-src=FILE
+    --line-num-width=N  --match-shift=N  --modelines=N  --no-histdups
+    --no-keypad  --no-number-headers  --no-search-headers
+    --no-search-header-lines  --no-search-header-columns  --no-vbell
+    --proc-backspace  --proc-return  --proc-tab  --redraw-on-quit
+    --rscroll=X  --search-options=LETTERS  --status-col-width=N
+    --status-line  --use-backslash  --use-color  --wordwrap
+    The manual page, less(1), has more about each, and what is missing.

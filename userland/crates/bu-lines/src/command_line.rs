@@ -1,6 +1,6 @@
 //! vi-mode editing of one command line, POSIX.1-2024 XCU sh, Command Line
 //! Editing. The caller reads the terminal, and `display` draws the line.
-use crate::buffer::{Buffer, Text};
+use crate::buffer::{Buffer, RegisterShape, Text};
 use bu_locale::{units, Class};
 use bu_screen::{Decoder, Key};
 use std::{borrow::Cow, collections::VecDeque, ops::Range};
@@ -393,7 +393,8 @@ impl CommandLine {
 
     fn save(&mut self, range: Range<usize>) {
         let text = vec![self.line[range].into()];
-        self.buffer.store(SAVE, text, true, false);
+        self.buffer
+            .store(Some(SAVE), text, RegisterShape::Chars, None);
     }
 
     fn insert(&mut self, text: &[u8]) {

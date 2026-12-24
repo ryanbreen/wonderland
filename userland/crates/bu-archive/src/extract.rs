@@ -239,17 +239,6 @@ impl Attr {
         }
         trouble.end()
     }
-    fn apply(&self, file: &File, name: &[u8]) -> Result<()> {
-        file.set_permissions(Permissions::from_mode(self.mode))?;
-        if let Some(acls) = &self.acls {
-            let name = if name.is_empty() { b"." } else { name };
-            acls.restore_acls(name, file, self.mode, file.metadata()?.is_dir());
-        }
-        if let Some(t) = self.time {
-            bu_sys::datetime::set_fd_times(file.as_raw_fd(), t, t)?
-        }
-        Ok(())
-    }
 }
 
 fn owner_action(uid: u32, gid: u32) -> String {

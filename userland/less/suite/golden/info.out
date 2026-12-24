@@ -1,0 +1,51 @@
+before 6x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 20 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|lines (file 1 of 2)
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 65 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|lines (file 1 of 2) lines 1-5/40 byte 35/311 11%  (press RETURN)
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 2 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|:
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 65 visible true
+1|line 4
+2|line 5
+3|line 6
+4|line 7
+5|line 8
+6|lines (file 1 of 2) lines 4-8/40 byte 56/311 18%  (press RETURN)
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 19 visible true
+1|line 36
+2|line 37
+3|line 38
+4|line 39
+5|line 40
+6|(END) - Next: more
+during 6x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x72 cursor 6 70 visible true
+1|line 36
+2|line 37
+3|line 38
+4|line 39
+5|line 40
+6|lines (file 1 of 2) lines 36-40/40 byte 311/311 (END)  (press RETURN)
+after 6x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x72 cursor 1 1 visible true

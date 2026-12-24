@@ -2,11 +2,13 @@
 import json
 import os
 from pathlib import Path
+import pty
 from struct import pack
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 BIN = Path(sys.argv.pop(1)).resolve()
 SUITE = Path(__file__).resolve().parents[2] / 'unzip/suite'
@@ -46,6 +48,22 @@ def archive(*members, wide=False, duplicate=False):
         0xffffffff if wide else len(body), 0)
 
 
+def index(members, comment=b''):
+    """An archive of deflated members (name, mode, data, size to claim)."""
+    body, central = bytearray(), bytearray()
+    for name, mode, data, size in members:
+        packer = zlib.compressobj(wbits=-15)
+        packed = packer.compress(data) + packer.flush()
+        fields = pack('<5H3I2H', 20, 0, 8, 0, 0x2821, crc(data) if len(data) < 9 else 0,
+                      len(packed), size, len(name), 0)
+        central += b'PK\1\2\x1e\3' + fields + pack('<3H2I', len(comment), 0, 0, mode << 16,
+                                                   len(body)) + name + comment
+        body += b'PK\3\4' + fields + name + packed
+    count = len(members) & 0xffff
+    return bytes(body + central) + b'PK\5\6' + pack(
+        '<4H2IH', 0, 0, count, count, len(central), len(body), 0)
+
+
 def example(name):
     entry = json.loads((SUITE / f'fixtures/{name}.json').read_text())['entries'][0]
     return bytes.fromhex(entry['hex'])
@@ -76,9 +94,9 @@ class Zip(unittest.TestCase):
         keep.write_bytes(b'local edits')
         data = archive((b'keep.txt', b'archived', 0o100644),
                        (b'-x', b'literal', 0o100644))
-        self.run_zip(data, '-o', after=('-x', 'keep.txt'), reason=b'unknown option')
+        self.run_zip(data, '-o', after=('-x', 'keep.txt'), status=0)
         self.assertEqual(keep.read_bytes(), b'local edits')
-        self.assertFalse((self.root / '-x').exists())
+        self.assertEqual((self.root / '-x').read_bytes(), b'literal')
         self.run_zip(data, after=('-d', 'out', '--', '-x'), status=0)
         self.assertEqual((self.root / 'out/-x').read_bytes(), b'literal')
         self.assertFalse((self.root / 'out/keep.txt').exists())
@@ -97,11 +115,15 @@ class Zip(unittest.TestCase):
 
     def test_paths_and_links(self):
         (self.root / 'outside').symlink_to('..')
-        for name in [b'../guard', os.fsencode(self.guard), b'outside/guard',
-                     b'd/../../guard', b'bad\0name']:
-            self.run_zip(archive((name, b'bad', 0o100600)), '-qo')
+        for name, status in [(b'../guard', 0), (os.fsencode(self.guard), 1),
+                             (b'outside/guard', 2), (b'd/../../guard', 0), (b'bad\0name', 0)]:
+            self.run_zip(archive((name, b'bad', 0o100600)), '-qo', status=status)
+        self.assertEqual((self.root / 'd/guard').read_bytes(), b'bad')
+        self.assertEqual((self.root / 'bad').read_bytes(), b'bad')
         self.run_zip(archive((b'via', b'..', 0o120777),
-                             (b'via/guard', b'bad', 0o100600)), '-qo')
+                             (b'via/guard', b'bad', 0o100600)), '-qo',
+                     reason=b'outside the extraction directory')
+        self.assertFalse((self.root / 'via').is_symlink())
         self.run_zip(archive((b'normal', b'text', 0o100644),
                              (b'link', b'normal', 0o120777)), '-q', status=0)
         self.assertEqual(os.readlink(self.root / 'link'), 'normal')
@@ -114,7 +136,8 @@ class Zip(unittest.TestCase):
         data[8] = data[data.index(b'PK\1\2') + 10] = 8
         for quiet in [(), ('-q',)]:
             out = self.root / f'out{len(quiet)}'
-            self.run_zip(data, *quiet, after=('-d', out.name), reason=b'unzip: broken: ')
+            self.run_zip(data, *quiet, after=('-d', out.name),
+                         reason=b'invalid compressed data to inflate')
             self.assertEqual((out / 'file').read_bytes(), b'text')
             self.assertEqual(os.readlink(out / 'link'), 'file')
             self.assertFalse(os.path.lexists(out / 'broken'))
@@ -123,7 +146,7 @@ class Zip(unittest.TestCase):
         file = self.root / 'file'
         os.link(self.guard, file)
         good = archive((b'file', b'new', 0o100644))
-        self.run_zip(good, '-q')
+        self.run_zip(good, '-q', status=1, reason=b'replace file?')
         bad = good.replace(b'new', b'old')
         self.run_zip(bad, '-qo', reason=b'CRC')
         self.assertTrue(file.samefile(self.guard))
@@ -137,10 +160,39 @@ class Zip(unittest.TestCase):
 
     def test_overlap_and_disagreement(self):
         file = (b'entry', b'text', 0o100644)
-        self.run_zip(archive(file, duplicate=True), '-qo', reason=b'overlap')
+        self.run_zip(archive(file, duplicate=True), '-qo', status=12, reason=b'overlap')
         data = archive(file)
-        self.run_zip(data.replace(b'entry', b'other', 1), '-qo')
-        self.assertFalse((self.root / 'entry').exists())
+        # The name in the directory counts.
+        self.run_zip(data.replace(b'entry', b'other', 1), '-qo', status=1, reason=b'other')
+        self.assertTrue((self.root / 'entry').exists())
+        self.assertFalse((self.root / 'other').exists())
+
+    def test_limits(self):
+        text = [(b'%d' % i, 0o100644, b'', 0) for i in range(131073)]
+        self.run_zip(index(text), '-l', reason=b'over 131072 members')
+        self.run_zip(index(text[:300], bytes(60000)), '-l', reason=b'over 16 MiB')
+        # Five sizes of nearly 4 GiB are too much, but four of them are not.
+        bomb = index([(b'%d' % i, 0o100644, b'x', 0xfffffff0) for i in range(5)])
+        self.run_zip(bomb, '-l', status=0)
+        self.run_zip(bomb, '-qo', reason=b'over 16 GiB')
+        self.assertFalse((self.root / '0').exists())
+        self.run_zip(bomb, '-qo', after=['-x', '4'], reason=b'as the archive says')
+        # No system makes links to names this long, so there are only messages.
+        target = b'./' * 2048
+        links = [(b'%d' % i, 0o120777, target, len(target)) for i in range(16385)]
+        self.run_zip(index(links), '-q', status=50, reason=b'links have over 64 MiB')
+
+    def test_names_send_no_commands(self):
+        data = archive((b'entry\xc2\x9b2J', b'text', 0o100644))
+        (self.root / 'input.zip').write_bytes(data.replace(b'entry', b'other', 1))
+        ours, theirs = pty.openpty()
+        subprocess.run([BIN, '-p', 'input.zip'], cwd=self.root, stdout=subprocess.DEVNULL,
+                       stderr=theirs, timeout=5)
+        told = os.read(ours, 4096)
+        os.close(theirs)
+        os.close(ours)
+        self.assertIn(b'mismatching', told)
+        self.assertNotIn(b'\xc2\x9b', told)
 
     def test_descriptors_and_bounds(self):
         data = example('zip64')
@@ -148,16 +200,17 @@ class Zip(unittest.TestCase):
         # Omit the optional signature and adjust the EOCD directory offset.
         unsigned = data[:pos] + data[pos+4:-6] + pack('<I', data.index(b'PK\1\2') - 4) + b'\0\0'
         self.assertEqual(self.run_zip(unsigned, '-p', status=0), b'Breenix\0\xff\n' * 64)
-        self.run_zip(data[:pos+4] + bytes(4) + data[pos+8:], '-p', reason=b'descriptor')
+        # The directory has the checksum too, and that is the one that counts.
+        self.run_zip(data[:pos+4] + bytes(4) + data[pos+8:], '-p', status=0)
         for declared in (1, 641):
             altered = bytearray(data)
             altered[pos+16:pos+24] = pack('<Q', declared)
             start = data.index(b'PK\1\2') + 24
             altered[start:start+4] = pack('<I', declared)
-            self.run_zip(altered, '-qo', reason=b'size')
+            self.run_zip(altered, '-qo', reason=b'bytes, as the archive says')
         self.assertFalse((self.root / '-').exists())
         wide = archive((b'a', b'x', 0o100600), wide=True)
-        self.run_zip(wide.replace(pack('<QQ', 1, 1), pack('<QQ', 1 << 62, 1 << 62)), '-p')
+        self.run_zip(wide.replace(pack('<QQ', 1, 1), pack('<QQ', 1 << 62, 1 << 62)), '-p', status=12)
 
 
 if __name__ == '__main__':

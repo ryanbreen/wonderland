@@ -1,0 +1,51 @@
+before 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|lines
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 38 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|There is no -% option  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 14 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|Target line:
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 31 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|Invalid number  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 38 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|There is no -% option  (press RETURN)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 55 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|Set --use-color before changing colors  (press RETURN)
+after 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x64 cursor 1 1 visible true

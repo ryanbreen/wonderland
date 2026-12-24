@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "path": "words",
+      "kind": "file",
+      "hex": "28b52ffd240b590000736f6d6520776f7264730a8a0b653e"
+    },
+    {
+      "path": "script",
+      "kind": "file",
+      "hex": "28b52ffd241291000023212f62696e2f73680a6563686f2068690af051fbac"
+    },
+    {
+      "path": "empty",
+      "kind": "file",
+      "hex": "28b52ffd240001000099e9d851"
+    },
+    {
+      "path": "two",
+      "kind": "file",
+      "hex": "28b52ffd240b590000736f6d6520776f7264730a8a0b653e28b52ffd241291000023212f62696e2f73680a6563686f2068690af051fbac"
+    },
+    {
+      "path": "tar",
+      "kind": "file",
+      "hex": "28b52ffd64002715040082c5121780276e00df4ac8312f6233ccc0b0d27acb6374964b4a65a3315ca6d6604d0c6d4000019392eaa1b1ea81abb05decf221b2a068c4f190a2e72fcf936ac972f24afeff8d41ff7f4de04d041300fd0f7a601da8610ca80e203d401eed400afcc4ad94408d057311885669808aa1700009e02c09195033661a00ddcab57702450501e60d"
+    },
+    {
+      "path": "gzip",
+      "kind": "file",
+      "hex": "28b52ffd24252901001f8b0808292e2d6b0003776f726473002bcecf4d5528cf2f4a29e60200763e5bb10b000000ac933b62"
+    },
+    {
+      "path": "plain",
+      "kind": "file",
+      "hex": "28b52ffd200b590000736f6d6520776f7264730a"
+    },
+    {
+      "path": "short",
+      "kind": "file",
+      "hex": "28b52ffd240b590000736f6d"
+    },
+    {
+      "path": "trail",
+      "kind": "file",
+      "hex": "28b52ffd240b590000736f6d6520776f7264730a8a0b653e736f6d6520776f7264730a"
+    },
+    {
+      "path": "named",
+      "kind": "file",
+      "hex": "28b52ffd279f811c320b590000736f6d6520776f7264730a8a0b653e"
+    }
+  ]
+}

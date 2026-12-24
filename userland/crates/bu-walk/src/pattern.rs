@@ -24,24 +24,49 @@ pub fn matches_with_case(pattern: impl AsRef<OsStr>, name: impl AsRef<OsStr>, fo
 }
 
 pub fn matches_bytes(pattern: &[u8], name: &[u8], fold: bool) -> bool {
+    find(pattern, name, fold, false)
+}
+
+/// Match a whole path whose components count: neither one star nor a question
+/// mark matches a slash, but two stars do, and so does a set.
+pub fn matches_components(pattern: &[u8], name: &[u8], fold: bool) -> bool {
+    find(pattern, name, fold, true)
+}
+
+/// One star needs no more than the place of the last one. Two stars need a
+/// place of their own, to go back to when the last single star gets to a slash.
+fn find(pattern: &[u8], name: &[u8], fold: bool, parts: bool) -> bool {
     let (mut p, mut s) = (pattern, name);
     let mut star = None;
+    let mut wide = None;
     while let Some(c) = s.units().next() {
-        if let Some(rest) = p.strip_prefix(b"*") {
+        let slash = parts && c == Unit::Scalar('/');
+        if let Some(rest) = p.strip_prefix(b"**").filter(|_| parts) {
+            (star, wide) = (None, Some((rest, s)));
+            p = rest;
+        } else if let Some(rest) = p.strip_prefix(b"*") {
             star = Some((rest, s));
             p = rest;
-        } else if let Some(rest) = consume(p, c, fold) {
+        } else if let Some(rest) = consume(p, c, fold).filter(|_| !slash || !p.starts_with(b"?")) {
             p = rest;
             s = &s[c.width()..];
-        } else if let Some((rest, candidate)) = star {
-            let Some(skip) = candidate.units().next() else {
+        } else {
+            // Let a star take one more. A single one stops at a slash.
+            let skip = |place: Option<_>, slashes: bool| {
+                let (rest, from): (_, &[u8]) = place?;
+                let next = from.units().next()?;
+                let ends = !slashes && next == Unit::Scalar('/');
+                (!ends).then(|| (rest, &from[next.width()..]))
+            };
+            star = skip(star, !parts);
+            let next = star.or_else(|| {
+                wide = skip(wide, true);
+                wide
+            });
+            let Some(next) = next else {
                 return false;
             };
-            s = &candidate[skip.width()..];
-            p = rest;
-            star = Some((rest, s));
-        } else {
-            return false;
+            (p, s) = next;
         }
     }
     p.iter().all(|&b| b == b'*')
@@ -134,4 +159,25 @@ fn consume(pattern: &[u8], c: Unit, fold: bool) -> Option<&[u8]> {
     }
     let mut literal = pattern.strip_prefix(b"\\").unwrap_or(pattern);
     (key(take(&mut literal)?) == key(c)).then_some(literal)
+}
+
+// From captures of unzip -W.
+#[test]
+fn components_keep_single_stars_apart() {
+    let names: [&[u8]; 6] = [b"b", b"a/b", b"a/c/b", b"a/", b"/b", b"axb"];
+    let cases: [(&[u8], &[usize]); 9] = [
+        (b"*b", &[0, 5]),
+        (b"**b", &[0, 1, 2, 4, 5]),
+        (b"a?b", &[5]),
+        (b"a[/]b", &[1]),
+        (b"a*", &[5]),
+        (b"a/*", &[1, 3]),
+        (b"a/**", &[1, 2, 3]),
+        (b"*/b", &[1, 4]),
+        (b"**/b", &[1, 2, 4]),
+    ];
+    for (pattern, wanted) in cases {
+        let found = names.map(|n| matches_components(pattern, n, false));
+        assert_eq!(found, std::array::from_fn(|i| wanted.contains(&i)));
+    }
 }

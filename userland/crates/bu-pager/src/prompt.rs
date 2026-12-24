@@ -69,10 +69,8 @@ impl PromptInfo<'_> {
                 numeric(((at as u128 * 100 + src.len as u128 / 2) / src.len as u128) as usize)
             }
             b'L' if !self.opt.no_lines => {
-                // A pipe read to its end has a line count to show.
-                if src.pipe && src.eof {
-                    src.count_lines()?
-                }
+                // Before the end of a pipe there is no count.
+                src.count_lines()?;
                 src.total.and_then(numeric)
             }
             b'D' => src.total.and_then(|n| numeric(n.div_ceil(self.height))),
@@ -151,10 +149,7 @@ impl PromptInfo<'_> {
     }
 
     pub fn label(&self, src: &mut Source, kind: u8) -> io::Result<Vec<u8>> {
-        if let Some(form) = self.opt.prompts.get(&kind) {
-            return self.expand(src, form);
-        }
-        if kind == b'w' {
+        if kind == b'w' && !self.opt.prompts.contains_key(&kind) {
             let key = self.opt.intr;
             let mut msg = b"Waiting for data... (".to_vec();
             if key.is_ascii_control() {
@@ -165,40 +160,6 @@ impl PromptInfo<'_> {
             msg.extend_from_slice(b" or interrupt to abort)");
             return Ok(msg);
         }
-        let mut parts = Vec::new();
-        let verbose = matches!(kind, b'M' | b'=');
-        if verbose || self.first {
-            if let Some(name) = self.value(src, b'f', 0)? {
-                parts.push(name)
-            }
-            if (self.first || kind == b'=') && self.opt.files.len() > 1 {
-                parts.push(self.expand(src, b"(%T %i of %m)")?)
-            }
-        }
-        if verbose {
-            let lines = self.value(src, b'l', b't')?.is_some();
-            if lines {
-                parts.push(self.expand(src, b"lines %lt-%lb?L/%L.")?)
-            }
-            if !lines || kind == b'=' {
-                parts.push(self.expand(src, b"byte %bB?s/%s.")?)
-            }
-        }
-        if self.page.end {
-            parts.push(b"(END)".to_vec());
-            if kind != b'=' {
-                if let Some(next) = self.value(src, b'x', 0)? {
-                    parts.push([&b"- Next: "[..], &next].concat())
-                }
-            }
-        } else if kind != b's' {
-            if let Some(mut percent) = self.value(src, b'p', b'B')? {
-                percent.push(b'%');
-                parts.push(percent)
-            } else if kind == b'm' {
-                parts.push(self.expand(src, b"byte %bB")?)
-            }
-        }
-        Ok(parts.join(&b' '))
+        self.expand(src, self.opt.prompt(kind))
     }
 }
