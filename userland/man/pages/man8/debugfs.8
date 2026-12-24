@@ -105,6 +105,11 @@ Extended attributes (ea_list, ea_get, ea_set, and ea_rm), journals
 (journal_open, journal_write, journal_run, and journal_close), extents
 (extent_open), and the session itself: open, close, chroot, lcd, and rdump.
 .PP
+dump reads the whole file before it writes, and leaves an older DEST as it was
+when the map of the blocks of FILE is damaged. The original empties DEST, and
+writes what it can. On a terminal, ls, ncheck, and pwd spell out control
+characters in names.
+.PP
 The other fields that the original can set are refused, and so are the
 options \-s, \-i, \-d, and \-D. bmap does not change a mapping, and has no \-a.
 stat shows the block that holds extended attributes, and not the

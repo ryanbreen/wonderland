@@ -74,6 +74,10 @@ repairs these, some of them by moving files to
 .I lost+found
 or by copying blocks.
 .PP
+The size and the blocks of a device, pipe, or socket are repaired only if every
+directory entry of the inode has the same type, and not either when an entry and its
+inode disagree on whether it is a symbolic link: e2fsck(1) says why.
+.PP
 The order of a directory's index is not checked, only its structure. A missing
 .I lost+found
 is created only while the root directory is not indexed, and the first group has

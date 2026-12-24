@@ -1,8 +1,9 @@
 //! The requests of debugfs. Edits are staged in memory, where every later
 //! request of the session sees them, and are written when the session ends.
 use super::*;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::BufRead;
+use std::io::{BufRead, IsTerminal};
 use std::os::unix::fs::{fchown, PermissionsExt};
 use std::time::Duration;
 
@@ -126,6 +127,15 @@ fn natural(s: &[u8]) -> Option<u64> {
 }
 fn show(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()
+}
+/// A name from the image. A terminal gets its control characters spelled out,
+/// so that whoever made the image does not control the terminal.
+fn displayed(name: &[u8]) -> Cow<'_, [u8]> {
+    if io::stdout().is_terminal() {
+        crate::visible(name).into_bytes().into()
+    } else {
+        name.into()
+    }
 }
 fn refuse<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::other(message.into()))
@@ -703,7 +713,7 @@ impl Session {
             let mode = word(b, 0);
             if set.contains('p') {
                 write!(out, "/{shown}/{mode:06o}/{}/{}/", uid(b), gid(b))?;
-                out.write_all(&e.name)?;
+                out.write_all(&displayed(&e.name))?;
                 write!(out, "/")?;
                 if mode >> 12 != 4 {
                     write!(out, "{}", length(b))?;
@@ -724,18 +734,19 @@ impl Session {
                     gid(b),
                     length(b)
                 )?;
-                out.write_all(&e.name)?;
+                out.write_all(&displayed(&e.name))?;
                 writeln!(out)?;
             } else {
                 let prefix = format!("{open}{}{close} ({}) ", e.inode, e.length);
-                let width = prefix.len() + e.name.len() + 3;
+                let name = displayed(&e.name);
+                let width = prefix.len() + name.len() + 3;
                 if column != 0 && column + width > 80 {
                     writeln!(out)?;
                     column = 0;
                 }
                 column += width;
                 out.write_all(prefix.as_bytes())?;
-                out.write_all(&e.name)?;
+                out.write_all(&name)?;
                 write!(out, "   ")?;
             }
         }
@@ -749,6 +760,11 @@ impl Session {
         let n = d.resolve(f, self.cwd, path)?;
         let b = d.inode(f, n)?;
         let to = show(dest);
+        // Read it all once, so that a damaged file costs no older copy.
+        d.contents(f, &b, |_, _| Ok(())).map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            Error::other(format!("{why} while reading ext2 file"))
+        })?;
         let mut file = destination(f, OsStr::from_bytes(dest), 0o666).map_err(|e| {
             let why = bu_diag::file_error(&e);
             Error::other(format!("{why} while opening {to} for dump_inode"))
@@ -847,9 +863,9 @@ impl Session {
                 }
                 for _ in wanted.iter().filter(|&&n| n == e.inode) {
                     write!(out, "{}\t", e.inode)?;
-                    out.write_all(&d.path(f, dir)?)?;
+                    out.write_all(&displayed(&d.path(f, dir)?))?;
                     write!(out, "/")?;
-                    out.write_all(&e.name)?;
+                    out.write_all(&displayed(&e.name))?;
                     if set.contains('c')
                         && long(&d.sb, 96) & 2 != 0
                         && kind(word(&d.inode(f, e.inode)?, 0)) != e.kind
@@ -1052,7 +1068,7 @@ impl Session {
                     return Err(usage());
                 }
                 write!(out, "[pwd]   INODE: {:6}  PATH: ", self.cwd)?;
-                out.write_all(&d.path(f, self.cwd)?)?;
+                out.write_all(&displayed(&d.path(f, self.cwd)?))?;
                 writeln!(out, "\n[root]  INODE:      2  PATH: /")?;
             }
             "change_working_directory" => {
@@ -1270,4 +1286,28 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     } else {
         0
     })
+}
+
+#[test]
+fn a_dump_of_a_damaged_file_leaves_the_destination() {
+    let (mut f, node, _) = crate::check::tests::volume("dump");
+    let dest = std::env::temp_dir().join(format!("bu-ext2-dest-{}", std::process::id()));
+    fs::write(&dest, "older").unwrap();
+    let session = Session {
+        cwd: 2,
+        writable: false,
+        super_changed: false,
+        unknown: 0,
+    };
+    let dump = |f: &mut File| {
+        let disk = Disk::load(f).unwrap();
+        let done = session.dump(&disk, f, &[b"file", dest.as_os_str().as_bytes()]);
+        (done.is_ok(), fs::read(&dest).unwrap())
+    };
+    assert_eq!(dump(&mut f), (true, vec![b'x'; 2000]));
+    fs::write(&dest, "older").unwrap();
+    // The second block lies outside the volume.
+    super::write(&mut f, node + 44, &999999u32.to_le_bytes()).unwrap();
+    assert_eq!(dump(&mut f), (false, b"older".to_vec()));
+    fs::remove_file(dest).unwrap();
 }

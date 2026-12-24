@@ -169,12 +169,16 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
                 .unwrap_or_default()
                 .as_secs() as usize
         });
+    // A label comes from the volume, and must not control the terminal.
+    let shown = io::stdout().is_terminal() || io::stderr().is_terminal();
     let named = |out: &mut dyn Write, label: &[u8], then: &str| -> Result<()> {
-        out.write_all(if label.is_empty() {
-            path.as_bytes()
+        if label.is_empty() {
+            out.write_all(path.as_bytes())?;
+        } else if shown {
+            out.write_all(bu_ext2::visible(label).as_bytes())?;
         } else {
-            label
-        })?;
+            out.write_all(label)?;
+        }
         out.write_all(then.as_bytes())
     };
     let tell = |label: &[u8], event: Event| -> Result<bool> {

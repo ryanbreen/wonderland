@@ -54,11 +54,14 @@ struct Talk<F> {
 /// the bytes that repair it.
 struct Fault {
     order: (usize, bool, usize, usize),
+    /// The inode, if its type decides what is wrong with it.
+    by_type: Option<usize>,
     text: String,
     edits: Vec<(usize, Vec<u8>)>,
 }
 /// A directory entry whose type is not the one its inode has.
 struct Mistyped {
+    node: usize,
     dir: usize,
     name: Vec<u8>,
     at: usize,
@@ -135,6 +138,7 @@ impl Scan {
                 self.links[n] += 1;
                 if self.typed && e[7] != self.kinds[n] {
                     self.mistyped.push(Mistyped {
+                        node: n,
                         dir: no,
                         name: name.to_vec(),
                         at: block * self.size + off + 7,
@@ -279,7 +283,7 @@ impl Scan {
     }
 }
 /// A name with its control characters and high bytes spelled out.
-fn visible(name: &[u8]) -> String {
+pub fn visible(name: &[u8]) -> String {
     let mut text = String::new();
     for &c in name {
         if c >= 128 {
@@ -682,15 +686,21 @@ pub fn check(
             return Err(bad());
         }
         let ind = (12..15).map(|i| long(&node, 40 + i * 4)).find(|&b| b != 0);
-        let mut fault = |text: String, edits: Vec<(usize, Vec<u8>)>| {
+        let mut fault = |by_type: bool, text: String, edits: Vec<(usize, Vec<u8>)>| {
             // The original looks at files with blocks of pointers after the
             // others of their group, in the order of those blocks.
             let order = ((no - 1) / ipg, ind.is_some(), ind.unwrap_or(0), no);
-            faults.push(Fault { order, text, edits });
+            faults.push(Fault {
+                order,
+                by_type: by_type.then_some(no),
+                text,
+                edits,
+            });
         };
         let edit = |at: usize, value: usize| (addr + at, (value as u32).to_le_bytes().to_vec());
         if long(&node, 20) != 0 {
             fault(
+                false,
                 format!("Inode {no} is in use, but has dtime set."),
                 vec![edit(20, 0)],
             );
@@ -700,6 +710,7 @@ pub fn check(
         if !matches!(kind, 0x4000 | 0x8000 | 0xa000) {
             if stored != 0 || long(&node, 108) != 0 {
                 fault(
+                    true,
                     format!("Special (device/socket/fifo) inode {no} has non-zero size."),
                     vec![edit(4, 0), edit(108, 0)],
                 );
@@ -707,6 +718,7 @@ pub fn check(
             let before = long(&node, 28);
             if before != own {
                 fault(
+                    true,
                     format!("Inode {no}, i_blocks is {before}, should be {own}."),
                     vec![edit(28, own)],
                 );
@@ -768,6 +780,7 @@ pub fn check(
         if wrong {
             let length = stored | high << 32;
             fault(
+                true,
                 format!("Inode {no}, i_size is {length}, should be {whole}."),
                 vec![edit(4, whole & 0xffff_ffff), edit(108, whole >> 32)],
             );
@@ -788,6 +801,7 @@ pub fn check(
         }
         if before != sectors {
             fault(
+                true,
                 format!("Inode {no}, i_blocks is {before}, should be {sectors}."),
                 vec![edit(28, sectors)],
             );
@@ -811,6 +825,23 @@ pub fn check(
             return Err(bad());
         }
     }
+    // One wrong bit turns a file into a socket, whose size and blocks would be
+    // cleared, and its data freed. What the type of a special file decides is
+    // repaired only if every name confirms the type. Of the others, a file and
+    // a symbolic link can stand for each other, whose blocks mean different
+    // things.
+    for no in faults.iter().filter_map(|fault| fault.by_type) {
+        let kind = scan.kinds[no];
+        let special = (3..=6).contains(&kind);
+        let doubt = |entry: &Mistyped| {
+            entry.node == no && (special || entry.was == 7 || kind == 7 && entry.was != 0)
+        };
+        if special && !scan.typed || scan.mistyped.iter().any(doubt) {
+            return Err(Error::other(format!(
+                "Inode {no} may have the wrong type: its size or its blocks do not fit, and its name does not confirm the type. Nothing was repaired."
+            )));
+        }
+    }
     let mut edits: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut types: Vec<(usize, Vec<u8>)> = Vec::new();
     talk.pass(1)?;
@@ -831,6 +862,7 @@ pub fn check(
         at,
         was,
         now,
+        ..
     } in mistyped
     {
         let entry = format!("entry '{}' in {} ({dir})", visible(&name), scan.path(dir));
@@ -1078,4 +1110,95 @@ pub fn check(
         f.sync_all()?;
     }
     Ok(report)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::{format, Format};
+
+    const TIME: usize = 1700000000;
+
+    /// Check without questions, and say yes to every repair.
+    fn repair(f: &mut File) -> Result<Report> {
+        check(f, true, Mode::Yes, TIME, |_, _| Ok(true))
+    }
+
+    fn all(f: &mut File) -> Vec<u8> {
+        read(f, 0, 4 << 20).unwrap()
+    }
+
+    /// A volume of 4 MiB with one file of two blocks, /file, inode 12. Gives
+    /// the place of the inode and that of the type in the directory entry.
+    pub(crate) fn volume(name: &str) -> (File, usize, usize) {
+        let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+        let mut f = std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        f.set_len(4 << 20).unwrap();
+        let options = Format {
+            size: 1024,
+            blocks: 4096,
+            count: Some(128),
+            ratio: 4096,
+            errors: 1,
+            creator: 0,
+            mounted: b"",
+            dry: false,
+            percent: 5.,
+            label: b"",
+            uuid: bu_uuid::Uuid([1; 16]),
+            time: TIME,
+        };
+        format(&mut f, options).unwrap();
+        let sb = read(&mut f, 1024, 1024).unwrap();
+        let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+        let root = long(&read(&mut f, table + word(&sb, 88) + 40, 4).unwrap(), 0) * 1024;
+        // The entry of lost+found gives its slack to the one of the file.
+        write(&mut f, root + 24 + 4, &20u16.to_le_bytes()).unwrap();
+        let mut entry = vec![0; 1024 - 44];
+        dirent(&mut entry, 12, b"file");
+        entry[7] = 1;
+        write(&mut f, root + 44, &entry).unwrap();
+        let node = table + 11 * word(&sb, 88);
+        let mut inode = vec![0; 128];
+        put(&mut inode, 0, 0o100644);
+        put(&mut inode, 26, 1);
+        put32(&mut inode, 4, 2000);
+        put32(&mut inode, 28, 4);
+        put32(&mut inode, 40, 3000);
+        put32(&mut inode, 44, 3001);
+        write(&mut f, node, &inode).unwrap();
+        write(&mut f, 3000 * 1024, &[b'x'; 2000]).unwrap();
+        assert!(repair(&mut f).unwrap().repaired);
+        assert!(!repair(&mut f).unwrap().repaired);
+        (f, node, root + 44 + 7)
+    }
+
+    #[test]
+    fn a_file_with_a_damaged_type_keeps_its_data() {
+        let (mut f, node, kind) = volume("type");
+        let mut refused = |mode: u16, typed| {
+            write(&mut f, node, &mode.to_le_bytes()).unwrap();
+            write(&mut f, kind, &[typed]).unwrap();
+            let before = all(&mut f);
+            let e = repair(&mut f).map(|_| ()).unwrap_err();
+            assert!(e.to_string().starts_with("Inode 12 may"), "{e}");
+            assert!(all(&mut f) == before);
+        };
+        // A socket, also when the entry has no type to compare.
+        refused(0o140644, 1);
+        refused(0o140644, 0);
+        // A socket by both, whose size is damaged, is repaired as before.
+        write(&mut f, node, &0o140644u16.to_le_bytes()).unwrap();
+        write(&mut f, node + 28, &[0; 72]).unwrap();
+        write(&mut f, kind, &[6]).unwrap();
+        assert!(repair(&mut f).unwrap().modified);
+        assert_eq!(read(&mut f, node + 4, 4).unwrap(), [0; 4]);
+        assert!(!repair(&mut f).unwrap().repaired);
+    }
 }

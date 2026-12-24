@@ -40,7 +40,8 @@ time of deletion on a file in use, a device, pipe, or socket with a size, a
 wrong file type in a directory entry, a wrong count of links, a missing
 .I lost+found
 directory, wrong maps of blocks and inodes, and wrong totals of a group or of
-the volume. With
+the volume. On a terminal, control characters in the names of files and in the label
+of the volume are spelled out. With
 .BR \-p ,
 a wrong file type is not repaired: the check stops there, with status 4.
 .SH "EXIT STATUS"
@@ -74,6 +75,11 @@ repairs these, some of them by moving files to
 .I lost+found
 or by copying blocks.
 .PP
+One wrong bit makes a socket of a file. The original then clears the size and frees
+the data. Here the size and the blocks of a device, pipe, or socket are repaired only
+if every directory entry of the inode has the same type. They are not repaired either
+when an entry and its inode disagree on whether it is a symbolic link. A message
+names the inode, the status is 4, and nothing is written.
 The order of a directory's index is not checked, only its structure. A missing
 .I lost+found
 is created only while the root directory is not indexed, and the first group has

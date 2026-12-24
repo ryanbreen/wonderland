@@ -252,4 +252,4 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
 }
 
 mod check;
-pub use check::{check, Event, Mode, Repair, Report};
+pub use check::{check, visible, Event, Mode, Repair, Report};
