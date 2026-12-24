@@ -106,7 +106,7 @@ impl Output {
                             if *code == 'Z' {
                                 let name = locale(&e.path);
                                 let text = format!("getfilecon failed: {name}: No data available");
-                                DIAG.error(text, 1);
+                                diag().error(text, 1);
                                 s.failed = true;
                             }
                             let mut value = value(e, s.plan, *code, *time);

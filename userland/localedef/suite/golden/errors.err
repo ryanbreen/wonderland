@@ -1,0 +1,54 @@
+./errors:6: LC_CTYPE: syntax error
+./errors:7: LC_CTYPE: syntax error
+./errors:12: LC_NUMERIC: syntax error
+./errors:13: LC_NUMERIC: definition does not end with `END LC_NUMERIC'
+./errors:17: LC_MONETARY: syntax error
+./errors:20: unterminated string
+./errors:20: LC_TIME: unknown character in field `d_fmt'
+./errors:21: LC_TIME: too few values for field `mon'
+./errors:28: LC_PAPER: field `height' declared more than once
+./errors:32: `a' already defined as collating symbol
+./errors:36: order for `U00000061' already defined at ./errors:35
+./errors:44: syntax error: not inside a locale definition section
+./errors:45: syntax error: not inside a locale definition section
+[error] character L'\u0030' in class `lower' must not be in class `digit'
+[error] character L'\u0030' in class `alpha' must not be in class `digit'
+[error] character L'\u0030' in class `digit' must not be in class `lower'
+[error] character L'\u0030' in class `digit' must not be in class `alpha'
+[error] character '\60' in class `lower' must not be in class `digit'
+[error] character '\60' in class `alpha' must not be in class `digit'
+[error] character '\60' in class `digit' must not be in class `lower'
+[error] character '\60' in class `digit' must not be in class `alpha'
+[error] LC_NUMERIC: value for field `decimal_point' must not be an empty string
+[error] LC_NUMERIC: field `grouping' not defined
+[error] LC_TIME: field `abday' not defined
+[error] LC_TIME: field `day' not defined
+[error] LC_TIME: field `abmon' not defined
+[error] LC_TIME: field `am_pm' not defined
+[error] LC_TIME: field `d_t_fmt' not defined
+[error] LC_TIME: field `t_fmt' not defined
+./errors:35: [error] symbol `c' not defined
+[warning] LC_MONETARY: field `currency_symbol' not defined
+[warning] LC_MONETARY: field `mon_decimal_point' not defined, using defaults
+[warning] LC_MONETARY: field `mon_thousands_sep' not defined, using defaults
+[warning] LC_MONETARY: field `mon_grouping' not defined
+[warning] LC_MONETARY: field `positive_sign' not defined
+[warning] LC_MONETARY: field `negative_sign' not defined
+[warning] LC_MONETARY: field `int_frac_digits' not defined
+[warning] LC_MONETARY: field `frac_digits' not defined
+[warning] LC_MONETARY: field `p_cs_precedes' not defined
+[warning] LC_MONETARY: field `p_sep_by_space' not defined
+[warning] LC_MONETARY: field `n_cs_precedes' not defined
+[warning] LC_MONETARY: field `n_sep_by_space' not defined
+[error] LC_MONETARY: value for field `p_sign_posn' must be in range -1...4
+[warning] LC_MONETARY: field `n_sign_posn' not defined
+[error] LC_MESSAGES: no correct regular expression for field `yesexpr': Unmatched [, [^, [:, [., or [=
+[error] LC_MESSAGES: field `noexpr' undefined
+[error] LC_PAPER: field `width' not defined
+[warning] No definition for LC_NAME category found
+[error] LC_ADDRESS: invalid escape `%x' sequence in field `postal_fmt'
+[error] LC_ADDRESS: `country_ab2' value does not match `country_num' value
+[warning] No definition for LC_TELEPHONE category found
+[warning] No definition for LC_MEASUREMENT category found
+[warning] No definition for LC_IDENTIFICATION category found
+[error] no output file produced because errors were issued

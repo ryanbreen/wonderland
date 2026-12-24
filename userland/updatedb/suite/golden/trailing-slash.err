@@ -1,0 +1,1 @@
+{prog}: /dev/: pruned paths should not contain trailing slashes

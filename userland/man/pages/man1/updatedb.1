@@ -1,21 +1,116 @@
 .TH UPDATEDB 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-updatedb \- build a LOCATE02 pathname index
+updatedb \- write the database of path names that locate reads
 .SH SYNOPSIS
 .B updatedb
 [OPTION]...
 .SH DESCRIPTION
-The default root is /. Relative scan roots are resolved from /.
-The default output is /var/cache/locate/locatedb. Quote lists with
-multiple paths. PRUNEPATHS sets the default exclusion list.
-The index exposes names to its readers. Select roots accordingly.
+Search directories as
+.BR find (1)
+does, and write the path of everything in them to a database, sorted by byte.
+The new database replaces the old one at once, and everyone can read it. So
+search as a user who sees only what everyone may know, or prune the rest.
+.PP
+A list of paths, types, or options has spaces between its words, so quote it.
+A path cannot have a space, and a * in one stands for itself. The search
+starts in the root directory, where a relative path begins too.
 .SH OPTIONS
+Each option has its value after an equals sign. The variable that is named
+with an option holds the value when the option is not given.
 .TP
-.B \-\-localpaths PATHS
-Scan these space-separated roots.
+.BI \-\-localpaths= "'path...'"
+Search these directories, not /. The variable is
+.BR SEARCHPATHS .
 .TP
-.B \-\-prunepaths PATHS
-Exclude matching directories and their descendants.
+.BI \-\-netpaths= "'path...'"
+Search these directories too, without a look at the types of
+.BR \-\-prunefs .
+The variable is
+.BR NETPATHS .
 .TP
-.B \-\-output FILE
-Replace FILE with the completed database.
+.BI \-\-prunepaths= "'regex...'"
+Leave out each directory whose whole path matches one of these regular
+expressions, with everything in it. Their syntax is that of Emacs, or the one that
+.B \-regextype
+in
+.B \-\-findoptions
+names. None can end with a slash. The default is /afs, /amd, /proc, /sfs, /tmp, /usr/tmp, and /var/tmp.
+The variable is
+.BR PRUNEPATHS .
+.TP
+.BI \-\-prunefs= "'type...'"
+Leave out file systems of these types, as
+.B \-fstype
+of
+.BR find (1)
+names them. The default is 9P, NFS, afs, autofs, cifs, coda, devfs, devpts,
+ftpfs, fuse.s3fs, iso9660, mfs, ncpfs, nfs, nfs4, proc, shfs, smbfs, and
+sysfs. The variable is
+.BR PRUNEFS .
+.TP
+.BI \-\-findoptions= "'option...'"
+Give these options, such as
+.BR \-follow ,
+to
+.BR find (1)
+after the paths. A test needs a
+.B \-o
+behind it, because the pruning and the printing follow. With
+.BR \-depth ,
+.BR find (1)
+prunes nothing, so what is in the directories of
+.B \-\-prunepaths
+is then in the database, as in Debian's. The variable is
+.BR FINDOPTIONS .
+.TP
+.BI \-\-localuser= user
+Search the local directories as this user. Only root can name another user.
+The variable is
+.BR LOCALUSER .
+.TP
+.BI \-\-netuser= user
+Search the network directories as this user, by default daemon. Without root's
+rights the search is the caller's. The variable is
+.BR NETUSER .
+.TP
+.BI \-\-output= file
+Replace this file, not /var/cache/locate/locatedb.
+.TP
+.BI \-\-dbformat= format
+Write LOCATE02, the default, or slocate. The
+.BR locate (1)
+of this collection reads the first only.
+.TP
+.B \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.SH "EXIT STATUS"
+0 when the database was written, even if parts of the search failed, 1 when a
+word is wrong or the search cannot start, and 2 when the file cannot be
+written.
+.SH NOTES
+When the search cannot start, for example because the user is unknown or an
+option of
+.BR find (1)
+is wrong, the old database stays. Debian's updatedb writes an empty one over
+it and exits with 0.
+.PP
+With a
+.B \-regextype
+whose groups have no backslashes, such as posix\-extended, Debian's updatedb leaves out
+none of the
+.BR \-\-prunepaths .
+This one leaves them out.
+.PP
+Debian's updatedb takes a * in a list as a pattern for file names, starts
+.BR su (1)
+for the user of
+.BR \-\-localuser ,
+which asks others than root for a password, and adds what a command of
+.B \-exec
+prints to the database. This one prints that to standard output.
+.SH SEE ALSO
+.BR find (1),
+.BR locate (1)

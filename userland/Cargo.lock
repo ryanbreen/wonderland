@@ -3608,8 +3608,10 @@ name = "gettext"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
+ "locale",
 ]
 
 [[package]]
@@ -4252,6 +4254,7 @@ name = "locale"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-locale",
  "bu-opt",
  "bu-sys",
@@ -4262,9 +4265,12 @@ name = "localedef"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-flate",
+ "bu-hash",
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
  "locale",
 ]
@@ -5548,6 +5554,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-opt",
  "bu-sys",
  "bu-time",
  "libbreenix",
@@ -6881,11 +6888,11 @@ dependencies = [
 name = "updatedb"
 version = "0.1.1"
 dependencies = [
+ "bu-accounts",
  "bu-diag",
  "bu-opt",
- "bu-regex",
  "bu-sys",
- "bu-walk",
+ "find",
 ]
 
 [[package]]
