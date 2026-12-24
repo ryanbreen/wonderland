@@ -51,6 +51,13 @@ fn number(v: &[u8]) -> io::Result<u32> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(invalid)
 }
+/// The hours of START_HOURS_RANGE, from the first up to the last, which is not one.
+fn hours(range: &[u8]) -> Option<std::ops::Range<u32>> {
+    let i = range.iter().position(|b| *b == b'-')?;
+    let first = number(range[..i].trim_ascii()).ok()?;
+    let end = number(range[i + 1..].trim_ascii()).ok()?;
+    (first < end && end <= 24).then_some(first..end)
+}
 /// The jobs of a table, and a complaint about each line that is left out. A line that
 /// is wrong does not stop the others, as with the reference.
 pub fn parse(data: &[u8], name: &str) -> (Vec<Job>, Vec<String>) {
@@ -303,11 +310,16 @@ impl Options<'_> {
                 bu_sys::screen::poll_input(None, left)?;
             }
             if let Some(range) = job.env.get(b"START_HOURS_RANGE") {
-                let mut v = range.split(|b| *b == b'-');
-                let lo = number(v.next().ok_or_else(invalid)?)?;
-                let hi = number(v.next().ok_or_else(invalid)?)?;
-                if !(lo..hi).contains(&number(today("%H")?.as_bytes())?) {
-                    return Ok(false);
+                match hours(range) {
+                    Some(hours) => {
+                        if !hours.contains(&number(today("%H")?.as_bytes())?) {
+                            return Ok(false);
+                        }
+                    }
+                    None => self.tell(&format!(
+                        "START_HOURS_RANGE `{}' is not a range of hours - job `{name}' starts at any hour",
+                        String::from_utf8_lossy(range).escape_debug()
+                    )),
                 }
             }
         }
@@ -345,7 +357,10 @@ impl Options<'_> {
             if to.is_empty() {
                 how.push_str(" (output discarded)");
             } else if let Err(e) = deliver(job, output, to, &user) {
-                how.push_str(&format!(" (cannot mail output: {})", bu_diag::file_error(&e)));
+                how.push_str(&format!(
+                    " (cannot mail output: {})",
+                    bu_diag::file_error(&e)
+                ));
             } else {
                 how.push_str(" (mailing output)");
             }
@@ -503,6 +518,14 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(spool).unwrap();
+    }
+    #[test]
+    fn ranges_of_hours() {
+        assert_eq!(hours(b"3-22"), Some(3..22));
+        assert_eq!(hours(b" 0 - 24 "), Some(0..24));
+        for wrong in ["", "x", "3", "3-", "-5", "22-3", "5-5", "0-25", "0-3-24", "5-x"] {
+            assert_eq!(hours(wrong.as_bytes()), None, "{wrong}");
+        }
     }
     #[test]
     fn a_wrong_line_does_not_stop_the_others() {

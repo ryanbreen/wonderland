@@ -101,6 +101,18 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "empty",
+      "argv": [
+        "disk",
+        ""
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }

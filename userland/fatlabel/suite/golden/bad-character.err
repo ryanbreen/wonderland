@@ -1,0 +1,2 @@
+{prog}: warning - lowercase labels might not work properly on some systems
+{prog}: labels with characters *?.,;:/\|+=<>[]" are not allowed
