@@ -166,7 +166,6 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
             *table.entry(key(line, options)).or_insert(next)
         })
         .collect();
-    let mut counts = vec![[0usize; 2]; table.len()];
     drop(table);
     // Lines that only count as the same do not end the comparison early.
     let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
@@ -176,41 +175,14 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
     let (a, b) = ids.split_at(a.len());
     let (a, b) = (&a[start..a.len() - tail], &b[start..b.len() - tail]);
 
-    for &id in a {
-        counts[id][0] += 1;
-    }
-    for &id in b {
-        counts[id][1] += 1;
-    }
-    // A single shared symbol is the only possible alignment. Even if
-    // frequent, every occurrence up to the shorter count can be retained.
-    let exact = options.minimal || counts.iter().filter(|c| !c.contains(&0)).take(2).count() < 2;
-    let every = |rows: &[usize]| (rows.to_vec(), (0..rows.len()).collect());
-    // Which of several shortest scripts comes out depends on all of the lines, also on
-    // those that only one file has. The time grows with the square of their number, so
-    // without a match they stay in up to here only: 10,000 take about half a second.
-    const ALONE: usize = 10_000;
-    let alone = |rows: &[usize], other: usize| {
-        let alone = rows.iter().filter(|&&id| counts[id][other] == 0);
-        alone.count()
-    };
-    let ((x, ix), (y, iy)) = if options.minimal && alone(a, 1) + alone(b, 0) <= ALONE {
-        (every(a), every(b))
-    } else {
-        (
-            candidates(a, &counts, 1, exact),
-            candidates(b, &counts, 0, exact),
-        )
-    };
-    drop(counts);
     let mut deleted = vec![true; a.len()];
     let mut inserted = vec![true; b.len()];
     // Start with every original row changed. Only matched pairs survive.
     let mut retain = |i: usize, j: usize| {
-        deleted[ix[i]] = false;
-        inserted[iy[j]] = false;
+        deleted[i] = false;
+        inserted[j] = false;
     };
-    search(&x, &y, options, &mut retain);
+    search(a, b, options, &mut retain);
     slide(a, &mut deleted, &inserted);
     slide(b, &mut inserted, &deleted);
     let mut changes = Vec::new();
@@ -234,56 +206,6 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
         j += 1;
     }
     changes
-}
-
-// Return the keys that can anchor a match and their original line numbers.
-// Absent keys never match. In heuristic modes, also ignore isolated common
-// rows (e.g. blank lines) inside a mostly unrelated replacement. Scale the
-// frequency threshold by roughly the square root of the number of lines.
-fn candidates(
-    rows: &[usize],
-    counts: &[[usize; 2]],
-    side: usize,
-    exact: bool,
-) -> (Vec<usize>, Vec<usize>) {
-    let freq = |i: usize| counts[rows[i]][side];
-    // With this filter, 598 of the 600 revisions that tests/history.py
-    // compares match the original, and 590 without it.
-    let threshold = 5 << ((rows.len() / 64).max(1).ilog2() / 2);
-    let mut keep: Vec<_> = (0..rows.len()).map(|i| freq(i) > 0).collect();
-    if !exact {
-        let mut i = 0;
-        while i < rows.len() {
-            if keep[i] {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            let mut end = i;
-            while i < rows.len() && (freq(i) == 0 || freq(i) > threshold) {
-                if !keep[i] {
-                    end = i + 1;
-                }
-                i += 1;
-            }
-            // Require at least three absent lines on either side, and
-            // at most one shared row per four lines in the run.
-            if end - start >= 7
-                && keep[start..end].iter().filter(|&&k| k).count() * 4 <= end - start
-            {
-                let solid = |j: &usize| !keep[*j..*j + 3].contains(&true);
-                let mut blocks = (start..=end - 3).filter(solid);
-                if let (Some(left), Some(right)) = (blocks.next(), blocks.next_back()) {
-                    keep[left..right].fill(false);
-                }
-            }
-        }
-    }
-    rows.iter()
-        .enumerate()
-        .filter(|(i, _)| keep[*i])
-        .map(|(i, &id)| (id, i))
-        .unzip::<_, _, Vec<_>, Vec<_>>()
 }
 
 // A depth d explores O(d²) diagonal positions per split.

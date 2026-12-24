@@ -8,9 +8,7 @@ after any requested CR stripping.
 
 The search follows Myers, [An O(ND) Difference Algorithm and Its
 Variations](https://doi.org/10.1007/BF01840446), using two frontiers
-and linear scratch space. It skips lines absent from the other input.
-The default search can also skip frequent lines among absent lines,
-but preserves the sole shared line value. If the frontiers do not meet within
+and linear scratch space. If the frontiers do not meet within
 the search budget, use the endpoint with the most matches when it
 covers at least a quarter of the shorter input. Otherwise use the
 nearest unique shared line if its distance from the midpoint is at most
