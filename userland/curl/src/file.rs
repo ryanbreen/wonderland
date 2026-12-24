@@ -64,7 +64,6 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         .get("create-file-mode")
         .map(String::from_utf8_lossy);
     let mode = mode.and_then(|mode| u32::from_str_radix(&mode, 8).ok());
-    let mode = mode.filter(|mode| *mode != 0);
     how.write(true).create(true).append(more).truncate(!more);
     how.mode(mode.unwrap_or(0o644));
     let Ok(mut file) = how.open(name) else {

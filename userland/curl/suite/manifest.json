@@ -10422,6 +10422,41 @@
       "fixture": "mail"
     },
     {
+      "id": "smtp-digest-next",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:29470/PLAIN.DIGEST-MD5",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "--no-progress-meter",
+        "--digest",
+        "smtp://127.0.0.1:29470/PLAIN.DIGEST-MD5",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "--no-progress-meter",
+        "smtp://127.0.0.1:29470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "smtp-tls-control-next",
       "argv": [
         "--no-progress-meter",
@@ -12338,7 +12373,27 @@
         "http://127.0.0.1:29380/b"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-libcurl-parallel",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-Z",
+        "--libcurl",
+        "-",
+        "-d",
+        "a",
+        "http://127.0.0.1:29380/a",
+        "http://127.0.0.1:29380/b"
+      ],
+      "fixture": "options",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -12404,7 +12459,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -13168,6 +13223,22 @@
         "-l",
         "-r",
         "0-1",
+        "ftp://127.0.0.1:29435/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-list-range",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-l",
+        "-r",
+        "2-3",
         "ftp://127.0.0.1:29435/"
       ],
       "source": "gnu",

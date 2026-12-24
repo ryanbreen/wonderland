@@ -118,14 +118,18 @@ fn holds(name: &[u8]) -> bool {
     let socket = socket::create(any, socket::Kind::Datagram);
     socket.is_ok_and(|socket| socket::set_interface(socket.as_fd(), name).is_ok())
 }
-/// The addresses of an interface, or None if there is no such interface.
-pub(crate) fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
+/// Every address of an interface, or None if there is no such interface.
+fn every(name: &[u8]) -> Option<Vec<IpAddr>> {
     let all = bu_sys::network_interfaces().ok()?.into_iter();
     let own = all.filter(|entry| entry.name.as_encoded_bytes() == name);
     let own: Vec<_> = own.map(|entry| entry.address).collect();
-    // An address of the link alone does for no server that is further away.
+    (!own.is_empty()).then_some(own)
+}
+/// The same without the addresses of the link alone, which do for no server that is further
+/// away.
+pub(crate) fn owned(name: &[u8]) -> Option<Vec<IpAddr>> {
     let near = |ip: &IpAddr| matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local());
-    (!own.is_empty()).then(|| own.into_iter().filter(|ip| !near(ip)).collect())
+    Some(every(name)?.into_iter().filter(|ip| !near(ip)).collect())
 }
 /// The system's own lookup, also with --doh-url.
 pub(crate) fn found(name: &[u8]) -> Option<Vec<IpAddr>> {
@@ -173,7 +177,21 @@ impl Origin {
             }
         }
         if let Some(name) = named.host {
-            origin.addresses = Some(found(name).ok_or_else(|| missing(name, ""))?);
+            let mut all = found(name).ok_or_else(|| missing(name, ""))?;
+            if let Some(device) = named.device.filter(|_| origin.device.is_none()) {
+                // The system cannot hold a socket to the interface, so the address has to.
+                let own = every(device).unwrap_or_default();
+                all.retain(|ip| own.contains(ip));
+                if all.is_empty() {
+                    let (name, device) = (
+                        String::from_utf8_lossy(name),
+                        String::from_utf8_lossy(device),
+                    );
+                    let text = format!("'{name}' is no address of the interface '{device}'");
+                    return Err(message(45, text));
+                }
+            }
+            origin.addresses = Some(all);
         }
         Ok(origin)
     }
@@ -337,4 +355,18 @@ fn types_of_service() {
     for name in ["CS8", "CS", "CS12", "AF14", "AF1", "ef", "", "0x20", "CS1 "] {
         assert_eq!(service(name.as_bytes()), None, "{name}");
     }
+}
+
+/// Without a way to hold a socket to an interface, an address elsewhere would lead out of
+/// another one.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_address_belongs_to_its_interface() {
+    let read = |value: &str| {
+        let origin = Origin::read(&crate::options::sample(&["--interface", value]), false);
+        origin.map(|origin| origin.addresses.unwrap_or_default())
+    };
+    let own: IpAddr = Ipv4Addr::LOCALHOST.into();
+    assert_eq!(read("ifhost!lo0!127.0.0.1"), Ok(vec![own]));
+    assert_eq!(read("ifhost!lo0!192.0.2.1").unwrap_err().0, 45);
 }

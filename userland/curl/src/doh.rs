@@ -84,7 +84,6 @@ pub(crate) fn lookup(
         })
         .collect();
     let mut found = Vec::new();
-    let mut late = false;
     for (kind, receive) in asked {
         let left = end.map(|end| end.saturating_duration_since(Instant::now()));
         let answer = match left {
@@ -99,15 +98,13 @@ pub(crate) fn lookup(
             // The start of the connection failed, and that of the transfer would.
             Some(Err(error @ (45, _))) => return Err(error),
             Some(Err((_, why))) => why,
-            None => {
-                late = end.is_some_and(|end| end <= Instant::now());
-                "No answer"
-            }
+            None => "No answer",
         };
         let name = String::from_utf8_lossy(name);
         trace::info(&format!("DoH: {why} type {kind} for {name}"));
     }
     found.sort_by_key(SocketAddr::is_ipv4);
+    let late = end.is_some_and(|end| end <= Instant::now());
     match found.is_empty() {
         true if late => Err(TIME),
         true => Err(FAILED),

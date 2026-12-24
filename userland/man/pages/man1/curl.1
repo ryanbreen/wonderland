@@ -176,8 +176,9 @@ A body of more than a megabyte asks first, and so does one with an
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
 follows the redirects. Over FTP, a range that ends beyond the file gives what
-there is, and one that starts beyond it ends with status 36. A range counts for the text of a
-listing too.
+there is, and one that starts beyond it ends with status 36. A listing has no start to choose, as
+in the original: A\-B gives as many bytes as that range holds, \-N gives N, and A\- gives everything,
+each time from the first byte on.
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
@@ -1042,7 +1043,8 @@ Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
 Give a file that \-T makes at a file:// URL these permissions, in octal (default 0644), without
-those that the umask takes away. The files of \-o and \-O have the usual ones.
+those that the umask takes away. With 000, nobody but the superuser can open it, where the original
+takes that for the default and lets everyone read it. The files of \-o and \-O have the usual ones.
 .TP
 .B \-\-libcurl FILE
 Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
@@ -1051,7 +1053,10 @@ same command line, with three differences: the user agent names this curl, the l
 hold those of this one, and a character that is not ASCII stands as %XX in a URL that the command adds something to. FILE also holds
 the passwords of the command line. With
 .B \-\-next
-there is one program for all, and the last of several such options counts. If FILE cannot be written, the command
+there is one program for all, and the last of several such options counts. The program transfers one
+URL after the other, also with
+.BR \-\-parallel .
+If FILE cannot be written, the command
 warns, and its status stays the same.
 .TP
 .B \-\-xattr
@@ -1286,7 +1291,8 @@ for the server of
 .BR \-\-doh\-url ,
 and
 .B \-\-local\-port
-counts together with an interface. A transfer after
+counts together with an interface. Outside Linux, the address of ifhost!NAME!HOST has to be one of that
+interface, or the transfer ends with status 45. A transfer after
 .B \-\-next
 with another value starts a connection of its own.
 .PP
@@ -1299,12 +1305,23 @@ or
 .BR \-6 ,
 only that kind of address is asked for.
 .PP
+The program of
+.B \-\-libcurl
+holds every text in whole, where the original cuts one after 2,000 bytes and still names the full
+length of the data, so that its program sends whatever lies behind them in memory. Ours also calls
+curl_easy_reset() before a transfer that lacks a setting of an earlier one, which would otherwise count
+again, such as the data of a POST. With
+.BR \-\-parallel ,
+the original writes a program that transfers nothing.
+.PP
 For
 .BR \-\-alt\-svc ,
 the command follows each place that a header names, and the original stops after the first one that
 has a parameter. The word clear removes the places of a server, which it does not in the original. A place for HTTP/3
 stays in the file, but no request goes there. A host or a port that cannot be one does not count, and
-the time that a cache has held a reply counts against its places. When the option comes twice, the last
+the time that a cache has held a reply counts against its places. With
+.BR \-k ,
+the places that a server names go into the file too, although nobody checked who it is. When the option comes twice, the last
 file counts, as in the original.
 .PP
 HTTP/3 and logins with Negotiate or Kerberos have no support. The options

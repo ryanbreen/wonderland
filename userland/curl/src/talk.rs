@@ -2,10 +2,11 @@
 //! to TLS on the way, and it can serve several transfers.
 use super::{
     connect::{self, Connection, Place, Reached, Wire},
+    door::Ways,
     message, meter,
     options::Options,
     output::FULL,
-    route, tls, trace,
+    route, sasl, tls, trace,
     transfer::{held, sending, transport, Counted, Try, LARGE, TIME},
     Error, Result,
 };
@@ -36,6 +37,8 @@ struct Key {
     place: Place,
     login: Option<(Vec<u8>, Vec<u8>)>,
     options: Vec<crate::options::Given>,
+    /// The logins that options such as --digest leave.
+    ways: Option<Ways>,
     /// Whether the login had all that the options say. A server that a redirect
     /// names gets no token, and no transfer to one uses a login with it.
     whole: bool,
@@ -66,7 +69,13 @@ impl Upgrade {
         }
     }
 }
-const SHAPE: &[&str] = &["login-options", "oauth2-bearer", "sasl-authzid", "sasl-ir"];
+const SHAPE: &[&str] = &[
+    "login-options",
+    "oauth2-bearer",
+    "sasl-authzid",
+    "sasl-ir",
+    "service-name",
+];
 impl Key {
     /// Whether a connection with this key serves a transfer with another one.
     /// The other options about TLS count only if the transfer asks for TLS. One
@@ -83,6 +92,7 @@ impl Key {
         fits && self.name == other.name
             && self.login == other.login
             && self.options == other.options
+            && self.ways == other.ways
             && self.whole == other.whole
     }
 }
@@ -170,6 +180,7 @@ impl Talk {
             place: Place::new(opts, url, path, !this.away)?,
             login: this.login(url)?,
             options: opts.uses(SHAPE).collect(),
+            ways: sasl::ways(opts),
             whole: this.trusted() || !opts.has("oauth2-bearer"),
             tls: if secure {
                 Upgrade::Must

@@ -528,6 +528,18 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
     }
     Ok(if own.is_empty() { any } else { own })
 }
+/// The addresses of a name as a lookup found them.
+#[derive(Clone)]
+pub(crate) struct Found {
+    /// Which kinds the lookup was about: IPv4 and IPv6.
+    kinds: (bool, bool),
+    addresses: Vec<SocketAddr>,
+}
+impl Found {
+    fn covers(&self, needs: (bool, bool)) -> bool {
+        self.kinds.0 >= needs.0 && self.kinds.1 >= needs.1
+    }
+}
 /// The addresses of a name in the order to try.
 pub(crate) fn resolve(
     opts: &Options,
@@ -538,8 +550,19 @@ pub(crate) fn resolve(
 ) -> Result<Vec<SocketAddr>> {
     let place = (name.to_vec(), port);
     let mut addresses = given(opts, name, port)?;
-    let known = shared.names().get(&place).cloned();
     let literal = name.contains(&b':') || bu_inet::parse_ip(name).is_some();
+    let server = doh::server(opts).filter(|_| !literal && !doh::local(name));
+    let needs = match family(opts) {
+        Family::V4 => (true, false),
+        Family::V6 => (false, true),
+        _ => (true, true),
+    };
+    // The system tells the addresses of both kinds, and the server only what it is asked.
+    let kinds = server.map_or((true, true), |_| needs);
+    let known = shared.names().get(&place).cloned();
+    let known = known
+        .filter(|known| known.covers(needs))
+        .map(|known| known.addresses);
     if known.is_some() || !addresses.is_empty() {
         let name = String::from_utf8_lossy(name);
         trace::info(&format!("Hostname {name} was found in DNS cache"));
@@ -548,22 +571,15 @@ pub(crate) fn resolve(
         addresses = match known {
             Some(known) => known,
             None => {
-                let server = doh::server(opts).filter(|_| !literal && !doh::local(name));
                 let found = match server {
-                    Some(server) => {
-                        let kinds = match family(opts) {
-                            Family::V4 => (true, false),
-                            Family::V6 => (false, true),
-                            _ => (true, true),
-                        };
-                        doh::lookup(opts, shared, server, (name, port), kinds, end)?
-                    }
+                    Some(server) => doh::lookup(opts, shared, server, (name, port), kinds, end)?,
                     None => doh::system(name, port).map_err(|_| dns)?,
                 };
                 if !literal && trace::on() {
                     found_names(name, port, &found);
                 }
-                shared.names().insert(place, found.clone());
+                let addresses = found.clone();
+                shared.names().insert(place, Found { kinds, addresses });
                 found
             }
         };
@@ -754,6 +770,7 @@ fn ask(
     shared: &Shared,
     proxy: &Proxy,
     (name, port): (&[u8], u16),
+    end: Instant,
     stream: &mut Wire,
 ) -> Result<()> {
     let login = proxy.login.as_deref().map(|login| split(login, b':'));
@@ -770,7 +787,7 @@ fn ask(
         (Way::Socks5 { names: true }, None) => named,
         (_, None) => {
             let dns = unknown(name);
-            let found = resolve(opts, shared, (name, port), dns, None)?;
+            let found = resolve(opts, shared, (name, port), dns, Some(end))?;
             let fits = |a: &&SocketAddr| a.is_ipv4() || !old;
             socks::Place::Address(*found.iter().find(fits).ok_or(dns)?)
         }
@@ -1077,7 +1094,7 @@ pub(crate) fn reach(
             let next = path.proxies.get(at + 1);
             let next = next.map_or(server, |next| (&next.host[..], next.port));
             if proxy.way != Way::Http {
-                ask(opts, shared, proxy, next, &mut wire)?;
+                ask(opts, shared, proxy, next, end, &mut wire)?;
                 continue;
             }
             if proxy.secure {

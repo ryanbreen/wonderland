@@ -10,7 +10,7 @@ use super::{
     transfer::{duration, held},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
@@ -34,8 +34,6 @@ const NOTE: &str = "
      them yourself.
 
 ";
-/// The most bytes of a text that go into the program.
-const MOST: usize = 2000;
 /// The size of a buffer that a transfer reads into, unless --limit-rate is slower.
 const BUFFER: u64 = 102_400;
 /// How far a transfer came before anything went to a server.
@@ -93,8 +91,8 @@ impl Sample {
     pub(crate) fn add(&self, id: u64, case: Case) {
         held(&self.0).insert(id, case);
     }
-    /// The transfer goes to its server. One of several at once does not get here, as the
-    /// program has no words for that.
+    /// The transfer goes to its server. The program makes those of --parallel one after
+    /// the other.
     pub(crate) fn run(&self, id: u64) {
         if let Some(case) = held(&self.0).get_mut(&id) {
             case.runs += 1;
@@ -130,6 +128,17 @@ enum Value {
     Code(String),
     Flags(u64, &'static [(&'static str, u64)]),
     Form,
+}
+impl Value {
+    /// Whether the program has a line for it.
+    fn counts(&self, opts: &Options) -> bool {
+        match self {
+            Self::None | Self::Long(0) | Self::Large(0) | Self::Flags(0, _) => false,
+            Self::Texts(rows) | Self::List(rows) => !rows.is_empty(),
+            Self::Form => !form::pieces(opts).is_empty(),
+            _ => true,
+        }
+    }
 }
 use Value::{Code as C, Flags, Form, Large, List, Long, Text, Texts};
 
@@ -647,7 +656,11 @@ const REST: &[Setting] = &[
     ("MAIL_RCPT_ALLOWFAILS", |o, _| on(o, "mail-rcpt-allowfails")),
     ("NEW_FILE_PERMS", |o, _| {
         let own = o.get("create-file-mode").map(String::from_utf8_lossy);
-        Long(own.map_or(0, |own| i64::from_str_radix(&own, 8).unwrap_or(0)))
+        match own.and_then(|own| i64::from_str_radix(&own, 8).ok()) {
+            None => Value::None,
+            Some(0) => C("0L".into()),
+            Some(mode) => Long(mode),
+        }
     }),
     ("PROTOCOLS_STR", |o, _| protocols(o, "proto")),
     ("REDIR_PROTOCOLS_STR", |o, _| protocols(o, "proto-redir")),
@@ -728,7 +741,7 @@ fn socket(opts: &Options, name: &str) -> Value {
 /// Text as a string of C.
 fn literal(text: &[u8]) -> Vec<u8> {
     let mut out = vec![b'"'];
-    for (at, &byte) in text.iter().enumerate().take(MOST) {
+    for (at, &byte) in text.iter().enumerate() {
         match byte {
             b'"' | b'\\' | b'?' => out.extend([b'\\', byte]),
             b'\n' => out.extend(b"\\n"),
@@ -741,9 +754,6 @@ fn literal(text: &[u8]) -> Vec<u8> {
             }
             _ => out.extend(format!("\\x{byte:02x}").bytes()),
         }
-    }
-    if text.len() > MOST {
-        out.extend(b"...");
     }
     out.push(b'"');
     out
@@ -758,6 +768,10 @@ struct Code {
     end: String,
     lists: usize,
     forms: usize,
+    /// The settings that the handle has by now.
+    held: BTreeSet<&'static str>,
+    /// Whether the program transfers anything.
+    runs: bool,
 }
 impl Code {
     /// A list of texts, by its number.
@@ -914,7 +928,7 @@ impl Code {
                 .extend([start.as_bytes(), value, b");\n"].concat());
         };
         match value {
-            Value::None | Long(0) | Large(0) | Flags(0, _) => {}
+            Value::None => {}
             Text(text) => put(&literal(&text)),
             Texts(texts) => texts.iter().for_each(|text| put(&literal(text))),
             Long(n) => put(format!("{n}L").as_bytes()),
@@ -936,11 +950,9 @@ impl Code {
                     .as_bytes());
             }
             List(rows) => {
-                if !rows.is_empty() {
-                    let list = format!("slist{}", self.list(&rows));
-                    self.calls
-                        .extend([start.as_bytes(), list.as_bytes(), b");\n"].concat());
-                }
+                let list = format!("slist{}", self.list(&rows));
+                self.calls
+                    .extend([start.as_bytes(), list.as_bytes(), b");\n"].concat());
             }
             Form => {
                 if let Some(form) = self.form(opts) {
@@ -970,9 +982,23 @@ impl Code {
         if case.depth == Depth::Linked {
             settings.push(LINK);
         }
-        for (name, value) in settings.into_iter().flatten() {
-            self.set(name, value(opts, case), opts);
+        let settings = settings.into_iter().flatten();
+        let settings: Vec<_> = settings
+            .map(|(name, value)| (*name, value(opts, case)))
+            .filter(|(_, value)| value.counts(opts))
+            .collect();
+        let own: BTreeSet<_> = settings.iter().map(|(name, _)| *name).collect();
+        // The handle would keep what only a transfer before this one asked for, such as its
+        // body. The reference lets it.
+        if case.runs > 0 && !self.held.is_subset(&own) {
+            self.calls.extend(b"  curl_easy_reset(hnd);\n");
+            self.held.clear();
         }
+        self.held.extend(own);
+        for (name, value) in settings {
+            self.set(name, value, opts);
+        }
+        self.runs |= case.runs > 0;
         for run in 0..case.runs {
             if run == 0 {
                 self.calls.extend(NOTE.bytes());
@@ -1022,8 +1048,13 @@ impl Code {
         if !start.is_empty() {
             start.push(b'\n');
         }
+        // The reference returns whatever ret holds when nothing was transferred.
+        let begin = match self.runs {
+            true => START.into(),
+            false => START.replace("CURLcode ret;", "CURLcode ret = CURLE_OK;"),
+        };
         [
-            START.as_bytes(),
+            begin.as_bytes(),
             self.names.as_bytes(),
             b"\n",
             &start,
@@ -1039,12 +1070,13 @@ impl Code {
 
 #[test]
 fn texts_as_strings_of_c() {
-    let long = [b'a'; MOST + 1];
-    let cut = [b"\"", &long[..MOST], b"...\""].concat();
+    // The reference cuts a text after 2,000 bytes.
+    let long = [b'a'; 2001];
+    let whole = [b"\"", &long[..], b"\""].concat();
     for (text, want) in [
         (&b"a \"b\" \\ ?\r\n\t"[..], &br#""a \"b\" \\ \?\r\n\t""#[..]),
         (b"\x01\x01a\xffG\x7f", br#""\x01\001a\xffG\x7f""#),
-        (&long, &cut),
+        (&long, &whole),
     ] {
         assert_eq!(literal(text), want);
     }

@@ -211,6 +211,15 @@ impl Control<'_> {
     fn remember(&self) {
         trace::info(&format!("Remembering we are in dir \"{}\"", self.dir));
     }
+    /// Whether the server has an IPv4 address, or None if only a proxy knows.
+    fn four(&self) -> Result<Option<bool>> {
+        if self.path.proxies.is_empty() {
+            let peer = self.line.peer().map_err(transport)?;
+            return Ok(Some(peer.is_ipv4()));
+        }
+        let (host, _) = route::direct(self.opts, self.url)?;
+        Ok(bu_inet::parse_ip(&host).map(|ip| ip.is_ipv4()))
+    }
     /// Agree on a data connection, which has the same deadline as this one.
     fn data(&mut self, opts: &Options) -> Result<Data> {
         let place = match opts.last(&["ftp-port", "ftp-pasv"]) {
@@ -222,17 +231,19 @@ impl Control<'_> {
         }
         let peer = self.line.peer().map_err(transport)?;
         let bad = |code| message(13, format!("Bad PASV/EPSV response: {code}"));
-        if !(opts.lacks("epsv") && peer.is_ipv4()) {
+        // PASV is for IPv4 alone. The proxy next to this side says nothing about the server.
+        let four = self.four()? != Some(false);
+        if !(opts.lacks("epsv") && four) {
             let line = self.send(b"EPSV", None)?;
             if line[0] == b'2' {
                 const WEIRD: Error = (13, "Weirdly formatted EPSV reply");
                 let port = bu_ftp::passive_port(&line).map_err(|_| WEIRD)?;
                 match self.beside(peer, None, port) {
                     // A firewall may know the reply to PASV alone.
-                    Err(error) if peer.is_ipv4() && !matches!(error.0, 28 | 45) => {}
+                    Err(error) if four && !matches!(error.0, 28 | 45) => {}
                     data => return data.map(|data| self.awaits(data)),
                 }
-            } else if !peer.is_ipv4() {
+            } else if !four {
                 return Err(bad(self.code));
             }
             trace::info("Failed EPSV attempt. Disabling EPSV");
@@ -335,7 +346,8 @@ impl Control<'_> {
             };
             let all = all.unwrap_or_default();
             // A server that this side reached with IPv4 may have no IPv6.
-            let near = all.iter().find(|ip| ip.is_ipv4() == own.is_ipv4());
+            let four = self.four()?.unwrap_or(own.is_ipv4());
+            let near = all.iter().find(|ip| ip.is_ipv4() == four);
             // The reference names the server here.
             let unknown = || connect::unknown(&self.url.host);
             *near.or(all.first()).ok_or_else(unknown)?

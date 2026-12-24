@@ -275,6 +275,21 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     Ok((parts, url))
 }
 
+/// The name of a file as one part of a path. Whatever has a meaning in a URL, such as
+/// "#", is an escape, so that the name comes back whole (RFC 3986 section 2.3).
+fn component(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &byte in name {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(byte);
+        } else {
+            // The reference writes these in small letters.
+            out.extend(format!("%{byte:02x}").bytes());
+        }
+    }
+    out
+}
+
 /// The URL of a transfer, with what an IPFS gateway, -T, -G, and --url-query make of
 /// it. One that they leave alone stays as typed.
 pub(crate) fn complete(opts: &Options, text: &[u8], upload: Option<&[u8]>) -> Result<Vec<u8>> {
@@ -302,7 +317,7 @@ pub(crate) fn complete(opts: &Options, text: &[u8], upload: Option<&[u8]>) -> Re
         // unless there is a query.
         if let Some(name) = named.filter(|_| target.ends_with(b"/")) {
             let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
-            target.extend(bu_http::url::encode(base));
+            target.extend(component(base));
         }
     }
     if let Some(add) = add.filter(|add| !add.is_empty()) {

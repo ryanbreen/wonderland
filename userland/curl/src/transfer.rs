@@ -21,7 +21,7 @@ use super::{
     tls::{self, Sessions},
     trace, ws, Error, Payload, Result, BAD,
 };
-use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
+use crate::connect::{failure, Again, Found, Line, Load, Place, Pool, Speech, OLDER};
 use bu_http::{
     auth::Login,
     cookies::{Dialect, Jar},
@@ -31,11 +31,10 @@ use bu_http::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
-    net::SocketAddr,
     os::unix::ffi::OsStrExt,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
@@ -124,7 +123,7 @@ pub(crate) fn now() -> i64 {
     since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-type Names = HashMap<(Vec<u8>, u16), Vec<SocketAddr>>;
+type Names = HashMap<(Vec<u8>, u16), Found>;
 /// What all the transfers of the command share.
 #[derive(Default)]
 pub(crate) struct Shared {
@@ -132,6 +131,8 @@ pub(crate) struct Shared {
     strict: Mutex<Option<Strict>>,
     services: Mutex<Services>,
     names: Mutex<Names>,
+    /// The files that `load` has read.
+    loaded: Mutex<HashSet<(&'static str, Vec<u8>)>>,
     connections: AtomicU64,
     pub(crate) sessions: Arc<Sessions>,
     /// A transfer failed, and --fail-early ends the others.
@@ -163,12 +164,17 @@ impl Shared {
         self.connections.fetch_add(1, Relaxed)
     }
     /// Read the files of -b, --hsts, and --alt-svc. A missing one is empty, as it is
-    /// before the first run.
+    /// before the first run. Several operations around --next can name one file, which counts
+    /// only once, since the servers have said more by the second time.
     pub(crate) fn load(&self, opts: &Options) {
+        let first = |kind, name: &[u8]| held(&self.loaded).insert((kind, name.to_vec()));
         let mut jar = held(&self.jar);
         for name in opts.all("cookie").filter(|c| !c.contains(&b'=')) {
-            let text = read(name).unwrap_or_default();
             let jar = jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
+            if !first("cookie", name) {
+                continue;
+            }
+            let text = read(name).unwrap_or_default();
             if opts.has("junk-session-cookies") {
                 // A cookie that ends with the session has the time 0.
                 let session = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
@@ -183,10 +189,13 @@ impl Shared {
             jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
         }
         for name in opts.all("hsts") {
-            let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_default();
-            held(&self.strict).get_or_insert_default().load(&text);
+            let mut strict = held(&self.strict);
+            let strict = strict.get_or_insert_default();
+            if first("hsts", name) {
+                strict.load(&std::fs::read(OsStr::from_bytes(name)).unwrap_or_default());
+            }
         }
-        if let Some(name) = opts.get("alt-svc") {
+        if let Some(name) = opts.get("alt-svc").filter(|name| first("alt-svc", name)) {
             let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_default();
             held(&self.services).load(&text);
         }
@@ -339,9 +348,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             deadline: None,
             away: false,
         };
-        if board.is_none() {
-            shared.sample.run(job.id);
-        }
+        shared.sample.run(job.id);
         let mut result = this.run();
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {

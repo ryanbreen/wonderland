@@ -174,7 +174,7 @@ impl Services {
     pub(crate) fn load(&mut self, text: &[u8]) {
         let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
         for service in lines.filter_map(Service::read) {
-            // Two operations around --next can name one file.
+            // Two files of operations around --next can have the same place.
             if !self.0.contains(&service) {
                 self.0.push(service);
             }

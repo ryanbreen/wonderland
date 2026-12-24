@@ -2,6 +2,7 @@
 //! and what it says. Debian's curl has no SCRAM, so this one has none either.
 use super::{
     door::{self, Way, Ways},
+    options::Options,
     split, talk, trace,
     transfer::Try,
     Error, Result,
@@ -67,6 +68,15 @@ pub(crate) struct Login {
     service: String,
 }
 
+/// The ways that an option such as --digest leaves, which are only its own
+/// mechanisms, and none of the logins of the protocol. --basic alone is the
+/// default, which leaves everything, and a token has mechanisms of its own.
+pub(crate) fn ways(opts: &Options) -> Option<Ways> {
+    let ways = Ways::server(opts);
+    let all = opts.has("oauth2-bearer") || opts.has("anyauth");
+    (!all && ways.only() != Some(Way::Basic)).then_some(ways)
+}
+
 /// The login of a URL without the options after a ";" in it, and those.
 fn parts(login: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
     let colon = login.iter().position(|b| *b == b':');
@@ -114,27 +124,27 @@ impl Login {
         } else {
             NAMES[1..].to_vec()
         };
-        // An option such as --digest leaves only its own mechanisms, and none
-        // of the logins of the protocol. --basic alone is the default.
-        let ways = Ways::server(opts);
-        let few = token.is_none() && !opts.has("anyauth") && ways.only() != Some(Way::Basic);
-        let chosen = |name: &&str| {
-            ways.has(match *name {
+        let ways = ways(opts);
+        let chosen = |ways: &Ways, name: &str| {
+            ways.has(match name {
                 "DIGEST-MD5" => Way::Digest,
                 "NTLM" => Way::Ntlm,
                 "PLAIN" | "LOGIN" => Way::Basic,
                 _ => return false,
             })
         };
-        let usual = match few {
-            true => all.iter().copied().filter(chosen).collect(),
-            false => all.clone(),
+        let usual = match &ways {
+            Some(ways) => {
+                let own = all.iter().copied();
+                own.filter(|name| chosen(ways, name)).collect()
+            }
+            None => all.clone(),
         };
         let mut login = Self {
             user,
             password,
             given,
-            any: token.is_none() && !few,
+            any: token.is_none() && ways.is_none(),
             bearer,
             other: opts.get("sasl-authzid").unwrap_or_default().to_vec(),
             allowed: usual,
