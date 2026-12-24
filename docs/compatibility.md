@@ -13,17 +13,17 @@ Debian's package can differ. The 596 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 568 | Debian stable's version, in every recorded case |
+| 569 | Debian stable's version, in every recorded case |
 | 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
-| 8 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
+| 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
 expected output, or that read ours back, and its version. 596 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 587 of them have such records,
-from 85 projects, and 8 have none. Being listed does not mean that every option works: see
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 588 of them have such records,
+from 86 projects, and 7 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -55,8 +55,8 @@ the one that these cases were run from.
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 8 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 101 | `file` |
-| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 57 | `tree` |
-| [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 49 | `pv` |
+| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 58 | `tree` |
+| [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 50 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 3 | `ts` |
 | [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 20 | `dos2unix unix2dos` |
 | [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 329 | `tar` |
@@ -77,17 +77,17 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 320 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 101 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,409 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,567 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 31 | `last lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 170 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 181 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 31 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 14 | `lsof` |
 | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | same | sysstat 12.7.5-2+b2 | 17 | `iostat mpstat pidstat sa2 sadc sadf sar` |
-| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 104 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
+| [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 118 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 49 | `sudo sudoedit visudo` |
@@ -107,19 +107,20 @@ the one that these cases were run from.
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 441 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 174 | `wget` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 15 | `sshd` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 22 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 110 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 68 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 51 | `arping clockdiff ping6 tracepath` |
-| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 37 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
-| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 91 | `dig host nslookup` |
+| [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 41 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 191 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 7 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | same | netcat-openbsd 1.229-1 | 38 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | same | socat 1.8.0.3-1+deb13u1 | 36 | `socat` |
-| [tftp-hpa](https://www.kernel.org/pub/software/network/tftp/) | 5.2+20240610 | same | tftp-hpa 5.2+20240610-3, tftpd-hpa 5.2+20240610-3 | 10 | `tftp tftpd` |
+| [tftp-hpa](https://www.kernel.org/pub/software/network/tftp/) | 5.2+20240610 | same | tftp-hpa 5.2+20240610-3, tftpd-hpa 5.2+20240610-3 | 11 | `tftp tftpd` |
 | [hostname](https://tracker.debian.org/pkg/hostname) | 3.25 | same | hostname 3.25 | 17 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
 | [ifupdown](https://tracker.debian.org/pkg/ifupdown) | 0.8.44 | same | ifupdown 0.8.44+deb13u1 | 54 | `ifdown ifup` |
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 4 | `ipcalc` |
+| [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 3 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 4 | `sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 230 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
@@ -214,6 +215,7 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `install` | macOS | 2 | unknown | No record says. |
 | `kill` | FreeBSD | 2 | FreeBSD 15.2 | The system's own signal list. |
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
+| `lscpu` | x86-64 | 7 | unknown | No record says. |
 | `lsfd` | FreeBSD | 1 | unknown | pipe(2), whose ends can both be read and written there. |
 | `lzcmp` | FreeBSD | 3 | unknown | The original's output with the system's own name for a pipe. |
 | `namei` | FreeBSD | 2 | unknown | The original's output with the system's own group names. |
@@ -253,11 +255,11 @@ written by hand.
 | `killall` | psmisc 23.7 | 9 | `namespace` |
 | `lesskey` | GNU less 668 | 5 | `bad-option missing-output-argument extra-operand` |
 | `loadkeys` | kbd 2.7.1 | 1 | `us uk de fr dvorak default overlay bad-map xkb binary` |
-| `lscpu` | util-linux 2.41.5 | 3 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
+| `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 4 | `segment queue semaphore-set` |
 | `lsirq` | util-linux 2.41.5 | 2 | `order pairs` |
 | `mpstat` | sysstat 12.7.5 | 1 | `usage` |
-| `ntpd` | NTPsec 1.2.3 | 0 | `minsane foreground` |
+| `ntpd` | NTPsec 1.2.3 | 3 | `minsane foreground` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 86 | `ed` |
 | `pgrep` | procps 4.0.4 | 8 | `namespace environment` |
@@ -271,7 +273,7 @@ written by hand.
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
 | `showkey` | kbd 2.7.1 | 4 | `keys scan` |
-| `sshd` | OpenSSH 10.0p1 | 15 | `unsupported-keyword` |
+| `sshd` | OpenSSH 10.0p1 | 22 | `unsupported-keyword` |
 | `su` | util-linux 2.41.5 | 18 | `no-set-id` |
 | `sudo` | sudo 1.9.16p2 | 15 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 13 | `roundtrip quiet config help` |
@@ -295,7 +297,6 @@ version. Their cases were written by hand.
 |---|---|---|---|---|
 | `beep` | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | 2 | Debian 13's needs a sound device to do anything but show its usage text, and a container has none. |
 | `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | Debian 13's shadow-utils packages do not have it. |
-| `ntpd` | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | 5 |  |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |
 | `setpgid` | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | no package | 2 | Debian 13's util-linux packages do not have it. |

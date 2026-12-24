@@ -13,7 +13,11 @@ pub type Result<T> = std::result::Result<T, String>;
 pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|e| e.to_string())
+    // The standard library adds the number of the error, as "(os error 2)".
+    r.map_err(|e| {
+        let text = e.to_string();
+        text.split(" (os error ").next().unwrap_or(&text).to_owned()
+    })
 }
 pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files

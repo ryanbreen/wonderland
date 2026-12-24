@@ -174,7 +174,7 @@ fn a_writer_that_kills_itself() {
     };
     guarded(&root, &old, |_| {
         publish_at(&root, &old, &new, &mut step)?;
-        step("end").map_err(ioerr)
+        Ok(step("end").map_err(ioerr)?)
     })
     .unwrap()
 }
@@ -324,9 +324,9 @@ fn a_command_in_its_own_process() {
     };
     let mut words = line.split(' ').map(OsString::from);
     let tool = words.next().unwrap().into_string().unwrap();
-    let mut argv = vec!["-R".into(), root];
+    let mut argv = vec![tool.clone().into(), "-R".into(), root];
     argv.extend(words);
-    crate::execute(&tool, "0.0.0", &argv).unwrap()
+    assert_eq!(crate::main(&tool, "0.0.0", argv.into_iter()), ExitCode::SUCCESS);
 }
 
 /// Run an account command, with an editor that leaves the file as it is.
@@ -363,7 +363,7 @@ fn only_root_pins_the_change_day() {
     let real = bu_sys::user_ids().0;
     let root = tree("pinned", false);
     for (line, input) in [
-        ("chpasswd -s 1000", &b"ann:password1\n"[..]),
+        ("chpasswd -c SHA512 -s 1000", &b"ann:password1\n"[..]),
         ("passwd -l ann", b""),
         ("passwd -u ann", b""),
         ("passwd -d bob", b""),
@@ -897,7 +897,7 @@ fn a_commit_refuses_files_that_do_not_read_back() {
 
 /// Recovery when its nth lookup says once that the file is absent. True in the
 /// second place means that it did not get that far.
-fn missed(root: &Path, nth: usize) -> (Result<()>, bool) {
+fn missed(root: &Path, nth: usize) -> (ac::Result<()>, bool) {
     let mut at = 0;
     let done = ac::journal::reclaim(root, &mut |step| {
         at += usize::from(step == "look up");
@@ -1132,6 +1132,19 @@ fn wave8_roundtrip_without_a_previous_private_table() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// A home that cannot be made takes back the ones before it.
+#[test]
+fn a_failed_home_changes_no_account() {
+    let root = tree("batch-homes", false);
+    let lines = b"one:abcdefgh:::One:/one:/bin/sh\ntwo:abcdefgh:::Two:/no/two:/bin/sh\n";
+    let result = pinned(&root, "newusers", lines);
+    assert!(!result.status.success(), "{result:?}");
+    assert!(!root.join("one").exists());
+    let db = snapshot(&root).unwrap();
+    assert!(lookup(&db.passwords, b"one").is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn system_accounts_omit_the_regular_maximum_age() {
     let root = tree("system-age", false);
@@ -1149,7 +1162,7 @@ fn wave8_pwunconv_preserves_live_login() {
     let result = convert::run(&root, "pwunconv", true);
     assert_eq!(
         result.unwrap_err(),
-        "login requires shadow, use -R with an offline tree"
+        "login requires shadow, use -R with an offline tree".into()
     );
     assert!(original(&root));
     fs::remove_dir_all(root).unwrap();
@@ -1159,6 +1172,6 @@ fn wave8_pwunconv_preserves_live_login() {
 fn wave8_pwunconv_offline_diagnosis() {
     let root = tree("offline-unconv", true);
     convert::run(&root, "pwunconv", false).unwrap();
-    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow");
+    assert_eq!(Db::load(&root).err().unwrap(), "missing shadow".into());
     fs::remove_dir_all(root).unwrap();
 }

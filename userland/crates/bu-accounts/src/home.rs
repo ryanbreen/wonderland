@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 /// change. All of that is undone again unless `keep` says that they did.
 #[derive(Default)]
 pub struct Made {
-    /// The directories above the home.
+    /// The directories above the home, and homes without files.
     parents: Vec<PathBuf>,
     home: Option<PathBuf>,
     mailbox: Option<PathBuf>,
@@ -89,6 +89,20 @@ impl Made {
     pub fn empty_home(&mut self, path: &Path) -> Result<()> {
         io(fs::DirBuilder::new().mode(0o700).create(path))?;
         self.home = Some(path.to_owned());
+        Ok(())
+    }
+
+    /// Make the empty home of one of several accounts. Whatever has its name
+    /// already stays.
+    pub fn plain_home(&mut self, path: PathBuf, (uid, gid): Ids) -> std::io::Result<()> {
+        match fs::DirBuilder::new().mode(0o700).create(&path) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && path.exists() => return Ok(()),
+            made => made?,
+        }
+        self.parents.push(path.clone());
+        if owner() == 0 {
+            std::os::unix::fs::chown(&path, Some(uid), Some(gid))?;
+        }
         Ok(())
     }
 

@@ -16,7 +16,7 @@
         "42",
         "test"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"
@@ -31,7 +31,69 @@
         "A B",
         "nobody"
       ],
-      "source": "manual",
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "other",
+      "argv": [
+        "-R",
+        "db",
+        "-o",
+        "a,b=c",
+        "-h",
+        "43",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "other-colon",
+      "argv": [
+        "-R",
+        "db",
+        "-o",
+        "a:b",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "bad-room",
+      "argv": [
+        "-R",
+        "db",
+        "--room",
+        "a,b",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ]
+    },
+    {
+      "id": "not-ascii",
+      "argv": [
+        "-R",
+        "db",
+        "--full-name",
+        "José",
+        "test"
+      ],
+      "source": "gnu",
       "fixture": "accounts",
       "tree": [
         "db/etc/passwd"

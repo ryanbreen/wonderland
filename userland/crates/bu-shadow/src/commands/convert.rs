@@ -130,8 +130,9 @@ pub(super) fn run(root: &Path, tool: &str, live: bool) -> Result<()> {
     let result = cleanup::journaled(root, || {
         let _lock = ac::Lock::acquire_prefix(root)?;
         let result = open(root, &mut no_hook)
+            .map_err(Failure::from)
             .and_then(|_| convert(root, tool.starts_with("grp"), tool.contains("unconv")));
-        result.and(reclaim(root, &mut no_hook))
+        result.and(reclaim(root, &mut no_hook).map_err(Failure::from))
     });
     previous.restore().map_err(ioerr)?;
     result
