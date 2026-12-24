@@ -46,6 +46,66 @@ fn recapture_keeps_manual_oracle_rows() {
     assert_eq!(format!("{}\n", rows[1]), manual);
 }
 
+// A run captures the cases that are new or not as the last commit has them, or the ones it names, and writes no
+// golden of another case. What it writes has the ordinary mode, for the account that replays it.
+#[test]
+fn only_new_changed_or_named_cases_are_captured() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    for name in ["inputs", "fixtures"] {
+        fs::create_dir(dir.join(name)).unwrap();
+    }
+    let manifest = |argv: &str, more: &str| {
+        let text = format!(
+            r#"{{"format":1,"program":"cat","binary":"cat","cases":[
+            {{"id":"same","source":"gnu","argv":[]}},
+            {{"id":"row","source":"gnu","argv":[{argv}]}},
+            {{"id":"input","source":"gnu","argv":[]}},
+            {{"id":"fixture","source":"gnu","argv":["f"],"fixture":"file"}}{more}]}}"#
+        );
+        fs::write(dir.join("manifest.json"), text).unwrap();
+    };
+    let fixture = |text: &str| {
+        let text = format!(r#"{{"entries":[{{"kind":"file","path":"f","text":"{text}"}}]}}"#);
+        fs::write(dir.join("fixtures/file.json"), text).unwrap();
+    };
+    manifest("", "");
+    fixture("one");
+    fs::write(dir.join("inputs/input.in"), "one").unwrap();
+    capture(dir);
+    let git = |args: &[&str]| assert!(Command::new("git").current_dir(dir).args(args).status().unwrap().success());
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "suite"]);
+
+    let golden = |id: &str| dir.join(format!("golden/{id}.out"));
+    // Mark every golden. A capture replaces the mark.
+    let captured = |args: &[&str]| {
+        let ids = ["same", "row", "input", "fixture", "new"];
+        for id in ids {
+            fs::write(golden(id), "mark").unwrap();
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_bcapture")).arg(dir).args(args).output().unwrap();
+        let ids = ids.into_iter().filter(|id| fs::read(golden(id)).unwrap() != b"mark");
+        (run.status.success(), ids.collect::<Vec<_>>())
+    };
+    assert_eq!(captured(&[]), (false, vec![]));
+    assert_eq!(captured(&["row"]), (true, vec!["row"]));
+    assert_eq!(captured(&["row", "none"]), (false, vec![]));
+    assert_eq!(captured(&["--all"]), (true, vec!["same", "row", "input", "fixture"]));
+    manifest(r#""-n""#, r#",{"id":"new","source":"gnu","argv":[]}"#);
+    fixture("two");
+    fs::write(dir.join("inputs/input.in"), "two").unwrap();
+    assert_eq!(captured(&[]), (true, vec!["row", "input", "fixture", "new"]));
+    let oracle = fs::read_to_string(dir.join("golden/ORACLE")).unwrap();
+    let ids: Vec<_> = oracle.lines().map(|row| row.split('\t').next().unwrap()).collect();
+    assert_eq!(ids, ["same", "row", "input", "fixture", "new"]);
+    let mode = |path| fs::metadata(path).unwrap().permissions().mode();
+    assert_eq!(mode(dir.join("golden/new.status")), mode(dir.join("manifest.json")));
+    assert_eq!(mode(dir.join("golden/ORACLE")), mode(dir.join("manifest.json")));
+}
+
 #[test]
 fn option_help_is_never_published() {
     let tmp = tempdir().unwrap();

@@ -14,6 +14,7 @@ pub mod login;
 mod proxy;
 pub mod su;
 pub mod sulogin;
+pub mod taps;
 pub mod vlock;
 
 /// termios(3) flags that bu_sys::terminal does not name, in the Linux layout

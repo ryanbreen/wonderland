@@ -5,7 +5,7 @@ use super::*;
 use bu_sys::shell::{self, Fork};
 use std::io::{self, Read, Write};
 
-fn watch(root: &Path, mut reader: io::PipeReader, staged: Option<&str>) -> Result<()> {
+fn watch(root: &Path, mut reader: io::PipeReader, staged: Option<&Path>) -> Result<()> {
     if reader.read(&mut [0]).map_err(ioerr)? != 0 {
         return Ok(());
     }
@@ -13,8 +13,8 @@ fn watch(root: &Path, mut reader: io::PipeReader, staged: Option<&str>) -> Resul
     // before touching its scratch names. Leave the record-lock inode in place.
     // The lock also ends the journal of the writer, or fails and leaves it.
     let _lock = ac::Lock::acquire_prefix(root)?;
-    if let Some(name) = staged {
-        match fs::remove_file(root.join("etc").join(format!("{name}+"))) {
+    if let Some(path) = staged {
+        match fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(ioerr(e).into()),
             _ => {}
         }
@@ -25,10 +25,10 @@ fn watch(root: &Path, mut reader: io::PipeReader, staged: Option<&str>) -> Resul
 }
 
 /// For an operation that replaces one file under etc, which is not a database,
-/// without a journal. The cleaner removes its staged copy. Those of the databases
-/// can be another program's.
+/// without a journal. The cleaner removes its staged copy, which has a name of its
+/// own.
 pub fn guarded(root: &Path, file: &str, operation: impl FnOnce() -> Result<()>) -> Result<()> {
-    with_cleaner(root, operation, Some(file))
+    with_cleaner(root, operation, Some(&ac::staged(root, file, std::process::id())))
 }
 
 /// For an operation with a journal, which also accounts for the staged files.
@@ -39,7 +39,7 @@ pub fn journaled(root: &Path, operation: impl FnOnce() -> Result<()>) -> Result<
 fn with_cleaner(
     root: &Path,
     operation: impl FnOnce() -> Result<()>,
-    staged: Option<&str>,
+    staged: Option<&Path>,
 ) -> Result<()> {
     let (reader, mut writer) = io::pipe().map_err(ioerr)?;
     let pid = match shell::fork().map_err(ioerr)? {

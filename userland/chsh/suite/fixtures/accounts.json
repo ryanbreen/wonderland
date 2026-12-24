@@ -73,6 +73,12 @@
       "mode": "0755"
     },
     {
+      "path": "db/bin/sh",
+      "kind": "file",
+      "mode": "0755",
+      "text": ""
+    },
+    {
       "path": "db/bin/demo",
       "kind": "file",
       "mode": "0755",

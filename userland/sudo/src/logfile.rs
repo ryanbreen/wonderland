@@ -1,7 +1,7 @@
 //! The log file that `logfile` in sudoers(5) names, for people to read. The
 //! record that has to be there before a command runs is that of the auth log.
 use super::*;
-use bu_sudoers::escaped;
+use bu_iolog::word;
 use bu_sys::OpenFlags;
 use bu_time::{Timestamp, Zone};
 use std::os::unix::fs::OpenOptionsExt;
@@ -12,30 +12,22 @@ pub struct Event {
     pub dir: Vec<u8>,
     pub target: Vec<u8>,
     pub group: Option<Vec<u8>>,
+    /// The ID of the session's log.
+    pub log: Option<Vec<u8>>,
     pub set: Vec<(Vec<u8>, Vec<u8>)>,
     pub command: Vec<OsString>,
 }
 
-/// Text on one line. Control characters, and those of `more`, become `#` and
-/// three octal digits.
-fn line(text: &[u8], more: &[u8]) -> Vec<u8> {
+/// Text on one line. Control characters and semicolons become `#` and three
+/// octal digits.
+fn line(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for &byte in text {
-        if byte.is_ascii_control() || more.contains(&byte) {
+        if byte.is_ascii_control() || byte == b';' {
             out.extend(format!("#{byte:03o}").bytes());
         } else {
             out.push(byte);
         }
-    }
-    out
-}
-/// One word. One with white space gets quotes, so that it cannot look like two,
-/// or like the next field.
-fn word(text: &[u8]) -> Vec<u8> {
-    let mut out = line(&escaped(text, b"'\\"), b"");
-    if text.contains(&b' ') {
-        out.insert(0, b'\'');
-        out.push(b'\'');
     }
     out
 }
@@ -58,6 +50,9 @@ impl Event {
         if let Some(group) = &self.group {
             field("GROUP", word(group));
         }
+        if let Some(log) = &self.log {
+            field("TSID", word(log));
+        }
         if !self.set.is_empty() {
             let set = self.set.iter();
             let set: Vec<_> = set
@@ -70,7 +65,7 @@ impl Event {
         if let Some(why) = why {
             // It can have what the caller typed, the directory of -D for example.
             // Our own words have no semicolon, which is between two fields.
-            fields.insert(0, line(why, b";"));
+            fields.insert(0, line(why));
         }
         fields.join(&b" ; "[..])
     }
@@ -160,6 +155,7 @@ fn records_stay_one_record() {
         dir: b"/tmp/a ; USER=x".to_vec(),
         target: b"root".to_vec(),
         group: None,
+        log: Some(b"000001".to_vec()),
         set: vec![(b"A".to_vec(), b"q\nr".to_vec())],
         command: ["/bin/true", "it's", "", "b c"]
             .map(OsString::from)
@@ -169,7 +165,7 @@ fn records_stay_one_record() {
     assert_eq!(
         String::from_utf8(text).unwrap(),
         "command#012not #073 allowed ; HOST=box ; TTY=pts/1 ; PWD='/tmp/a ; USER=x' ; USER=root ; \
-         ENV=A=q#012r ; COMMAND=/bin/true it\\'s  'b c'"
+         TSID=000001 ; ENV=A=q#012r ; COMMAND=/bin/true it\\'s  'b c'"
     );
     assert_eq!(wrap(b"aa bb cc", 5), b"aa bb\n    cc\n");
     assert_eq!(wrap(b"a bbbbbbbbb c", 6), b"a\n    bbbbbbbbb\n    c\n");

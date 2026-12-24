@@ -8,7 +8,9 @@ use input::Input;
 use options::Parsed;
 use script::Script;
 use shell::{Opt, Shell, Unwind};
-use std::{ffi::OsString, io, ops::ControlFlow, os::unix::ffi::OsStringExt, process::ExitCode};
+use startup::Startup;
+use std::{ffi::OsString, io, os::unix::ffi::OsStringExt, process::ExitCode};
+use toggles::Toggle;
 use traps::Session;
 
 mod arith;
@@ -16,6 +18,7 @@ mod ast;
 mod bash;
 mod braces;
 mod builtins;
+mod complete;
 mod condition;
 mod declare;
 mod directory;
@@ -23,8 +26,12 @@ mod edit;
 mod exec;
 mod expand;
 mod fc;
+mod history;
 mod input;
+mod interactive;
 mod jobs;
+mod joined;
+mod mail;
 mod operations;
 mod options;
 mod parser;
@@ -35,6 +42,7 @@ mod quote;
 mod redirect;
 mod script;
 mod shell;
+mod startup;
 mod toggles;
 mod traps;
 mod umask;
@@ -106,14 +114,6 @@ fn print(shell: &Shell, what: Print) -> i32 {
     status.unwrap_or(1)
 }
 
-/// What the long options of bash ask for.
-#[derive(Default)]
-struct Startup {
-    login: bool,
-    /// Run the files of a login shell only if this is not set.
-    bare: bool,
-}
-
 /// Take the long options, which come before the others.
 fn long_options(
     shell: &mut Shell,
@@ -128,8 +128,15 @@ fn long_options(
             b"help" => return Ok(Some(Print::Help)),
             b"version" => return Ok(Some(Print::Version)),
             b"login" => startup.login = true,
-            b"noprofile" => startup.bare = true,
-            b"norc" | b"noediting" => {}
+            b"noprofile" => startup.no_profile = true,
+            b"norc" => startup.no_rc = true,
+            b"noediting" => startup.no_editing = true,
+            b"rcfile" | b"init-file" => {
+                if words.len() < 2 {
+                    return Err([name, b": option requires an argument"].concat());
+                }
+                startup.rc = Some(words.remove(1));
+            }
             b"posix" => options::set_posix(shell, true),
             b"verbose" => shell.set_option(Opt::Verbose as usize, true),
             _ if double && !name.is_empty() => {
@@ -183,6 +190,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         monitor,
         list,
         toggles,
+        off,
         ..
     } = parsed;
     if shell.bash {
@@ -201,16 +209,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     words.drain(..used);
     let has = |letter| invocation.contains(&letter);
     let login = hyphen || startup.login || has(b'l');
-    if login {
-        shell.toggles.set_login();
-    }
+    shell.toggles.set(Toggle::LoginShell, login);
     shell.from_string = has(b'c');
     let from_stdin = !has(b'c') && (has(b's') || words.is_empty());
     shell.from_stdin = from_stdin;
     shell.interactive =
         has(b'i') || from_stdin && words.is_empty() && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
     if shell.interactive {
-        shell.toggles.set(toggles::Toggle::ExpandAliases, true);
+        shell.toggles.set(Toggle::ExpandAliases, true);
     }
     shell.start_environment();
     let (input, label) = if has(b'c') {
@@ -228,7 +234,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         (Input::text(text, 1), "-c")
     } else if from_stdin {
-        (Input::stdin(), "")
+        (Input::stdin(1), "")
     } else {
         let own = std::mem::replace(&mut shell.name, words.remove(0));
         shell.source.clone_from(&shell.name);
@@ -252,24 +258,39 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     });
     if monitor.unwrap_or(shell.interactive) {
         let on = shell.start_control();
-        if !on && monitor.is_some() {
+        if !on && shell.bash && shell.interactive {
+            let group = bu_sys::shell::own_group();
+            let start = format!("cannot set terminal process group ({group}): ");
+            let reason = file_error(&io::Error::from_raw_os_error(bu_sys::errno::ENOTTY));
+            // These two name the shell without its folder.
+            let name = shell.name.clone();
+            let base = name.iter().rposition(|&b| b == b'/');
+            shell.name.drain(..base.map_or(0, |slash| slash + 1));
+            complain(shell, (start + &reason).as_bytes());
+            complain(shell, b"no job control in this shell");
+            shell.name = name;
+        } else if !on && monitor.is_some() {
             complain(shell, b"no terminal for job control");
         }
         shell.set_option(Opt::Monitor as usize, on);
     }
-    // With --posix, bash reads no profile, but under the name sh it does.
-    let reads = !shell.bash || shell.lenient() || named_sh;
-    let mut ended = login && reads && !startup.bare && read_profiles(shell).is_break();
-    if !ended && shell.lenient() && !shell.interactive {
-        ended = read_env(shell, b"BASH_ENV").is_break();
+    let keeps = shell.bash && shell.interactive;
+    if keeps {
+        shell.start_history(!startup.no_editing, &off);
     }
-    if !ended && shell.interactive && !shell.lenient() {
-        ended = read_env(shell, b"ENV").is_break();
+    shell.starting = true;
+    let ready = shell.run_startup_files(startup, login, named_sh);
+    shell.starting = false;
+    if shell.bash && shell.option(Opt::History) {
+        shell.load_history();
     }
-    if !ended {
+    if ready.is_continue() {
         read_commands(shell, input, label);
     }
     shell.run_exit_trap();
+    if shell.bash {
+        shell.save_history();
+    }
     if shell.interactive {
         shell.hang_up();
     }
@@ -293,27 +314,43 @@ pub fn hold_pages() {
 
 /// Run the commands of the input until it ends or one of them leaves the shell.
 fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
+    let (mut ends, mut entries) = (0, shell.entries);
     loop {
         let result = shell.run(&mut input, label);
+        if matches!(result, Err(Unwind::Restart)) && label != "-c" {
+            continue;
+        }
         // A script goes on with its next line after a job that stopped.
         if matches!(result, Err(Unwind::Interrupt)) && (input.is_stdin() || !shell.interactive) {
             input.discard_line();
             continue;
         }
-        // `set -o ignoreeof` asks for `exit` instead of the end of the file.
         if result.is_err() || !shell.interactive || !input.is_stdin() {
             break;
         }
-        if shell.option(Opt::IgnoreEof) && bu_sys::isatty_fd(0) {
+        // Only ends without a command between them count.
+        ends = if entries == shell.entries {
+            ends + 1
+        } else {
+            1
+        };
+        entries = shell.entries;
+        if shell.ignored_ends() >= ends && bu_sys::isatty_fd(0) {
             shell.error_text(b"Use \"exit\" to leave the shell.\n");
-            input = Input::stdin();
+            input = Input::stdin(input.line + 1);
             continue;
+        }
+        if shell.bash {
+            shell.say_exit();
         }
         if !shell.may_leave() {
-            input = Input::stdin();
+            input = Input::stdin(input.line + 1);
             continue;
         }
-        shell.error_text(b"exit\n");
+        if !shell.bash {
+            shell.say_exit();
+        }
+        shell.log_out(Some(shell.status));
         break;
     }
 }
@@ -359,59 +396,4 @@ fn drop_privilege() -> io::Result<()> {
     let (user, group) = (bu_sys::user_ids().0, bu_sys::real_gid());
     bu_sys::process::setresgid(group, group, group)?;
     bu_sys::process::setresuid(user, user, user)
-}
-
-/// An interactive shell runs the file that `ENV` names, and bash runs that of
-/// `BASH_ENV` before a script, unless the privilege was raised.
-fn read_env(shell: &mut Shell, variable: &[u8]) -> ControlFlow<()> {
-    if edit::raised() {
-        return ControlFlow::Continue(());
-    }
-    let Some(name) = shell.value(variable).filter(|name| !name.is_empty()) else {
-        return ControlFlow::Continue(());
-    };
-    let Ok(name) = shell.expand_prompt(name) else {
-        return ControlFlow::Continue(());
-    };
-    read_file(shell, &name, false)
-}
-
-/// A login shell runs the system's profile, and then the user's own.
-fn read_profiles(shell: &mut Shell) -> ControlFlow<()> {
-    read_file(shell, b"/etc/profile", true)?;
-    let home = shell.value(b"HOME").filter(|home| !home.is_empty());
-    let Some(home) = home.filter(|_| !edit::raised()) else {
-        return ControlFlow::Continue(());
-    };
-    let own = [&b"/.bash_profile"[..], b"/.bash_login"].into_iter();
-    let own = own.filter(|_| shell.lenient());
-    let mut files = own.map(|name| [&home[..], name].concat());
-    let readable = |path: &Vec<u8>| bu_sys::check_access(path, bu_sys::Access::READ).is_ok();
-    let first = files.find(readable);
-    let first = first.unwrap_or_else(|| [&home[..], b"/.profile"].concat());
-    read_file(shell, &first, true)
-}
-
-/// Run a file before the first command. A failure in it does not end the
-/// session, and `exit` does.
-fn read_file(shell: &mut Shell, name: &[u8], optional: bool) -> ControlFlow<()> {
-    match Script::open(name) {
-        Ok(script) => {
-            shell.scripts.push(script);
-            // `return` ends the file, as in one that `.` reads.
-            shell.returns += 1;
-            let result = shell.run(&mut Input::script(), "");
-            shell.returns -= 1;
-            shell.scripts.pop();
-            if matches!(result, Err(Unwind::Exit)) {
-                return ControlFlow::Break(());
-            }
-        }
-        Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => complain(
-            shell,
-            &[name, b": ", file_error(&error).as_bytes()].concat(),
-        ),
-    }
-    ControlFlow::Continue(())
 }

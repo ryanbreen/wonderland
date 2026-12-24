@@ -123,6 +123,13 @@ impl Shell {
             ..plain(text(&level.to_string()))
         };
         self.variables.insert(b"SHLVL".to_vec(), shown);
+        if !self.variables.contains_key(&b"COMP_WORDBREAKS"[..]) {
+            self.set_default("COMP_WORDBREAKS", crate::complete::BREAKS);
+        }
+        if self.interactive && !self.variables.contains_key(&b"MAILCHECK"[..]) {
+            self.set_default("MAILCHECK", b"60");
+            self.variable(b"MAILCHECK").integer = true;
+        }
         if !self.variables.contains_key(&b"HOSTNAME"[..]) {
             self.set_default("HOSTNAME", &crate::prompt::host_name());
         }
@@ -147,6 +154,7 @@ impl Shell {
             ("EPOCHREALTIME", Own::EpochRealTime),
             ("EPOCHSECONDS", Own::EpochSeconds),
             ("FUNCNAME", Own::Functions),
+            ("HISTCMD", Own::HistoryNumber),
             ("GROUPS", Own::Groups),
             ("LINENO", Own::Line),
             ("PIPESTATUS", Own::Statuses),
@@ -164,7 +172,11 @@ impl Shell {
                 readonly: list,
                 integer: matches!(
                     own,
-                    Own::Process | Own::Random | Own::Seconds | Own::StrongRandom
+                    Own::HistoryNumber
+                        | Own::Process
+                        | Own::Random
+                        | Own::Seconds
+                        | Own::StrongRandom
                 ),
                 own: Some(own),
                 ..Variable::default()
@@ -274,12 +286,19 @@ pub fn let_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut last = 0;
     for word in &words[1..] {
-        match arith::evaluate(word, shell) {
+        // An error here is the status of `let`, also for `set -e`.
+        let excused = std::mem::replace(&mut shell.excused, true);
+        let result = arith::evaluate(word, shell);
+        shell.excused = excused;
+        match result {
             Ok(value) => last = value,
             Err(message) if message.ends_with(arith::UNBOUND) => {
-                return Err(shell.arithmetic_error(&message, b"let"));
+                return Err(shell.arithmetic_error(&message, b""));
             }
             Err(message) if message.is_empty() => {
+                if let Some(unwind) = shell.failed_part.take() {
+                    return Err(unwind);
+                }
                 shell.pass_error()?;
                 return Ok(1);
             }

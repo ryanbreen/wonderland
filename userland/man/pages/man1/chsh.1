@@ -5,6 +5,11 @@ chsh \- Select a login shell
 .B chsh [OPTIONS] [LOGIN]
 .SH DESCRIPTION
 Ordinary callers must authenticate and both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
+Root may also set an empty path, which means /bin/sh.
+The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
+.PP
+Without \-s, chsh shows the present shell, and asks for another.
+An empty line keeps the present one, and a line of blanks clears it.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

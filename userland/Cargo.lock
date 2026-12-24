@@ -441,6 +441,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -744,6 +746,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -1266,6 +1269,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-iolog"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-flate",
+ "bu-regex",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-keyboard"
 version = "0.1.0"
 dependencies = [
@@ -1297,6 +1311,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-opt",
  "bu-shadow",
  "bu-sys",
@@ -1465,6 +1480,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-prompt"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
+]
+
+[[package]]
 name = "bu-psf"
 version = "0.1.0"
 dependencies = [
@@ -1557,9 +1579,11 @@ dependencies = [
  "bu-lines",
  "bu-locale",
  "bu-nls",
+ "bu-prompt",
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-terminfo",
  "bu-time",
  "printf",
  "test",
@@ -1836,6 +1860,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -2139,6 +2165,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -3471,6 +3498,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fsck-ext3"
+version = "0.1.0"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
+name = "fsck-ext4"
+version = "0.1.0"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
 name = "fsck-fat"
 version = "0.1.1"
 dependencies = [
@@ -3901,6 +3942,7 @@ name = "iconv"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-locale",
  "bu-opt",
@@ -6357,6 +6399,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-login",
  "bu-opt",
  "bu-proc",
@@ -6371,6 +6414,19 @@ name = "sudoedit"
 version = "0.1.1"
 dependencies = [
  "sudo",
+]
+
+[[package]]
+name = "sudoreplay"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-iolog",
+ "bu-opt",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

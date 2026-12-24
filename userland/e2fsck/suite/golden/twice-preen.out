@@ -1,0 +1,5 @@
+crash: Duplicate entry 'note' found.
+	Marking / (2) to be rebuilt.
+
+crash: Entry 'note' in / (2) has a non-unique filename.
+Rename to no~0

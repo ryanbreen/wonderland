@@ -136,9 +136,10 @@ impl Support {
                 || archive_member(c, &suite.binary)
                 || compressed_member(c, &suite.binary)
         });
-        if cross != decoder.is_some() {
+        if cross && decoder.is_none() {
             return Err("cross_decode cases require --linux --cross-decode DECODER".into());
         }
+        let decoder = decoder.filter(|_| cross);
         if !tree && !cross {
             return Ok(None);
         }
