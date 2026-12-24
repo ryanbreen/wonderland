@@ -1,0 +1,16 @@
+NAME    TYPE
+loop0   loop
+sda     disk
+sdb     disk
+sr0     disk
+nvme0n1 disk
+
+Summary:
+               5 all
+   1349760581632 big one
+        67108864 a
+    536870912000 b
+               5 c
+               5 d
+               1 e
+               0 f

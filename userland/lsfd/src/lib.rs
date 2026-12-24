@@ -79,7 +79,17 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
                             }
                         }
                         b'Q' => filters.push(bu_filter::parse(value, &|word| {
-                            column(word).map(|name| (name.clone(), NUMBERS.contains(&name.as_str())))
+                            column(word).map(|name| {
+                                let number = NUMBERS.contains(&name.as_str());
+                                (
+                                    name,
+                                    if number {
+                                        bu_filter::Kind::Number
+                                    } else {
+                                        bu_filter::Kind::Text
+                                    },
+                                )
+                            })
                         })?),
                         _ => {
                             if let Some(extra) = value.strip_prefix(b"+") {

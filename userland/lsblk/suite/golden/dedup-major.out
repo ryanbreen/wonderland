@@ -1,0 +1,10 @@
+NAME         TYPE
+loop0        loop
+sda          disk
+├─sda1       part
+└─sda2       part
+  └─md0      raid1
+    └─secret crypt
+sr0          disk
+nvme0n1      disk
+└─nvme0n1p1  part

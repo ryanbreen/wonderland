@@ -1,0 +1,9 @@
+NAME      TYPE
+sda       disk
+sdb       disk
+sr0       disk
+secret    crypt
+└─vg-root lvm
+secret    crypt
+└─vg-root lvm
+nvme0n1   disk

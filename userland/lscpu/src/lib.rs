@@ -743,10 +743,9 @@ fn extended(
             name => name.to_uppercase().leak(),
         };
         Column {
-            name,
             kind,
             right: !left,
-            least: 0,
+            ..Column::text(name)
         }
     });
     Ok(Table {
@@ -760,7 +759,7 @@ fn extended(
                     .collect()
             })
             .collect(),
-        tree: None,
+        ..Table::default()
     })
 }
 
@@ -821,10 +820,8 @@ type CacheColumn = (Column, fn(&[&Cache], bool) -> Option<Vec<u8>>);
 const CACHES: [CacheColumn; 11] = [
     (
         Column {
-            name: "ALL-SIZE",
-            kind: Form::Text,
             right: true,
-            least: 0,
+            ..Column::text("ALL-SIZE")
         },
         |all, plain| amount(all.iter().map(|cache| cache.size).sum(), plain),
     ),
@@ -836,10 +833,8 @@ const CACHES: [CacheColumn; 11] = [
     }),
     (
         Column {
-            name: "ONE-SIZE",
-            kind: Form::Text,
             right: true,
-            least: 0,
+            ..Column::text("ONE-SIZE")
         },
         |all, plain| amount(all[0].size, plain),
     ),
@@ -885,7 +880,7 @@ fn caches(machine: &Machine, options: &Options) -> Result<Table, OsString> {
         name: "caches",
         rows: rows.collect(),
         columns: chosen.iter().map(|c| c.0).collect(),
-        tree: None,
+        ..Table::default()
     })
 }
 
@@ -901,7 +896,7 @@ fn inventory() -> Table {
         name: "columns",
         columns: vec![Column::text("NAME"), Column::text("TABLE")],
         rows: cpu.chain(cache).collect(),
-        tree: None,
+        ..Table::default()
     }
 }
 

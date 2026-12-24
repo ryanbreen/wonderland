@@ -1,15 +1,14 @@
 //! The columns of the list, and how each one shows a mount.
 use bu_mount::Mount;
 use bu_probe::tags;
-use bu_table::{Column, Kind};
+use bu_table::Column;
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
 
 const fn right(name: &'static str, least: usize) -> Column {
     Column {
-        name,
-        kind: Kind::Text,
         right: true,
         least,
+        ..Column::text(name)
     }
 }
 

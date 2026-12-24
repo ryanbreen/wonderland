@@ -1,31 +1,41 @@
 #![forbid(unsafe_code)]
 mod device;
+mod rows;
+mod values;
 use bu_diag::Diagnostics;
-use bu_mount::columns;
+use bu_filter::Filter;
 use bu_opt::{Arg, Parsed, Spec};
-use device::{Device, System};
+use bu_table::{Column, Format, Group, Kind, Table, Tree};
+use device::{Device, Method, System};
+use rows::{Found, Row, Walk};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    fs,
-    io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    io::{self, IsTerminal, Write},
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     path::Path,
     process::ExitCode,
 };
+use values::{Cell, Report, COLUMNS};
+
 const OPTIONS: &[Spec] = &[
     Spec::new("all", Some('a'), Arg::Flag),
     Spec::new("ascii", Some('i'), Arg::Flag),
     Spec::new("bytes", Some('b'), Arg::Flag),
+    Spec::new("ct", None, Arg::Required),
+    Spec::new("ct-filter", None, Arg::Required),
     Spec::new("dedup", Some('E'), Arg::Required),
     Spec::new("discard", Some('D'), Arg::Flag),
     Spec::new("exclude", Some('e'), Arg::Required),
+    Spec::new("filter", Some('Q'), Arg::Required),
     Spec::new("fs", Some('f'), Arg::Flag),
+    Spec::new("highlight", None, Arg::Required),
     Spec::new("include", Some('I'), Arg::Required),
     Spec::new("inverse", Some('s'), Arg::Flag),
     Spec::new("json", Some('J'), Arg::Flag),
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("list-columns", Some('H'), Arg::Flag),
+    Spec::new("merge", Some('M'), Arg::Flag),
     Spec::new("nodeps", Some('d'), Arg::Flag),
     Spec::new("noempty", Some('A'), Arg::Flag),
     Spec::new("noheadings", Some('n'), Arg::Flag),
@@ -35,6 +45,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("pairs", Some('P'), Arg::Flag),
     Spec::new("paths", Some('p'), Arg::Flag),
     Spec::new("perms", Some('m'), Arg::Flag),
+    Spec::new("properties-by", None, Arg::Required),
     Spec::new("raw", Some('r'), Arg::Flag),
     Spec::new("scsi", Some('S'), Arg::Flag),
     Spec::new("shell", Some('y'), Arg::Flag),
@@ -43,6 +54,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("topology", Some('t'), Arg::Flag),
     Spec::new("tree", Some('T'), Arg::Optional),
     Spec::new("virtio", Some('v'), Arg::Flag),
+    Spec::new("width", Some('w'), Arg::Required),
     Spec::new("zoned", Some('z'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
@@ -52,16 +64,21 @@ List disks, partitions, and the devices built on them.
   -A, --noempty        Leave out devices without a size
   -a, --all            Show RAM disks and unused loop devices too
   -b, --bytes          Show sizes in bytes
+      --ct NAME[:COLUMN[:FUNCTION]]
+                       Print a count, sum, min, or max below the table
+      --ct-filter EXPR Count only the devices that match, in what follows
   -D, --discard        Show discard capabilities
   -d, --nodeps         Omit dependent devices
   -E, --dedup COLUMN   Show only the first device with each value
   -e, --exclude LIST   Leave out these major numbers instead of RAM disks
   -f, --fs             Show filesystem identity, usage, and mount points
   -H, --list-columns   List the columns
+      --highlight EXPR Color the devices that match
   -I, --include LIST   Show only these major numbers
   -i, --ascii          Use ASCII tree branches
   -J, --json           Print JSON
   -l, --list           Print a flat list
+  -M, --merge          Show a device on several others once, below them all
   -m, --perms          Show owners and permissions
   -N, --nvme           Show NVMe disks
   -n, --noheadings     Hide the column labels
@@ -69,12 +86,16 @@ List disks, partitions, and the devices built on them.
   -o, --output LIST    Select columns, or add them after a +
   -P, --pairs          Print KEY=\"value\" pairs
   -p, --paths          Prefix names with /dev/
+      --properties-by LIST
+                       Where to look for a file system: file, udev, blkid, none
+  -Q, --filter EXPR    Show only the devices that match
   -r, --raw            Escape separators and omit alignment
   -S, --scsi           Show SCSI disks
   -s, --inverse        Show what each device is built on
   -T, --tree[=COLUMN]  Print a tree, drawn in this column
   -t, --topology       Show I/O limits and schedulers
   -v, --virtio         Show virtio disks
+  -w, --width N        Fit the table into N characters
   -x, --sort COLUMN    Sort by a column
   -y, --shell          Use column names that a shell takes as variables
   -z, --zoned          Show zones
@@ -82,6 +103,23 @@ List disks, partitions, and the devices built on them.
   -h, --help           Show this guide
   -V, --version        Show the version
 ";
+
+/// Why lsblk stops before its table.
+enum Stop {
+    /// What is wrong, unless the reference refuses it in silence.
+    Error(Option<String>),
+    /// The same, with a hint at --help.
+    Usage(String),
+    Io(io::Error),
+}
+impl From<io::Error> for Stop {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+fn stop<T>(text: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Error(Some(text.into())))
+}
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("lsblk");
@@ -101,561 +139,364 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     let mut out = io::stdout().lock();
-    match run(&p, &mut out).and_then(|code| {
-        out.flush()?;
-        Ok(code)
-    }) {
+    match run(&p, &mut out).and_then(|code| Ok(out.flush().map(|()| code)?)) {
         Ok(code) => ExitCode::from(code),
-        Err(e) => match columns::unknown_column("lsblk", &e) {
-            Some(line) => {
-                let _ = io::stderr().write_all(&line);
-                ExitCode::from(1)
+        Err(Stop::Error(None)) => ExitCode::from(1),
+        Err(Stop::Error(Some(text))) => diag.error(text, 1),
+        Err(Stop::Usage(text)) => diag.usage(text, 1),
+        Err(Stop::Io(e)) => diag.error(e, 1),
+    }
+}
+
+/// The major numbers in a list. A comma may end it, as in the reference.
+fn majors(list: &str) -> Option<Vec<i64>> {
+    let list = list.strip_suffix(',').unwrap_or(list);
+    list.split(',')
+        .map(|n| n.trim_start().parse().ok())
+        .collect()
+}
+
+fn methods(list: &OsStr) -> Result<Vec<Method>, Stop> {
+    let mut found = Vec::new();
+    let mut open = true;
+    for word in list.to_string_lossy().split(',') {
+        let method = match word.to_ascii_lowercase().as_str() {
+            "file" => Method::File,
+            "udev" => Method::Udev,
+            "blkid" => Method::Blkid,
+            // Nothing is asked of the methods after it.
+            "none" => {
+                open = false;
+                continue;
             }
-            None => diag.error(e, 1),
-        },
-    }
-}
-
-/// What a column holds: text, a size that --bytes shows in full, a number, or
-/// a yes or no that JSON gives as such.
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Text,
-    /// Text that is aligned to the right.
-    Right,
-    Size,
-    Number,
-    Flag,
-    /// One line for each mount.
-    Lines,
-}
-use Kind::{Flag, Lines, Number, Right, Size, Text};
-
-#[rustfmt::skip]
-const COLUMNS: &[(&str, Kind, &str)] = &[
-    ("ALIGNMENT", Number, "alignment offset"),
-    ("DISC-ALN", Number, "discard alignment offset"),
-    ("DAX", Flag, "dax-capable device"),
-    ("DISC-GRAN", Size, "discard granularity"),
-    ("DISK-SEQ", Number, "disk sequence number"),
-    ("DISC-MAX", Size, "discard max bytes"),
-    ("DISC-ZERO", Flag, "discard zeroes data"),
-    ("FSAVAIL", Size, "filesystem size available for unprivileged users"),
-    ("FSROOTS", Lines, "mounted filesystem roots"),
-    ("FSSIZE", Size, "filesystem size"),
-    ("FSTYPE", Text, "filesystem type"),
-    ("FSUSED", Size, "filesystem size used"),
-    ("FSUSE%", Right, "filesystem use percentage"),
-    ("FSVER", Text, "filesystem version"),
-    ("GROUP", Text, "group name"),
-    ("HCTL", Text, "Host:Channel:Target:Lun for SCSI"),
-    ("HOTPLUG", Flag, "removable or hotplug device"),
-    ("KNAME", Text, "internal kernel device name"),
-    ("LABEL", Text, "filesystem LABEL"),
-    ("LOG-SEC", Number, "logical sector size"),
-    ("MAJ:MIN", Text, "major:minor device number"),
-    ("MAJ", Text, "major device number"),
-    ("MIN", Text, "minor device number"),
-    ("MIN-IO", Number, "minimum I/O size"),
-    ("MODE", Text, "device node permissions"),
-    ("MODEL", Text, "device identifier"),
-    ("MQ", Right, "device queues"),
-    ("NAME", Text, "device name"),
-    ("OPT-IO", Number, "optimal I/O size"),
-    ("OWNER", Text, "user name"),
-    ("PARTFLAGS", Text, "partition flags"),
-    ("PARTLABEL", Text, "partition LABEL"),
-    ("PARTN", Number, "partition number"),
-    ("PARTTYPE", Text, "partition type code or UUID"),
-    ("PARTTYPENAME", Text, "partition type name"),
-    ("PARTUUID", Text, "partition UUID"),
-    ("PATH", Text, "path to the device node"),
-    ("PHY-SEC", Number, "physical sector size"),
-    ("PKNAME", Text, "internal parent kernel device name"),
-    ("PTTYPE", Text, "partition table type"),
-    ("PTUUID", Text, "partition table identifier"),
-    ("RA", Number, "read-ahead of the device"),
-    ("RAND", Flag, "adds randomness"),
-    ("REV", Text, "device revision"),
-    ("RM", Flag, "removable device"),
-    ("RO", Flag, "read-only device"),
-    ("ROTA", Flag, "rotational device"),
-    ("RQ-SIZE", Number, "request queue size"),
-    ("SCHED", Text, "I/O scheduler name"),
-    ("SERIAL", Text, "disk serial number"),
-    ("SIZE", Size, "size of the device"),
-    ("START", Number, "partition start offset (in 512-byte sectors)"),
-    ("STATE", Text, "state of the device"),
-    ("SUBSYSTEMS", Text, "de-duplicated chain of subsystems"),
-    ("MOUNTPOINT", Text, "where the device is mounted"),
-    ("MOUNTPOINTS", Lines, "all locations where the device is mounted"),
-    ("TRAN", Text, "device transport type"),
-    ("TYPE", Text, "device type"),
-    ("UUID", Text, "filesystem UUID"),
-    ("VENDOR", Text, "device vendor"),
-    ("WSAME", Size, "write same max bytes"),
-    ("WWN", Text, "unique storage identifier"),
-    ("ZONED", Text, "zone model"),
-    ("ZONE-SZ", Size, "zone size"),
-    ("ZONE-WGRAN", Size, "zone write granularity"),
-    ("ZONE-APP", Size, "zone append max bytes"),
-    ("ZONE-NR", Number, "number of zones"),
-    ("ZONE-OMAX", Number, "maximum number of open zones"),
-    ("ZONE-AMAX", Number, "maximum number of active zones"),
-];
-type Column = (&'static str, Kind);
-
-fn column(name: &[u8]) -> io::Result<Column> {
-    COLUMNS
-        .iter()
-        .find(|c| c.0.as_bytes().eq_ignore_ascii_case(name))
-        .map(|c| (c.0, c.1))
-        .ok_or_else(|| io::Error::other(columns::UnknownColumn(name.to_vec())))
-}
-
-fn human(n: u64) -> String {
-    let mut value = n as f64;
-    let mut unit = 0;
-    while value >= 1024.0 {
-        value /= 1024.;
-        unit += 1;
-    }
-    let tenths = (value * 10.).round() / 10.;
-    format!("{tenths}{}", "BKMGTPE".as_bytes()[unit] as char)
-}
-
-#[derive(Clone, Default)]
-struct Cell {
-    /// The value, or the lines of a column that has several.
-    lines: Vec<Vec<u8>>,
-    number: Option<u64>,
-}
-fn cell(value: impl Into<Vec<u8>>) -> Cell {
-    let value = value.into();
-    Cell {
-        lines: if value.is_empty() {
-            Vec::new()
-        } else {
-            vec![value]
-        },
-        number: None,
-    }
-}
-
-struct Row {
-    device: usize,
-    cells: Vec<Cell>,
-    key: Cell,
-    children: Vec<Row>,
-}
-
-struct Report<'a> {
-    system: &'a System,
-    columns: Vec<Column>,
-    bytes: bool,
-    paths: bool,
-    json: bool,
-}
-
-impl Report<'_> {
-    fn value(&self, d: &Device, above: Option<usize>, column: Column) -> Cell {
-        let system = self.system;
-        let name = column.0;
-        let amount = |n: Option<u64>| {
-            let Some(n) = n else {
-                return Cell::default();
-            };
-            let text = if column.1 != Size || self.bytes {
-                n.to_string()
-            } else {
-                human(n)
-            };
-            Cell {
-                number: Some(n),
-                ..cell(text)
+            _ => {
+                return Err(Stop::Usage(format!(
+                    "unknown properties probing method: {word}"
+                )))
             }
         };
-        let queue = |name: &str| amount(Some(d.disk_number(&format!("queue/{name}")).unwrap_or(0)));
-        let mapped = |property: &[&str], attributes: &[&str]| {
-            if d.partition {
-                return Cell::default();
-            }
-            let mut value = system.property(d, property);
-            for attribute in attributes {
-                if value.is_empty() {
-                    value = d.text(attribute);
-                }
-            }
-            cell(value)
-        };
-        let shown = |dev: &Device, given: bool| {
-            let kernel = || Path::new("/dev").join(&dev.name).into_os_string();
-            cell(match (self.paths, given) {
-                (true, true) => dev.path().into_os_string().into_encoded_bytes(),
-                (true, false) => kernel().into_encoded_bytes(),
-                (false, true) => dev.shown().into_encoded_bytes(),
-                (false, false) => dev.name.clone().into_encoded_bytes(),
-            })
-        };
-        let targets = || system.targets(d);
-        let usage = || {
-            let first = targets().first().map(|m| m.target.clone())?;
-            (!system.copy).then(|| bu_sys::statfs(Path::new(&first)).ok())?
-        };
-        let blocks = |n: u64, s: &bu_sys::FsStatus| Some(n.saturating_mul(s.f_bsize as u64));
-        let entry = |field: fn(&bu_probe::entry::Entry) -> String, property: &str| {
-            let value = system.property(d, &[property]);
-            if value.is_empty() {
-                cell(system.entry(d).map(field).unwrap_or_default())
-            } else {
-                cell(value)
-            }
-        };
-        match name {
-            "NAME" => shown(d, true),
-            "KNAME" => shown(d, false),
-            "PATH" => cell(d.path().into_os_string().into_encoded_bytes()),
-            "PKNAME" => match above.or(d.parents.first().copied()) {
-                Some(i) => shown(&system.devices[i], false),
-                None => Cell::default(),
-            },
-            "MAJ:MIN" => {
-                let text = format!("{}:{}", d.major, d.minor);
-                let text = if self.json {
-                    text
-                } else {
-                    format!("{:>3}:{:<3}", d.major, d.minor)
-                };
-                Cell {
-                    number: Some(d.order()),
-                    ..cell(text)
-                }
-            }
-            "MAJ" => cell(d.major.to_string()),
-            "MIN" => cell(d.minor.to_string()),
-            "RM" => amount(Some(d.disk_number("removable").unwrap_or(0))),
-            "RO" => amount(Some(d.number("ro").or(d.disk_number("ro")).unwrap_or(0))),
-            "SIZE" => amount(Some(d.bytes())),
-            "TYPE" => cell(d.kind()),
-            "MOUNTPOINT" | "MOUNTPOINTS" => {
-                let mut lines: Vec<_> = targets()
-                    .iter()
-                    .map(|m| m.target.as_bytes().to_vec())
-                    .collect();
-                if lines.is_empty() && system.swapped(d) {
-                    lines.push(b"[SWAP]".to_vec())
-                }
-                if name == "MOUNTPOINT" {
-                    lines.truncate(1)
-                }
-                Cell {
-                    lines,
-                    number: None,
-                }
-            }
-            "FSROOTS" => Cell {
-                lines: targets()
-                    .iter()
-                    .map(|m| m.root.as_bytes().to_vec())
-                    .collect(),
-                number: None,
-            },
-            "FSTYPE" => cell(system.contents(d).kind.clone()),
-            "FSVER" => cell(system.contents(d).version.clone()),
-            "LABEL" => cell(system.contents(d).label.clone()),
-            "UUID" => cell(system.contents(d).uuid.clone()),
-            "FSAVAIL" => amount(usage().and_then(|s| blocks(s.f_bavail, &s))),
-            "FSSIZE" => amount(usage().and_then(|s| blocks(s.f_blocks, &s))),
-            "FSUSED" => {
-                amount(usage().and_then(|s| blocks(s.f_blocks.saturating_sub(s.f_bfree), &s)))
-            }
-            "FSUSE%" => cell(
-                usage()
-                    .and_then(|s| {
-                        let used = u128::from(s.f_blocks.saturating_sub(s.f_bfree));
-                        let total = used + u128::from(s.f_bavail);
-                        // The reference rounds down, so 0% is possible.
-                        (total > 0).then(|| format!("{}%", used * 100 / total))
-                    })
-                    .unwrap_or_default(),
-            ),
-            "PTTYPE" | "PTUUID" => {
-                let disk = match d.parents.first() {
-                    Some(&i) if d.partition => &system.devices[i],
-                    _ => d,
-                };
-                let found = system.contents(disk);
-                cell(
-                    if name == "PTTYPE" {
-                        &found.table
-                    } else {
-                        &found.table_uuid
-                    }
-                    .clone(),
-                )
-            }
-            "PARTUUID" => entry(|e| e.uuid.clone(), "ID_PART_ENTRY_UUID"),
-            "PARTTYPE" => entry(|e| e.kind.clone(), "ID_PART_ENTRY_TYPE"),
-            "PARTFLAGS" => entry(
-                |e| {
-                    if e.flags == 0 {
-                        String::new()
-                    } else {
-                        format!("0x{:x}", e.flags)
-                    }
-                },
-                "ID_PART_ENTRY_FLAGS",
-            ),
-            "PARTLABEL" => {
-                let value = system.property(d, &["ID_PART_ENTRY_NAME_ENC"]);
-                if value.is_empty() {
-                    cell(system.entry(d).map(|e| e.name.clone()).unwrap_or_default())
-                } else {
-                    cell(value)
-                }
-            }
-            "PARTTYPENAME" => cell(
-                system
-                    .entry(d)
-                    .and_then(|e| {
-                        let code = e.kind.trim_start_matches("0x");
-                        bu_part::types::name(e.scheme == "gpt", code)
-                    })
-                    .unwrap_or_default(),
-            ),
-            "PARTN" => amount(d.number("partition")),
-            "START" => amount(d.partition.then(|| d.number("start")).flatten()),
-            "MODEL" => mapped(&["ID_MODEL_ENC", "ID_MODEL"], &["device/model"]),
-            "SERIAL" => mapped(
-                &["ID_SCSI_SERIAL", "ID_SERIAL_SHORT"],
-                &["device/serial", "serial"],
-            ),
-            "VENDOR" => mapped(&["ID_VENDOR_ENC", "ID_VENDOR"], &["device/vendor"]),
-            "REV" => mapped(&["ID_REVISION"], &["device/rev", "device/firmware_rev"]),
-            "WWN" => {
-                let mut found = system.property(d, &["ID_WWN_WITH_EXTENSION", "ID_WWN"]);
-                if found.is_empty() {
-                    found = [d.disk_text("wwid"), d.disk_text("device/wwid")]
-                        .into_iter()
-                        .find(|v| v.starts_with(b"naa.") || v.starts_with(b"eui."))
-                        .unwrap_or_default();
-                    if let Some(number) = found.strip_prefix(b"naa.") {
-                        found = [b"0x", number].concat()
-                    }
-                }
-                cell(found)
-            }
-            "HCTL" => cell(d.scsi_address()),
-            "TRAN" => cell(d.transport()),
-            "SUBSYSTEMS" => cell(d.subsystems().join(":")),
-            "STATE" => {
-                if d.text("dm/suspended").is_empty() {
-                    return cell(if d.partition {
-                        Vec::new()
-                    } else {
-                        d.text("device/state")
-                    });
-                }
-                let running = d.text("dm/suspended") == b"0";
-                cell(if running { "running" } else { "suspended" })
-            }
-            "OWNER" | "GROUP" | "MODE" => {
-                let Some(m) = fs::metadata(system.node(d)).ok() else {
-                    return Cell::default();
-                };
-                match name {
-                    "OWNER" => cell(bu_sys::owner_name(m.uid()).map_or(
-                        m.uid().to_string().into_bytes(),
-                        OsString::into_encoded_bytes,
-                    )),
-                    "GROUP" => cell(bu_sys::group_name(m.gid()).map_or(
-                        m.gid().to_string().into_bytes(),
-                        OsString::into_encoded_bytes,
-                    )),
-                    _ => {
-                        let mut text = String::from("b");
-                        for shift in [6, 3, 0] {
-                            for (bit, letter) in [(4, 'r'), (2, 'w'), (1, 'x')] {
-                                text.push(if m.mode() >> shift & bit != 0 {
-                                    letter
-                                } else {
-                                    '-'
-                                })
-                            }
-                        }
-                        cell(text)
-                    }
-                }
-            }
-            "ALIGNMENT" => amount(Some(d.number("alignment_offset").unwrap_or(0))),
-            "DISC-ALN" => amount(Some(d.number("discard_alignment").unwrap_or(0))),
-            "MIN-IO" => queue("minimum_io_size"),
-            "OPT-IO" => queue("optimal_io_size"),
-            "PHY-SEC" => queue("physical_block_size"),
-            "LOG-SEC" => queue("logical_block_size"),
-            "ROTA" => queue("rotational"),
-            "RQ-SIZE" => queue("nr_requests"),
-            "RA" => queue("read_ahead_kb"),
-            "WSAME" => queue("write_same_max_bytes"),
-            "DISC-GRAN" => queue("discard_granularity"),
-            "DISC-MAX" => queue("discard_max_bytes"),
-            "DISC-ZERO" => queue("discard_zeroes_data"),
-            "RAND" => queue("add_random"),
-            "DAX" => queue("dax"),
-            "ZONE-NR" => queue("nr_zones"),
-            "ZONE-OMAX" => queue("max_open_zones"),
-            "ZONE-AMAX" => queue("max_active_zones"),
-            "ZONE-WGRAN" => queue("zone_write_granularity"),
-            "ZONE-APP" => queue("zone_append_max_bytes"),
-            "ZONE-SZ" => {
-                let zoned = !matches!(d.disk_text("queue/zoned").as_slice(), b"" | b"none");
-                let sectors = d.disk_number("queue/chunk_sectors").unwrap_or(0);
-                amount(Some(if zoned { sectors * 512 } else { 0 }))
-            }
-            "ZONED" => cell(d.disk_text("queue/zoned")),
-            "SCHED" => {
-                let all = d.disk_text("queue/scheduler");
-                let open = all.iter().position(|&b| b == b'[').map_or(0, |i| i + 1);
-                let end = all.iter().position(|&b| b == b']').unwrap_or(all.len());
-                cell(all.get(open..end).unwrap_or_default())
-            }
-            "HOTPLUG" => {
-                let removable = d.disk_number("removable") == Some(1);
-                let plugged = d
-                    .subsystems()
-                    .iter()
-                    .any(|s| matches!(s.as_str(), "usb" | "ieee1394" | "pcmcia" | "mmc" | "ccw"));
-                amount(Some((removable || plugged).into()))
-            }
-            "MQ" => Cell {
-                number: Some(d.queues() as u64),
-                ..cell(format!("{:>3}", d.queues()))
-            },
-            "DISK-SEQ" => amount(d.disk_number("diskseq")),
-            _ => Cell::default(),
+        if open {
+            found.push(method)
         }
     }
-}
-
-/// How the devices are walked.
-struct Walk<'a> {
-    report: Report<'a>,
-    inverse: bool,
-    alone: bool,
-    dedup: Option<Column>,
-    seen: HashSet<Vec<Vec<u8>>>,
-    sort: Option<Column>,
-    path: Vec<usize>,
-}
-impl Walk<'_> {
-    fn visit(&mut self, i: usize, above: Option<usize>) -> io::Result<Option<Row>> {
-        if self.path.len() > 32 || self.path.contains(&i) {
-            return Err(io::Error::other("cyclic device tree"));
-        }
-        let d = &self.report.system.devices[i];
-        if let Some(column) = self.dedup {
-            let value = self.report.value(d, above, column).lines;
-            // A partition that shares its disk's value stays under it.
-            let with_disk = d.partition
-                && above.is_some_and(|i| {
-                    let disk = &self.report.system.devices[i];
-                    self.report.value(disk, None, column).lines == value
-                });
-            if !value.is_empty() && !with_disk && !self.seen.insert(value) {
-                return Ok(None);
-            }
-        }
-        let cells = self
-            .report
-            .columns
-            .iter()
-            .map(|&c| self.report.value(d, above, c))
-            .collect();
-        let key = self.sort.map(|c| self.report.value(d, above, c));
-        let next = if self.inverse {
-            &d.parents
-        } else {
-            &d.children
-        };
-        let mut children = Vec::new();
-        if !self.alone {
-            self.path.push(i);
-            for &j in next {
-                children.extend(self.visit(j, Some(i))?)
-            }
-            self.path.pop();
-        }
-        self.arrange(&mut children);
-        Ok(Some(Row {
-            device: i,
-            cells,
-            key: key.unwrap_or_default(),
-            children,
-        }))
-    }
-    fn arrange(&self, rows: &mut [Row]) {
-        if self.sort.is_some() {
-            rows.sort_by(|a, b| {
-                let key = |r: &Row| (r.key.number, r.key.lines.clone());
-                key(a).cmp(&key(b))
-            })
-        }
-    }
-}
-
-/// The rows of a flat list, in the order of the tree. `once` keeps the first
-/// row of each device.
-fn flatten(rows: Vec<Row>, once: &mut Option<HashSet<usize>>, flat: &mut Vec<Row>) {
-    for mut row in rows {
-        let children = std::mem::take(&mut row.children);
-        if once.as_mut().is_none_or(|seen| seen.insert(row.device)) {
-            flat.push(row)
-        }
-        flatten(children, once, flat)
-    }
-}
-
-fn majors(list: &OsStr) -> Option<Vec<u64>> {
-    let list = list.to_str()?;
-    list.split(',').map(|n| n.parse().ok()).collect()
-}
-
-fn complain(text: String) -> io::Result<u8> {
-    writeln!(io::stderr(), "lsblk: {text}")?;
-    Ok(1)
+    Ok(found)
 }
 
 const DEFAULT: &str = "NAME,MAJ:MIN,RM,SIZE,RO,TYPE,MOUNTPOINTS";
+/// The options that choose columns.
+#[rustfmt::skip]
+const PRESETS: &[(&str, &str)] = &[
+    ("discard", "NAME,DISC-ALN,DISC-GRAN,DISC-MAX,DISC-ZERO"),
+    ("fs", "NAME,FSTYPE,FSVER,LABEL,UUID,FSAVAIL,FSUSE%,MOUNTPOINTS"),
+    ("nvme", "NAME,TYPE,MODEL,SERIAL,REV,TRAN,RQ-SIZE,MQ"),
+    ("perms", "NAME,SIZE,OWNER,GROUP,MODE"),
+    ("scsi", "NAME,HCTL,TYPE,VENDOR,MODEL,REV,SERIAL,TRAN"),
+    ("topology", "NAME,ALIGNMENT,MIN-IO,OPT-IO,PHY-SEC,LOG-SEC,ROTA,SCHED,RQ-SIZE,RA,WSAME"),
+    ("virtio", "NAME,TYPE,TRAN,SIZE,RQ-SIZE,MQ"),
+    ("zoned", "NAME,ZONED,ZONE-SZ,ZONE-NR,ZONE-AMAX,ZONE-OMAX,ZONE-APP,ZONE-WGRAN"),
+];
 
-fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
-    let has = |key: &str| p.options.iter().any(|o| o.name == key);
-    let val = |key: &str| {
-        p.options
-            .iter()
-            .rev()
-            .find(|o| o.name == key)
-            .and_then(|o| o.value)
+/// Options that cannot be given together.
+const CONFLICTS: &[&[&str]] = &[
+    &["include", "exclude"],
+    &["json", "pairs", "raw"],
+    &["pairs", "tree", "list", "raw"],
+    &["discard", "output-all"],
+    &["output-all", "scsi"],
+    &["output-all", "fs"],
+    &["output-all", "perms"],
+    &["output-all", "output"],
+    &["output-all", "topology"],
+];
+
+/// The options as given.
+struct Options<'a>(&'a Parsed<'a>);
+impl<'a> Options<'a> {
+    fn has(&self, name: &str) -> bool {
+        self.0.options.iter().any(|o| o.name == name)
+    }
+    fn value(&self, name: &str) -> Option<&'a OsStr> {
+        let mut options = self.0.options.iter().rev();
+        options.find(|o| o.name == name).and_then(|o| o.value)
+    }
+
+    fn columns(&self) -> Result<Vec<Column>, Stop> {
+        if self.has("output-all") {
+            return Ok(COLUMNS.iter().map(|(column, _)| *column).collect());
+        }
+        let list = |text: &[u8]| bu_table::list(text, values::find).map_err(Stop::Error);
+        let output = self.value("output").map(OsStr::as_bytes);
+        let more = output.and_then(|text| text.strip_prefix(b"+"));
+        if let (Some(text), None) = (output, more) {
+            return list(text);
+        }
+        let mut chosen: Vec<Column> = Vec::new();
+        for o in &self.0.options {
+            if let Some((_, preset)) = PRESETS.iter().find(|(name, _)| *name == o.name) {
+                for column in list(preset.as_bytes())? {
+                    if !chosen.contains(&column) {
+                        chosen.push(column)
+                    }
+                }
+            }
+        }
+        if chosen.is_empty() {
+            chosen = list(DEFAULT.as_bytes())?
+        }
+        if let Some(text) = more {
+            chosen.extend(list(text)?)
+        }
+        Ok(chosen)
+    }
+
+    /// The column that an option names.
+    fn column(&self, option: &str) -> Result<Option<&'static str>, Stop> {
+        let Some(name) = self.value(option) else {
+            return Ok(None);
+        };
+        match values::find(name.as_bytes()) {
+            Some(column) => Ok(Some(column.name)),
+            None => Err(Stop::Usage(unknown(name.as_bytes()))),
+        }
+    }
+
+    /// The width that the table has to fit in.
+    fn width(&self) -> Result<Option<usize>, Stop> {
+        let Some(text) = self.value("width") else {
+            let size = bu_sys::terminal::window_size(io::stdout().as_fd());
+            return Ok(size.ok().map(|size| match size.ws_col {
+                0 => 80,
+                columns => columns.into(),
+            }));
+        };
+        let text = text.to_string_lossy();
+        let what = format!("invalid output width number argument: '{text}'");
+        let digits = text.trim_start();
+        let digits = digits.strip_prefix('+').unwrap_or(digits);
+        let magnitude = digits.strip_prefix('-').unwrap_or(digits);
+        if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
+            return stop(what);
+        }
+        match digits.parse::<u32>() {
+            Ok(width) => Ok(Some(width as usize).filter(|&width| width > 0)),
+            Err(_) => stop(what + ": Numerical result out of range"),
+        }
+    }
+}
+
+fn unknown(name: &[u8]) -> String {
+    format!("unknown column: {}", String::from_utf8_lossy(name))
+}
+
+/// A column that a filter names and lsblk does not have.
+#[derive(Debug)]
+struct NoColumn(String);
+impl std::fmt::Display for NoColumn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}\nlsblk: failed to initialize filter", self.0)
+    }
+}
+impl std::error::Error for NoColumn {}
+
+/// Read a filter. Its syntax has to be right in any case, and `checked`
+/// tells whether its columns have to be there too.
+fn filter(text: &OsStr, checked: bool) -> Result<Option<Filter>, Stop> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let known = |word: &[u8]| {
+        let Some(column) = values::find(word) else {
+            if !checked {
+                return Ok((String::new(), bu_filter::Kind::Text));
+            }
+            return Err(io::Error::other(NoColumn(unknown(word))));
+        };
+        let kind = match column.kind {
+            Kind::Number => bu_filter::Kind::Number,
+            Kind::Flag => bu_filter::Kind::Flag,
+            _ if values::is_size(column.name) => bu_filter::Kind::Number,
+            _ => bu_filter::Kind::Text,
+        };
+        Ok((column.name.to_owned(), kind))
     };
+    match bu_filter::parse(text.as_bytes(), &known) {
+        Ok(filter) => Ok(Some(filter)),
+        Err(e) if e.get_ref().is_some_and(|e| e.is::<NoColumn>()) => stop(e.to_string()),
+        Err(e) => stop(format!(
+            "failed to parse \"{}\": {e}",
+            text.to_string_lossy()
+        )),
+    }
+}
+
+/// A line of the summary: --ct NAME[:COLUMN[:FUNCTION]].
+struct Counter<'a> {
+    name: String,
+    column: Option<&'static str>,
+    function: Function,
+    /// The filter that was last given before it.
+    filter: Option<&'a OsStr>,
+}
+#[derive(Clone, Copy)]
+enum Function {
+    Count,
+    Least,
+    Most,
+    Sum,
+}
+
+fn counters<'a>(p: &'a Parsed<'a>) -> Result<Vec<Counter<'a>>, Stop> {
+    let mut found = Vec::new();
+    let mut last = None;
+    for o in &p.options {
+        let Some(value) = o.value else { continue };
+        if o.name == "ct-filter" {
+            filter(value, true)?;
+            last = Some(value);
+        }
+        if o.name != "ct" {
+            continue;
+        }
+        let text = value.to_string_lossy();
+        let words: Vec<&str> = text.split(':').collect();
+        if text.is_empty() {
+            return stop("counter not properly specified");
+        }
+        if words.len() > 3 {
+            return stop(format!("unexpected counter specification: {text}"));
+        }
+        let word = |n: usize| words.get(n).copied().filter(|word| !word.is_empty());
+        let column = match word(1).map(|name| (name, values::find(name.as_bytes()))) {
+            Some((name, None)) => {
+                return stop(NoColumn(unknown(name.as_bytes())).to_string());
+            }
+            Some((_, Some(column))) => Some(column.name),
+            None => None,
+        };
+        let function = match word(2) {
+            None | Some("count") => Function::Count,
+            Some("min") => Function::Least,
+            Some("max") => Function::Most,
+            Some("sum") => Function::Sum,
+            Some(other) => return stop(format!("unsupported counter type: {other}")),
+        };
+        found.push(Counter {
+            name: word(0).or(word(1)).unwrap_or_default().to_owned(),
+            column,
+            function,
+            filter: last,
+        });
+    }
+    Ok(found)
+}
+
+/// Whether a device passes a filter. Without one, all do.
+fn passes(report: &Report<'_>, filter: &Option<Filter>, row: &Row) -> Result<bool, Stop> {
+    let Some(filter) = filter else {
+        return Ok(true);
+    };
+    let d = &report.system.devices[row.device];
+    let get = |name: &str| report.value(d, row.above, name).plain();
+    match filter.test(&get) {
+        Ok(yes) => Ok(yes),
+        Err(_) => stop("failed to apply filter: Invalid argument"),
+    }
+}
+
+fn summary(
+    out: &mut impl Write,
+    report: &Report<'_>,
+    rows: &[Row],
+    counters: &[Counter<'_>],
+) -> Result<(), Stop> {
+    writeln!(out, "\nSummary:")?;
+    for counter in counters {
+        let filter = match counter.filter {
+            Some(text) => filter(text, true)?,
+            None => None,
+        };
+        // Each device counts once, however often the tree shows it.
+        let mut seen = HashSet::new();
+        let mut count = 0;
+        let mut values = Vec::new();
+        for row in rows {
+            if !seen.insert(row.device) || !passes(report, &filter, row)? {
+                continue;
+            }
+            count += 1;
+            if let Some(name) = counter.column {
+                let d = &report.system.devices[row.device];
+                let value = report.value(d, row.above, name).plain();
+                values.extend(String::from_utf8_lossy(&value).parse::<u64>());
+            }
+        }
+        let result = match counter.function {
+            Function::Count => count,
+            Function::Least => values.into_iter().min().unwrap_or(0),
+            Function::Most => values.into_iter().max().unwrap_or(0),
+            Function::Sum => values.into_iter().fold(0, u64::saturating_add),
+        };
+        writeln!(out, "{result:>16} {}", counter.name)?;
+    }
+    Ok(())
+}
+
+/// Put these rows in the order given, and leave out the others. A row whose
+/// parent goes becomes the root of a tree.
+fn pick(found: &mut Found, order: &[usize]) {
+    let place: HashMap<usize, usize> = order.iter().enumerate().map(|(n, &row)| (row, n)).collect();
+    let moved = |row: &usize| place.get(row).copied();
+    let mut rows: Vec<Option<Row>> = std::mem::take(&mut found.rows)
+        .into_iter()
+        .map(Some)
+        .collect();
+    for &n in order {
+        found.rows.extend(rows[n].take().map(|mut row| {
+            row.parent = row.parent.as_ref().and_then(moved);
+            row
+        }))
+    }
+    for group in &mut found.groups {
+        *group = Group {
+            members: group.members.iter().filter_map(moved).collect(),
+            children: group.children.iter().filter_map(moved).collect(),
+        }
+    }
+    found
+        .groups
+        .retain(|g| !g.members.is_empty() && !g.children.is_empty());
+}
+
+fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
+    let options = Options(p);
+    let has = |name: &str| options.has(name);
     if has("list-columns") {
-        for (name, kind, text) in COLUMNS {
-            let (kind, note) = match kind {
-                Size => ("<string|number>", ", use <number> if --bytes is given"),
-                Number => ("<integer>", ""),
-                Flag => ("<boolean>", ""),
+        for (column, text) in COLUMNS {
+            let (kind, note) = match column.kind {
+                Kind::Number => ("<integer>", ""),
+                Kind::Flag => ("<boolean>", ""),
+                _ if values::is_size(column.name) => {
+                    ("<string|number>", ", use <number> if --bytes is given")
+                }
                 _ => ("<string>", ""),
             };
-            writeln!(out, "{name:>12} {kind:<15} {text}{note}")?;
+            writeln!(out, "{:>12} {kind:<15} {text}{note}", column.name)?;
         }
         return Ok(0);
     }
-    if has("include") && has("exclude") {
-        return complain("mutually exclusive arguments: --include --exclude".into());
+    for set in CONFLICTS {
+        if set.iter().filter(|name| has(name)).count() > 1 {
+            let names: String = set.iter().map(|name| format!(" --{name}")).collect();
+            return stop(format!("mutually exclusive arguments:{names}"));
+        }
     }
-    let (mut include, mut exclude) = (None, vec![1]);
-    if let Some(list) = val("include").or(val("exclude")) {
-        let Some(numbers) = majors(list) else {
-            let text = list.to_string_lossy();
-            return complain(format!("failed to parse list '{text}'"));
+    // RAM disks stay out by default.
+    let (mut include, mut exclude) = (None, if has("all") { vec![] } else { vec![1] });
+    let list = options.value("include").or(options.value("exclude"));
+    if let Some(list) = list.filter(|list| !list.is_empty()) {
+        let list = list.to_string_lossy();
+        let Some(numbers) = majors(&list) else {
+            return stop(format!("failed to parse list '{list}'"));
         };
         if has("include") {
             include = Some(numbers);
@@ -664,77 +505,62 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             exclude = numbers;
         }
     }
-    let root = Path::new(val("sysroot").unwrap_or(OsStr::new("/")));
-    let copy = has("sysroot");
-    if cfg!(target_os = "macos") && !copy {
-        return Err(io::Error::other("not supported on macOS"));
-    }
-    let preset = [
-        (
-            "fs",
-            "NAME,FSTYPE,FSVER,LABEL,UUID,FSAVAIL,FSUSE%,MOUNTPOINTS",
-        ),
-        ("perms", "NAME,SIZE,OWNER,GROUP,MODE"),
-        ("discard", "NAME,DISC-ALN,DISC-GRAN,DISC-MAX,DISC-ZERO"),
-        (
-            "topology",
-            "NAME,ALIGNMENT,MIN-IO,OPT-IO,PHY-SEC,LOG-SEC,ROTA,SCHED,RQ-SIZE,RA,WSAME",
-        ),
-        (
-            "zoned",
-            "NAME,ZONED,ZONE-SZ,ZONE-NR,ZONE-AMAX,ZONE-OMAX,ZONE-APP,ZONE-WGRAN",
-        ),
-        ("scsi", "NAME,HCTL,TYPE,VENDOR,MODEL,REV,SERIAL,TRAN"),
-        ("nvme", "NAME,TYPE,MODEL,SERIAL,REV,TRAN,RQ-SIZE,MQ"),
-        ("virtio", "NAME,TYPE,TRAN,SIZE,RQ-SIZE,MQ"),
-    ];
-    let default = preset
-        .iter()
-        .find(|(o, _)| has(o))
-        .map_or(DEFAULT, |(_, list)| list);
-    let list = val("output").unwrap_or(OsStr::new(default)).as_bytes();
-    let mut chosen = Vec::new();
-    if has("output-all") {
-        chosen.extend(COLUMNS.iter().map(|c| (c.0, c.1)))
-    } else {
-        let (list, extra) = match list.strip_prefix(b"+") {
-            Some(extra) => (default.as_bytes(), Some(extra)),
-            None => (list, None),
-        };
-        for name in list
-            .split(|&b| b == b',')
-            .chain(extra.into_iter().flat_map(|e| e.split(|&b| b == b',')))
-        {
-            chosen.push(column(name)?)
+    let methods = match options.value("properties-by") {
+        Some(list) => methods(list)?,
+        None => vec![Method::File, Method::Udev, Method::Blkid],
+    };
+    let mut columns = options.columns()?;
+    let sort = options.column("sort")?;
+    let dedup = options.column("dedup")?;
+    let width = options.width()?;
+    let format = match () {
+        () if has("json") => Format::Json,
+        () if has("pairs") => Format::Pairs,
+        () if has("raw") => Format::Raw,
+        () => Format::Table,
+    };
+    let color = format == Format::Table
+        && io::stdout().is_terminal()
+        && std::env::var_os("TERM").is_some_and(|term| !term.is_empty() && term != "dumb");
+    let shown = options.value("filter").map(|text| filter(text, true));
+    let shown = shown.transpose()?.flatten();
+    let marked = options.value("highlight").map(|text| filter(text, color));
+    let marked = marked.transpose()?.flatten().filter(|_| color);
+    let counters = counters(p)?;
+
+    let flat = matches!(format, Format::Raw | Format::Pairs);
+    let by_bus: Vec<&str> = ["scsi", "nvme", "virtio"]
+        .into_iter()
+        .filter(|o| has(o))
+        .collect();
+    // A sorted or filtered list has no branches, unless they are asked for.
+    let plain = sort.is_some() || !by_bus.is_empty() || has("filter");
+    let listed = has("list") || plain && !has("tree");
+    let mut stem = Some("NAME");
+    if let Some(name) = options.value("tree") {
+        let name = name.as_bytes();
+        let name = OsStr::from_bytes(name.strip_prefix(b"=").unwrap_or(name));
+        stem = values::find(name.as_bytes()).map(|column| column.name);
+        if stem.is_none() {
+            // As in the reference, there is a list all the same.
+            Diagnostics("lsblk").error(unknown(name.as_bytes()), 0);
         }
     }
-    let sort = match val("sort") {
-        Some(name) => match column(name.as_bytes()) {
-            Ok(column) => Some(column),
-            Err(_) => {
-                complain(format!("unknown column: {}", name.to_string_lossy()))?;
-                writeln!(io::stderr(), "Try 'lsblk --help' for more information.")?;
-                return Ok(1);
-            }
-        },
-        None => None,
-    };
-    let dedup = val("dedup").map(|c| column(c.as_bytes())).transpose()?;
-    let json = has("json");
-    let flat = !json && (has("raw") || has("pairs"));
-    // A sorted list has no branches, unless they are asked for.
-    let by_disk = ["scsi", "nvme", "virtio"].into_iter().find(|o| has(o));
-    let listed = has("list") || (sort.is_some() || by_disk.is_some()) && !has("tree");
-    let stem = match val("tree") {
-        Some(name) => column(name.as_bytes())?.0,
-        None => "NAME",
-    };
-    let stem = chosen
+    let stem = columns
         .iter()
-        .position(|c| c.0 == stem)
+        .position(|c| Some(c.name) == stem)
         .filter(|_| !listed && !flat);
 
-    let system = System::read(root, copy)?;
+    let root = Path::new(options.value("sysroot").unwrap_or(OsStr::new("/")));
+    let copy = has("sysroot");
+    if cfg!(target_os = "macos") && !copy {
+        return stop("not supported on macOS");
+    }
+    if let Err(e) = std::fs::metadata(root) {
+        let reason = bu_diag::file_error(&e);
+        return stop(format!("{}: {reason}", root.display()));
+    }
+    let system = System::read(root, copy, methods)?;
     let mut roots = Vec::new();
     let mut failed = false;
     for path in &p.operands {
@@ -746,375 +572,131 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             }
         }
     }
-    if failed && roots.is_empty() {
-        return Ok(32);
-    }
+    let missing = failed && roots.is_empty();
     let inverse = has("inverse");
+    let hidden = |d: &Device| {
+        let among = |list: &[i64]| list.contains(&(d.major as i64));
+        let left_out = among(&exclude) || include.as_ref().is_some_and(|list| !among(list));
+        // An empty device stays out even if it is named, as in the reference.
+        let empty = d.is_empty_loop() || has("noempty") && d.bytes() == 0;
+        left_out && p.operands.is_empty() || empty && !has("all")
+    };
+    let devices = system.devices.iter().enumerate();
+    let hidden: HashSet<usize> = devices.filter(|(_, d)| hidden(d)).map(|(i, _)| i).collect();
     if p.operands.is_empty() {
-        let hidden = |d: &Device| {
-            if has("noempty") && d.bytes() == 0 {
-                return true;
-            }
-            if has("all") {
-                return false;
-            }
-            exclude.contains(&d.major)
-                || include
-                    .as_ref()
-                    .is_some_and(|list| !list.contains(&d.major))
-                || d.is_empty_loop()
-        };
-        let wanted = |d: &Device| match by_disk {
-            Some("scsi") => !d.scsi_address().is_empty(),
-            Some(bus) => d.transport() == bus,
-            None => true,
+        let wanted = |d: &Device| {
+            by_bus.iter().all(|&bus| match bus {
+                "scsi" => !d.scsi_address().is_empty(),
+                bus => d.transport() == bus,
+            })
         };
         for (i, d) in system.devices.iter().enumerate() {
             let end = if inverse { &d.children } else { &d.parents };
-            if end.is_empty() && !hidden(d) && wanted(d) {
+            if end.is_empty() && wanted(d) {
                 roots.push(i)
             }
         }
     }
     roots.sort_unstable();
     roots.dedup();
-    let mut walk = Walk {
-        report: Report {
-            system: &system,
-            columns: chosen,
-            bytes: has("bytes"),
-            paths: has("paths"),
-            json,
-        },
+    let report = Report {
+        system: &system,
+        bytes: has("bytes"),
+        paths: has("paths"),
+        format,
+    };
+    let walk = Walk {
+        report: &report,
         inverse,
-        // The reference shows the disks above a partition in spite of --nodeps.
-        alone: has("nodeps") && !inverse || by_disk.is_some(),
+        alone: has("nodeps") || !by_bus.is_empty(),
         dedup,
-        seen: HashSet::new(),
         sort,
-        path: Vec::new(),
     };
-    let mut rows = Vec::new();
-    for i in roots {
-        rows.extend(walk.visit(i, None)?)
+    let mut found = walk.rows(&roots, hidden, has("merge") && !listed)?;
+    if flat {
+        // These show no lines to a group, so its children are roots.
+        found.groups.clear()
     }
-    walk.arrange(&mut rows);
-    // Without a column to draw the tree in, there is only a list.
-    if stem.is_none() {
-        // As in the reference, only --list shows a device once, and not where
-        // --inverse puts the same disk below each of its partitions.
-        let mut once = (listed && !inverse && !flat).then(HashSet::new);
-        let mut all = Vec::new();
-        flatten(rows, &mut once, &mut all);
-        rows = all;
-        if !(flat || listed && inverse) {
-            rows.sort_by_key(|r| system.devices[r.device].order());
-        }
-        if !flat && !inverse {
-            walk.arrange(&mut rows);
+    let mut order = Vec::with_capacity(found.rows.len());
+    // As in the reference, only a list shows a device once, and not where
+    // --inverse puts the same disk below each of its partitions.
+    let mut seen = HashSet::new();
+    for (n, row) in found.rows.iter().enumerate() {
+        let again = listed && !inverse && !flat && !seen.insert(row.device);
+        if !again && passes(&report, &shown, row)? {
+            order.push(n)
         }
     }
-    let cols = &walk.report.columns;
-    let titles: Vec<String> = cols
-        .iter()
-        .map(|c| {
-            if !has("shell") {
-                return c.0.to_owned();
-            }
-            c.0.replace('%', "_PCT").replace([':', '-'], "_")
-        })
-        .collect();
-    let printer = Printer {
-        out,
-        cols,
-        titles: &titles,
-    };
-    if json {
-        print_json(printer, &rows, has("bytes"))?;
-    } else if !rows.is_empty() {
-        if has("pairs") {
-            print_pairs(printer, &rows)?;
-        } else if has("raw") {
-            print_raw(printer, &rows, !has("noheadings"))?;
-        } else {
-            let ascii = has("ascii") || !utf8_locale();
-            print_table(printer, &rows, stem, !has("noheadings"), ascii)?;
-        }
-    }
-    Ok(if failed { 64 } else { 0 })
-}
-
-fn utf8_locale() -> bool {
-    ["LC_ALL", "LC_CTYPE", "LANG"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .find(|v| !v.is_empty())
-        .is_some_and(|v| {
-            let name = v.to_string_lossy().to_lowercase();
-            name.contains("utf-8") || name.contains("utf8")
-        })
-}
-
-struct Printer<'a, W> {
-    out: &'a mut W,
-    cols: &'a [Column],
-    titles: &'a [String],
-}
-
-/// Write a value with the bytes that would break the format as `\xNN`.
-fn escaped(out: &mut impl Write, lines: &[Vec<u8>], unsafe_bytes: &[u8]) -> io::Result<()> {
-    for &b in &lines.join(&b'\n') {
-        if b.is_ascii_control() || unsafe_bytes.contains(&b) {
-            write!(out, "\\x{b:02x}")?
-        } else {
-            out.write_all(&[b])?
-        }
-    }
-    Ok(())
-}
-
-fn print_pairs(p: Printer<'_, impl Write>, rows: &[Row]) -> io::Result<()> {
-    for row in rows {
-        for (i, value) in row.cells.iter().enumerate() {
-            let space = if i > 0 { " " } else { "" };
-            write!(p.out, "{space}{}=\"", p.titles[i])?;
-            let trimmed: Vec<_> = value
-                .lines
-                .iter()
-                .map(|l| l.trim_ascii().to_vec())
-                .collect();
-            escaped(p.out, &trimmed, b"\"\\`$")?;
-            write!(p.out, "\"")?;
-        }
-        writeln!(p.out)?;
-    }
-    Ok(())
-}
-
-fn print_raw(p: Printer<'_, impl Write>, rows: &[Row], headings: bool) -> io::Result<()> {
-    if headings {
-        writeln!(p.out, "{}", p.titles.join(" "))?;
-    }
-    for row in rows {
-        for (i, value) in row.cells.iter().enumerate() {
-            if i > 0 {
-                write!(p.out, " ")?;
-            }
-            let trimmed: Vec<_> = value
-                .lines
-                .iter()
-                .map(|l| l.trim_ascii().to_vec())
-                .collect();
-            escaped(p.out, &trimmed, b" \\")?;
-        }
-        writeln!(p.out)?;
-    }
-    Ok(())
-}
-
-fn string(out: &mut impl Write, value: &[u8]) -> io::Result<()> {
-    write!(out, "\"")?;
-    for c in String::from_utf8_lossy(value).chars() {
-        match c {
-            '"' | '\\' => write!(out, "\\{c}")?,
-            c if c < ' ' => write!(out, "\\u{:04x}", c as u32)?,
-            c => write!(out, "{c}")?,
-        }
-    }
-    write!(out, "\"")
-}
-
-fn print_json(mut p: Printer<'_, impl Write>, rows: &[Row], bytes: bool) -> io::Result<()> {
-    write!(p.out, "{{\n   \"blockdevices\": [")?;
-    objects(&mut p, rows, bytes, 6)?;
-    writeln!(p.out, "\n   ]\n}}")
-}
-fn objects(
-    p: &mut Printer<'_, impl Write>,
-    rows: &[Row],
-    bytes: bool,
-    indent: usize,
-) -> io::Result<()> {
-    for (i, row) in rows.iter().enumerate() {
-        if i == 0 {
-            write!(p.out, "\n{:indent$}{{", "")?;
-        } else {
-            write!(p.out, ",{{")?;
-        }
-        let inner = indent + 3;
-        for (j, value) in row.cells.iter().enumerate() {
-            let comma = if j > 0 { "," } else { "" };
-            let name = p.titles[j].to_lowercase();
-            write!(p.out, "{comma}\n{:inner$}\"{name}\": ", "")?;
-            let first = value.lines.first();
-            match (p.cols[j].1, first) {
-                (Lines, None) => write!(p.out, "[]")?,
-                (Lines, _) => {
-                    write!(p.out, "[\n{:1$}", "", inner + 4)?;
-                    for (k, line) in value.lines.iter().enumerate() {
-                        if k > 0 {
-                            write!(p.out, ", ")?;
-                        }
-                        string(p.out, line)?;
-                    }
-                    write!(p.out, "\n{:inner$}]", "")?;
-                }
-                (_, None) => write!(p.out, "null")?,
-                (Flag, _) => write!(p.out, "{}", value.number.is_some_and(|n| n != 0))?,
-                (Number, Some(text)) => p.out.write_all(text)?,
-                (Size, Some(text)) if bytes => p.out.write_all(text)?,
-                (_, Some(text)) => string(p.out, text)?,
-            }
-        }
-        if !row.children.is_empty() {
-            write!(p.out, ",\n{:inner$}\"children\": [", "")?;
-            objects(p, &row.children, bytes, indent + 6)?;
-            write!(p.out, "\n{:inner$}]", "")?;
-        }
-        write!(p.out, "\n{:indent$}}}", "")?;
-    }
-    Ok(())
-}
-
-/// A row as printed: the tree's branch before its first line and before the
-/// others, and its cells.
-type Line<'a> = (String, String, &'a [Cell]);
-
-fn branches<'a>(rows: &'a [Row], prefix: Option<&str>, ascii: bool, lines: &mut Vec<Line<'a>>) {
-    let (end, branch, bar) = if ascii {
-        ("`-", "|-", "| ")
-    } else {
-        ("└─", "├─", "│ ")
-    };
-    for (i, row) in rows.iter().enumerate() {
-        let last = i + 1 == rows.len();
-        let (first, rest) = match prefix {
-            None => (String::new(), String::new()),
-            Some(p) => (
-                format!("{p}{}", if last { end } else { branch }),
-                format!("{p}{}", if last { "  " } else { bar }),
-            ),
-        };
-        let more = if row.children.is_empty() {
-            ""
-        } else {
-            bar.trim_end()
-        };
-        lines.push((first, format!("{rest}{more}"), &row.cells));
-        branches(&row.children, Some(&rest), ascii, lines);
-    }
-}
-
-fn width(s: &[u8]) -> usize {
-    std::str::from_utf8(s).map_or(s.len(), |u| u.chars().count())
-}
-
-fn print_table(
-    p: Printer<'_, impl Write>,
-    rows: &[Row],
-    stem: Option<usize>,
-    headings: bool,
-    ascii: bool,
-) -> io::Result<()> {
-    let mut lines = Vec::new();
-    if stem.is_some() {
-        branches(rows, None, ascii, &mut lines);
-    } else {
-        lines.extend(
-            rows.iter()
-                .map(|r| (String::new(), String::new(), &r.cells[..])),
-        );
-    }
-    let widths: Vec<usize> = (0..p.cols.len())
-        .map(|i| {
-            let tree = if stem == Some(i) { 1 } else { 0 };
-            let data = lines
-                .iter()
-                .flat_map(|(first, _, cells)| {
-                    let first = first.chars().count() * tree;
-                    cells[i].lines.iter().map(move |l| first + width(l))
-                })
-                .max()
-                .unwrap_or(0);
-            let title = if headings { p.titles[i].len() } else { 0 };
-            // Columns of sizes keep room for five characters, unless their
-            // values are shorter than their heading.
-            let hint = match p.cols[i] {
-                ("FSUSE%", _) => 3,
-                (_, Size) => 5,
-                _ => 1,
-            };
-            if data < title {
-                title
+    let list = stem.is_none() && !flat;
+    if !(list && inverse && listed) {
+        // What a filter leaves of a tree has new roots. Children are sorted
+        // already.
+        let kept: HashSet<usize> = order.iter().copied().collect();
+        order.sort_by_cached_key(|&n| {
+            let row = &found.rows[n];
+            let root = row.parent.is_none_or(|p| !kept.contains(&p));
+            let key = if inverse && list {
+                Cell::default()
             } else {
-                data.max(hint)
-            }
-        })
-        .collect();
-    let mut show = |row: Vec<Vec<u8>>, title: bool| -> io::Result<()> {
-        for (i, value) in row.iter().enumerate() {
-            if i > 0 {
-                write!(p.out, " ")?;
-            }
-            let pad = widths[i].saturating_sub(width(value));
-            let right = !matches!(p.cols[i].1, Text | Lines);
-            if right {
-                write!(p.out, "{:pad$}", "")?;
-            }
-            for &b in value {
-                // A name may not move the cursor.
-                if b.is_ascii_control() && !title {
-                    write!(p.out, "\\x{b:02x}")?
-                } else {
-                    p.out.write_all(&[b])?
-                }
-            }
-            if !right && i + 1 < row.len() {
-                write!(p.out, "{:pad$}", "")?;
-            }
-        }
-        writeln!(p.out)
+                row.key.clone()
+            };
+            (list || root).then(|| (key, system.devices[row.device].order()))
+        });
+    }
+    pick(&mut found, &order);
+
+    let mut table = Table {
+        name: "blockdevices",
+        width,
+        shell: has("shell"),
+        ..Table::default()
     };
-    if headings {
-        show(
-            p.titles.iter().map(|t| t.clone().into_bytes()).collect(),
-            true,
-        )?;
-    }
-    for (first, rest, cells) in &lines {
-        let height = cells
-            .iter()
-            .map(|c| c.lines.len())
-            .max()
-            .unwrap_or(1)
-            .max(1);
-        for n in 0..height {
-            let row = cells
-                .iter()
-                .enumerate()
-                .map(|(i, cell)| {
-                    let value = cell.lines.get(n).cloned().unwrap_or_default();
-                    if stem != Some(i) {
-                        return value;
-                    }
-                    let mut start = if n == 0 { first } else { rest }.clone().into_bytes();
-                    start.extend(value);
-                    start
-                })
-                .collect();
-            show(row, false)?;
+    for (n, row) in found.rows.iter().enumerate() {
+        let d = &system.devices[row.device];
+        let cells = columns.iter().map(|c| report.value(d, row.above, c.name));
+        table.rows.push(cells.map(|cell| cell.text).collect());
+        if marked.is_some() && passes(&report, &marked, row)? {
+            table.marked.push(n)
         }
     }
-    Ok(())
+    if stem.is_some() || flat {
+        table.tree = Some(Tree {
+            // Raw lines keep the order of the tree without its branches.
+            column: stem.unwrap_or(usize::MAX),
+            parents: found.rows.iter().map(|row| row.parent).collect(),
+            groups: found.groups,
+            ascii: has("ascii") || bu_table::ascii_only(),
+        });
+    }
+    if report.bytes {
+        for column in &mut columns {
+            if values::is_size(column.name) {
+                column.kind = Kind::Number
+            }
+        }
+    }
+    table.columns = columns;
+    if !missing || format == Format::Json {
+        table.print(out, format, !has("noheadings"))?;
+    }
+    if has("ct") || has("ct-filter") {
+        summary(out, &report, &found.rows, &counters)?;
+    }
+    Ok(match (missing, failed) {
+        (true, _) => 32,
+        (_, true) => 64,
+        _ => 0,
+    })
 }
 
 #[test]
 fn sizes_and_major_lists() {
     let shown: Vec<_> = [0, 512, 4096, 568406016, 1 << 41]
         .into_iter()
-        .map(human)
+        .map(values::human)
         .collect();
     assert_eq!(shown, ["0B", "512B", "4K", "542.1M", "2T"]);
-    assert_eq!(majors(OsStr::new("7,254")), Some(vec![7, 254]));
-    assert_eq!(majors(OsStr::new("x")), None);
+    assert_eq!(majors("7, 254,"), Some(vec![7, 254]));
+    assert_eq!(majors("7,,8"), None);
+    assert_eq!(majors("x"), None);
 }

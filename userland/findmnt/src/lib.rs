@@ -304,7 +304,9 @@ fn run(p: &Parsed<'_>, out: &mut dyn Write) -> Result<bool, Failure> {
             column,
             parents: parents(&mounts, &rows),
             ascii: given.has("ascii") || bu_table::ascii_only(),
+            ..Tree::default()
         }),
+        ..Table::default()
     };
     table
         .print(out, format, !given.has("noheadings"))
@@ -351,7 +353,7 @@ fn list_columns(out: &mut dyn Write, format: Format) -> io::Result<()> {
         name: "findmnt-columns",
         columns: vec![holder, Column::text("TYPE"), Column::text("DESCRIPTION")],
         rows: rows.collect(),
-        tree: None,
+        ..Table::default()
     }
     .print(out, format, false)
 }

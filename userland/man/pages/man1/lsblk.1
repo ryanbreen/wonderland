@@ -5,13 +5,17 @@ lsblk \- list block devices
 .B lsblk [OPTIONS] [DEVICE...]
 .SH DESCRIPTION
 List disks with their partitions and the devices built on them as a tree, or only
-each DEVICE. RAM disks and loop devices without a file are left out, unless they
-are named or \-a is given.
+each DEVICE. RAM disks are left out, unless they are named or \-a is given, and
+so are loop devices without a file, unless \-a is given.
 .PP
 Facts about a device come from /proc/partitions, sysfs, and the mount table. Its
 file system comes from udev's database in /run/udev, and when that has nothing
 from the device itself, which needs permission to read it: other users then see
-those columns empty.
+those columns empty. \-\-properties\-by changes that.
+.PP
+On a terminal that is narrower than the table, the longest columns give way: text
+such as a model is cut, and a long name or mount point runs over, with the rest
+of its row on the next line.
 .SH OPTIONS
 .TP
 .B \-A, \-\-noempty
@@ -23,6 +27,16 @@ Show RAM disks and unused loop devices too
 .B \-b, \-\-bytes
 Show sizes in bytes
 .TP
+.B \-\-ct NAME[:COLUMN[:FUNCTION]]
+Print a line NAME below the table, with the number of devices that it shows.
+FUNCTION is count, or min, max, or sum for the least, the greatest, or the total
+of the numbers in COLUMN. Sizes count in bytes. The option can be given many
+times
+.TP
+.B \-\-ct\-filter EXPRESSION
+Count only the devices that match in each \-\-ct that follows, up to the next
+\-\-ct\-filter
+.TP
 .B \-D, \-\-discard
 Show discard capabilities
 .TP
@@ -30,10 +44,12 @@ Show discard capabilities
 Leave out partitions and dependent devices
 .TP
 .B \-E, \-\-dedup COLUMN
-Show only the first device with each value of COLUMN
+Show only the first device with each value of COLUMN, and what is built on it.
+Devices without a value are always shown, and so are partitions that have the
+value of their disk
 .TP
 .B \-e, \-\-exclude LIST
-Leave out the disks with these major numbers, instead of RAM disks
+Leave out the devices with these major numbers, instead of RAM disks
 .TP
 .B \-f, \-\-fs
 Show file system identity, usage, and mount points
@@ -41,8 +57,12 @@ Show file system identity, usage, and mount points
 .B \-H, \-\-list\-columns
 List the columns
 .TP
+.B \-\-highlight EXPRESSION
+Show the devices that match in red. This is only for a table on a terminal, and
+not if TERM is dumb, empty, or not set
+.TP
 .B \-I, \-\-include LIST
-Show only the disks with these major numbers
+Show only the devices with these major numbers
 .TP
 .B \-i, \-\-ascii
 Draw the tree in ASCII, as is done outside UTF\-8 locales
@@ -52,6 +72,10 @@ Print JSON
 .TP
 .B \-l, \-\-list
 Print a flat list
+.TP
+.B \-M, \-\-merge
+Show a device that is built on several others once, below all of them, with lines
+from each. Without this option, it is shown below every one of them
 .TP
 .B \-m, \-\-perms
 Show owners and permissions
@@ -74,6 +98,15 @@ Print KEY="value" pairs
 .B \-p, \-\-paths
 Show full device paths
 .TP
+.B \-\-properties\-by LIST
+Where to look for file systems, partition tables, and names of disks: file, udev,
+or blkid, separated by commas, and the first that has an answer gives it. The
+word none ends the list. With \-\-sysroot, file is the text that stands for the
+device in the copy. blkid reads the device. The default is file,udev,blkid
+.TP
+.B \-Q, \-\-filter EXPRESSION
+Show only the devices that match, as a list, or with \-T as trees. See FILTERS
+.TP
 .B \-r, \-\-raw
 Escape separators and omit alignment
 .TP
@@ -84,13 +117,17 @@ Show SCSI disks
 Show what each device is built on
 .TP
 .B \-T, \-\-tree[=COLUMN]
-Print a tree, drawn in this column
+Print a tree, drawn in this column. An unknown one is reported, and there is a
+list
 .TP
 .B \-t, \-\-topology
 Show I/O limits and schedulers
 .TP
 .B \-v, \-\-virtio
 Show virtio disks
+.TP
+.B \-w, \-\-width N
+Fit the table into N characters, on a terminal or not. 0 sets no limit
 .TP
 .B \-x, \-\-sort COLUMN
 Sort by a column. The output is a list unless \-T is given
@@ -109,10 +146,39 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.PP
+The options \-D, \-f, \-m, \-N, \-S, \-t, \-v, and \-z each choose columns.
+Together, they show those of all of them, in the order given.
+.SH FILTERS
+An expression compares columns with each other, with numbers, and with text in
+quotes. Sizes are in bytes whatever the table shows, and a number may end in K, M,
+G, T, P, or E. A column alone is true if it holds a number other than 0, or any
+text. For example:
+.PP
+.nf
+lsblk \-Q 'TYPE == "part" && SIZE > 10G'
+lsblk \-T \-Q 'MOUNTPOINTS || NAME =~ "^nvme"'
+.fi
+.TP
+.B == != < <= > >=
+Compare. The words eq, ne, lt, le, gt, and ge do the same
+.TP
+.B =~ !~
+Match an extended regular expression, or do not
+.TP
+.B && || !
+Combine. The words and, or, and not do the same. && and || have the same rank and
+go from left to right, as in the reference: use parentheses
 .SH COLUMNS
 .TP
 .B ALIGNMENT
 Alignment offset
+.TP
+.B ID\-LINK
+The shortest name that udev has given the device in /dev/disk/by\-id
+.TP
+.B ID
+That name after its first hyphen
 .TP
 .B DISC\-ALN
 Discard alignment offset
@@ -160,7 +226,7 @@ Group name
 Host:Channel:Target:Lun for SCSI
 .TP
 .B HOTPLUG
-Removable or hotplug device
+Whether the device, or what it is attached to, can be taken away
 .TP
 .B KNAME
 Internal kernel device name
@@ -321,10 +387,19 @@ Maximum number of active zones
 0 on success, 1 for an error, 32 when none of the named devices was found, and 64
 when only some were.
 .SH LIMITS
-The columns ID and ID\-LINK, the options \-\-merge, \-\-filter, \-\-highlight,
-\-\-ct, and \-\-width, and the environment variables of the reference are not
-there. Only the file systems that blkid(1) lists are recognized without udev.
-/proc/partitions is limited to 1 MiB and 4096 devices.
+The debugging variables LSBLK_DEBUG, LIBBLKID_DEBUG, LIBMOUNT_DEBUG, and
+LIBSMARTCOLS_DEBUG do nothing. Only the file systems that blkid(1) lists are
+recognized without udev. The table of partitions is limited to 1 MiB and 4096
+devices, and the output to 65536 rows: a stack of mirrors on mirrors doubles them
+with each layer, and \-\-merge does not.
+.PP
+Some things differ from the reference on purpose. Here \-E shows the first device
+with each value; there, the choice follows no plain rule, and with SIZE or TYPE
+none may be left. \-M shows every device; there, some are missing when one is
+built on another and on what that is built on. Rows with equal values keep the
+order of the devices in \-x. With \-\-sysroot, the swap areas are those of the
+copy, and \-s works for partitions too. A file system is found in a container
+without udev's database.
 Device enumeration on Breenix requires kernel support (KI\-2).
 .SH HOSTS
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported

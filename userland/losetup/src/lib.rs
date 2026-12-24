@@ -494,7 +494,7 @@ impl<'a> Options<'a> {
             let padded = self.format == Format::Table;
             let row = |device: &Device| columns.iter().map(|column| device.cell(column.name, padded)).collect();
             let rows = devices.iter().map(row).collect();
-            let table = Table { name: "loopdevices", columns, rows, tree: None };
+            let table = Table { name: "loopdevices", columns, rows, ..Table::default() };
             table.print(out, self.format, !self.has("noheadings"))
         } else {
             devices.iter().filter_map(Device::line).try_for_each(|line| out.write_all(&line))

@@ -87,7 +87,9 @@ impl Summary {
                 column: 0,
                 parents,
                 ascii: true,
+                ..Tree::default()
             }),
+            ..Table::default()
         };
         table.print(out, Format::Json, false)
     }

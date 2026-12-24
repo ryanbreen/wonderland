@@ -2,10 +2,16 @@
 //! words, NAME="value" pairs, and JSON, with an optional tree.
 //!
 //! The layout is util-linux 2.41.5's, observed as a black box through lsmem,
-//! lsns, and losetup.
+//! lsns, losetup, and lsblk.
 #![forbid(unsafe_code)]
+mod fit;
+mod tree;
+pub use tree::{Group, Tree};
+
 use bu_locale::{units, wcwidth};
+use fit::Need;
 use std::io::{self, Write};
+use tree::Place;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -14,6 +20,8 @@ pub enum Kind {
     Number,
     /// JSON shows `true` for the cell `1` or `yes`, and `false` for any other.
     Flag,
+    /// JSON shows a list of the cell's lines.
+    Lines,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,17 +33,22 @@ pub struct Column {
     /// The least width of its cells. A heading wider than every cell sets the
     /// width alone.
     pub least: usize,
+    /// Where the table is wider than the terminal, cut its cells.
+    pub cut: bool,
+    /// Where the table is wider than the terminal, let its unusually long
+    /// cells run over, and put the rest of their row on the next line.
+    pub spill: bool,
 }
 
 impl Column {
     pub const fn text(name: &'static str) -> Self {
-        Self { name, kind: Kind::Text, right: false, least: 0 }
+        Self { name, kind: Kind::Text, right: false, least: 0, cut: false, spill: false }
     }
     pub const fn number(name: &'static str, least: usize) -> Self {
-        Self { name, kind: Kind::Number, right: true, least }
+        Self { kind: Kind::Number, right: true, least, ..Self::text(name) }
     }
     pub const fn flag(name: &'static str) -> Self {
-        Self { name, kind: Kind::Flag, right: true, least: 1 }
+        Self { kind: Kind::Flag, right: true, least: 1, ..Self::text(name) }
     }
 }
 
@@ -46,13 +59,6 @@ pub enum Format {
     Raw,
     Pairs,
     Json,
-}
-
-/// Which row each row hangs from, and the column that shows it.
-pub struct Tree {
-    pub column: usize,
-    pub parents: Vec<Option<usize>>,
-    pub ascii: bool,
 }
 
 /// Whether the locale cannot show line-drawing characters.
@@ -75,6 +81,12 @@ pub struct Table {
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
     pub tree: Option<Tree>,
+    /// The width of the terminal, for a table that has to fit it.
+    pub width: Option<usize>,
+    /// Name the columns so that a shell takes them for variables.
+    pub shell: bool,
+    /// The rows to show in color.
+    pub marked: Vec<usize>,
 }
 
 /// The columns a comma-separated list names. An error holds the message, or
@@ -86,8 +98,16 @@ pub fn list<T>(text: &[u8], find: impl Fn(&[u8]) -> Option<T>) -> Result<Vec<T>,
     let mut found = Vec::new();
     let mut start = 0;
     for word in text.split(|&b| b == b',') {
-        // The message names the rest of the list from the bad word on.
-        found.push(find(word).ok_or_else(|| Some(format!("unknown column: {}", String::from_utf8_lossy(&escape(&text[start..], b"")))))?);
+        if word.is_empty() && start < text.len() {
+            return Err(None);
+        }
+        // The message names the rest of the list from the bad word on, and
+        // where a comma ends the list from the word before it.
+        found.push(find(word).ok_or_else(|| {
+            let before = text[..start.saturating_sub(1)].iter().rposition(|&b| b == b',').map_or(0, |at| at + 1);
+            let from = if word.is_empty() { before } else { start };
+            Some(format!("unknown column: {}", String::from_utf8_lossy(&escape(&text[from..], b""))))
+        })?);
         start += word.len() + 1;
     }
     Ok(found)
@@ -128,13 +148,13 @@ fn width(text: &[u8]) -> usize {
 }
 
 impl Table {
-    /// The rows in the order to print, each with its branch of the tree. A
-    /// tree too deep to draw, or one with a cycle, prints as a plain list.
-    fn order(&self) -> Vec<(usize, String)> {
-        self.tree
-            .as_ref()
-            .and_then(|tree| bu_mount::columns::order(&tree.parents, tree.ascii).ok())
-            .unwrap_or_else(|| (0..self.rows.len()).map(|i| (i, String::new())).collect())
+    /// The rows in the order to print, and the width of the lines that join
+    /// groups. A tree too deep to draw, or one with a cycle, prints as a list.
+    fn order(&self) -> (Vec<Place>, usize) {
+        self.tree.as_ref().and_then(Tree::places).unwrap_or_else(|| {
+            let place = |row| Place { row, first: String::new(), below: String::new() };
+            ((0..self.rows.len()).map(place).collect(), 0)
+        })
     }
 
     fn branch<'a>(&self, column: usize, art: &'a str) -> &'a [u8] {
@@ -144,8 +164,14 @@ impl Table {
         }
     }
 
+    fn title(&self, column: &Column) -> String {
+        if self.shell { column.name.replace('%', "_PCT").replace([':', '-'], "_") } else { column.name.into() }
+    }
+
     pub fn print(&self, out: &mut dyn Write, format: Format, headings: bool) -> io::Result<()> {
-        let names = || self.columns.iter().map(|column| column.name);
+        let names = || self.columns.iter().map(|column| self.title(column));
+        let cells =
+            |row: usize| self.columns.iter().zip(&self.rows[row]).map(|(column, cell)| one_line(column.kind, cell));
         match format {
             Format::Json => self.json(out),
             Format::Table => self.aligned(out, headings),
@@ -153,19 +179,19 @@ impl Table {
                 if headings && !self.rows.is_empty() {
                     writeln!(out, "{}", names().collect::<Vec<_>>().join(" "))?;
                 }
-                for (i, art) in self.order() {
-                    let words = self.rows[i].iter().enumerate().map(|(j, cell)| {
-                        escape(&[self.branch(j, &art), &one_line(cell)].concat(), b" \\\"")
-                    });
+                for Place { row, first, .. } in self.order().0 {
+                    let words = cells(row)
+                        .enumerate()
+                        .map(|(j, cell)| escape(&[self.branch(j, &first), &cell].concat(), b" \\\""));
                     line(out, &words.collect::<Vec<_>>().join(&b' '))?;
                 }
                 Ok(())
             }
             Format::Pairs => {
-                for (i, _) in self.order() {
-                    let words = names().zip(&self.rows[i]).map(|(name, cell)| {
-                        [name.as_bytes(), b"=\"", &escape(&one_line(cell), b"\\\""), b"\""].concat()
-                    });
+                for Place { row, .. } in self.order().0 {
+                    let words = names()
+                        .zip(cells(row))
+                        .map(|(name, cell)| [name.as_bytes(), b"=\"", &escape(&cell, b"\\\""), b"\""].concat());
                     line(out, &words.collect::<Vec<_>>().join(&b' '))?;
                 }
                 Ok(())
@@ -174,71 +200,122 @@ impl Table {
     }
 
     fn aligned(&self, out: &mut dyn Write, headings: bool) -> io::Result<()> {
-        // Each row is a list of cells, and each cell a list of lines.
-        let mut lines: Vec<Vec<Vec<u8>>> = Vec::new();
-        for (i, art) in self.order() {
-            let cells: Vec<Vec<Vec<u8>>> = self.rows[i]
-                .iter()
-                .enumerate()
-                .map(|(j, cell)| {
-                    let first = self.branch(j, &art);
-                    // Below a branch, only the lines to later rows go on.
-                    let below = String::from_utf8_lossy(first).replace("|-", "| ").replace("├─", "│ ");
-                    let below = below.replace("`-", "  ").replace("└─", "  ");
-                    cell.split(|&b| b == b'\n')
-                        .enumerate()
-                        .map(|(n, text)| [if n == 0 { first } else { below.as_bytes() }, &escape(text, b"")].concat())
-                        .collect()
-                })
-                .collect();
-            for n in 0..cells.iter().map(Vec::len).max().unwrap_or(0) {
-                lines.push(cells.iter().map(|cell| cell.get(n).cloned().unwrap_or_default()).collect());
-            }
+        let (order, indent) = self.order();
+        if order.is_empty() {
+            return Ok(());
         }
-        let widths: Vec<usize> = self
+        // Each row is a list of cells, and each cell a list of lines.
+        let rows: Vec<Vec<Vec<Vec<u8>>>> = order
+            .iter()
+            .map(|place| {
+                let cells = self.rows[place.row].iter().enumerate().map(|(j, cell)| {
+                    let art = |n| self.branch(j, if n == 0 { &place.first } else { &place.below });
+                    let lines = cell.split(|&b| b == b'\n').enumerate();
+                    lines.map(|(n, text)| [art(n), &escape(text, b"")].concat()).collect()
+                });
+                cells.collect()
+            })
+            .collect();
+        let needs: Vec<Need> = self
             .columns
             .iter()
             .enumerate()
             .map(|(j, column)| {
-                let data = lines.iter().map(|cells| width(&cells[j])).max().unwrap_or(0);
-                let heading = if headings { column.name.len() } else { 0 };
-                if data < heading { heading } else { data.max(column.least) }
+                let cells = rows.iter().map(|cells| cells[j].iter().map(|text| width(text)).max().unwrap_or(0));
+                Need::new(if headings { self.title(column).len() } else { 0 }, &cells.collect::<Vec<_>>())
             })
             .collect();
-        if headings && !lines.is_empty() {
-            lines.insert(0, self.columns.iter().map(|column| column.name.into()).collect());
+        let mut widths: Vec<usize> = needs.iter().zip(&self.columns).map(|(need, column)| need.width(column)).collect();
+        if let Some(room) = self.width {
+            fit::fit(&self.columns, &needs, &mut widths, room);
         }
-        for cells in lines {
+        if headings {
+            let title = |(j, column)| [self.branch(j, &" ".repeat(indent)), self.title(column).as_bytes()].concat();
+            let titles: Vec<_> = self.columns.iter().enumerate().map(|column| vec![title(column)]).collect();
+            self.row(out, &widths, &titles, "", false)?;
+        }
+        for (place, cells) in order.iter().zip(&rows) {
+            self.row(out, &widths, cells, &place.below, self.marked.contains(&place.row))?;
+        }
+        Ok(())
+    }
+
+    /// Print the lines of a row. A cell wider than its column is cut, or runs
+    /// over: then what is to the right of it goes on the next line.
+    fn row(
+        &self,
+        out: &mut dyn Write,
+        widths: &[usize],
+        cells: &[Vec<Vec<u8>>],
+        below: &str,
+        marked: bool,
+    ) -> io::Result<()> {
+        let print = |out: &mut dyn Write, text: &[u8]| match marked {
+            true => line(out, &[b"\x1b[31m", text, b"\x1b[0m"].concat()),
+            false => line(out, text),
+        };
+        // What stands for a cell on a line of its own: the lines of the tree,
+        // which are never cut.
+        let lines_of = |k: usize, wide: usize| {
+            let mut art = self.branch(k, below).to_vec();
+            if art.last().is_some_and(|&b| b != b' ') {
+                art.push(b' ')
+            }
+            let pad = wide.saturating_sub(width(&art));
+            art.extend(vec![b' '; pad]);
+            art
+        };
+        for n in 0..cells.iter().map(Vec::len).max().unwrap_or(0) {
             let mut text = Vec::new();
-            for (j, cell) in cells.iter().enumerate() {
-                let last = j + 1 == cells.len();
+            for (j, column) in self.columns.iter().enumerate() {
+                let last = j + 1 == widths.len();
+                let tree = self.tree.as_ref().is_some_and(|tree| tree.column == j);
+                let mut cell = cells[j].get(n).map_or(if tree { below.as_bytes() } else { b"" }, Vec::as_slice);
+                if column.cut && self.width.is_some() {
+                    cell = start(cell, widths[j]);
+                }
                 let pad = vec![b' '; widths[j].saturating_sub(width(cell))];
                 if j > 0 {
                     text.push(b' ');
                 }
                 // A column that shows the tree starts at its left edge.
-                let right = self.columns[j].right && self.tree.as_ref().is_none_or(|tree| tree.column != j);
+                let right = column.right && !tree;
                 if right && !(last && cell.is_empty()) {
                     text.extend(&pad);
                 }
                 text.extend(cell);
-                if !right && !last {
+                if last {
+                    break;
+                }
+                if width(cell) > widths[j] {
+                    if n < cells[j].len() {
+                        print(out, &text)?;
+                        text.clear();
+                        for (k, &wide) in widths[..j].iter().enumerate() {
+                            text.extend(lines_of(k, wide));
+                            text.push(b' ');
+                        }
+                    } else {
+                        text.truncate(text.len() - cell.len());
+                    }
+                    text.extend(lines_of(j, widths[j]));
+                } else if !right {
                     text.extend(&pad);
                 }
             }
-            line(out, &text)?;
+            print(out, &text)?;
         }
         Ok(())
     }
 
     fn json(&self, out: &mut dyn Write) -> io::Result<()> {
-        let order = self.order();
+        let (order, _) = self.order();
         // Only a tree that can be drawn nests, so the depth has a bound.
-        let nests = order.iter().any(|(_, art)| !art.is_empty());
+        let nests = order.iter().any(|place| !place.first.is_empty());
         let mut children = vec![Vec::new(); self.rows.len() + 1];
-        for (i, _) in order {
-            let parent = self.tree.as_ref().filter(|_| nests).and_then(|tree| tree.parents[i]);
-            children[parent.filter(|&p| p != i).unwrap_or(self.rows.len())].push(i);
+        for Place { row, .. } in order {
+            let parent = self.tree.as_ref().filter(|_| nests).and_then(|tree| tree.parents[row]);
+            children[parent.filter(|&p| p != row).unwrap_or(self.rows.len())].push(row);
         }
         writeln!(out, "{{\n   \"{}\": [", self.name)?;
         if self.rows.is_empty() {
@@ -260,9 +337,14 @@ impl Table {
             for (j, (column, cell)) in self.columns.iter().zip(&self.rows[i]).enumerate() {
                 let value = match column.kind {
                     Kind::Flag => (cell == b"1" || cell == b"yes").to_string(),
+                    Kind::Lines if cell.is_empty() => "[]".into(),
+                    Kind::Lines => {
+                        let lines: Vec<_> = cell.split(|&b| b == b'\n').map(json_string).collect();
+                        format!("[\n{0:1$}{2}\n{0:inner$}]", "", inner + 4, lines.join(", "))
+                    }
                     _ if cell.is_empty() => "null".into(),
                     Kind::Number => String::from_utf8_lossy(cell).into_owned(),
-                    Kind::Text => json_string(&one_line(cell)),
+                    Kind::Text => json_string(&one_line(column.kind, cell)),
                 };
                 let comma = if j + 1 < self.columns.len() || !children[i].is_empty() { "," } else { "" };
                 writeln!(out, "{:inner$}\"{}\": {value}{comma}", "", column.name.to_ascii_lowercase())?;
@@ -282,8 +364,18 @@ impl Table {
 }
 
 /// A cell of several lines as one, which the raw forms and JSON need.
-fn one_line(cell: &[u8]) -> Vec<u8> {
-    cell.iter().map(|&b| if b == b'\n' { b',' } else { b }).collect()
+fn one_line(kind: Kind, cell: &[u8]) -> Vec<u8> {
+    cell.iter().map(|&b| if b == b'\n' && kind != Kind::Lines { b',' } else { b }).collect()
+}
+
+/// The part of a text that fits in `room` cells of the terminal.
+fn start(text: &[u8], room: usize) -> &[u8] {
+    let mut used = 0;
+    let fits = units(text).take_while(|(c, _)| {
+        used += wcwidth(*c).max(0) as usize;
+        used <= room
+    });
+    &text[..fits.map(|(_, bytes)| bytes.len()).sum()]
 }
 
 fn line(out: &mut dyn Write, text: &[u8]) -> io::Result<()> {
@@ -299,7 +391,7 @@ mod tests {
             name: "things",
             columns: vec![Column::number("ID", 4), Column::text("PATH"), Column::flag("RO"), Column::text("NAME")],
             rows: rows.iter().map(|row| row.iter().map(|cell| cell.as_bytes().to_vec()).collect()).collect(),
-            tree: None,
+            ..Table::default()
         }
     }
     fn print(table: &Table, format: Format, headings: bool) -> String {
@@ -325,7 +417,10 @@ mod tests {
         sample.rows[0][3] = b"\xff".to_vec();
         assert_eq!(print(&sample, Format::Table, false), "   1 a b\\x1b[31m\"\\é 0 \\xff\n");
         assert_eq!(print(&sample, Format::Raw, false), "1 a\\x20b\\x1b[31m\\x22\\x5c\\xc3\\xa9 0 \\xff\n");
-        assert_eq!(print(&sample, Format::Pairs, false), "ID=\"1\" PATH=\"a b\\x1b[31m\\x22\\x5c\\xc3\\xa9\" RO=\"0\" NAME=\"\\xff\"\n");
+        assert_eq!(
+            print(&sample, Format::Pairs, false),
+            "ID=\"1\" PATH=\"a b\\x1b[31m\\x22\\x5c\\xc3\\xa9\" RO=\"0\" NAME=\"\\xff\"\n"
+        );
         let json = print(&sample, Format::Json, true);
         assert!(json.contains("\"path\": \"a b\\u001b[31m\\\"\\\\é\",\n"), "{json}");
         assert!(json.contains("\"name\": \"\u{fffd}\"\n"), "{json}");
@@ -341,8 +436,11 @@ mod tests {
 
     #[test]
     fn rows_hang_from_their_parents() {
-        let mut sample = table(&[&["1", "", "0", "a"], &["2", "", "0", "b"], &["3", "", "0", "c"], &["4", "", "0", "d"]]);
-        let tree = |parents: &[Option<usize>], ascii| Some(Tree { column: 3, parents: parents.to_vec(), ascii });
+        let mut sample =
+            table(&[&["1", "", "0", "a"], &["2", "", "0", "b"], &["3", "", "0", "c"], &["4", "", "0", "d"]]);
+        let tree = |parents: &[Option<usize>], ascii| {
+            Some(Tree { column: 3, parents: parents.to_vec(), ascii, ..Tree::default() })
+        };
         sample.tree = tree(&[None, Some(0), Some(0), Some(1)], true);
         assert_eq!(print(&sample, Format::Raw, false), "1  0 a\n2  0 |-b\n4  0 |\\x20`-d\n3  0 `-c\n");
         sample.tree = tree(&[None, Some(0), Some(0), Some(1)], false);
@@ -378,11 +476,85 @@ mod tests {
         assert_eq!(print(&sample, Format::Json, false).matches("\"id\"").count(), 4);
     }
 
+    /// Names in a tree, one a row, with the rows that share children.
+    fn joined(names: &[&str], parents: &[Option<usize>], groups: &[(&[usize], &[usize])], ascii: bool) -> String {
+        let group = |(members, children): &(&[usize], &[usize])| Group {
+            members: members.to_vec(),
+            children: children.to_vec(),
+        };
+        let table = Table {
+            columns: vec![Column::text("NAME")],
+            rows: names.iter().map(|name| vec![name.as_bytes().to_vec()]).collect(),
+            tree: Some(Tree {
+                parents: parents.to_vec(),
+                groups: groups.iter().map(group).collect(),
+                ascii,
+                ..Tree::default()
+            }),
+            ..Table::default()
+        };
+        print(&table, Format::Table, true)
+    }
+
+    #[test]
+    fn groups_share_what_hangs_below_them() {
+        // Two stripes that cross over two disks, and a volume over both.
+        let names = ["a", "a1", "a2", "b", "b1", "b2", "m1\nmore", "m2", "v"];
+        let parents = [None, Some(0), Some(0), None, Some(3), Some(3), None, None, None];
+        let groups: [(&[usize], &[usize]); 3] = [(&[1, 4], &[6]), (&[2, 5], &[7]), (&[6, 7], &[8])];
+        let lines = [
+            "          NAME",
+            "          a",
+            "      ┌┈▶ ├─a1",
+            "   ┌┈▶┆   └─a2",
+            "   ┆  ┆   b",
+            "   ┆  └┬▶ ├─b1",
+            "   └┬▶ ┆  └─b2",
+            "┌┈▶ ┆  └┈┈m1",
+            "┆   ┆     more",
+            "└┬▶ └┈┈┈┈┈m2",
+            " └┈┈┈┈┈┈┈┈v",
+            "",
+        ];
+        assert_eq!(joined(&names, &parents, &groups, false), lines.join("\n"));
+        let lines = [",-> a", "|-> b", "'-> c", " |--x", " |  `-z", " `--y", ""];
+        let parents = [None, None, None, None, None, Some(3)];
+        let ascii = joined(&["a", "b", "c", "x", "y", "z"], &parents, &[(&[0, 1, 2], &[3, 4])], true);
+        assert_eq!(ascii, format!("    NAME\n{}", lines.join("\n")));
+        // A group that waits for its own children cannot be drawn.
+        assert_eq!(joined(&["a", "b"], &[None, None], &[(&[1], &[1])], true), "NAME\na\nb\n");
+    }
+
+    #[test]
+    fn a_table_gives_way_to_a_narrow_terminal() {
+        let mut sample = Table {
+            columns: vec![
+                Column { spill: true, ..Column::text("NAME") },
+                Column { cut: true, ..Column::text("KIND") },
+                Column::text("LAST"),
+            ],
+            rows: ["a|b|1", "a|b|2", "a|b|3", "longest name|kind of row|a long cell"]
+                .iter()
+                .map(|row| row.split('|').map(|cell| cell.as_bytes().to_vec()).collect())
+                .collect(),
+            ..Table::default()
+        };
+        let mut at = |width| {
+            sample.width = Some(width);
+            print(&sample, Format::Table, true).lines().skip(3).map(|line| line.to_owned() + "\n").collect::<String>()
+        };
+        assert_eq!(at(36), "a            b           3\nlongest name kind of row a long cell\n");
+        assert_eq!(at(30), "a         b        3\nlongest name\n          kind of  a long cell\n");
+        assert_eq!(at(1), "a    b    3\nlongest name\n     kind a long cell\n");
+    }
+
     #[test]
     fn a_list_names_known_columns() {
         let find = |word: &[u8]| ["A", "B"].into_iter().find(|name| name.as_bytes().eq_ignore_ascii_case(word));
         assert_eq!(list(b"b,A", find), Ok(vec!["B", "A"]));
         assert_eq!(list(b"a,x,b", find), Err(Some("unknown column: x,b".into())));
+        assert_eq!(list(b"a,b,", find), Err(Some("unknown column: b,".into())));
+        assert_eq!(list(b"a,,b", find), Err(None));
         assert_eq!(list(b"", find), Err(None));
     }
 }

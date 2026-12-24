@@ -1,0 +1,6 @@
+NAME FSTYPE
+vg-root ext4
+vg-root ext4
+vg-swap swap
+vg-swap swap
+nvme0n1p1 ext4
