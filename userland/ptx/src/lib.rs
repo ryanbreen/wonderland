@@ -251,6 +251,8 @@ impl Style<'_> {
         // The line of the last keyword, where it begins, and its reference.
         let mut line = 1;
         let mut from = 0;
+        // How far the newlines are counted. A line can hold many keywords.
+        let mut counted = 0;
         let mut reference = self.reference(bytes, 0);
         while start < bytes.len() {
             let end = match separator {
@@ -262,14 +264,17 @@ impl Style<'_> {
                 sentence = sentence[self.reference(sentence, 0).len()..].trim_ascii_start();
             }
             let offset = end - sentence.len();
+            let text = sentence.trim_ascii_end().len();
             let mut pos = 0;
             while let Some(keyword) = words.next(sentence, pos)? {
                 let target = offset + keyword.start;
-                while let Some(n) = bytes[from..target].iter().position(|&b| b == b'\n') {
+                while let Some(n) = bytes[counted..target].iter().position(|&b| b == b'\n') {
                     line += 1;
-                    from += n + 1;
+                    from = counted + n + 1;
+                    counted = from;
                     reference = self.reference(bytes, from);
                 }
+                counted = target;
                 // The references of later lines are context, not keywords.
                 if target < from + reference.len() {
                     pos = (from + reference.len()).min(end) - offset;
@@ -287,7 +292,7 @@ impl Style<'_> {
                     reference.to_vec()
                 };
                 pos = keyword.end;
-                let keyword = keyword.start..pos.min(sentence.trim_ascii_end().len());
+                let keyword = keyword.start..pos.min(text);
                 if keyword.is_empty() {
                     continue;
                 }
@@ -414,7 +419,12 @@ impl Style<'_> {
                 from: usize::MAX,
             };
             let first = match e.keyword.start.checked_sub(half + longest) {
-                Some(far) if far > 0 => cutter.step(far)?,
+                Some(mut far) if far > 0 => {
+                    while !text.is_boundary(far) {
+                        far -= 1;
+                    }
+                    cutter.step(far)?
+                }
                 _ => 0,
             };
             let edge = text[..e.keyword.start].trim_ascii_end().len();
