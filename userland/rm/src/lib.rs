@@ -30,6 +30,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
+const INTERACTIVE: bu_choice::Choices = &[&["never", "no", "none"], &["once"], &["always", "yes"]];
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let name = "rm";
     let diag = Diagnostics(name);
@@ -64,15 +65,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "always" => ask = "always",
             "once" => ask = "once",
             "interactive" => {
-                ask = match o.value.map(OsStr::as_encoded_bytes) {
-                    None | Some(b"always" | b"yes") => "always",
-                    Some(b"once") => "once",
-                    Some(b"never" | b"no" | b"none") if ask == "force" => "force",
-                    Some(b"never" | b"no" | b"none") => "never",
-                    Some(s) => {
-                        let s = bu_quote::locale(OsStr::from_bytes(s));
-                        return diag.usage(format!("invalid argument {s} for ‘--interactive’"), 1);
-                    }
+                let when = o.value.unwrap_or(OsStr::new("always"));
+                ask = match bu_choice::choose("--interactive", when, INTERACTIVE) {
+                    Ok("never") if ask == "force" => "force",
+                    Ok(when) => when,
+                    Err(e) => return diag.usage(e, 1),
                 }
             }
             "recursive" | "" => recursive = true,
@@ -82,8 +79,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "preserve-root" => {
                 preserve_root = true;
                 all = o.value.is_some();
-                if all && o.value != Some(OsStr::new("all")) {
-                    return diag.usage("invalid argument to --preserve-root", 1);
+                if let Some(value) = o.value.filter(|&value| value != "all") {
+                    let value = quote(Path::new(value));
+                    let text = format!("unrecognized --preserve-root argument: {value}");
+                    return diag.error(text, 1);
                 }
             }
             "no-preserve-root" => {
@@ -139,14 +138,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .rposition(|&b| b != b'/')
             .map_or(bytes.len(), |i| i + 1);
         let path = Path::new(OsStr::from_bytes(&bytes[..end]));
-        if matches!(
+        let dots = matches!(
             path.as_os_str().as_bytes().rsplit(|&b| b == b'/').next(),
             Some(b"." | b"..")
-        ) {
+        );
+        if (dots || end < bytes.len()) && !recursive && !dir && Path::new(arg).is_dir() {
+            let e = io::ErrorKind::IsADirectory.into();
+            status = diag.error(failure(Path::new(arg), &e), 1);
+            continue;
+        }
+        if dots {
             status = diag.error(
                 format!(
                     "refusing to remove '.' or '..' directory: skipping {}",
-                    quote(path)
+                    quote(Path::new(arg))
                 ),
                 1,
             );
@@ -156,10 +161,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let error = match fs::symlink_metadata(path) {
                 Ok(m) if m.is_dir() => None,
                 Ok(_) => Some(io::Error::from_raw_os_error(20)),
-                Err(e) if force && e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => Some(e),
             };
             if let Some(e) = error {
+                if force && absent(&e) {
+                    continue;
+                }
                 status = diag.error(failure(Path::new(arg), &e), 1);
                 continue;
             }
@@ -247,6 +254,11 @@ fn entry<'a>(parent: Option<&'a File>, path: &'a Path) -> Entry<'a> {
 fn id(status: &Status) -> (u64, u64) {
     (status.st_dev, status.st_ino)
 }
+/// There is nothing to remove, which -f does not mind.
+fn absent(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(e.kind(), NotFound | NotADirectory)
+}
 fn failure(path: &Path, e: &io::Error) -> String {
     format!("cannot remove {}: {}", quote(path), bu_diag::file_error(e))
 }
@@ -331,9 +343,7 @@ impl Remover<'_> {
         let error = |e: io::Error| failure(path, &e);
         let status = match at.status() {
             Ok(status) => status,
-            Err(e) if self.ask == "force" && e.kind() == io::ErrorKind::NotFound => {
-                return Ok(Visit::Removed)
-            }
+            Err(e) if self.ask == "force" && absent(&e) => return Ok(Visit::Removed),
             Err(e) => return Err(error(e)),
         };
         if Some(id(&status)) == self.root {
