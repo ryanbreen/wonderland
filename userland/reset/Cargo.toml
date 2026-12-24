@@ -10,10 +10,11 @@ name = "reset"
 path = "src/main.rs"
 
 [dependencies]
-bu-screen = { path = "../crates/bu-screen" }
+bu-terminfo = { path = "../crates/bu-terminfo" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
+stty = { path = "../stty" }
 
 [lints]
 workspace = true

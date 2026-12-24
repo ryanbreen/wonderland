@@ -5,7 +5,44 @@ pub struct Entry {
     pub name: &'static str,
     pub colors: u16,
     pub rows: u16,
-    pub init: &'static [u8],
+    /// Strings beyond those that `capability` lists, by terminfo name.
+    pub extra: &'static [(&'static str, &'static [u8])],
+}
+/// The tab, return, and blink sequences that every terminal here but a dumb one
+/// has in common.
+macro_rules! extra {
+    ($($name:literal => $text:literal),*) => {
+        &[
+            ("cr", b"\r"),
+            ("hts", b"\x1bH"),
+            ("tbc", b"\x1b[3g"),
+            ("blink", b"\x1b[5m"),
+            $(($name, $text)),*
+        ]
+    };
+}
+/// What starts and resets a terminal, and erases its display and scrollback.
+fn extra(term: &str) -> &'static [(&'static str, &'static [u8])] {
+    match term {
+        "dumb" => &[("cr", b"\r")],
+        "vt100" => extra!["clear" => b"\x1b[H\x1b[J",
+            "rs2" => b"\x1b<\x1b>\x1b[?3;4;5l\x1b[?7;8h\x1b[r"],
+        "ansi" => extra!["clear" => b"\x1b[H\x1b[J"],
+        "linux" => extra!["clear" => b"\x1b[H\x1b[J", "E3" => b"\x1b[3J",
+            "rs1" => b"\x1bc\x1b]R"],
+        "screen" | "screen-256color" => extra!["clear" => b"\x1b[H\x1b[J",
+            "is2" => b"\x1b)0", "rs2" => b"\x1bc\x1b[?1000l\x1b[?25h"],
+        "tmux" | "tmux-256color" => extra!["clear" => b"\x1b[H\x1b[J", "E3" => b"\x1b[3J",
+            "is2" => b"\x1b)0", "rs2" => b"\x1bc\x1b[?1000l\x1b[?25h"],
+        "bterm" | "breenix" => extra!["E3" => b"\x1b[3J", "rs1" => b"\x1bc",
+            "is2" => b"\x1b(B\x1b[m\x1b[?25h"],
+        "xterm-256color" => extra!["E3" => b"\x1b[3J", "mgc" => b"\x1b[?69l",
+            "rs1" => b"\x1bc\x1b]104\x07", "rs2" => b"\x1b[!p\x1b[?3;4l\x1b[4l\x1b>",
+            "is2" => b"\x1b[!p\x1b[?3;4l\x1b[4l\x1b>"],
+        _ => extra!["E3" => b"\x1b[3J", "mgc" => b"\x1b[?69l", "rs1" => b"\x1bc",
+            "rs2" => b"\x1b[!p\x1b[?3;4l\x1b[4l\x1b>",
+            "is2" => b"\x1b[!p\x1b[?3;4l\x1b[4l\x1b>"],
+    }
 }
 pub fn entry(term: &str) -> Option<Entry> {
     let (name, colors) = match term {
@@ -28,11 +65,7 @@ pub fn entry(term: &str) -> Option<Entry> {
         name,
         colors,
         rows: 24,
-        init: if term == "dumb" {
-            b""
-        } else {
-            b"\x1b(B\x1b[m\x1b[?25h"
-        },
+        extra: extra(term),
     })
 }
 

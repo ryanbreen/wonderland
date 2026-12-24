@@ -2,24 +2,50 @@
 .SH NAME
 tput \- query terminal features or emit control sequences
 .SH SYNOPSIS
-.B tput [\-xv] [\-T TYPE] CAPABILITY [PARAMETER ...]
+.B tput [\-xv] [\-T TYPE] CAPABILITY [PARAMETER ...] ...
+.br
+.B tput [\-xv] [\-T TYPE] \-S
 .SH DESCRIPTION
-Ask for cols, lines, colors or longname to obtain a value. Use clear,
-bold, sgr0, setaf N, setab N or cup ROW COL to write terminal controls.
-init and reset also consult terminal settings.
+Look up each CAPABILITY in the terminal's description, by its terminfo name, such
+as bold, setaf, cup, colors, or am. A string is written, with the parameters put
+in where it takes any. A number is printed, or -1 when the terminal has none. A
+feature that is true or false prints nothing and gives the status.
+.TP
+.B cols, lines
+Print the size of the window, or the size in the description.
+.TP
+.B clear
+Clear the screen and the scrollback, as clear(1) does.
+.TP
+.B init, reset
+Set the terminal up as tset(1) and reset(1) do, with the strings written to
+standard output.
+.TP
+.B longname
+Print the description of the terminal.
 .SH OPTIONS
 .TP
 .B \-T TYPE
 Select a terminal explicitly and disregard LINES and COLUMNS.
 .TP
 .B \-S
-Read a sequence of requests from standard input, one per line.
+Read requests from standard input, one line at a time.
 .TP
-.B \-x, \-v
-Keep scrollback on clear or warn when a capability is missing.
+.B \-x
+Keep scrollback on clear.
+.TP
+.B \-v
+Accepted, and has no effect. The reference shows a few more warnings with it.
+.SH EXIT STATUS
+0 when every request succeeds, 1 when the terminal lacks a string or a feature,
+2 for a usage error or a terminal that cannot be cleared, 3 for an unknown
+terminal, and 4 for an unknown capability. With -S, 4 more than the number of
+lines that failed.
+.SH LIMITS
+The delays that some old terminals ask for are not sent.
 .SH EXAMPLE
 .EX
-tput setaf 2
+tput bold setaf 2
 .EE
 .SH SEE ALSO
 clear(1), reset(1), tset(1)

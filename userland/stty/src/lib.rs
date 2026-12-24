@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-mod modes;
+pub mod modes;
 
 use bu_diag::{file_error, Diagnostics};
 use bu_quote::locale;

@@ -6,8 +6,7 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
-bu-screen = { path = "../crates/bu-screen" }
-clear = { path = "../clear" }
+bu-terminfo = { path = "../crates/bu-terminfo" }
 reset = { path = "../reset" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-diag = { path = "../crates/bu-diag" }

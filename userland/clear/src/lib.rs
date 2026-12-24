@@ -29,6 +29,7 @@ fn complain(text: &[u8]) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    let diag = bu_diag::Diagnostics("clear");
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
@@ -44,13 +45,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut term = None;
     for option in parsed.options {
         match option.name {
-            "help" => return report(writeln!(io::stdout(), "{USAGE}")),
+            "help" => return diag.help(&format!("{USAGE}\n"), 0),
             "version" => {
-                return report(writeln!(
-                    io::stdout(),
-                    "{}",
-                    bu_diag::version_line("clear", env!("CARGO_PKG_VERSION"))
-                ))
+                return diag.version(env!("CARGO_PKG_VERSION"), 0)
             }
             "keep" => keep_scrollback = true,
             _ => term = option.value.map(OsStr::to_owned),
@@ -59,31 +56,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let Some(term) = term.or_else(|| env::var_os("TERM")) else {
         return complain(b"TERM environment variable not set.\n");
     };
-    match bu_terminfo::Entry::load(&term) {
-        Ok(_) => (),
+    let entry = match bu_terminfo::Entry::load(&term) {
+        Ok(entry) => entry,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return complain(&[b"'", term.as_bytes(), b"': unknown terminal type.\n"].concat())
         }
         Err(e) => return complain(format!("clear: {}\n", bu_diag::file_error(&e)).as_bytes()),
-    }
-    let mut stdout = io::stdout().lock();
-    report(
-        stdout
-            .write_all(sequence(keep_scrollback))
-            .and_then(|()| stdout.flush()),
-    )
-}
-
-fn report(result: io::Result<()>) -> ExitCode {
-    use std::process::Termination;
-    result.report()
-}
-
-/// Breenix's display erase and optional scrollback erase.
-pub fn sequence(keep_scrollback: bool) -> &'static [u8] {
-    if keep_scrollback {
-        b"\x1b[H\x1b[2J"
-    } else {
-        b"\x1b[H\x1b[2J\x1b[3J"
-    }
+    };
+    let Some(sequence) = entry.clear(keep_scrollback) else {
+        // The reference says nothing of a terminal that cannot be cleared.
+        return ExitCode::FAILURE;
+    };
+    diag.finish(bu_diag::stdout(|out| out.write_all(&sequence)), 0)
 }

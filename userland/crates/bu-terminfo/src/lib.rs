@@ -13,8 +13,12 @@ use std::{
     sync::OnceLock,
 };
 mod binary;
+mod expand;
+mod query;
 mod source;
 mod tools;
+pub use expand::{expand, parameters, Parameter};
+pub use query::Capability;
 pub use source::unpadded;
 pub use tools::command;
 
@@ -152,8 +156,14 @@ impl Entry {
                     ..Self::default()
                 };
                 entry.caps.insert(b"cols".to_vec(), Value::Number(80));
+                if builtin.colors > 0 {
+                    let colors = Value::Number(builtin.colors.into());
+                    entry.caps.insert(b"colors".to_vec(), colors);
+                }
                 entry.caps.insert(b"am".to_vec(), Value::Flag);
                 if name != "dumb" {
+                    let rows = Value::Number(builtin.rows.into());
+                    entry.caps.insert(b"lines".to_vec(), rows);
                     for k in catalog() {
                         let code = std::str::from_utf8(k.short).unwrap();
                         if let Some((_, _, v)) = bu_screen::capability(code, b"\x1b[H\x1b[2J") {
@@ -162,17 +172,10 @@ impl Entry {
                             }
                         }
                     }
-                    for (k, v) in [
-                        ("tbc", "\x1b[3g"),
-                        ("hts", "\x1bH"),
-                        ("cr", "\r"),
-                        ("rs1", "\x1bc"),
-                        ("blink", "\x1b[5m"),
-                    ] {
-                        entry
-                            .caps
-                            .insert(k.as_bytes().to_vec(), Value::Text(v.as_bytes().to_vec()));
-                    }
+                }
+                for (key, text) in builtin.extra {
+                    let text = Value::Text(text.to_vec());
+                    entry.caps.insert(key.as_bytes().to_vec(), text);
                 }
                 Ok(entry)
             }
