@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 mod examine;
 mod inside;
+mod patterns;
 
-use bu_magic::{Limits, Tests};
+use bu_magic::{patterns::Patterns, Limits, Tests};
 use bu_opt::{Arg, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, BufRead, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
+    rc::Rc,
 };
 
 const HELP: &str = "Usage: file [OPTION]... FILE...
@@ -29,6 +31,12 @@ Say what each FILE holds. - reads standard input.
       --apple                 Print the Apple creator and type codes.
       --extension             Print the usual file name extensions.
   -k, --keep-going            Print every answer, not only the first.
+  -m, --magic-file LIST       Use the patterns of these files, with a colon
+                              between them, in place of the formats here.
+  -C, --compile               Write the patterns to one file, NAME.mgc.
+  -c, --checking-printout     Print the patterns as they are understood.
+  -l, --list                  List the patterns, the strongest first.
+  -d, --debug                 Say on standard error what each test finds.
   -L, --dereference           Follow symbolic links.
   -h, --no-dereference        Describe symbolic links themselves.
   -n, --no-buffer             Write after each file.
@@ -37,14 +45,14 @@ Say what each FILE holds. - reads standard input.
                               the description too.
   -p, --preserve-date         Put back the access time.
   -P, --parameter NAME=VALUE  Set a limit: bytes, encoding, elf_notes, elf_phnum,
-                              elf_shnum, or elf_shsize. indir, magwarn, name, and
-                              regex are accepted.
+                              elf_shnum, elf_shsize, indir, name, or regex.
+                              magwarn is accepted.
   -r, --raw                   Do not escape unprintable characters.
   -s, --special-files         Read block and character devices.
   -S, --no-sandbox            Accepted. There is no sandbox.
   -E                          Fail when a file cannot be found.
       --help                  Show this summary.
-The formats are built in, so -C, -c, -d, -l, and -m are not supported.
+MAGIC names the pattern files when there is no -m.
 ";
 
 const OPTIONS: &[Spec] = &[
@@ -81,14 +89,8 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("errors", 'E'),
 ];
 
-/// These choose or print the reference's database of formats.
-const FORMAT_OPTIONS: [&str; 5] = [
-    "magic-file",
-    "checking-printout",
-    "list",
-    "compile",
-    "debug",
-];
+/// These do something with the patterns, and read no other file.
+const ACTIONS: [&str; 3] = ["checking-printout", "list", "compile"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Inside {
@@ -118,6 +120,9 @@ struct Settings {
     compressed: bool,
     tests: Tests,
     limits: Limits,
+    /// The patterns that take the place of the formats here.
+    patterns: Option<Rc<Vec<Patterns>>>,
+    trace: bool,
 }
 
 impl Default for Settings {
@@ -142,6 +147,8 @@ impl Default for Settings {
             compressed: true,
             tests: Tests::default(),
             limits: Limits::default(),
+            patterns: None,
+            trace: false,
         }
     }
 }
@@ -156,7 +163,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let (parsed, usage) = bu_opt::getopt_partial(OPTIONS, &args);
     let mut information = None;
     let mut listed = false;
-    let mut refused = false;
+    let mut action = None;
+    // The first list settles how files are examined.
+    let mut pattern_files = None;
     for option in &parsed.options {
         match option.name {
             "help" | "version" => {
@@ -164,11 +173,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 break;
             }
             "files-from" => listed = true,
-            name if FORMAT_OPTIONS.contains(&name) => refused = true,
+            "magic-file" if !listed => pattern_files = option.value.map(OsStr::to_owned),
+            name if ACTIONS.contains(&name) => action = Some(name),
             _ => {}
         }
     }
-    let nothing = parsed.operands.is_empty() && !listed && !refused;
+    let nothing = parsed.operands.is_empty() && !listed && action.is_none();
     if nothing && usage.is_ok() && information.is_none() {
         return diag.usage("missing file operand", 1);
     }
@@ -178,6 +188,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
+        let complete = information.is_none() && usage.is_ok();
+        if complete || listed {
+            let files = pattern_files.or_else(|| std::env::var_os("MAGIC"));
+            if let Some(action) = action.filter(|_| complete) {
+                return patterns::act(action, files.as_deref(), out);
+            }
+            let loaded = files.map(|files| patterns::load(&files, false));
+            settings.patterns = loaded.transpose()?.map(Rc::new);
+        }
         let mut detection_is_set = false;
         for option in parsed.options {
             let value = option.value.unwrap_or_default();
@@ -188,10 +207,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     detection_is_set = true;
                 }
                 "help" | "version" => return Ok(()),
-                name if FORMAT_OPTIONS.contains(&name) => {
-                    let reason = "is not supported: the formats are built in";
-                    return Err(io::Error::other(format!("option '--{name}' {reason}")));
-                }
                 // The first list settles how files are examined. Options that
                 // arrange the answers still count after it.
                 "brief" | "no-buffer" | "no-pad" | "parameter" | "print0" | "separator" => {
@@ -251,6 +266,7 @@ impl Settings {
             "raw" => self.raw = true,
             "special-files" => self.devices = true,
             "errors" => self.strict = true,
+            "debug" => self.trace = true,
             _ => {}
         }
         Ok(())
@@ -296,7 +312,10 @@ impl Settings {
             b"elf_phnum" => limits.elf_phnum = value,
             b"elf_shnum" => limits.elf_shnum = value,
             b"elf_shsize" => limits.elf_shsize = value as u64,
-            b"indir" | b"magwarn" | b"name" | b"regex" => {}
+            b"indir" => limits.patterns.indirect = value,
+            b"name" => limits.patterns.named = value,
+            b"regex" => limits.patterns.regex = value,
+            b"magwarn" => {}
             _ => return None,
         }
         Some(())

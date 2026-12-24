@@ -1,12 +1,34 @@
 //! AWK syntax. A slash starts an ERE only where an operand is expected.
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
-use super::{raw, ByteSlice, ByteString, Unit};
-use std::collections::HashMap;
+use super::{
+    cli::{Config, Lint},
+    modules, raw, ByteSlice, ByteString, Unit,
+};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub rules: Vec<(Pattern, Vec<Stmt>)>,
     pub functions: HashMap<String, (Vec<String>, Vec<Stmt>)>,
+    /// Where each rule and each function starts in the source.
+    pub rule_at: Vec<usize>,
+    pub function_at: HashMap<String, usize>,
+    /// Do the rules hold those of the inplace library?
+    pub inplace: bool,
+    /// Where the comments start and end, in a program to print.
+    pub comments: Vec<(usize, usize)>,
+    /// Where each @namespace starts, and its name, which is empty for awk.
+    pub spaces: Vec<(usize, String)>,
+}
+
+/// Where a statement starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub line: usize,
+    pub at: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,18 +56,22 @@ pub enum Expr {
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Getline(Option<Box<Expr>>, Option<(String, Box<Expr>)>),
     Tuple(Vec<Expr>),
+    /// Parentheses in the source. Only a program to print has them.
+    Paren(Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
-    Located(usize, Box<Stmt>),
+    Located(Spot, Box<Stmt>),
+    /// The end of a block, in a program to print.
+    Close(usize),
     Expr(Expr),
     Print(bool, Vec<Expr>, Option<(String, Expr)>),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
     Do(Vec<Stmt>, Expr),
     For(Option<Expr>, Option<Expr>, Option<Expr>, Vec<Stmt>),
-    ForIn(String, Expr, Vec<Stmt>),
+    ForIn(Expr, Expr, Vec<Stmt>),
     Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     Break,
     Continue,
@@ -54,6 +80,8 @@ pub enum Stmt {
     NextFile,
     Exit(Option<Expr>),
     Delete(Expr),
+    /// What the inplace library does in its rule of this kind.
+    Inplace(Pattern),
 }
 
 type Parsed<T> = Result<T, String>;
@@ -192,6 +220,20 @@ fn id_start(b: u8) -> bool {
 fn name(s: &str) -> bool {
     s.as_bytes().first().copied().is_some_and(id_start)
 }
+/// The part of a text that is one name, without a namespace.
+pub fn word(s: &str) -> &str {
+    let part = |b: &u8| id_start(*b) || b.is_ascii_digit();
+    let len = if name(s) {
+        s.bytes().take_while(part).count()
+    } else {
+        0
+    };
+    &s[..len]
+}
+/// Names in capitals belong to awk in every namespace.
+pub fn shared(id: &str) -> bool {
+    id.bytes().all(|b| b.is_ascii_uppercase())
+}
 
 fn number_len(s: &str) -> usize {
     if s.starts_with("0x") || s.starts_with("0X") {
@@ -214,7 +256,7 @@ fn number_len(s: &str) -> usize {
 
 // Keep the unconsumed slice at the current token. Depending on context,
 // "/=" may be a single operator or the start of a regexp matching "=".
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Parser<'a> {
     lines_at: &'a [usize],
     program_name: &'a [u8],
@@ -222,6 +264,21 @@ struct Parser<'a> {
     traditional: bool,
     posix: bool,
     bytes: bool,
+    /// Keep what only the printed source needs.
+    keep: bool,
+    comments: &'a RefCell<BTreeMap<usize, usize>>,
+    cfg: &'a Config,
+    /// One bit for each word already warned about.
+    warned: u64,
+    /// The namespace, or nothing for awk.
+    space_name: &'a str,
+    /// The parameters of the function being read.
+    params: Vec<String>,
+    /// The loops and switches around a statement, and the loops alone.
+    breaks: usize,
+    loops: usize,
+    /// Where the last list ended.
+    closed: usize,
     rest: &'a str,
     tok: &'a str,
     space: bool,
@@ -238,7 +295,11 @@ impl<'a> Parser<'a> {
             if let Some(next) = trimmed.strip_prefix("\\\n") {
                 s = next
             } else if trimmed.starts_with('#') {
-                s = &trimmed[trimmed.find('\n').unwrap_or(trimmed.len())..]
+                s = &trimmed[trimmed.find('\n').unwrap_or(trimmed.len())..];
+                if self.keep {
+                    let place = |s: &str| self.source_len - s.len();
+                    self.comments.borrow_mut().insert(place(trimmed), place(s));
+                }
             } else {
                 s = trimmed;
                 break;
@@ -250,7 +311,17 @@ impl<'a> Parser<'a> {
             0
         } else if id_start(b[0]) {
             s.bytes()
-                .take_while(|&x| id_start(x) || x.is_ascii_digit())
+                .enumerate()
+                .take_while(|&(i, x)| {
+                    // A namespace stands in front of its name, as in a::b.
+                    let after = |n| b.get(n).copied().is_some_and(id_start);
+                    id_start(x)
+                        || x.is_ascii_digit()
+                        || x == b':'
+                            && !self.traditional
+                            && (b.get(i + 1) == Some(&b':') && after(i + 2)
+                                || i > 1 && b[i - 1] == b':' && b[i - 2] != b':' && after(i + 1))
+                })
                 .count()
         } else if b[0].is_ascii_digit() || b[0] == b'.' && b.get(1).is_some_and(u8::is_ascii_digit)
         {
@@ -348,10 +419,58 @@ impl<'a> Parser<'a> {
     }
     fn ident(&mut self) -> Parsed<String> {
         if name(self.tok) {
-            Ok(self.pop().to_owned())
+            let id = self.pop();
+            Ok(self.qualified(id))
         } else {
             Err("expected identifier".into())
         }
+    }
+    /// The name of a variable. A parameter has no namespace.
+    fn variable(&self, id: &str) -> String {
+        if self.params.iter().any(|p| p == id) {
+            id.into()
+        } else {
+            self.qualified(id)
+        }
+    }
+    /// The full name of a function, or of a variable that is not local.
+    fn qualified(&self, id: &str) -> String {
+        if let Some(id) = id.strip_prefix("awk::") {
+            return id.into();
+        }
+        if self.space_name.is_empty() || id.contains("::") || shared(id) {
+            id.into()
+        } else {
+            format!("{}::{id}", self.space_name)
+        }
+    }
+    /// Report a word or an operator that lint was asked to look for.
+    fn note(&mut self, word: &str) -> Parsed<()> {
+        let (lists, text): (&[&str], _) = match self.cfg.lint {
+            Lint::Off | Lint::NoExtensions => return Ok(()),
+            Lint::Old => (&OLD, "not supported in old awk"),
+            _ => (&NEW, "a gawk extension"),
+        };
+        let Some(i) = lists.iter().position(|&w| w == word) else {
+            return Ok(());
+        };
+        if self.warned & 1 << i != 0 {
+            return Ok(());
+        }
+        self.warned |= 1 << i;
+        let operator = if name(word) { "" } else { "operator " };
+        self.warn(&format!("{operator}`{word}' is {text}"))
+    }
+    fn warn(&self, text: &str) -> Parsed<()> {
+        if self.cfg.lint == Lint::Fatal {
+            return Err(format!("fatal: {text}"));
+        }
+        let place = self.cfg.place(self.spot().line);
+        eprintln!(
+            "{}: {place}: warning: {text}",
+            self.program_name.diagnostic()
+        );
+        Ok(())
     }
     fn lines(&mut self) {
         while self.eat("\n") {}
@@ -365,9 +484,11 @@ impl<'a> Parser<'a> {
 
     fn expr_list(&mut self, close: &str) -> Parsed<Vec<Expr>> {
         let mut items = Vec::new();
+        self.closed = self.at();
         if !self.eat(close) {
             loop {
                 items.push(self.expr()?);
+                self.closed = self.at();
                 if self.eat(close) {
                     break;
                 }
@@ -405,6 +526,7 @@ impl<'a> Parser<'a> {
                 let mut args = self.expr_list(")")?;
                 match args.len() {
                     0 => Err("empty expression".into()),
+                    1 if self.keep => Ok(Expr::Paren(Box::new(args.remove(0)))),
                     1 => Ok(args.remove(0)),
                     _ => Ok(Expr::Tuple(args)),
                 }
@@ -423,11 +545,51 @@ impl<'a> Parser<'a> {
                 Ok(Expr::Unary(op.into(), Box::new(x)))
             }
             "getline" => {
+                self.note("getline")?;
                 self.pop();
                 self.getline(None)
             }
-            s if name(s) => {
+            // An indirect call: the variable holds the function's name.
+            "@" if !self.rest[1..].starts_with('/') => {
                 self.pop();
+                if !name(self.tok) || !self.rest[self.tok.len()..].starts_with('(') {
+                    return Err("syntax error".into());
+                }
+                let id = self.pop();
+                let id = self.variable(id);
+                self.pop();
+                let args = self.expr_list(")")?;
+                if self.traditional {
+                    return Err("indirect function calls are a gawk extension".into());
+                }
+                Ok(Expr::Call(format!("@{id}"), args))
+            }
+            "@" => {
+                self.pop();
+                let pattern = Expr::Regex(self.literal(true)?);
+                Ok(Expr::Unary("@".into(), Box::new(pattern)))
+            }
+            "BEGINFILE" | "ENDFILE" if !self.traditional => {
+                self.note(self.tok)?;
+                Err("syntax error".into())
+            }
+            "func" if !self.posix => Err("syntax error".into()),
+            "BEGIN" | "END" | "function" | "in" | "if" | "else" | "while" | "for" | "do"
+            | "break" | "continue" | "next" | "exit" | "return" | "delete" | "print" | "printf" => {
+                Err("syntax error".into())
+            }
+            s if name(s) => {
+                // Only a quote right after it makes this a mark.
+                let mark = !self.traditional && s == "_" && self.rest[1..].starts_with('"');
+                self.pop();
+                if mark {
+                    return Ok(Expr::Call(
+                        MARK.into(),
+                        vec![Expr::Str(self.literal(false)?)],
+                    ));
+                }
+                let full = s;
+                let s = s.strip_prefix("awk::").unwrap_or(s);
                 let builtin = matches!(
                     s,
                     "atan2"
@@ -468,19 +630,41 @@ impl<'a> Parser<'a> {
                         | "rshift"
                         | "isarray"
                         | "typeof"
-                );
+                        | "mkbool"
+                        | "dcgettext"
+                        | "dcngettext"
+                        | "bindtextdomain"
+                ) && !(self.cfg.traditional && NEW.contains(&s));
+                if builtin {
+                    self.note(s)?;
+                }
                 if (builtin || !self.space) && self.eat("(") {
-                    Ok(Expr::Call(s.into(), self.expr_list(")")?))
+                    let args = self.expr_list(")")?;
+                    if builtin && !super::builtins::arity(s).contains(&args.len()) {
+                        return Err(format!(
+                            "{} is invalid as number of arguments for {s}",
+                            args.len()
+                        ));
+                    }
+                    let id = if builtin {
+                        s.into()
+                    } else {
+                        self.qualified(full)
+                    };
+                    Ok(Expr::Call(id, args))
                 } else if s == "length" {
                     Ok(Expr::Call(s.into(), Vec::new()))
                 } else {
-                    Ok(Expr::Var(s.into()))
+                    Ok(Expr::Var(self.variable(full)))
                 }
             }
             s if s.starts_with(|c: char| c.is_ascii_digit())
                 || s.starts_with('.') && s.len() > 1 =>
             {
                 self.pop();
+                if self.keep {
+                    return Ok(Expr::Num(s.to_owned()));
+                }
                 let number = if s.starts_with("0x") || s.starts_with("0X") {
                     u128::from_str_radix(&s[2..], 16)
                         .map_err(|_| "invalid hexadecimal constant")?
@@ -506,6 +690,7 @@ impl<'a> Parser<'a> {
 
     fn expression(&mut self, min: u8, printing: bool) -> Parsed<Expr> {
         self.enter()?;
+        let mut grouped = self.tok == "(";
         let mut left = self.atom(printing)?;
         // Left-associative chains create nested evaluation and drop frames
         // without recursively calling the parser.
@@ -526,6 +711,8 @@ impl<'a> Parser<'a> {
                 "+" | "-" => 10,
                 "*" | "/" | "%" => 11,
                 "^" | "**" => 13,
+                // After a value, these belong to what follows.
+                "++" | "--" if grouped || !lvalue(&left) => 9,
                 "++" | "--" => 14,
                 "[" => 16,
                 "else" | "case" | "default" | "while" | "break" | "continue" | "print"
@@ -545,11 +732,19 @@ impl<'a> Parser<'a> {
             if chain > 1024 {
                 return Err("expression too long".into());
             }
+            if power == 1 && (grouped || !lvalue(&left)) {
+                return Err("syntax error".into());
+            }
+            grouped = false;
             if power != 9 {
+                self.note(op)?;
                 self.pop();
             }
-            if matches!(power, 1 | 14) && !lvalue(&left) {
-                return Err("invalid assignment target".into());
+            if op == "in" && self.cfg.lint == Lint::Old {
+                self.warn("old awk does not support the keyword `in' except after `for'")?;
+                if matches!(left, Expr::Tuple(_)) {
+                    self.warn("old awk does not support multidimensional arrays")?;
+                }
             }
             left = match op {
                 "[" => {
@@ -562,7 +757,7 @@ impl<'a> Parser<'a> {
                     }
                     Expr::Index(Box::new(left), keys)
                 }
-                "++" | "--" => Expr::Unary(format!("post{op}"), Box::new(left)),
+                "++" | "--" if power == 14 => Expr::Unary(format!("post{op}"), Box::new(left)),
                 "?" => {
                     self.lines();
                     let yes = self.expression(1, printing)?;
@@ -612,11 +807,27 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         let mut out = Vec::new();
         self.separators();
-        while !self.eat("}") {
+        while self.tok != "}" {
+            if self.tok.is_empty() {
+                return Err(END.into());
+            }
             out.extend(self.statement()?);
             self.separators();
         }
+        if self.keep {
+            out.push(Stmt::Close(self.at()));
+        }
+        self.pop();
         Ok(out)
+    }
+    /// The offset of the current token.
+    fn at(&self) -> usize {
+        self.source_len - self.rest.len()
+    }
+    fn spot(&self) -> Spot {
+        let at = self.at();
+        let line = self.lines_at.partition_point(|&start| start <= at);
+        Spot { line, at }
     }
     fn condition(&mut self) -> Parsed<Expr> {
         self.need("(")?;
@@ -634,61 +845,98 @@ impl<'a> Parser<'a> {
                 Vec::new()
             }
             _ => {
-                let offset = self.source_len - self.rest.len();
+                let spot = self.spot();
                 let stmt = self.single()?;
                 if self.lines_at.is_empty() {
                     vec![stmt]
                 } else {
-                    let line = self.lines_at.partition_point(|&start| start <= offset);
-                    vec![Stmt::Located(line, Box::new(stmt))]
+                    vec![Stmt::Located(spot, Box::new(stmt))]
                 }
             }
         };
         self.depth -= 1;
         Ok(result)
     }
+    /// The body of a loop, or an arm of a switch.
+    fn body(&mut self) -> Parsed<Vec<Stmt>> {
+        self.breaks += 1;
+        self.loops += 1;
+        let body = self.branch();
+        self.breaks -= 1;
+        self.loops -= 1;
+        body
+    }
+    /// A statement that belongs to another one.
+    fn branch(&mut self) -> Parsed<Vec<Stmt>> {
+        self.lines();
+        let braces = self.tok == "{";
+        let mut body = self.statement()?;
+        if self.keep && !braces {
+            body.push(Stmt::Close(self.at()));
+        }
+        Ok(body)
+    }
     fn single(&mut self) -> Parsed<Stmt> {
+        if matches!(self.tok, "do" | "delete" | "return" | "nextfile") {
+            self.note(self.tok)?;
+        }
         match self.tok {
             "if" => {
                 let mut arms = Vec::new();
                 let mut no = loop {
+                    let spot = self.spot();
                     self.pop();
                     let test = self.condition()?;
-                    let yes = self.statement()?;
-                    arms.push((test, yes));
+                    let mut yes = self.branch()?;
                     self.lines();
+                    if self.keep && self.tok == "else" {
+                        yes.push(Stmt::Close(self.at()));
+                    }
+                    arms.push((spot, test, yes));
                     if !self.eat("else") {
                         break Vec::new();
                     }
                     self.lines();
                     if self.tok != "if" {
-                        break self.statement()?;
+                        break self.branch()?;
                     }
                     if arms.len() >= 512 {
                         return Err("too much nesting".into());
                     }
                 };
-                while let Some((test, yes)) = arms.pop() {
+                while let Some((spot, test, yes)) = arms.pop() {
                     let branch = Stmt::If(test, yes, no);
                     if arms.is_empty() {
                         return Ok(branch);
                     }
-                    no = vec![branch];
+                    no = vec![Stmt::Located(spot, Box::new(branch))];
                 }
                 unreachable!()
             }
             "while" => {
                 self.pop();
-                return Ok(Stmt::While(self.condition()?, self.statement()?));
+                return Ok(Stmt::While(self.condition()?, self.body()?));
             }
             "for" => {
                 self.pop();
                 self.need("(")?;
-                let init = self.before(";")?;
+                let mut ahead = self.clone();
+                let init = if name(ahead.pop()) && ahead.tok == "in" {
+                    let key = self.pop();
+                    let key = Expr::Var(self.variable(key));
+                    self.pop();
+                    Some(Expr::Binary(
+                        "in".into(),
+                        Box::new(key),
+                        Box::new(self.expr()?),
+                    ))
+                } else {
+                    self.before(";")?
+                };
                 if self.eat(")") {
                     if let Some(Expr::Binary(op, key, array)) = init {
-                        if let ("in", Expr::Var(k)) = (op.as_str(), *key) {
-                            return Ok(Stmt::ForIn(k, *array, self.statement()?));
+                        if op == "in" && matches!(*key, Expr::Var(_)) {
+                            return Ok(Stmt::ForIn(*key, *array, self.body()?));
                         }
                     }
                     return Err("invalid for loop".into());
@@ -698,12 +946,10 @@ impl<'a> Parser<'a> {
                 self.need(";")?;
                 let step = self.before(")")?;
                 self.need(")")?;
-                return Ok(Stmt::For(init, test, step, self.statement()?));
+                return Ok(Stmt::For(init, test, step, self.body()?));
             }
-            "switch" => {
-                if self.traditional {
-                    return Err("syntax error".into());
-                }
+            "switch" if !self.traditional => {
+                self.note("switch")?;
                 self.pop();
                 let x = self.condition()?;
                 self.lines();
@@ -714,15 +960,21 @@ impl<'a> Parser<'a> {
                     let label = if self.eat("default") {
                         None
                     } else {
+                        self.note("case")?;
                         self.need("case")?;
                         Some(self.expr()?)
                     };
                     self.need(":")?;
                     self.separators();
                     let mut arm = Vec::new();
+                    self.breaks += 1;
                     while !matches!(self.tok, "}" | "case" | "default") {
                         arm.extend(self.statement()?);
                         self.separators()
+                    }
+                    self.breaks -= 1;
+                    if self.keep {
+                        arm.push(Stmt::Close(self.at()));
                     }
                     arms.push((label, arm));
                 }
@@ -733,7 +985,7 @@ impl<'a> Parser<'a> {
         let stmt = match self.tok {
             "do" => {
                 self.pop();
-                let body = self.statement()?;
+                let body = self.body()?;
                 self.lines();
                 self.need("while")?;
                 Stmt::Do(body, self.condition()?)
@@ -761,11 +1013,12 @@ impl<'a> Parser<'a> {
                 Stmt::Print(formatted, args, redir)
             }
             "return" | "exit" => {
-                let returning = self.pop() == "return";
-                let e = if self.end() { None } else { Some(self.expr()?) };
+                let returning = self.tok == "return";
                 if returning && self.action != "function" {
-                    return Err("error: \x60return' used outside function context".into());
+                    return Err("\x60return' used outside function context".into());
                 }
+                self.pop();
+                let e = if self.end() { None } else { Some(self.expr()?) };
                 if returning {
                     Stmt::Return(e)
                 } else {
@@ -774,24 +1027,39 @@ impl<'a> Parser<'a> {
             }
             "delete" => {
                 self.pop();
-                Stmt::Delete(self.expr()?)
+                match self.expr()? {
+                    Expr::Paren(inner) => Stmt::Delete(*inner),
+                    target => Stmt::Delete(target),
+                }
             }
             "next" => {
                 self.pop();
-                if matches!(self.action, "BEGIN" | "END") {
+                if !matches!(self.action, "" | "function") {
                     return Err(format!("error: \x60next' used in {} action", self.action));
                 }
                 Stmt::Next
             }
             "nextfile" => {
                 self.pop();
+                if matches!(self.action, "BEGIN" | "END" | "ENDFILE") {
+                    return Err(format!(
+                        "error: \x60nextfile' used in {} action",
+                        self.action
+                    ));
+                }
                 Stmt::NextFile
             }
             "break" => {
+                if self.breaks == 0 {
+                    return Err("error: `break' is not allowed outside a loop or switch".into());
+                }
                 self.pop();
                 Stmt::Break
             }
             "continue" => {
+                if self.loops == 0 {
+                    return Err("error: `continue' is not allowed outside a loop".into());
+                }
                 self.pop();
                 Stmt::Continue
             }
@@ -810,20 +1078,94 @@ impl<'a> Parser<'a> {
             self.expr().map(Some)
         }
     }
+    /// Does an @ start a directive here? If not, it is an indirect call.
+    fn directive(&self) -> bool {
+        let next = self.rest[1..].trim_ascii_start();
+        !name(next) || self.traditional || matches!(word(next), "namespace" | "include" | "load")
+    }
+    fn namespace(&mut self) -> Parsed<()> {
+        if self.rest[1..].starts_with('/') {
+            return Err("syntax error".into());
+        }
+        self.pop();
+        let known = matches!(self.tok, "namespace" | "include" | "load");
+        if self.traditional || !known || self.pop() != "namespace" || self.tok != "\"" {
+            return Err("syntax error".into());
+        }
+        let quoted = &self.rest[1..];
+        let id = quoted.split('"').next().unwrap_or_default();
+        if id.is_empty() || word(id) != id {
+            return Err(format!(
+                "error: namespace name `{id}' must meet identifier naming rules"
+            ));
+        }
+        self.literal(false)?;
+        self.space_name = if id == "awk" { "" } else { id };
+        Ok(())
+    }
+    /// Add the rules of the inplace library when the program comes to its place.
+    fn inplace(&self, result: &mut Program, at: usize) {
+        if self.keep || result.inplace || self.cfg.inplace.is_none_or(|place| at < place) {
+            return;
+        }
+        result.inplace = true;
+        for kind in [Pattern::Begin, Pattern::BeginFile, Pattern::End] {
+            let action = vec![Stmt::Inplace(kind.clone())];
+            result.rules.push((kind, action));
+            result.rule_at.push(usize::MAX);
+        }
+    }
     fn program(&mut self) -> Parsed<Program> {
         let mut result = Program::default();
         self.separators();
         while !self.tok.is_empty() {
-            if self.eat("function") || (!self.posix && self.eat("func")) {
+            let start = self.at();
+            self.inplace(&mut result, start);
+            if self.tok == "@" && self.directive() {
+                self.namespace()?;
+                if !self.cfg.implied.contains(&start) {
+                    result.spaces.push((start, self.space_name.to_owned()));
+                }
+            } else if matches!(self.tok, "function" | "func") && !(self.posix && self.tok == "func")
+            {
+                self.note(self.tok)?;
+                if self.tok == "func" && matches!(self.cfg.lint, Lint::On | Lint::Fatal) {
+                    self.warn("POSIX does not allow `func'")?;
+                }
+                self.pop();
                 self.action = "function";
+                if !modules::BUILTINS.contains(&self.tok) {
+                } else if !(self.cfg.traditional && NEW.contains(&self.tok)) {
+                    return Err(format!(
+                        "`{}' is a built-in function, it cannot be redefined",
+                        self.tok
+                    ));
+                }
                 let id = self.ident()?;
+                let known = result.functions.contains_key(&id)
+                    || modules::function(&self.cfg.modules, &id).is_some();
+                if known {
+                    return Err(format!("error: function name `{id}' previously defined"));
+                }
                 self.need("(")?;
                 let mut params = Vec::new();
                 if !self.eat(")") {
                     loop {
-                        let arg = self.ident()?;
-                        if params.contains(&arg) {
-                            return Err(format!("duplicate parameter {arg}"));
+                        if !name(self.tok) {
+                            return Err("expected identifier".into());
+                        }
+                        let arg = self.pop().to_owned();
+                        if arg.contains("::") {
+                            return Err(format!("error: function `{id}': parameter `{arg}' cannot contain a namespace"));
+                        }
+                        if arg == id {
+                            return Err(format!(
+                                "error: function `{id}': cannot use function name as parameter name"
+                            ));
+                        }
+                        if let Some(i) = params.iter().position(|p| *p == arg) {
+                            let (n, first) = (params.len() + 1, i + 1);
+                            return Err(format!("error: function `{id}': parameter #{n}, `{arg}', duplicates parameter #{first}"));
                         }
                         params.push(arg);
                         if self.eat(")") {
@@ -834,19 +1176,20 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.lines();
-                if result
-                    .functions
-                    .insert(id.clone(), (params, self.block()?))
-                    .is_some()
-                {
-                    return Err(format!("duplicate function {id}"));
-                }
+                result.function_at.insert(id.clone(), start);
+                self.params = params;
+                let body = self.block()?;
+                let params = std::mem::take(&mut self.params);
+                result.functions.insert(id, (params, body));
             } else {
                 self.action = match self.tok {
                     "BEGIN" => "BEGIN",
                     "END" => "END",
+                    "BEGINFILE" if !self.traditional => "BEGINFILE",
+                    "ENDFILE" if !self.traditional => "ENDFILE",
                     _ => "",
                 };
+                self.note(self.action)?;
                 let pattern = match self.tok {
                     "BEGIN" => {
                         self.pop();
@@ -883,9 +1226,11 @@ impl<'a> Parser<'a> {
                         self.block()?
                     };
                 result.rules.push((pattern, action));
+                result.rule_at.push(start);
             }
             self.separators();
         }
+        self.inplace(&mut result, usize::MAX);
         Ok(result)
     }
 }
@@ -897,38 +1242,83 @@ fn redirect(s: &str) -> bool {
     matches!(s, ">" | ">>" | "|" | "|&")
 }
 
+/// The text ran out, or a line did, where more was needed.
+const END: &str = "unexpected newline or end of string";
+
+/// What a call to translate a string is known by. No function has this name.
+pub const MARK: &str = "_\"";
+
+/// What the first awk lacked.
+const OLD: [&str; 22] = [
+    "function", "func", "return", "delete", "getline", "do", "close", "system", "sub", "gsub",
+    "match", "atan2", "cos", "sin", "rand", "srand", "tolower", "toupper", "**", "**=", "^", "^=",
+];
+/// What only gawk has.
+pub const NEW: [&str; 27] = [
+    "BEGINFILE",
+    "ENDFILE",
+    "switch",
+    "case",
+    "gensub",
+    "patsplit",
+    "asort",
+    "asorti",
+    "systime",
+    "strftime",
+    "mktime",
+    "typeof",
+    "isarray",
+    "strtonum",
+    "and",
+    "or",
+    "xor",
+    "lshift",
+    "rshift",
+    "compl",
+    "mkbool",
+    "dcgettext",
+    "dcngettext",
+    "bindtextdomain",
+    "**",
+    "**=",
+    "|&",
+];
+
+#[cfg(test)]
 pub fn parse(source: &str) -> Parsed<Program> {
-    parse_mode(source, &[], false, false, false, b"awk")
+    let cfg = Config {
+        source: source.into(),
+        ..Config::default()
+    };
+    run(&cfg, &[], false)
 }
 
-pub fn compile(cfg: &super::cli::Config) -> Parsed<Program> {
+/// Parse the program. With `keep`, the result is one to print.
+pub fn compile(cfg: &Config, keep: bool) -> Parsed<Program> {
     let mut starts = vec![0];
     starts.extend(cfg.source.match_indices('\n').map(|(i, _)| i + 1));
-    parse_mode(
-        &cfg.source,
-        &starts,
-        cfg.traditional,
-        cfg.posix,
-        cfg.bytes,
-        cfg.args.first().map_or(b"awk", Vec::as_slice),
-    )
+    run(cfg, &starts, keep)
 }
 
-fn parse_mode(
-    source: &str,
-    lines_at: &[usize],
-    traditional: bool,
-    posix: bool,
-    bytes: bool,
-    program_name: &[u8],
-) -> Parsed<Program> {
+fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program> {
+    let source = cfg.source.as_str();
+    let comments = RefCell::default();
     let mut p = Parser {
-        program_name,
+        comments: &comments,
+        program_name: cfg.args.first().map_or(b"awk", Vec::as_slice),
         lines_at,
         source_len: source.len(),
-        traditional,
-        posix,
-        bytes,
+        traditional: cfg.traditional,
+        posix: cfg.posix,
+        bytes: cfg.bytes,
+        keep,
+        cfg,
+        warned: 0,
+        space_name: "",
+        params: Vec::new(),
+        breaks: 0,
+        loops: 0,
+        closed: 0,
         rest: "",
         tok: "",
         depth: 0,
@@ -936,13 +1326,234 @@ fn parse_mode(
         space: false,
     };
     p.scan(source);
-    p.program().map_err(|err| {
-        let line = 1 + source[..source.len() - p.rest.len()]
-            .bytes()
-            .filter(|&b| b == b'\n')
-            .count();
-        format!("cmd. line:{line}: {err}")
-    })
+    let mut program = p.program().map_err(|err| complaint(cfg, &p, &err))?;
+    program.comments = comments.take().into_iter().collect();
+    if !keep {
+        check(cfg, &program)?;
+    }
+    Ok(program)
+}
+
+/// Look for mistakes that only the whole program shows.
+fn check(cfg: &Config, program: &Program) -> Parsed<()> {
+    let mut found = None;
+    let zero = |e: &Expr| matches!(e, Expr::Num(n) if n.parse() == Ok(0.));
+    let mut look = |local: &[String], e: &Expr, line| {
+        let message = match e {
+            Expr::Binary(op, a, b)
+                if matches!(op.as_str(), "/" | "%") && matches!(**a, Expr::Num(_)) && zero(b) =>
+            {
+                let which = if op == "%" { " in `%'" } else { "" };
+                format!("error: division by zero attempted{which}")
+            }
+            Expr::Var(id) if program.functions.contains_key(id) && !local.contains(id) => format!(
+                "error: function `{id}' called with space between name and `(',\nor used as a variable or an array"
+            ),
+            Expr::Call(id, args) => {
+                // A function that is missing only matters when it is called.
+                let declared = program.functions.get(id).map(|f| f.0.len());
+                if declared.is_some_and(|n| args.len() > n) {
+                    eprintln!(
+                        "{}: {}: warning: function `{id}' called with more arguments than declared",
+                        cfg.name(),
+                        cfg.place(line)
+                    );
+                }
+                return;
+            }
+            _ => return,
+        };
+        found.get_or_insert_with(|| format!("{}: {message}", cfg.place(line)));
+    };
+    for item in program.items() {
+        let local = program.local(&item);
+        program.visit(&item, &mut |e, line| look(local, e, line));
+    }
+    found.map_or(Ok(()), Err)
+}
+
+/// Say what is wrong, with the line and the place in it.
+fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
+    let source = cfg.source.as_str();
+    let mut at = p.at();
+    let mut start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    let mut line = 1 + source[..at].matches('\n').count();
+    if err.starts_with("error: ") || err.starts_with("fatal: ") {
+        return format!("{}: {err}", cfg.place(line));
+    }
+    let err = match err {
+        "unterminated string" => err,
+        _ if err.ends_with("nested includes") => err,
+        _ if err.contains("number of arguments") || err.starts_with("indirect") => {
+            at = p.closed;
+            err
+        }
+        "unterminated regexp" => {
+            at += 1;
+            err
+        }
+        _ if matches!(p.tok, "" | "\n") => {
+            // The text ends with a line of its own.
+            if p.tok.is_empty() && source.ends_with('\n') {
+                at -= 1;
+                line -= 1;
+                start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+            } else if let [here, next] = cfg.lines.get(line - 1..=line).unwrap_or_default() {
+                // The end of a line is found on the next one.
+                line += usize::from(*next == (here.0, here.1 + 1));
+            }
+            END
+        }
+        _ if err.starts_with("expected") => "syntax error",
+        _ => err,
+    };
+    let text = source[start..].split('\n').next().unwrap_or_default();
+    let name = p.program_name.diagnostic();
+    let place = cfg.place(line);
+    // Tabs keep the mark in its column.
+    let gap: String = source[start..at]
+        .chars()
+        .map(|c| if c == '\t' { c } else { ' ' })
+        .collect();
+    let text = raw(text).diagnostic().to_string();
+    format!("{place}: {text}\n{name}: {place}: {gap}^ {err}")
+}
+
+/// Call `f` for every expression of the program.
+pub fn visit<'a>(program: &'a Program, f: &mut dyn FnMut(&'a Expr, usize)) {
+    let items = program.items();
+    items.iter().for_each(|item| program.visit(item, f));
+}
+/// The variables of the program that are not local to a function.
+pub fn globals(program: &Program) -> std::collections::BTreeSet<&str> {
+    let mut names = std::collections::BTreeSet::new();
+    for item in program.items() {
+        let local = program.local(&item);
+        program.visit(&item, &mut |e, _| {
+            if let Expr::Var(id) = e {
+                if !local.contains(id) {
+                    names.insert(id.as_str());
+                }
+            }
+        });
+    }
+    names
+}
+pub enum Item<'a> {
+    Rule(usize),
+    Function(&'a str),
+}
+impl Program {
+    /// The variables that only a function has.
+    fn local(&self, item: &Item) -> &[String] {
+        match *item {
+            Item::Function(id) => &self.functions[id].0,
+            Item::Rule(_) => &[],
+        }
+    }
+    fn visit<'a>(&'a self, item: &Item<'a>, f: &mut dyn FnMut(&'a Expr, usize)) {
+        let (pattern, body) = match *item {
+            Item::Rule(i) => (&self.rules[i].0, &self.rules[i].1),
+            Item::Function(id) => (&Pattern::Always, &self.functions[id].1),
+        };
+        let line = first_line(body);
+        match pattern {
+            Pattern::Test(e) => expressions(e, line, f),
+            Pattern::Range(a, b) => [a, b].iter().for_each(|e| expressions(e, line, f)),
+            _ => {}
+        }
+        statements(body, line, f);
+    }
+    /// Where an item starts in the source.
+    pub fn start(&self, item: &Item) -> usize {
+        match *item {
+            Item::Rule(i) => self.rule_at[i],
+            Item::Function(name) => self.function_at[name],
+        }
+    }
+    /// The rules and the functions as they stand in the source.
+    pub fn items(&self) -> Vec<Item<'_>> {
+        let rules = self.rule_at.iter().enumerate();
+        let functions = self.function_at.iter();
+        let mut all: Vec<_> = rules
+            .map(|(i, &at)| (at, Item::Rule(i)))
+            .chain(functions.map(|(id, &at)| (at, Item::Function(id))))
+            .collect();
+        all.sort_by_key(|item| item.0);
+        all.into_iter().map(|item| item.1).collect()
+    }
+}
+fn first_line(body: &[Stmt]) -> usize {
+    match body.first() {
+        Some(Stmt::Located(spot, _)) => spot.line,
+        _ => 1,
+    }
+}
+fn statements<'a>(body: &'a [Stmt], mut line: usize, f: &mut dyn FnMut(&'a Expr, usize)) {
+    for mut stmt in body {
+        while let Stmt::Located(spot, inner) = stmt {
+            line = spot.line;
+            stmt = inner;
+        }
+        match stmt {
+            Stmt::Expr(e) | Stmt::Delete(e) | Stmt::Return(Some(e)) | Stmt::Exit(Some(e)) => {
+                expressions(e, line, f)
+            }
+            Stmt::Print(_, args, redirect) => {
+                let to = redirect.iter().map(|r| &r.1);
+                args.iter().chain(to).for_each(|e| expressions(e, line, f));
+            }
+            Stmt::If(e, yes, no) => {
+                expressions(e, line, f);
+                statements(yes, line, f);
+                statements(no, line, f);
+            }
+            Stmt::While(e, body) | Stmt::Do(body, e) => {
+                expressions(e, line, f);
+                statements(body, line, f);
+            }
+            Stmt::ForIn(key, e, body) => {
+                [key, e].iter().for_each(|e| expressions(e, line, f));
+                statements(body, line, f);
+            }
+            Stmt::For(a, b, c, body) => {
+                let parts = [a, b, c].into_iter().flatten();
+                parts.for_each(|e| expressions(e, line, f));
+                statements(body, line, f);
+            }
+            Stmt::Switch(e, arms) => {
+                expressions(e, line, f);
+                for (label, body) in arms {
+                    label.iter().for_each(|e| expressions(e, line, f));
+                    statements(body, line, f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+fn expressions<'a>(e: &'a Expr, line: usize, f: &mut dyn FnMut(&'a Expr, usize)) {
+    f(e, line);
+    match e {
+        Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) | Expr::Var(_) => {}
+        Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) => expressions(a, line, f),
+        Expr::Index(a, args) => {
+            expressions(a, line, f);
+            args.iter().for_each(|e| expressions(e, line, f));
+        }
+        Expr::Call(_, args) | Expr::Tuple(args) => {
+            args.iter().for_each(|e| expressions(e, line, f));
+        }
+        Expr::Binary(_, a, b) => [a, b].iter().for_each(|e| expressions(e, line, f)),
+        Expr::Ternary(a, b, c) => [a, b, c].iter().for_each(|e| expressions(e, line, f)),
+        Expr::Getline(target, from) => {
+            let from = from.iter().map(|r| &r.1);
+            target
+                .iter()
+                .chain(from)
+                .for_each(|e| expressions(e, line, f));
+        }
+    }
 }
 
 #[cfg(test)]
