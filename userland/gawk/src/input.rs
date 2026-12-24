@@ -4,7 +4,6 @@ use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, PROCINFO, RT},
     modules,
-    record::non_decimal,
     streams::Reader,
     table::Look,
     value::Value,
@@ -170,10 +169,7 @@ impl Vm {
             Ok(true) => {
                 match place {
                     Some(place) => {
-                        let mut v = Value::input(&self.scratch);
-                        if self.cfg.non_decimal {
-                            v = non_decimal(v);
-                        }
+                        let v = Value::input(&self.scratch);
                         self.write(place, v)?;
                     }
                     None => {

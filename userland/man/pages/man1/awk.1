@@ -30,6 +30,7 @@ Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .B \-M, \-n
 Use large integers or allow octal and hexadecimal input. -M does not
 guarantee arbitrary precision for fractions.
+With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
 Request POSIX or traditional rules. Sandbox mode blocks external commands
@@ -46,6 +47,13 @@ evaluation.
 A for loop over an array visits text subscripts in byte order, and then
 integers from the lowest. The original's order depends on how the array was
 filled. Set PROCINFO["sorted_in"] when the order matters.
+.PP
+Calls that wait for one another can hold 512 MiB of values and strings. A
+program that needs more stops with an error.
+.PP
+In a UTF-8 locale a byte such as \e251 in FS, RS, or a pattern matches only
+where it stands alone, and not inside a character. The original can match it
+inside one in a pattern.
 .SH EXAMPLE
 .EX
 awk '{sum += $1} END {print sum}' counts

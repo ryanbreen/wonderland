@@ -9,6 +9,7 @@ use std::{
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -157,6 +158,17 @@ impl Value {
             }
         }
         self
+    }
+    /// The memory outside of the value that its string takes. Values that
+    /// share a buffer share its size.
+    #[inline]
+    pub(super) fn held(&self) -> usize {
+        match self {
+            Long { buf, .. } | Huge { buf, .. } => buf.capacity() / Rc::strong_count(buf),
+            Whole { buf, .. } => buf.len() / Rc::strong_count(buf),
+            Big(s) => s.len() / Rc::strong_count(s),
+            _ => 0,
+        }
     }
     /// The bytes of a string.
     #[inline]
@@ -327,6 +339,7 @@ pub(super) fn number(n: f64) -> Text<'static> {
 }
 
 /// Append %e, %f, or %g of a finite number to OUT.
+#[inline]
 pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
     let start = out.len();
     let _ = match kind {
@@ -334,9 +347,67 @@ pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
         b'e' => write!(out, "{n:.precision$e}"),
         _ => write!(out, "{n:.*e}", precision.max(1) - 1),
     };
-    if kind == b'f' {
-        return;
+    if kind != b'f' {
+        layout(out, start, kind, precision, false);
     }
+}
+
+/// Append %e or %g of the decimal number S, in which no digit is lost.
+pub(super) fn decimal_float(
+    out: &mut Vec<u8>,
+    s: &str,
+    kind: u8,
+    precision: usize,
+    alternate: bool,
+) {
+    let start = out.len();
+    let size = match kind {
+        b'e' => precision + 1,
+        _ => precision.max(1),
+    };
+    let (sign, s) = s.split_at(usize::from(s.starts_with('-')));
+    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
+    let mut digits = [whole.as_bytes(), fraction.as_bytes()].concat();
+    let zeros = digits.iter().take_while(|&&d| d == b'0').count();
+    digits.drain(..zeros);
+    let mut exponent = if digits.is_empty() {
+        0
+    } else {
+        whole.len() as i64 - zeros as i64 - 1
+    };
+    // A tie goes to the even digit.
+    let up = digits.get(size..).is_some_and(|rest| match rest {
+        [b'5', tail @ ..] => digits[size - 1] % 2 == 1 || tail.iter().any(|&d| d != b'0'),
+        [first, ..] => *first > b'5',
+        [] => false,
+    });
+    digits.resize(size, b'0');
+    if up {
+        match digits.iter().rposition(|&d| d != b'9') {
+            Some(i) => {
+                digits[i] += 1;
+                digits[i + 1..].fill(b'0');
+            }
+            None => {
+                digits.fill(b'0');
+                digits[0] = b'1';
+                exponent += 1;
+            }
+        }
+    }
+    out.extend_from_slice(sign.as_bytes());
+    out.push(digits[0]);
+    if size > 1 {
+        out.push(b'.');
+        out.extend_from_slice(&digits[1..]);
+    }
+    let _ = write!(out, "e{exponent}");
+    layout(out, start, kind, precision, alternate);
+}
+
+/// Turn the d.ddde+x at START into what %e or %g gives. ALTERNATE is the
+/// flag #, which keeps the point and the zeros.
+fn layout(out: &mut Vec<u8>, start: usize, kind: u8, precision: usize, alternate: bool) {
     let Some(e) = out[start..].iter().rposition(|&b| b == b'e') else {
         return;
     };
@@ -369,7 +440,7 @@ pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
                 }
             }
         }
-        if out[digits..].contains(&b'.') {
+        if !alternate && out[digits..].contains(&b'.') {
             while out.last() == Some(&b'0') {
                 out.pop();
             }
@@ -377,9 +448,12 @@ pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
                 out.pop();
             }
         }
-        if (-4..precision).contains(&exponent) {
-            return;
-        }
+    }
+    if alternate && !out[start..].contains(&b'.') {
+        out.push(b'.');
+    }
+    if kind == b'g' && (-4..precision).contains(&exponent) {
+        return;
     }
     let _ = write!(out, "e{exponent:+03}");
 }
@@ -403,9 +477,43 @@ const TENS: [f64; 23] = [
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
-/// The decimal number at the start of S and its length, zero when no
-/// digit begins it. No blanks are skipped.
+/// Whether --non-decimal-data is in effect, for every string there is.
+static NON_DECIMAL: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn read_non_decimal(on: bool) {
+    NON_DECIMAL.store(on, Relaxed);
+}
+
+/// The octal or hexadecimal number at the start of S and its length, with
+/// --non-decimal-data.
+pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
+    if !NON_DECIMAL.load(Relaxed) {
+        return None;
+    }
+    let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let (base, from) = match &s[sign..] {
+        [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => (16, sign + 2),
+        // With a sign, a number that begins with 0 is decimal.
+        [b'0', b'0'..=b'7', ..] if sign == 0 => (8, 1),
+        _ => return None,
+    };
+    let (mut n, mut i) = (0., from);
+    while let Some(d) = s.get(i).and_then(|&b| char::from(b).to_digit(base)) {
+        n = n * f64::from(base) + f64::from(d);
+        i += 1;
+    }
+    if base == 8 && matches!(s.get(i), Some(b'8' | b'9' | b'.' | b'e' | b'E')) {
+        return None;
+    }
+    Some((if s[0] == b'-' { -n } else { n }, i))
+}
+
+/// The number at the start of S and its length, zero when no digit begins
+/// it. No blanks are skipped.
 fn decimal(s: &[u8]) -> (f64, usize) {
+    if let Some(found) = non_decimal(s) {
+        return found;
+    }
     let negative = s.first() == Some(&b'-');
     let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (mut mantissa, mut digits, mut places) = (0u64, 0usize, 0i32);
@@ -570,4 +678,50 @@ fn floats_match_the_general_formatter() {
             }
         }
     }
+}
+
+#[test]
+fn decimal_text_rounds_and_lays_out_as_a_double_does() {
+    for s in [
+        "0",
+        "1",
+        "-1.5",
+        "0.1",
+        "123456",
+        "1234567",
+        "999999.5",
+        "0.0001",
+        "0.00001234",
+        "99999.75",
+        "0.5",
+        "2.5",
+        "-12345.678",
+        "100",
+        "1000000",
+    ] {
+        for kind in ['e', 'g'] {
+            for flag in ["", "#"] {
+                // A double is not always the decimal it was read from, which
+                // shows past fifteen digits, and in a tie.
+                for precision in [0, 1, 2, 6, 10] {
+                    let layout = format!("%{flag}.{precision}{kind}");
+                    let expected = bu_fmt::number(&layout, s).unwrap();
+                    let mut out = Vec::new();
+                    decimal_float(&mut out, s, kind as u8, precision, !flag.is_empty());
+                    assert_eq!(String::from_utf8(out).unwrap(), expected, "{layout} {s}");
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    decimal_float(&mut out, &"9".repeat(400), b'e', 2, false);
+    out.push(b' ');
+    decimal_float(
+        &mut out,
+        &format!("0.{}25", "0".repeat(399)),
+        b'g',
+        1,
+        false,
+    );
+    assert_eq!(out, b"1.00e+400 2e-400");
 }

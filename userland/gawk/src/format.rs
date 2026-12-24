@@ -1,8 +1,9 @@
 //! printf formats. A format is taken apart once and kept, and the plain
 //! conversions are written without the general formatter.
 use super::{
+    code::PREC,
     raw, syntax, units,
-    value::{float, integer, number, whole, Text, Value},
+    value::{decimal_float, float, integer, non_decimal, number, whole, Text, Value},
     vm::Vm,
     ByteSlice, Res, Unit,
 };
@@ -335,77 +336,59 @@ impl Vm {
         };
         let special = spec.flags.contains(['#', '\'']);
         let kind = spec.kind;
-        let whole_kind = matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o');
-        if let Big(s) = v {
-            if matches!(kind, b'f' | b'F') {
-                let text = fixed(s, precision.unwrap_or(6), &spec.flags)?;
-                pad(out, text.as_bytes(), text.len(), width, side);
-                return Ok(());
-            }
+        let exact = self.exact_text(v);
+        if let (Some(s), b'f' | b'F') = (exact, kind) {
+            let text = fixed(s, precision.unwrap_or(6), &spec.flags)?;
+            pad(out, text.as_bytes(), text.len(), width, side);
+            return Ok(());
         }
         let n = self.number(v);
-        if !n.is_finite() {
+        if !n.is_finite() && (exact.is_none() || matches!(kind, b'a' | b'A')) {
             // The width is for digits.
             out.extend_from_slice(&number(n));
             return Ok(());
         }
         let mut text = Vec::new();
-        let input = if whole_kind {
-            if let Big(s) = v {
-                s.split('.').next().unwrap_or("0").to_owned()
-            } else if let (Some(i), false) = (whole(n.trunc()), special) {
-                if matches!(kind, b'd' | b'i') || i >= 0 {
-                    // The digits are at hand.
-                    let digits = match kind {
-                        b'x' => Text::Own(format!("{i:x}").into_bytes()),
-                        b'X' => Text::Own(format!("{i:X}").into_bytes()),
-                        b'o' => Text::Own(format!("{i:o}").into_bytes()),
-                        _ => integer(i),
-                    };
-                    let digits = digits.strip_prefix(b"-").unwrap_or(&digits);
-                    if i < 0 {
-                        text.push(b'-');
-                    } else if matches!(kind, b'd' | b'i') {
-                        text.extend(sign);
-                    }
-                    if let Some(min) = precision {
-                        text.extend(std::iter::repeat_n(b'0', min.saturating_sub(digits.len())));
-                        if side == Pad::Zeros {
-                            side = Pad::Left;
-                        }
-                    }
-                    if i != 0 || precision != Some(0) {
-                        text.extend_from_slice(digits);
-                    }
-                    pad(out, &text, text.len(), width, side);
-                    return Ok(());
-                }
-                i.to_string()
-            } else if n.abs() >= (1u128 << 64) as f64 && !matches!(kind, b'd' | b'i') {
-                // Too large for an unsigned integer.
-                float(&mut text, n, b'g', precision.unwrap_or(6));
-                pad(out, &text, text.len(), width, side);
-                return Ok(());
-            } else if n.abs() >= (1u128 << 127) as f64 {
-                format!("{n:.0}")
-            } else {
-                (n as i128).to_string()
-            }
-        } else {
-            let precision = precision.unwrap_or(6);
-            if !special && !matches!(kind, b'a' | b'A') && precision <= 1000 {
-                if !n.is_sign_negative() {
+        if matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') {
+            if let Some((negative, digits)) = whole_digits(exact, n, kind) {
+                if negative {
+                    text.push(b'-');
+                } else if matches!(kind, b'd' | b'i') {
                     text.extend(sign);
                 }
-                float(&mut text, n, kind.to_ascii_lowercase(), precision);
-                if kind.is_ascii_uppercase() {
-                    text.make_ascii_uppercase();
+                if precision.is_some() && side == Pad::Zeros {
+                    side = Pad::Left;
                 }
+                whole_text(&mut text, &digits, spec, width, precision, side);
                 pad(out, &text, text.len(), width, side);
                 return Ok(());
             }
-            n.to_string()
-        };
+        }
+        // What is too large for an unsigned integer comes out as by %g.
+        let general = !matches!(kind | 32, b'a' | b'e' | b'f' | b'g');
+        let kind = if general { b'g' } else { kind };
+        let places = precision.unwrap_or(6);
+        // A fraction has the precision of a double unless PREC gives more.
+        let exact = exact.filter(|s| {
+            !s.contains('.') || !n.is_finite() || n == 0. || self.globals[PREC as usize].num() > 53.
+        });
+        if !matches!(kind, b'a' | b'A') && (exact.is_some() || !special && places <= 1000) {
+            if !n.is_sign_negative() {
+                text.extend(sign);
+            }
+            let lower = kind.to_ascii_lowercase();
+            match exact {
+                Some(s) => {
+                    decimal_float(&mut text, s, lower, places, spec.flags.contains('#'));
+                }
+                None => float(&mut text, n, lower, places),
+            }
+            if kind.is_ascii_uppercase() {
+                text.make_ascii_uppercase();
+            }
+            pad(out, &text, text.len(), width, side);
+            return Ok(());
+        }
         let mut flags = spec.flags.clone();
         if left {
             flags.push('-');
@@ -416,14 +399,31 @@ impl Vm {
         } else {
             format!("%{flags}{width}{precision}{}", char::from(kind))
         };
-        match bu_fmt::number(&layout, &input) {
+        match bu_fmt::number(&layout, &n.to_string()) {
             Some(s) => out.extend_from_slice(s.as_bytes()),
-            None if matches!(kind, b'd' | b'i' | b'u') => {
-                pad(out, input.as_bytes(), input.len(), width, side);
-            }
             None => return Err(format!("invalid format specifier {layout}").into()),
         }
         Ok(())
+    }
+
+    /// The decimal digits of a number that a double might not hold.
+    fn exact_text<'v>(&self, v: &'v Value) -> Option<&'v str> {
+        if let Big(s) = v {
+            return Some(s);
+        }
+        if !self.cfg.big {
+            return None;
+        }
+        // A long integer from the input is as good as one worked out.
+        let s = v.bytes()?.trim_ascii_start();
+        let s = s.strip_prefix(b"+").unwrap_or(s);
+        let sign = usize::from(s.first() == Some(&b'-'));
+        let end = s[sign..].iter().position(|b| !b.is_ascii_digit());
+        let end = end.map_or(s.len(), |n| sign + n);
+        if end < 16 || matches!(s.get(end), Some(b'.' | b'e' | b'E')) || non_decimal(s).is_some() {
+            return None;
+        }
+        std::str::from_utf8(&s[..end]).ok()
     }
 
     /// The number of characters in S.
@@ -437,6 +437,102 @@ impl Vm {
             Err(_) => s.units().count(),
         }
     }
+}
+
+/// Whether the whole part of a number is negative, and its digits in the base
+/// of KIND. The number is EXACT, or else N. None if it needs %g.
+fn whole_digits(exact: Option<&str>, n: f64, kind: u8) -> Option<(bool, Text<'static>)> {
+    let digits = |n: u64| match kind {
+        b'x' => Text::Own(format!("{n:x}").into_bytes()),
+        b'X' => Text::Own(format!("{n:X}").into_bytes()),
+        b'o' => Text::Own(format!("{n:o}").into_bytes()),
+        _ => match i64::try_from(n) {
+            Ok(n) => integer(n),
+            Err(_) => Text::Own(n.to_string().into_bytes()),
+        },
+    };
+    let signed = matches!(kind, b'd' | b'i');
+    let Some(s) = exact else {
+        if let Some(i) = whole(n.trunc()) {
+            return Some(if signed {
+                (i < 0, digits(i.unsigned_abs()))
+            } else {
+                (false, digits(i as u64))
+            });
+        }
+        if signed {
+            return Some((n < 0., Text::Own(format!("{:.0}", n.abs()).into_bytes())));
+        }
+        // 2^64 itself is taken for the largest unsigned integer.
+        let n = match n {
+            n if (0. ..=(1u128 << 64) as f64).contains(&n) => n as u64,
+            n if (i64::MIN as f64..0.).contains(&n) => n as i64 as u64,
+            _ => return None,
+        };
+        return Some((false, digits(n)));
+    };
+    let (sign, s) = s.split_at(usize::from(s.starts_with('-')));
+    let s = s.split('.').next().unwrap_or_default();
+    let s = s.trim_start_matches('0');
+    let s = if s.is_empty() { "0" } else { s };
+    let negative = !sign.is_empty() && s != "0";
+    if signed {
+        return Some((negative, Text::Own(s.into())));
+    }
+    if negative {
+        let n = format!("-{s}").parse::<i64>().ok()?;
+        return Some((false, digits(n as u64)));
+    }
+    if let Ok(n) = s.parse() {
+        return Some((false, digits(n)));
+    }
+    let base = match kind {
+        b'x' | b'X' => 16,
+        b'o' => 8,
+        _ => return Some((false, Text::Own(s.into()))),
+    };
+    let mut s = s.parse::<bu_num::Number>().ok()?.bc(base, 0).ok()?;
+    if kind == b'x' {
+        s.make_ascii_lowercase();
+    }
+    Some((false, Text::Own(s.into_bytes())))
+}
+
+/// Add DIGITS to a sign, with the zeros and the prefix that SPEC asks for.
+fn whole_text(
+    text: &mut Vec<u8>,
+    digits: &[u8],
+    spec: &Spec,
+    width: usize,
+    precision: Option<usize>,
+    side: Pad,
+) {
+    let alternate = spec.flags.contains('#');
+    let zero = digits == b"0";
+    if zero && precision == Some(0) {
+        text.clear();
+        if alternate && matches!(spec.kind, b'x' | b'X' | b'o') {
+            text.push(b'0');
+        }
+        return;
+    }
+    let prefix: &[u8] = match spec.kind {
+        b'x' if alternate && !zero => b"0x",
+        b'X' if alternate && !zero => b"0X",
+        b'o' if alternate && !zero => b"0",
+        _ => b"",
+    };
+    text.extend_from_slice(prefix);
+    let least = match precision {
+        // Zeros in place of padding stand behind the prefix.
+        None if side == Pad::Zeros && !prefix.is_empty() => width.saturating_sub(prefix.len()),
+        _ => precision.unwrap_or(0),
+    };
+    text.extend(std::iter::repeat_n(
+        b'0',
+        least.saturating_sub(digits.len()),
+    ));
+    text.extend_from_slice(digits);
 }
 
 // Round decimal digits directly, without crossing binary64 on the way to printf.

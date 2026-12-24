@@ -204,22 +204,6 @@ pub(super) fn csv_fields(s: &[u8]) -> Vec<Vec<u8>> {
     fields
 }
 
-/// The number a string spells in octal or hexadecimal, or the string.
-pub(super) fn non_decimal(v: Value) -> Value {
-    let Some(Ok(t)) = v.bytes().map(std::str::from_utf8) else {
-        return v;
-    };
-    let t = t.trim();
-    let (base, digits) = if let Some(x) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
-        (16, x)
-    } else if t.starts_with('0') {
-        (8, t)
-    } else {
-        return v;
-    };
-    u64::from_str_radix(digits, base).map_or(v, |n| Value::Num(n as f64))
-}
-
 #[derive(Debug, Default)]
 pub(super) struct Record {
     text: Rc<Vec<u8>>,
@@ -235,14 +219,12 @@ pub(super) struct Record {
     /// built from the fields.
     stale: Option<Value>,
     bytes: bool,
-    non_decimal: bool,
 }
 
 impl Record {
-    pub(super) fn new(cfg: &super::cli::Config) -> Self {
+    pub(super) fn new(bytes: bool) -> Self {
         Self {
-            bytes: cfg.bytes,
-            non_decimal: cfg.non_decimal,
+            bytes,
             ..Self::default()
         }
     }
@@ -303,14 +285,7 @@ impl Record {
             return Ok(self.values.get(i - 1).cloned().unwrap_or_default());
         }
         Ok(match self.spans.get(i - 1) {
-            Some(span) => {
-                let v = Value::slice(&self.text, span.clone(), true);
-                if self.non_decimal {
-                    non_decimal(v)
-                } else {
-                    v
-                }
-            }
+            Some(span) => Value::slice(&self.text, span.clone(), true),
             None => Value::Unset,
         })
     }
@@ -325,14 +300,7 @@ impl Record {
     fn convert(&mut self) {
         if !self.changed {
             self.changed = true;
-            let field = |span: Span| {
-                let v = Value::slice(&self.text, span, true);
-                if self.non_decimal {
-                    non_decimal(v)
-                } else {
-                    v
-                }
-            };
+            let field = |span: Span| Value::slice(&self.text, span, true);
             self.values.extend(self.spans.drain(..).map(field));
         }
     }

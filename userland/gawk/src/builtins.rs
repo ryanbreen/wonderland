@@ -145,7 +145,7 @@ impl Vm {
         by.split(&text, &mut 0, usize::MAX, self.cfg.bytes, &mut spans)?;
         dest.clear();
         for (i, span) in spans.iter().enumerate() {
-            let field = v.part(&text, span.clone(), true);
+            let field = v.part(&text, span.clone(), true).kept();
             dest.insert(Look::Int(i as i64 + 1), field);
         }
         if let Some(seps) = separators_in {
@@ -432,13 +432,19 @@ impl Vm {
     }
 
     pub(super) fn sort_array(&mut self, n: usize, indices: bool) -> Res<usize> {
-        let order = if n > 2 {
+        let mut order = if n > 2 {
             syntax(&self.pop().plain())
-        } else if indices {
-            "@ind_str_asc".to_owned()
         } else {
-            "@val_type_asc".to_owned()
+            String::new()
         };
+        if order.is_empty() {
+            order = if indices {
+                "@ind_str_asc"
+            } else {
+                "@val_type_asc"
+            }
+            .to_owned();
+        }
         let dest = (n > 1).then(|| self.pop_array());
         let a = self.pop_array();
         let mut sorted = Table::default();
