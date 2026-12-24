@@ -1,0 +1,9 @@
+{"entries": [
+  {"path": "d1", "kind": "directory", "mode": "0755"},
+  {"path": "d2", "kind": "directory", "mode": "0755"},
+  {"path": "d1/f", "kind": "file", "text": "a\n"},
+  {"path": "d2/f", "kind": "file", "text": "b\n"},
+  {"path": "d1/only", "kind": "file", "text": "1\n"},
+  {"path": "l1", "kind": "symlink", "target": "d1/f"},
+  {"path": "l2", "kind": "symlink", "target": "d2/f"}
+]}

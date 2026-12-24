@@ -95,6 +95,11 @@
       ],
       "source": "gnu"
     },
-    {"id": "missing-process", "argv": ["2147483646"], "source": "gnu"}
+    {"id": "missing-process", "argv": ["2147483646"], "source": "gnu"},
+    {"id": "queue-word", "argv": ["-USR1", "-q", "x", "1"], "source": "gnu"},
+    {"id": "queue-gone", "argv": ["-q", "4", "2147483646"], "source": "gnu"},
+    {"id": "list-joined", "argv": ["--list=9"], "source": "gnu"},
+    {"id": "list-short", "argv": ["-lKILL"], "source": "gnu"},
+    {"id": "signal-cut-short", "argv": ["--sig=0", "2147483646"], "source": "gnu"}
   ]
 }

@@ -371,11 +371,10 @@ impl Editor {
             if let Err(err) = self.command(&line, input, out) {
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
-                // A script stops at its first error even under -l, which
-                // then only keeps the exit status at 0 (measured).
-                let script = self.script_lines.is_some();
-                if !self.options.ex && (script || !self.options.loose) && !io::stdin().is_terminal()
-                {
+                // A script in a file stops at its first error even under -l,
+                // which then only keeps the exit status at 0. Commands from a
+                // pipe go on (measured).
+                if !self.options.ex && self.script_lines.is_some() {
                     return Err(err);
                 }
             } else if self.options.ex && !self.options.script {

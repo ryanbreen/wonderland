@@ -10,3 +10,14 @@ fn signal_action_diagnostic() {
         "env: failed to set signal action for signal 9: EINVAL\n"
     );
 }
+
+/// A command finds closed what was closed when env started.
+#[test]
+fn closed_descriptors() {
+    let output = std::process::Command::new("sh")
+        .args(["-c", "exec \"$0\" sh -c 'echo lost' >&-"])
+        .arg(env!("CARGO_BIN_EXE_env"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success() && !output.stderr.is_empty());
+}

@@ -69,6 +69,9 @@ fn page(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> io::
     };
     cmd.env("LESSOPEN", "|gzip -cdfq -- %s");
     if !more {
+        // The dash has less expand standard input too.
+        cmd.env("LESSOPEN", "|-gzip -cdfq -- %s");
+
         cmd.env("LESSMETACHARS", " \t\n;*?\"()<>[|&^\x60#\\$%=~");
         return Err(cmd.args(args).exec());
     }

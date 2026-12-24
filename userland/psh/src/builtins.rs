@@ -66,7 +66,7 @@ static BUILTINS: [Builtin; 40] = [
     special(":", |_, _| Ok(0)),
     regular("[", |shell, args| {
         utility(shell, args, |argv| {
-            test_expr::run_with_args(true, env!("CARGO_PKG_VERSION"), argv)
+            test_expr::builtin(true, env!("CARGO_PKG_VERSION"), argv)
         })
     }),
     regular("alias", alias),
@@ -104,8 +104,9 @@ static BUILTINS: [Builtin; 40] = [
     special("shift", shift),
     special("source", dot),
     regular("test", |shell, args| {
-        // As a built-in, the utility has no options of its own.
-        utility(shell, args, test_expr::main)
+        utility(shell, args, |argv| {
+            test_expr::builtin(false, env!("CARGO_PKG_VERSION"), argv)
+        })
     }),
     special("times", times),
     special("trap", traps::trap),

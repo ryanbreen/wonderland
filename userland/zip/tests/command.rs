@@ -286,6 +286,26 @@ fn salvage_reads_what_is_left() {
     }
 }
 
+/// With -fd the checksum of a stored file is only behind its data.
+#[test]
+fn salvage_reads_the_descriptor_of_stored_data() {
+    let dir = Scratch::new("descriptor");
+    dir.write("a", b"first\n");
+    assert!(dir.zip(&["-qX0", "-fd", "whole.zip", "a"]).status.success());
+    let whole = dir.read("whole.zip");
+    let directory = whole.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    dir.write("cut.zip", &whole[..directory]);
+    let out = dir.answer(&["-FF", "cut.zip", "--out", "out.zip"], "y\n");
+    assert!(out.status.success(), "{}", text(&out.stdout));
+    let made = dir.read("out.zip");
+    let at = made.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    assert_eq!(
+        made[at + 16..at + 28],
+        whole[directory + 16..directory + 28]
+    );
+    assert_ne!(made[at + 16..at + 20], [0; 4]);
+}
+
 #[test]
 fn information_about_the_program() {
     let dir = Scratch::new("about");

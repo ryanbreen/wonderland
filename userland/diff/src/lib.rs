@@ -414,6 +414,13 @@ fn special(m: &fs::Metadata) -> bool {
     !m.is_file() && !m.is_dir() && !m.is_symlink()
 }
 
+/// Whether standard input is open, and nothing of it has been read. Only then
+/// is it equal to a file because it is that file.
+fn whole_input() -> bool {
+    use io::Seek;
+    bu_sys::stdin_file().is_ok_and(|mut f| f.stream_position().unwrap_or(0) == 0)
+}
+
 /// What a report calls a file of this type.
 fn kind(m: &fs::Metadata) -> &'static str {
     let t = m.file_type();
@@ -455,7 +462,10 @@ impl Job<'_> {
         self.p.options.iter().rev().find(|o| o.name == key)?.value
     }
     fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
-        if self.has("no-dereference") {
+        if path == Path::new("-") {
+            use std::os::fd::AsFd;
+            fs::File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
+        } else if self.has("no-dereference") {
             fs::symlink_metadata(path)
         } else {
             fs::metadata(path)
@@ -484,13 +494,13 @@ impl Job<'_> {
             }
             None => {
                 let found = info.each_ref().map(|m| matches!(m, Some(Ok(_))));
-                for (i, name) in [a, b].into_iter().enumerate() {
+                for i in 0..2 {
                     let empty =
                         self.has("new-file") || i == 0 && self.has("unidirectional-new-file");
                     info[i].take_if(|m| {
                         let gone = matches!(m, Err(e) if e.kind() == io::ErrorKind::NotFound);
                         let other = [a, b][1 - i] == b"-" || found[1 - i];
-                        name == b"-" || gone && empty && other
+                        gone && empty && other
                     });
                 }
             }
@@ -533,7 +543,8 @@ impl Job<'_> {
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
             // A file is equal to itself, and only a format that shows what is
             // common needs to read it.
-            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino())
+                && ((names[0] == b"-") == (names[1] == b"-") || whole_input());
             // So is a device that has two names.
             let device = |m: &fs::Metadata| {
                 let t = m.file_type();

@@ -47,7 +47,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
         );
     }
     if args.first().is_some_and(|v| v == "--help") {
-        println!("Usage: telnet HOST [PORT]\nConnect a terminal to a remote service. Press ^] for commands, then enter quit to disconnect.");
+        writeln!(io::stdout(), "Usage: telnet HOST [PORT]\nConnect a terminal to a remote service. Press ^] for commands, then enter quit to disconnect.")?;
         return Ok(());
     }
     if !(1..=2).contains(&args.len()) {
@@ -182,6 +182,7 @@ fn refused(e: io::Error) -> io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

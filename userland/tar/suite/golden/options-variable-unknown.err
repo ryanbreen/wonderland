@@ -1,0 +1,3 @@
+{prog}: unrecognized option '--frob'
+Try '{prog} --help' or 'tar --usage' for more information.
+{prog}: error parsing TAR_OPTIONS

@@ -92,6 +92,8 @@
     {"id": "short-follow", "argv": ["--follow=n", "missing"], "source": "gnu"},
     {"id": "bad-unchanged", "argv": ["--max-unchanged-stats=x"], "source": "gnu"},
     {"id": "ignored-pid", "argv": ["--pid=1", "-n1", "file"], "source": "gnu", "fixture": "sample"},
-    {"id": "follow-directory", "argv": ["-f", "."], "source": "gnu"}
+    {"id": "follow-directory", "argv": ["-f", "."], "source": "gnu"},
+    {"id": "follow-folder", "argv": ["-f", "."], "source": "gnu"},
+    {"id": "follow-folder-name", "argv": ["-F", "--pid=2147483647", "."], "source": "gnu"}
   ]
 }

@@ -1,0 +1,9 @@
+list for -l
+list for --list
+0 a = -l -o b = b
+1 a = -l -a b = b
+0 ( -l = -l )
+0 a -ef -l -o b = b
+0 -l -o b = c
+2 -l a -eq 1 -o b = c
+2 1 -eq -l a -o b = c

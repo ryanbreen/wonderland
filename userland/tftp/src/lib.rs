@@ -46,12 +46,13 @@ impl Client {
             [b"ascii"] => self.binary = false,
             [b"mode", m] => self.binary = mode(m)?,
             [b"connect", rest @ ..] => self.connect(rest)?,
-            [b"status"] => println!(
+            [b"status"] => writeln!(
+                io::stdout(),
                 "Peer: {:?}\nMode: {}",
                 self.remote.first(),
                 if self.binary { "octet" } else { "netascii" }
-            ),
-            [b"?" | b"help"] => println!("{HELP}"),
+            )?,
+            [b"?" | b"help"] => writeln!(io::stdout(), "{HELP}")?,
             [verb @ (b"get" | b"put"), src, rest @ ..] if rest.len() <= 1 => {
                 let dest = rest
                     .first()
@@ -79,9 +80,23 @@ impl Client {
                     }
                 };
                 let result = if *verb == b"get" {
-                    bu_tftp::get(&self.remote, src, self.binary, file, None, Patience::default())
+                    bu_tftp::get(
+                        &self.remote,
+                        src,
+                        self.binary,
+                        file,
+                        None,
+                        Patience::default(),
+                    )
                 } else {
-                    bu_tftp::put(&self.remote, dest, self.binary, file, None, Patience::default())
+                    bu_tftp::put(
+                        &self.remote,
+                        dest,
+                        self.binary,
+                        file,
+                        None,
+                        Patience::default(),
+                    )
                 };
                 if let Err(e) = result {
                     let Some(refused) = e.get_ref().and_then(|d| d.downcast_ref::<Refused>())
@@ -120,7 +135,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
                 )
             }
             b"--help" => {
-                println!("{HELP}");
+                writeln!(io::stdout(), "{HELP}")?;
                 return Ok(());
             }
             b"-m" => {
@@ -181,6 +196,7 @@ impl std::fmt::Display for BadMode {
 }
 impl std::error::Error for BadMode {}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

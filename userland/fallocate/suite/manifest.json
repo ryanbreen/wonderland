@@ -9,6 +9,8 @@
     {"id":"mixed","argv":["-d","-l12K","data"],"source":"manual","fixture":"zeros","tree":["data"]},
     {"id":"keep","argv":["-n","-l16K","data"],"source":"gnu","fixture":"filled","tree":["data"]},
     {"id":"zero","argv":["-z","-l1K","data"],"source":"manual","fixture":"filled","tree":["data"]},
-    {"id":"invalid","argv":["-l","0","bad"],"source":"gnu","tree":["bad"]}
+    {"id":"invalid","argv":["-l","0","bad"],"source":"gnu","tree":["bad"]},
+    {"id":"keep-missing","argv":["-n","-l1K","absent"],"source":"gnu","tree":["absent"]},
+    {"id":"zero-missing","argv":["-z","-l1K","absent"],"source":"gnu","tree":["absent"]}
   ]
 }
