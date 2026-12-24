@@ -163,9 +163,9 @@ Some of these names are large programs in their own right:
   sends multipart forms, and keeps cookies, and `wget` downloads recursively.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
-- **`nano`** has undo, regular expression search, syntax colors, a file browser, and
-  several open files at once, and it replaces a file only after the new text is safely on
-  disk.
+- **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
+  file browser, and several open files at once, and it replaces a file only after the new
+  text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
   TSIG keys.
 - **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
@@ -193,9 +193,9 @@ And some facts about the whole:
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
   projects, that use `curl` or `wget`. In the only
   [recorded run](userland/batteries/real-world/results.tsv), none of them passed: each did
-  something that it does not do with the original programs. In 40, only the requests differed. Of the 88 that were timed,
-  62 took more than 1.2 times as long. That run came before `curl` and `wget` gained TLS
-  1.2 and kept connections, and `curl` gained HTTP/2.
+  something that it does not do with the original programs. In 40, only the requests
+  differed. Of the 88 that were timed, 62 took more than 1.2 times as long. That run came
+  before `curl` and `wget` gained TLS 1.2 and kept connections, and `curl` gained HTTP/2.
 - **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
   Breenix.
 
