@@ -31,8 +31,8 @@ arguments in a process list, so prefer
 .B \-i
 for a URL with a password.
 .PP
-For HTTP and HTTPS, answer a challenge with Digest (MD5, SHA-256, or
-SHA-512-256) when the server offers it, and otherwise with Basic. Nothing is
+For HTTP and HTTPS, answer a challenge with NTLM when the server offers it, then
+with Digest (MD5, SHA-256, or SHA-512-256), and otherwise with Basic. Nothing is
 sent before the server asks. Later requests to that server then
 include the login. Only the scheme, host, and port of the URL given by the
 user receive it. A redirect to another one, including HTTPS on the same host,
@@ -44,6 +44,19 @@ reads its list from a server, only URLs with the scheme, host, and port of the
 list get the login of the options, and an Authorization or Cookie field of
 .BR \-\-header .
 GNU wget sends these to all of them.
+.PP
+NTLM is for old servers of Windows. The user can be
+.I DOMAIN\eUSER
+or
+.IR DOMAIN/USER .
+It takes two more requests, with the body of a POST or PUT in each. All three go
+over one connection, which then belongs to that user at that server. Later
+requests of the same login share it without a field. The answer has version 2 when
+the server allows that, and version 1 otherwise. GNU wget always sends version 1,
+and fails with a name or password outside ASCII and with a server that asks again
+on the same connection. NTLM protects a password poorly: whoever records the
+exchange can try passwords against it. A proxy gets Basic alone.
+.PP
 Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
 A proxy that ftps_proxy names fetches an ftps:// URL itself, so the login and the
 file go to it and come from it in clear text.
@@ -823,8 +836,8 @@ again, and the run ends with status 4 if the rest never comes. GNU wget keeps th
 short file, and calls it a success. A file that is here already stays as it is until
 the first bytes of the new one arrive.
 .PP
-There is no login with NTLM. A server that offers nothing else gets no answer, and
-the run ends with status 6.
+There is no login with Negotiate. A server that offers nothing that is known here
+gets no answer, and the run ends with status 6, as in GNU wget.
 .PP
 .BR \-\-random\-file ,
 .BR \-\-egd\-file ,
@@ -857,6 +870,6 @@ record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.
 .SH REFERENCES
-RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, and RFC 9112.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, and MS\-NLMP.
 .SH SEE ALSO
 .BR ftp (1)

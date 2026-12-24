@@ -2545,6 +2545,100 @@
       }
     },
     {
+      "id": "web-ntlm",
+      "argv": [
+        "-nv",
+        "--spider",
+        "--user=D\\u",
+        "--password=p",
+        "http://127.0.0.1:29433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ntlm-next",
+      "argv": [
+        "-nv",
+        "-O",
+        "/dev/null",
+        "--user=u",
+        "--password=p",
+        "http://127.0.0.1:29433/ntlm1",
+        "http://127.0.0.1:29433/ntlm1/2"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ntlm-old-post",
+      "argv": [
+        "-S",
+        "-O",
+        "/dev/null",
+        "--user=u",
+        "--password=p",
+        "--post-data=a=b",
+        "http://127.0.0.1:29433/ntlm1/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ntlm-wrong",
+      "argv": [
+        "-nv",
+        "-O",
+        "/dev/null",
+        "--user=u",
+        "--password=x",
+        "http://127.0.0.1:29433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ntlm-bare",
+      "argv": [
+        "-nv",
+        "http://127.0.0.1:29433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "web-ntlm-tls",
+      "argv": [
+        "-q",
+        "-O",
+        "/dev/null",
+        "--no-check-certificate",
+        "--user=u",
+        "--password=p",
+        "https://127.0.0.1:29433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "web-untrusted",
       "argv": [
         "-nv",

@@ -742,3 +742,97 @@ fn a_silent_address_does_not_hold_up_a_download() {
     assert_eq!(opt.reach(b"a.test", &[silent, good]).unwrap().1, good);
     assert!(start.elapsed() < Duration::from_secs(10));
 }
+
+/// A server or a proxy that logs connections in with NTLM. What comes is the
+/// number of each request's connection, its target, and the type of its
+/// message, which is 0 without one.
+fn guarded() -> (String, Arc<Mutex<Vec<(usize, String, u8)>>>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let origin = listener.local_addr().unwrap().to_string();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    std::thread::spawn(move || {
+        for (number, stream) in listener.incoming().enumerate() {
+            let seen = seen.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let mut input = BufReader::new(stream.try_clone().unwrap());
+                let mut known = false;
+                loop {
+                    let mut text = String::new();
+                    while !text.ends_with("\r\n\r\n") {
+                        if input.read_line(&mut text).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    let target = text.split(' ').nth(1).unwrap().to_owned();
+                    let token = text.split_once("Authorization: NTLM ").map(|(_, end)| {
+                        let token = end.lines().next().unwrap();
+                        auth::unbase64(token.as_bytes()).unwrap()
+                    });
+                    let kind = token.map_or(0, |token| token[8]);
+                    seen.lock().unwrap().push((number, target, kind));
+                    known |= kind == 3;
+                    let mut challenge = b"NTLMSSP\0\x02\0\0\0".to_vec();
+                    challenge.extend([0; 8]);
+                    challenge.extend([2, 2, 8, 0]);
+                    challenge.extend([7; 16]);
+                    let token = match kind {
+                        1 => String::from_utf8(auth::base64(&challenge)).unwrap(),
+                        _ => String::new(),
+                    };
+                    let reply = match known {
+                        true => "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nin".into(),
+                        false => format!(
+                            "HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=r\r\n\
+                             WWW-Authenticate: NTLM {token}\r\nContent-Length: 2\r\n\r\nno"
+                        ),
+                    };
+                    stream.write_all(reply.as_bytes()).unwrap();
+                }
+            });
+        }
+    });
+    (origin, log)
+}
+
+#[test]
+fn a_connection_that_ntlm_logged_in_serves_its_user_alone() {
+    let place = Place::new("ntlm");
+    let dir = format!("-P{}", place.path(""));
+    let run = |args: &[&str], log: &Mutex<Vec<(usize, String, u8)>>| {
+        assert_eq!(wget(&[&["-qt1", "-T4", &dir], args].concat()), 0);
+        let mut log = log.lock().unwrap();
+        let seen = log.iter().map(|(line, target, kind)| {
+            let name = target.trim_start_matches("http://");
+            format!("{line} {name} {kind}")
+        });
+        let seen: Vec<_> = seen.collect();
+        log.clear();
+        seen
+    };
+    let (origin, log) = guarded();
+    let [a, b] = ["a", "b"].map(|name| format!("http://{origin}/{name}"));
+    let login = ["--user=u", "--password=p"];
+    // The user goes on with it, and an answer needs it also without -c.
+    let seen = run(&[&login[..], &[&a, &b]].concat(), &log);
+    assert_eq!(seen, ["0 /a 0", "0 /a 1", "0 /a 3", "0 /b 0"]);
+    let single = ["--no-http-keep-alive", &a, &b];
+    let seen = run(&[&login[..], &single].concat(), &log);
+    let want = ["1 /a 0", "2 /a 1", "2 /a 3", "3 /b 0", "4 /b 1", "4 /b 3"];
+    assert_eq!(seen, want);
+    // Another user of the same server starts over.
+    let other = b.replace("//", "//v:q@");
+    let seen = run(&[&login[..], &[&a, &other]].concat(), &log);
+    let want = ["5 /a 0", "5 /a 1", "5 /a 3", "6 /b 0", "6 /b 1", "6 /b 3"];
+    assert_eq!(seen, want);
+    // So does the same user for another server behind the same proxy.
+    let (proxy, log) = guarded();
+    let proxy = format!("-ehttp_proxy=http://{proxy}/");
+    let urls = [&*proxy, "http://one.test/a", "http://two.test/b"];
+    let seen = run(&[&login[..], &urls].concat(), &log);
+    let [one, two] = ["one.test/a", "two.test/b"];
+    let one = [0, 1, 3].map(|kind| format!("0 {one} {kind}"));
+    let two = [0, 1, 3].map(|kind| format!("1 {two} {kind}"));
+    assert_eq!(seen, [one, two].concat());
+}

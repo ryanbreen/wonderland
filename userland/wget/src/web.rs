@@ -3,8 +3,9 @@
 use super::*;
 use bu_http::{Paced, Request, Response};
 use letters::Letters;
-use line::{reason, send, Body, Reply};
+use line::{reason, send, Body, Reply, User};
 use links::Links;
+use ntlm::Handshake;
 use progress::{speed, Meter};
 
 /// The schemes that this program speaks.
@@ -116,6 +117,7 @@ fn request(
     proxy: Option<&Url>,
     opt: &Options,
     own: bool,
+    once: bool,
     login: Option<(Vec<u8>, bool)>,
     ask: &Ask,
 ) -> Result<Request> {
@@ -172,11 +174,8 @@ fn request(
     if let Some(login) = &early {
         request.set(b"Authorization", login)?;
     }
-    request.set(
-        b"Connection",
-        if opt.once() { b"Close" } else { b"Keep-Alive" },
-    )?;
-    if proxy.is_some() && !opt.once() {
+    request.set(b"Connection", if once { b"Close" } else { b"Keep-Alive" })?;
+    if proxy.is_some() && !once {
         request.set(b"Proxy-Connection", b"Keep-Alive")?;
     }
     if let Some(proxy) = proxy.filter(|_| url.scheme != Scheme::Https) {
@@ -214,21 +213,37 @@ fn request(
     Ok(request)
 }
 
+/// Whether a server asks for a login in a way that is known here.
+fn known(reply: &Response) -> bool {
+    let offers = |scheme| auth::offered(reply, b"WWW-Authenticate", scheme).is_some();
+    offers(b"Digest") || offers(b"Basic") || offers(b"NTLM")
+}
 /// One request and its reply. A 401 is answered here if there is a login for
 /// the server, so callers see the reply to an authorized request.
 fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<'a>)> {
     let opt = job.opt;
     let proxy = opt.proxy(url)?;
     let account = job.account(url);
+    let who = job.accounts[account].auth.login(url).cloned();
+    let mut ntlm = Handshake::default();
     for answers in 0.. {
         let account = &mut job.accounts[account];
         let body = ask.body.unwrap_or_default();
-        let login = account.auth.request_field(url, ask.verb, body);
+        let user = User {
+            login: who.as_ref(),
+            joins: ntlm.begun(),
+            stays: ntlm.goes_on(),
+        };
+        let login = match &who {
+            Some(who) if ntlm.begun() => ntlm.field(who)?,
+            _ => account.auth.request_field(url, ask.verb, body),
+        };
         let login = login.map(|login| (login, answers == 0));
-        let request = request(url, proxy.as_ref(), opt, account.own, login, ask)?;
+        let once = opt.once() && !user.stays;
+        let request = request(url, proxy.as_ref(), opt, account.own, once, login, ask)?;
         let head = ask.verb == b"HEAD";
         let body = ask.body.filter(|body| !body.is_empty() && !head);
-        let (reply, input) = send(url, proxy.as_ref(), opt, head, &request, body)?;
+        let (reply, input) = send(url, proxy.as_ref(), opt, &user, head, &request, body)?;
         if !opt.no_cookies {
             opt.cookies.jar().store(url, &reply.head, now());
         }
@@ -236,7 +251,25 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
         if reply.head.status != 401 {
             return Ok((reply, input));
         }
-        let answered = account.auth.answer(url, &reply.head, answers);
+        // The original takes NTLM before the others.
+        let token = who.as_ref().and_then(|_| ntlm.refused(&reply.head));
+        if let Some(token) = token {
+            // The connection stands for the login from now on.
+            account.auth.forget();
+            input.skip(reply.head);
+            let token = String::from_utf8_lossy(&token).into_owned();
+            let field = format!("NTLM {token}");
+            opt.note(format_args!(
+                "Authentication selected: {}\n",
+                field.trim_end()
+            ));
+            continue;
+        }
+        let unknown = who.is_some() && !known(&reply.head);
+        let answered = match ntlm.begun() {
+            true => Err(auth::denied("the server refused the login")),
+            false => account.auth.answer(url, &reply.head, answers),
+        };
         let fields: Vec<Vec<u8>> = reply
             .head
             .headers(b"WWW-Authenticate")
@@ -244,6 +277,9 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
             .collect();
         input.skip(reply.head);
         if answered.is_err() {
+            if unknown {
+                opt.note(format_args!("Unknown authentication scheme.\n"));
+            }
             opt.say(format_args!("\n"));
             opt.note(format_args!("Username/Password Authentication Failed.\n"));
             return Err(told(6));

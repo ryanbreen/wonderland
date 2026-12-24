@@ -7110,6 +7110,7 @@ dependencies = [
  "bu-http",
  "bu-inet",
  "bu-locale",
+ "bu-ntlm",
  "bu-pcre",
  "bu-quote",
  "bu-regex",

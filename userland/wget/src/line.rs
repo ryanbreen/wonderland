@@ -1,7 +1,7 @@
 //! The connection of a request: the addresses of a name, TLS, a proxy, and a
 //! server that takes another request after the reply.
 use super::*;
-use bu_http::{Request, Response};
+use bu_http::{auth::Login, Request, Response};
 use bu_inet::Family;
 use bu_sys::socket;
 use bu_tls::{
@@ -670,10 +670,29 @@ pub(super) struct Line {
     secure: bool,
     /// None for a tunnel through a proxy.
     address: Option<SocketAddr>,
+    /// Who logged the connection in with NTLM, and at which server.
+    owner: Option<(Login, Vec<u8>, u16)>,
     input: BufReader<Box<dyn Stream>>,
     tcp: TcpStream,
 }
+/// Who sends a request, and what it does with its connection.
+pub(super) struct User<'a> {
+    /// The login for the server.
+    pub login: Option<&'a Login>,
+    /// The request is one of those that log the connection in.
+    pub joins: bool,
+    /// Another request has to follow on the same connection.
+    pub stays: bool,
+}
 impl Line {
+    /// Whether requests of this user can go to this server here. A connection
+    /// that is logged in serves no one else, and not another server behind the
+    /// same proxy.
+    fn serves(&self, url: &Url, user: &User) -> bool {
+        self.owner.as_ref().is_none_or(|(login, host, port)| {
+            user.login == Some(login) && *host == url.host && *port == url.port
+        })
+    }
     /// Whether the connection can take another request, as far as this side
     /// can tell.
     fn fit(&mut self) -> bool {
@@ -681,14 +700,16 @@ impl Line {
         self.tcp.set_nonblocking(false).is_ok() && quiet
     }
     /// The connection for a URL: the last one, or a new one.
-    fn open(url: &Url, proxy: Option<&Url>, opt: &Options) -> Result<Self> {
+    fn open(url: &Url, proxy: Option<&Url>, opt: &Options, user: &User) -> Result<Self> {
         let secure = url.scheme == Scheme::Https;
         let tunnel = secure && proxy.is_some();
         let near = proxy.unwrap_or(url);
         // What a kept connection has to lead to.
         let end = if tunnel { url } else { near };
         let kept = opt.net.kept.take();
-        let mut kept = kept.filter(|line| line.port == end.port && line.secure == secure);
+        let mut kept = kept.filter(|line| {
+            line.port == end.port && line.secure == secure && line.serves(url, user)
+        });
         if kept
             .as_mut()
             .is_some_and(|line| line.host != end.host || !line.fit())
@@ -722,6 +743,7 @@ impl Line {
             port: end.port,
             secure,
             address: (!tunnel).then_some(address),
+            owner: None,
             input: BufReader::new(stream),
             tcp,
         };
@@ -860,11 +882,15 @@ pub(super) fn send<'a>(
     url: &Url,
     proxy: Option<&Url>,
     opt: &'a Options,
+    user: &User,
     alone: bool,
     request: &Request,
     body: Option<&[u8]>,
 ) -> Result<(Reply, Body<'a>)> {
-    let mut line = Line::open(url, proxy, opt)?;
+    let mut line = Line::open(url, proxy, opt, user)?;
+    if let Some(login) = user.login.filter(|_| user.joins) {
+        line.owner = Some((login.clone(), url.host.clone(), url.port));
+    }
     if opt.debug {
         let mut text = Vec::new();
         request.send(&mut text, body)?;
@@ -955,7 +981,7 @@ pub(super) fn send<'a>(
             return Err(retry(4));
         }
     };
-    if opt.ignore_length && !alone {
+    if opt.ignore_length && !alone && !user.stays {
         reply.ignore_length();
     }
     if !opt.show || raw.is_empty() {
@@ -966,7 +992,7 @@ pub(super) fn send<'a>(
     let end = raw.len().saturating_sub(4);
     let last = raw[..end].windows(4).rposition(|row| row == b"\r\n\r\n");
     let raw = raw.split_off(last.map_or(0, |at| at + 4));
-    let lasts = reply.lasts() && !opt.once();
+    let lasts = reply.lasts() && (user.stays || !opt.once());
     let mut tape = None;
     if let (Some(archive), Some(request)) = (&opt.archive, written) {
         let mut all = opt.warc.digest();

@@ -14,6 +14,7 @@ mod line;
 mod links;
 mod log;
 mod names;
+mod ntlm;
 mod options;
 mod priority;
 mod progress;
