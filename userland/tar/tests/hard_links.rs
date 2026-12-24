@@ -55,6 +55,36 @@ fn a_link_that_differs_in_case() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The same with a letter outside ASCII, a file that has another link, and a backup.
+#[test]
+fn a_backup_of_a_linked_file_under_another_spelling() {
+    let dir = std::env::temp_dir().join(format!("tar-spelling-{}", std::process::id()));
+    fs::create_dir_all(dir.join("out")).unwrap();
+    fs::write(dir.join("\u{c9}"), "text\n").unwrap();
+    fs::hard_link(dir.join("\u{c9}"), dir.join("b")).unwrap();
+    let rename = "--transform=s/^b$/\u{e9}/";
+    let create = ["-cf", "all", rename, "\u{c9}", "b"];
+    assert_eq!(run(&dir, &create).0, Some(0));
+    assert_eq!(run(&dir, &["--delete", "-f", "all", "\u{c9}"]).0, Some(0));
+    fs::write(dir.join("out/\u{c9}"), "kept\n").unwrap();
+    fs::hard_link(dir.join("out/\u{c9}"), dir.join("out/other")).unwrap();
+    let extract = ["-C", "out", "-x", "--backup", "-f", "all"];
+    assert_eq!(run(&dir, &extract), (Some(0), String::new()));
+    for name in ["\u{c9}", "\u{e9}", "other"] {
+        assert_eq!(fs::read(dir.join("out").join(name)).unwrap(), b"kept\n");
+    }
+    // Two links in one directory are two names, so the one that is replaced gets a backup.
+    let rename = "--transform=s/^b$/other/";
+    let create = ["-cf", "all", rename, "\u{c9}", "b"];
+    assert_eq!(run(&dir, &create).0, Some(0));
+    assert_eq!(run(&dir, &["--delete", "-f", "all", "\u{c9}"]).0, Some(0));
+    assert_eq!(run(&dir, &extract), (Some(0), String::new()));
+    for name in ["\u{c9}", "other", "other~"] {
+        assert_eq!(fs::read(dir.join("out").join(name)).unwrap(), b"kept\n");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// A pax header can give any number of seconds.
 #[test]
 fn a_time_beyond_all_others() {
