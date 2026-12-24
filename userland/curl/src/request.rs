@@ -1,7 +1,7 @@
 //! The header of an HTTP request.
+use super::door::Pass;
 use super::{route, split, store, Error, Options, Payload, Result, BAD};
 use bu_http::{
-    auth::{Auth, Gate},
     date, h2,
     url::{Scheme, Url},
 };
@@ -100,6 +100,9 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// The logins for the server and for the proxy that gets the request.
+    pub(crate) login: Pass,
+    pub(crate) entry: Pass,
 }
 
 /// The size of a body from which on the server is asked first, as the
@@ -107,12 +110,7 @@ pub(crate) struct Ask<'a> {
 const LARGE: usize = 1 << 20;
 
 /// The header, and whether the body goes out in chunks.
-pub(crate) fn build(
-    opts: &Options,
-    ask: &Ask,
-    auth: &mut Auth,
-    gate: Option<&mut Gate>,
-) -> Result<(Vec<u8>, bool)> {
+pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     let Ask {
         url, verb, body, ..
     } = *ask;
@@ -202,20 +200,23 @@ pub(crate) fn build(
         Ok::<(), Error>(())
     };
     own(&mut buf, b"Host", &url.authority)?;
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
+    let given_too = |buf: &mut Vec<u8>, name: &[u8], pass: &Pass| match &pass.field {
+        Some(login) if pass.firm => field(buf, name, login),
+        Some(login) => own(buf, name, login),
+        None => Ok(()),
+    };
     if let Some(proxy) = ask.proxy {
-        // The digest covers the path alone, as the reference makes it.
-        let asked = || gate?.field(verb, &url.target, bytes);
-        if let Some(login) = proxy.field().or_else(asked) {
-            own(&mut buf, b"Proxy-Authorization", &login)?
+        match proxy.field() {
+            Some(login) => own(&mut buf, b"Proxy-Authorization", &login)?,
+            None => given_too(&mut buf, b"Proxy-Authorization", &ask.entry)?,
         }
     }
     if let Some(token) = opts.get("oauth2-bearer") {
         if ask.trusted {
             own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
         }
-    } else if let Some(login) = auth.request_field(url, verb, bytes) {
-        own(&mut buf, b"Authorization", &login)?
+    } else {
+        given_too(&mut buf, b"Authorization", &ask.login)?
     }
     let sends = body.is_some_and(|body| body.kind.is_none());
     if sends {
@@ -361,8 +362,10 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             since: None,
             tag: None,
             referer: None,
+            login: Pass::default(),
+            entry: Pass::default(),
         };
-        let (text, _) = build(&opts, &ask, &mut Auth::new(url.clone(), None), None).unwrap();
+        let (text, _) = build(&opts, &ask).unwrap();
         let text = String::from_utf8(text).unwrap();
         assert_eq!(text.contains("Proxy-Authorization"), sent);
         assert!(text.contains("X-Plain: yes"));

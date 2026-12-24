@@ -1,11 +1,11 @@
 //! The connection of a transfer: to the server or through proxies, over
 //! TCP or a Unix socket, and with TLS or without.
 use super::*;
+use crate::door::{self, Door, Handshake};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
 use crate::{meter, report::Report, trace};
-use bu_http::auth::Gate;
 use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Paced, Response};
 use bu_inet::{socks, Family};
@@ -698,15 +698,16 @@ fn ask(
 }
 
 /// Ask an HTTP proxy for a connection to the server, and return its reply's
-/// header, or None if the proxy wants the login that waits in `gate` first.
+/// header. If the proxy wants the login that waits in `gate` first, the result
+/// tells instead whether the next request can use the same connection.
 fn tunnel(
     opts: &Options,
     (name, port): (&[u8], u16),
     proxy: &Proxy,
-    gate: Option<&mut Gate>,
+    gate: Option<(&mut Door, &mut Handshake, &Url)>,
     stream: &mut Connection,
     info: &mut Report,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<std::result::Result<Vec<u8>, bool>> {
     let place = if name.contains(&b':') {
         let bare = split(name, b'%').0;
         [b"[", bare, format!("]:{port}").as_bytes()].concat()
@@ -727,10 +728,18 @@ fn tunnel(
     };
     own(&mut ask, b"Host", &place)?;
     let mut gate = gate;
-    let asked = gate.as_mut().and_then(|g| g.field(b"CONNECT", &place, b""));
-    let known = asked.is_some();
-    if let Some(login) = proxy.field().or(asked) {
-        own(&mut ask, b"Proxy-Authorization", &login)?;
+    let what = (&b"CONNECT"[..], &place[..], &b""[..]);
+    let pass = match &mut gate {
+        Some((door, shake, url)) => door.pass(shake, url, what)?,
+        None => door::Pass::default(),
+    };
+    match pass.field {
+        Some(login) if pass.firm => field(&mut ask, b"Proxy-Authorization", &login)?,
+        login => {
+            if let Some(login) = proxy.field().or(login) {
+                own(&mut ask, b"Proxy-Authorization", &login)?;
+            }
+        }
     }
     if !agent(opts).is_empty() {
         own(&mut ask, b"User-Agent", agent(opts))?;
@@ -761,21 +770,31 @@ fn tunnel(
         trace::answered(line);
     }
     info.answered += head.len() as u64;
-    let reply = Response::read_raw(&mut &head[..], true, &mut Vec::new()).map_err(transport)?;
+    let reply = Response::read_raw(&mut &head[..], false, &mut Vec::new()).map_err(transport)?;
     info.tunnel = reply.status;
+    let status = reply.status;
+    let gate = gate.filter(|_| status == 407);
+    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply)) {
+        // The next request follows the body, unless that is long.
+        let lasts = reply.lasts() && reply.length().is_none_or(|n| n <= SPARE);
+        if !lasts {
+            return Ok(Err(false));
+        }
+        if let Some(size) = reply.length() {
+            trace::info(&format!("Ignore {size} bytes of response-body"));
+        }
+        // It reads no byte beyond the body.
+        let input = BufReader::with_capacity(1, stream);
+        let mut rest = reply.body(input).take(SPARE + 1);
+        let read = io::copy(&mut rest, &mut io::sink()).map_err(transport)?;
+        return Ok(Err(read <= SPARE));
+    }
     trace::info("CONNECT phase completed");
     if (200..300).contains(&reply.status) {
-        let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
-        return Ok(Some(head));
+        return Ok(Ok(head));
     }
-    let any = opts.has("proxy-anyauth");
-    let gate = gate.filter(|_| reply.status == 407 && !known);
-    if gate.is_some_and(|gate| gate.challenge(&reply, any).is_ok()) {
-        return Ok(None);
-    }
-    let text = format!("CONNECT tunnel failed, response {}", reply.status);
-    Err(message(56, text))
+    Err(door::shut(status))
 }
 
 /// Connect to a server, and give its name too. The headers of a proxy that
@@ -824,7 +843,7 @@ pub(crate) fn reach(
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
-    let mut gate = path.proxies.last().and_then(Proxy::gate);
+    let mut gate = path.proxies.last().and_then(|proxy| proxy.door(opts));
     'fresh: loop {
         let mut stream = open(opts, shared, (&first.host, first.port), dns, end, info)?;
         info.connects += 1;
@@ -834,10 +853,17 @@ pub(crate) fn reach(
             if proxy.way != Way::Http {
                 ask(opts, shared, proxy, next, &mut stream)?;
             } else if path.tunneled {
-                match tunnel(opts, next, proxy, gate.as_mut(), &mut stream, info)? {
-                    Some(reply) => *headers = reply,
-                    // The answer goes over a connection of its own.
-                    None => continue 'fresh,
+                let mut shake = Handshake::default();
+                loop {
+                    let gate = gate.as_mut().map(|gate| (gate, &mut shake, url));
+                    match tunnel(opts, next, proxy, gate, &mut stream, info)? {
+                        Ok(reply) => {
+                            *headers = reply;
+                            break;
+                        }
+                        Err(true) => {}
+                        Err(false) => continue 'fresh,
+                    }
                 }
             }
         }
@@ -1241,6 +1267,11 @@ pub(crate) struct Line {
     /// How many of the bytes that wait to be read the trace has seen. None
     /// leaves them out, as those of a header.
     told: Option<usize>,
+    /// How far a login is that belongs to the connection, at the server and at
+    /// the proxy that gets the requests, and whose login the server's is.
+    pub(crate) login: Handshake,
+    pub(crate) entry: Handshake,
+    pub(crate) owner: Option<Vec<u8>>,
 }
 
 /// The body of a request, and how it goes out.
@@ -1316,6 +1347,9 @@ impl Line {
             name,
             count: 0,
             told: None,
+            login: Handshake::default(),
+            entry: Handshake::default(),
+            owner: None,
         })
     }
     /// The two ends of the connection, the server's first.
@@ -1618,9 +1652,14 @@ impl BufRead for Line {
 #[derive(Default)]
 pub(crate) struct Pool(pub(crate) Vec<Line>);
 impl Pool {
-    /// A connection to this place that can take a request.
-    pub(crate) fn take(&mut self, place: &Place) -> Option<Line> {
-        let at = self.0.iter().rposition(|line| line.place == *place)?;
+    /// A connection to this place that can take a request. One that knows a
+    /// user is for the same user alone, and best for that one.
+    pub(crate) fn take(&mut self, place: &Place, owner: Option<&Vec<u8>>) -> Option<Line> {
+        let find = |owner: Option<&Vec<u8>>| {
+            let fits = |line: &Line| line.place == *place && line.owner.as_ref() == owner;
+            self.0.iter().rposition(fits)
+        };
+        let at = find(owner).or_else(|| find(None))?;
         let mut line = self.0.remove(at);
         line.fit().then_some(line)
     }

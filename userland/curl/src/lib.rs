@@ -5,6 +5,7 @@ mod address;
 mod config;
 mod connect;
 mod console;
+mod door;
 mod file;
 mod form;
 mod ftp;

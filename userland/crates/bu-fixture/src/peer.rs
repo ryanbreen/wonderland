@@ -168,7 +168,8 @@ impl Peer {
                         Ok(true) => {}
                         Ok(false) => return Ok(()),
                         // A client that has what it needs can leave at any time.
-                        Err(e) if [BrokenPipe, ConnectionReset, NotConnected].contains(&e.kind()) => {}
+                        Err(e)
+                            if [BrokenPipe, ConnectionReset, NotConnected].contains(&e.kind()) => {}
                         Err(e) => return Err(e),
                     }
                 }

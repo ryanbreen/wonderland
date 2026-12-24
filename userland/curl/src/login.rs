@@ -1,9 +1,6 @@
 //! Who the user is for a server: -u, the .netrc file, or the URL.
 use super::{split, Error, Options, Result, BAD};
-use bu_http::{
-    auth::{Auth, Login},
-    url::Url,
-};
+use bu_http::{auth::Login, url::Url};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -69,14 +66,6 @@ pub(crate) fn login(opts: &Options, url: &Url) -> Result<Option<Login>> {
     };
     let text = |bytes: &[u8]| Some(OsStr::from_bytes(bytes).to_owned());
     Login::new(None, text(&user).as_ref(), text(&secret).as_ref()).map_err(|_| BAD)
-}
-/// A login for one origin: the first, or with --location-trusted another.
-pub(crate) fn auth(opts: &Options, url: &Url, login: Option<Login>) -> Result<Auth> {
-    let mut auth = Auth::new(url.clone(), login);
-    if !opts.has("digest") && !opts.has("anyauth") {
-        auth.start_basic().map_err(|_| BAD)?;
-    }
-    Ok(auth)
 }
 
 /// Ask for the passwords that the options leave out.

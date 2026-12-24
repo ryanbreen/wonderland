@@ -47,6 +47,7 @@ Credentials and TLS
  -u USER:PASS    send credentials only to the original origin
  -n, --netrc     read the initial login from .netrc
  --digest        require a Digest challenge before sending credentials
+ --ntlm          log in with NTLM
  --oauth2-bearer TOKEN
                  send a bearer token
  --cacert FILE   trust the certificate authorities in FILE (--capath DIR)
@@ -77,7 +78,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: file ftp http https ipfs ipns tftp
-Features: HSTS HTTP2 IPv6 Largefile libz SSL UnixSockets
+Features: HSTS HTTP2 IPv6 Largefile libz NTLM SSL UnixSockets
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 
