@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-23. The original's own version decides, so the revision of
-Debian's package can differ. The 597 installed names stand like this:
+Debian's package can differ. The 601 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 570 | Debian stable's version, in every recorded case |
+| 574 | Debian stable's version, in every recorded case |
 | 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 597 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 597 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 589 of them have such records,
+expected output, or that read ours back, and its version. 601 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 593 of them have such records,
 from 86 projects, and 7 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
@@ -124,7 +124,7 @@ the one that these cases were run from.
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 6 | `sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 256 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 160 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck.ext2 logsave lsattr mke2fs mkfs-ext2 mkfs.ext2 mklost+found mklost-found resize2fs tune2fs` |
+| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 224 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck.ext2 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 74 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
 | [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 4 | `partprobe` |
 | [acl](https://download.savannah.nongnu.org/releases/acl/) | 2.3.2 | same | acl 2.3.2-2+b1 | 129 | `chacl getfacl setfacl` |
@@ -218,6 +218,10 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `lscpu` | x86-64 | 7 | unknown | No record says. |
 | `lsfd` | FreeBSD | 1 | unknown | pipe(2), whose ends can both be read and written there. |
 | `lzcmp` | FreeBSD | 3 | unknown | The original's output with the system's own name for a pipe. |
+| `mke2fs` | x86-64 | 4 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
+| `mkfs-ext2` | x86-64 | 4 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
+| `mkfs-ext3` | x86-64 | 2 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
+| `mkfs-ext4` | x86-64 | 6 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
 | `namei` | FreeBSD | 2 | unknown | The original's output with the system's own group names. |
 | `namei` | macOS | 2 | unknown | The original's output with the system's own group names. |
 | `showkey` | macOS | 1 | unknown | The original's output with the system's own error for a file that is not a terminal. |
@@ -303,7 +307,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 45 names, below. The lists of `crond` and `klogd` are of our own manuals'
-options, and `psh` has no original manual. For the other 549 names the version is unknown.
+options, and `psh` has no original manual. For the other 553 names the version is unknown.
 
 | Project | Manual | Commands |
 |---|---|---|

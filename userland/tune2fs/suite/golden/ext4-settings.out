@@ -1,0 +1,8 @@
+tune2fs 1.47.2 (1-Jan-2025)
+Setting maximal mount count to 20
+Setting current mount count to 5
+Setting error behavior to 2
+Setting reserved blocks gid to 6
+Setting interval between checks to 1814400 seconds
+Setting reserved blocks percentage to 1% (0 blocks)
+Setting reserved blocks uid to 5

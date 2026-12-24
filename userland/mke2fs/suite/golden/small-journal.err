@@ -1,0 +1,4 @@
+mke2fs 1.47.2 (1-Jan-2025)
+
+The total requested journal size is 256 blocks; it must be
+between 1024 and 10240000 blocks.  Aborting.

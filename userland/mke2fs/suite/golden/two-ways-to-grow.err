@@ -1,0 +1,3 @@
+mke2fs 1.47.2 (1-Jan-2025)
+The resize_inode and meta_bg features are not compatible.
+They can not be both enabled simultaneously.

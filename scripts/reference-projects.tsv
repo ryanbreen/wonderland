@@ -203,6 +203,10 @@ system	lsfd	freebsd	unknown	pipe(2), whose ends can both be read and written the
 system	lzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
 system	namei	freebsd	unknown	The original's output with the system's own group names.
 system	namei	macos	unknown	The original's output with the system's own group names.
+system	mke2fs	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
+system	mkfs-ext2	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
+system	mkfs-ext3	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
+system	mkfs-ext4	x86_64	e2fsprogs 1.47.2-3+b12	The original on x86-64, where a char has a sign and the superblock says so.
 system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
 system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
