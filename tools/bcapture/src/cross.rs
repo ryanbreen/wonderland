@@ -1,5 +1,6 @@
 //! Linux helpers are built from the same locked workspace as the guest.
-use super::{container, Case, Oracle, Result, Suite};
+use super::container::Cell;
+use super::{Case, Oracle, Result, Suite};
 
 #[test]
 fn installed_capture_builds_the_suite_worktree() {
@@ -27,9 +28,8 @@ fn workspace_for(suite: &Path) -> std::io::Result<PathBuf> {
 }
 use std::{
     fs::File,
-    io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 pub struct Support {
@@ -142,9 +142,9 @@ impl Support {
         if !tree && !cross {
             return Ok(None);
         }
-        if !matches!(oracle, Oracle::Linux { .. }) {
+        let Oracle::Linux { container, .. } = oracle else {
             return Err("tree and cross-decode captures require --linux".into());
-        }
+        };
         let target = target_of(oracle)?;
         let workspace = workspace_for(dir)?;
         let tree = if tree {
@@ -168,10 +168,7 @@ impl Support {
             if !supported {
                 return Err("unsupported reference decoder".into());
             }
-            let decoder = Oracle::linux(name)?;
-            if oracle.image() != decoder.image() {
-                return Err("Linux image changed during capture".into());
-            }
+            let decoder = Oracle::linux(name, container.clone())?;
             (
                 Some(decoder),
                 Some(build(
@@ -195,32 +192,22 @@ impl Support {
 
     pub fn verify(&self, dir: &Path, case: &Case, data: &[u8], name: &str) -> Result<String> {
         let decoder = self.decoder.as_ref().ok_or("missing decoder")?;
-        // unzip seeks to the central directory. Only expose the encoded
-        // archive, read-only, to its isolated decoder.
-        let archive = if name == "zip" {
-            let mut file = tempfile::NamedTempFile::new()?;
-            file.write_all(data)?;
-            Some(file)
-        } else {
-            None
-        };
-        let mut encoded = tempfile::tempfile()?;
-        encoded.write_all(data)?;
-        let mut decode = |flags: &[&str], output: Stdio| -> Result<_> {
-            encoded.rewind()?;
-            let mut cmd = container(false);
-            if let Some(file) = &archive {
-                cmd.arg("-v")
-                    .arg(format!("{}:/archive.zip:ro", file.path().display()));
+        let container = decoder.container().ok_or("missing decoder")?;
+        // The decoder sees only the encoded archive, read-only: on standard input, or for unzip, which
+        // seeks to the central directory, as a file.
+        let decode = |flags: &[&str], keep: usize| -> Result<_> {
+            let at = container.directory()?;
+            let archive = at.path().join("archive.zip");
+            std::fs::write(&archive, data)?;
+            let mut cell = Cell::new(false);
+            if name == "zip" {
+                cell.mount(container, &archive, "/archive.zip", "ro")?;
             }
-            Ok(cmd
-                .args([decoder.image(), "/usr/bin/timeout", "-s", "KILL"])
+            cell.args(["/usr/bin/timeout", "-s", "KILL"])
                 .arg(format!("{}s", case.timeout.as_secs_f64()))
                 .arg(decoder.path())
-                .args(flags)
-                .stdin(encoded.try_clone()?)
-                .stdout(output)
-                .spawn()?)
+                .args(flags.iter().copied());
+            cell.run(container, at.path(), Some(File::open(archive)?), keep, case.timeout)
         };
         let flags: &[&str] = match decoder.name() {
             "tar" if compressed_member(case, name) => {
@@ -240,10 +227,10 @@ impl Support {
             "uudecode" => &["-o", "-"],
             _ => &["-dc"],
         };
-        if flags == ["-dc"] && !decode(&["-t"], Stdio::null())?.wait()?.success() {
+        if flags == ["-dc"] && !decode(&["-t"], 0)?.status.success() {
             return Err("reference integrity check failed".into());
         }
-        let mut input = if archive_member(case, name) || compressed_member(case, name) {
+        let input = if archive_member(case, name) || compressed_member(case, name) {
             let root = tempfile::tempdir()?;
             let fixture = case.fixture.as_deref().ok_or("missing member fixture")?;
             let spec =
@@ -253,30 +240,17 @@ impl Support {
             if !path.symlink_metadata()?.is_file() {
                 return Err("expected regular file member".into());
             }
-            File::open(path)?
+            std::fs::read(path)?
         } else {
-            File::open(dir.join("inputs").join(format!("{}.in", case.id)))?
+            std::fs::read(dir.join("inputs").join(format!("{}.in", case.id)))?
         };
-        let mut child = decode(flags, Stdio::piped())?;
-        let mut output = child.stdout.take().unwrap();
-        // Compare in bounded chunks, including the final EOF on both sides.
-        let equal = (|| -> std::io::Result<bool> {
-            let mut want = [0; 16384];
-            let mut got = [0; 16384];
-            loop {
-                let n = output.read(&mut got)?;
-                if n == 0 {
-                    return Ok(input.read(&mut want)? == 0);
-                }
-                input.read_exact(&mut want[..n])?;
-                if want[..n] != got[..n] {
-                    return Ok(false);
-                }
-            }
-        })();
-        drop(output);
-        if !child.wait()?.success() || !equal? {
-            return Err("reference decoder did not reproduce the input".into());
+        let output = decode(flags, input.len() + 1)?;
+        if !output.status.success() || output.stdout != input {
+            return Err(format!(
+                "reference decoder did not reproduce the input: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
         }
         Ok(format!(
             "Breenix {name} {}\tdecoded by {}",
