@@ -1,0 +1,2 @@
+f() { echo f$BASH_SUBSHELL; }; f | cat; (f); (f | cat); eval 'echo e$BASH_SUBSHELL' | cat; { f; } | cat; while read x; do echo w$BASH_SUBSHELL; done <<< 1 | cat; x=$(f); echo $x; f & wait; (f) & wait; (f; f); (:; (f)); ( (f); : ); (f) | cat; ((1)) | f; exec 3< <(f); cat <&3; [[ a ]] | (f)
+echo $( (echo $BASH_SUBSHELL) ); ( (echo $BASH_SUBSHELL) ); echo $(echo $(echo $BASH_SUBSHELL))

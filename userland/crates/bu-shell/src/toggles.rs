@@ -1,0 +1,256 @@
+//! The options of `shopt`, which bash(1) lists under that built-in.
+use crate::{
+    ast::Bytes,
+    builtins::{letters, write_out},
+    options,
+    shell::{Flow, Shell},
+};
+
+/// The settings that change what the shell does.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Toggle {
+    CdableVars,
+    /// The shell always checks the files that it remembers.
+    CheckHash,
+    DotGlob,
+    ExecFail,
+    ExpandAliases,
+    ExtGlob,
+    FailGlob,
+    GlobStar,
+    InheritErrExit,
+    LastPipe,
+    LocalInherit,
+    LocalUnset,
+    NoCaseGlob,
+    NoCaseMatch,
+    NullGlob,
+    PatSub,
+    PromptVars,
+    ShiftVerbose,
+    SourcePath,
+    XpgEcho,
+}
+const COUNT: usize = Toggle::XpgEcho as usize + 1;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Works(Toggle),
+    /// It matters only to a shell that reads from a terminal. Such a shell
+    /// refuses a value other than the one it has.
+    Prompt,
+    /// The shell knows only the value that it has.
+    Fixed,
+}
+use Kind::{Fixed, Prompt, Works};
+
+const TOGGLES: [(&str, bool, Kind); 57] = [
+    ("autocd", false, Prompt),
+    ("assoc_expand_once", false, Fixed),
+    ("cdable_vars", false, Works(Toggle::CdableVars)),
+    ("cdspell", false, Prompt),
+    ("checkhash", false, Works(Toggle::CheckHash)),
+    ("checkjobs", false, Prompt),
+    ("checkwinsize", true, Prompt),
+    ("cmdhist", true, Prompt),
+    ("compat31", false, Fixed),
+    ("compat32", false, Fixed),
+    ("compat40", false, Fixed),
+    ("compat41", false, Fixed),
+    ("compat42", false, Fixed),
+    ("compat43", false, Fixed),
+    ("compat44", false, Fixed),
+    ("complete_fullquote", true, Prompt),
+    ("direxpand", false, Prompt),
+    ("dirspell", false, Prompt),
+    ("dotglob", false, Works(Toggle::DotGlob)),
+    ("execfail", false, Works(Toggle::ExecFail)),
+    ("expand_aliases", false, Works(Toggle::ExpandAliases)),
+    ("extdebug", false, Fixed),
+    ("extglob", false, Works(Toggle::ExtGlob)),
+    ("extquote", true, Fixed),
+    ("failglob", false, Works(Toggle::FailGlob)),
+    ("force_fignore", true, Prompt),
+    ("globasciiranges", true, Fixed),
+    ("globskipdots", true, Fixed),
+    ("globstar", false, Works(Toggle::GlobStar)),
+    ("gnu_errfmt", false, Fixed),
+    ("histappend", false, Prompt),
+    ("histreedit", false, Prompt),
+    ("histverify", false, Prompt),
+    ("hostcomplete", true, Prompt),
+    ("huponexit", false, Prompt),
+    ("inherit_errexit", false, Works(Toggle::InheritErrExit)),
+    ("interactive_comments", true, Prompt),
+    ("lastpipe", false, Works(Toggle::LastPipe)),
+    ("lithist", false, Prompt),
+    ("localvar_inherit", false, Works(Toggle::LocalInherit)),
+    ("localvar_unset", false, Works(Toggle::LocalUnset)),
+    ("login_shell", false, Fixed),
+    ("mailwarn", false, Prompt),
+    ("no_empty_cmd_completion", false, Prompt),
+    ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
+    ("nocasematch", false, Works(Toggle::NoCaseMatch)),
+    ("noexpand_translation", false, Fixed),
+    ("nullglob", false, Works(Toggle::NullGlob)),
+    ("patsub_replacement", true, Works(Toggle::PatSub)),
+    ("progcomp", true, Prompt),
+    ("progcomp_alias", false, Prompt),
+    ("promptvars", true, Works(Toggle::PromptVars)),
+    ("restricted_shell", false, Fixed),
+    ("shift_verbose", false, Works(Toggle::ShiftVerbose)),
+    ("sourcepath", true, Works(Toggle::SourcePath)),
+    ("varredir_close", false, Fixed),
+    ("xpg_echo", false, Works(Toggle::XpgEcho)),
+];
+
+#[derive(Clone, Debug)]
+pub struct Toggles {
+    /// Every setting, in the order of the table.
+    all: [bool; TOGGLES.len()],
+    works: [bool; COUNT],
+}
+
+impl Default for Toggles {
+    fn default() -> Self {
+        let mut own = Self {
+            all: [false; TOGGLES.len()],
+            works: [false; COUNT],
+        };
+        for (index, (_, on, _)) in TOGGLES.iter().enumerate() {
+            own.change(index, *on);
+        }
+        own
+    }
+}
+
+impl Toggles {
+    pub fn is(&self, toggle: Toggle) -> bool {
+        self.works[toggle as usize]
+    }
+
+    fn change(&mut self, index: usize, on: bool) {
+        self.all[index] = on;
+        if let Works(toggle) = TOGGLES[index].2 {
+            self.works[toggle as usize] = on;
+        }
+    }
+
+    pub fn set(&mut self, toggle: Toggle, on: bool) {
+        let place = TOGGLES.iter().position(|(.., kind)| *kind == Works(toggle));
+        place.into_iter().for_each(|index| self.change(index, on));
+    }
+
+    /// A login shell says so, and nothing can change it.
+    pub fn set_login(&mut self) {
+        let place = TOGGLES.iter().position(|(name, ..)| *name == "login_shell");
+        place.into_iter().for_each(|index| self.all[index] = true);
+    }
+
+    fn list(&self) -> impl Iterator<Item = (&'static str, bool)> + '_ {
+        TOGGLES.iter().map(|(name, ..)| *name).zip(self.all)
+    }
+
+    /// The names of the settings that are on, for `BASHOPTS`.
+    pub fn names(&self) -> Bytes {
+        let on = self.list().filter(|(_, on)| *on);
+        let on: Vec<_> = on.map(|(name, _)| name).collect();
+        on.join(":").into()
+    }
+}
+
+/// Change a setting by its name. An error is a message without the name of
+/// the command.
+pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> {
+    let place = TOGGLES.iter().position(|(own, ..)| own.as_bytes() == name);
+    let Some(index) = place else {
+        return Err([name, b": invalid shell option name"].concat());
+    };
+    let known = match TOGGLES[index].2 {
+        Works(_) => true,
+        Prompt => !shell.interactive,
+        Fixed => false,
+    };
+    if !known && shell.toggles.all[index] != on {
+        let state = if on { "on" } else { "off" };
+        let reason = format!(": cannot turn {state} this option, which is not supported");
+        return Err([name, reason.as_bytes()].concat());
+    }
+    shell.toggles.change(index, on);
+    Ok(())
+}
+
+/// One line of the table, or the command that restores the setting.
+fn line(name: &str, on: bool, command: bool) -> String {
+    if command {
+        format!("shopt -{} {name}\n", if on { 's' } else { 'u' })
+    } else {
+        format!("{name:<15}\t{}\n", if on { "on" } else { "off" })
+    }
+}
+
+pub fn shopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    const SYNOPSIS: &str = "[-pqsu] [-o] [optname ...]";
+    let (letters, names) = match letters(shell, args, b"opqsu", SYNOPSIS) {
+        Ok(found) => found,
+        Err(status) => return Ok(status),
+    };
+    let has = |letter| letters.contains(&letter);
+    let (set, unset) = (has(b's'), has(b'u'));
+    if set && unset {
+        shell.error(b"shopt: cannot set and unset shell options simultaneously");
+        return Ok(1);
+    }
+    if has(b'o') {
+        let how = options::Shown {
+            set,
+            unset,
+            print: has(b'p'),
+            quiet: has(b'q'),
+        };
+        return options::shopt(shell, names, &how);
+    }
+    let mut text = String::new();
+    let mut status = 0;
+    if names.is_empty() {
+        for (name, on) in shell.toggles.list() {
+            if !(set && !on || unset && on) {
+                text += &line(name, on, has(b'p'));
+            }
+        }
+    }
+    for name in names {
+        if set || unset {
+            if let Err(message) = set_named(shell, name, set) {
+                shell.error(&[b"shopt: ", &message[..]].concat());
+                status = 1;
+            }
+            continue;
+        }
+        let known = shell
+            .toggles
+            .list()
+            .find(|(own, _)| own.as_bytes() == *name);
+        let Some((name, on)) = known else {
+            shell.error_about(
+                &[b"shopt: ", &name[..]].concat(),
+                "invalid shell option name",
+            );
+            status = 1;
+            continue;
+        };
+        text += &line(name, on, has(b'p'));
+        status |= i32::from(!on);
+    }
+    if has(b'q') {
+        return Ok(status);
+    }
+    Ok(write_out(shell, b"shopt", text.as_bytes())?.max(status))
+}
+
+/// List the settings, for `-O` without a name.
+pub fn list(shell: &Shell, table: bool) -> Flow<i32> {
+    let settings = shell.toggles.list();
+    let text: String = settings.map(|(name, on)| line(name, on, !table)).collect();
+    write_out(shell, b"shopt", text.as_bytes())
+}

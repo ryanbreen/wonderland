@@ -1,0 +1,14 @@
+declare -f f
+declare -A BASH_ALIASES=()
+declare -A BASH_CMDS=()
+declare -A m=([a]="1" )
+declare -n ref="n"
+declare -l lo="abc"
+declare -i n="3"
+declare -a l=([0]="1" [1]="2")
+declare -A m=([a]="1" )
+declare -r ro="x"
+declare -x ex="y"
+declare -n ref="n"
+declare -l lo="abc"
+declare -n ref="n"

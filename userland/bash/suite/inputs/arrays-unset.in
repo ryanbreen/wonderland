@@ -1,0 +1,1 @@
+a=(0 1 2 3); unset 'a[1]'; unset a[2]; declare -p a; echo ${!a[@]} ${#a[@]} ${#a} ${a[@]:1:2} ${a[-1]}; unset 'a[-1]'; declare -p a; unset 'a[9]'; echo $?; unset 'a[-9]'; echo $?; unset 'a[*]'; declare -p a

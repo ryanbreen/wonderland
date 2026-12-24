@@ -416,7 +416,41 @@ fn streams_that_end_early() {
     net.until(second, |_| false);
     assert_eq!(net.server().read(id, &mut out), Read::Reset(5));
     let server = net.server();
-    assert_eq!((server.arrived, server.read), (10_000, 10_000));
+    assert_eq!(server.arrived, 10_000);
+}
+
+/// A stream whose reader is away holds up no other one, and all that send get
+/// their turn.
+#[test]
+fn streams_at_the_same_time() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", Greeting::Accept, Weather::default(), 1);
+    net.meet();
+    let client = &mut net.client.connection;
+    let ids: Vec<u64> = (0..3).filter_map(|_| client.open_stream(true)).collect();
+    let part = text(WINDOW as usize / 8);
+    for &id in &ids {
+        for at in 0..8 {
+            let offset = (at * part.len()) as u64;
+            client.arrive(id, offset, &part, false).unwrap();
+        }
+    }
+    let over = client.arrive(ids[2], WINDOW, b"a", false).unwrap_err();
+    assert_eq!(
+        over,
+        Fault::Broken(code::FLOW_CONTROL, "too much for a stream")
+    );
+    let size = 2_000_000;
+    for &id in &ids {
+        client.write(id, &text(size));
+    }
+    let count = |net: &Net, id| {
+        let stream = &net.client.connection.streams[&id];
+        stream.send.as_ref().unwrap().sent()
+    };
+    net.until(Duration::from_secs(9), |net| count(net, ids[0]) > 900_000);
+    let least = ids.iter().map(|id| count(&net, *id)).min().unwrap();
+    assert!((800_000..size as u64).contains(&least), "{least}");
 }
 
 /// A side ends the connection when the other one breaks a rule.

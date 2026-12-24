@@ -1,0 +1,8 @@
+HOME=/h
+echo {a,b}{1,2} {a} {} {a,} {,a} {a..e} {e..a} {1..5..2} {10..1..3} {01..10..3} {-5..5..5} {a..z..5} {1..a} {a,b {a,b}} {{a,b},c} "{a,b}" {"a,b",c} \{a,b} {a\,b,c} x{1..3}y{a,b} {1..3..0} {5..1..-2} {A..c..10} {001..3} {-01..2} ${x-{a,b}} {$HOME,b}
+x=3; echo {1..$x} {a,b}$x a{b,c}'d e'{f,g} {a,b}* ~{nope,x} {~,b} {a,~/x}; v={a,b}; echo $v; echo {1..2}{3..4} {a..b..c} {1.2..3} {+1..3} {99999999999999999999..1} a{,,}b {,}
+for i in {1..3}; do echo -n $i; done; echo; declare q={1,2}; echo $q; [[ {a,b} == '{a,b}' ]] && echo lit; a=({1..3}x); echo ${#a[@]} ${a[@]}; echo a > {b,c}; echo $?; cat <<< {a,b}; case {a,b} in *) echo ${_}; esac; echo {a,b}=c {x,y}={1,2} a{b,c}=d{e,f}
+set +B
+echo {a,b}
+set -B
+echo {a..}} {a,b}} {{a,b} {a,{b,c} }{a,b}{ a{b}c{d,e}

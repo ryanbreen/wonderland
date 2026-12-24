@@ -1,0 +1,4 @@
+unalias: usage: unalias [-a] name [name ...]
+{prog}: line 1: unalias: x: not found
+{prog}: line 1: alias: q: not found
+{prog}: line 1: alias: `a b': invalid alias name

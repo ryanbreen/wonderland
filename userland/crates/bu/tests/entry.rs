@@ -27,6 +27,7 @@ const ENTRIES: &[(&str, Entry)] = &[
     ("base32", base32::main),
     ("base64", base64::main),
     ("basename", basename::main),
+    ("bash", bash::main),
     ("bc", bc::main),
     ("bracket", bracket::main),
     ("bunzip2", bunzip2::main),

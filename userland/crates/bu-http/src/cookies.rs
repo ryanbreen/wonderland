@@ -219,6 +219,13 @@ impl Cookie {
         })
     }
 
+    /// Whether one of the two takes the place of the other.
+    fn same(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.path == other.path
+            && self.host == other.host
+            && self.port == other.port
+    }
     fn live(&self, now: i64) -> bool {
         self.expires.is_none_or(|at| at > now)
     }
@@ -245,12 +252,14 @@ impl Jar {
         }
     }
     fn insert(&mut self, cookie: Cookie, now: i64) {
-        self.cookies.retain(|old| {
-            old.name != cookie.name
-                || old.path != cookie.path
-                || old.host != cookie.host
-                || old.port != cookie.port
-        });
+        if let Some(at) = self.cookies.iter().position(|old| old.same(&cookie)) {
+            // In curl, the new one keeps the place of the old one.
+            if self.dialect == Dialect::Curl && cookie.live(now) {
+                self.cookies[at] = cookie;
+                return;
+            }
+            self.cookies.remove(at);
+        }
         // An expired cookie only removes the one it names.
         if cookie.live(now) {
             if self.cookies.len() == LIMIT {
@@ -263,6 +272,16 @@ impl Jar {
     pub fn load(&mut self, text: &[u8], now: i64) {
         for line in text.split(|b| *b == b'\n') {
             if let Some(cookie) = Cookie::parse(line, self.dialect) {
+                self.insert(cookie, now);
+            }
+        }
+    }
+    /// The same for the cookies that the jar does not have yet.
+    pub fn add(&mut self, text: &[u8], now: i64) {
+        for line in text.split(|b| *b == b'\n') {
+            let new = Cookie::parse(line, self.dialect);
+            let new = new.filter(|new| self.cookies.iter().all(|old| !old.same(new)));
+            if let Some(cookie) = new {
                 self.insert(cookie, now);
             }
         }

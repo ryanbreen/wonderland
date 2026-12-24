@@ -1,0 +1,4 @@
+{prog}: line 12: printf: `$': invalid format character
+{prog}: line 18: printf: abc: invalid number
+{prog}: line 20: printf: warning: `d': invalid time format specification
+{prog}: line 20: printf: `Y': invalid format character

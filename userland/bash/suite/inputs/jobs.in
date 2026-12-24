@@ -1,0 +1,1 @@
+sleep 0.3  >/dev/null   2>&1 & jobs; { sleep 0.3;  :; } & (sleep 0.3  ) & sleep 0.3 | cat   </dev/null & for i in 1; do sleep 0.3; done & if :; then sleep 0.3; fi & jobs; jobs -r %1; jobs -s; wait

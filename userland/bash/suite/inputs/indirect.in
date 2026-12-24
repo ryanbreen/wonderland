@@ -1,0 +1,1 @@
+x=y; y=z; z=1; echo ${!x} ${!x:-d} ${!z}; a=(p q); r='a[1]'; echo ${!r}; r='a[@]'; echo "${!r}"; echo ${!a[@]} ${!a*} ; aa1=1 aa2=2; echo ${!aa@} "${!aa*}"; set -- one two; i=2; echo ${!i} ${!#}; echo ${!nope}; echo $?; echo ${!nope-x}; b='bad name'; echo ${!b}; echo aft

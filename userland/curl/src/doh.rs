@@ -57,7 +57,8 @@ pub(crate) fn server(opts: &Options) -> Option<&'static [u8]> {
     opts.get("doh-url").filter(|url| !url.is_empty())
 }
 
-/// Ask for the addresses of a name that `kinds` allows: IPv4 and IPv6.
+/// Ask for the addresses of a name that `kinds` allows: IPv4 and IPv6. The result also tells
+/// which of the two got no answer.
 pub(crate) fn lookup(
     opts: &Options,
     shared: &Shared,
@@ -65,7 +66,7 @@ pub(crate) fn lookup(
     (name, port): (&[u8], u16),
     kinds: (bool, bool),
     end: Option<Instant>,
-) -> Result<Vec<SocketAddr>> {
+) -> Result<(Vec<SocketAddr>, (bool, bool))> {
     let kinds = [(kinds.0, A, "A"), (kinds.1, AAAA, "AAAA")];
     let asked = kinds.into_iter().filter(|(on, ..)| *on);
     let asked: Vec<_> = asked
@@ -80,11 +81,12 @@ pub(crate) fn lookup(
             };
             // Without a thread, the channel closes, and the lookup fails.
             let _ = thread::Builder::new().spawn(run);
-            (kind, receive)
+            (ty, kind, receive)
         })
         .collect();
     let mut found = Vec::new();
-    for (kind, receive) in asked {
+    let mut missed = (false, false);
+    for (ty, kind, receive) in asked {
         let left = end.map(|end| end.saturating_duration_since(Instant::now()));
         let answer = match left {
             Some(left) => receive.recv_timeout(left).ok(),
@@ -100,6 +102,10 @@ pub(crate) fn lookup(
             Some(Err((_, why))) => why,
             None => "No answer",
         };
+        match ty {
+            A => missed.0 = true,
+            _ => missed.1 = true,
+        }
         let name = String::from_utf8_lossy(name);
         trace::info(&format!("DoH: {why} type {kind} for {name}"));
     }
@@ -108,7 +114,7 @@ pub(crate) fn lookup(
     match found.is_empty() {
         true if late => Err(TIME),
         true => Err(FAILED),
-        false => Ok(found),
+        false => Ok((found, missed)),
     }
 }
 

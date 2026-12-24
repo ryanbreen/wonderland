@@ -1,0 +1,7 @@
+declare -a x=([0]="str" [1]="t")
+str t
+2
+0
+1 xy
+2
+2

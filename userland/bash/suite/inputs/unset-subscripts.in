@@ -1,0 +1,10 @@
+a=(0 1 2 3 4); i=1
+unset 'a[i++]'; echo "$i ${!a[*]}"
+unset 'a[++i]'; echo "$i ${!a[*]}"
+unset 'a[-1]'; echo "${!a[*]}"
+unset 'a[1/0]'
+echo "$? ${!a[*]}"
+s=x; i=0; unset 's[i++]'; echo "$? $i ${s-gone}"
+s=x; unset 's[1]'; echo "$? ${s-gone}"
+s=x; unset 's[0]'; echo "$? ${s-gone}"
+declare -A m=([i++]=1 [k]=2); unset 'm[i++]'; echo "$i ${!m[*]}"

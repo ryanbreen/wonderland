@@ -1,0 +1,31 @@
+if is a shell keyword
+type is a shell builtin
+cd is a shell builtin
+. is a shell builtin
+1
+f is a function
+f () 
+{ 
+    echo hi
+}
+keyword
+builtin
+file
+builtin
+builtin
+function
+cd is a shell builtin
+0
+2
+zz is aliased to `a b'
+alias
+. is a special shell builtin
+export is a special shell builtin
+f
+if
+cd
+f is a function
+f () 
+{ 
+    echo hi
+}

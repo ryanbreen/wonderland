@@ -1,0 +1,2 @@
+let; echo $?; let 1; echo $?; let 0; echo $?; let 'x=5' y=x+1; echo $? $x $y; let '1+'; echo $?; let -- 3-3; echo $?; let 'a[2]=3'; echo ${a[2]}
+let 1/0; echo $?

@@ -1,0 +1,28 @@
++ a=(1 2 "x y")
++ b=('1' '2 3')
++ declare -a b
++ a+=(q)
++ a[1]=5
++ m=(['a b']='1')
++ declare -A m
++ m[z]='1 2'
++ (( x=1+2 ))
++ (( i=0 ))
++ (( i<1 ))
++ :
++ (( i++ ))
++ (( i<1 ))
++ [[ a == a* ]]
++ [[ -n x ]]
++ case x in
++ for i in 1
++ :
++ x+=5
++ select q in a
+1) a
+#? + local z
+{prog}: line 1: local: can only be used in a function
++ declare -i n=1+1
++ cat
++ let x=1
++ printf -v y %s 'a b'

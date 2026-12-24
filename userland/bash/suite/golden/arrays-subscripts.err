@@ -1,0 +1,3 @@
+{prog}: line 1: unset: [-9]: bad array subscript
+{prog}: line 1: x y: syntax error in expression (error token is "y")
+{prog}: line 2: unset: b: not an array variable

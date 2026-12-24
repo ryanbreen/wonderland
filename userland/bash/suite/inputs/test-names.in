@@ -1,0 +1,21 @@
+[ \( a ]; echo $?
+[ \( a = a ]; echo $?
+[ a; echo $?
+test a =; echo $?
+[ -Z a ]; echo $?
+[ 1.5 -gt 1 ]; echo $?
+[ '' -eq 0 ]; echo $?
+[ -t x ]; echo $?
+[ a -eq ]; echo $?
+[ -v ]; echo $?
+x=1; [ -v x ]; echo $?; [ -v y ]; echo $?; [ -o errexit ]; echo $?; set -e; [ -o errexit ]; echo $?; set +e
+a=(1); [ -v a[0] ]; echo $?; [ -v a[1] ]; echo $?
+declare -n r=x; [ -R r ]; echo $?; [ -R x ]; echo $?
+[ -v x -a -v y ]; echo $?; [ -v x -o -v y ]; echo $?
+[ ! -v y ]; echo $?
+[ -a /etc ]; echo $?
+[ x -a /etc ]; echo $?
+[ "a" "<" "b" ]; echo $?
+[ B "<" a ]; echo $?
+[ ' 5 ' -eq 5 ]; echo $?
+[ 0x10 -eq 16 ]; echo $?

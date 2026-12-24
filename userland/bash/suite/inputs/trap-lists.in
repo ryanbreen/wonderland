@@ -1,0 +1,4 @@
+trap 'a b' ERR DEBUG EXIT INT RETURN; trap; trap -p ERR; trap INT; trap -p INT; trap "" ERR; trap -p ERR
+trap - EXIT DEBUG ERR INT RETURN
+trap 'echo E' ERR; (trap -p; false); trap 'echo x' EXIT; (trap); echo $(trap -p)
+trap - EXIT

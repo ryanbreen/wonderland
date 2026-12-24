@@ -1,0 +1,1064 @@
+//! The shell execution environment, POSIX.1-2024 XCU 2.13.
+pub use crate::variables::{Value, Variable};
+use crate::{
+    ast::{Bytes, Command},
+    edit::Editing,
+    input::Host,
+    jobs::{Jobs, Terminal},
+    parser::{is_name, Dialect},
+    pattern::Charset,
+    quote,
+    script::Script,
+    toggles::{Toggle, Toggles},
+    traps::Traps,
+    variables::Item,
+    Program,
+};
+use bu_nls::{Numbers, Times};
+use bu_sys::{
+    handlers::time_limit::TimeLimit,
+    screen::poll_input,
+    shell::{self as sys, Limit},
+    signal::SIGINT,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, HashMap},
+    ffi::{CString, OsStr, OsString},
+    io::{self, Write},
+    os::{fd::AsFd, unix::ffi::OsStrExt},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// A transfer of control out of the current command. `Shell::status` holds
+/// the exit status.
+#[derive(Debug)]
+pub enum Unwind {
+    /// The number of loops to leave, counting the one that continues.
+    Break(usize),
+    Continue(usize),
+    Return,
+    Exit,
+    /// An error that ends a script but not an interactive shell.
+    Abort,
+    /// The same from inside `eval` or a file, where `command` cannot stop it.
+    Fatal,
+    /// An error that ends the rest of a line of bash's, and not the script.
+    Discard,
+    /// The user interrupted a command of an interactive shell, or a command
+    /// stopped. The shell goes back to its prompt, or to the next line.
+    Interrupt,
+}
+
+/// What the locale says of one category, and the values of the variables that
+/// name the locale. It is empty before the first use.
+type Localized<T> = Option<([Option<OsString>; 5], Rc<T>)>;
+
+pub type Flow<T = ()> = Result<T, Unwind>;
+
+/// A function, and what bash knows about it besides.
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub body: Rc<Command>,
+    /// The text of the body, to print it.
+    pub source: Rc<[u8]>,
+    /// The file that it is from.
+    pub file: Rc<[u8]>,
+    pub export: bool,
+    pub readonly: bool,
+    /// Whether it has the traps for DEBUG and RETURN of its caller.
+    pub trace: bool,
+}
+
+/// A function or a file that runs, for `FUNCNAME` and the like.
+#[derive(Clone, Debug)]
+pub struct Call {
+    pub name: Bytes,
+    /// Where its commands are from.
+    pub file: Rc<[u8]>,
+    /// The line of the command that called it.
+    pub line: usize,
+}
+
+/// What a function call puts back when it ends.
+#[derive(Default)]
+pub struct Frame {
+    /// Variables that only this command has, as in `x=1 function`.
+    pub given: Vec<Bytes>,
+    /// What each `local` name was before.
+    pub outer: Vec<(Bytes, Option<Variable>)>,
+    /// The place of `getopts`, when `OPTIND` is local.
+    pub getopts: Option<(Bytes, usize)>,
+    /// The settings from before `local -`.
+    pub options: Option<Options>,
+    /// Where this call's part of `Shell::temporary` begins.
+    pub temporary: usize,
+}
+
+/// Whether each of `OPTIONS` is on.
+pub type Options = [bool; OPTIONS.len()];
+
+/// Option letters, with the names `set -o` uses.
+/// The ones after `vi` are only bash's.
+pub const OPTIONS: [(u8, &str); 27] = [
+    (b'a', "allexport"),
+    (b'e', "errexit"),
+    (b'h', "hashall"),
+    (0, "ignoreeof"),
+    (b'm', "monitor"),
+    (b'C', "noclobber"),
+    (b'n', "noexec"),
+    (b'f', "noglob"),
+    (0, "nolog"),
+    (b'b', "notify"),
+    (b'u', "nounset"),
+    (0, "pipefail"),
+    (b'v', "verbose"),
+    (b'x', "xtrace"),
+    (0, "vi"),
+    (b'B', "braceexpand"),
+    (b'E', "errtrace"),
+    (b'T', "functrace"),
+    (b'H', "histexpand"),
+    (0, "history"),
+    (0, "interactive-comments"),
+    (b'k', "keyword"),
+    (b't', "onecmd"),
+    (b'P', "physical"),
+    (0, "posix"),
+    (b'p', "privileged"),
+    (0, "emacs"),
+];
+/// How many of them psh has.
+const POSIX_OPTIONS: usize = 15;
+
+/// Places in `OPTIONS` of the settings that change what the shell does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opt {
+    AllExport = 0,
+    ErrExit = 1,
+    HashAll = 2,
+    IgnoreEof = 3,
+    Monitor = 4,
+    NoClobber = 5,
+    NoExec = 6,
+    NoGlob = 7,
+    NoLog = 8,
+    Notify = 9,
+    NoUnset = 10,
+    PipeFail = 11,
+    Verbose = 12,
+    XTrace = 13,
+    Vi = 14,
+    BraceExpand = 15,
+    ErrTrace = 16,
+    FuncTrace = 17,
+    Comments = 20,
+    OneCommand = 22,
+    Physical = 23,
+    Posix = 24,
+}
+
+/// A descriptor to restore. It has no copy if the number was closed.
+pub struct Saved {
+    pub fd: i32,
+    pub copy: Option<i32>,
+}
+
+pub struct Shell {
+    pub program: &'static Program,
+    /// Whether the program is bash.
+    pub bash: bool,
+    /// The settings of `shopt`.
+    pub toggles: Toggles,
+    /// The statuses of the last pipeline, for `PIPESTATUS`.
+    pub statuses: Vec<i32>,
+    /// The state of `RANDOM`.
+    pub random: Cell<u64>,
+    /// When the shell started, and what `SECONDS` was then.
+    pub started: (Instant, i64),
+    /// When the shell started, in seconds since the epoch.
+    pub born: i64,
+    /// How many subshells this process is inside.
+    pub subshells: usize,
+    /// The functions and files that run, the innermost last.
+    pub calls: Vec<Call>,
+    /// The arrays that the arguments of the current commands assign. A word
+    /// for one has the name, a NUL, a plus sign if it adds to the array, and
+    /// the place in this list.
+    pub compounds: Vec<Vec<Item>>,
+    /// The ends of the pipes to process substitutions, which the command with
+    /// the words closes.
+    pub ends: Vec<i32>,
+    pub coprocesses: Vec<crate::bash::Coprocess>,
+    /// How many commands this shell read, for the prompt.
+    pub entries: usize,
+    /// The command that runs, for `BASH_COMMAND`.
+    pub running: Option<Rc<[u8]>>,
+    /// Whether the action for DEBUG has run for the command that a child of
+    /// a pipeline starts with.
+    pub announced: bool,
+    /// Whether this process was started for the command that it runs next.
+    pub starts: bool,
+    /// The status from before the last `return`.
+    pub before_return: i32,
+    /// The last word of the last command, for `$_`.
+    pub last_word: Bytes,
+    /// `$0`.
+    pub name: Bytes,
+    /// What a message names: the script, or the file that `.` reads.
+    pub source: Bytes,
+    pub line: usize,
+    /// The line that the action of a trap such as ERR is for.
+    pub fixed_line: Option<usize>,
+    pub parameters: Vec<Bytes>,
+    pub variables: HashMap<Bytes, Variable>,
+    /// Environment entries that are not variables, which pass through.
+    pub foreign: Vec<CString>,
+    pub functions: HashMap<Bytes, Function>,
+    pub aliases: BTreeMap<Bytes, Bytes>,
+    pub options: Options,
+    pub status: i32,
+    pub pid: u32,
+    pub background: Option<i32>,
+    pub jobs: Jobs,
+    /// Whether this process gives each job a group. `set -m` stays on in a
+    /// subshell, which does not.
+    pub control: bool,
+    pub terminal: Terminal,
+    /// The source of the pipeline that runs, which names its job.
+    pub text: Rc<[u8]>,
+    pub traps: Traps,
+    /// Inside a trap's action, the status from before it and the value that
+    /// `returns` had.
+    pub trapped: Option<(i32, usize)>,
+    /// What a signal asked for while the shell read a line.
+    pub unwind: Option<Unwind>,
+    pub editing: Editing,
+    /// The status of the last command substitution in this command.
+    pub substituted: Option<i32>,
+    /// Remembered command paths and their use counts.
+    pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
+    numbers: RefCell<Localized<Numbers>>,
+    times: RefCell<Localized<Times>>,
+    pub saved: Vec<Saved>,
+    /// The files that commands come from, the innermost last.
+    pub scripts: Vec<Script>,
+    /// Where in `saved` a command's own redirections start, while its
+    /// assignments are traced to the standard error from before them.
+    pub trace_scope: Option<usize>,
+    /// `exec` without a command makes its redirections permanent.
+    pub keeps_redirects: bool,
+    pub loops: usize,
+    /// Functions and `.` scripts, where `return` works.
+    pub returns: usize,
+    /// The functions that run, the innermost last.
+    pub frames: Vec<Frame>,
+    /// What to put back after the commands that run with assignments of their
+    /// own. `local` takes the entries whose names it makes local.
+    pub temporary: Vec<Option<(Bytes, Option<Variable>)>>,
+    /// Whether `set -e` is ignored, as in a condition.
+    pub guarded: bool,
+    /// Whether that was so when `eval` or `.` started. Then an error in its
+    /// commands does not end the shell either.
+    pub excused: bool,
+    pub interactive: bool,
+    /// Still true in an interactive shell's children, whose messages name no
+    /// line.
+    pub session: bool,
+    /// `-c`, for the `$-` flags and the trace depth.
+    pub from_string: bool,
+    /// Whether this is a subshell of more than one command, whose status
+    /// after an error does not depend on `from_string`.
+    pub nested: bool,
+    pub from_stdin: bool,
+    /// How many times a trace repeats the first character of `PS4`.
+    pub levels: usize,
+    /// The descriptor that `BASH_XTRACEFD` names, if it is not standard error.
+    trace_file: Option<i32>,
+    /// Whether this is a command substitution, which does not say how its
+    /// commands died.
+    pub captured: bool,
+    /// How many turns of loops and commands of scripts there were.
+    pub turns: u64,
+    /// The last regular expression of `[[`, with whether case matters.
+    pub regex: Option<((Bytes, Charset, bool), bu_regex::Regex)>,
+    /// The `OPTIND` that `getopts` left, and its place within a word.
+    pub getopts: (Bytes, usize),
+    stack: (usize, usize),
+}
+
+/// The address of a local variable, for the depth of the stack.
+#[inline(never)]
+fn stack_address() -> usize {
+    let local = 0_u8;
+    std::hint::black_box(&local) as *const u8 as usize
+}
+
+impl Shell {
+    pub fn new(program: &'static Program, name: Bytes, parameters: Vec<Bytes>) -> Self {
+        // Leave room below the deepest level for the system calls it makes.
+        let stack = sys::limit(Limit::Stack)
+            .ok()
+            .and_then(|[soft, _]| soft)
+            .map_or(8 << 20, |soft| soft.min(8 << 20)) as usize;
+        let mut options = [false; OPTIONS.len()];
+        options[Opt::HashAll as usize] = true;
+        options[Opt::BraceExpand as usize] = program.bash;
+        options[Opt::Comments as usize] = program.bash;
+        let pid = std::process::id();
+        Self {
+            program,
+            bash: program.bash,
+            toggles: Toggles::default(),
+            statuses: vec![0],
+            random: Cell::new(first_random(pid)),
+            started: (Instant::now(), 0),
+            born: crate::prompt::now(),
+            subshells: 0,
+            calls: Vec::new(),
+            compounds: Vec::new(),
+            ends: Vec::new(),
+            coprocesses: Vec::new(),
+            entries: 0,
+            running: None,
+            announced: false,
+            starts: false,
+            before_return: 0,
+            last_word: Bytes::new(),
+            source: name.clone(),
+            name,
+            line: 0,
+            fixed_line: None,
+            parameters,
+            variables: HashMap::new(),
+            foreign: Vec::new(),
+            functions: HashMap::new(),
+            aliases: BTreeMap::new(),
+            options,
+            status: 0,
+            pid,
+            background: None,
+            jobs: Jobs::default(),
+            control: false,
+            terminal: Terminal::default(),
+            text: Rc::default(),
+            traps: Traps::default(),
+            trapped: None,
+            unwind: None,
+            editing: Editing::default(),
+            substituted: None,
+            hashed: BTreeMap::new(),
+            numbers: Default::default(),
+            times: Default::default(),
+            saved: Vec::new(),
+            scripts: Vec::new(),
+            trace_scope: None,
+            keeps_redirects: false,
+            loops: 0,
+            returns: 0,
+            frames: Vec::new(),
+            temporary: Vec::new(),
+            guarded: false,
+            excused: false,
+            interactive: false,
+            session: false,
+            from_string: false,
+            nested: false,
+            from_stdin: false,
+            levels: 0,
+            trace_file: None,
+            captured: false,
+            turns: 0,
+            regex: None,
+            getopts: (Vec::new(), 0),
+            stack: (stack_address(), stack / 4 * 3),
+        }
+    }
+
+    pub fn option(&self, option: Opt) -> bool {
+        self.options[option as usize]
+    }
+    pub fn is_set(&self, index: usize) -> bool {
+        self.options[index]
+    }
+    pub fn set_option(&mut self, index: usize, on: bool) {
+        self.options[index] = on;
+    }
+
+    /// The options that this shell has.
+    pub fn known_options(&self) -> &'static [(u8, &'static str)] {
+        if self.bash {
+            &OPTIONS
+        } else {
+            &OPTIONS[..POSIX_OPTIONS]
+        }
+    }
+
+    /// Whether the shell differs from POSIX where bash does.
+    pub fn lenient(&self) -> bool {
+        self.bash && !self.option(Opt::Posix)
+    }
+
+    /// The value of `SECONDS`.
+    pub fn seconds(&self) -> i64 {
+        let (start, first) = self.started;
+        first.wrapping_add(start.elapsed().as_secs() as i64)
+    }
+    pub fn start_seconds(&mut self, value: i64) {
+        self.started = (Instant::now(), value);
+    }
+
+    /// The functions and files that run, the innermost first.
+    pub fn call_names(&self) -> Vec<Bytes> {
+        let inside = self.calls.iter().any(|call| call.name != b"source");
+        if !inside {
+            return Vec::new();
+        }
+        self.all_call_names()
+    }
+    pub fn all_call_names(&self) -> Vec<Bytes> {
+        self.calls_with(|call| call.name.clone(), b"main".to_vec())
+    }
+    pub fn call_sources(&self) -> Vec<Bytes> {
+        self.calls_with(|call| call.file.to_vec(), self.name.clone())
+    }
+    pub fn call_lines(&self) -> Vec<Bytes> {
+        self.calls_with(|call| call.line.to_string().into(), b"0".to_vec())
+    }
+    /// The calls, and the script itself if there is one.
+    fn calls_with(&self, get: impl Fn(&Call) -> Bytes, script: Bytes) -> Vec<Bytes> {
+        let own = !self.from_string && !self.from_stdin;
+        let calls = self.calls.iter().rev().map(get);
+        calls.chain(own.then_some(script)).collect()
+    }
+
+    /// The file that commands are from now.
+    pub fn file(&self) -> Rc<[u8]> {
+        match self.calls.last() {
+            Some(call) => call.file.clone(),
+            None if self.from_string => (*b"environment").into(),
+            None if self.from_stdin => (*b"main").into(),
+            None => self.name[..].into(),
+        }
+    }
+
+    /// The value of `$-`.
+    pub fn flags(&self) -> Bytes {
+        let mut flags: Bytes = OPTIONS
+            .into_iter()
+            .zip(self.options)
+            .filter(|((letter, _), on)| *on && *letter != 0)
+            .map(|((letter, _), _)| letter)
+            .collect();
+        flags.extend(self.interactive.then_some(b'i'));
+        flags.sort_unstable_by_key(|letter| (letter.is_ascii_uppercase(), *letter));
+        flags.extend(self.from_string.then_some(b'c'));
+        flags.extend(self.from_stdin.then_some(b's'));
+        flags
+    }
+
+    /// Import the environment and set the variables a shell starts with.
+    pub fn start_environment(&mut self) {
+        use std::os::unix::ffi::OsStringExt;
+        for (name, value) in std::env::vars_os() {
+            let (name, value) = (name.into_vec(), value.into_vec());
+            if is_name(&name) {
+                let variable = Variable {
+                    export: true,
+                    ..Variable::new(value)
+                };
+                self.variables.insert(name, variable);
+            } else if !self.import_function(&name, &value) {
+                self.refuse_function(&name, &value);
+                self.foreign
+                    .extend(CString::new([&name[..], b"=", &value].concat()));
+            }
+        }
+        self.set_startup_variables();
+    }
+
+    /// Set the variables that a shell starts with.
+    pub fn set_startup_variables(&mut self) {
+        let (real, effective) = bu_sys::user_ids();
+        let prompt: &[u8] = match effective {
+            _ if self.bash => b"\\s-\\v\\$ ",
+            0 => b"# ",
+            _ => b"$ ",
+        };
+        self.set_default("IFS", b" \t\n");
+        self.set_default("OPTIND", b"1");
+        self.variable(b"OPTIND").integer = self.bash;
+        if !self.variables.contains_key(&b"PATH"[..]) {
+            // That of bash has the current directory too, where anyone could
+            // have put a program.
+            let path: &[u8] = if self.bash {
+                b"/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
+            } else {
+                crate::builtins::STANDARD_PATH
+            };
+            self.set_default("PATH", path);
+        }
+        self.set_default("PPID", sys::parent_id().to_string().as_bytes());
+        // Scripts test PS1 to see whether a user is there.
+        let prompts = [("PS4", &b"+ "[..]), ("PS1", prompt), ("PS2", b"> ")];
+        let count = if self.interactive { prompts.len() } else { 1 };
+        for (name, value) in &prompts[..count] {
+            // A raised privilege must not run text from the environment. A
+            // program that raised its own can have both numbers of root, so
+            // root never takes the prompt of a trace from there.
+            let raised = real != effective || effective == 0 && *name == "PS4";
+            if raised || self.value(name.as_bytes()).is_none() {
+                self.variable(name.as_bytes()).value = Value::Text(value.to_vec());
+            }
+        }
+        if self.bash {
+            self.set_bash_variables();
+        }
+        // Keep an inherited PWD that names this directory without dots.
+        let inherited = self.value(b"PWD").filter(|pwd| is_current(pwd));
+        let pwd = inherited.or_else(|| {
+            use std::os::unix::ffi::OsStringExt;
+            Some(std::env::current_dir().ok()?.into_os_string().into_vec())
+        });
+        match pwd {
+            Some(pwd) => {
+                let variable = self.variable(b"PWD");
+                variable.value = Value::Text(pwd);
+                variable.export = true;
+            }
+            None => drop(self.variables.remove(&b"PWD"[..])),
+        }
+    }
+
+    pub fn set_default(&mut self, name: &str, value: &[u8]) {
+        let variable = Variable::new(value.to_vec());
+        self.variables.insert(name.into(), variable);
+    }
+
+    pub fn variable(&mut self, name: &[u8]) -> &mut Variable {
+        self.variables.entry(name.to_vec()).or_default()
+    }
+
+    /// What a locale says, by the variables of the shell itself. CATEGORY is
+    /// the variable of it, and LOAD reads the files.
+    fn localized<T>(
+        &self,
+        kept: &RefCell<Localized<T>>,
+        category: &str,
+        load: impl Fn(&bu_nls::Variables) -> T,
+    ) -> Rc<T> {
+        let get = |name: &str| {
+            let value = self.variables.get(name.as_bytes())?.text()?;
+            Some(OsStr::from_bytes(value).to_owned())
+        };
+        let names = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"].map(get);
+        let mut kept = kept.borrow_mut();
+        match &*kept {
+            Some((of, value)) if *of == names => value.clone(),
+            _ => {
+                let value = Rc::new(load(&get));
+                *kept = Some((names, value.clone()));
+                value
+            }
+        }
+    }
+
+    /// How numbers are written.
+    pub fn numbers(&self) -> Rc<Numbers> {
+        self.localized(&self.numbers, "LC_NUMERIC", Numbers::of)
+    }
+
+    /// The names and the formats of dates.
+    pub fn times(&self) -> Rc<Times> {
+        self.localized(&self.times, "LC_TIME", Times::of)
+    }
+
+    /// What a character is, by the variables of the shell itself.
+    pub fn charset(&self) -> Charset {
+        Charset::named(|name| self.variables.get(name.as_bytes())?.text())
+    }
+
+    /// The status of an error that ends the shell. Where bash is lenient it
+    /// ends the line, but after `set -e` the shell, also in a condition.
+    pub fn abort(&mut self) -> Unwind {
+        let ends = self.lenient() && self.option(Opt::ErrExit) && !self.excused;
+        match self.discard() {
+            Unwind::Discard if ends => Unwind::Exit,
+            unwind => unwind,
+        }
+    }
+
+    /// The same for an error that `set -e` does not watch, such as one of
+    /// arithmetic.
+    pub fn discard(&mut self) -> Unwind {
+        // The reference reports 127 for `-c`, which here means only that a
+        // command was not found.
+        self.status = 1;
+        if self.lenient() {
+            Unwind::Discard
+        } else {
+            Unwind::Abort
+        }
+    }
+
+    /// Go on after an error whose message is written, unless `set -e` ends
+    /// the shell.
+    pub fn pass_error(&mut self) -> Flow {
+        let status = self.status;
+        match self.abort() {
+            Unwind::Exit => Err(Unwind::Exit),
+            _ => {
+                self.status = status;
+                Ok(())
+            }
+        }
+    }
+
+    /// The same for `${name?}` and `set -u`, which end a script of bash too.
+    pub fn fail_expansion(&mut self) -> Unwind {
+        let unwind = self.abort();
+        if self.lenient() && !self.interactive {
+            let first = self.from_string && !self.nested;
+            self.status = if first { 127 } else { 1 };
+            return Unwind::Exit;
+        }
+        unwind
+    }
+
+    /// Write a message to standard error, naming the script and line.
+    pub fn error(&self, message: &[u8]) {
+        self.error_text(&self.located(message));
+    }
+
+    /// A message with the name of the script and the line.
+    pub fn located(&self, message: &[u8]) -> Bytes {
+        let mut text = self.source.clone();
+        if !self.session {
+            text.extend(format!(": line {}", self.line).as_bytes());
+        }
+        text.extend(b": ");
+        text.extend(message);
+        text.push(b'\n');
+        text
+    }
+
+    pub fn error_text(&self, text: &[u8]) {
+        // A failure of standard error itself cannot be reported there.
+        let _ = write_all(2, text);
+    }
+
+    pub fn error_about(&self, subject: &[u8], reason: &str) {
+        self.error(&[subject, b": ", reason.as_bytes()].concat());
+    }
+
+    /// Show a command for `set -x`, after the expanded `PS4`.
+    pub fn trace(&mut self, words: &[u8]) -> Flow {
+        let status = self.status;
+        self.set_option(Opt::XTrace as usize, false);
+        let prompt = self.value(b"PS4").unwrap_or_default();
+        let prompt = if self.bash {
+            self.expand_shown_prompt(prompt)
+        } else {
+            self.expand_prompt(prompt)
+        };
+        self.set_option(Opt::XTrace as usize, true);
+        self.status = status;
+        let mut text = prompt?;
+        // The reference repeats the first character for each level.
+        if let Some(&first) = text.first() {
+            text.splice(0..0, std::iter::repeat_n(first, self.levels));
+        }
+        text.extend(words);
+        text.push(b'\n');
+        match self.trace_file {
+            // As in `error_text`, a failure cannot be reported.
+            Some(file) => drop(write_all(file, &text)),
+            None => self.outer_error_text(&text),
+        }
+        Ok(())
+    }
+
+    /// Follow a new value of `BASH_XTRACEFD`, or its end.
+    pub fn move_trace(&mut self, value: Option<&[u8]>) {
+        let value = value.filter(|value| !value.is_empty());
+        let file = value.and_then(|value| std::str::from_utf8(value).ok()?.parse().ok());
+        if file.is_some() && file == self.trace_file {
+            return;
+        }
+        let open = |file: &i32| *file >= 0 && bu_sys::shell::access(*file).is_ok();
+        let file = file.filter(open);
+        if let (Some(value), None) = (value, file) {
+            let name = [b"BASH_XTRACEFD: ", value].concat();
+            self.error_about(&name, "invalid value for trace file descriptor");
+            return;
+        }
+        // Standard error has a way of its own.
+        let new = file.filter(|file| *file != 2);
+        // bash(1): the old one is closed.
+        if let Some(old) = std::mem::replace(&mut self.trace_file, new) {
+            bu_sys::shell::close(old);
+        }
+    }
+
+    /// Write to the standard error that the command itself does not have, if
+    /// it has redirections.
+    pub fn outer_error_text(&self, text: &[u8]) {
+        let own = self.trace_scope.and_then(|scope| self.saved.get(scope..));
+        match own.and_then(|own| own.iter().find(|saved| saved.fd == 2)) {
+            // As in `error_text`, a failure cannot be reported.
+            Some(Saved { copy, .. }) => drop(copy.map(|copy| write_all(copy, text))),
+            None => self.error_text(text),
+        }
+    }
+
+    pub fn trace_words(&mut self, words: &[Bytes]) -> Flow {
+        let mut text = Vec::new();
+        for (i, word) in words.iter().enumerate() {
+            if i > 0 {
+                text.push(b' ');
+            }
+            // The elements of an array have a trace of their own.
+            let name = word.split(|&b| b == 0).next();
+            text.extend(self.traced(name.unwrap_or(word)));
+        }
+        self.trace(&text)
+    }
+
+    /// Text as a word that reads back as the same. Only psh leaves control
+    /// characters as they are.
+    pub fn quoted(&self, text: &[u8]) -> Bytes {
+        if self.lenient() && quote::has_controls(text, self.charset()) {
+            return quote::ansi(text, self.charset());
+        }
+        quote::word(text)
+    }
+
+    /// The same for a trace, where a word that needs quotes anyway shows its
+    /// control characters as they are.
+    fn traced(&self, text: &[u8]) -> Bytes {
+        if quote::is_plain(text) {
+            self.quoted(text)
+        } else {
+            quote::single(text)
+        }
+    }
+
+    /// The value of an assignment for a trace. In bash nothing stands for an
+    /// empty one.
+    pub fn assigned(&self, text: &[u8]) -> Bytes {
+        if text.is_empty() && self.bash {
+            return Bytes::new();
+        }
+        self.traced(text)
+    }
+
+    /// Close the shell's own descriptors, which only this process needs.
+    pub fn close_own(&mut self) {
+        for saved in std::mem::take(&mut self.saved) {
+            if let Some(copy) = saved.copy {
+                sys::close(copy);
+            }
+        }
+        self.scripts.clear();
+    }
+
+    /// Become the copy that runs a subshell. With `muted`, the keyboard does
+    /// not reach it.
+    pub fn enter_child(&mut self, muted: bool) {
+        // A copy of a pipe's end would keep its reader waiting.
+        self.close_own();
+        let coprocesses = std::mem::take(&mut self.coprocesses);
+        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
+            sys::close(fd);
+        }
+        self.trace_scope = None;
+        let kept = self.kept_traps(false);
+        self.traps.enter_child(muted, &kept);
+        self.interactive = false;
+        self.control = false;
+        self.terminal = Terminal::default();
+        self.jobs.inherited = true;
+        self.loops = 0;
+        self.trapped = None;
+        self.subshells += 1;
+        self.random.set(first_random(std::process::id()));
+    }
+
+    /// Close the ends of pipes to process substitutions that came since.
+    pub fn close_ends(&mut self, since: usize) {
+        for fd in self.ends.drain(since..) {
+            sys::close(fd);
+        }
+    }
+}
+
+/// Where a shell's random numbers start. They only need to differ between
+/// processes, and `SRANDOM` has the numbers that nobody can guess.
+fn first_random(pid: u32) -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.unwrap_or_default();
+    (now.as_micros() as u64 ^ u64::from(pid) << 16) % 0x7fff_fffe + 1
+}
+
+/// Whether an absolute path without dot components is the current directory.
+pub fn is_current(pwd: &[u8]) -> bool {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(pwd));
+    let plain = pwd.starts_with(b"/")
+        && !pwd
+            .split(|&b| b == b'/')
+            .any(|part| part == b"." || part == b"..");
+    let id = |path| std::fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+    plain && id(path).is_some_and(|own| Some(own) == id(std::path::Path::new(".")))
+}
+
+/// The shell's number for how a child ended.
+pub fn exit_status(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    status
+        .code()
+        .or_else(|| status.signal().map(|signal| 128 + signal))
+        .unwrap_or(1)
+}
+
+pub fn write_all(fd: i32, text: &[u8]) -> io::Result<()> {
+    struct Number(i32);
+    impl Write for Number {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            sys::write(self.0, bytes)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    Number(fd).write_all(text)
+}
+
+impl Shell {
+    /// Act on signals that interrupted the reading of a command. An error
+    /// means that the command is not wanted any more, and `unwind` says why.
+    pub fn attend(&mut self) -> io::Result<()> {
+        let interrupt = self.interactive && self.traps.interrupting() == Some(SIGINT);
+        if interrupt && self.traps.traps_interrupt() {
+            self.error_text(b"\n");
+        }
+        let result = self.run_traps();
+        self.unwind = match result {
+            Err(unwind) => Some(unwind),
+            Ok(()) => interrupt.then_some(Unwind::Interrupt),
+        };
+        match self.unwind {
+            Some(_) => Err(io::ErrorKind::Interrupted.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// The expanded prompt. One that cannot be expanded must not end the
+    /// session.
+    pub fn prompt(&mut self, first: bool) -> Bytes {
+        let prompt = self.value(if first { b"PS1" } else { b"PS2" });
+        let prompt = prompt.unwrap_or_default();
+        let prompt = if self.bash {
+            self.expand_shown_prompt(prompt)
+        } else {
+            self.expand_prompt(prompt)
+        };
+        let prompt = prompt.unwrap_or_default();
+        if first && !self.lenient() && prompt.contains(&b'!') {
+            return self.number_prompt(&prompt);
+        }
+        prompt
+    }
+
+    /// Replace `!` with the number of the next command, and `!!` with `!`.
+    /// POSIX lets this come after the other expansions, so that a command in
+    /// the prompt can use `!`.
+    fn number_prompt(&mut self, prompt: &[u8]) -> Bytes {
+        self.open_history();
+        let number = self.history().numbers().end.to_string();
+        let mut out = Vec::new();
+        let mut bytes = prompt.iter().copied().peekable();
+        while let Some(b) = bytes.next() {
+            if b == b'!' && bytes.next_if_eq(&b'!').is_none() {
+                out.extend(number.as_bytes());
+            } else {
+                out.push(b);
+            }
+        }
+        out
+    }
+
+    /// Read a line that the terminal edits, if there is one.
+    fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+        let notify = first && self.notifies();
+        if notify {
+            self.traps.watch_children();
+        }
+        let mut prompts = self.interactive;
+        loop {
+            if prompts {
+                if first {
+                    self.notify();
+                }
+                let prompt = self.prompt(first);
+                self.error_text(&prompt);
+            }
+            let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
+            match line {
+                Ok((line, _)) => return Ok((!line.is_empty()).then_some(line)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+            self.attend()?;
+            let news = if notify { self.news() } else { Bytes::new() };
+            prompts = !news.is_empty();
+            if prompts {
+                self.error_text(&[b"\n", &news[..]].concat());
+            }
+        }
+    }
+}
+
+impl Host for Shell {
+    fn dialect(&self) -> Dialect {
+        Dialect {
+            bash: self.bash,
+            groups: self.toggles.is(Toggle::ExtGlob),
+            braces: self.option(Opt::BraceExpand),
+            tildes: self.lenient(),
+            charset: self.charset(),
+        }
+    }
+
+    fn alias(&self, name: &[u8]) -> Option<Bytes> {
+        if self.lenient() && !self.toggles.is(Toggle::ExpandAliases) {
+            return None;
+        }
+        self.aliases.get(name).cloned()
+    }
+
+    fn read_line(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+        if self.interactive && self.edits() {
+            self.edit_line(first)
+        } else {
+            self.read_plain(first)
+        }
+    }
+
+    fn read_script(&mut self) -> io::Result<Option<Bytes>> {
+        self.script_line()
+    }
+
+    fn line_read(&mut self, line: &[u8]) {
+        if self.option(Opt::Verbose) {
+            self.error_text(line);
+        }
+    }
+
+    fn is_saved(&self, lines: &[u8]) -> bool {
+        let command = lines.strip_suffix(b"\n").unwrap_or(lines);
+        let history = self.history();
+        let mut numbers = history.numbers();
+        command.contains(&b'\n') && numbers.any(|n| history.command_at(n) == Some(command))
+    }
+
+    fn warn(&mut self, line: usize, message: &[u8]) {
+        let line = std::mem::replace(&mut self.line, line);
+        self.error(message);
+        self.line = line;
+    }
+
+    fn deep(&self) -> bool {
+        self.stack.0.abs_diff(stack_address()) > self.stack.1
+    }
+}
+
+/// Why a read ended.
+#[derive(Clone, Copy, PartialEq)]
+pub enum End {
+    Delimiter,
+    File,
+    /// There is no room for more.
+    Full,
+    Time,
+}
+
+/// Read through a delimiter and report whether it was there. A command that
+/// shares the descriptor gets the bytes after it. A signal ends the read if
+/// `stops` says so.
+pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
+    let (line, end) = read_part(delimiter, usize::MAX, None, stops)?;
+    Ok((line, end == End::Delimiter))
+}
+
+/// `read_until` with a limit in bytes and one in time. What comes after the
+/// deadline stays for the next reader.
+pub fn read_part(
+    delimiter: u8,
+    most: usize,
+    deadline: Option<Instant>,
+    stops: impl Fn() -> bool,
+) -> io::Result<(Bytes, End)> {
+    let mut line = Vec::new();
+    let seekable = sys::seek_back(0, 0).is_ok();
+    // Regular files need no readiness wait. In particular, Breenix procfs
+    // omits POLLIN at EOF, and a duplicate has its own file position.
+    let regular = deadline.is_some()
+        && std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?)
+            .metadata()
+            .is_ok_and(|m| m.is_file());
+    let limit = deadline
+        .filter(|_| !regular)
+        .map(|deadline| TimeLimit::new(io::stdin().as_fd(), deadline))
+        .transpose()?;
+    let stops = || stops() || limit.as_ref().is_some_and(TimeLimit::interrupted);
+    while line.len() < most {
+        let mut buffer = [0; 512];
+        let want = if seekable { buffer.len() } else { 1 };
+        let want = want.min(most - line.len());
+        let part = &mut buffer[..want];
+        let read = if let Some(limit) = &limit {
+            if limit.interrupted() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let Some(left) = limit.left() else {
+                return Ok((line, End::Time));
+            };
+            // A trap interrupts a wait, but must not split a ready line.
+            let pending = stops();
+            let wait = if pending { Duration::ZERO } else { left };
+            match poll_input(Some(io::stdin().as_fd()), wait) {
+                // The wait can end late, with input that came after the time.
+                Ok(true) if limit.left().is_some() => limit.read(part),
+                Ok(false) if pending => return Err(io::ErrorKind::Interrupted.into()),
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => Err(error),
+            }
+        } else if deadline.is_some_and(|end| Instant::now() >= end) {
+            return Ok((line, End::Time));
+        } else {
+            sys::read(0, part)
+        };
+        let count = match read {
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted && !stops() => continue,
+            Err(error) => return Err(error),
+        };
+        if count == 0 {
+            return Ok((line, End::File));
+        }
+        let end = buffer[..count].iter().position(|&b| b == delimiter);
+        if let Some(end) = end {
+            line.extend(&buffer[..=end]);
+            if end + 1 < count {
+                sys::seek_back(0, count - end - 1)?;
+            }
+            return Ok((line, End::Delimiter));
+        }
+        line.extend(&buffer[..count]);
+    }
+    Ok((line, End::Full))
+}

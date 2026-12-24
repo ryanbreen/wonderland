@@ -1,0 +1,25 @@
+{prog}: line 2: no match: /none/*.x
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: a[]: bad array subscript
+{prog}: line 2: a[-5]: bad array subscript
+{prog}: line 2: a: bad array subscript
+{prog}: line 2: a b: invalid variable name
+{prog}: line 2: ${r@Z}: bad substitution
+{prog}: line 2: ${r!}: bad substitution
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: 1/0: division by 0 (error token is "0")
+{prog}: line 2: ((: 1/0: division by 0 (error token is "0")
+{prog}: line 2: -9: substring expression < 0
+{prog}: line 2: let: 1/0: division by 0 (error token is "0")
+{prog}: line 2: declare: r: readonly variable
+{prog}: line 2: unset: r: cannot unset: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 2: r: readonly variable
+{prog}: line 1: r: readonly variable
+{prog}: line 1: r: readonly variable

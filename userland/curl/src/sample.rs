@@ -35,6 +35,7 @@ const NOTE: &str = "
 
 ";
 /// The size of a buffer that a transfer reads into, unless --limit-rate is slower.
+const JAR: &str = "COOKIEJAR";
 const BUFFER: u64 = 102_400;
 /// How far a transfer came before anything went to a server.
 #[derive(Clone, Copy, PartialEq)]
@@ -477,7 +478,7 @@ const WEB: &[Setting] = &[
         let files = o.all("cookie").filter(|own| !own.contains(&b'='));
         Texts(files.map(<[u8]>::to_vec).collect())
     }),
-    ("COOKIEJAR", |o, _| text(o, "cookie-jar")),
+    (JAR, |o, _| text(o, "cookie-jar")),
     ("COOKIESESSION", |o, _| on(o, "junk-session-cookies")),
 ];
 const FTP: &[Setting] = &[
@@ -771,6 +772,8 @@ struct Code {
     forms: usize,
     /// The settings that the handle has by now.
     held: BTreeSet<&'static str>,
+    /// The call that names the file of --cookie-jar.
+    jar: Vec<u8>,
     /// Whether the program transfers anything.
     runs: bool,
 }
@@ -992,12 +995,28 @@ impl Code {
         // The handle would keep what only a transfer before this one asked for, such as its
         // body. The reference lets it.
         if case.runs > 0 && !self.held.is_subset(&own) {
-            self.calls.extend(b"  curl_easy_reset(hnd);\n");
+            let store = |own: &BTreeSet<_>| own.contains(JAR) || own.contains("COOKIEFILE");
+            // A reset keeps the cookies and forgets where they go. So a transfer without
+            // cookies has a handle of its own, and any other one says it again.
+            let ends = store(&self.held) && !store(&own);
+            self.calls.extend(match ends {
+                true => &b"  curl_easy_cleanup(hnd);\n  hnd = curl_easy_init();\n"[..],
+                false => b"  curl_easy_reset(hnd);\n",
+            });
+            let kept = !ends && self.held.contains(JAR) && !own.contains(JAR);
             self.held.clear();
+            if kept {
+                self.calls.extend(&self.jar);
+                self.held.insert(JAR);
+            }
         }
         self.held.extend(own);
         for (name, value) in settings {
+            let start = self.calls.len();
             self.set(name, value, opts);
+            if name == JAR {
+                self.jar = self.calls[start..].to_vec();
+            }
         }
         self.runs |= case.runs > 0;
         for run in 0..case.runs {

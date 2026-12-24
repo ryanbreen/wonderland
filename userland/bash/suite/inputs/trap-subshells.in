@@ -1,0 +1,1 @@
+trap 'echo ex' EXIT; trap 'echo usr' USR1; trap 'echo err' ERR; (trap); (echo in); (trap 'echo sub' EXIT; false; echo z); x=$(trap); echo "$x"; (false); set -E; (false); f() { false; }; f; set +E; f; kill -USR1 $BASHPID; (kill -USR1 $BASHPID; echo alive); kill -l $?

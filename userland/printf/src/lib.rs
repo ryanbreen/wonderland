@@ -11,6 +11,7 @@ use std::{
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
+    rc::Rc,
 };
 
 const DIAG: Diagnostics<'static> = Diagnostics("printf");
@@ -51,6 +52,23 @@ fn position(input: &mut &[u8]) -> io::Result<Option<usize>> {
     Ok(None)
 }
 
+/// What a shell has for its built-in.
+pub struct Shell<'a> {
+    /// That of the variables of the shell.
+    pub charset: Charset,
+    pub numbers: Rc<Numbers>,
+    pub bash: Option<Bash<'a>>,
+}
+
+/// What only the built-in of bash has. It also has `%(format)T` and `%Q`.
+pub struct Bash<'a> {
+    /// A time in seconds, in a format of strftime(3). The time -1 is now, and
+    /// -2 is when the shell started.
+    pub time: &'a dyn Fn(i64, &str) -> Vec<u8>,
+    /// Write a message.
+    pub report: &'a dyn Fn(&str),
+}
+
 // Separate counters allow an explicit index and a sequential conversion
 // in the same pass. A new pass starts after the highest referenced value.
 struct Arguments<'a> {
@@ -59,6 +77,7 @@ struct Arguments<'a> {
     used: usize,
     failed: bool,
     shell: bool,
+    bash: Option<&'a Bash<'a>>,
     charset: Charset,
     numbers: &'a Numbers,
 }
@@ -131,15 +150,32 @@ impl<'a> Arguments<'a> {
         } else {
             return value;
         };
-        self.failed = true;
-        DIAG.error(
-            format_args!(
-                "{}: {reason}",
-                String::from_utf8(Style::Locale.quote_in(bytes, self.charset))
-                    .expect("locale quoting escapes invalid bytes")
-            ),
-            1,
-        );
+        if let Some(bash) = self.bash {
+            let shown = String::from_utf8_lossy(bytes);
+            if value.is_empty() {
+                (bash.report)(&format!("warning: {shown}: {reason}"));
+            } else if !bytes.is_empty() {
+                self.failed = true;
+                let digits = text.trim_start_matches(['+', '-']);
+                let kind = match digits.as_bytes() {
+                    _ if n == 0 || !"diouxX".contains(kind) => "",
+                    [b'0', b'x' | b'X', ..] => "hex ",
+                    [b'0', ..] => "octal ",
+                    _ => "",
+                };
+                (bash.report)(&format!("{shown}: invalid {kind}number"));
+            }
+        } else {
+            self.failed = true;
+            DIAG.error(
+                format_args!(
+                    "{}: {reason}",
+                    String::from_utf8(Style::Locale.quote_in(bytes, self.charset))
+                        .expect("locale quoting escapes invalid bytes")
+                ),
+                1,
+            );
+        }
         if value.is_empty() {
             if !matches!(kind, 'd' | 'i') {
                 return u64::MAX.to_string();
@@ -167,9 +203,48 @@ impl<'a> Arguments<'a> {
         }
     }
 
+    /// The rest of `%(format)T`, after the parenthesis. Without its end,
+    /// there is a warning, and it is text like any other.
+    fn time(
+        &mut self,
+        bash: &Bash,
+        input: &mut &[u8],
+        index: Option<usize>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let mut depth = 0;
+        let end = input.iter().position(|b| {
+            depth += i32::from(*b == b'(') - i32::from(*b == b')');
+            depth < 0
+        });
+        let after = end.and_then(|end| input.get(end + 1));
+        let Some(end) = end.filter(|_| after == Some(&b'T')) else {
+            let shown = after.map_or(String::new(), |&b| char::from(b).to_string());
+            (bash.report)(&format!(
+                "warning: `{shown}': invalid time format specification"
+            ));
+            return Ok(None);
+        };
+        let format = String::from_utf8_lossy(&input[..end]);
+        *input = &input[end + 2..];
+        let next = index.unwrap_or(self.next);
+        let time = if next < self.values.len() {
+            self.numeric(index, 'd').parse().unwrap_or(-1)
+        } else {
+            self.get(index);
+            -1
+        };
+        Ok(Some((bash.time)(time, &format)))
+    }
+
     fn field(&mut self, out: &mut impl Write, input: &mut &[u8]) -> io::Result<bool> {
         let original = *input;
-        let index = position(input)?;
+        let index = match position(input)? {
+            // The built-in of bash has no `%2$s`.
+            Some(_) if self.bash.is_some() => {
+                return Err(invalid("`$': invalid format character"));
+            }
+            index => index,
+        };
         let mut flags = String::new();
         while let Some((&flag, rest)) = input.split_first() {
             if !b"#0-+ '".contains(&flag) {
@@ -189,6 +264,17 @@ impl<'a> Arguments<'a> {
         } else {
             None
         };
+        if let (Some(rest), Some(bash)) = (input.strip_prefix(b"("), self.bash) {
+            *input = rest;
+            let Some(mut data) = self.time(bash, input, index)? else {
+                out.write_all(b"%")?;
+                out.write_all(&original[..original.len() - rest.len()])?;
+                return Ok(true);
+            };
+            data.truncate(precision.unwrap_or(data.len()));
+            pad(out, &data, width, flags.contains('-'))?;
+            return Ok(true);
+        }
         // All integer conversions already use the widest supported type.
         while input.first().is_some_and(|b| b"hlLjzt".contains(b)) {
             *input = &input[1..];
@@ -199,7 +285,15 @@ impl<'a> Arguments<'a> {
         } else {
             '\0'
         };
+        let bash = self.bash.is_some();
         let bad = || {
+            if bash && kind == '\0' {
+                let spec = String::from_utf8_lossy(original);
+                return invalid(format!("`%{spec}': missing format character"));
+            }
+            if bash {
+                return invalid(format!("`{kind}': invalid format character"));
+            }
             invalid(format!(
                 "%{}: invalid conversion specification",
                 std::str::from_utf8(&original[..original.len() - input.len()])
@@ -225,6 +319,17 @@ impl<'a> Arguments<'a> {
                 let mut data = Vec::new();
                 let result = match self.get(index) {
                     None => Ok(true),
+                    Some(value) if kind == 'b' && bash => {
+                        let report = self.bash.map(|bash| bash.report);
+                        let own = Escapes {
+                            kind: Escaped::Argument,
+                            charset: self.charset,
+                            report,
+                        };
+                        let (text, ended) = own.expand(value);
+                        data = text;
+                        Ok(!ended)
+                    }
                     Some(value) if kind == 'b' => {
                         escape::expand(&mut data, value, Mode::Argument(self.charset))
                     }
@@ -240,6 +345,11 @@ impl<'a> Arguments<'a> {
                 data.truncate(precision.unwrap_or(data.len()));
                 pad(out, &data, width, left)?;
                 return result;
+            }
+            'Q' if bash => {
+                let value = self.get(index).unwrap_or_default();
+                let value = &value[..precision.unwrap_or(value.len()).min(value.len())];
+                pad(out, &backslashes(value, self.charset), width, left)?;
             }
             'c' | 's' => {
                 let value = self.get(index).unwrap_or_default();
@@ -266,6 +376,122 @@ impl<'a> Arguments<'a> {
         }
         Ok(true)
     }
+}
+
+/// Where bash expands an escape. The three differ in a few of them.
+#[derive(Clone, Copy, PartialEq)]
+enum Escaped {
+    Echo,
+    Format,
+    Argument,
+}
+
+struct Escapes<'a> {
+    kind: Escaped,
+    charset: Charset,
+    report: Option<&'a dyn Fn(&str)>,
+}
+
+impl Escapes<'_> {
+    /// Expand the escape after a backslash. True means that `\c` ends the
+    /// output.
+    fn one(&self, out: &mut Vec<u8>, input: &mut &[u8]) -> bool {
+        let Some((&code, rest)) = input.split_first() else {
+            out.push(b'\\');
+            return false;
+        };
+        *input = rest;
+        let mut digits = |base: u32, most: usize| {
+            let digit = |b: &u8| char::from(*b).to_digit(base);
+            let count = input.iter().take(most).map_while(digit).count();
+            let value = input[..count].iter().filter_map(digit);
+            let value = value.fold(0_u32, |value, digit| value.wrapping_mul(base) | digit);
+            *input = &input[count..];
+            (value, count)
+        };
+        let format = self.kind == Escaped::Format;
+        let byte = match code {
+            b'a' => 7,
+            b'b' => 8,
+            b'e' | b'E' => 27,
+            b'f' => 12,
+            b'n' => 10,
+            b'r' => 13,
+            b't' => 9,
+            b'v' => 11,
+            b'\\' => code,
+            b'"' | b'\'' | b'?' if format => code,
+            b'c' if !format => return true,
+            b'0' if !format => digits(8, 3).0 as u8,
+            b'0'..=b'7' if self.kind != Escaped::Echo => {
+                let (value, count) = digits(8, 2);
+                (u32::from(code - b'0') << (3 * count) | value) as u8
+            }
+            b'x' => match digits(16, 2) {
+                (_, 0) => {
+                    if let Some(report) = self.report {
+                        report("missing hex digit for \\x");
+                    }
+                    out.push(b'\\');
+                    code
+                }
+                (value, _) => value as u8,
+            },
+            b'u' | b'U' => {
+                let (value, count) = digits(16, if code == b'u' { 4 } else { 8 });
+                if count == 0 {
+                    if let Some(report) = self.report {
+                        report(&format!("missing unicode digit for \\{}", char::from(code)));
+                    }
+                    out.extend([b'\\', code]);
+                } else {
+                    unicode(out, value, self.charset);
+                }
+                return false;
+            }
+            _ => {
+                out.push(b'\\');
+                code
+            }
+        };
+        out.push(byte);
+        false
+    }
+
+    /// Expand the escapes of a text, up to one that ends the output.
+    fn expand(&self, mut text: &[u8]) -> (Vec<u8>, bool) {
+        let mut out = Vec::with_capacity(text.len());
+        while let Some(n) = text.iter().position(|b| *b == b'\\') {
+            out.extend(&text[..n]);
+            text = &text[n + 1..];
+            if self.one(&mut out, &mut text) {
+                return (out, true);
+            }
+        }
+        out.extend(text);
+        (out, false)
+    }
+}
+
+/// The bytes of a character, or its escape if the locale does not have it.
+pub fn unicode(out: &mut Vec<u8>, value: u32, charset: Charset) {
+    match char::from_u32(value) {
+        Some(c) if c.is_ascii() || charset != Charset::Bytes => {
+            out.extend(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        _ if value <= 0xffff => out.extend(format!("\\u{value:04X}").bytes()),
+        _ => out.extend(format!("\\U{value:08X}").bytes()),
+    }
+}
+
+/// The text of `echo -e` in bash, and whether `\c` ended it.
+pub fn expand_echo(text: &[u8], charset: Charset) -> (Vec<u8>, bool) {
+    let escapes = Escapes {
+        kind: Escaped::Echo,
+        charset,
+        report: None,
+    };
+    escapes.expand(text)
 }
 
 /// Quote text as shells do: a backslash before each character that needs one,
@@ -395,11 +621,13 @@ fn render(
     out: &mut impl Write,
     format: &[u8],
     mut values: &[OsString],
-    shell: bool,
+    own: Option<&Shell>,
     charset: Charset,
     numbers: &Numbers,
 ) -> io::Result<bool> {
     let mut failed = false;
+    let shell = own.is_some();
+    let bash = own.and_then(|own| own.bash.as_ref());
     loop {
         let mut args = Arguments {
             values,
@@ -407,6 +635,7 @@ fn render(
             used: 0,
             failed,
             shell,
+            bash,
             charset,
             numbers,
         };
@@ -418,6 +647,15 @@ fn render(
             if marker == b'\\' && shell && input.starts_with(b"c") {
                 // Only the text of %b ends the output.
                 out.write_all(b"\\")?;
+            } else if let (b'\\', Some(bash)) = (marker, bash) {
+                let own = Escapes {
+                    kind: Escaped::Format,
+                    charset,
+                    report: Some(bash.report),
+                };
+                let mut text = Vec::new();
+                own.one(&mut text, &mut input);
+                out.write_all(&text)?;
             } else if marker == b'\\' {
                 if !escape::one(out, &mut input, Mode::Format(charset))? {
                     return Ok(args.failed);
@@ -451,26 +689,48 @@ fn render(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    run(argv, false, Charset::of_locale(), &Numbers::current())
+    run(argv, None, Charset::of_locale(), &Numbers::current())
 }
 
 /// The built-in of a shell. The GNU command refuses flags that a conversion
 /// of text does not use, a width or a precision for `%b`, and a quote alone as
 /// a number, and it warns about text that it leaves out. It also stops at `\c`
-/// in the format, has another style for `%q`, and takes a decimal point also in
-/// a locale with another mark. CHARSET and NUMBERS are those of the variables
-/// of the shell.
-pub fn builtin(
-    argv: impl Iterator<Item = OsString>,
-    charset: Charset,
-    numbers: &Numbers,
-) -> ExitCode {
-    run(argv, true, charset, numbers)
+/// in the format, has another style for `%q`, and takes a decimal point only
+/// in a locale that has it.
+pub fn builtin(argv: impl Iterator<Item = OsString>, shell: &Shell) -> ExitCode {
+    run(argv, Some(shell), shell.charset, &shell.numbers)
+}
+
+/// The text that the built-in writes for a format and its values, and whether
+/// it is without errors.
+pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, bool) {
+    let mut text = Vec::new();
+    let result = render(
+        &mut text,
+        format.as_bytes(),
+        values,
+        Some(shell),
+        shell.charset,
+        &shell.numbers,
+    );
+    let failed = result.unwrap_or_else(|error| {
+        complain(&error, Some(shell));
+        true
+    });
+    (text, !failed)
+}
+
+/// Report an error of the format.
+fn complain(error: &io::Error, shell: Option<&Shell>) {
+    match shell.and_then(|shell| shell.bash.as_ref()) {
+        Some(bash) => (bash.report)(&error.to_string()),
+        None => drop(DIAG.error(error, 1)),
+    }
 }
 
 fn run(
     argv: impl Iterator<Item = OsString>,
-    shell: bool,
+    own: Option<&Shell>,
     charset: Charset,
     numbers: &Numbers,
 ) -> ExitCode {
@@ -489,7 +749,7 @@ fn run(
         &args
     };
     let Some((format, values)) = args.split_first() else {
-        return if shell {
+        return if own.is_some() {
             DIAG.error("usage: printf format [arguments]", TROUBLE)
         } else {
             DIAG.usage("missing operand", FAILURE)
@@ -497,11 +757,11 @@ fn run(
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        match render(out, format.as_bytes(), values, shell, charset, numbers) {
+        match render(out, format.as_bytes(), values, own, charset, numbers) {
             Ok(status) => failed = status,
             Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
                 // A malformed later field does not discard earlier output.
-                DIAG.error(err, 1);
+                complain(&err, own);
                 failed = true;
             }
             Err(err) => return Err(err),

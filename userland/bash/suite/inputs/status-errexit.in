@@ -1,0 +1,6 @@
+bash <<'END'; echo "= $?"
+set -e; for i in $(exit 3); do :; done; echo a; case $(exit 3) in x) ;; esac; echo b; echo $(exit 3); : $(exit 4); echo c; x=$(exit 5); echo no
+END
+bash <<'END'; echo "= $?"
+trap 'echo err $?' ERR; for i in $(exit 3); do :; done; echo a; case $(exit 3) in x) ;; esac; echo b; echo $(exit 3); : $(exit 4); echo c; x=$(exit 5); x=$(exit 5)$?; echo $x
+END

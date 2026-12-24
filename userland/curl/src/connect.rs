@@ -4,10 +4,11 @@ use super::*;
 use crate::ahead::{self, Ahead};
 use crate::doh;
 use crate::door::{self, Door, Handshake};
+use crate::mux::{self, Core, Handle, Hub, Maker, Trunks};
 use crate::origin::{self, Origin};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
-use crate::transfer::{duration, sending, transport, Shared, TIME};
+use crate::transfer::{duration, held, sending, transport, Shared, TIME};
 use crate::{meter, quic, report::Report, tls, trace};
 use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Response};
@@ -16,7 +17,6 @@ use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Setting};
 use bu_tls::Fault;
 use std::{
-    cell::{Cell, RefCell},
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
@@ -24,10 +24,9 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
-    rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -137,10 +136,10 @@ impl Socket {
         }
     }
 }
-/// What HTTP/2 needs to read and write at once, as `h2::Exchange` says.
-#[derive(Default)]
+/// What HTTP/2 needs of a socket that never blocks, as many transfers can use it.
 struct Duplex {
-    until: Rc<Cell<h2::Wait>>,
+    /// The handshake is still to come, and waits for the server.
+    waits: bool,
     /// What the socket has not taken yet. HTTP/2 adds a part of a body only
     /// when this is empty, so that and the answers to the server are all.
     queue: Vec<u8>,
@@ -149,27 +148,48 @@ impl Duplex {
     /// Write what the socket takes now. A failure is for the next read to
     /// report, since the server can have replied before it went away.
     fn drain(&mut self, socket: &Socket) {
-        while !self.queue.is_empty() {
-            match socket.write(&self.queue) {
-                Ok(n) if n > 0 => drop(self.queue.drain(..n)),
-                Err(e) if e.kind() == WouldBlock => return,
+        let mut done = 0;
+        while done < self.queue.len() {
+            match socket.write(&self.queue[done..]) {
+                Ok(n) if n > 0 => done += n,
+                Err(e) if e.kind() == WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                _ => self.queue.clear(),
+                _ => done = self.queue.len(),
             }
         }
+        self.queue.drain(..done);
+    }
+}
+/// A value that all the copies of a connection share, on whatever thread.
+#[derive(Default)]
+pub(crate) struct Common<T>(Arc<Mutex<T>>);
+impl<T> Clone for Common<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+impl<T: Clone> Common<T> {
+    fn new(value: T) -> Self {
+        Self(Arc::new(Mutex::new(value)))
+    }
+    pub(crate) fn get(&self) -> T {
+        held(&self.0).clone()
+    }
+    fn set(&self, value: T) {
+        *held(&self.0) = value;
     }
 }
 #[derive(Clone)]
 pub(crate) struct Connection {
-    socket: Rc<Socket>,
-    pub(crate) deadline: Rc<Cell<Option<Instant>>>,
+    socket: Arc<Socket>,
+    pub(crate) deadline: Common<Option<Instant>>,
     /// Set for HTTP/2, whose socket never blocks.
-    duplex: Rc<RefCell<Option<Duplex>>>,
-    floor: Rc<Cell<Option<Floor>>>,
+    duplex: Arc<Mutex<Option<Duplex>>>,
+    floor: Common<Option<Floor>>,
     /// A read takes only what is there already.
-    glance: Rc<Cell<bool>>,
+    glance: Common<bool>,
     /// Set once another connection was faster than this new one.
-    rival: Rc<RefCell<Option<Arc<AtomicBool>>>>,
+    rival: Common<Option<Arc<AtomicBool>>>,
     /// What %{remote_ip} and %{local_ip} print.
     pub(crate) remote: End,
     pub(crate) local: End,
@@ -179,12 +199,12 @@ pub(crate) struct Connection {
 impl Connection {
     fn new(socket: Socket, end: Option<Instant>, (remote, local): (End, End)) -> Self {
         Self {
-            socket: Rc::new(socket),
-            deadline: Rc::new(Cell::new(end)),
-            floor: Rc::new(Cell::new(None)),
-            glance: Rc::default(),
-            rival: Rc::default(),
-            duplex: Rc::default(),
+            socket: Arc::new(socket),
+            deadline: Common::new(end),
+            floor: Common::default(),
+            glance: Common::default(),
+            rival: Common::default(),
+            duplex: Arc::default(),
             remote,
             local,
             origin: Origin::default(),
@@ -198,25 +218,22 @@ impl Connection {
         let ends = (end(socket.peer_addr()), end(socket.local_addr()));
         Self::new(Socket::Udp(socket), limit, ends)
     }
-    /// Take a datagram, waiting for up to this long.
-    pub(crate) fn fetch(&self, b: &mut [u8], wait: Duration) -> io::Result<Option<usize>> {
+    /// The same connection for another transfer, with limits of its own.
+    pub(crate) fn view(&self) -> Self {
+        Self {
+            deadline: Common::default(),
+            floor: Common::default(),
+            ..self.clone()
+        }
+    }
+    /// How long this transfer can wait, or the error if that is over.
+    pub(crate) fn patience(&self) -> io::Result<Option<Duration>> {
         let left = self.remaining()?;
-        let Socket::Udp(udp) = &*self.socket else {
-            return Err(io::ErrorKind::Unsupported.into());
-        };
-        let floor = self.floor.get();
-        let limits = left.into_iter().chain(floor.map(|floor| floor.rest()));
-        quic::receive(udp, b, limits.fold(wait, Duration::min))
+        self.tally(0)?;
+        let next = self.floor.get().map(|floor| floor.rest());
+        Ok(left.into_iter().chain(next).min())
     }
-    pub(crate) fn post(&self, datagram: &[u8]) -> io::Result<()> {
-        self.remaining()?;
-        let Socket::Udp(udp) = &*self.socket else {
-            return Err(io::ErrorKind::Unsupported.into());
-        };
-        quic::send(udp, datagram)
-    }
-    /// Count bytes of streams for the least speed. Datagrams go on while a
-    /// server does nothing.
+    /// Count some bytes of this transfer for the least speed.
     pub(crate) fn tally(&self, bytes: u64) -> io::Result<()> {
         if let Some(mut floor) = self.floor.get() {
             floor.count(bytes)?;
@@ -225,7 +242,7 @@ impl Connection {
         Ok(())
     }
     fn remaining(&self) -> io::Result<Option<Duration>> {
-        let rival = self.rival.borrow();
+        let rival = self.rival.get();
         if rival.as_ref().is_some_and(|rival| rival.load(Relaxed)) {
             return Err(io::Error::other(quic::Overtaken));
         }
@@ -321,21 +338,56 @@ impl Connection {
     }
     /// Set another time limit, and give the one so far.
     pub(crate) fn until(&self, deadline: Option<Instant>) -> Option<Instant> {
-        self.deadline.replace(deadline)
+        std::mem::replace(&mut *held(&self.deadline.0), deadline)
     }
     /// Replace the time limit, which TLS and HTTP/2 can own by now.
     pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.deadline.set(deadline);
         self.floor.set(Floor::read(opts));
-        *self.rival.borrow_mut() = None;
+        self.rival.set(None);
     }
-    /// Read and write at once from now on, for HTTP/2.
-    fn duplex(&self) -> io::Result<Rc<Cell<h2::Wait>>> {
+    /// Read and write at once from now on, for HTTP/2. `waits` tells that a
+    /// handshake comes first.
+    fn duplex(&self, waits: bool) -> io::Result<()> {
         self.socket.set_nonblocking(true)?;
-        let duplex = Duplex::default();
-        let until = duplex.until.clone();
-        *self.duplex.borrow_mut() = Some(duplex);
-        Ok(until)
+        let queue = Vec::new();
+        *held(&self.duplex) = Some(Duplex { waits, queue });
+        Ok(())
+    }
+    /// From here on, no read waits.
+    pub(crate) fn share(&self) {
+        if let Some(duplex) = &mut *held(&self.duplex) {
+            duplex.waits = false;
+        }
+    }
+    /// Send what waits as far as the network takes it, and tell whether some
+    /// still does.
+    pub(crate) fn push(&self) -> bool {
+        held(&self.duplex).as_mut().is_some_and(|duplex| {
+            duplex.drain(&self.socket);
+            !duplex.queue.is_empty()
+        })
+    }
+    /// Whether something waits for the network, without another try.
+    pub(crate) fn queued(&self) -> bool {
+        let duplex = held(&self.duplex);
+        duplex.as_ref().is_some_and(|own| !own.queue.is_empty())
+    }
+    /// Wait until something arrives, or until there is room if `write` asks for
+    /// that, or until `bell` rings, which the result tells.
+    pub(crate) fn stir(
+        &self,
+        write: bool,
+        bell: Option<BorrowedFd>,
+        time: Option<Duration>,
+    ) -> io::Result<bool> {
+        let mut all = vec![Ready::new(self.socket.fd(), true, write)];
+        all.extend(bell.map(|bell| Ready::new(bell, true, false)));
+        match wait_ready(&mut all, time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            Err(_) => Ok(false),
+            Ok(_) => Ok(all.get(1).is_some_and(|bell| bell.ready)),
+        }
     }
     /// Whether nothing waits on the connection between two transfers, as
     /// `quiet` finds out while the socket does not block.
@@ -345,18 +397,6 @@ impl Connection {
         self.floor.set(None);
         let quiet = self.socket.set_nonblocking(true).is_ok() && quiet();
         self.socket.set_nonblocking(false).is_ok() && quiet
-    }
-    /// Whether the server closed a connection that HTTP/2 uses. Anything else
-    /// that waits is for HTTP/2 to read.
-    fn closed(&self) -> bool {
-        match &*self.socket {
-            Socket::Tcp(tcp) => match tcp.peek(&mut [0]) {
-                Ok(n) => n == 0,
-                Err(e) => e.kind() != WouldBlock,
-            },
-            // Without peek, a request finds out. QUIC looks for itself.
-            Socket::Unix(_) | Socket::Udp(_) => false,
-        }
     }
     /// Another connection for the same transfer, as FTP needs for its data.
     pub(crate) fn beside(&self, peer: SocketAddr, timeout: Option<Duration>) -> Result<Self> {
@@ -389,6 +429,11 @@ fn limited(set: io::Result<()>) -> io::Result<()> {
 }
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if let Some(duplex) = held(&self.duplex).as_mut().filter(|own| !own.waits) {
+            // Each of the transfers looks after its own limits.
+            duplex.drain(&self.socket);
+            return self.socket.read(b);
+        }
         loop {
             let left = self.remaining()?;
             if self.glance.get() && !self.socket.wait(false, Some(Duration::ZERO))? {
@@ -397,22 +442,16 @@ impl Read for Connection {
             let floor = self.floor.get();
             let next = floor.map(|floor| floor.rest());
             const LOOK: Duration = Duration::from_millis(5);
-            let look = self.rival.borrow().as_ref().map(|_| LOOK);
+            let look = self.rival.get().map(|_| LOOK);
             let time = left.into_iter().chain(next).chain(look).min();
-            let read = match &mut *self.duplex.borrow_mut() {
+            let read = match &mut *held(&self.duplex) {
                 Some(duplex) => {
                     duplex.drain(&self.socket);
-                    let idle = duplex.queue.is_empty();
-                    let until = duplex.until.get();
-                    if idle && until == h2::Wait::Written {
-                        return Err(WouldBlock.into());
-                    }
                     match self.socket.read(b) {
-                        Err(e) if e.kind() == WouldBlock && !(idle && until == h2::Wait::Idle) => {
-                            self.socket.wait(!idle, time)?;
+                        Err(e) if e.kind() == WouldBlock && duplex.waits => {
+                            self.socket.wait(!duplex.queue.is_empty(), time)?;
                             None
                         }
-                        Err(e) if e.kind() == WouldBlock => return Err(e),
                         read => Some(read),
                     }
                 }
@@ -451,21 +490,22 @@ impl Read for Connection {
 }
 impl Write for Connection {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        let left = self.remaining()?;
-        if let Some(duplex) = &mut *self.duplex.borrow_mut() {
-            const MOST: usize = 1 << 20;
+        if let Some(duplex) = &mut *held(&self.duplex) {
+            // The largest request fits, with what TLS and HTTP/2 add.
+            const MOST: usize = 2 << 20;
             if duplex.queue.len() + b.len() > MOST {
                 return Err(io::Error::other("the server reads nothing"));
             }
+            // Several records go out at once with the next push or read.
             duplex.queue.extend(b);
-            duplex.drain(&self.socket);
             return Ok(b.len());
         }
+        let left = self.remaining()?;
         // The system's limit can start over each time the peer takes a little,
         // so write no more than a small piece between looks at the clock.
         let most = left.map_or(usize::MAX, |_| 16 * 1024);
         let b = &b[..b.len().min(most)];
-        match &*self.socket {
+        let written = match &*self.socket {
             Socket::Tcp(tcp) => {
                 limited(tcp.set_write_timeout(left)).and_then(|()| (&*tcp).write(b))
             }
@@ -473,7 +513,9 @@ impl Write for Connection {
                 limited(unix.set_write_timeout(left)).and_then(|()| (&*unix).write(b))
             }
             socket @ Socket::Udp(_) => socket.write(b),
-        }
+        }?;
+        self.tally(written as u64)?;
+        Ok(written)
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -591,11 +633,18 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
 pub(crate) struct Found {
     /// Which kinds the lookup was about: IPv4 and IPv6.
     kinds: (bool, bool),
+    /// Those that no server gave an answer for.
+    missed: (bool, bool),
     addresses: Vec<SocketAddr>,
 }
 impl Found {
     fn covers(&self, needs: (bool, bool)) -> bool {
-        self.kinds.0 >= needs.0 && self.kinds.1 >= needs.1
+        // One kind is enough for a transfer that takes either.
+        let missed = match needs {
+            (true, true) => false,
+            (four, six) => four && self.missed.0 || six && self.missed.1,
+        };
+        !missed && self.kinds.0 >= needs.0 && self.kinds.1 >= needs.1
     }
 }
 /// The addresses of a name in the order to try.
@@ -629,15 +678,20 @@ pub(crate) fn resolve(
         addresses = match known {
             Some(known) => known,
             None => {
-                let found = match server {
+                let (found, missed) = match server {
                     Some(server) => doh::lookup(opts, shared, server, (name, port), kinds, end)?,
-                    None => doh::system(name, port).map_err(|_| dns)?,
+                    None => (doh::system(name, port).map_err(|_| dns)?, <_>::default()),
                 };
                 if !literal && trace::on() {
                     found_names(name, port, &found);
                 }
                 let addresses = found.clone();
-                shared.names().insert(place, Found { kinds, addresses });
+                let known = Found {
+                    kinds,
+                    missed,
+                    addresses,
+                };
+                shared.names().insert(place, known);
                 found
             }
         };
@@ -766,7 +820,7 @@ fn dial(
     info.connect += info.hop.elapsed();
     let mut connection = Connection::tcp(tcp, Ok(address), Some(end));
     connection.origin = origin.second();
-    *connection.rival.borrow_mut() = info.rival.clone();
+    connection.rival.set(info.rival.clone());
     Ok(connection)
 }
 /// Have the system probe a connection that is silent for a minute, so that one whose
@@ -1299,96 +1353,71 @@ pub(crate) trait Stream: Read + Write {
     /// Whether nothing waits on the socket, which does not block now, that the
     /// next request would take for its reply.
     fn quiet(&mut self) -> bool;
+    /// Whether some of what was written still waits for the network. That can
+    /// be so only for HTTP/2, whose writes do not wait.
+    fn waits(&mut self) -> bool;
 }
 impl Stream for Connection {
     fn quiet(&mut self) -> bool {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
+    }
+    fn waits(&mut self) -> bool {
+        self.push()
     }
 }
 impl Stream for h2::Tunnel<Wire> {
     fn quiet(&mut self) -> bool {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
+    fn waits(&mut self) -> bool {
+        h2::Tunnel::waits(self) || self.below().waits()
+    }
 }
-pub(crate) type Wire = Box<dyn Stream>;
+pub(crate) type Wire = Box<dyn Stream + Send>;
 /// A wire that has several users, one at a time: FTP can end TLS and go on
 /// below it.
 #[derive(Clone)]
-pub(crate) struct Cable(Rc<RefCell<Wire>>);
+pub(crate) struct Cable(Arc<Mutex<Wire>>);
 impl Cable {
     pub(crate) fn new(wire: Wire) -> Self {
-        Self(Rc::new(RefCell::new(wire)))
+        Self(Arc::new(Mutex::new(wire)))
     }
 }
 impl Read for Cable {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.borrow_mut().read(buf)
+        held(&self.0).read(buf)
     }
 }
 impl Write for Cable {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.borrow_mut().write(bytes)
+        held(&self.0).write(bytes)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.0.borrow_mut().flush()
+        held(&self.0).flush()
     }
 }
 impl Stream for Cable {
     fn quiet(&mut self) -> bool {
-        self.0.borrow_mut().quiet()
+        held(&self.0).quiet()
+    }
+    fn waits(&mut self) -> bool {
+        held(&self.0).waits()
     }
 }
-type Two = h2::Exchange<Wire>;
-
-/// What HTTP/2 and HTTP/3 do alike: one request after another, each with a
-/// stream of its own, and replies that look like those of HTTP/1.1.
-trait Streams: Read {
-    const NAME: &'static str;
-    /// The number of the stream of the request with this place in the row.
-    fn stream(count: u32) -> u32;
-    fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()>;
-    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()>;
-}
-impl Streams for Two {
-    const NAME: &'static str = "HTTP/2";
-    fn stream(count: u32) -> u32 {
-        2 * count - 1
-    }
-    fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()> {
-        self.ask(request, secure, body)
-    }
-    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()> {
-        self.send(body, pace)
-    }
-}
-impl Streams for quic::Three {
-    const NAME: &'static str = "HTTP/3";
-    fn stream(count: u32) -> u32 {
-        4 * (count - 1)
-    }
-    fn ask(&mut self, request: &[u8], _: bool, body: bool) -> io::Result<()> {
-        quic::Three::ask(self, request, body)
-    }
-    fn send(&mut self, body: &[u8], pace: Pace) -> io::Result<()> {
-        quic::Three::send(self, body, pace)
-    }
-}
-/// Send a request as a stream, and wait for its reply to begin.
-fn carry<T: Streams>(
-    input: &mut BufReader<T>,
+/// Send a request as a stream, and wait for its reply to begin. `idle` tells
+/// that the connection had earlier transfers and has none now.
+fn carry(
+    streams: &mut Handle,
     request: &[u8],
     load: Option<Load>,
     ahead: Option<&Ahead>,
-    (secure, count): (bool, u32),
+    (secure, idle): (bool, bool),
     (rate, deadline): (Option<u64>, Option<Instant>),
     info: &mut Report,
 ) -> std::result::Result<(), (Again, Error)> {
     let body = load.map(|load| load.bytes);
-    if trace::on() {
-        let id = T::stream(count);
-        stream(request, secure, &info.effective, T::NAME, id);
-    }
-    let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", T::NAME, 1);
+    let name = streams.protocol();
+    let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", name, 1);
     info.asked += shown.len() as u64;
     if let Some(ahead) = ahead {
         ahead.say(shown.clone().into_bytes());
@@ -1396,17 +1425,24 @@ fn carry<T: Streams>(
             ahead.go();
         }
     }
-    let streams = input.get_mut();
-    let mut sends = streams.ask(request, secure, body.is_some());
+    let url = &info.effective;
+    let tell = |id| {
+        if trace::on() {
+            stream(request, secure, url, name, id);
+        }
+    };
+    let asked = streams.ask(request, secure, body.is_some(), tell);
+    asked.map_err(|error| unanswered(error, false))?;
     if ahead.is_none() {
         trace::asked(shown.as_bytes());
     }
+    let mut sends = Ok(());
     if let Some(body) = body {
         let mut pace = Pace::new(rate, deadline);
         if let Some(ahead) = ahead {
             ahead.limit(&mut pace);
         }
-        sends = sends.and_then(|()| streams.send(body, pace));
+        let whole = streams.send(body, pace);
         match ahead.filter(|ahead| ahead.waits()) {
             // The next read lets it go.
             Some(ahead) => {
@@ -1415,34 +1451,40 @@ fn carry<T: Streams>(
             }
             None if ahead.is_some_and(Ahead::failed) => {}
             None if body.is_empty() => trace::info("Request completely sent off"),
-            None => ahead::loaded(body, sends.is_ok()),
+            None if matches!(whole, Ok(true)) => ahead::loaded(body),
+            None => {}
         }
-        meter::sent(body.len());
-        info.uploaded += body.len() as u64;
+        sends = whole.map(drop);
+        info.uploaded += streams.fed();
     } else {
         trace::info("Request completely sent off");
     }
     info.sent += info.hop.elapsed();
-    let begun = sends.and_then(|()| input.fill_buf().map(drop));
-    begun.map_err(unanswered)?;
+    let begun = sends.and_then(|()| streams.fill_buf().map(drop));
+    begun.map_err(|error| unanswered(error, idle && !streams.begun()))?;
     info.first += info.hop.elapsed();
     Ok(())
 }
 
-/// The protocol of a connection, and the bytes read ahead of their use.
+/// How the requests of a transfer go out.
 enum Talk {
+    /// HTTP/1.1, with the bytes read ahead of their use.
     One(BufReader<Wire>),
-    /// Its bytes look like those of HTTP/1.1.
-    Two(Box<BufReader<Two>>),
-    Three(Box<BufReader<quic::Three>>),
+    /// A place on a connection of HTTP/2 or HTTP/3.
+    Many(Box<Handle>),
+}
+/// The protocol of a new connection.
+enum Spoken {
+    One(BufReader<Wire>),
+    Many(Core),
 }
 /// A connection that is ready for a request.
 struct Begun {
-    talk: Talk,
+    spoken: Spoken,
     connection: Connection,
     name: Vec<u8>,
     bound: bool,
-    ahead: Option<Rc<Ahead>>,
+    ahead: Option<Arc<Ahead>>,
 }
 impl Begun {
     /// Begin HTTP on a connection over TCP or a Unix socket.
@@ -1496,15 +1538,14 @@ impl Begun {
             let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
             (wire, two || proxied)
         };
-        let talk = if two {
-            let until = connection.duplex().map_err(transport)?;
-            let two = h2::Exchange::new(wire, until);
-            Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)))
+        let spoken = if two {
+            connection.duplex(ahead.is_some()).map_err(transport)?;
+            Spoken::Many(Core::Two(Box::new(h2::Mux::new(wire))))
         } else {
-            Talk::One(BufReader::with_capacity(BUFFER, wire))
+            Spoken::One(BufReader::with_capacity(BUFFER, wire))
         };
         Ok(Self {
-            talk,
+            spoken,
             connection,
             name,
             bound,
@@ -1555,9 +1596,8 @@ impl Begun {
             quic::Won::Tcp(begun) => begun,
             quic::Won::Quic(won) => {
                 let (three, connection) = *won;
-                let input = BufReader::with_capacity(BUFFER, three);
                 Self {
-                    talk: Talk::Three(Box::new(input)),
+                    spoken: Spoken::Many(Core::Three(Box::new(three))),
                     connection,
                     name: target.typed,
                     bound: false,
@@ -1570,7 +1610,7 @@ impl Begun {
 
 /// What a connection leads to. A request can use any connection for the same
 /// place, as the options that shape one are the same for all of them.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Place {
     pub(crate) path: Path,
     /// The server and its host and port, unless a proxy reads the requests
@@ -1675,7 +1715,15 @@ impl Place {
                 Some((host, port, url.host.clone(), url.scheme == Scheme::Https))
             }
         };
-        let shape = opts.uses(SHAPE).collect();
+        // The last one of these replaces the others. With TLS, --http2 asks for
+        // what is so anyway.
+        let secure = url.scheme == Scheme::Https;
+        let version = opts.last(&VERSIONS);
+        let version = version.filter(|name| !(secure && *name == "http2"));
+        let counts = |given: &crate::options::Given| {
+            !VERSIONS.contains(&given.name) || Some(given.name) == version
+        };
+        let shape = opts.uses(SHAPE).filter(counts).collect();
         Ok(Self {
             path,
             server,
@@ -1696,6 +1744,8 @@ impl Place {
 pub(crate) enum Again {
     /// The server says that it did not take the request.
     Refused,
+    /// The request did not go out, as the connection ends.
+    Moved,
     /// The server said nothing before the connection ended. One that was in
     /// use before can end at any time between two requests.
     Silent,
@@ -1711,8 +1761,9 @@ pub(crate) struct Line {
     /// The number of the connection, and the name of its server.
     pub(crate) id: u64,
     pub(crate) name: Vec<u8>,
-    /// The requests so far.
-    count: u32,
+    /// The connection had earlier transfers, and has no other one now.
+    idle: bool,
+    trunks: Arc<Trunks>,
     /// How many of the bytes that wait to be read the trace has seen. None
     /// leaves them out, as those of a header.
     told: Option<usize>,
@@ -1726,7 +1777,7 @@ pub(crate) struct Line {
     pub(crate) entry: Handshake,
     pub(crate) owner: Option<door::Owner>,
     /// The handshake waits for the first request.
-    ahead: Option<Rc<Ahead>>,
+    ahead: Option<Arc<Ahead>>,
     /// A reply with the status 101 is one for the caller.
     pub(crate) switches: bool,
 }
@@ -1783,7 +1834,7 @@ impl Line {
             }
         };
         let Begun {
-            talk,
+            spoken,
             connection,
             name,
             bound,
@@ -1795,11 +1846,21 @@ impl Line {
         trace::info(&format!("Connected to {shown} ({address}) port {port}"));
         // Without TLS, the user already knows.
         let told = secure || place.path.reader().is_some();
-        trace::info(match &talk {
-            Talk::Three(_) => "using HTTP/3",
-            Talk::Two(_) if told => "using HTTP/2",
+        trace::info(match &spoken {
+            Spoken::Many(Core::Three(_)) => "using HTTP/3",
+            Spoken::Many(_) if told => "using HTTP/2",
             _ => "using HTTP/1.x",
         });
+        let talk = match spoken {
+            Spoken::One(input) => Talk::One(input),
+            Spoken::Many(core) => {
+                let known = (id, &name[..]);
+                let ahead = ahead.clone();
+                let trunks = &shared.trunks;
+                let handle = trunks.add(&place, known, core, &connection, ahead, bound);
+                Talk::Many(Box::new(handle))
+            }
+        };
         Ok(Self {
             place,
             talk,
@@ -1807,7 +1868,8 @@ impl Line {
             secure,
             id,
             name,
-            count: 0,
+            idle: false,
+            trunks: shared.trunks.clone(),
             told: None,
             stopped: false,
             bound,
@@ -1818,35 +1880,111 @@ impl Line {
             switches: false,
         })
     }
+    /// A place on a connection of HTTP/2 or HTTP/3 that is there already, or
+    /// else the task to make one, on which others wait.
+    pub(crate) fn join(
+        opts: &Options,
+        shared: &Shared,
+        (url, place, speech): (&Url, &Place, Speech),
+        ntlm: bool,
+        deadline: Option<Instant>,
+        info: &mut Report,
+    ) -> Result<(Option<Self>, Option<Maker>)> {
+        let secure = url.scheme == Scheme::Https;
+        if matches!(speech, Speech::Old | Speech::Bare) {
+            return Ok((None, None));
+        }
+        let trunks = &shared.trunks;
+        let two = |speech: Speech| speech.protocols(opts).contains(&&b"h2"[..]);
+        let reader = place.path.reader();
+        let can = match reader {
+            Some(proxy) => proxy.secure && opts.has("proxy-http2"),
+            None if secure => two(speech) || speech == Speech::OnlyThree,
+            None => speech == Speech::OnlyTwo,
+        };
+        let shares = can && trunks.shares();
+        let end = limit(opts, deadline)?;
+        let patience = || {
+            let left = end.checked_duration_since(Instant::now());
+            left.filter(|left| !left.is_zero()).ok_or(TIME)
+        };
+        let found = trunks.find(place, ntlm, shares, patience);
+        let found = found.inspect_err(|_| (info.reached, info.waited) = (true, true));
+        let mux::Line {
+            handle,
+            id,
+            name,
+            idle,
+        } = match found? {
+            mux::Found::Line(line) => *line,
+            mux::Found::Make(maker) => return Ok((None, maker)),
+        };
+        let line = Self {
+            place: place.clone(),
+            connection: handle.view().clone(),
+            talk: Talk::Many(Box::new(handle)),
+            secure,
+            id,
+            name,
+            idle,
+            trunks: trunks.clone(),
+            told: None,
+            stopped: false,
+            bound: false,
+            login: Handshake::default(),
+            entry: Handshake::default(),
+            owner: None,
+            ahead: None,
+            switches: false,
+        };
+        Ok((Some(line), None))
+    }
     /// The two ends of the connection, the server's first.
     pub(crate) fn ends(&self) -> (End, End) {
         self.connection.ends()
     }
-    /// Keep the connection for the next request, or end it.
+    /// Keep the connection for the next request, or end it. One that others use
+    /// goes on, and the last of them tells what becomes of it.
     pub(crate) fn leave(self, lasts: bool, pool: &mut Pool) {
         let (id, name) = (self.id, String::from_utf8_lossy(&self.name).into_owned());
-        if lasts && !self.stopped {
+        let lasts = match &self.talk {
+            Talk::One(_) if lasts && !self.stopped => {
+                pool.keep(self);
+                true
+            }
+            Talk::One(_) => false,
+            Talk::Many(handle) => {
+                if !lasts {
+                    handle.retire();
+                }
+                let trunks = self.trunks.clone();
+                drop(self);
+                match trunks.state(id) {
+                    Some((_, true)) => return,
+                    left => left.is_some(),
+                }
+            }
+        };
+        if lasts {
             trace::info(&format!("Connection #{id} to host {name} left intact"));
-            pool.keep(self);
         } else {
             trace::info(&format!("shutting down connection #{id}"));
         }
     }
-    /// Whether the connection can take another request, as far as this side
-    /// can tell.
+    /// Take no more transfers on a connection of HTTP/2 or HTTP/3.
+    pub(crate) fn retire(&self) {
+        if let Talk::Many(streams) = &self.talk {
+            streams.retire();
+        }
+    }
+    /// Whether a connection of HTTP/1.1 can take another request, as far as
+    /// this side can tell.
     pub(crate) fn fit(&mut self) -> bool {
-        // The time limit of the last transfer means nothing here.
-        self.connection.deadline.set(None);
-        self.connection.floor.set(None);
-        // Bytes that no one read belong to the last reply, not to the next one.
-        let input = match &mut self.talk {
-            Talk::One(input) => input,
-            Talk::Two(input) => return input.buffer().is_empty() && !self.connection.closed(),
-            Talk::Three(input) => return input.buffer().is_empty() && input.get_ref().alive(),
+        let Talk::One(input) = &mut self.talk else {
+            return false;
         };
-        let socket = &self.connection.socket;
-        let quiet = socket.set_nonblocking(true).is_ok() && input.get_mut().quiet();
-        socket.set_nonblocking(false).is_ok() && quiet
+        // Bytes that no one read belong to the last reply, not to the next one.
+        self.connection.idle(|| input.get_mut().quiet())
     }
     pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.connection.settle(opts, deadline);
@@ -1889,11 +2027,10 @@ impl Line {
         let sent = |e: io::Error| silent(sending(e));
         let no = |e: io::Error| (Again::No, failure(e));
         self.told = None;
-        self.count += 1;
         (info.told, info.stopped) = (0, None);
         info.ready += info.hop.elapsed();
         let first = headers.len();
-        let own = (self.secure, self.count);
+        let own = (self.secure, self.idle);
         match &mut self.talk {
             Talk::One(input) => {
                 let stream = input.get_mut();
@@ -1996,13 +2133,21 @@ impl Line {
                     return Ok(reply);
                 }
             }
-            Talk::Two(input) => {
-                carry(input, request, load, ahead, own, (rate, deadline), info)?;
-                return Response::read_two(input, head, headers).map_err(no);
-            }
-            Talk::Three(input) => {
-                carry(input, request, load, None, own, (rate, deadline), info)?;
-                return Response::read_three(input, head, headers).map_err(no);
+            Talk::Many(streams) => {
+                carry(streams, request, load, ahead, own, (rate, deadline), info)?;
+                let reply = if streams.three() {
+                    Response::read_three(streams, head, headers)
+                } else {
+                    Response::read_two(streams, head, headers)
+                };
+                let reply = reply.map_err(no)?;
+                info.uploaded += streams.fed();
+                // As in the reference, a reply that is no success ends an
+                // upload.
+                if reply.status >= 300 {
+                    info.stopped = streams.stop();
+                }
+                return Ok(reply);
             }
         }
         for line in headers[first..].split_inclusive(|b| *b == b'\n') {
@@ -2016,13 +2161,16 @@ impl Line {
         if !request.split(|b| *b == b'\n').any(asks) {
             return Err((Again::No, wrong));
         }
-        let until = self.connection.duplex().map_err(no)?;
+        self.connection.duplex(false).map_err(no)?;
         let empty: Wire = Box::new(self.connection.clone());
         let old = Talk::One(BufReader::new(empty));
         if let Talk::One(input) = std::mem::replace(&mut self.talk, old) {
-            let two = h2::Exchange::upgraded(input, until, head);
-            let two = two.map_err(no)?;
-            self.talk = Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)));
+            let waiting = input.buffer().to_vec();
+            let mux = h2::Mux::upgraded(input.into_inner(), &waiting, head);
+            let (known, core) = ((self.id, &self.name[..]), Core::Two(Box::new(mux)));
+            let trunks = &self.trunks;
+            let handle = trunks.add(&self.place, known, core, &self.connection, None, self.bound);
+            self.talk = Talk::Many(Box::new(handle.first()));
         }
         let reply = Response::read_two(self, head, headers).map_err(no);
         info.told = first;
@@ -2038,7 +2186,7 @@ impl Line {
     }
     /// Show the end of a reply over HTTP/3, as the reference does.
     pub(crate) fn over(&self) {
-        if matches!(self.talk, Talk::Three(_)) {
+        if self.three().is_some() {
             trace::got(b"");
         }
     }
@@ -2046,15 +2194,21 @@ impl Line {
     pub(crate) fn trailer(&mut self) -> Vec<u8> {
         match &mut self.talk {
             Talk::One(_) => Vec::new(),
-            Talk::Two(input) => std::mem::take(&mut input.get_mut().trailer),
-            Talk::Three(input) => input.get_ref().trailer(),
+            Talk::Many(streams) => streams.trailer(),
         }
     }
     /// The connection to answer the server on while its reply goes out slowly.
-    pub(crate) fn three(&self) -> Option<quic::Three> {
+    pub(crate) fn three(&self) -> Option<Arc<Hub>> {
         match &self.talk {
-            Talk::Three(input) => Some(input.get_ref().clone()),
+            Talk::Many(streams) if streams.three() => Some(streams.hub().clone()),
             _ => None,
+        }
+    }
+    /// How many bytes of a body went out while the reply was read.
+    pub(crate) fn fed(&mut self) -> u64 {
+        match &mut self.talk {
+            Talk::One(_) => 0,
+            Talk::Many(streams) => streams.fed(),
         }
     }
     /// The bytes from here on are those of a body, which the trace shows.
@@ -2068,12 +2222,15 @@ impl Line {
         self.told = None;
         let most = if needed { u64::MAX } else { SPARE };
         let lasts = (reply.lasts() || !self.old()) && !self.stopped;
+        // The end of a stream leaves its connection as it is.
+        let many = !self.old();
         if !lasts || reply.length().is_some_and(|n| n > most) {
-            return Ok((false, 0));
+            return Ok((many, 0));
         }
         let mut rest = reply.body(&mut *self).take(most.saturating_add(1));
         let read = io::copy(&mut rest, &mut meter::Unseen).map_err(failure)?;
-        Ok((read <= most && self.finish(lasts)?, read))
+        let whole = read <= most && self.finish(lasts)?;
+        Ok((whole || many, read))
     }
     /// End a reply after its body, and tell whether the connection is ready
     /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes
@@ -2083,13 +2240,10 @@ impl Line {
             Talk::One(input) => Ok(lasts && input.buffer().is_empty()),
             // The end of a stream can come after the last of its bytes. Until
             // then, the server can still say that the reply failed.
-            Talk::Two(input) => {
-                let over = input.fill_buf().map_err(failure)?.is_empty();
-                Ok(over && input.get_ref().idle())
-            }
-            Talk::Three(input) => {
-                let over = input.fill_buf().map_err(failure)?.is_empty();
-                Ok(over && input.get_ref().idle())
+            Talk::Many(streams) => {
+                let over = streams.fill_buf().map_err(failure)?.is_empty();
+                streams.told();
+                Ok(over)
             }
         }
     }
@@ -2283,7 +2437,7 @@ fn transport_late(error: &io::Error) -> bool {
     )
 }
 /// Tell what a request looks like as a stream of HTTP/2 or HTTP/3.
-fn stream(request: &[u8], secure: bool, url: &[u8], protocol: &str, id: u32) {
+fn stream(request: &[u8], secure: bool, url: &[u8], protocol: &str, id: u64) {
     let url = String::from_utf8_lossy(url);
     trace::info(&format!("[{protocol}] [{id}] OPENED stream for {url}"));
     for (name, value) in h2::fields(request, secure).into_iter().flatten() {
@@ -2308,8 +2462,7 @@ impl BufRead for Line {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         let waiting = match &mut self.talk {
             Talk::One(input) => input.fill_buf(),
-            Talk::Two(input) => input.fill_buf(),
-            Talk::Three(input) => input.fill_buf(),
+            Talk::Many(streams) => streams.fill_buf(),
         }?;
         if let Some(told) = self.told.filter(|told| *told < waiting.len()) {
             trace::got(&waiting[told..]);
@@ -2321,13 +2474,12 @@ impl BufRead for Line {
         self.told = self.told.map(|told| told.saturating_sub(n));
         match &mut self.talk {
             Talk::One(input) => input.consume(n),
-            Talk::Two(input) => input.consume(n),
-            Talk::Three(input) => input.consume(n),
+            Talk::Many(streams) => streams.consume(n),
         }
     }
 }
 
-/// Open connections that wait for another request, the newest last.
+/// Open connections of HTTP/1.1 that wait for another request, the newest last.
 #[derive(Default)]
 pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
 impl Pool {
@@ -2383,9 +2535,13 @@ pub(crate) fn failure(error: io::Error) -> Error {
     }
 }
 /// The error of an exchange over HTTP/2 or 3 without a reply. Only the server's
-/// own word tells that it did nothing with the request.
-fn unanswered(error: io::Error) -> (Again, Error) {
+/// own word tells that it did nothing with the request. `dead` tells that it
+/// said nothing on a connection that waited for one, which can end at any time.
+fn unanswered(error: io::Error, dead: bool) -> (Again, Error) {
     let fault = h2::Fault::of(&error);
+    if matches!(fault, Some(h2::Fault::Refused(0))) {
+        return (Again::Moved, failure(error));
+    }
     if matches!(fault, Some(h2::Fault::Refused(_))) {
         return (Again::Refused, failure(error));
     }
@@ -2396,7 +2552,7 @@ fn unanswered(error: io::Error) -> (Again, Error) {
             bu_http3::Fault::of(&error),
             Some(bu_http3::Fault::Refused(_))
         );
-        let again = if gone || refused {
+        let again = if dead && gone || refused {
             Again::Silent
         } else {
             Again::No
@@ -2405,7 +2561,8 @@ fn unanswered(error: io::Error) -> (Again, Error) {
     }
     if error.kind() == io::ErrorKind::ConnectionRefused {
         // Only a datagram meets a refusal this late: no one is there anymore.
-        return (Again::Silent, failure(error));
+        let again = if dead { Again::Silent } else { Again::No };
+        return (again, failure(error));
     }
     let known = fault.is_some() || Fault::of(&error).is_some();
     let error = match failure(error) {
@@ -2452,5 +2609,52 @@ fn the_last_entry_of_resolve_counts() {
         let found = given(&opts, b"x.test", 80).unwrap();
         let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
         assert_eq!(found.join(" "), want, "{entries}");
+    }
+}
+
+#[test]
+fn the_last_version_of_http_shapes_a_connection() {
+    let place = |args: &[&str]| {
+        let opts = crate::options::sample(args);
+        let url = Url::parse(b"https://x.test/").unwrap();
+        let path = route::path(&opts, &url).unwrap();
+        Place::new(&opts, &url, path, true).unwrap()
+    };
+    let old = place(&["--http1.1"]);
+    assert!(place(&["--http1.1", "--http2"]) != old);
+    assert!(place(&["--http1.1", "--http2"]) == place(&[]));
+    assert!(place(&["--http2", "--http1.1"]) == old);
+    assert!(place(&["--http3", "--http2"]) == place(&["--http2"]));
+}
+
+/// The list of the connections ends them with itself, though each of them knows
+/// it. One whose server did not say yet how many streams it takes does not stay
+/// without a transfer.
+#[test]
+fn connections_end_with_their_list() {
+    let opts = crate::options::sample(&[]);
+    let url = Url::parse(b"http://x.test/").unwrap();
+    let path = route::path(&opts, &url).unwrap();
+    let place = Place::new(&opts, &url, path, true).unwrap();
+    for settles in [true, false] {
+        let trunks = Arc::new(Trunks::default());
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let wait = Some(Duration::from_secs(10));
+        far.set_read_timeout(wait).unwrap();
+        let connection = Connection::new(Socket::Unix(near), None, Default::default());
+        connection.duplex(false).unwrap();
+        let core = Core::Two(Box::new(h2::Mux::new(Box::new(connection.clone()))));
+        let handle = trunks.add(&place, (0, b"x"), core, &connection, None, false);
+        drop(connection);
+        if settles {
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+            far.write_all(&out).unwrap();
+        }
+        handle.hub().tend();
+        drop(handle);
+        assert_eq!(trunks.has(&place), settles);
+        drop(trunks);
+        far.read_to_end(&mut Vec::new()).unwrap();
     }
 }

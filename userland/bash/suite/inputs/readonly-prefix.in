@@ -1,0 +1,2 @@
+readonly r=1; r=5 echo a; echo $?; r=5 :; echo $?; r=5 export x=1; echo $? $x; f() { echo f $x; }; x=3 r=5 y=4 f; r=5 env >/dev/null; echo $?; r=5 nope; echo $?; r=5 eval 'echo ev'; r=5 | cat; echo $?; r=5; echo no
+echo $?

@@ -1,0 +1,2 @@
+set -x; select q in a "b c"; do echo $q; break; done <<< 1; for ((;;)); do break; done; while false; do :; done; if true; then :; fi; f() { :; }; f 1 2; { :; }; (:); case a"b" in a) ;; *b) echo $x; esac; [[ -f x && ( a < b ) || $q =~ x ]]; a[1+1]=5; a=(); x= ; x= y=2 :; : > f
+set +x; shopt -s extglob; set -x; echo $'a\eb' $'\x01' $'a\n\x01' $'\x7f' $'a\tb' $'\'\n' "\\" $'\r'; x=$'a\nb'; [[ $x == $'a\nb' ]]; for ((  i = 0 ; i < 1 ; i++ )); do :; done; (( i=1 )); ((i=2 ));

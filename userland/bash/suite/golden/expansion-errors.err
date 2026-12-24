@@ -1,0 +1,9 @@
+{prog}: line 1: ${a b}: bad substitution
+{prog}: line 2: ${x@X}: bad substitution
+{prog}: line 4: -9: substring expression < 0
+{prog}: line 1: nope: invalid indirect expansion
+{prog}: line 4: 1 a: invalid variable name
+{prog}: line 6: ${#x y}: bad substitution
+{prog}: line 1: x: gone
+{prog}: line 1: ${x!y}: bad substitution
+{prog}: line 1: zz: unbound variable

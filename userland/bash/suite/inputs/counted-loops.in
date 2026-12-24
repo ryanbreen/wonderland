@@ -1,0 +1,1 @@
+set -x; for ((  i = 0  ;  i < 1  ;  i++  )); do trap 'echo "$BASH_COMMAND"' DEBUG; done; for ((;;)); do break; done; for (( ; ; )); do break; done

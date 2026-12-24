@@ -1,0 +1,7 @@
+{prog}: line 1: declare: ro: readonly variable
+{prog}: line 1: declare: arr: cannot convert indexed to associative array
+{prog}: line 1: declare: nope: not found
+{prog}: line 1: declare: `1x': not a valid identifier
+{prog}: line 1: declare: -Z: invalid option
+declare: usage: declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]
+{prog}: line 1: rarr: readonly variable

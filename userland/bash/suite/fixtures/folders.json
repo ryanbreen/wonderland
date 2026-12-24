@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {"path": "real", "kind": "directory", "mode": "0755"},
+    {"path": "real/deep", "kind": "directory", "mode": "0755"},
+    {"path": "real/deep/in", "kind": "directory", "mode": "0755"},
+    {"path": "real/deep/f", "kind": "file", "text": "", "mode": "0644"},
+    {"path": "x", "kind": "directory", "mode": "0755"},
+    {"path": "x/y", "kind": "directory", "mode": "0755"},
+    {"path": "x/f", "kind": "file", "text": "", "mode": "0644"}
+  ]
+}
