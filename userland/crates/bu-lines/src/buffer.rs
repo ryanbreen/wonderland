@@ -1,9 +1,15 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
 use super::{Result, ADDRESS};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::BTreeMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 pub(crate) type Text = Rc<[u8]>;
+const OLDEST: &str = "Nothing to undo";
+const NEWEST: &str = "Nothing to redo";
 
 /// How a register's text goes back into the buffer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,6 +36,19 @@ struct Change {
     edits: Vec<Edit>,
     version: u64,
     partial: bool,
+    /// When it was finished.
+    time: Option<Instant>,
+    /// Its place among all changes, also those that were undone and lost.
+    number: usize,
+}
+/// What undoing some changes did, or redoing them.
+pub(crate) struct Travel {
+    pub place: (usize, Option<usize>),
+    /// How many lines changed, though the text has as many as before.
+    pub lines: usize,
+    /// The number of the last change, and how long ago it was made.
+    pub number: usize,
+    pub ago: Duration,
 }
 struct Edit {
     at: usize,
@@ -39,6 +58,8 @@ struct Edit {
 
 #[derive(Default)]
 pub struct Buffer {
+    /// How many changes were ever made.
+    made: usize,
     pub(crate) lines: Vec<Line>,
     pub(crate) dot: usize,
     registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
@@ -50,6 +71,11 @@ pub struct Buffer {
     saved: u64,
     partial: bool,
     pending: Change,
+    /// What the command that runs changed, put in, or copied, for the marks [ and ].
+    span: Option<[(usize, usize); 2]>,
+    /// While this is set every change is a part of one, whose edits up to a number are
+    /// known.
+    held: Option<usize>,
     undo: Vec<Change>,
     redo: Vec<Change>,
 }
@@ -121,6 +147,12 @@ impl Buffer {
     pub fn position(&self, id: u64) -> Option<usize> {
         self.lines.iter().position(|l| l.id == id).map(|i| i + 1)
     }
+    /// Where a line is, which is probably at a place or after it.
+    pub(crate) fn position_near(&self, id: u64, near: usize) -> Option<usize> {
+        let start = near.saturating_sub(1).min(self.len());
+        let found = self.lines[start..].iter().position(|l| l.id == id);
+        found.map(|at| start + at + 1).or_else(|| self.position(id))
+    }
     pub(crate) fn check(&self, lo: usize, hi: usize) -> Result<()> {
         if lo == 0 || lo > hi || hi > self.len() {
             Err(ADDRESS)
@@ -129,6 +161,9 @@ impl Buffer {
         }
     }
     pub(crate) fn yank(&mut self, lo: usize, hi: usize, reg: Option<u8>, deleted: bool) {
+        if !deleted {
+            self.span_lines(lo, hi);
+        }
         let text: Vec<_> = self.lines[lo - 1..hi]
             .iter()
             .map(|l| l.text.clone())
@@ -173,13 +208,11 @@ impl Buffer {
             at + count
         };
     }
-    /// The text is no longer that of the last save, nor that before this change. A touch
-    /// or a save can come before an edit of the same change.
+    /// The text is another than before. Each edit counts, also in one change, so that what
+    /// compares revisions sees what every command of a line did.
     fn alter(&mut self) {
-        if self.version == self.pending.version || self.version == self.saved {
-            self.clock += 1;
-            self.version = self.clock;
-        }
+        self.clock += 1;
+        self.version = self.clock;
     }
     /// Screen edits use zero-based splice offsets just like Vec::splice.
     /// Consecutive replacements of the line being typed need only its
@@ -222,8 +255,18 @@ impl Buffer {
         self.columns.insert(key, col);
         Ok(())
     }
+    pub(crate) fn forget_marks(&mut self, which: impl Fn(u8) -> bool) {
+        self.marks.retain(|name, _| !which(*name));
+    }
     pub fn marked(&self, key: u8) -> Result<(usize, usize)> {
-        let id = self.marks.get(&key).ok_or("Unset mark")?;
+        let Some(id) = self.marks.get(&key) else {
+            return match key {
+                // These are there from the start.
+                b'\'' | b'"' | b'[' if !self.is_empty() => Ok((1, 0)),
+                b']' if !self.is_empty() => Ok((self.len(), 0)),
+                _ => Err("Unset mark"),
+            };
+        };
         Ok((
             self.position(*id).ok_or("Deleted mark")?,
             self.columns.get(&key).copied().unwrap_or(0),
@@ -306,6 +349,14 @@ impl Buffer {
         Some((data, *shape))
     }
     pub fn finish(&mut self) -> bool {
+        let span = self.span.take();
+        let Some(edit) = self.pending.edits.last() else {
+            self.mark_span(span);
+            return false;
+        };
+        // Without more to go by, the lines that an edit put in are what changed.
+        let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
+        self.mark_span(span.or(Some(ends.map(|row| (row, 0)))));
         let Some(edit) = self.pending.edits.last() else {
             return false;
         };
@@ -313,8 +364,117 @@ impl Buffer {
         if self.version != self.pending.version {
             let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
-        self.undo.push(std::mem::take(&mut self.pending));
+        if let Some(known) = &mut self.held {
+            let count = self.pending.edits.len();
+            return std::mem::replace(known, count) < count;
+        }
+        self.close();
         true
+    }
+    fn close(&mut self) {
+        self.pending.time = Some(Instant::now());
+        self.made += 1;
+        self.pending.number = self.made;
+        self.undo.push(std::mem::take(&mut self.pending));
+    }
+    /// Finish the change that has started, also while others are held together with it. What
+    /// is undone or counted next starts with it.
+    pub(crate) fn settle(&mut self) {
+        self.finish();
+        if self.held.is_some() && !self.pending.edits.is_empty() {
+            self.close();
+            self.held = Some(0);
+        }
+    }
+    /// Say where the command that runs worked, from its first character to its last.
+    pub fn span(&mut self, from: (usize, usize), to: (usize, usize)) {
+        self.span = Some([from, to]);
+    }
+    /// Say which lines the command that runs worked on.
+    pub fn span_lines(&mut self, lo: usize, hi: usize) {
+        let end = self.line(hi).map_or(0, <[u8]>::len);
+        self.span((lo, 0), (hi, end));
+    }
+    fn mark_span(&mut self, span: Option<[(usize, usize); 2]>) {
+        for (key, (row, col)) in b"[]".iter().zip(span.into_iter().flatten()) {
+            let _ = self.mark(*key, row.min(self.len()), col);
+        }
+    }
+    /// Make the changes that follow a part of the one that has started, or stop that.
+    /// Returns whether they were before.
+    pub(crate) fn hold(&mut self, on: bool) -> bool {
+        let edits = on.then_some(self.pending.edits.len());
+        std::mem::replace(&mut self.held, edits).is_some()
+    }
+    /// Drop the history, which starts with the file and not before it.
+    pub(crate) fn forget_changes(&mut self) {
+        (self.undo, self.redo, self.made) = (vec![], vec![], 0);
+    }
+    /// How many changes were ever made.
+    pub fn made(&self) -> usize {
+        self.made
+    }
+    /// How many steps go to the change with a number, back or forward, or with 0 to the start.
+    pub(crate) fn steps_to(&self, number: usize) -> Option<isize> {
+        let after = |changes: &[Change]| changes.iter().rev().position(|c| c.number == number);
+        if number == 0 {
+            return Some(-(self.undo.len() as isize));
+        }
+        after(&self.undo)
+            .map(|back| -(back as isize))
+            .or_else(|| after(&self.redo).map(|on| on as isize + 1))
+    }
+    /// The number of the last change that is not undone, and how long ago it was made.
+    pub(crate) fn last_change(&self) -> (usize, Duration) {
+        let ago = |c: &Change| c.time.map_or(Duration::ZERO, |at| at.elapsed());
+        self.undo
+            .last()
+            .map_or((0, Duration::ZERO), |c| (c.number, ago(c)))
+    }
+    /// How many steps go back by some time, or forward.
+    pub(crate) fn changes_within(&self, back: bool, time: Duration, now: Instant) -> isize {
+        if back {
+            let recent = |c: &&Change| c.time.is_some_and(|at| now.duration_since(at) < time);
+            return -(self.undo.iter().rev().take_while(recent).count() as isize);
+        }
+        let start = self.undo.last().and_then(|c| c.time);
+        let soon = |c: &&Change| match (c.time, start) {
+            (Some(at), Some(start)) => at.duration_since(start) <= time,
+            _ => true,
+        };
+        self.redo.iter().rev().take_while(soon).count() as isize
+    }
+    /// Undo some changes, or redo them, as far as there are any.
+    pub(crate) fn travel(&mut self, steps: isize) -> Result<Travel> {
+        let mut done = Err(if steps < 0 { OLDEST } else { NEWEST });
+        let mut lines = 0;
+        let mut ends = None;
+        for _ in 0..steps.unsigned_abs() {
+            let next = if steps < 0 { self.undo() } else { self.redo() };
+            let Ok(place) = next else {
+                break;
+            };
+            let gone = if steps < 0 { &self.redo } else { &self.undo };
+            let Some(change) = gone.last() else {
+                break;
+            };
+            let first = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
+            let last = change.edits.iter().map(|e| e.at + e.remove).max();
+            ends = Some([(first, 0), (last.unwrap_or(1).max(first), 0)]);
+            lines += change
+                .edits
+                .iter()
+                .map(|edit| edit.remove.max(1))
+                .sum::<usize>();
+            done = Ok(Travel {
+                place,
+                lines,
+                number: change.number,
+                ago: change.time.map_or(Duration::ZERO, |at| at.elapsed()),
+            });
+        }
+        self.mark_span(ends);
+        done
     }
     fn reverse(&mut self, mut change: Change) -> Change {
         std::mem::swap(&mut self.dot, &mut change.dot);
@@ -343,15 +503,16 @@ impl Buffer {
         }
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
-        self.finish();
-        let change = self.undo.pop().ok_or("Nothing to undo")?;
+        self.settle();
+        let change = self.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
         let place = Self::first_changed(&inverse);
         self.redo.push(inverse);
         Ok(place)
     }
     pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
-        let change = self.redo.pop().ok_or("Nothing to redo")?;
+        self.settle();
+        let change = self.redo.pop().ok_or(NEWEST)?;
         let inverse = self.reverse(change);
         let place = Self::first_changed(&inverse);
         self.undo.push(inverse);

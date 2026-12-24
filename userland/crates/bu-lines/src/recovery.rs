@@ -1,10 +1,9 @@
-//! POSIX.1-2024 ex, Initialization in ex and vi, Preserve, Recover and -r.
-use super::{command_line, seen, without_controls, Editor, Result, MODIFIED, WRITE};
+//! POSIX.1-2024 ex, Preserve, Recover and -r.
+use super::{seen, Editor, Result, MODIFIED, WRITE};
 use std::{
-    env,
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, BufRead, BufReader, IsTerminal, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -13,7 +12,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const STARTUP: &str = "Cannot read unsafe or inaccessible .exrc";
 const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
 // Private format v1: signature, Unix nanoseconds (u128 LE), buffer length
@@ -23,7 +21,7 @@ const MAGIC: &[u8] = b"Wonderland ex recovery 1\n";
 const EARLIER: &[u8] = b"Breenix ex recovery 1\n";
 const PREFIX: &str = ".bu-ex-";
 
-fn same(a: &Metadata, b: &Metadata) -> bool {
+pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
@@ -32,7 +30,7 @@ fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<Fil
     // private recovery records also forbid other access and hard links.
     let allowed = |m: &Metadata| {
         m.is_file()
-            && m.uid() == bu_sys::user_ids().0
+            && (m.uid() == bu_sys::user_ids().0 || !private && m.uid() == 0)
             && (!private || m.nlink() == 1)
             && m.mode() & (if private { 0o077 } else { 0o022 }) == 0
     };
@@ -56,9 +54,18 @@ fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<Fil
     Ok(file)
 }
 
+/// Read a startup file that only its owner can write, and that the user or root owns.
+pub(crate) fn startup(path: &Path) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    checked_file(path, &fs::symlink_metadata(path)?, false)?.read_to_end(&mut text)?;
+    Ok(text)
+}
+
 #[derive(Default)]
 pub(crate) struct Recovery {
     automatic: Option<Snapshot>,
+    /// Whether the last copy could not be written.
+    failed: bool,
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -134,114 +141,81 @@ fn key(name: &[u8]) -> Result<Vec<u8>> {
     Ok(path.as_os_str().as_bytes().to_vec())
 }
 
+/// A folder for copies as its resolved name, so that :cd cannot redirect cleanup. Nobody
+/// else can put entries in it, take them away, or lead to another folder.
+fn safe_folder(dir: &Path) -> Option<PathBuf> {
+    let ours = |m: &Metadata| m.uid() == 0 || m.uid() == bu_sys::user_ids().0;
+    if !fs::symlink_metadata(dir).is_ok_and(|m| ours(&m)) {
+        return None;
+    }
+    let dir = dir.canonicalize().ok()?;
+    let m = dir.metadata().ok()?;
+    // POSIX S_ISVTX protects entries against other writers in shared tmp.
+    let shared = m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0;
+    (m.is_dir() && ours(&m) && !shared).then_some(dir)
+}
+
+/// The names in the option directory: Vim's reference manual, options.txt. A comma ends
+/// one, unless a backslash is before it. A slash at the end asks Vim for the whole path in
+/// a copy's name, which each copy here has inside.
+fn folders(value: &[u8]) -> Vec<Vec<u8>> {
+    let mut all = vec![Vec::new()];
+    let mut rest = value;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b, all.last_mut()) {
+            (b',', _) => all.push(Vec::new()),
+            (b' ', Some(name)) if name.is_empty() => {}
+            (b'\\', Some(name)) if tail.starts_with(b",") => {
+                name.push(b',');
+                rest = &tail[1..];
+            }
+            (_, Some(name)) => name.push(b),
+            _ => {}
+        }
+    }
+    for name in &mut all {
+        while name.len() > 1 && name.ends_with(b"/") {
+            name.pop();
+        }
+    }
+    all.retain(|name| !name.is_empty());
+    all
+}
+
 impl Editor {
-    /// Run the commands of `source`. One that fails is named with its place, and the rest
-    /// still run, as Vim's reference manual has it for its startup files.
-    fn startup_commands(
-        &mut self,
-        source: &[u8],
-        mut input: impl BufRead,
-        out: &mut dyn Write,
-    ) -> Result<()> {
-        let mut next = 1;
-        while !self.done() {
-            let Some(line) = command_line(&mut input)? else {
-                break;
-            };
-            let at = next;
-            next += 1 + line.iter().filter(|&&b| b == b'\n').count();
-            if line.trim_ascii().is_empty() {
-                continue;
-            }
-            if let Err(error) = self.command(&line, &mut input, out) {
-                self.checkpoint()?;
-                let mut text = source.to_vec();
-                text.extend(format!(": line {at}: ").into_bytes());
-                text.extend(self.explain(error));
-                text.push(b'\n');
-                if io::stderr().is_terminal() {
-                    text = without_controls(&text);
-                }
-                io::stderr().write_all(&text).map_err(|_| WRITE)?;
-                self.failed = true;
+    /// The folders for the copies of a file, the best first. After those of the option comes
+    /// the one that is always there, because a copy elsewhere is better than none.
+    fn recovery_folders(&self, name: &[u8]) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = Vec::new();
+        let beside = Path::new(OsStr::from_bytes(name)).parent();
+        for folder in folders(self.value("directory")) {
+            let named = PathBuf::from(OsStr::from_bytes(&super::files::expanded(&folder)));
+            // A dot is the folder of the file, and not the current one.
+            let relative = folder == b"." || folder.starts_with(b"./");
+            all.push(match beside.filter(|_| relative) {
+                Some(beside) => beside.join(named),
+                None => named,
+            });
+        }
+        all.push("/var/tmp".into());
+        all.push("/tmp".into());
+        let mut safe: Vec<PathBuf> = Vec::new();
+        for dir in all.iter().filter_map(|dir| safe_folder(dir)) {
+            if !safe.contains(&dir) {
+                safe.push(dir);
             }
         }
-        Ok(())
-    }
-
-    fn exrc(&mut self, dir: &Path, out: &mut dyn Write) -> Result<()> {
-        let path = dir.join(".exrc");
-        let opened = match fs::symlink_metadata(&path) {
-            Ok(m) => checked_file(&path, &m, false),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => Err(e),
-        };
-        // POSIX ex Consequences of Errors. Skip the rejected source and
-        // continue interactive startup without executing any of its text.
-        let file = match opened {
-            Ok(file) => file,
-            Err(_) if io::stdin().is_terminal() => return self.diagnose(STARTUP, out),
-            Err(_) => return Err(STARTUP),
-        };
-        self.startup_commands(path.as_os_str().as_bytes(), BufReader::new(file), out)
-    }
-
-    pub fn initialize(&mut self, out: &mut dyn Write) -> Result<()> {
-        if !self.options.ex || self.options.script {
-            return Ok(());
-        }
-        let home = env::var_os("HOME")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from);
-        if let Some(commands) = env::var_os("EXINIT") {
-            self.startup_commands(b"EXINIT", commands.as_bytes(), out)?;
-        } else if let Some(dir) = &home {
-            self.exrc(dir, out)?;
-        }
-        if !self.done() && self.flag("exrc") {
-            let here = fs::metadata(".").map_err(|_| STARTUP)?;
-            if !home
-                .and_then(|dir| fs::metadata(dir).ok())
-                .is_some_and(|m| same(&here, &m))
-            {
-                self.exrc(Path::new("."), out)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn recovery_dir(&self) -> Result<PathBuf> {
-        let configured = self.value("directory");
-        let dir = if configured.is_empty() {
-            if Path::new("/var/tmp").is_dir() {
-                Path::new("/var/tmp")
-            } else {
-                Path::new("/tmp")
-            }
-        } else {
-            Path::new(OsStr::from_bytes(configured))
-        };
-        // Resolve system aliases (including Darwin's /tmp) once, so :cd
-        // cannot redirect cleanup. Do not accept a symlink as a custom dir.
-        if !configured.is_empty() && !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
-            return Err("Invalid recovery directory");
-        }
-        let dir = dir
-            .canonicalize()
-            .map_err(|_| "Invalid recovery directory")?;
-        let m = dir.metadata().map_err(|_| "Invalid recovery directory")?;
-        // POSIX S_ISVTX protects entries against other writers in shared tmp.
-        if !m.is_dir()
-            || (m.uid() != 0 && m.uid() != bu_sys::user_ids().0)
-            || (m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0)
-        {
-            return Err("Unsafe recovery directory");
-        }
-        Ok(dir)
+        safe
     }
 
     fn snapshot(&self) -> Result<Snapshot> {
-        let dir = self.recovery_dir()?;
+        let folders = self.recovery_folders(&self.name);
+        let copy = folders.iter().find_map(|dir| self.snapshot_in(dir).ok());
+        copy.ok_or(SAVE)
+    }
+
+    fn snapshot_in(&self, dir: &Path) -> Result<Snapshot> {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| SAVE)?
@@ -301,8 +275,8 @@ impl Editor {
         Ok(())
     }
 
-    pub fn checkpoint_recovery(&mut self) -> Result<()> {
-        if !self.options.ex || !self.buffer.modified() {
+    fn checkpoint_recovery(&mut self) -> Result<()> {
+        if !self.options.ex || !self.buffer.modified() || !self.flag("swapfile") {
             self.recovery.automatic = None;
             return Ok(());
         }
@@ -319,19 +293,28 @@ impl Editor {
         Ok(())
     }
 
-    fn records(&self) -> Result<impl Iterator<Item = Record>> {
-        let entries = fs::read_dir(self.recovery_dir()?).map_err(|_| READ)?;
-        Ok(entries.flatten().filter_map(|entry| {
+    /// Keep a copy of the unsaved text. Returns why that failed, the first time that it does.
+    pub fn keep_copy(&mut self) -> Option<&'static str> {
+        let copied = self.checkpoint_recovery();
+        let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
+        copied.err().filter(|_| !known)
+    }
+
+    /// The copies in the folders for a file, those of other files too.
+    fn records(&self, name: &[u8]) -> impl Iterator<Item = Record> {
+        let folders = self.recovery_folders(name).into_iter();
+        let entries = folders.filter_map(|dir| fs::read_dir(dir).ok()).flatten();
+        entries.flatten().filter_map(|entry| {
             if entry.file_name().as_bytes().starts_with(PREFIX.as_bytes()) {
                 read_record(&entry.path()).ok()
             } else {
                 None
             }
-        }))
+        })
     }
 
     pub fn list_recovery(&self, out: &mut dyn Write) -> Result<()> {
-        for record in self.records()? {
+        for record in self.records(b"") {
             out.write_all(&seen(&record.name))
                 .and_then(|()| out.write_all(b"\n"))
                 .map_err(|_| WRITE)?;
@@ -352,7 +335,7 @@ impl Editor {
             return Err("No current filename");
         }
         let target = key(&name)?;
-        let mut matches = self.records()?.filter(|r| r.name == target);
+        let mut matches = self.records(&name).filter(|r| r.name == target);
         let Some(first) = matches.next() else {
             if !self.options.script {
                 eprintln!("No recovery information, editing file");
@@ -376,6 +359,7 @@ impl Editor {
             return Err(READ);
         }
         self.load(&name, &data);
+        self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         Ok(())
     }
