@@ -1,0 +1,16 @@
+00:03.0 Old disk controller: Virtual Vendor Older Network (prog-if 09)
+	Subsystem: Virtual Vendor Device 0002
+	Flags: fast devsel
+	I/O ports at c000
+	Memory at fed00000 (64-bit, prefetchable)
+	Memory at fed00000 (32-bit, prefetchable)
+	Memory at fec00000 (type 3, non-prefetchable)
+	Capabilities: [40] Express Endpoint, IntMsgNum 0
+	Capabilities: [54] Express Legacy Endpoint, IntMsgNum 0
+	Capabilities: [68] Express Unknown type 2, IntMsgNum 0
+	Capabilities: [7c] Express Unknown type 3, IntMsgNum 0
+	Capabilities: [90] Express Root Port (Slot-), IntMsgNum 0
+	Capabilities: [a4] Express Upstream Port, IntMsgNum 0
+	Capabilities: [b8] Express Downstream Port (Slot-), IntMsgNum 0
+	Capabilities: [cc] Express PCI-Express to PCI/PCI-X Bridge, IntMsgNum 0
+

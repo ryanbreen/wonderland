@@ -1,35 +1,87 @@
 .TH BLKID 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-blkid \- identify filesystem signatures
+blkid \- identify file systems on block devices and in image files
 .SH SYNOPSIS
-.B blkid [-p] [-s TAG] [-o FORMAT] IMAGE...
+.B blkid [OPTIONS] [DEVICE...]
+.br
+.B blkid \-L LABEL | \-U UUID
+.br
+.B blkid \-p [OPTIONS] DEVICE...
+.br
+.B blkid \-i DEVICE...
 .SH DESCRIPTION
+Print the type, label, UUID, and other tags of the file system, swap area, or
+partition table on each DEVICE, which is a block device or an image file.
+Without a DEVICE, every block device that has one is shown, RAM disks left out.
+A partition also gets the PARTUUID and PARTLABEL that its disk's table gives it.
+Reading a device needs permission to open it, so other users see nothing.
+.SH OPTIONS
 .TP
-.B \-p, \-\-probe
-Include low-level metadata and detect ambiguity
+.B \-L, \-\-label LABEL
+Print the name of the device that has this label
 .TP
-.B \-s, \-\-match\-tag TAG
-Select a field, repeat to select several
+.B \-U, \-\-uuid UUID
+Print the name of the device that has this UUID
 .TP
-.B \-o, \-\-output FORMAT
-Choose full, value, export, or device
-.TP
-.B \-t, \-\-match\-token K=V
-Require a matching tag
-.TP
-.B \-n, \-\-match\-types LIST
-Filter filesystem types
+.B \-t, \-\-match\-token NAME=VALUE
+Show only devices with this tag
 .TP
 .B \-l, \-\-list\-one
-Stop after one match
+With \-t, stop after one device
+.TP
+.B \-s, \-\-match\-tag TAG
+Select a tag, repeat to select several
+.TP
+.B \-o, \-\-output FORMAT
+Choose full, value, export, udev, json, list, or device
 .TP
 .B \-d, \-\-no\-encoding
-Keep raw tag bytes
+Keep the bytes of labels as they are
+.TP
+.B \-i, \-\-info
+Show the I/O limits of a device
+.TP
+.B \-k, \-\-list\-filesystems
+List the types that can be identified
+.TP
+.B \-c, \-\-cache\-file FILE
+Accepted, and without effect: there is no cache
+.TP
+.B \-g, \-\-garbage\-collect
+Accepted, and without effect: there is no cache
+.TP
+.B \-p, \-\-probe
+Show every detail, and refuse a device with signatures of several types
+.TP
+.B \-D, \-\-no\-part\-details
+With \-p, leave out the partition's table entry
+.TP
+.B \-n, \-\-match\-types LIST
+Accept only these types, or none of them when the list starts with no
+.TP
+.B \-u, \-\-usages LIST
+Accept only filesystem, raid, crypto, or other, or none of them after no
+.TP
+.B \-O, \-\-offset BYTES
+Start probing here
+.TP
+.B \-S, \-\-size BYTES
+Probe this much
 .TP
 .B \-h, \-\-help
 Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH EXIT STATUS
+0 when something was found, 2 when nothing was, 4 for a usage error of low\-level
+probing, 8 for a device that \-p finds ambiguous, and 1 for other errors.
 .SH LIMITS
-Only regular files are probed. Reads cover the first 80 KiB, the fixed FAT root or first FAT32 root cluster, and selected backup headers.
+Only vfat, swap, ext2, ext3, ext4, iso9660, minix, and breenfs are identified,
+and GPT and DOS partition tables. Others, such as xfs, btrfs, LUKS, and LVM2,
+are not. Every run reads the devices, because results are never cached.
+Reads cover the first 80 KiB, the fixed FAT root or first FAT32 root cluster,
+the ends of swap pages, and selected backup headers. Listing devices needs
+/proc and /sys, which macOS does not have.
+.SH SEE ALSO
+findfs(1), lsblk(1), wipefs(1)

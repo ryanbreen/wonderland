@@ -1,0 +1,9 @@
+links
+├── a
+│   └── b
+├── d
+│   ├── top -> /etc/x
+│   └── up -> ../a/b
+└── e
+
+3 directories, 4 files

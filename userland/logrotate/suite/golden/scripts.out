@@ -1,0 +1,9 @@
+first 1 "a.log" "b.log"
+before 1 a.log {
+after 2 a.log ./a.log.1
+a
+remove 1 ./a.log.2
+before 1 b.log {
+after 2 b.log ./b.log.1
+b
+last 1 "a.log" "b.log"

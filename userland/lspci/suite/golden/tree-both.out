@@ -1,0 +1,7 @@
+-[0000:00]-+-00.0  First Vendor Host Part [1111:0001]
+           +-01.0-[01-02]--+-00.0-[02]--+-00.0  Second "Quoted" Vendor [short] Graphics Part [2222:0011]
+           |               |            \-00.1  Second "Quoted" Vendor [short] Device [2222:0012]
+           |               \-03.0  Device [3333:0010]
+           +-02.0  Virtual Vendor Virtual Network [1af4:1041]
+           +-1f.0  First Vendor Serial Bus Part [1111:0003]
+           \-1f.3  First Vendor Device [1111:0009]

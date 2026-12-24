@@ -1,0 +1,9 @@
+0000:00:00.0 Host bridge: First Vendor Host Part (rev 02)
+0000:00:01.0 PCI bridge: First Vendor Bridge Part (rev 01)
+0000:00:02.0 Ethernet controller: Virtual Vendor Virtual Network (rev 01)
+0000:00:1f.0 USB controller: First Vendor Serial Bus Part
+0000:00:1f.3 Serial bus controller [0c99]: First Vendor Device 0009
+0000:01:00.0 PCI bridge: Second "Quoted" Vendor [short] Switch
+0000:01:03.0 Non-Volatile memory controller: Device 3333:0010 (rev 5a)
+0000:02:00.0 VGA compatible controller: Second "Quoted" Vendor [short] Graphics Part
+0000:02:00.1 Odd thing [ff00]: Second "Quoted" Vendor [short] Device 0012

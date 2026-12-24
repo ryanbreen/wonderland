@@ -1,0 +1,18 @@
+p
+├── .gitignore
+├── .hidden
+├── a&b<c>
+├── big
+├── café
+├── empty
+├── gone -> nowhere
+├── link -> run.sh
+├── run.sh
+├── sub
+│   ├── keep.o
+│   ├── main.c
+│   └── up -> ..
+├── there -> sub
+└── two words
+
+5 directories, 11 files

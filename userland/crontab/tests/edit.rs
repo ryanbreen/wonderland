@@ -25,7 +25,7 @@ fn edit_publish_and_preserve_on_error() {
     let note = std::str::from_utf8(&failed.stderr).unwrap();
     let saved = note
         .lines()
-        .find_map(|s| s.strip_prefix("crontab: edits saved in "))
+        .find_map(|s| s.strip_prefix("crontab: edits left in "))
         .unwrap();
     let saved = std::path::Path::new(saved);
     assert_eq!(fs::read(saved).unwrap(), b"bad\n");

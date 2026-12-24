@@ -2,8 +2,10 @@
 .SH NAME
 umount \- detach mounted filesystems
 .SH SYNOPSIS
-.B umount [-flRqv] TARGET... | -a [-t TYPES]
+.B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
+Detach what is mounted on each TARGET, which is a directory or a source. Where
+mounts are stacked on a directory, the one on top goes.
 .TP
 .B \-l, \-\-lazy
 Detach now and release held resources later
@@ -14,11 +16,39 @@ Ask the kernel to force removal
 .B \-R, \-\-recursive
 Remove children before their parent
 .TP
+.B \-A, \-\-all\-targets
+Remove every mount of the device that is mounted on TARGET. With
+.BR \-R ,
+remove what is mounted below or on top of each one first.
+.TP
 .B \-a, \-\-all
 Process the mount table in reverse
 .TP
 .B \-t, \-\-types LIST
 Filter by comma-separated types, with no for exclusions
+.TP
+.B \-O, \-\-test\-opts LIST
+With
+.BR \-a ,
+detach only mounts that have all the options in LIST. One with no in front must
+be absent; write +noexec for the option noexec itself.
+.TP
+.B \-r, \-\-read\-only
+Make a mount that is busy read-only instead of failing.
+.TP
+.B \-d, \-\-detach\-loop
+Free the loop device of the mount as well. A device that mount attached frees
+itself without this.
+.TP
+.B \-N, \-\-namespace NS
+Work in the mount namespace of the process with ID NS, or in the one that the
+file NS names. Relative paths start from the root of that namespace.
+.TP
+.B \-i, \-\-internal\-only
+Do not run a helper such as umount.nfs. This version never runs one.
+.TP
+.B \-n, \-\-no\-mtab
+Do not write /etc/mtab. This version never writes it.
 .TP
 .B \-q, \-\-quiet
 Omit missing mount diagnostics
@@ -37,7 +67,20 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH EXIT STATUS
+0 for success, 1 for wrong usage or a path that does not exist, 2 when the
+namespace cannot be entered, 32 when nothing could be detached, and 64 when some
+mounts were detached and some were not.
 .SH LIMITS
+Helpers for file systems, such as umount.nfs and umount.fuse, are not run: the
+kernel is asked directly. A file system that needs its helper to end cleanly
+wants the helper to be run by hand.
+.PP
+The kernel finds a mount by its path. So \-A, \-a, and \-R, which take their mounts
+from the table, detach what lies on top of a mount that another one covers, even when
+that is a mount of something else. A source whose directory has a later mount on it is
+refused. This is the same in other versions.
+.PP
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS
 On macOS and FreeBSD the mount table comes from the kernel's mount list.

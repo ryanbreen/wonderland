@@ -3,7 +3,11 @@
 //! On macOS and FreeBSD the descriptors carry their own addresses.
 use super::{number, split, File};
 use bu_proc::Proc;
-use std::{collections::HashMap, fs, io, net::Ipv4Addr};
+use std::{
+    collections::HashMap,
+    fs, io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {
@@ -19,30 +23,48 @@ impl Protocol {
     }
 }
 
-pub type Endpoint = (Ipv4Addr, u16);
+pub type Endpoint = (IpAddr, u16);
 pub struct Inet {
     pub protocol: Protocol,
     pub local: Endpoint,
     pub peer: Option<Endpoint>,
     pub state: u8,
+    /// Bytes waiting to be sent and to be read.
+    pub queues: (u64, u64),
 }
 pub enum Socket {
     Inet(Inet),
     Unix {
+        /// The kernel's name for the socket, as the table spells it.
+        address: Vec<u8>,
         kind: u16,
         listening: bool,
+        state: u8,
         path: Vec<u8>,
+    },
+    /// A raw socket, with its addresses and state as the table spells them.
+    Raw {
+        six: bool,
+        name: Vec<u8>,
+    },
+    /// netlink(7), with the number of the family it talks to.
+    Netlink(u16),
+    /// packet(7), with its type and the protocol it receives.
+    Packet {
+        kind: u16,
+        protocol: u16,
     },
 }
 
 impl From<bu_proc::Internet> for Socket {
     fn from(s: bu_proc::Internet) -> Self {
-        let endpoint = |addr: std::net::SocketAddrV4| (*addr.ip(), addr.port());
+        let endpoint = |addr: std::net::SocketAddrV4| (IpAddr::V4(*addr.ip()), addr.port());
         Self::Inet(Inet {
             protocol: if s.tcp { Protocol::Tcp } else { Protocol::Udp },
             local: endpoint(s.local),
             peer: s.peer.map(endpoint),
             state: s.state,
+            queues: (0, 0),
         })
     }
 }
@@ -54,14 +76,18 @@ pub struct Sockets(HashMap<u64, Socket>);
 // prints IPv4 octets as a little-endian word and ports in host order.
 fn endpoint(field: &[u8]) -> Option<Endpoint> {
     let (addr, port) = split(field, b':')?;
-    if addr.len() != 8 || port.len() != 4 {
+    if !matches!(addr.len(), 8 | 32) || port.len() != 4 {
         return None;
     }
-    let addr = u32::try_from(number(addr, 16)?).ok()?;
-    Some((
-        addr.to_le_bytes().into(),
-        number(port, 16)?.try_into().ok()?,
-    ))
+    let mut bytes = Vec::new();
+    for word in addr.chunks(8) {
+        bytes.extend(u32::try_from(number(word, 16)?).ok()?.to_le_bytes());
+    }
+    let addr = match <[u8; 16]>::try_from(bytes) {
+        Ok(six) => IpAddr::V6(Ipv6Addr::from(six)),
+        Err(four) => IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(four).ok()?)),
+    };
+    Some((addr, number(port, 16)?.try_into().ok()?))
 }
 fn inet(line: &[u8], protocol: Protocol) -> Option<(u64, Socket)> {
     let mut fields = line
@@ -71,8 +97,10 @@ fn inet(line: &[u8], protocol: Protocol) -> Option<(u64, Socket)> {
     let local = endpoint(fields.next()?)?;
     let remote = endpoint(fields.next()?)?;
     let state = number(fields.next()?, 16)?.try_into().ok()?;
-    // Skip queues, timer, retransmits, UID and timeout.
-    let inode = number(fields.nth(5)?, 10)?;
+    let (sent, received) = split(fields.next()?, b':')?;
+    let queues = (number(sent, 16)?, number(received, 16)?);
+    // Skip timer, retransmits, UID and timeout.
+    let inode = number(fields.nth(4)?, 10)?;
     let peer = (!remote.0.is_unspecified() || remote.1 != 0).then_some(remote);
     Some((
         inode,
@@ -81,8 +109,34 @@ fn inet(line: &[u8], protocol: Protocol) -> Option<(u64, Socket)> {
             local,
             peer,
             state,
+            queues,
         }),
     ))
+}
+fn raw(line: &[u8]) -> Option<(u64, Socket)> {
+    let fields: Vec<&[u8]> = line
+        .split(u8::is_ascii_whitespace)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let [_, local, remote, state, _, _, _, _, _, inode, ..] = fields[..] else {
+        return None;
+    };
+    let (addr, _) = split(local, b':')?;
+    let name = [local, b"->", remote, b" st=", state].concat();
+    let six = addr.len() == 32;
+    Some((number(inode, 10)?, Socket::Raw { six, name }))
+}
+/// Columns `wanted` of a table whose last column is the inode.
+fn columns<const N: usize>(line: &[u8], wanted: [(usize, u32); N]) -> Option<(u64, [u16; N])> {
+    let fields: Vec<&[u8]> = line
+        .split(u8::is_ascii_whitespace)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut values = [0; N];
+    for (value, (index, radix)) in values.iter_mut().zip(wanted) {
+        *value = number(fields.get(index)?, radix)?.try_into().ok()?;
+    }
+    Some((number(fields.last()?, 10)?, values))
 }
 fn unix(mut line: &[u8]) -> Option<(u64, Socket)> {
     // K23 inserts one separator after Inode. Preserve the remaining name
@@ -97,20 +151,22 @@ fn unix(mut line: &[u8]) -> Option<(u64, Socket)> {
         line = line.get(end + 1..).unwrap_or_default();
         word
     };
-    field(); // Num
+    let address = field().strip_suffix(b":").unwrap_or_default().to_vec();
     field(); // RefCount
     field(); // Protocol
     let flags = number(field(), 16)?;
     let kind = number(field(), 16)?.try_into().ok()?;
-    field(); // St
+    let state = number(field(), 16)?.try_into().ok()?;
     let inode = number(field(), 10)?;
     let path = line.to_vec();
     // K23 unix_row and the listener capture in tools/bcapture/socket-tables.txt.
     Some((
         inode,
         Socket::Unix {
+            address,
             kind,
             listening: flags & 0x10000 != 0,
+            state,
             path,
         },
     ))
@@ -128,6 +184,32 @@ impl Sockets {
         // Half-open and orphaned connections have no descriptor.
         self.0.remove(&0);
         Ok(())
+    }
+    /// The IPv6 sockets of one protocol. A kernel without IPv6 has no table of them.
+    pub fn load_inet6(&mut self, p: &Proc, proto: Protocol) {
+        if !p.native() {
+            self.load(p, &format!("{}6", proto.name()), |line| inet(line, proto));
+        }
+    }
+    /// raw(7), netlink(7), and packet(7) sockets, from the tables that exist.
+    pub fn load_others(&mut self, p: &Proc, internet: bool) {
+        if internet {
+            self.load(p, "raw", raw);
+            self.load(p, "raw6", raw);
+        }
+        self.load(p, "netlink", |line| {
+            let (inode, [family]) = columns(line, [(1, 10)])?;
+            Some((inode, Socket::Netlink(family)))
+        });
+        self.load(p, "packet", |line| {
+            let (inode, [kind, protocol]) = columns(line, [(2, 10), (3, 16)])?;
+            Some((inode, Socket::Packet { kind, protocol }))
+        });
+    }
+    fn load(&mut self, p: &Proc, table: &str, row: impl Fn(&[u8]) -> Option<(u64, Socket)>) {
+        let data = p.read(format!("net/{table}")).unwrap_or_default();
+        self.0.extend(data.split(|&b| b == b'\n').filter_map(row));
+        self.0.remove(&0);
     }
     pub fn load_unix(&mut self, p: &Proc) -> io::Result<()> {
         let data = p.read("net/unix")?;
@@ -160,7 +242,7 @@ impl Sockets {
 // output. Keeping the original bytes also handles non-UTF-8 local names.
 #[derive(Default)]
 pub struct Names {
-    hosts: Vec<(Ipv4Addr, Vec<u8>)>,
+    hosts: Vec<(IpAddr, Vec<u8>)>,
     services: Vec<(Protocol, u16, Vec<u8>)>,
 }
 fn words(line: &[u8]) -> impl Iterator<Item = &[u8]> {
@@ -170,7 +252,7 @@ fn words(line: &[u8]) -> impl Iterator<Item = &[u8]> {
         .split(u8::is_ascii_whitespace)
         .filter(|s| !s.is_empty())
 }
-fn ipv4(bytes: &[u8]) -> Option<Ipv4Addr> {
+fn address(bytes: &[u8]) -> Option<IpAddr> {
     std::str::from_utf8(bytes).ok()?.parse().ok()
 }
 impl Names {
@@ -182,7 +264,7 @@ impl Names {
             .split(|&b| b == b'\n')
         {
             let mut fields = words(line);
-            if let Some(addr) = fields.next().and_then(ipv4) {
+            if let Some(addr) = fields.next().and_then(address) {
                 names.hosts.extend(fields.map(|name| (addr, name.to_vec())));
             }
         }
@@ -211,8 +293,8 @@ impl Names {
         }
         names
     }
-    pub fn addresses(&self, name: &[u8]) -> Vec<Ipv4Addr> {
-        if let Some(ip) = ipv4(name) {
+    pub fn addresses(&self, name: &[u8]) -> Vec<IpAddr> {
+        if let Some(ip) = address(name) {
             return vec![ip];
         }
         self.hosts
@@ -220,7 +302,7 @@ impl Names {
             .filter_map(|(ip, n)| n.eq_ignore_ascii_case(name).then_some(*ip))
             .collect()
     }
-    pub fn host(&self, addr: Ipv4Addr) -> Option<&[u8]> {
+    pub fn host(&self, addr: IpAddr) -> Option<&[u8]> {
         self.hosts
             .iter()
             .find(|(ip, _)| *ip == addr)
