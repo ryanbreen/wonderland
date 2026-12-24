@@ -930,12 +930,14 @@ impl<'a> Visit<'_, 'a> {
         target.open(self.job, url, append)?;
         let place = target.shown(opt);
         let mut failed = None;
+        let mut spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
         let result = {
             // The output borrows the job, which the count of time needs too.
             let output = self.job.output.take();
             let mut out = target.writer_to(output.as_ref(), append);
             let mut paced = Paced::new(&mut out, Some(opt.rate), None);
-            let result = self.copy(data, &mut paced, &place, start, size, &mut failed);
+            let mut tee = warc::Tee(&mut paced, &mut spool);
+            let result = self.copy(data, &mut tee, &place, start, size, &mut failed);
             drop(paced);
             drop(out);
             self.job.output = output;
@@ -959,6 +961,11 @@ impl<'a> Visit<'_, 'a> {
         }
         self.job.files += 1;
         self.finish(shown, &place, whole, count, spent, tries);
+        if let (Some(archive), Some(spool)) = (&opt.archive, spool) {
+            let mut bare = url.clone();
+            bare.login = None;
+            archive.resource(opt, &show(&bare), spool);
+        }
         Ok(())
     }
 }

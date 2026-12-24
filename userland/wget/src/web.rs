@@ -105,7 +105,12 @@ fn request(
     }
     match (&opt.referer, ask.referer) {
         (Some(page), _) => request.set(b"Referer", page.as_bytes())?,
-        (None, Some(page)) => request.set(b"Referer", show(page).as_bytes())?,
+        (None, Some(page)) => {
+            // RFC 9110 section 10.1.3 keeps the login out.
+            let mut page = page.clone();
+            page.login = None;
+            request.set(b"Referer", show(&page).as_bytes())?
+        }
         _ => {}
     }
     if let Some(since) = ask.since {
@@ -200,14 +205,20 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
         if reply.head.status != 401 {
             return Ok((reply, input));
         }
-        if account.auth.answer(url, &reply.head, answers).is_err() {
+        let answered = account.auth.answer(url, &reply.head, answers);
+        let fields: Vec<Vec<u8>> = reply
+            .head
+            .headers(b"WWW-Authenticate")
+            .map(<[u8]>::to_vec)
+            .collect();
+        input.skip(reply.head);
+        if answered.is_err() {
             opt.say(format_args!("\n"));
             opt.note(format_args!("Username/Password Authentication Failed.\n"));
             return Err(told(6));
         }
-        let fields: Vec<&[u8]> = reply.head.headers(b"WWW-Authenticate").collect();
         let starts = |name: &[u8]| {
-            let own = |field: &&&[u8]| {
+            let own = |field: &&Vec<u8>| {
                 field
                     .get(..name.len())
                     .is_some_and(|start| start.eq_ignore_ascii_case(name))
@@ -218,7 +229,6 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
             let field = String::from_utf8_lossy(field);
             opt.note(format_args!("Authentication selected: {field}\n"));
         }
-        input.skip(reply.head);
     }
     unreachable!("a refused login ends the loop")
 }
@@ -273,7 +283,7 @@ fn copied(opt: &Options, name: &OsStr) -> Option<Kind> {
     added.or_else(|| named(OsStr::from_bytes(path)))
 }
 /// The type of a reply, without its parameters.
-fn media(reply: &Response) -> Option<&[u8]> {
+pub(super) fn media(reply: &Response) -> Option<&[u8]> {
     let kind = split(reply.header(b"Content-Type")?, b';').0.trim_ascii();
     Some(kind).filter(|kind| !kind.is_empty())
 }
@@ -569,12 +579,14 @@ impl<'a> Fetch<'_, '_, 'a> {
         let fine = matches!(status, 200..=300);
         if !fine && !(opt.content_on_error && mode == Mode::Take) {
             let url = self.url.clone();
-            let error = self.refuse(&reply.head, &url);
+            let reason = String::from_utf8_lossy(&reply.head.reason).into_owned();
             input.skip(reply.head);
-            return Err(error);
+            return Err(self.refuse(status, &reason, &url));
         }
         if status == 204 && mode != Mode::Check {
             input.skip(reply.head);
+            // The original counts it when there is an archive.
+            self.job.files += u64::from(opt.archive.is_some());
             self.finish(0, None, 0, Duration::ZERO);
             return Ok(Step::Done);
         }
@@ -588,17 +600,23 @@ impl<'a> Fetch<'_, '_, 'a> {
     /// Go where a redirect leads.
     fn follow(&mut self, reply: Response, input: Body, head: bool) -> Result<Step> {
         let opt = self.opt;
-        let Some(place) = reply.header(b"Location").map(<[u8]>::to_vec) else {
-            opt.say(format_args!("Location: unspecified\n"));
+        let status = reply.status;
+        let place = reply.header(b"Location").map(<[u8]>::to_vec);
+        let shown = String::from_utf8_lossy(place.as_deref().unwrap_or_default()).into_owned();
+        match &place {
+            None => opt.say(format_args!("Location: unspecified\n")),
+            Some(_) => opt.say(format_args!("Location: {shown} [following]\n")),
+        }
+        if !head {
+            input.skip(reply);
+        }
+        let Some(place) = place else {
             opt.brief(format_args!("{}:\n", show(&self.url)));
-            let status = reply.status;
             opt.note(format_args!(
                 "ERROR: Redirection ({status}) without location.\n"
             ));
             return Err(told(8));
         };
-        let shown = String::from_utf8_lossy(&place);
-        opt.say(format_args!("Location: {shown} [following]\n"));
         let limit = opt.redirects.unwrap_or(20);
         if self.hops >= limit {
             opt.note(format_args!("{limit} redirections exceeded.\n"));
@@ -621,14 +639,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             told(1)
         })?;
         // The wget manual: a POST becomes a GET, except after a 307.
-        if matches!(reply.status, 301 | 302) && self.verb == b"POST" || reply.status == 303 {
+        if matches!(status, 301 | 302) && self.verb == b"POST" || status == 303 {
             self.body = None;
             self.verb = b"GET".to_vec();
         }
-        if !head {
-            input.skip(reply);
-        }
-        self.url = next;
+        self.url = self.job.bare(next);
         self.plain = None;
         self.whole = false;
         if opt.last_name && self.url.scheme != Scheme::Ftp {
@@ -639,9 +654,9 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
 
     /// Report an error status.
-    fn refuse(&mut self, reply: &Response, url: &Url) -> io::Error {
+    fn refuse(&mut self, status: u16, reason: &str, url: &Url) -> io::Error {
         let opt = self.opt;
-        let (status, url) = (reply.status, show(url));
+        let url = show(url);
         let retries = opt.retry_codes.contains(&status);
         opt.brief(format_args!("{url}:\n"));
         if self.mode == Mode::Check {
@@ -655,7 +670,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if retries {
             return retry(4);
         }
-        self.error(status, &String::from_utf8_lossy(&reply.reason));
+        self.error(status, reason);
         told(8)
     }
     fn error(&self, status: u16, text: &str) {
@@ -921,6 +936,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let failed = out.error.take().or(sent.err());
         drop(out);
         let spent = meter.finish();
+        input.record(result.is_err() || failed.is_some());
         self.job.spent += spent;
         if let Some(error) = failed {
             return Err(self.target.unwritable(opt, &error));
@@ -987,7 +1003,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "{time} ({speed}) - {name} saved [{size}{total}]\n\n"
             ));
         }
-        let url = show(self.plain.as_ref().unwrap_or(&self.url));
+        let url = self.plain.as_ref().unwrap_or(&self.url);
+        let url = show(&self.job.bare(url.clone()));
         opt.brief(format_args!(
             "{time} URL:{url} [{size}{total}] -> \"{name}\" [{}]\n",
             self.tries
@@ -1093,7 +1110,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let (reply, url) = whole.expect("asked above")?;
         if !(200..300).contains(&reply.status) {
-            return Err(self.refuse(&reply, &url));
+            let reason = String::from_utf8_lossy(&reply.reason);
+            return Err(self.refuse(reply.status, &reason, &url));
         }
         Ok((page(&reply).unwrap_or(Kind::Other), url))
     }
@@ -1184,7 +1202,7 @@ impl<R: Read> Read for Part<R> {
         Ok(n)
     }
 }
-fn copy(body: &mut impl Read, out: &mut impl Write, meter: &mut Meter) -> Copied {
+pub(super) fn copy(body: &mut impl Read, out: &mut impl Write, meter: &mut Meter) -> Copied {
     let mut buffer = vec![0; 64 * 1024];
     let mut count = 0;
     loop {

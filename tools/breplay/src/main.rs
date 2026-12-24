@@ -189,6 +189,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
         ("man", "pager") => names.push("head"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
+        ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
         ("watch", "change" | "diff") => names.push("touch"),
         ("watch", "key-interrupt" | "key-quit" | "key-suspend" | "key-terminate") => {

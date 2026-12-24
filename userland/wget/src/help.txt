@@ -62,6 +62,8 @@ Connections:
                                log in to the proxy
       --user=NAME              log in to HTTP and FTP servers as NAME
       --password=WORD          log in with WORD
+      --ask-password           ask for the password
+      --use-askpass=PROGRAM    let PROGRAM ask for the name and the password
       --no-netrc               leave ~/.netrc alone
 
 HTTP:
@@ -97,6 +99,9 @@ HTTPS:
       --private-key=FILE       prove it with the key in FILE
       --certificate-type, --private-key-type=TYPE
                                PEM or DER
+      --pinnedpubkey=KEY       accept only a server with this key, a file or
+                               sha256//HASH
+      --ciphers=STRING         take only the ciphers of this GnuTLS string
       --no-hsts                forget which hosts ask for HTTPS
       --hsts-file=FILE         keep them in FILE, not ~/.wget-hsts
 
@@ -107,6 +112,17 @@ FTP:
       --no-glob                take * and ? in a file name as they are
       --no-remove-listing      keep the listings of directories
       --preserve-permissions   give files the permissions that they have there
+
+Archives:
+      --warc-file=NAME         also write what came and went to NAME.warc.gz
+      --warc-header=TEXT       add TEXT to the record that describes it
+      --warc-max-size=SIZE     begin another file after SIZE bytes
+      --warc-cdx               write an index to NAME.cdx
+      --warc-dedup=FILE        store nothing again that the index FILE has
+      --no-warc-compression    write NAME.warc without gzip
+      --no-warc-digests, --no-warc-keep-log
+                               leave out the digests, or the messages
+      --warc-tempdir=DIR       keep what arrives in DIR until it is complete
 
 Recursive downloads:
   -r, --recursive              follow links to depth five

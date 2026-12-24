@@ -3,7 +3,9 @@
 use super::*;
 use bu_http::{Request, Response};
 use bu_inet::Family;
-use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version};
+use bu_tls::{pin, Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version};
+use priority::Refusal;
+use progress::Meter;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -12,6 +14,7 @@ use std::{
     },
     net::SocketAddr,
 };
+use warc::Tape;
 
 /// What the options say about TLS.
 #[derive(Default)]
@@ -48,6 +51,27 @@ impl Protocol {
             _ => return None,
         })
     }
+}
+
+/// Whether a key is one of those of --pinnedpubkey: hashes with semicolons
+/// between them, or the name of a file.
+fn known(opt: &Options, pin: &[u8], key: &[u8]) -> bool {
+    if !pin.starts_with(b"sha256//") {
+        return pin::matches(pin, key);
+    }
+    pin.split(|b| *b == b';').any(|one| {
+        let Some(hash) = one.strip_prefix(b"sha256//") else {
+            return false;
+        };
+        let size = hash.len() / 4 * 3 - hash.iter().rev().take_while(|b| **b == b'=').count();
+        if hash.len() % 4 == 0 && size != 32 {
+            let hash = bu_quote::locale(OsStr::from_bytes(hash));
+            opt.say(format_args!(
+                "Skipping key with wrong size ({size}/32): {hash}\n"
+            ));
+        }
+        pin::matches(one, key)
+    })
 }
 
 /// Whether a time limit passed.
@@ -154,16 +178,25 @@ impl Security {
             Protocol::Newest => Version::Tls13,
             Protocol::Never => return Err(fail(&"SSL is not supported, only TLS", 4)),
         };
-        for (option, given) in [
-            ("--ciphers", &self.ciphers),
-            ("--crl-file", &self.revoked),
-            ("--pinnedpubkey", &self.pin),
-        ] {
-            if given.is_some() {
-                let text = format!("{option} is not supported for a connection with TLS");
-                return Err(fail(&text, 5));
-            }
+        if self.revoked.is_some() {
+            let text = "--crl-file is not supported for a connection with TLS";
+            return Err(fail(&text, 5));
         }
+        let ciphers = self.ciphers.as_ref();
+        let priority = ciphers.map(|text| priority::read(text.as_bytes()));
+        let priority = priority.transpose().map_err(|refusal| {
+            let text = match refusal {
+                Refusal::Strict => {
+                    return fail(&"--ciphers wants a check that is not supported", 5);
+                }
+                Refusal::Invalid => "The request is invalid.",
+                Refusal::Empty => "No or insufficient priorities were set.",
+            };
+            opt.note(format_args!("GnuTLS: {text}\n"));
+            opt.note(format_args!("Unable to establish SSL connection.\n"));
+            opt.say(format_args!("\n"));
+            told(4)
+        })?;
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
         let roots = if lax { None } else { self.authorities(opt) };
@@ -174,13 +207,27 @@ impl Security {
             None => Trust::System,
         };
         let settings = Settings {
-            trust: match self.insecure {
+            // The key of a certificate can be compared after a handshake, and
+            // this program sends no request before both were checked.
+            trust: match self.insecure || self.pin.is_some() {
                 true => Trust::Noted(&trust, &doubt),
                 false => trust,
             },
             identity: identity.as_ref(),
             oldest,
             ..Settings::default()
+        };
+        // These win over --secure-protocol.
+        let settings = match &priority {
+            Some(priority) => Settings {
+                oldest: priority.oldest,
+                newest: priority.newest,
+                suites: &priority.suites,
+                groups: &priority.groups,
+                schemes: &priority.schemes,
+                ..settings
+            },
+            None => settings,
         };
         let other = tcp.try_clone()?;
         let client = Client::connect(tcp, host, &settings).map_err(|error| {
@@ -192,6 +239,16 @@ impl Security {
         })?;
         if let Some(text) = doubt.get() {
             self.warn(opt, host, text);
+        }
+        let pinned = self.pin.as_ref();
+        if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), client.public_key())) {
+            opt.note(format_args!(
+                "The public key does not match pinned public key!\n"
+            ));
+            return Err(told(5));
+        }
+        if doubt.get().is_some() && !self.insecure {
+            return Err(told(5));
         }
         Ok((other, client))
     }
@@ -535,10 +592,16 @@ pub(super) struct Body<'a> {
     line: Line,
     opt: &'a Options,
     lasts: bool,
+    /// What --warc-file is to get.
+    tape: Option<Tape>,
 }
 impl Read for Body<'_> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        self.line.input.read(buf)
+        let n = self.line.input.read(buf)?;
+        if let Some(tape) = &mut self.tape {
+            tape.add(&buf[..n]);
+        }
+        Ok(n)
     }
 }
 impl BufRead for Body<'_> {
@@ -546,10 +609,36 @@ impl BufRead for Body<'_> {
         self.line.input.fill_buf()
     }
     fn consume(&mut self, n: usize) {
+        if let Some(tape) = &mut self.tape {
+            tape.add(&self.line.input.buffer()[..n]);
+        }
         self.line.input.consume(n)
     }
 }
 impl Body<'_> {
+    /// Give the archive what came. `broken` says that the rest makes no sense.
+    pub fn record(&mut self, broken: bool) {
+        let Some(mut tape) = self.tape.take() else {
+            return;
+        };
+        if broken {
+            tape.add(self.line.input.buffer());
+        }
+        if let Some(archive) = &self.opt.archive {
+            archive.response(self.opt, tape);
+        }
+    }
+    /// Read a body that only the archive wants.
+    fn archive(mut self, reply: Response) {
+        let whole = reply.length();
+        let mut meter = Meter::new(self.opt, "", 0, whole);
+        let result = web::copy(&mut reply.body(&mut self), &mut io::sink(), &mut meter);
+        meter.finish();
+        self.record(result.is_err());
+        if result.is_ok() {
+            self.keep()
+        }
+    }
     /// Leave the connection to the next request. The body was read to its end.
     pub fn keep(self) {
         if self.lasts && self.line.input.buffer().is_empty() {
@@ -560,6 +649,12 @@ impl Body<'_> {
     /// it is long.
     pub fn skip(mut self, reply: Response) {
         const SPARE: u64 = 64 * 1024;
+        if reply.status == 204 {
+            self.tape = None;
+        }
+        if self.tape.is_some() {
+            return self.archive(reply);
+        }
         if !self.lasts || reply.length().is_some_and(|n| n > SPARE) {
             return;
         }
@@ -599,6 +694,17 @@ pub(super) fn send<'a>(
     }
     let what = if proxy.is_some() { "Proxy" } else { "HTTP" };
     opt.say(format_args!("{what} request sent, awaiting response... "));
+    let peer = line.tcp.peer_addr().ok().filter(|_| proxy.is_none());
+    let peer = peer.map(|peer| peer.ip());
+    let mut place = url.clone();
+    place.login = None;
+    let place = show(&place);
+    let mut written = None;
+    if let Some(archive) = &opt.archive {
+        let mut text = Vec::new();
+        request.send(&mut text, body)?;
+        written = archive.request(opt, &place, peer, &text, body);
+    }
     let start = match line.input.fill_buf() {
         Ok([]) => {
             opt.note(format_args!("No data received.\n"));
@@ -661,5 +767,30 @@ pub(super) fn send<'a>(
     let last = raw[..end].windows(4).rposition(|row| row == b"\r\n\r\n");
     let raw = raw.split_off(last.map_or(0, |at| at + 4));
     let lasts = reply.lasts() && !opt.once();
-    Ok((Reply { head: reply, raw }, Body { line, opt, lasts }))
+    let mut tape = None;
+    if let (Some(archive), Some(request)) = (&opt.archive, written) {
+        let mut all = opt.warc.digest();
+        if let Some(all) = &mut all {
+            all.update(&raw);
+        }
+        let media = web::media(&reply);
+        tape = archive.spool(opt).map(|data| Tape {
+            url: place,
+            request,
+            peer,
+            head: raw.clone(),
+            status: reply.status,
+            media: media.map(|media| String::from_utf8_lossy(media).into_owned()),
+            place: reply.header(b"Location").map(<[u8]>::to_vec),
+            data,
+            all,
+        });
+    }
+    let body = Body {
+        line,
+        opt,
+        lasts,
+        tape,
+    };
+    Ok((Reply { head: reply, raw }, body))
 }

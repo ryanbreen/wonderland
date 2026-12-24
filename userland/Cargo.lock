@@ -6971,6 +6971,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-ftp",
+ "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-pcre",
@@ -6979,6 +6980,7 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-tls",
+ "bu-uuid",
  "bu-walk",
  "libbreenix",
 ]

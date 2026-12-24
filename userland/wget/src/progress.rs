@@ -168,7 +168,7 @@ impl<'a> Meter<'a> {
         let bar = style.bar || !style.dots;
         let gauge = if !shown {
             Gauge::None
-        } else if bar && (style.force || columns.is_some()) {
+        } else if bar && opt.log.copy.is_none() && (style.force || columns.is_some()) {
             // Some terminals move to the next line after the last column.
             let width = usize::from(columns.unwrap_or(80)).max(45) - 1;
             Gauge::Bar(Bar {

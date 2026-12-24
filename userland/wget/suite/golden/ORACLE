@@ -120,6 +120,16 @@ ftp-active	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe765
 ftp-followed	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
 web-hsts	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
 web-no-hsts	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-ask-password	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-askpass	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-archive	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-archive-missing	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-archive-parts	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+site-archive-known	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+ftp-archive	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+web-pinned	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+web-other-key	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
+web-ciphers	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget	wget 1.25.0-2
 lacks-dns-servers	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --dns-servers=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2
 lacks-dns-address	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --bind-dns-address=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2
 version	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget -V; the version and the text are ours	wget 1.25.0-2

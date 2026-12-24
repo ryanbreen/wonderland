@@ -87,9 +87,11 @@ pub(super) fn html(body: &str) -> String {
 }
 /// Run a command line, and return its exit status.
 pub(super) fn wget(args: &[&str]) -> u8 {
-    let (opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+    let (mut opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+    warc::begin(&mut opt).unwrap();
     let mut job = Job::new(&opt);
     job.run(urls).unwrap();
+    assert!(opt.archive.as_ref().is_none_or(|own| own.finish(&opt)));
     job.status
 }
 
@@ -1108,4 +1110,108 @@ fn robots_rules_of_another_host() {
     });
     assert_eq!(wget(&["-qrH", &format!("http://{}/", site.origin)]), 0);
     assert_eq!(other.lines(), ["GET /robots.txt", "GET /open"]);
+}
+
+/// The records of an archive without gzip: the header and the block of each.
+fn records(text: &str) -> Vec<(&str, &str)> {
+    let mut rest = text;
+    let mut all = Vec::new();
+    while !rest.is_empty() {
+        let (head, more) = rest.split_once("\r\n\r\n").unwrap();
+        let size = field(head, "Content-Length").parse().unwrap();
+        let (block, more) = more.split_at(size);
+        all.push((head, block));
+        rest = more.strip_prefix("\r\n\r\n").unwrap();
+    }
+    all
+}
+fn field<'a>(head: &'a str, name: &str) -> &'a str {
+    let mut fields = head.lines().filter_map(|line| line.split_once(": "));
+    fields.find(|(own, _)| *own == name).map_or("", |own| own.1)
+}
+
+#[test]
+fn an_archive_has_each_request_and_reply() {
+    let site = Site::pages(&[("/a", "one"), ("/b", "two")]);
+    let start = format!("{}/w", site.origin);
+    let file = format!("--warc-file={start}");
+    let dir = format!("-P{}", site.origin);
+    let page = |name: &str| format!("http://ann:secret@{}/{name}", site.origin);
+    let plain = ["-q", &dir, &file, "--no-warc-compression", "--warc-cdx"];
+    std::fs::create_dir(site.dir()).unwrap();
+    assert_eq!(
+        wget(&[&plain[..], &[&page("a"), &page("gone")]].concat()),
+        8
+    );
+    let text = site.read("w.warc");
+    let all = records(&text);
+    let kinds: Vec<&str> = all.iter().map(|own| field(own.0, "WARC-Type")).collect();
+    assert_eq!(
+        kinds,
+        [
+            "warcinfo", "request", "response", "request", "response", "metadata", "resource",
+            "resource"
+        ]
+    );
+    assert_eq!(all[2].1, html("one"));
+    assert_eq!(
+        field(all[2].0, "WARC-Concurrent-To"),
+        field(all[1].0, "WARC-Record-ID")
+    );
+    // The base 32 of the SHA-1 of "one".
+    assert_eq!(
+        field(all[2].0, "WARC-Payload-Digest"),
+        "sha1:7YC3ZXG4JEUACJ4BUXY2FJ34XNJZRYIG"
+    );
+    assert!(!field(all[4].0, "WARC-Target-URI").contains("secret"));
+
+    // Each line of the index leads to its record, and a second archive
+    // refers to that record instead of having the body again.
+    let index = site.read("w.cdx");
+    let line: Vec<&str> = index.lines().nth(1).unwrap().split(' ').collect();
+    let at: usize = line[8].parse().unwrap();
+    assert!(text[at..].starts_with(&format!("WARC/1.0\r\n{}", &all[2].0[10..])));
+    let known = format!("--warc-dedup={start}.cdx");
+    let file = format!("--warc-file={start}2");
+    let again = ["-q", &dir, &file, "--no-warc-compression", &known];
+    assert_eq!(wget(&[&again[..], &[&page("a"), &page("b")]].concat()), 0);
+    let text = site.read("w2.warc");
+    let all = records(&text);
+    assert_eq!(field(all[2].0, "WARC-Type"), "revisit");
+    assert_eq!(field(all[2].0, "WARC-Refers-To"), line[10]);
+    assert_eq!(all[2].1, html("one").strip_suffix("one").unwrap());
+    assert_eq!(all[4].1, html("two"));
+}
+
+#[test]
+fn a_member_of_an_archive_tells_its_size() {
+    let site = Site::pages(&[("/a", "one")]);
+    std::fs::create_dir(site.dir()).unwrap();
+    let file = format!("--warc-file={}/w", site.origin);
+    let url = format!("http://{}/a", site.origin);
+    assert_eq!(wget(&["-qO/dev/null", &file, &url]), 0);
+    let data = std::fs::read(site.dir().join("w.warc.gz")).unwrap();
+    let number = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    let (mut at, mut count) = (0, 0);
+    while at < data.len() {
+        let mut text = Vec::new();
+        let member = &data[at..at + number(at + 16)];
+        let (gzip, mut work) = (bu_flate::Format::Gzip, bu_flate::Work::default());
+        bu_flate::decode(&mut &member[..], &mut text, gzip, &mut work).unwrap();
+        assert!(text.starts_with(b"WARC/1.0\r\n"));
+        assert_eq!(text.len(), number(at + 20));
+        (at, count) = (at + member.len(), count + 1);
+    }
+    assert_eq!(count, 6);
+}
+
+#[test]
+fn a_program_tells_the_password() {
+    let site = guarded("Basic realm=x");
+    let url = format!("http://ann@{}/", site.origin);
+    // The program writes the question back.
+    assert_eq!(wget(&["-qO/dev/null", "--use-askpass=echo", &url]), 0);
+    let coded = auth::base64(b"ann:Password for 'http://ann@127.0.0.1': ");
+    let coded = String::from_utf8(coded).unwrap();
+    assert_eq!(site.logins(), ["-".to_owned(), format!("Basic {coded}")]);
 }

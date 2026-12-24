@@ -5,6 +5,7 @@ use bu_http::{
     cookies::{Dialect, Jar},
     url,
 };
+mod ask;
 mod convert;
 mod ftp;
 mod hsts;
@@ -13,6 +14,7 @@ mod links;
 mod log;
 mod names;
 mod options;
+mod priority;
 mod progress;
 #[cfg(test)]
 mod site_tests;
@@ -21,6 +23,7 @@ mod table;
 mod target;
 #[cfg(test)]
 mod tests;
+mod warc;
 mod web;
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
@@ -134,6 +137,8 @@ struct Job<'a> {
     rules: HashMap<Vec<u8>, Vec<u8>>,
     /// The URLs that --spider found to lead nowhere.
     broken: Vec<String>,
+    /// The URL as the user gave it, before --use-askpass filled in a login.
+    typed: Option<Url>,
 }
 impl<'a> Job<'a> {
     fn new(opt: &'a Options) -> Self {
@@ -150,6 +155,7 @@ impl<'a> Job<'a> {
             accounts: Vec::new(),
             rules: HashMap::new(),
             broken: Vec::new(),
+            typed: None,
         }
     }
     /// The quota stops -r and -i between files. The current file is completed,
@@ -253,18 +259,33 @@ impl<'a> Job<'a> {
         }
     }
 
-    /// Get what a URL of the user leads to.
-    fn fetch(&mut self, raw: &[u8]) {
+    /// Take a login back out of a URL that --use-askpass put in. The original
+    /// has it in the first request alone.
+    fn bare(&self, mut url: Url) -> Url {
+        if let Some(typed) = &self.typed {
+            url.login.clone_from(&typed.login);
+        }
+        url
+    }
+    /// Get what a URL of the user leads to. The error ends the run.
+    fn fetch(&mut self, raw: &[u8]) -> Result<()> {
         let opt = self.opt;
-        let url = match web::address(raw, opt) {
+        let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
                 let raw = String::from_utf8_lossy(raw);
                 opt.note(format_args!("{raw}: {text}.\n"));
-                return self.note(1);
+                self.note(1);
+                return Ok(());
             }
         };
-        self.open(url)
+        if let Some(program) = &opt.ask_program {
+            self.typed = Some(url.clone());
+            ask::login(program, &mut url)?;
+        }
+        self.open(url);
+        self.typed = None;
+        Ok(())
     }
     fn open(&mut self, url: Url) {
         let opt = self.opt;
@@ -317,11 +338,12 @@ impl<'a> Job<'a> {
             rules: false,
         };
         let got = web::get(self, url, &want)?;
+        let base = self.bare(got.url);
         let links = got.links.filter(|links| opt.no_robots || !links.closed);
         let result = match links {
             Some(links) => {
                 let barred = &mut |url: &Url| self.barred(url);
-                walk.follow(&got.url, links, depth, opt, barred)
+                walk.follow(&base, links, depth, opt, barred)
             }
             None => Ok(()),
         };
@@ -340,7 +362,6 @@ impl<'a> Job<'a> {
             };
             let mut at = url.clone();
             at.target = b"/robots.txt".to_vec();
-            at.login = None;
             let mut text = Vec::new();
             // RFC 9309 section 2.3.1.3: without a file there are no rules.
             match web::get(self, &at, &want) {
@@ -534,7 +555,7 @@ impl<'a> Job<'a> {
         opt.open_hsts();
         let many = urls.len() != 1 || opt.walks();
         for arg in urls {
-            self.fetch(arg.as_bytes())
+            self.fetch(arg.as_bytes())?
         }
         if let Some(name) = &opt.input {
             self.list(name);
@@ -675,7 +696,8 @@ fn leave(opt: &Options) -> Result<bool> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let (mut opt, urls) = match Options::parse(argv.skip(1)) {
+    let argv: Vec<OsString> = argv.skip(1).collect();
+    let (mut opt, urls) = match Options::parse(argv.iter().cloned()) {
         Ok(v) => v,
         Err(options::Stop(text, 0)) => {
             let mut out = io::stdout().lock();
@@ -690,6 +712,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(message) = opt.conflict() {
         eprint!("{message}");
         return ExitCode::FAILURE;
+    }
+    if opt.ask_password {
+        match ask::password(&opt) {
+            Some(password) => {
+                opt.password = Some(password);
+                (opt.http_password, opt.ftp_password) = (None, None)
+            }
+            None => return ExitCode::FAILURE,
+        }
     }
     if let Err(e) = opt.open_log() {
         eprintln!("wget: {e}");
@@ -706,9 +737,19 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     opt.settle();
+    for arg in &argv {
+        let word = [b"\"", arg.as_bytes(), b"\" "].concat();
+        opt.warc.arguments.extend(word);
+    }
+    if warc::begin(&mut opt).is_err() {
+        return ExitCode::FAILURE;
+    }
     let mut job = Job::new(&opt);
     if let Err(e) = job.run(urls) {
         job.fail(&e)
+    }
+    if opt.archive.as_ref().is_some_and(|own| !own.finish(&opt)) {
+        job.note(3)
     }
     ExitCode::from(job.status)
 }

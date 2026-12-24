@@ -240,7 +240,9 @@ pub(super) struct Options {
     pub quota: u64,
     pub user: Option<OsString>,
     pub password: Option<OsString>,
-
+    /// --ask-password, and the program of --use-askpass.
+    pub ask_password: bool,
+    pub ask_program: Option<OsString>,
     pub http_user: Option<OsString>,
     pub http_password: Option<OsString>,
     pub ftp_user: Option<OsString>,
@@ -340,6 +342,8 @@ pub(super) struct Options {
     pub no_hsts: bool,
     pub hsts_file: Option<OsString>,
     pub hsts: hsts::Store,
+    pub warc: warc::Settings,
+    pub archive: Option<warc::Archive>,
     pub no_glob: bool,
     pub active: bool,
     pub keep_listing: bool,
@@ -524,9 +528,7 @@ impl Options {
             "addhostdir" => self.no_host = !on()?,
             "adjustextension" => self.adjust = on()?,
             "appendoutput" => self.log_name = Some((value, true)),
-            "askpassword" | "useaskpass" => {
-                return Err("This program does not ask for passwords.".into());
-            }
+            "askpassword" => self.ask_password = on()?,
             "authnochallenge" => self.eager = on()?,
             "background" => self.background = on()?,
             "backupconverted" => self.backup = on()?,
@@ -742,6 +744,7 @@ impl Options {
             "trustservernames" => self.last_name = on()?,
             "unlink" => self.unlink = on()?,
             "useproxy" => self.direct = !on()?,
+            "useaskpass" => self.ask_program = given(value),
             "user" => self.user = given(value),
             "useragent" => self.agent = given(value),
             "useservertimestamps" => self.no_times = !on()?,
@@ -751,7 +754,23 @@ impl Options {
             }
             "wait" => self.wait = Some(time()?),
             "waitretry" => self.retry_wait = Some(time()?),
-            "warcfile" => return Err("This program writes no WARC files.".into()),
+            "warccdx" => self.warc.index = on()?,
+            "warccdxdedup" => self.warc.known = given(value),
+            "warccompression" => self.warc.plain = !on()?,
+            "warcdigests" => self.warc.undigested = !on()?,
+            "warcfile" => self.warc.file = given(value),
+            "warcheader" => {
+                if raw.is_empty() {
+                    self.warc.headers.clear();
+                } else if !raw.contains(&b':') || raw.iter().any(u8::is_ascii_control) {
+                    return Err(wrong("WARC header", "."));
+                } else {
+                    self.warc.headers.push(raw.to_vec());
+                }
+            }
+            "warckeeplog" => self.warc.no_log = !on()?,
+            "warcmaxsize" => self.warc.limit = bytes()?,
+            "warctempdir" => self.warc.temporary = given(value),
             "xattr" => self.xattr = on()?,
             // These change nothing here: a debug log, sources of random numbers,
             // the encodings of names, and FTP over TLS.
@@ -856,14 +875,6 @@ impl Options {
         let single = self.single && self.input.is_none() && !self.walks();
         let usage = |text: &str| format!("{text}\n{USAGE}");
         [
-            (
-                self.no_clobber && self.timestamp,
-                usage("Can't timestamp and not clobber old files at the same time."),
-            ),
-            (
-                self.families == (true, true),
-                usage("Cannot specify both --inet4-only and --inet6-only."),
-            ),
             (
                 (self.convert || self.convert_name) && self.output.is_some() && !single,
                 usage(
@@ -1042,12 +1053,65 @@ impl Options {
             opt.set(setting, value)
                 .map_err(|error| Stop(format!("wget: --{name}: {error}\n"), 2))?;
         }
+        if opt.ask_program.as_ref().is_some_and(|name| name.is_empty()) {
+            opt.ask_program = ["WGET_ASKPASS", "SSH_ASKPASS"]
+                .iter()
+                .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
+            if opt.ask_program.is_none() {
+                let text = "use-askpass requires a string or either environment variable \
+                            WGET_ASKPASS or SSH_ASKPASS to be set.\n";
+                return Err(Stop(text.into(), 2));
+            }
+        }
+        opt.clash()?;
         if urls.is_empty() && opt.input.is_none() {
             return Err(usage("missing URL".into(), 1));
         }
         opt.single = urls.len() == 1;
         opt.prepare()?;
         Ok((opt, urls))
+    }
+    /// Options that do not go together, in the order in which the original
+    /// looks at them, before it asks for a URL.
+    fn clash(&mut self) -> std::result::Result<(), Stop> {
+        let stop = |text: &str| Err(Stop(format!("{text}\n{USAGE}"), 1));
+        if self.no_clobber && self.timestamp {
+            return stop("Can't timestamp and not clobber old files at the same time.");
+        }
+        if self.families == (true, true) {
+            return stop("Cannot specify both --inet4-only and --inet6-only.");
+        }
+        if self.warc.file.is_some() {
+            // These would leave a reply out of the archive, or a part of it.
+            const LEAD: &str = "WARC output does not work with";
+            if std::mem::take(&mut self.no_clobber) {
+                eprintln!("{LEAD} --no-clobber, --no-clobber will be disabled.");
+            }
+            if std::mem::take(&mut self.timestamp) {
+                eprintln!("{LEAD} timestamping, timestamping will be disabled.");
+            }
+            if self.spider {
+                return Err(Stop(format!("{LEAD} --spider.\n"), 1));
+            }
+            if std::mem::take(&mut self.resume) | self.start.take().is_some() {
+                eprintln!("{LEAD} --continue or --start-pos, they will be disabled.");
+            }
+        }
+        if self.ask_password {
+            if self.password.is_some() {
+                return stop("Cannot specify both --ask-password and --password.");
+            }
+            if [&self.user, &self.http_user, &self.ftp_user]
+                .iter()
+                .all(|user| user.is_none())
+            {
+                eprintln!(
+                    "WARNING: No username set with --ask-password. \
+                     This is usually not what you want."
+                );
+            }
+        }
+        Ok(())
     }
     /// -e takes a line of the settings file.
     fn execute(&mut self, line: &OsStr) -> std::result::Result<(), Stop> {

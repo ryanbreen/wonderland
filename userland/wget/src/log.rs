@@ -9,6 +9,8 @@ pub(super) struct Log {
     chosen: Option<OsString>,
     /// Nothing is said, for requests that the original does not make.
     muted: Cell<bool>,
+    /// What the messages say, for an archive.
+    pub copy: Option<File>,
 }
 impl Log {
     pub fn mute(&self, on: bool) {
@@ -31,6 +33,9 @@ impl Options {
         }
         let text = text.to_string();
         let text = text.as_bytes();
+        if let Some(mut copy) = self.log.copy.as_ref() {
+            let _ = copy.write_all(text);
+        }
         let _ = match &self.log.file {
             Some(file) => (&*file).write_all(text),
             None => io::stderr().lock().write_all(text),
