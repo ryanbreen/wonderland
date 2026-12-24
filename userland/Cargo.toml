@@ -54,6 +54,9 @@ opt-level = 3
 [profile.release.package.bu-lzw]
 opt-level = 3
 
+[profile.release.package.gawk]
+opt-level = 3
+
 [profile.release.package.bu-flate]
 opt-level = 3
 

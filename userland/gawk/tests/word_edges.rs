@@ -3,10 +3,12 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt, process::Command};
 #[test]
 fn ignorecase_uses_lowercase_for_text_comparisons() {
     let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
-        .arg(r#"BEGIN {
+        .arg(
+            r#"BEGIN {
             IGNORECASE=1
             print ("Σ"=="ς"), ("Σ"=="σ"), ("µ"=="μ"), index("5µm","μ")
-        }"#)
+        }"#,
+        )
         .output()
         .unwrap();
     assert!(result.status.success(), "{:?}", result.stderr);
@@ -17,12 +19,14 @@ fn ignorecase_uses_lowercase_for_text_comparisons() {
 fn byte_mode_space_preserves_utf8_continuation_bytes() {
     let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
         .arg("-b")
-        .arg(r#"BEGIN {
+        .arg(
+            r#"BEGIN {
             s="à Å"
             print (s ~ /^\S\S \S\S$/)
             gsub(/\s+/, "_", s)
             print s
-        }"#)
+        }"#,
+        )
         .output()
         .unwrap();
     assert!(result.status.success(), "{:?}", result.stderr);

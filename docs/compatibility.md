@@ -46,7 +46,7 @@ the one that these cases were run from.
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 100 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 114 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 72 | `awk gawk` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 31 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 40 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 134 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 119 | `cmp diff diff3 sdiff` |
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 86 | `patch` |
@@ -156,7 +156,7 @@ cases are to be captured again from Debian stable's.
 | `awk` | GNU Awk 5.4.2 (14), GNU Awk 5.2.1 (2) | 5.2.1 |  |
 | `chsh` | shadow-utils 4.17.5 (2), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
-| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) | 5.2.1 |  |
+| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (38) | 5.2.1 |  |
 
 ## Commands that Debian stable does not have
 
