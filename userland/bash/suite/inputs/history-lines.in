@@ -1,0 +1,57 @@
+change() { local t=$(<"$3"); echo "${t/$1/$2}" > "$3"; }
+HISTFILE=h
+set -o history
+for i in 1 2
+do
+  echo $i   # a remark
+done
+if true; then
+  echo 'a
+b'
+fi
+cat <<END
+text
+END
+f() {
+  echo f
+}
+case x in
+  x) echo x;;
+esac
+echo a \
+  b
+{
+  echo c; }
+echo a &&
+  echo b
+shopt -s lithist
+for i in 1 2
+do
+  echo $i
+done
+shopt -u cmdhist lithist
+for i in 1 2
+do
+  echo $i
+done
+shopt -s cmdhist
+history
+fc -l
+fc -l -2
+fc -ln 1 2
+fc -lr 1 2
+fc -l echo
+fc -l 99; echo $?
+fc -l zzz; echo $?
+fc -s 
+echo aXb
+fc -s X=Y
+fc -s X=Z echo
+fc -s zzz; echo $?
+FCEDIT='change aXb edited'
+echo aXb
+fc
+fc -e 'change edited again' -1
+fc -e false; echo $?
+fc -x; echo $?
+history 6

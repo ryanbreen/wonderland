@@ -862,6 +862,11 @@ impl Shell {
         }
         for item in items {
             if let Some(subscript) = &item.subscript {
+                if self.bash && subscript.is_empty() {
+                    let subject = [b"[]=", &item.value[..]].concat();
+                    self.error_about(&subject, "bad array subscript");
+                    continue;
+                }
                 match self.key(name, subscript)? {
                     Key::Index(index) => next = index,
                     Key::Name(_) => {}

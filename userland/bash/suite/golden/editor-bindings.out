@@ -1,0 +1,50 @@
+173
+
+abort can be found on "\C-g", "\C-x\C-g", "\e\C-g".
+accept-line can be found on "\C-j", "\C-m".
+"\C-b": backward-char
+"\C-a": beginning-of-line
+"\C-d": delete-char
+"\C-e": end-of-line
+"\C-xq": "text \"quoted\" \M-a\e[A"
+abort can be invoked via "\C-g", "\C-x\C-g", "\C-x\C-q", "\e\C-g".
+upcase-word can be invoked via "\eu", "\ez".
+undo can be invoked via "\C-x\C-u", "\C-_", "\377".
+self-insert can be invoked via " ", "!", "\"", "#", "$", ...
+1
+vi-search is not bound to any keys.
+0
+0
+abort is not bound to any keys.
+1
+"\C-xo": "echo \\\"a\\tb\\\""
+"\C-xp": "echo \"$READLINE_LINE\""
+vi-movement-mode can be invoked via "\e\000", "jk".
+vi-insertion-mode can be invoked via "i".
+1
+0
+0
+0
+set completion-ignore-case on
+set bell-style none
+set comment-begin ;
+set editing-mode emacs
+set history-size 7
+set keymap emacs
+set keyseq-timeout 0
+set editing-mode vi
+set keymap emacs
+emacs          	off
+vi             	off
+46
+vi-ins-mode-string is set to `(ins)'
+0
+"\C-xa": "bash"
+"\C-xc": "vi"
+"\C-xe": "dumb"
+"\C-xf": "new"
+"\C-xg": "variable"
+"\C-xi": "included"
+set mark-directories off
+1
+2

@@ -1,0 +1,34 @@
+for f in .bashrc .profile .bash_logout env rc; do echo "echo $f" > $f; done
+echo 'exit 3' > leave
+p() { echo "-- $*"; "$@" 2>/dev/null; echo "[$?]"; }
+p bash -c 'echo command'
+p bash -i -c 'echo command'
+p bash --norc -i -c 'echo command'
+p bash --rcfile rc -i -c 'echo command'
+p bash --init-file rc -i -c 'echo command'
+p bash --rcfile missing -i -c 'echo command'
+p bash --rcfile leave -i -c 'echo command'
+p bash -l -c 'echo command'
+p bash -l -c 'exit 2'
+p bash --login -i -c 'echo command; logout'
+p bash --noprofile -l -c 'echo command; exit'
+p bash --posix -l -c 'echo command'
+p bash --posix -i -c 'echo command'
+export BASH_ENV=env ENV=rc
+p bash -c 'echo command'
+p bash -i -c 'echo command'
+p bash --posix -c 'echo command'
+p bash --posix -i -c 'echo command'
+p bash -l -c 'echo command'
+BASH_ENV='$PWD/$(echo env)'
+p bash -c 'echo command'
+BASH_ENV=missing bash -c 'echo command'
+unset BASH_ENV
+echo 'echo .bash_login' > .bash_login
+p bash -l -c 'echo command'
+echo 'echo .bash_profile' > .bash_profile
+p bash -l -c 'echo command'
+(exec -a -bash bash -c 'shopt login_shell') 2>/dev/null
+(exec -a sh bash -l -c 'echo command; shopt -o posix') 2>/dev/null
+logout; echo $?
+exit

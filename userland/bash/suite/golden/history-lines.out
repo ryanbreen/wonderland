@@ -1,0 +1,137 @@
+1
+2
+a
+b
+text
+x
+a b
+c
+a
+b
+1
+2
+1
+2
+    1  for i in 1 2; do   echo $i   # a remark
+done
+    2  if true; then   echo 'a
+b'; fi
+    3  cat <<END
+text
+END
+
+    4  f() {   echo f; }
+    5  case x in   x) echo x;; esac
+    6  echo a   b
+    7  {   echo c; }
+    8  echo a &&   echo b
+    9  shopt -s lithist
+   10  for i in 1 2
+do
+  echo $i
+done
+   11  shopt -u cmdhist lithist
+   12  for i in 1 2
+   13  do
+   14    echo $i
+   15  done
+   16  shopt -s cmdhist
+   17  history
+2	 if true; then   echo 'a
+b'; fi
+3	 cat <<END
+text
+END
+
+4	 f() {   echo f; }
+5	 case x in   x) echo x;; esac
+6	 echo a   b
+7	 {   echo c; }
+8	 echo a &&   echo b
+9	 shopt -s lithist
+10	 for i in 1 2
+do
+  echo $i
+done
+11	 shopt -u cmdhist lithist
+12	 for i in 1 2
+13	 do
+14	   echo $i
+15	 done
+16	 shopt -s cmdhist
+17	 history
+17	 history
+18	 fc -l
+	 for i in 1 2; do   echo $i   # a remark
+done
+	 if true; then   echo 'a
+b'; fi
+2	 if true; then   echo 'a
+b'; fi
+1	 for i in 1 2; do   echo $i   # a remark
+done
+8	 echo a &&   echo b
+9	 shopt -s lithist
+10	 for i in 1 2
+do
+  echo $i
+done
+11	 shopt -u cmdhist lithist
+12	 for i in 1 2
+13	 do
+14	   echo $i
+15	 done
+16	 shopt -s cmdhist
+17	 history
+18	 fc -l
+19	 fc -l -2
+20	 fc -ln 1 2
+21	 fc -lr 1 2
+1	 for i in 1 2; do   echo $i   # a remark
+done
+2	 if true; then   echo 'a
+b'; fi
+3	 cat <<END
+text
+END
+
+4	 f() {   echo f; }
+5	 case x in   x) echo x;; esac
+6	 echo a   b
+7	 {   echo c; }
+8	 echo a &&   echo b
+9	 shopt -s lithist
+10	 for i in 1 2
+do
+  echo $i
+done
+11	 shopt -u cmdhist lithist
+12	 for i in 1 2
+13	 do
+14	   echo $i
+15	 done
+16	 shopt -s cmdhist
+17	 history
+18	 fc -l
+19	 fc -l -2
+20	 fc -ln 1 2
+21	 fc -lr 1 2
+22	 fc -l echo
+0
+1
+1
+aXb
+aYb
+aYb
+1
+aXb
+edited
+again
+1
+2
+   30  FCEDIT='change aXb edited'
+   31  echo aXb
+   32  echo edited
+   33  echo again
+   34  fc -x; echo $?
+   35  history 6

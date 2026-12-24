@@ -1159,6 +1159,12 @@ impl Shell {
             }
             (Assigned::Word(value), subscript) => {
                 let key = match subscript {
+                    // One that only becomes empty is the first element.
+                    Some(parts) if parts.is_empty() && !self.is_map(&assignment.name) => {
+                        let subject = [&assignment.name[..], b"[]"].concat();
+                        self.error_about(&subject, "bad array subscript");
+                        return Err(self.abort());
+                    }
                     Some(subscript) => Some(self.expand_subscript(subscript)?),
                     None => None,
                 };

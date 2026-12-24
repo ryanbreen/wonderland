@@ -106,7 +106,7 @@ impl Shell {
 
     /// Replace the escapes of a prompt, and then expand the rest.
     pub fn expand_shown_prompt(&mut self, text: Bytes) -> Flow<Bytes> {
-        if !text.contains(&b'\\') {
+        if !text.contains(&b'\\') && self.toggles.is(Toggle::PromptVars) {
             return self.expand_prompt(text);
         }
         let mut out = Vec::new();

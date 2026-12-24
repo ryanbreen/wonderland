@@ -22,7 +22,7 @@ use bu_prompt::{
     settings::{Bell, Switch},
 };
 use bu_sys::{
-    screen::{poll_input, DISABLED},
+    screen::{poll_input, DISABLED, VDISCARD},
     set_terminal_attributes, shell as sys,
     signal::SIGINT,
     terminal::{cc, iflag, lflag, window_size, TCSADRAIN},
@@ -87,13 +87,21 @@ pub enum Typed {
 struct Raw(Termios);
 
 impl Raw {
-    fn new(normal: Termios) -> io::Result<Self> {
+    fn new(normal: Termios, hidden: bool) -> io::Result<Self> {
         let mut modes = normal;
+        if hidden {
+            modes.c_lflag &= !lflag::ECHOK;
+        }
         modes.c_lflag &= !(lflag::ICANON | lflag::ECHO);
         modes.c_iflag &= !(iflag::ICRNL | iflag::INLCR);
         (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
         // The editor has keys of its own for these.
         modes.c_cc[cc::VLNEXT] = DISABLED;
+        modes.c_cc[VDISCARD] = DISABLED;
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+        {
+            modes.c_cc[cc::VDSUSP] = DISABLED;
+        }
         set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &modes)?;
         Ok(Self(normal))
     }
@@ -491,7 +499,7 @@ impl Shell {
         editor.start(&asked.start, list);
         let terminal = self.value(b"TERM").unwrap_or_default();
         let plain = matches!(&terminal[..], b"" | b"dumb");
-        let mut raw = Raw::new(normal)?;
+        let mut raw = Raw::new(normal, asked.hidden)?;
         let mut drawing = Drawing {
             paste: !plain && editor.settings.is(Switch::EnableBracketedPaste),
             editor,
@@ -565,7 +573,7 @@ impl Shell {
                     drawing.write(self);
                     drop(raw);
                     let result = self.run_bound(drawing.editor, list, command);
-                    raw = Raw::new(normal)?;
+                    raw = Raw::new(normal, asked.hidden)?;
                     result?;
                     continue;
                 }
@@ -581,7 +589,7 @@ impl Shell {
                     if let Some(text) = text? {
                         return Ok(Typed::Line(text));
                     }
-                    raw = Raw::new(normal)?;
+                    raw = Raw::new(normal, asked.hidden)?;
                     drawing.mark_pastes(true);
                     drawing.start();
                     continue;
@@ -655,7 +663,7 @@ impl Shell {
                     if ends || self.unwind.is_some() {
                         return Ok(Typed::Signal);
                     }
-                    raw = Raw::new(normal)?;
+                    raw = Raw::new(normal, asked.hidden)?;
                     drawing.start();
                 }
             }

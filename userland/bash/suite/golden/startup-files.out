@@ -1,0 +1,85 @@
+-- bash -c echo command
+command
+[0]
+-- bash -i -c echo command
+.bashrc
+command
+[0]
+-- bash --norc -i -c echo command
+command
+[0]
+-- bash --rcfile rc -i -c echo command
+rc
+command
+[0]
+-- bash --init-file rc -i -c echo command
+rc
+command
+[0]
+-- bash --rcfile missing -i -c echo command
+command
+[0]
+-- bash --rcfile leave -i -c echo command
+[3]
+-- bash -l -c echo command
+.profile
+command
+[0]
+-- bash -l -c exit 2
+.profile
+.bash_logout
+[2]
+-- bash --login -i -c echo command; logout
+.profile
+command
+.bash_logout
+[0]
+-- bash --noprofile -l -c echo command; exit
+command
+.bash_logout
+[0]
+-- bash --posix -l -c echo command
+command
+[0]
+-- bash --posix -i -c echo command
+command
+[0]
+-- bash -c echo command
+env
+command
+[0]
+-- bash -i -c echo command
+.bashrc
+command
+[0]
+-- bash --posix -c echo command
+command
+[0]
+-- bash --posix -i -c echo command
+rc
+command
+[0]
+-- bash -l -c echo command
+.profile
+env
+command
+[0]
+-- bash -c echo command
+env
+command
+[0]
+command
+-- bash -l -c echo command
+.bash_login
+command
+[0]
+-- bash -l -c echo command
+.bash_profile
+command
+[0]
+.bash_profile
+login_shell    	on
+.profile
+command
+posix          	on
+1

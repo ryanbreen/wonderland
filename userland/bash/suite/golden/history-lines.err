@@ -1,0 +1,10 @@
+{prog}: line 45: fc: no command found
+fc -l zzz; echo $?
+{prog}: line 46: fc: no command found
+echo aYb
+echo aYb
+{prog}: line 50: fc: no command found
+echo edited
+echo again
+{prog}: line 56: fc: -x: invalid option
+fc: usage: fc [-e ename] [-lnr] [first] [last] or fc -s [pat=rep] [command]
