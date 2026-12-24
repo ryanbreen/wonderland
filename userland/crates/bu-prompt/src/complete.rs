@@ -177,9 +177,17 @@ impl Editor {
         }
         self.menu = None;
         // A key that changed the word is the first one for the new word.
-        let changed = std::mem::take(&mut self.completed);
-        let again = self.last == self.now && self.now.is_some() && !changed;
-        let found = host.matches(&self.line, self.point, kind, &self.settings);
+        let again = self.last == self.now && self.now.is_some() && !self.completed;
+        let given = self.given.take();
+        if given.is_none() && kind == Kind::Any && host.makes(&self.line, self.point) {
+            self.pending = Pending::Matches(how);
+            return Ask(Step::Match {
+                key: self.key,
+                how: self.kind_of_completion(how, again),
+            });
+        }
+        self.completed = false;
+        let found = given.or_else(|| host.matches(&self.line, self.point, kind, &self.settings));
         let Some(mut matches) = found.filter(|found| !found.names.is_empty()) else {
             return Alert;
         };
@@ -280,6 +288,19 @@ impl Editor {
         }
     }
 
+    /// The character for `COMP_TYPE` of bash(1).
+    fn kind_of_completion(&self, how: Function, again: bool) -> u8 {
+        match how {
+            PossibleCompletions => b'?',
+            InsertCompletions => b'*',
+            MenuComplete | MenuCompleteBackward | OldMenuComplete => b'%',
+            _ if self.settings.is(Switch::ShowAllIfAmbiguous) => b'!',
+            _ if self.settings.is(Switch::ShowAllIfUnmodified) => b'@',
+            _ if again => b'?',
+            _ => b'\t',
+        }
+    }
+
     fn put_match(&mut self, text: &[u8]) {
         let start = self.point - self.menu.as_ref().map_or(0, |menu| menu.shown);
         self.replace(start..self.point, text);
@@ -336,10 +357,12 @@ impl Editor {
             // The name of a user has its slash already.
             let mut marked = text.starts_with(b"~") && text.ends_with(b"/");
             if matches.files {
-                let slash = text.iter().rposition(|&b| b == b'/');
+                let end = text.len().saturating_sub(1);
+                let slash = text[..end].iter().rposition(|&b| b == b'/');
                 text.drain(..slash.map_or(0, |i| i + 1));
                 let kind = host.kind_of(&[&matches.directory[..], name].concat());
                 let kind = kind.filter(|kind| marks || *kind == b'/');
+                let kind = kind.filter(|_| !name.ends_with(b"/"));
                 marked = kind.is_some();
                 text.extend(kind);
             } else if let Ok(most @ 1..) = usize::try_from(self.settings.prefix_length) {

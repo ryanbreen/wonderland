@@ -2,6 +2,7 @@
 pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
+    compspec::Specs,
     edit::Editing,
     history::Past,
     input::Host,
@@ -259,6 +260,8 @@ pub struct Shell {
     /// The history of bash, and its editor of lines.
     pub past: Past,
     pub typing: Typing,
+    /// What `complete` knows.
+    pub specs: Specs,
     pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
@@ -382,6 +385,7 @@ impl Shell {
             editing: Editing::default(),
             past: Past::default(),
             typing: Typing::default(),
+            specs: Specs::default(),
             mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),

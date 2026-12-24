@@ -248,6 +248,8 @@ pub struct Jobs {
     recent: Vec<usize>,
     /// A subshell can list the jobs of its parent, but they are not its own.
     pub inherited: bool,
+    /// Whether the user turned job control off, and with it the news.
+    pub quiet: bool,
     /// Above 0 if `exit` warned about stopped jobs in this command or the
     /// one before it.
     pub warned: u8,
@@ -874,7 +876,9 @@ impl Shell {
         let number = self.jobs.add(job);
         self.background = Some(pid);
         self.status = 0;
-        if self.interactive {
+        // Bash says it of the commands of the user, not of those of a file.
+        let in_file = self.bash && (self.starting || !self.scripts.is_empty());
+        if self.interactive && !in_file {
             self.error_text(format!("[{number}] {pid}\n").as_bytes());
         }
     }
@@ -940,10 +944,23 @@ impl Shell {
     }
 
     /// A session of bash hears of its jobs after each command that it waited
-    /// for.
+    /// for, but not while it starts. With `-c` it hears of deaths alone.
     fn tell_changes(&mut self) {
         let hears = self.bash && self.interactive && !self.jobs.inherited && !self.captured;
-        if hears && !self.jobs.list.is_empty() {
+        if !hears || self.jobs.list.is_empty() {
+            return;
+        }
+        if self.starting {
+            self.poll_jobs();
+            self.drop_ended(|_| true);
+        } else if self.from_string {
+            self.poll_jobs();
+            for job in &mut self.jobs.list {
+                job.changed &=
+                    !matches!(job.state(), State::Ended(Some(s)) if s.signal().is_none());
+            }
+            self.notify();
+        } else {
             self.notify();
         }
     }
@@ -952,6 +969,9 @@ impl Shell {
     /// a prompt.
     pub fn news(&mut self) -> Bytes {
         self.poll_jobs();
+        if self.jobs.quiet {
+            self.drop_ended(|_| true);
+        }
         let text = self.changes();
         self.drop_ended(|job| job.told);
         text
@@ -991,6 +1011,25 @@ impl Shell {
                 self.jobs.remove(index);
             }
         }
+    }
+
+    /// The first words of the jobs, or only of those that are stopped, or not.
+    pub fn job_names(&mut self, stopped: Option<bool>) -> Vec<Bytes> {
+        self.poll_jobs();
+        let wanted = |job: &&Job| {
+            let state = job.state();
+            !job.hidden
+                && match stopped {
+                    None => true,
+                    Some(true) => matches!(state, State::Stopped(_)),
+                    Some(false) => state == State::Running,
+                }
+        };
+        let jobs = self.jobs.list.iter().filter(wanted);
+        let words = jobs.map(|job| job.text.split(u8::is_ascii_whitespace).next());
+        words
+            .map(|word| word.unwrap_or_default().to_vec())
+            .collect()
     }
 
     /// Whether an interactive shell can end. The first time, stopped jobs

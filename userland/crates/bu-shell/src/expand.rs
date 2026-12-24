@@ -37,6 +37,23 @@ impl Text {
     pub fn is_quoted(&self, index: usize) -> bool {
         self.flags[index] & QUOTED != 0
     }
+    /// Add text, which has no meaning in a pattern if it is `quoted`.
+    pub fn add(&mut self, bytes: &[u8], quoted: bool) {
+        self.extend(bytes, if quoted { QUOTED } else { 0 });
+    }
+    /// A pattern in which only a backslash quotes.
+    pub fn pattern(text: &[u8]) -> Self {
+        let mut own = Self::default();
+        let mut quoted = false;
+        for &b in text {
+            if !quoted && b == b'\\' {
+                quoted = true;
+            } else {
+                own.add(&[b], std::mem::take(&mut quoted));
+            }
+        }
+        own
+    }
     fn push(&mut self, byte: u8, flags: u8) {
         self.bytes.push(byte);
         self.flags.push(flags);

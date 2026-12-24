@@ -30,6 +30,11 @@ pub trait Host {
         kind: Kind,
         settings: &Settings,
     ) -> Option<Matches>;
+    /// Whether only the caller itself can find the words for a place, because
+    /// it runs commands for that. Then it gets `Step::Match`.
+    fn makes(&mut self, _line: &[u8], _point: usize) -> bool {
+        false
+    }
     /// The text of a match as the shell reads it back, inside a quote that
     /// can be open. `_starts` is whether it is the start of a word.
     fn quote(&mut self, text: &[u8], _quote: Option<u8>, _starts: bool) -> Vec<u8> {
@@ -101,6 +106,10 @@ pub enum Step {
     Print(Vec<u8>),
     /// Read the init file again.
     Init,
+    /// Find the words that can stand at the cursor, and `give` them to the
+    /// editor. `key` is the last one of the sequence, and `how` is the
+    /// character that bash(1) has for the kind of completion.
+    Match { key: u8, how: u8 },
 }
 
 /// One change of the line, for undo.
@@ -132,6 +141,8 @@ pub enum Pending {
     Vi(crate::vi::Wait),
     /// A list that needs an answer.
     Pager(Pager),
+    /// The caller finds the matches for a command, which then goes on.
+    Matches(Function),
 }
 
 /// Text that the terminal has marked until the next key.
@@ -221,6 +232,10 @@ pub struct Editor {
     /// Whether the last completion changed the line and left more than one
     /// match.
     pub(crate) completed: bool,
+    /// What the caller found, which has no names if there is nothing.
+    pub(crate) given: Option<Matches>,
+    /// The last key of the sequence that runs a command.
+    pub(crate) key: u8,
     /// A change that waits until a list below the line is written.
     pub(crate) later: Option<(Range<usize>, Vec<u8>)>,
     pub(crate) vi: Vi,
@@ -651,7 +666,12 @@ impl Editor {
             self.replace(range, &text);
         }
         loop {
-            let done = if std::mem::take(&mut self.expired) && self.queue.is_empty() {
+            let done = if let (Pending::Matches(how), true) = (&self.pending, self.given.is_some())
+            {
+                let how = *how;
+                self.pending = Pending::Nothing;
+                self.complete_given(how, host)
+            } else if std::mem::take(&mut self.expired) && self.queue.is_empty() {
                 self.key_timeout(history, host)
             } else if let Some(byte) = self.next_byte() {
                 self.byte(byte, history, host)
@@ -702,6 +722,8 @@ impl Editor {
             Pending::Count => self.count_key(byte, history, host),
             Pending::Paste(text) => self.paste(text, byte),
             Pending::Pager(pager) => self.pager_key(pager, byte),
+            // The caller has not answered, so there is nothing.
+            Pending::Matches(_) => self.key(byte, history, host),
             Pending::Quoted => match self.gather(byte) {
                 None => {
                     self.pending = Pending::Quoted;
@@ -826,6 +848,7 @@ impl Editor {
         self.region = Region::default();
         self.kills_now = false;
         self.now = Some(function);
+        self.key = keys.last().copied().unwrap_or(0);
         if function == Function::BracketedPasteBegin {
             self.vi.operator = None;
         }
@@ -856,6 +879,26 @@ impl Editor {
         if function == Function::YankPop && matches!(done, Alert) {
             // There was no yank that the next one could go on with.
             self.last = None;
+        }
+        done
+    }
+
+    /// Take the matches that the caller found.
+    pub fn give(&mut self, found: Option<Matches>) {
+        self.given = Some(found.unwrap_or_default());
+    }
+
+    /// Go on with a completion after that.
+    fn complete_given(&mut self, how: Function, host: &mut dyn Host) -> Done {
+        let done = self.complete(how, Kind::Any, host);
+        let Some(function) = self.now else {
+            return done;
+        };
+        if function == Function::ViComplete {
+            self.end_vi_completion(how);
+        }
+        if matches!(self.pending, Pending::Nothing) {
+            self.finish(function);
         }
         done
     }

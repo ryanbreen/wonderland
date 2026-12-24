@@ -622,6 +622,29 @@ impl Shell {
                     self.lend(drawing.editor, list);
                     continue;
                 }
+                Step::Match { key, how } => {
+                    let line = drawing.editor.line.clone();
+                    let point = drawing.editor.point;
+                    // A command can write after the line.
+                    drawing.draw();
+                    drawing.write(self);
+                    self.lend(drawing.editor, list);
+                    let found = self.programmed(&line, point, key, how);
+                    self.lend(drawing.editor, list);
+                    if std::mem::take(&mut self.specs.complained) {
+                        drawing.start();
+                    }
+                    match found {
+                        Ok(found) => drawing.editor.give(found),
+                        Err(unwind) => {
+                            self.unwind = Some(unwind);
+                            drawing.mark_pastes(false);
+                            drawing.write(self);
+                            return Ok(Typed::Signal);
+                        }
+                    }
+                    continue;
+                }
                 Step::Run(command) => {
                     drawing.erase();
                     drawing.write(self);

@@ -1,7 +1,7 @@
 //! Built-in utilities, POSIX.1-2024 XCU 2.15 and the pages it names.
 use crate::{
     ast::Bytes,
-    bash, declare, directory, exec,
+    bash, compspec, declare, directory, exec,
     exec::{Found, Lookup},
     fc, history,
     input::{Host, Input},
@@ -131,11 +131,14 @@ static BUILTINS: [Builtin; 40] = [
 ];
 
 /// The built-ins that only bash has, or that are others there.
-static BASH: [Builtin; 23] = [
+static BASH: [Builtin; 26] = [
     regular("[", bash::test),
     regular("bind", interactive::bind),
     regular("builtin", bash::builtin),
     regular("caller", bash::caller),
+    regular("compgen", compspec::compgen),
+    regular("complete", compspec::complete),
+    regular("compopt", compspec::compopt),
     regular("declare", declare::declare),
     special("export", declare::export),
     regular("fc", history::fc),
