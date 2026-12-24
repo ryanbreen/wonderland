@@ -2,15 +2,23 @@
 //! key events. Extra input is queued separately so a binding cannot recurse.
 use bu_screen::Key;
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 
 #[derive(Clone, Default)]
 pub struct Bindings {
     bindings: Vec<Binding>,
     stop: [bool; 2],
-    pub vars: BTreeMap<Vec<u8>, Vec<u8>>,
+    files: usize,
+    /// The variables of the user's files, which stand before the environment.
+    vars: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The ones of the system's file, which stand behind it.
+    system: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 #[derive(Clone)]
 struct Binding {
+    /// Which of the files it comes from.
+    file: usize,
     edit: bool,
     trigger: Vec<Key>,
     expansion: Vec<Key>,
@@ -30,6 +38,12 @@ pub(super) fn byte(c: u8) -> Key {
         _ => Key::Byte(c),
     }
 }
+/// A key that no command and no editing action has.
+const UNBOUND: Key = Key::Function(u8::MAX);
+fn control(key: Key) -> Key {
+    Key::Modified(Box::new(key), 4)
+}
+
 /// What a key description stands for, or what is wrong with it.
 fn keys(s: &[u8]) -> Result<Vec<Key>, Vec<u8>> {
     let mut out = Vec::new();
@@ -58,6 +72,12 @@ fn keys(s: &[u8]) -> Result<Vec<Key>, Vec<u8>> {
                         b'i' => Key::Insert,
                         b'x' => Key::Delete,
                         b'b' => Key::Backspace,
+                        b'B' => control(Key::Backspace),
+                        b'L' => control(Key::Left),
+                        b'R' => control(Key::Right),
+                        b'X' => control(Key::Delete),
+                        b't' => Key::Modified(Box::new(Key::Byte(b'\t')), 1),
+                        b'1' => Key::Function(1),
                         _ => return None,
                     })
                 });
@@ -73,14 +93,9 @@ fn keys(s: &[u8]) -> Result<Vec<Key>, Vec<u8>> {
             b'r' | b'n' => Key::Enter,
             b't' => Key::Byte(b'\t'),
             b'0'..=b'7' => {
-                let len = tail.iter().take(3).take_while(|c| matches!(c, b'0'..=b'7'));
-                let (digits, after) = tail.split_at(len.count());
+                let (value, after) = octal(tail);
                 rest = after;
-                byte(
-                    digits
-                        .iter()
-                        .fold(0, |n: u8, d| n.wrapping_mul(8) + (d - b'0')),
-                )
+                byte(value)
             }
             next => byte(next),
         })
@@ -100,27 +115,37 @@ fn action(name: &[u8], edit: bool) -> Option<Vec<Key>> {
             b"up" => return Some(vec![Key::Up]),
             b"down" => return Some(vec![Key::Down]),
             b"delete" => return Some(vec![Key::Delete]),
-            b"kill-line" => return Some(vec![Key::End, Key::Byte(21)]),
+            b"kill-line" => b"\x15",
             b"backspace" => b"\x08",
-            b"abort" => b"\x1b",
-            // The last ones have nothing to stand for here: see less(1).
-            b"noaction" | b"invalid" | b"forw-complete" | b"back-complete" | b"expand"
-            | b"insert" | b"literal" | b"word-left" | b"word-right" | b"word-backspace"
-            | b"word-delete" => b"",
+            b"abort" => b"\x07",
+            b"forw-complete" => b"\t",
+            b"back-complete" => b"\x0f",
+            b"expand" => b"\x0c",
+            b"literal" => b"\x16",
+            b"insert" => b"\x1bi",
+            b"word-left" => b"\x1bb",
+            b"word-right" => b"\x1bw",
+            b"word-backspace" => b"\x1b\x08",
+            b"word-delete" => b"\x1bX",
+            b"invalid" => return Some(vec![UNBOUND]),
+            b"noaction" => b"",
             _ => return None,
         }
     } else {
         match name {
-            b"goto-end" | b"goto-end-buffered" => b"G",
+            b"goto-end" => b"G",
+            b"goto-end-buffered" => b"\x1bG",
             b"goto-line" => b"g",
             b"percent" => b"%",
             b"forw-line" => b"j",
             b"forw-line-force" => b"J",
             b"back-line" => b"k",
             b"back-line-force" => b"K",
-            b"forw-screen" | b"forw-window" => b" ",
+            b"forw-screen" => b" ",
+            b"forw-window" => b"z",
             b"forw-screen-force" => b"\x1b ",
-            b"back-screen" | b"back-window" => b"b",
+            b"back-screen" => b"b",
+            b"back-window" => b"w",
             b"forw-scroll" => b"d",
             b"back-scroll" => b"u",
             b"left-scroll" => return Some(vec![Key::Left]),
@@ -162,14 +187,135 @@ fn action(name: &[u8], edit: bool) -> Option<Vec<Key>> {
             b"shell" => b"!",
             b"pshell" => b"#",
             b"visual" => b"v",
-            b"noaction" | b"invalid" | b"debug" | b"forw-bracket" | b"back-bracket"
-            | b"osc8-open" | b"osc8-forw-search" | b"osc8-back-search" => b"",
+            b"forw-bracket" => b"\x1b\x06",
+            b"back-bracket" => b"\x1b\x02",
+            b"osc8-forw-search" => b"\x0f\x0e",
+            b"osc8-back-search" => b"\x0f\x10",
+            b"osc8-open" => b"\x0f\x0f",
+            b"invalid" => return Some(vec![UNBOUND]),
+            b"noaction" | b"debug" => b"",
             _ => return None,
         }
     };
     Some(seq.iter().copied().map(byte).collect())
 }
+
+/// lesskey(1) CONDITIONAL CONFIGURATION: what stands behind `#version` and the
+/// comparison, if that is true of the less whose commands these are.
+fn conditional(rest: &[u8]) -> Result<Option<&[u8]>, Vec<u8>> {
+    const HERE: u32 = 668;
+    let rest = rest.trim_ascii_start();
+    let end = match rest {
+        [b'<' | b'>' | b'=' | b'!', b'=', ..] => 2,
+        [b'<' | b'>' | b'=', ..] => 1,
+        _ => {
+            let shown = &rest[..rest.len().min(1)];
+            return Err([b"invalid operator '", shown, b"' in #version line"].concat());
+        }
+    };
+    let (op, rest) = rest.split_at(end);
+    let rest = rest.trim_ascii_start();
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    let (number, rest) = rest.split_at(digits);
+    let number = std::str::from_utf8(number)
+        .ok()
+        .and_then(|s| s.parse().ok());
+    let Some(number) = number else {
+        return Err(b"non-numeric version number in #version line".to_vec());
+    };
+    let applies = match op {
+        b">" => HERE > number,
+        b">=" => HERE >= number,
+        b"<" => HERE < number,
+        b"<=" => HERE <= number,
+        b"!=" => HERE != number,
+        _ => HERE == number,
+    };
+    Ok(applies.then(|| rest.trim_ascii_start()))
+}
+
+/// A line without the comment at its end. The first character is not looked at.
+fn uncommented(line: &[u8]) -> &[u8] {
+    let mut escaped = false;
+    let end = line.iter().enumerate().position(|(i, &c)| {
+        let comment = i > 0 && c == b'#' && !escaped;
+        escaped = c == b'\\' && !escaped;
+        comment
+    });
+    &line[..end.unwrap_or(line.len())]
+}
+
+/// The bytes that a value with the escapes of a key description stands for.
+fn unescape(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = value;
+    while let Some((&c, tail)) = rest.split_first() {
+        rest = tail;
+        let Some(&next) = tail.first().filter(|_| matches!(c, b'^' | b'\\')) else {
+            out.push(c);
+            continue;
+        };
+        rest = &tail[1..];
+        out.push(match next {
+            b'?' if c == b'^' => 127,
+            next if c == b'^' => next & 31,
+            b'b' => 8,
+            b'e' => 27,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'0'..=b'7' => {
+                let (value, after) = octal(tail);
+                rest = after;
+                value
+            }
+            next => next,
+        })
+    }
+    out
+}
+/// Up to three octal digits, and what follows them.
+fn octal(text: &[u8]) -> (u8, &[u8]) {
+    let len = text.iter().take(3).take_while(|c| matches!(c, b'0'..=b'7'));
+    let (digits, rest) = text.split_at(len.count());
+    let value = |n: u8, d: &u8| n.wrapping_mul(8) + (d - b'0');
+    (digits.iter().fold(0, value), rest)
+}
+
+/// `text` with `new` in every place of `old`.
+fn replace(text: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((&c, tail)) = rest.split_first() {
+        match rest.strip_prefix(old).filter(|_| !old.is_empty()) {
+            Some(after) => {
+                out.extend_from_slice(new);
+                rest = after;
+            }
+            None => {
+                out.push(c);
+                rest = tail;
+            }
+        }
+    }
+    out
+}
 impl Bindings {
+    /// A variable of less(1): the user's files, the environment, or the system's file.
+    pub fn var(&self, name: &str) -> Option<OsString> {
+        let own = self.vars.get(name.as_bytes()).cloned();
+        own.map(OsString::from_vec)
+            .or_else(|| std::env::var_os(name))
+            .or_else(|| {
+                let theirs = self.system.get(name.as_bytes()).cloned();
+                theirs.map(OsString::from_vec)
+            })
+    }
+    /// What was loaded up to now is the system's.
+    pub fn is_system(&mut self) {
+        self.system = std::mem::take(&mut self.vars)
+    }
+
     /// Add the bindings of a key source, and tell which lines are wrong.
     pub fn load(&mut self, bytes: &[u8], inline: bool) -> Vec<(usize, Vec<u8>)> {
         let mut source = bytes.to_vec();
@@ -182,11 +328,20 @@ impl Bindings {
                 slash = !slash && *c == b'\\';
             }
         }
+        self.files += 1;
         let mut faults = Vec::new();
         let mut section = 0;
         for (number, line) in source.split(|&c| c == b'\n').enumerate() {
-            let line = line.trim_ascii();
-            let done = match line {
+            let line = uncommented(line.trim_ascii_start());
+            let line = match line.strip_prefix(b"#version").map(conditional) {
+                None => line,
+                Some(Ok(rest)) => rest.unwrap_or_default(),
+                Some(Err(what)) => {
+                    faults.push((number + 1, what));
+                    continue;
+                }
+            };
+            let done = match line.trim_ascii_end() {
                 b"#command" => {
                     section = 0;
                     Ok(())
@@ -204,8 +359,9 @@ impl Bindings {
                     Ok(())
                 }
                 [] | [b'#', ..] => Ok(()),
+                // A value keeps the space at its end.
                 _ if section == 2 => self.variable(line),
-                _ => self.binding(line, section == 1),
+                line => self.binding(line, section == 1),
             };
             if let Err(what) = done {
                 faults.push((number + 1, what))
@@ -223,16 +379,51 @@ impl Bindings {
         let Some(value) = value.filter(|_| !name.is_empty()) else {
             return Err(b"missing = in variable definition".to_vec());
         };
-        let value = value.trim_ascii_start();
+        let value = self.expand(&unescape(value.trim_ascii_start()));
         if let Some(name) = name.strip_suffix(b"+") {
-            self.vars
-                .entry(name.to_vec())
-                .or_default()
-                .extend_from_slice(value)
+            self.vars.entry(name.to_vec()).or_default().extend(value)
         } else {
-            self.vars.insert(name.to_vec(), value.to_vec());
+            self.vars.insert(name.to_vec(), value);
         }
         Ok(())
+    }
+
+    /// lesskey(1): `${NAME}` and `${NAME/STRING/REPL...}` in the value of a variable.
+    fn expand(&self, value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut rest = value;
+        while let Some((&c, tail)) = rest.split_first() {
+            let Some(mut body) = rest.strip_prefix(b"${") else {
+                out.push(c);
+                rest = tail;
+                continue;
+            };
+            let mut parts = vec![Vec::new()];
+            rest = loop {
+                match body {
+                    [] => break body,
+                    [b'}', tail @ ..] => break tail,
+                    [b'/', tail @ ..] => {
+                        parts.push(Vec::new());
+                        body = tail;
+                    }
+                    [b'\\', c, tail @ ..] | [c, tail @ ..] => {
+                        if let Some(part) = parts.last_mut() {
+                            part.push(*c)
+                        }
+                        body = tail;
+                    }
+                }
+            };
+            let name = std::str::from_utf8(&parts[0]).ok();
+            let text = name.and_then(|name| self.var(name)).unwrap_or_default();
+            let mut text = text.into_vec();
+            for pair in parts[1..].chunks(2) {
+                text = replace(&text, &pair[0], pair.get(1).map_or(&[], Vec::as_slice));
+            }
+            out.extend(text);
+        }
+        out
     }
 
     fn binding(&mut self, line: &[u8], edit: bool) -> Result<(), Vec<u8>> {
@@ -261,6 +452,7 @@ impl Bindings {
             None
         };
         self.bindings.push(Binding {
+            file: self.files,
             edit,
             trigger,
             expansion,
@@ -273,17 +465,28 @@ impl Bindings {
             return Some(key);
         }
         p.partial.push(key);
+        // The file that was read last comes first. In one file a whole key goes
+        // before a longer one, and the last line before the ones above it.
+        let mut near = None;
+        let mut longer = false;
         for b in self.bindings.iter().rev() {
             if b.edit != edit || !b.trigger.starts_with(&p.partial) {
                 continue;
             }
+            if *near.get_or_insert(b.file) != b.file {
+                break;
+            }
             if b.trigger.len() != p.partial.len() {
-                return None;
+                longer = true;
+                continue;
             }
             p.partial.clear();
             p.queue.extend(b.expansion.iter().cloned());
             p.status = b.status.unwrap_or(0);
             return p.queue.pop_front();
+        }
+        if longer {
+            return None;
         }
         let mut keys = std::mem::take(&mut p.partial).into_iter();
         if self.stop[edit as usize] {

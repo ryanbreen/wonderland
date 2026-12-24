@@ -1,7 +1,14 @@
 //! less(1) PROMPTS. Evaluate nested conditionals iteratively, so the
 //! depth of an environment-supplied prompt cannot exhaust the stack.
 use super::{layout::Page, Options, Source};
-use std::{env, io, os::unix::ffi::OsStrExt};
+use std::{io, os::unix::ffi::OsStrExt};
+
+/// A share as a percentage, where a half goes to the even neighbor.
+fn percent(part: usize, all: usize) -> usize {
+    let (part, all) = (part as u128 * 100, all as u128);
+    let (whole, rest) = (part / all, part % all);
+    (whole + u128::from(2 * rest + whole % 2 > all)) as usize
+}
 
 pub struct PromptInfo<'a> {
     pub opt: &'a Options,
@@ -16,8 +23,8 @@ impl PromptInfo<'_> {
         let name = self.opt.files[self.index].as_bytes();
         let numeric = |n: usize| Some(n.to_string().into_bytes());
         let line = match which {
-            b'b' => self.page.offsets.len().saturating_sub(1),
-            b'B' => self.page.offsets.len(),
+            b'b' => self.height.saturating_sub(1),
+            b'B' => usize::MAX,
             b'j' => self.opt.target(self.height),
             b'm' => self.height / 2,
             _ => 0,
@@ -27,24 +34,16 @@ impl PromptInfo<'_> {
             .offsets
             .get(line)
             .copied()
-            .unwrap_or(self.page.next.byte);
+            .unwrap_or(self.page.below);
         let known = !src.pipe || src.eof;
         Ok(match kind {
             b'f' if name != b"-" => Some(name.to_vec()),
             b'F' if name != b"-" => name.rsplit(|&b| b == b'/').next().map(<[u8]>::to_vec),
-            b'g' if name != b"-" => {
-                let mut out = Vec::new();
-                for &b in name {
-                    if b" \t\n\\'\"$;|&<>()*?[]{}!~\x60".contains(&b) {
-                        out.push(b'\\')
-                    }
-                    out.push(b)
-                }
-                Some(out)
-            }
+            b'g' if name != b"-" => Some(super::names::quoted(name)),
             b'E' => Some(
-                env::var_os("VISUAL")
-                    .or_else(|| env::var_os("EDITOR"))
+                self.opt
+                    .env("VISUAL")
+                    .or_else(|| self.opt.env("EDITOR"))
                     .unwrap_or_else(|| "vi".into())
                     .as_bytes()
                     .to_vec(),
@@ -64,26 +63,37 @@ impl PromptInfo<'_> {
             b'c' => numeric(self.shift),
             b'b' => numeric(at),
             b's' | b'B' if known => numeric(src.len),
-            b'p' if known && src.len != 0 => {
-                // medium capture rounds the fraction to the nearest percent.
-                numeric(((at as u128 * 100 + src.len as u128 / 2) / src.len as u128) as usize)
-            }
+            b'p' if known && src.len != 0 => numeric(percent(at, src.len)),
             b'L' if !self.opt.no_lines => {
                 // Before the end of a pipe there is no count.
                 src.count_lines()?;
                 src.total.and_then(numeric)
             }
-            b'D' => src.total.and_then(|n| numeric(n.div_ceil(self.height))),
-            b'l' | b'd' | b'P' if !self.opt.no_lines => {
-                let Some(n) = src.number(at)? else {
+            b'D' if known && !self.opt.no_lines => {
+                src.count_lines()?;
+                src.total.and_then(|n| numeric(n.div_ceil(self.height)))
+            }
+            b'l' | b'd' | b'P' if !self.opt.no_lines && src.len > 0 => {
+                // Below the end stands the last line.
+                let line = src.prev(at.saturating_add(1).min(src.len), false)?;
+                let mut n = src.number(line)?;
+                if n.is_none() {
+                    src.count_lines()?;
+                    n = src.number(line)?;
+                }
+                let Some(n) = n else {
                     return Ok(None);
                 };
                 match kind {
                     b'd' => numeric(n.div_ceil(self.height)),
-                    b'P' => src
-                        .total
-                        .filter(|&v| v > 0)
-                        .and_then(|v| numeric(n.saturating_mul(100) / v)),
+                    b'P' if known => {
+                        src.count_lines()?;
+                        // The place where the line starts, among all that
+                        // lines start at and the end.
+                        let all = src.total.unwrap_or(0) + 1;
+                        numeric(percent(n, all))
+                    }
+                    b'P' => None,
                     _ => numeric(n),
                 }
             }
@@ -91,7 +101,7 @@ impl PromptInfo<'_> {
         })
     }
 
-    fn expand(&self, src: &mut Source, form: &[u8]) -> io::Result<Vec<u8>> {
+    pub fn expand(&self, src: &mut Source, form: &[u8]) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
         let mut parents = Vec::new();
         let mut show = true;
@@ -136,7 +146,7 @@ impl PromptInfo<'_> {
                             }
                         } else if let Some(value) = self.value(src, k, pos)? {
                             out.extend(value)
-                        } else {
+                        } else if b"bBcDdEfFgilLmopPsTx".contains(&k) {
                             out.push(b'?')
                         }
                     }

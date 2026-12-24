@@ -1,7 +1,11 @@
 //! less(1) 668 OPTIONS. Keep path, prompt and search arguments as bytes.
 use super::{
+    charset::Charset,
     keys::Bindings,
     layout::printable,
+    plain::Sequences,
+    search::Search,
+    secure::{Closed, Feature},
     settings::{self, Kind, Named, Sign},
     Mode,
 };
@@ -157,8 +161,24 @@ pub(crate) struct Options {
     pub tag: Option<Vec<u8>>,
     pub tags: OsString,
     pub quotes: (u8, u8),
+    pub charset: Charset,
+    pub sequences: Sequences,
     pub keys: Bindings,
-    pub secure: bool,
+    pub closed: Closed,
+    /// The patterns of `&`, and how often they changed.
+    pub filters: Vec<Search>,
+    pub filters_changed: usize,
+    /// -o or -O, and whether it writes over a file.
+    pub log: Option<(OsString, bool)>,
+    /// The log that is open.
+    pub logging: Option<OsString>,
+    /// Which of --mouse and --MOUSE is on.
+    pub mouse: u8,
+    pub wheel: isize,
+    pub save_marks: bool,
+    pub show_errors: bool,
+    /// The file that was on the screen before this one.
+    pub previous: Option<OsString>,
     pub backslash: bool,
     pub version: Vec<u8>,
     /// What was wrong with the command line.
@@ -258,7 +278,7 @@ fn defaults(mut rest: &[u8], more: bool) -> impl Iterator<Item = OsString> + '_ 
         let word = rest.split(u8::is_ascii_whitespace).next()?;
         let mut end = word.len();
         if !more && !word.starts_with(b"+") {
-            let strings = b"DjpPtTx\"#";
+            let strings = b"DjkoOpPtTx\"#";
             let string = if let Some(long) = word.strip_prefix(b"--") {
                 let name = long.split(|&c| c == b'=').next()?;
                 backslash |= name == b"use-backslash";
@@ -315,23 +335,23 @@ impl Options {
             tags: "tags".into(),
             quotes: (b'"', b'"'),
             marker: vec![b'>'],
-            secure: env::var_os("LESSSECURE").is_some_and(|s| !s.is_empty()),
+            wheel: 1,
             ..Self::default()
         };
-        if !more && !opt.secure {
-            if let Some(home) = env::var_os("HOME").filter(|s| !s.is_empty()) {
-                let path = std::path::PathBuf::from(home).join(".less");
-                if path.is_file() {
-                    if let Ok(text) = std::fs::read(path).and_then(|b| lesskey::decode(&b)) {
-                        let mut keys = Bindings::default();
-                        if keys.load(&text, false).is_empty() {
-                            opt.keys = keys;
-                        }
-                    }
+        if !more {
+            let (closed, faults) = Closed::from_environment();
+            opt.closed = closed;
+            faults.into_iter().for_each(|fault| opt.notice(fault));
+            if !closed.has(Feature::Lesskey) {
+                for fault in opt.standard_keys() {
+                    fault
+                        .split(|&c| c == b'\n')
+                        .for_each(|line| opt.notice(line))
                 }
             }
         }
-        let env_args = env::var_os(if more { "MORE" } else { "LESS" }).unwrap_or_default();
+        let env_args = opt.env(if more { "MORE" } else { "LESS" });
+        let env_args = env_args.unwrap_or_default();
         let mut args = defaults(env_args.as_bytes(), more).chain(argv.skip(1));
         while let Some(arg) = args.next() {
             match arg.as_bytes() {
@@ -360,17 +380,7 @@ impl Options {
                     } else {
                         cmd
                     };
-                    match cmd {
-                        b"G" | b"F" => {
-                            opt.end = true;
-                            opt.follow = cmd == b"F"
-                        }
-                        [b'/', p @ ..] => opt.pattern = Some(p.to_vec()),
-                        [b'0'..=b'9', ..] if cmd.iter().all(u8::is_ascii_digit) => {
-                            opt.start = Amount::leading(cmd).map_or(0, |(n, _)| n as usize - 1)
-                        }
-                        _ => opt.initial = cmd.to_vec(),
-                    }
+                    opt.first_command(cmd)
                 }
                 [b'+', b'/', pattern @ ..] => opt.pattern = Some(pattern.to_vec()),
                 [b'+', n @ ..] => opt.start = positive(n)? - 1,
@@ -399,6 +409,57 @@ impl Options {
         }
         opt.report()?;
         Ok(Some(opt))
+    }
+
+    /// A variable that a key file can set. more knows only the environment.
+    pub fn env(&self, name: &str) -> Option<OsString> {
+        if self.more {
+            env::var_os(name)
+        } else {
+            self.keys.var(name)
+        }
+    }
+
+    /// `+`: what to do when a file comes up.
+    pub fn first_command(&mut self, cmd: &[u8]) {
+        match cmd {
+            b"G" | b"F" => {
+                self.end = true;
+                self.follow = cmd == b"F"
+            }
+            [b'/', p @ ..] => {
+                // What stands behind the pattern are more keys.
+                let mut parts = p.splitn(2, |&c| c == b'\n');
+                self.pattern = parts.next().map(<[u8]>::to_vec);
+                self.initial = parts.next().unwrap_or_default().to_vec();
+            }
+            // A filter needs no newline, as a search does not.
+            [b'&', p @ ..] if !p.contains(&b'\n') => self.initial = [cmd, b"\n"].concat(),
+            [b'0'..=b'9', ..] if cmd.iter().all(u8::is_ascii_digit) => {
+                self.start = Amount::leading(cmd).map_or(0, |(n, _)| n as usize).max(1) - 1
+            }
+            _ => self.initial = cmd.to_vec(),
+        }
+    }
+
+    /// The `+` command: from now on every file starts with `cmd`.
+    pub fn every_file(&mut self, cmd: &[u8]) {
+        self.end = false;
+        self.follow = false;
+        self.pattern = None;
+        self.start = 0;
+        self.initial.clear();
+        self.all_files = !cmd.is_empty();
+        self.first_command(cmd);
+    }
+
+    /// What stands in a row that no text reaches.
+    pub fn tilde(&self) -> Vec<u8> {
+        if self.blank {
+            Vec::new()
+        } else {
+            [&self.style(b'd'), b"~\x1b[m".as_slice()].concat()
+        }
     }
 
     /// What decides which matches stand out.
@@ -550,11 +611,7 @@ impl Options {
     }
 
     fn start(&mut self, named: Named, sign: Sign) {
-        if matches!(named.setting.kind, Kind::Absent { .. }) {
-            self.notice(named.query(self))
-        } else {
-            named.start(self, sign)
-        }
+        named.start(self, sign)
     }
 
     fn wanted(&mut self, named: Named) -> bool {

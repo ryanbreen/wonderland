@@ -9,11 +9,13 @@ use bu_bytes::ByteSlice;
 use bu_screen::{InputMode, Screen, Terminal};
 use bu_sys::{
     screen,
-    terminal::{Termios, TCSANOW},
+    signal::{sigaction, Sigaction, SIGTSTP},
+    terminal::{window_size, Termios, TCSANOW},
 };
 use std::{
     io::{self, Write},
     os::fd::AsFd,
+    time::{Duration, Instant},
 };
 
 // bu-screen's xterm leave sequence ends with DECCKM reset and DECKPNM.
@@ -36,25 +38,72 @@ impl Write for Output {
     }
 }
 
-/// The part of `text` that has room in the last line. More would wrap, and
-/// move the screen. An edited line shows its end.
-fn fit(text: &[u8], cols: usize, edit: bool) -> &[u8] {
-    // The cursor stands behind what is typed.
-    let room = cols.saturating_sub(usize::from(edit)).max(1);
-    let units = || {
-        text.unit_indices()
-            .map(|(at, unit)| (at, at + unit.width()))
-    };
-    if bu_screen::columns(text) <= room {
-        text
-    } else if edit {
-        let from = units().find(|&(at, _)| bu_screen::columns(&text[at..]) <= room);
-        &text[from.map_or(text.len(), |(at, _)| at)..]
-    } else {
-        let to = units().take_while(|&(_, end)| bu_screen::columns(&text[..end]) <= room);
-        &text[..to.last().map_or(0, |(_, end)| end)]
-    }
+/// The part of a line that is typed around the cursor that has room in the
+/// last row: what stands before the cursor, and what stands behind it.
+fn fit<'a>(before: &'a [u8], after: &'a [u8], cols: usize) -> (&'a [u8], &'a [u8]) {
+    let room = cols.saturating_sub(1).max(1);
+    let mut starts = before.unit_indices().map(|(at, _)| at);
+    let from = starts.find(|&at| bu_screen::columns(&before[at..]) <= room);
+    let before = &before[from.unwrap_or(before.len())..];
+    let room = room.saturating_sub(bu_screen::columns(before));
+    let ends = after.unit_indices().map(|(at, unit)| at + unit.width());
+    let mut fitting = ends.take_while(|&end| bu_screen::columns(&after[..end]) <= room);
+    (before, &after[..fitting.by_ref().last().unwrap_or(0)])
 }
+
+/// What shows of a prompt.
+fn end_of(text: &[u8], cols: usize) -> Vec<u8> {
+    let wide = bu_screen::columns(text);
+    if wide < cols {
+        return text.to_vec();
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (i, unit) in text.unit_indices() {
+        let part = &text[i..i + unit.width()];
+        if at + cols >= wide && bu_screen::columns(&out) + bu_screen::columns(part) < cols {
+            out.extend_from_slice(part);
+        }
+        at += bu_screen::columns(part);
+    }
+    out
+}
+
+/// A message in rows of the screen.
+fn fold(text: &[u8], cols: usize) -> Vec<Vec<u8>> {
+    let mut rows = vec![Vec::new()];
+    let mut used = 0;
+    for (at, unit) in text.unit_indices() {
+        let part = &text[at..at + unit.width()];
+        let width = bu_screen::columns(part);
+        if used + width > cols && used > 0 {
+            rows.push(Vec::new());
+            used = 0;
+        }
+        used += width;
+        if let Some(row) = rows.last_mut() {
+            row.extend_from_slice(part)
+        }
+    }
+    rows
+}
+
+/// What stands in the last row.
+pub(crate) enum Bottom<'a> {
+    /// The end of a long prompt shows, up to the last column but one.
+    Prompt(&'a [u8]),
+    /// A long message moves the text up.
+    Message(&'a [u8]),
+    /// A command that is typed, with the text before and behind the cursor.
+    Typed(&'a [u8], &'a [u8]),
+}
+
+/// XTerm Control Sequences: report buttons, in the SGR form.
+const MOUSE_ON: &[u8] = b"\x1b[?1000h\x1b[?1006h";
+const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1000l";
+
+/// What stands before the prompt while a filter hides lines.
+pub(crate) const FILTERED: &[u8] = b"& ";
 
 pub(crate) struct Display {
     pub tty: Terminal,
@@ -63,8 +112,16 @@ pub(crate) struct Display {
     more: bool,
     /// -X, or -+X while less runs, counts from the next file.
     primary: bool,
-    drawn: bool,
+    pub drawn: bool,
+    /// The rows of the last picture under -X.
+    height: usize,
+    /// Whether the terminal reports its mouse.
+    mouse: bool,
+    /// LESS_LINES and LESS_COLUMNS, and then LINES and COLUMNS.
+    given: [Option<isize>; 4],
     redraw: Vec<Vec<u8>>,
+    /// The last bell for the start or the end of the text.
+    rung: Option<Instant>,
 }
 
 impl Display {
@@ -95,14 +152,19 @@ impl Display {
                 attrs.c_cc[slot] = screen::DISABLED;
             }
         }
+        let number = |name: &str| opt.env(name)?.to_str()?.trim().parse().ok();
         let display = Self {
+            mouse: false,
+            given: ["LESS_LINES", "LESS_COLUMNS", "LINES", "COLUMNS"].map(number),
             tty,
             attrs,
             screen: None,
             more,
             primary: opt.primary,
             drawn: false,
+            height: 0,
             redraw: Vec::new(),
+            rung: None,
         };
         display.resume()?;
         Ok(display)
@@ -122,6 +184,83 @@ impl Display {
         self.resume()
     }
 
+    /// The rows and columns of the screen.
+    pub fn size(&self) -> (usize, usize) {
+        if self.more {
+            return self.tty.size();
+        }
+        let window = window_size(io::stdout().as_fd()).unwrap_or_default();
+        let [rows, cols, ..] = self.given;
+        let size = |own: Option<isize>, window: u16, other: Option<isize>, usual: usize| {
+            let known = usize::from(window);
+            // The terminal knows best, and a program that calls less knows better.
+            let known = if known > 0 {
+                known
+            } else {
+                other.filter(|&n| n > 0).map_or(usual, |n| n as usize)
+            };
+            match own {
+                Some(n) if n > 0 => n as usize,
+                Some(n) => known.saturating_sub(n.unsigned_abs()).max(1),
+                None => known,
+            }
+        };
+        (
+            size(rows, window.ws_row, self.given[2], 24),
+            size(cols, window.ws_col, self.given[3], 80),
+        )
+    }
+
+    /// Give the terminal to a command, with `line` under the text.
+    pub fn leave(&mut self, line: &[u8]) -> io::Result<()> {
+        let rows = self.size().0;
+        let mut out = io::stdout().lock();
+        if self.screen.is_some() {
+            write!(out, "\x1b[{rows};1H")?;
+        }
+        out.write_all(b"\r\x1b[K")?;
+        out.write_all(line)?;
+        out.flush()?;
+        drop(out);
+        self.set_mouse(false)?;
+        drop(self.screen.take());
+        self.drawn = false;
+        self.tty.restore()
+    }
+    /// Take the terminal back. An interrupt was for the command.
+    pub fn enter(&mut self) -> io::Result<bool> {
+        let interrupted = self.tty.take_signal().is_some();
+        self.tty.raw()?;
+        self.resume()?;
+        Ok(interrupted)
+    }
+    /// Run something during which ^Z stops less as well.
+    pub fn stoppable<T>(&self, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let mut ours = Sigaction::default();
+        sigaction(SIGTSTP, Some(&Sigaction::default_action()), Some(&mut ours))?;
+        let done = run();
+        sigaction(SIGTSTP, Some(&ours), None)?;
+        done
+    }
+
+    fn set_mouse(&mut self, on: bool) -> io::Result<()> {
+        if self.mouse != on {
+            self.mouse = on;
+            io::stdout().write_all(if on { MOUSE_ON } else { MOUSE_OFF })?;
+        }
+        Ok(())
+    }
+
+    /// Whether less writes under what is on the terminal, as -X has it.
+    pub fn inline(&self) -> bool {
+        self.primary
+    }
+
+    /// Whether it still is what the options ask for.
+    pub fn fits(&self, opt: &Options) -> bool {
+        self.primary == opt.primary
+    }
+
     pub fn repaint(&mut self) {
         if let Some(screen) = &mut self.screen {
             screen.invalidate()
@@ -131,6 +270,16 @@ impl Display {
     pub fn bell(&mut self, opt: &Options, boundary: bool) -> io::Result<()> {
         if opt.more {
             return Ok(());
+        }
+        if boundary {
+            // A key that repeats at the end of the text rings once a second.
+            let again = self
+                .rung
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+            if again {
+                return Ok(());
+            }
+            self.rung = Some(Instant::now());
         }
         let mut out = io::stdout().lock();
         if opt.silent || boundary && opt.quiet {
@@ -144,15 +293,9 @@ impl Display {
         out.flush()
     }
 
-    pub fn show(
-        &mut self,
-        opt: &Options,
-        src: &Source,
-        page: &Page,
-        prompt: &[u8],
-        edit: bool,
-    ) -> io::Result<()> {
-        let (rows, cols) = self.tty.size();
+    /// Go to the screen that less has for itself, unless it is there or -X
+    /// keeps it off.
+    pub fn open(&mut self, opt: &Options) -> io::Result<()> {
         if !self.primary && self.screen.is_none() {
             self.screen = Some(Screen::new(
                 Output {
@@ -164,6 +307,29 @@ impl Display {
                 io::stdout().write_all(b"\x1b[?1h\x1b=")?
             }
         }
+        self.set_mouse(opt.mouse != 0)
+    }
+
+    /// Show a message in the last row, and leave the others as they are: the
+    /// file from before, what a command wrote under -X, or nothing.
+    pub fn notice(&mut self, opt: &Options, text: &[u8]) -> io::Result<()> {
+        self.open(opt)?;
+        if self.screen.is_some() {
+            write!(io::stdout(), "\x1b[{};1H", self.size().0)?;
+        }
+        self.drawn = true;
+        self.say(text)
+    }
+
+    pub fn show(
+        &mut self,
+        opt: &Options,
+        src: &Source,
+        page: &Page,
+        bottom: Bottom<'_>,
+    ) -> io::Result<()> {
+        let (rows, cols) = self.size();
+        self.open(opt)?;
         if self.more {
             let mut out = io::stdout().lock();
             if self.drawn {
@@ -177,7 +343,7 @@ impl Display {
             }
             for row in &page.rows {
                 out.write_all(row)?;
-                if opt.over {
+                if opt.over && bu_screen::columns(row) < cols {
                     out.write_all(b"\x1b[K")?;
                 }
                 out.write_all(b"\r\n")?;
@@ -199,57 +365,130 @@ impl Display {
             return out.flush();
         }
         let mut lines = page.rows.clone();
-        lines.resize(
-            rows.saturating_sub(1),
-            if opt.blank { Vec::new() } else { b"~".to_vec() },
-        );
+        if !page.short {
+            lines.resize(rows.saturating_sub(1), opt.tilde())
+        }
         if opt.redraw && !self.primary {
             self.redraw.clone_from(&lines)
         }
-        let mut label = fit(&printable(prompt), cols, edit).to_vec();
-        let column = bu_screen::columns(&label).saturating_add(1).min(cols);
-        if !edit && (label != b":" || opt.use_color) {
-            label.splice(..0, opt.style(b'P').iter().copied());
-            label.extend_from_slice(b"\x1b[m");
-        }
-        lines.push(label);
+        let column = match bottom {
+            Bottom::Typed(before, after) => {
+                let (before, after) = (printable(before), printable(after));
+                let (before, after) = fit(&before, &after, cols);
+                lines.push([before, after].concat());
+                bu_screen::columns(before)
+            }
+            Bottom::Prompt(text) | Bottom::Message(text) => {
+                // What a filter says stands before the prompt.
+                let (mark, text) = match text.strip_prefix(FILTERED) {
+                    Some(rest) => (FILTERED, rest),
+                    None => (b"".as_slice(), text),
+                };
+                let plain = text == b":" && !opt.use_color;
+                let shown = [mark, &printable(text)].concat();
+                let message = matches!(bottom, Bottom::Message(_));
+                let style = opt.style(if message { b'E' } else { b'P' });
+                let mut rows = if message {
+                    fold(&shown, cols)
+                } else {
+                    vec![end_of(&shown, cols)]
+                };
+                let column = rows.last().map_or(0, |row| bu_screen::columns(row));
+                for (i, row) in rows.iter_mut().enumerate() {
+                    if !plain {
+                        let from = if i == 0 { mark.len().min(row.len()) } else { 0 };
+                        row.splice(from..from, style.iter().copied());
+                        row.extend_from_slice(b"\x1b[m");
+                    }
+                }
+                // A long one moves the text up.
+                lines.drain(..(rows.len() - 1).min(lines.len()));
+                lines.append(&mut rows);
+                column
+            }
+        };
+        let column = (column + 1).min(cols);
         if let Some(screen) = &mut self.screen {
-            if opt.clear {
+            if opt.clear || opt.charset.is_bytes() {
                 screen.invalidate()
             }
             screen.draw_at(rows, cols, &lines, rows, column)?;
         } else {
             let mut out = io::stdout().lock();
             if self.drawn {
-                write!(out, "\r\x1b[{}A", rows.saturating_sub(1))?;
+                let up = self.height.min(rows).saturating_sub(1);
+                out.write_all(b"\r")?;
+                if up > 0 {
+                    write!(out, "\x1b[{up}A")?;
+                }
             }
+            self.height = lines.len();
             for (i, line) in lines.iter().enumerate() {
                 if i != 0 {
                     out.write_all(b"\r\n")?;
                 }
                 out.write_all(line)?;
-                out.write_all(b"\x1b[K")?;
+                // After a full row, that would erase its last column.
+                if bu_screen::columns(line) < cols {
+                    out.write_all(b"\x1b[K")?;
+                }
             }
+            write!(out, "\x1b[{column}G")?;
             out.flush()?;
         }
         self.drawn = true;
         Ok(())
     }
 
-    pub fn prompt(&mut self, text: &[u8]) -> io::Result<()> {
+    /// Show a message in the last row without drawing the rest again.
+    pub fn say(&mut self, text: &[u8]) -> io::Result<()> {
+        if let Some(screen) = &mut self.screen {
+            screen.invalidate();
+        }
+        let mut out = io::stdout().lock();
+        out.write_all(b"\r\x1b[K\x1b[7m")?;
+        out.write_all(&printable(text))?;
+        out.write_all(b"\x1b[m")?;
+        out.flush()
+    }
+
+    /// Ask something in the last row. A long question moves the text up.
+    pub fn ask(&mut self, text: &[u8]) -> io::Result<()> {
+        if let Some(screen) = &mut self.screen {
+            screen.invalidate();
+        }
+        let mut out = io::stdout().lock();
+        out.write_all(b"\r\x1b[K")?;
+        for (i, row) in fold(&printable(text), self.size().1).iter().enumerate() {
+            if i > 0 {
+                out.write_all(b"\r\n")?;
+            }
+            out.write_all(row)?;
+        }
+        out.flush()
+    }
+
+    pub fn prompt(&mut self, before: &[u8], after: &[u8]) -> io::Result<()> {
         // The line editor writes directly over the cached status row.
         if let Some(screen) = &mut self.screen {
             screen.invalidate();
         }
-        let cols = self.tty.size().1;
+        let cols = self.size().1;
+        let (before, after) = (printable(before), printable(after));
+        let (before, after) = fit(&before, &after, cols);
         let mut out = io::stdout().lock();
         out.write_all(b"\r\x1b[K")?;
-        out.write_all(fit(&printable(text), cols, true))?;
+        out.write_all(before)?;
+        if !after.is_empty() {
+            out.write_all(after)?;
+            write!(out, "\x1b[{}D", bu_screen::columns(after))?;
+        }
         out.flush()
     }
 }
 impl Drop for Display {
     fn drop(&mut self) {
+        let _ = self.set_mouse(false);
         if !self.redraw.is_empty() {
             drop(self.screen.take());
             let mut out = io::stdout().lock();
@@ -259,7 +498,7 @@ impl Drop for Display {
             }
             let _ = out.flush();
         } else if self.drawn && self.screen.is_none() {
-            let _ = self.prompt(b"");
+            let _ = self.prompt(b"", b"");
         }
     }
 }

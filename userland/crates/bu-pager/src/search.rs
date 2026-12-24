@@ -1,7 +1,9 @@
 //! less(1) /pattern, ?pattern and --search-options. Keep match offsets
 //! relative to the original byte stream, including invalid UTF-8.
 use super::{
-    layout::{Layout, Page},
+    filter,
+    layout::{Layout, Page, Position},
+    plain::Plain,
     Display, InputFile, Options, Source,
 };
 use crate::options::Amount;
@@ -12,7 +14,7 @@ use std::{io, ops::Range};
 /// The input interval for / and ? differs from that for n and N.
 pub struct View<'a> {
     pub index: usize,
-    pub top: usize,
+    pub top: Position,
     pub page: &'a Page,
     pub layout: &'a Layout<'a, 'a>,
     pub display: &'a mut Display,
@@ -20,11 +22,16 @@ pub struct View<'a> {
 
 pub struct Search {
     re: Regex,
+    plain: Plain,
     /// What was typed, to read it again when the options change.
     pattern: Vec<u8>,
     flags: Vec<u8>,
     pub backwards: bool,
     pub hit: Option<usize>,
+    /// ESC-u: the matches are not shown.
+    pub hidden: bool,
+    /// ESC-U: they do not come back before the next search.
+    pub cleared: bool,
     pub begin: bool,
     pub across: bool,
     pub keep: bool,
@@ -32,23 +39,56 @@ pub struct Search {
     pub invert: bool,
     groups: Vec<usize>,
 }
-pub fn edit_label(mark: u8, flags: &[u8], line: &[u8]) -> Vec<u8> {
-    let mut label = Vec::new();
-    for &flag in flags {
-        let name: &[u8] = match flag {
-            b'E' => b"EOF-ignore ",
-            b'F' => b"First-file ",
-            b'K' => b"Keep-pos ",
-            b'N' => b"Non-match ",
-            b'R' => b"Regex-off ",
-            b'W' => b"Wrap ",
-            _ => continue,
-        };
-        label.extend_from_slice(name);
+
+/// What stands before a pattern that is typed: the switches in a fixed order,
+/// and `mark`.
+pub fn edit_label(mark: &str, flags: &[u8]) -> Vec<u8> {
+    const NAMES: [(u8, &str); 12] = [
+        (b'N', "Non-match "),
+        (b'F', "First-file "),
+        (b'E', "EOF-ignore "),
+        (b'K', "Keep-pos "),
+        (b'R', "Regex-off "),
+        (b'W', "Wrap "),
+        (b'1', "Sub-1 "),
+        (b'2', "Sub-2 "),
+        (b'3', "Sub-3 "),
+        (b'4', "Sub-4 "),
+        (b'5', "Sub-5 "),
+        (LITERAL, "Lit "),
+    ];
+    let on = NAMES.iter().filter(|(flag, _)| flags.contains(flag));
+    let names: String = on.map(|&(_, name)| name).collect();
+    (names + mark).into_bytes()
+}
+
+/// ^L: nothing at the start of the pattern is a switch.
+pub const LITERAL: u8 = b'L';
+
+/// The switch that a key at the start of a pattern stands for.
+pub fn switch(key: u8) -> Option<u8> {
+    Some(match key {
+        b'!' => b'N',
+        b'*' => b'E',
+        b'@' => b'F',
+        5 | 6 | 11 | 12 | 14 | 18 | 23 => key + 64,
+        _ => return None,
+    })
+}
+
+/// Turn a switch on, or off if it is on.
+pub fn toggle(flags: &mut Vec<u8>, flag: u8) {
+    if flags.contains(&flag) {
+        flags.retain(|&f| f != flag);
+        return;
     }
-    label.push(mark);
-    label.extend_from_slice(line);
-    label
+    // A search goes around the end or on into the next file.
+    match flag {
+        b'E' => flags.retain(|&f| f != b'W'),
+        b'W' => flags.retain(|&f| f != b'E'),
+        _ => (),
+    }
+    flags.push(flag);
 }
 
 impl Search {
@@ -60,19 +100,11 @@ impl Search {
     ) -> io::Result<Self> {
         let typed = pattern.to_vec();
         let mut flags = modifiers.to_vec();
-        while let Some((&c, rest)) = pattern.split_first().filter(|_| !opt.more) {
-            let modifier = match c {
-                b'!' => b'N',
-                b'*' => b'E',
-                b'@' => b'F',
-                5 | 6 | 11 | 14 | 18 | 23 => c + 64,
-                12 => {
-                    pattern = rest;
-                    break;
-                }
-                _ => break,
+        while let Some((&c, rest)) = pattern.split_first() {
+            let Some(flag) = switch(c).filter(|_| !opt.more && !flags.contains(&LITERAL)) else {
+                break;
             };
-            flags.push(modifier);
+            flags.push(flag);
             pattern = rest;
         }
         let icase = opt.ignore
@@ -105,10 +137,13 @@ impl Search {
         .map_err(io::Error::other)?;
         Ok(Self {
             re,
+            plain: Plain::new(opt),
             pattern: typed,
             flags: modifiers.to_vec(),
             backwards,
             hit: None,
+            hidden: false,
+            cleared: false,
             begin: flags.contains(&b'F'),
             across: flags.contains(&b'E'),
             keep: flags.contains(&b'K'),
@@ -126,7 +161,14 @@ impl Search {
     pub fn renew(self, opt: &Options) -> io::Result<Self> {
         let mut query = Self::new(&self.pattern, self.backwards, opt, &self.flags)?;
         query.hit = self.hit;
+        query.hidden = self.hidden;
+        query.cleared = self.cleared;
         Ok(query)
+    }
+
+    /// The same pattern with the switches and the direction of a new command.
+    pub fn again(self, backwards: bool, opt: &Options, flags: &[u8]) -> io::Result<Self> {
+        Self::new(&self.pattern, backwards, opt, flags)
     }
 
     // Initial searches and prompted searches use the same horizontal target.
@@ -138,17 +180,18 @@ impl Search {
         width: usize,
         shift: usize,
     ) -> io::Result<usize> {
-        if !(opt.chop || shift > 0) || self.keep || self.invert {
+        if !opt.chops() || opt.one_match || self.keep || self.invert {
             return Ok(shift);
         }
         let end = src.next(pos, false)?;
         let text = src.text(pos, end)?;
+        let text = self.plain.of(&text).map_or(text, |plain| plain.text);
         let from = if opt.skip_columns {
             column_end(&text, opt.columns)
         } else {
             0
         };
-        let Some(span) = self.range(&text, from)? else {
+        let Some(span) = self.found(&text, from)? else {
             return Ok(shift);
         };
         let col = bu_screen::columns(&text[..span.start]);
@@ -164,26 +207,45 @@ impl Search {
         };
         // The last column belongs to the mark of a chopped line.
         let room = width.saturating_sub(gutter + 1);
-        if col >= opt.columns
-            && (col < shift.saturating_add(opt.columns) || last > shift.saturating_add(room))
-        {
+        if col < opt.columns || last < room {
+            // The start of the line shows it.
+            Ok(0)
+        } else if col < shift.saturating_add(opt.columns) || last >= shift.saturating_add(room) {
             let ahead = match opt.match_shift {
-                Amount::Default => width / 2,
+                Amount::Default => opt.shift.size(width, width / 2),
                 amount => amount.size(width, 0),
             };
             let line = text.strip_suffix(b"\n").unwrap_or(&text);
-            if col < shift && last <= room {
-                return Ok(0);
-            }
-            Ok(col
-                .saturating_sub(ahead)
-                .min(bu_screen::columns(line).saturating_sub(room)))
+            // The end of the line, where that shows the match.
+            let end = bu_screen::columns(line).saturating_sub(room);
+            Ok(if col >= end {
+                end
+            } else {
+                col.saturating_sub(ahead)
+            })
         } else {
             Ok(shift)
         }
     }
 
+    /// Where the pattern matches what a line looks like, as a part of the line.
     pub fn range(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+        let Some(plain) = self.plain.of(text) else {
+            return self.found(text, from);
+        };
+        let from = plain.starts.partition_point(|&at| at < from);
+        Ok(self.found(&plain.text, from)?.map(|span| {
+            let start = plain.starts[span.start];
+            let end = if span.is_empty() {
+                start
+            } else {
+                plain.ends[span.end - 1]
+            };
+            start..end
+        }))
+    }
+
+    fn found(&self, text: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
         if self.groups.is_empty() {
             return self.re.find_at_bytes(text, from).map_err(io::Error::other);
         }
@@ -234,10 +296,10 @@ impl Search {
             .offsets
             .get(opt.target(layout.height + layout.header_rows))
             .copied()
-            .unwrap_or(top);
+            .unwrap_or(top.byte);
         let at = if opt.more {
             if backwards {
-                top
+                top.byte
             } else {
                 page.next.byte
             }
@@ -249,17 +311,26 @@ impl Search {
             }
         } else if opt.skip_screen {
             if backwards {
-                top
+                top.byte
             } else {
                 edge
             }
         } else if new_search && !opt.skip_target {
             if backwards {
                 edge
-            } else if opt.header > 0 && !opt.skip_lines {
+            } else if opt.header > 0 && !opt.skip_lines && top == Position::at(layout.body) {
                 layout.header_start
+            } else if top.row > 0 {
+                // The rest of a line whose first rows are above the screen.
+                let end = src.next(top.byte, false)?;
+                let start = layout.start(src, top)?;
+                let text = src.text(start, end)?;
+                if self.range(&text, 0)?.is_some() != self.invert {
+                    return Ok(Some((index, start)));
+                }
+                end
             } else {
-                top
+                top.byte
             }
         } else if backwards {
             target
@@ -291,9 +362,8 @@ impl Search {
                         }
                     }
                     Err(e) => {
-                        display.prompt(
-                            &super::say(super::open_trouble(name, &e)).unwrap_or_default(),
-                        )?;
+                        display
+                            .say(&super::say(super::open_trouble(name, &e)).unwrap_or_default())?;
                         if !acknowledge(display)? {
                             break;
                         }
@@ -335,6 +405,12 @@ impl Search {
             at = at.max(floor)
         }
         while !display.tty.stopping() {
+            // Lines that a filter hides are not there for a search.
+            at = if backwards {
+                filter::backward(opt, src, at, floor)?
+            } else {
+                filter::forward(opt, src, at)?
+            };
             if if backwards {
                 at <= floor
             } else {

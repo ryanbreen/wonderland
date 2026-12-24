@@ -64,12 +64,20 @@ pub fn color(mut spec: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 impl Options {
+    /// Lines are cut at the right edge with -S, and always with a header.
+    pub fn chops(&self) -> bool {
+        self.chop || self.header != 0 || self.columns != 0
+    }
+
     pub fn style(&self, kind: u8) -> Cow<'_, [u8]> {
         let (class, normal): (u8, &[u8]) = match kind {
             b'N' | b'd' => (b'd', b"\x1b[1m"),
             b'u' => (b'u', b"\x1b[4m"),
             _ => (b's', b"\x1b[7m"),
         };
+        if let Some(style) = self.charset.style.filter(|_| matches!(kind, b'B' | b'C')) {
+            return Cow::Borrowed(style);
+        }
         if self.use_color {
             if let Some(s) = self.colors.get(&kind) {
                 return Cow::Owned(
@@ -80,10 +88,12 @@ impl Options {
             let palette: &[u8] = match kind {
                 b'P' => b"\x1b[30;106m",
                 b'S' => b"\x1b[30;102m",
-                b'W' => b"\x1b[30;103m",
-                b'E' => b"\x1b[97;41m",
+                b'R' => b"\x1b[30;46m",
+                b'N' => b"\x1b[1;36m",
+                b'W' => b"\x1b[97;45m",
+                b'M' => b"\x1b[97;44m",
+                b'E' => b"\x1b[30;103m",
                 b'C' => b"\x1b[30;101m",
-                b'H' => b"\x1b[97;44m",
                 _ => b"",
             };
             if !palette.is_empty() {

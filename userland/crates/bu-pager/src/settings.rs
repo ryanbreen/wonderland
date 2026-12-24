@@ -2,13 +2,12 @@
 //! read and change each one. The command line, LESS, and the `-` and `_`
 //! commands all use it. Messages and prompts follow the captured screens.
 use super::{
-    keys,
     layout::printable,
     options::{Amount, Options, Processing},
 };
 use bu_bytes::ByteSlice;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
@@ -41,10 +40,6 @@ pub(crate) enum Kind {
     Headers(u8),
     Version,
     Help,
-    /// Options of the original that this pager does not have.
-    Absent {
-        value: bool,
-    },
 }
 
 pub(crate) struct Setting {
@@ -114,21 +109,18 @@ macro_rules! text {
         }
     };
 }
-macro_rules! absent {
-    ($letters:expr, $name:expr, $value:expr) => {
-        Setting {
-            letters: $letters,
-            names: &[$name],
-            fixed: false,
-            kind: Kind::Absent { value: $value },
-        }
-    };
-}
 const fn fixed(mut setting: Setting) -> Setting {
     setting.fixed = true;
     setting
 }
 
+/// Where a copy of the input goes.
+pub(crate) fn logging(opt: &Options) -> Text {
+    match &opt.logging {
+        Some(name) => [b"Log file \"", printable(name.as_bytes()).as_slice(), b"\""].concat(),
+        None => b"No log file".to_vec(),
+    }
+}
 fn limit(n: isize) -> Option<usize> {
     usize::try_from(n).ok()
 }
@@ -354,8 +346,14 @@ static SETTINGS: &[Setting] = &[
             o.number = v == 2;
         }
     ),
-    absent!(b"o", "log-file", true),
-    absent!(b"O", "LOG-FILE", true),
+    text!(b"o", &["log-file"], "log file: ", Some(logging), |o, v| {
+        o.log = Some((OsString::from_vec(v.to_vec()), false));
+        Ok(())
+    }),
+    text!(b"O", &["LOG-FILE"], "Log file: ", Some(logging), |o, v| {
+        o.log = Some((OsString::from_vec(v.to_vec()), true));
+        Ok(())
+    }),
     text!(b"p", &["pattern"], "", None, |o, v| {
         o.pattern = Some(v.to_vec());
         Ok(())
@@ -626,7 +624,6 @@ static SETTINGS: &[Setting] = &[
             o.header = nums[0];
             o.columns = nums[1];
             o.header_start = nums[2].saturating_sub(1);
-            o.chop |= o.header != 0 || o.columns != 0;
             Ok(())
         }
     ),
@@ -697,8 +694,18 @@ static SETTINGS: &[Setting] = &[
             Ok(())
         }
     ),
-    absent!(b"", "mouse", false),
-    absent!(b"", "MOUSE", false),
+    switch!(
+        b"",
+        &["mouse", "MOUSE"],
+        0,
+        [
+            "Ignore mouse input",
+            "Use the mouse for scrolling",
+            "Use the mouse for scrolling (reverse)"
+        ],
+        |o| o.mouse,
+        |o, v| o.mouse = v
+    ),
     flag!(
         b"",
         "no-histdups",
@@ -812,7 +819,13 @@ static SETTINGS: &[Setting] = &[
             Ok(())
         }
     ),
-    absent!(b"", "save-marks", false),
+    flag!(
+        b"",
+        "save-marks",
+        "Don't save marks in history file",
+        "Save marks in history file",
+        save_marks
+    ),
     text!(
         b"",
         &["search-options"],
@@ -839,7 +852,13 @@ static SETTINGS: &[Setting] = &[
             Ok(())
         }
     ),
-    absent!(b"", "show-preproc-errors", false),
+    flag!(
+        b"",
+        "show-preproc-errors",
+        "Don't show error message if preprocessor fails",
+        "Show error message if preprocessor fails",
+        show_errors
+    ),
     number!(
         b"",
         "status-col-width",
@@ -870,7 +889,18 @@ static SETTINGS: &[Setting] = &[
         backslash
     ),
     flag!(b"", "use-color", "Don't use color", "Use color", use_color),
-    absent!(b"", "wheel-lines", true),
+    number!(
+        b"",
+        "wheel-lines",
+        "Lines to scroll on mouse wheel: ",
+        1,
+        ["Scroll ", " line(s) on mouse wheel"],
+        |o| o.wheel,
+        |o, n| {
+            o.wheel = n.max(1);
+            Ok(())
+        }
+    ),
     flag!(
         b"",
         "wordwrap",
@@ -945,13 +975,7 @@ impl Setting {
         }
     }
     pub fn takes_value(&self) -> bool {
-        matches!(
-            self.kind,
-            Kind::Number { .. } | Kind::Text { .. } | Kind::Absent { value: true }
-        )
-    }
-    fn absent(&self) -> Text {
-        format!("The {} option is not supported", self.title()).into()
+        matches!(self.kind, Kind::Number { .. } | Kind::Text { .. })
     }
 }
 
@@ -973,7 +997,6 @@ impl Named {
             .into(),
             Kind::Version => opt.version.clone(),
             Kind::Help => b"Use \"h\" for help".to_vec(),
-            Kind::Absent { .. } => self.setting.absent(),
         }
     }
 
@@ -1005,7 +1028,6 @@ impl Named {
     pub fn change(self, opt: &mut Options, sign: Sign) -> Step {
         let title = self.setting.title();
         match self.setting.kind {
-            Kind::Absent { .. } => return Step::Say(self.setting.absent()),
             Kind::Number { .. } if sign == Sign::Bang => {
                 return Step::Say(b"Can't use \"-!\" for a numeric option".to_vec())
             }
@@ -1066,6 +1088,8 @@ pub(crate) enum Step {
 /// The `-` and `_` commands while someone types the option.
 pub(crate) struct Dialog {
     query: bool,
+    /// ^P: say nothing about the change.
+    silent: bool,
     long: bool,
     sign: Sign,
     name: Text,
@@ -1075,6 +1099,7 @@ impl Dialog {
     pub fn new(query: bool) -> Self {
         Self {
             query,
+            silent: false,
             long: false,
             sign: Sign::None,
             name: Vec::new(),
@@ -1100,7 +1125,10 @@ impl Dialog {
         if self.query {
             Step::Say(named.query(opt))
         } else {
-            named.change(opt, self.sign)
+            match named.change(opt, self.sign) {
+                Step::Say(_) if self.silent => Step::Done,
+                step => step,
+            }
         }
     }
     fn unknown(name: &[u8]) -> Step {
@@ -1128,6 +1156,10 @@ impl Dialog {
             _ => return Step::Bell,
         };
         if self.name.is_empty() {
+            if c == 16 {
+                self.silent = !self.silent;
+                return Step::More;
+            }
             let sign = match c {
                 b'+' if !self.query => Some(Sign::Plus),
                 b'!' if !self.query => Some(Sign::Bang),
@@ -1193,66 +1225,5 @@ impl Options {
         })?;
         self.colors.insert(kind, color);
         Ok(())
-    }
-
-    fn load_keys(&mut self, name: &[u8], text: &[u8], inline: bool) -> Result<(), Text> {
-        // A file with an error in it changes no key.
-        let mut keys: keys::Bindings = self.keys.clone();
-        let faults = keys.load(text, inline);
-        if faults.is_empty() {
-            self.keys = keys;
-            return Ok(());
-        }
-        let name = printable(name);
-        let lines = faults.iter().map(|(line, what)| {
-            let place = format!(": line {line}: ");
-            [
-                name.as_slice(),
-                place.as_bytes(),
-                printable(what).as_slice(),
-            ]
-            .concat()
-        });
-        Err(lines.collect::<Vec<_>>().join(b"\n".as_slice()))
-    }
-    fn key_file(&mut self, v: &[u8]) -> Result<(), Text> {
-        let refused = || {
-            [
-                b"Cannot use lesskey file \"",
-                printable(v).as_slice(),
-                b"\"",
-            ]
-            .concat()
-        };
-        if self.secure {
-            return Err(refused());
-        }
-        let bytes = std::fs::read(OsStr::from_bytes(v)).map_err(|_| refused())?;
-        let text = lesskey::decode(&bytes).map_err(|_| refused())?;
-        self.load_keys(v, &text, false).map_err(|_| refused())
-    }
-    fn key_source(&mut self, v: &[u8]) -> Result<(), Text> {
-        let refused = || {
-            [
-                b"Cannot use lesskey source file \"",
-                printable(v).as_slice(),
-                b"\"",
-            ]
-            .concat()
-        };
-        if self.secure {
-            return Err(refused());
-        }
-        let text = std::fs::read(OsStr::from_bytes(v)).map_err(|_| refused())?;
-        self.load_keys(v, &text, false)
-            .map_err(|e| [e.as_slice(), b"\n", &refused()].concat())
-    }
-    fn key_content(&mut self, v: &[u8]) -> Result<(), Text> {
-        let refused = b"Error in lesskey content".as_slice();
-        if self.secure {
-            return Err(refused.to_vec());
-        }
-        self.load_keys(b"lesskey-content", v, true)
-            .map_err(|e| [e.as_slice(), b"\n", refused].concat())
     }
 }
