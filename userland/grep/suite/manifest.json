@@ -843,6 +843,72 @@
         "a"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "fixed-set",
+      "argv": [
+        "-nF",
+        "-e",
+        "a.b*",
+        "-e",
+        "^x",
+        "-e",
+        "[y]"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "anchored-lines",
+      "argv": [
+        "-vn",
+        "^#"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "word-lines",
+      "argv": [
+        "-nw",
+        "the"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "count-ends",
+      "argv": [
+        "-c",
+        "x$"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "stacked-intervals",
+      "argv": [
+        "-Eno",
+        "-e",
+        "a{1,2}?",
+        "-e",
+        "abc",
+        "-e",
+        "b{2}?c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "invert-first",
+      "argv": [
+        "-Evq",
+        "([a-z]+)\\1!"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "invert-first-name",
+      "argv": [
+        "-Evl",
+        "([a-z]+)\\1!"
+      ],
+      "source": "gnu"
     }
   ]
 }

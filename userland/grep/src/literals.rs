@@ -51,6 +51,10 @@ impl Trie {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.width == usize::MAX
+    }
+
     pub fn insert(&mut self, bytes: &[u8]) {
         let mut at = 0;
         // Case-sensitive literals may start or end inside a UTF-8 scalar.

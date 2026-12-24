@@ -40,6 +40,10 @@ prints nothing.
 .B \-\-sandbox
 Reject the commands e, r, and w, their variants R and W, and the flags e and
 w, before any input is read.
+.SH LIMITS
+A search with a back-reference ends with an error when one pattern space takes more
+than 50 million steps, as pattern spaces of many thousand characters can. The original
+has no such limit.
 .SH EXAMPLE
 .EX
 sed -n '2,5p' notes
