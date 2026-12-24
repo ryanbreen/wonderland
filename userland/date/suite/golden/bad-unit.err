@@ -1,0 +1,8 @@
+{prog}: invalid argument ‘x’ for ‘--iso-8601’
+Valid arguments are:
+  - ‘hours’
+  - ‘minutes’
+  - ‘date’
+  - ‘seconds’
+  - ‘ns’
+Try '{prog} --help' for more information.

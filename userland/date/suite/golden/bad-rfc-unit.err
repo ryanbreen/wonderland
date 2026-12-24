@@ -1,0 +1,6 @@
+{prog}: invalid argument ‘hours’ for ‘--rfc-3339’
+Valid arguments are:
+  - ‘date’
+  - ‘seconds’
+  - ‘ns’
+Try '{prog} --help' for more information.

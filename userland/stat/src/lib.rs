@@ -378,14 +378,29 @@ impl Format<'_> {
         while let Some((&byte, tail)) = input.split_first() {
             input = tail;
             if self.escapes && byte == b'\\' {
-                if matches!(input.first(), Some(b'u' | b'U' | b'c'))
-                    || (input.first() == Some(&b'x')
-                        && !input.get(1).is_some_and(u8::is_ascii_hexdigit))
-                {
+                let hex = input.get(1).is_some_and(u8::is_ascii_hexdigit);
+                let known = match input.first() {
+                    Some(b'x') => hex,
+                    Some(c) => b"abefnrtv01234567\\\"".contains(c),
+                    None => false,
+                };
+                if !known {
+                    out.flush()?;
+                    let Some((&letter, tail)) = input.split_first() else {
+                        DIAG.error("warning: backslash at end of format", 0);
+                        out.write_all(b"\\")?;
+                        break;
+                    };
+                    let letter = [letter];
                     DIAG.error(
-                        format!("warning: unrecognized escape '\\{}'", char::from(input[0])),
+                        format!(
+                            "warning: unrecognized escape '\\{}'",
+                            String::from_utf8_lossy(&letter)
+                        ),
                         0,
                     );
+                    out.write_all(&letter)?;
+                    input = tail;
                     continue;
                 }
                 if !escape::one(out, &mut input, escape::Mode::Format)? {
@@ -537,12 +552,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "cached" => {
                 // Breenix reads coherent local metadata. There is no separate
                 // remote attribute cache policy for stat to override.
-                if value.is_empty()
-                    || !["default", "never", "always"]
-                        .iter()
-                        .any(|mode| mode.starts_with(value))
-                {
-                    return DIAG.usage(format!("invalid argument ‘{value}’ for ‘--cached’\nValid arguments are:\n  - ‘default’\n  - ‘never’\n  - ‘always’"),1);
+                let modes: bu_choice::Choices = &[&["default"], &["never"], &["always"]];
+                if let Err(e) = bu_choice::choose("--cached", value, modes) {
+                    return DIAG.usage(e, 1);
                 }
             }
             _ => unreachable!(),
