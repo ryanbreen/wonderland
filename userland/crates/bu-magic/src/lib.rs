@@ -9,6 +9,8 @@ mod disk;
 mod elf;
 mod font;
 mod image;
+mod key;
+mod language;
 mod macho;
 mod office;
 mod pack;
@@ -257,8 +259,10 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
                 .or_else(|| program::identify(head))
                 .or_else(|| font::identify(head))
                 .or_else(|| disk::identify(head))
+                .or_else(|| key::identify(head))
                 .or_else(|| pe::object(start))
                 .or_else(|| picture::guess(head))
+                .or_else(|| language::print_job(head, text.is_some()))
                 .or_else(|| pack::zip_behind(input))
                 .or_else(|| archive::zlib(head).filter(|_| text.is_none())),
         );
@@ -273,8 +277,14 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
             }
         }
         if tests.formats && report.matches.is_empty() {
-            let text = text.as_ref().filter(|_| tests.encoding);
-            report.matches.extend(script::identify(head, text));
+            let words = text.as_ref().filter(|_| tests.encoding);
+            report.matches.extend(script::identify(head, words));
+            if report.matches.is_empty() {
+                let found = text
+                    .as_ref()
+                    .and_then(|text| language::identify(head, text));
+                report.matches.extend(found);
+            }
         }
         let text = text.or_else(|| text::padded(sample, cut));
         if let Some(text) = text.filter(|_| report.matches.is_empty()) {

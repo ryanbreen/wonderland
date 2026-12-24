@@ -267,7 +267,7 @@ fn matlab(head: &[u8]) -> Option<Match> {
             out.extend(b", created ");
             // Version 7.3 goes on with the name of the format inside.
             let end = time.windows(5).position(|w| w == b" HDF5");
-            out.extend(&time[..end.unwrap_or(time.len())]);
+            out.extend(string(&time[..end.unwrap_or(time.len())], 64));
         }
     }
     Some(Match::new(out, "application/x-matlab-data").extensions("mat"))
