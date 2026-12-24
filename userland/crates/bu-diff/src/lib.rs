@@ -371,15 +371,15 @@ fn search(
     let mut memory = Memory::default();
     // The steps that `pairs` may take in all, for each row and besides. `Memory::split` says
     // what a step is. In 239 pairs of files with moved, reordered, or unrelated blocks, of
-    // 600 to 45,000 lines, the script is longer than that of Debian 13's diff 3.10 in 11.
-    // It was so in 26 with 2^18 besides, in 19 with 2^20, and in 31 with that and 48 for each
-    // row. No comparison takes twice as long as one with frontiers of depth 155 alone. With
-    // 192 for each row, one did.
+    // 600 to 45,000 lines, the script is longer than that of Debian 13's diff 3.10 in 5.
+    // It is so in 14 with 2^18 besides, in 13 with 2^20, and in 7 with 48 for each row. Half
+    // of the time of frontiers of depth 155 alone is enough for all of them, and the
+    // slowest takes about twice as long. With 192 for each row, it takes 2.3 times as long.
     const STEPS: usize = 96;
     const MORE_STEPS: usize = 1 << 21;
     let mut steps = STEPS * (x.len() + y.len()) + MORE_STEPS;
-    let mut pending = vec![(0..x.len(), 0..y.len(), None)];
-    while let Some((mut l, mut r, known)) = pending.pop() {
+    let mut pending = vec![(0..x.len(), 0..y.len(), None, usize::MAX)];
+    while let Some((mut l, mut r, known, mut fit)) = pending.pop() {
         while !l.is_empty() && !r.is_empty() && x[l.start] == y[r.start] {
             retain(l.start, r.start);
             l.start += 1;
@@ -394,24 +394,26 @@ fn search(
             continue;
         }
         let (a, b) = (&x[l.clone()], &y[r.clone()]);
-        if let Some(split) = bisect(a, b, kinds, known, options.minimal, &mut memory, &mut steps) {
+        let work = (&mut memory, &mut steps, &mut fit);
+        if let Some(split) = bisect(a, b, kinds, known, options.minimal, work) {
             let (i, j) = (l.start + split.at.0, r.start + split.at.1);
             let [first, second] = split.parts;
-            pending.push((l.start..i, r.start..j, first));
-            pending.push((i..l.end, j..r.end, second));
+            pending.push((l.start..i, r.start..j, first, fit));
+            pending.push((i..l.end, j..r.end, second, fit));
         }
     }
 }
 
 /// Where to split two sides that differ at both ends, or nothing if they share no row.
+/// The numbers are the steps that are left, and how many rows two sides can have for
+/// `pairs` to try them.
 fn bisect(
     a: &[usize],
     b: &[usize],
     kinds: usize,
     known: Option<Edits>,
     minimal: bool,
-    memory: &mut Memory,
-    steps: &mut usize,
+    (memory, steps, fit): (&mut Memory, &mut usize, &mut usize),
 ) -> Option<Split> {
     let (n, m) = (a.len(), b.len());
     // The frontiers take time that grows with the square of their depth, and `pairs` finds
@@ -422,7 +424,12 @@ fn bisect(
     // rows, the time is linear too.
     const DEPTH: usize = 155;
     let limit = (n + m).div_ceil(2);
-    let mut depth = DEPTH.max((n + m).isqrt());
+    let tried = n + m > *fit;
+    let mut depth = if tried {
+        DEPTH
+    } else {
+        DEPTH.max((n + m).isqrt())
+    };
     // For the shortest script, both ways take as long as they need. Begin with what is done
     // in linear time, and go on with the way that ends first.
     let tries: &mut [_] = if minimal {
@@ -440,6 +447,9 @@ fn bisect(
                 Err(split) => best = Some(split),
             }
         }
+        if tried {
+            break;
+        }
         let found = memory.split(a, b, kinds, known, left);
         if !minimal {
             *steps = *left;
@@ -447,6 +457,12 @@ fn bisect(
         match found {
             Found::Split(split) if split.exact() || !minimal => return Some(split),
             Found::Nothing => return None,
+            // Another try goes over all rows. A part that is hardly smaller would end so too.
+            Found::Crowd if !minimal => *fit = (n + m) / 2,
+            Found::Split(split) if !minimal => {
+                *fit = (n + m) / 4 * 3;
+                return Some(split);
+            }
             _ => {}
         }
     }

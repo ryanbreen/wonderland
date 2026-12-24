@@ -32,6 +32,32 @@ fn blocks(count: usize, size: usize, step: usize, every: usize) -> [String; 2] {
     [1, step].map(|step| (0..count).map(|k| block(k * step % count)).collect())
 }
 
+/// Four numbers take turns, and others follow them, as in the readings of an instrument. The
+/// few lines at either end do not decide where the rest is split. Debian 13's diff 3.10
+/// changes 6,570 lines.
+#[test]
+fn readings_that_drift() {
+    let mut seed = 1u32;
+    let mut below = |n: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as usize % n
+    };
+    const LINES: usize = 100_000;
+    let (mut a, mut b) = (String::new(), String::new());
+    for i in 0..LINES {
+        let line = format!("{}\n", i * 87 / LINES + below(4));
+        a += &line;
+        match below(30) {
+            0 => {}
+            1 => b += &format!("{line}{}\n", below(87)),
+            _ => b += &line,
+        }
+    }
+    let diff = compare(a.as_bytes(), b.as_bytes(), &Options::default());
+    let changed = diff.distance();
+    assert!(changed < 7_000, "{changed}");
+}
+
 /// The number of changed lines is that of Debian 13's diff 3.10. A search that stops at depth
 /// 155 gives 1600, 2800, and 2396.
 #[test]

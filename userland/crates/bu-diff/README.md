@@ -44,9 +44,11 @@ with it, and finds from the ranks the same split that deeper frontiers would fin
   Matching](https://doi.org/10.1016/S0019-9958(85)80046-2).
 
 The first way always runs to its end. The second has a limit for a whole comparison: 96
-steps for each line and 2^21 besides. Past it, the split comes from the lines that make few
-pairs, and if there are none, from the end of the frontier path with the most matches. Then
-the script can be longer than the shortest. `--minimal` has no limit. `--speed-large-files`
+steps for each line and 2^21 besides, and 64 lines in a row or one pair are a step. Past it,
+the split is at one of the lines that make few pairs, the one nearest to the middle. If they
+are too few to say how the files belong together, it is at the end of the frontier path with
+the most matches, and `pairs.rs` gets no part of the two sides again that has more than half
+of their lines. Then the script can be longer than the shortest. `--minimal` has no limit. `--speed-large-files`
 changes nothing, because the search is as fast without it.
 
 Compared with Debian 13's diff 3.10 on 3,000 random pairs of up to 600 lines and on 750
@@ -59,16 +61,24 @@ that of a search with frontiers of depth 155 alone.
 
 | Files | Pairs | Original | Depth 155 | Ours |
 | --- | ---: | ---: | ---: | ---: |
-| 3,000 lines, moved blocks | 96 | 163,518, 0, 359 | 187,840, 55, 541 | 163,518, 0, 311 |
-| 20,000 lines, moved blocks | 96 | 1,134,606, 0, 6,107 | 1,257,196, 73, 3,227 | 1,043,826, 49, 1,443 |
-| 600 to 6,000 lines, reordered, some of few kinds | 36 | 171,802, 0, 782 | 174,748, 36, 481 | 171,668, 11, 296 |
-| 900 to 45,000 lines, two halves swapped | 8 | 152,986, 0, 969 | 107,600, 2, 80 | 107,600, 2, 63 |
-| 5,000 and 20,000 lines, little in common | 3 | 79,234, 0, 88 | 79,594, 2, 65 | 79,546, 2, 80 |
+| 3,000 lines, moved blocks | 96 | 163,518, 0, 278 | 187,840, 55, 427 | 163,518, 0, 236 |
+| 20,000 lines, moved blocks | 96 | 1,134,606, 0, 6,033 | 1,257,196, 73, 3,050 | 1,041,604, 46, 1,297 |
+| 600 to 6,000 lines, reordered, some of few kinds | 36 | 171,802, 0, 955 | 174,748, 36, 524 | 171,704, 11, 348 |
+| 900 to 45,000 lines, two halves swapped | 8 | 152,986, 0, 930 | 107,600, 2, 70 | 107,600, 2, 58 |
+| 5,000 and 20,000 lines, little in common | 3 | 79,234, 0, 77 | 79,594, 2, 59 | 79,586, 1, 78 |
 
-In 11 of these 239 pairs our script is longer than the original's, by at most 4.3 percent,
-and in 52 it is shorter. The slowest against depth 155 took 1.7 times as long. With
+In 5 of these 239 pairs our script is longer than the original's, by at most 2.9 percent,
+and in 53 it is shorter. The slowest against depth 155 took about twice as long. With
 `--minimal`, 159 of them were compared, and the lines are the same but in one pair with more
 than 10,000 absent lines, where the script is as short.
+
+Lines that all occur often are harder, as in columns of numbers. In 150 random pairs of 3,000
+to 200,000 lines, of 2 to 200,000 kinds, the scripts have 11,479,788 lines in all, those of
+the original 11,983,816, and those of depth 155 11,959,746. Ours is longer than the original's
+in 60 pairs, up to 2.4 times, and shorter in 29. Half of the pairs take less than 0.74 times
+as long as with depth 155, and 5 take more than twice as long, at most 2.7 times (16 ms in
+place of 6). Two files of 1,000,000 random numbers below 300 take 2.9 s, and 4.1 s with depth
+155.
 
 Run `cargo test --manifest-path userland/Cargo.toml -p bu-diff --test history`
 with `bcapture` on PATH or set `BCAPTURE` to its executable. The test

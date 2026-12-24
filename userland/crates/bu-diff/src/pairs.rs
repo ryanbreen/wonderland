@@ -79,10 +79,10 @@ pub(crate) struct Memory {
 /// Where the second side has the rows of a kind.
 #[derive(Default)]
 struct Places {
-    /// For each kind, the last place, or for one with a mask the number of the mask.
-    last: Vec<u32>,
-    /// For each place, the one before it.
-    before: Vec<u32>,
+    /// For each kind, the place to begin with, or for one with a mask the number of the mask.
+    start: Vec<u32>,
+    /// For each place, the one that follows it here.
+    next: Vec<u32>,
 }
 #[derive(Default)]
 struct Pairs {
@@ -109,7 +109,7 @@ struct Bits {
 impl Memory {
     /// Split two sides whose first rows differ and whose last rows differ. The split is
     /// exact if that takes no more than about `steps` steps, and those taken are subtracted.
-    /// A step goes over 64 rows of `b`, or notes one pair.
+    /// A step goes over 64 rows of `b`, or comes to one pair, or notes it.
     pub fn split(
         &mut self,
         a: &[usize],
@@ -120,7 +120,7 @@ impl Memory {
     ) -> Found {
         if self.counts.len() < kinds {
             self.counts.resize(kinds, [0; 2]);
-            self.places.last.resize(kinds, NONE);
+            self.places.start.resize(kinds, NONE);
         }
         for (side, rows) in [a, b].into_iter().enumerate() {
             let [there, back] = &mut self.rows[2 * side..][..2] else {
@@ -174,15 +174,26 @@ impl Memory {
                 return Found::Split(split);
             }
         }
-        if self.few.kept == 0 {
-            return if all { Found::Nothing } else { Found::Crowd };
+        if !all {
+            // The kinds that make few pairs say where the blocks have gone, if there are
+            // enough of them. One line alone can have come from anywhere. So a script
+            // through the pair may have to leave out this many rows more for each of them.
+            const EDITS: usize = 16;
+            let at = self.few.anchor(n, m);
+            let least = at.0.abs_diff(at.1) + (n - at.0).abs_diff(m - at.1);
+            if self.few.kept == 0 || EDITS * self.few.kept < least - n.abs_diff(m) {
+                return Found::Crowd;
+            }
+            let parts = [None; 2];
+            return Found::Split(Split { at, parts });
         }
-        // Without the kinds that make many pairs, the split may miss the shortest scripts,
-        // but not by much, because the others say where the blocks have gone.
+        if self.few.kept == 0 {
+            return Found::Nothing;
+        }
         let [_, a_back, _, b_back] = &self.rows;
         let takes = making(&self.counts, limit);
         self.backward.rank(a_back, b_back, takes, &mut self.places);
-        Found::Split(middle(&self.few, &self.backward, n, m, all))
+        Found::Split(middle(&self.few, &self.backward, n, m))
     }
     /// Split with all of the pairs, unless that takes too many steps.
     fn dense(&mut self, n: usize, m: usize, known: Edits, steps: &mut usize) -> Option<Split> {
@@ -195,7 +206,7 @@ impl Memory {
         if !known.exact && 2 * n * Band::new(n, m, known.most).words(m) > *steps {
             wide.most = known.most.min(n.abs_diff(m) + FIRST);
         }
-        let mut rank = |pairs: &mut Pairs, a, b, half, edits: Edits| {
+        let mut rank = |pairs: &mut Pairs, a, b, half, edits: Edits, steps: &mut usize| {
             *steps = steps.checked_sub(n * Band::new(n, m, edits.most).words(m))?;
             let (bits, places) = (&mut self.bits, &mut self.places);
             let complete = pairs.rank_all(a, b, &self.counts, half, edits, steps, bits, places)?;
@@ -204,18 +215,25 @@ impl Memory {
         // When the band has room for all of the edits found in it, they are the fewest.
         let most = loop {
             let half = wide.most.div_ceil(2);
-            let (edits, complete) = rank(&mut self.forward, a, b, half, wide)?;
+            let (edits, complete) = rank(&mut self.forward, a, b, half, wide, steps)?;
             if edits <= wide.most && complete {
                 break edits;
             }
-            wide = Edits {
-                most: edits.min(known.most).min(wide.most * GROWTH),
-                exact: edits <= wide.most,
-            };
+            let exact = edits <= wide.most;
+            let mut most = edits.min(known.most);
+            if !exact {
+                // A band for more edits must leave as many steps for the way back.
+                let room = (*steps / (2 * n)).saturating_sub(2).saturating_mul(64);
+                most = most.min(wide.most * GROWTH).min(room);
+                if most <= wide.most {
+                    return None;
+                }
+            }
+            wide = Edits { most, exact };
         };
         let edits = Edits { most, exact: true };
-        rank(&mut self.backward, a_back, b_back, most / 2, edits)?;
-        Some(middle(&self.forward, &self.backward, n, m, true))
+        rank(&mut self.backward, a_back, b_back, most / 2, edits, steps)?;
+        Some(middle(&self.forward, &self.backward, n, m))
     }
 }
 
@@ -251,13 +269,13 @@ impl Band {
 impl Pairs {
     /// Rank the pairs of the kinds that `takes` lets in, one by one.
     fn rank(&mut self, a: &[u32], b: &[u32], takes: impl Fn(u32) -> bool, places: &mut Places) {
-        let Places { last, before } = places;
+        let Places { start, next } = places;
         self.pairs.clear();
         self.least.clear();
-        before.clear();
+        next.clear();
         for (j, &id) in b.iter().enumerate() {
-            before.push(if takes(id) {
-                std::mem::replace(&mut last[id as usize], j as u32)
+            next.push(if takes(id) {
+                std::mem::replace(&mut start[id as usize], j as u32)
             } else {
                 NONE
             });
@@ -269,7 +287,7 @@ impl Pairs {
                 continue;
             }
             // From the last place to the first, so that none sees another one of this row.
-            let mut j = last[id as usize];
+            let mut j = start[id as usize];
             while j != NONE {
                 let least = &mut self.least;
                 let fits = |rank: usize| {
@@ -288,13 +306,31 @@ impl Pairs {
                 }
                 let l = near as u32;
                 self.pairs.push([i as u32 - l, j - l, l + 1]);
-                j = before[j as usize];
+                j = next[j as usize];
             }
         }
         for &id in b {
-            last[id as usize] = NONE;
+            start[id as usize] = NONE;
         }
         self.kept = self.least.len();
+    }
+    /// The pair nearest to the middle, of the pairs in a longest common subsequence. What is
+    /// before and after it stays whole.
+    fn anchor(&self, n: usize, m: usize) -> (usize, usize) {
+        let mut rank = self.kept as u32;
+        let mut end = u32::MAX;
+        let mut row = u32::MAX;
+        let mut best = (usize::MAX, (0, 0));
+        for &[x, y, l] in self.pairs.iter().rev() {
+            let (i, j) = (x + l - 1, y + l - 1);
+            if l != rank || i >= row || j >= end {
+                continue;
+            }
+            (rank, row, end) = (l - 1, i, j);
+            let at = (i as usize, j as usize);
+            best = best.min(((2 * (at.0 + at.1)).abs_diff(n + m), at));
+        }
+        best.1
     }
     /// Rank the pairs of all kinds in a band, 64 rows of `b` at a time. Leave out those that
     /// another one of their rank makes useless, and those with too many unmatched rows
@@ -312,7 +348,7 @@ impl Pairs {
         bits: &mut Bits,
         places: &mut Places,
     ) -> Option<bool> {
-        let Places { last, before } = places;
+        let Places { start, next } = places;
         let words = b.len() / 64 + 1;
         // More places than this have a mask, which takes a bit for each row. So there are
         // at most 256 masks.
@@ -322,19 +358,19 @@ impl Pairs {
         // at most `d` and one.
         let room = 8 * (a.len() + b.len());
         bits.reset(words);
-        before.clear();
-        for (j, &id) in b.iter().enumerate() {
+        next.clear();
+        next.resize(b.len(), NONE);
+        for (j, &id) in b.iter().enumerate().rev() {
             let [one, two] = counts[id as usize];
-            let last = &mut last[id as usize];
-            before.push(NONE);
+            let start = &mut start[id as usize];
             if one > 0 && two > often {
-                if *last == NONE {
-                    *last = (bits.masks.len() / words) as u32;
+                if *start == NONE {
+                    *start = (bits.masks.len() / words) as u32;
                     bits.masks.resize(bits.masks.len() + words, 0);
                 }
-                bits.masks[*last as usize * words + j / 64] |= 1 << (j % 64);
+                bits.masks[*start as usize * words + j / 64] |= 1 << (j % 64);
             } else if one > 0 {
-                before[j] = std::mem::replace(last, j as u32);
+                next[j] = std::mem::replace(start, j as u32);
             }
         }
         self.pairs.clear();
@@ -343,7 +379,9 @@ impl Pairs {
             pairs: &mut self.pairs,
         };
         let mut complete = true;
-        let mut rest = Some(*steps);
+        let mut rest = Some(std::mem::take(steps));
+        // The pairs in the band since the last count.
+        let mut seen = 0;
         let mut kept = 0;
         // The words before the band, and their clear bits.
         let mut first = 0;
@@ -361,7 +399,8 @@ impl Pairs {
                 if !near {
                     break;
                 }
-                rest = rest.and_then(|n| n.checked_sub(wanted.pairs.len() - kept));
+                let pairs = wanted.pairs.len() - kept + std::mem::take(&mut seen);
+                rest = rest.and_then(|n| n.checked_sub(pairs));
                 if rest.is_none() {
                     break;
                 }
@@ -374,7 +413,9 @@ impl Pairs {
                 }
                 complete &= wanted.pairs.len() <= room;
                 if !complete {
+                    // Only the number of edits is of use now.
                     wanted.pairs.clear();
+                    wanted.d = 0;
                 }
                 kept = wanted.pairs.len();
             }
@@ -390,7 +431,7 @@ impl Pairs {
                 first += 1;
             }
             let mut rank = passed;
-            let mut j = last[id as usize];
+            let mut j = start[id as usize];
             if two > often {
                 let ranks = bits.ranks[from..=to].iter_mut();
                 let clear = &mut bits.clear[from..=to];
@@ -402,17 +443,23 @@ impl Pairs {
                 }
                 continue;
             }
-            while j != NONE {
+            // The band never comes back to the places before it.
+            while j != NONE && (j as usize) < 64 * from {
+                j = next[j as usize];
+            }
+            start[id as usize] = j;
+            while j != NONE && j as usize / 64 <= to {
                 let w = j as usize / 64;
-                if (from..=to).contains(&w) {
-                    bits.mask[w] |= 1 << (j % 64);
+                bits.mask[w] |= 1 << (j % 64);
+                if bits.touched.last() != Some(&w) {
                     bits.touched.push(w);
                 }
-                j = before[j as usize];
+                j = next[j as usize];
+                seen += 1;
             }
             // Only words with a pair change, and those that a carry reaches.
             let mut counted = from;
-            while let Some(begin) = bits.touched.pop() {
+            for begin in bits.touched.drain(..) {
                 let mut carry = false;
                 for w in begin..=to {
                     let mask = std::mem::take(&mut bits.mask[w]);
@@ -427,7 +474,7 @@ impl Pairs {
             }
         }
         for &id in b {
-            last[id as usize] = NONE;
+            start[id as usize] = NONE;
         }
         self.kept = if edits.exact {
             (a.len() + b.len() - edits.most) / 2
@@ -540,7 +587,7 @@ impl Wanted<'_> {
 }
 
 /// Where the paths from both ends meet, each with half of the edits.
-fn middle(forward: &Pairs, backward: &Pairs, n: usize, m: usize, exact: bool) -> Split {
+fn middle(forward: &Pairs, backward: &Pairs, n: usize, m: usize) -> Split {
     let edits = n + m - 2 * forward.kept;
     // `frontiers` takes turns, and begins at the start. So the last step of an odd number is
     // from the start, and that of an even one is from the end.
@@ -569,9 +616,9 @@ fn middle(forward: &Pairs, backward: &Pairs, n: usize, m: usize, exact: bool) ->
         if x + end(&theirs, other, opposite) >= n {
             let y = x - k;
             return if from_end {
-                Split::new(((n - x) as usize, (m - y) as usize), [other, d], exact)
+                Split::new(((n - x) as usize, (m - y) as usize), [other, d], true)
             } else {
-                Split::new((x as usize, y as usize), [d, other], exact)
+                Split::new((x as usize, y as usize), [d, other], true)
             };
         }
     }
@@ -634,6 +681,28 @@ mod tests {
         assert!(ranked[0] > 500 && ranked[1] > 500, "{ranked:?}");
     }
 
+    /// A row can have a pair in every word of the band, and more, so each pair counts too.
+    #[test]
+    fn pairs_take_steps() {
+        const ROWS: usize = 6000;
+        let mut a: Vec<_> = (0..ROWS).map(|i| i * i % 199 % 187).collect();
+        let mut b: Vec<_> = (0..ROWS).map(|i| i * i * i % 193 % 187).collect();
+        a.push(187);
+        b.push(188);
+        a.insert(0, 187);
+        b.insert(0, 188);
+        let left = |steps: usize| {
+            let mut left = steps;
+            let found = Memory::default().split(&a, &b, 189, None, &mut left);
+            (matches!(found, Found::Split(split) if split.exact()), left)
+        };
+        // The words of two ways, there and back.
+        let words = 2 * a.len() * (b.len() / 64 + 1);
+        assert_eq!(left(words + 1000).0, false);
+        let (exact, rest) = left(usize::MAX);
+        assert!(exact && usize::MAX - rest > words + 1000);
+    }
+
     /// Without steps to take, there is a split if some kind of row makes few pairs.
     #[test]
     fn a_split_without_steps() {
@@ -648,6 +717,11 @@ mod tests {
         let Found::Split(split) = memory.split(&a, &b, 5, None, &mut 0) else {
             panic!("no split");
         };
-        assert!(!split.exact() && split.at.0 <= 50 && split.at.1 <= 90 || split.at >= (51, 91));
+        assert!(!split.exact() && split.at == (50, 90));
+        // One row that has come from far away is no place to split.
+        b[90] = 0;
+        b[1] = 4;
+        let found = memory.split(&a, &b, 5, None, &mut 0);
+        assert!(matches!(found, Found::Crowd));
     }
 }
