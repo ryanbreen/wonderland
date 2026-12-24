@@ -64,28 +64,22 @@ fn unlink(parent: &File, name: &CStr, directory: bool) -> Result<()> {
 }
 
 /// The place -P gives a member of tar: the name as it is, apart from repeated slashes
-/// and inner parent components. Removing components makes it relative.
+/// and inner parent components. Removing components makes it relative. As the strip-dot
+/// captures show, a dot counts as a component, so remove them before looking at any.
 pub fn rooted(name: &[u8], strip: usize) -> Result<Vec<u8>> {
-    let root = name.starts_with(b"/");
+    let root = name.starts_with(b"/") && strip == 0;
     let mut parts: Vec<&[u8]> = vec![];
-    for part in name.split(|&c| c == b'/') {
+    let named = name.split(|&c| c == b'/').filter(|p| !p.is_empty());
+    for part in named.skip(strip) {
         match part {
-            b"" | b"." => {}
+            b"." => {}
             b".." if parts.last().is_some_and(|p| *p != b"..") => drop(parts.pop()),
             b".." if root => {}
             _ => parts.push(part),
         }
     }
-    let name = parts[strip.min(parts.len())..].join(&b'/');
-    let name = [
-        if root && strip == 0 {
-            b"/"
-        } else {
-            b"".as_slice()
-        },
-        &name,
-    ]
-    .concat();
+    let name = parts.join(&b'/');
+    let name = [if root { b"/" } else { b"".as_slice() }, &name].concat();
     if name.len() > PATH_LIMIT || name.contains(&0) {
         return Err(bad("invalid extraction path"));
     }
@@ -249,6 +243,19 @@ struct PendingLink {
     attr: Attr,
     installed: OnceCell<Vec<u8>>,
 }
+/// The device, inode, and link count of what a name holds, without following a link.
+fn identity(parent: &File, leaf: &CStr) -> Result<(Identity, u64)> {
+    #[cfg(target_os = "breenix")]
+    {
+        let m = entry(parent, leaf).pin_nofollow()?.metadata()?;
+        Ok(((m.dev(), m.ino()), m.nlink()))
+    }
+    #[cfg(not(target_os = "breenix"))]
+    {
+        let m = entry(parent, leaf).status()?;
+        Ok(((m.st_dev, m.st_ino), m.st_nlink))
+    }
+}
 fn hard_link(source: &File, old: &CStr, parent: &File, leaf: &CStr) -> Result<()> {
     entry(source, old).link_to(&entry(parent, leaf))
 }
@@ -267,6 +274,10 @@ pub struct Root {
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
+    /// The mode and lists of the top directory, to set after all else, with --acls.
+    top: Option<(u32, tar::acls::Labels)>,
+    /// Where the next member of copy-pass mode comes from, with links resolved.
+    pub source: Option<std::path::PathBuf>,
     /// What messages put before a member's name.
     pub prefix: Vec<u8>,
     /// Whether the last member stayed out because a file is as new.
@@ -289,11 +300,13 @@ impl Root {
             mask,
             privileged,
             parents: opts.tar || opts.parents,
-            follow: opts.absolute || opts.op == b'p',
+            follow: opts.absolute,
             files: BTreeSet::new(),
             symlinks: BTreeMap::new(),
             dirs: BTreeMap::new(),
             active: vec![],
+            top: None,
+            source: None,
             prefix: vec![],
             skipped: false,
         })
@@ -342,8 +355,12 @@ impl Root {
             dir =
                 component(&dir, &CString::new(part)?, create, self.follow).inspect_err(|err| {
                     if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
-                        let shown = reporting::named(&prefix);
-                        report(&[b"cpio: `", &shown, b"' exists but is not a directory\n"]);
+                        let whole = [&self.prefix[..], &prefix].concat();
+                        report(&[
+                            b"cpio: `",
+                            &reporting::named(&whole),
+                            b"' exists but is not a directory\n",
+                        ]);
                     }
                 })?;
         }
@@ -391,13 +408,52 @@ impl Root {
         let (parent, leaf) = self.parent(name, false)?;
         attr.apply_member(&directory(&parent, &leaf, false)?, self.tar.then_some(name))
     }
-    pub(super) fn root_xattrs(&self, o: &Options, e: &Entry) {
+    pub(super) fn root_xattrs(&mut self, o: &Options, e: &Entry) {
         if !matches!(
             o.extraction.choice,
             Some("no-overwrite-dir" | "keep-old-files" | "skip-old-files")
         ) {
             tar::xattrs::restore(o, &self.root, e);
+            if o.labels.acls {
+                self.top = Some((self.mode(o, e), e.labels.clone()));
+            }
         }
+    }
+    /// The permissions a member gets.
+    fn mode(&self, o: &Options, e: &Entry) -> u32 {
+        let mut mode = e.mode & 0o7777;
+        if !self.privileged || !o.preserve || o.no_owner {
+            mode &= !0o6000
+        }
+        if o.tar && !o.preserve && (!self.privileged || o.extraction.mask) {
+            mode &= !self.mask
+        }
+        mode
+    }
+    /// Refuse to copy a file over itself. GNU cpio removes it first, and then has
+    /// nothing to copy.
+    fn apart(&self, e: &Entry, parent: &File, leaf: &CStr) -> Result<()> {
+        let Some(source) = self.source.as_ref().filter(|_| e.kind() != DIR) else {
+            return Ok(());
+        };
+        let (id, links) = match identity(parent, leaf) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            other => other?,
+        };
+        if id != e.id {
+            return Ok(());
+        }
+        // Another name of the same file can be replaced without losing the data.
+        let dir = parent.metadata()?;
+        let same = |real: &Path| {
+            let above = real.parent().map(std::fs::metadata);
+            real.file_name().map(OsStr::as_bytes) == Some(leaf.to_bytes())
+                && matches!(above, Some(Ok(m)) if (m.dev(), m.ino()) == (dir.dev(), dir.ino()))
+        };
+        if links > 1 && !same(source) {
+            return Ok(());
+        }
+        Err(bad("source and destination are the same file"))
     }
     /// Whether cpio keeps the file that is there, which is as new as the member.
     fn newer(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> Result<bool> {
@@ -439,13 +495,17 @@ impl Root {
         if self.newer(o, e, &parent, &leaf)? {
             return Ok(Some(false));
         }
+        self.apart(e, &parent, &leaf)?;
         let source = bu_sys::Entry {
             parent: None,
             name: source,
         };
-        unlink(&parent, &leaf, true)?;
-        if source.link_to(&entry(&parent, &leaf)).is_err() {
-            return Ok(None);
+        // Nothing to do, and nothing to lose, when the link is there already.
+        if !identity(&parent, &leaf).is_ok_and(|(id, _)| id == e.id) {
+            unlink(&parent, &leaf, true)?;
+            if source.link_to(&entry(&parent, &leaf)).is_err() {
+                return Ok(None);
+            }
         }
         self.symlinks.remove(&e.name);
         self.files.insert(e.name.clone());
@@ -459,13 +519,8 @@ impl Root {
         if self.skipped {
             return Ok(());
         }
-        let mut mode = e.mode & 0o7777;
-        if !self.privileged || !o.preserve || o.no_owner {
-            mode &= !0o6000
-        }
-        if o.tar && !o.preserve && (!self.privileged || o.extraction.mask) {
-            mode &= !self.mask
-        }
+        self.apart(e, &parent, &leaf)?;
+        let mode = self.mode(o, e);
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let owner = if o.tar && restore_owner && !o.numeric {
             (
@@ -644,6 +699,9 @@ impl Root {
             if let Err(err) = self.restore_directory(name, attr) {
                 failure.get_or_insert(err);
             }
+        }
+        if let Some((mode, lists)) = &self.top {
+            lists.restore_acls(b".", &self.root, *mode, true);
         }
         failure.map_or(Ok(()), Err)
     }

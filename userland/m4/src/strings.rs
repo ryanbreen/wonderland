@@ -1,4 +1,4 @@
-use super::{leading_int, Bytes};
+use super::{leading_int, leading_long, Bytes};
 use bu_regex::{Options, Regex};
 
 pub fn translit(input: &[u8], from: &[u8], to: &[u8]) -> Bytes {
@@ -162,38 +162,51 @@ impl Values<'_> {
     fn note(&mut self, parts: &[&[u8]]) {
         self.notes.push(Note::Plain(parts.concat()));
     }
-    /// Leave out leading blanks, and remark on them and on an empty value.
-    fn next(&mut self) -> Option<&[u8]> {
-        let value = self.rest.next()?.as_slice();
-        let text = value.trim_ascii_start();
+    /// Remark on an empty value, and return nothing for it.
+    fn next(&mut self) -> Option<Bytes> {
+        let value = self.rest.next()?.clone();
         if value.is_empty() {
             self.note(&[b"empty string treated as 0"]);
             return None;
         }
-        if text.len() < value.len() {
-            self.note(&[b"leading whitespace ignored"]);
-        }
-        Some(text)
+        Some(value)
     }
-    fn int(&mut self) -> i64 {
-        let Some(text) = self.next().map(<[u8]>::to_vec) else {
-            return 0;
-        };
-        let (value, rest) = leading_int(&text);
-        if !rest.is_empty() {
-            self.note(&[b"non-numeric argument ", &text]);
-        } else if std::str::from_utf8(&text).is_ok_and(|s| s.parse::<i32>().is_err()) {
+    /// Make at most one remark on a value, as the format-long capture does.
+    fn remark(&mut self, value: &[u8], number: bool, fits: bool) {
+        if !number {
+            self.note(&[b"non-numeric argument ", value]);
+        } else if value[0].is_ascii_whitespace() {
+            self.note(&[b"leading whitespace ignored"]);
+        } else if !fits {
             self.note(&[b"numeric overflow detected"]);
         }
-        value.into()
+    }
+    fn int(&mut self) -> i64 {
+        self.integer(|n| i32::try_from(n).is_ok()) as i32 as i64
+    }
+    fn long(&mut self) -> i64 {
+        self.integer(|_| true)
+    }
+    /// A number that is not in range for `fits`, or for 64 bits, gets a remark.
+    fn integer(&mut self, fits: fn(i64) -> bool) -> i64 {
+        let Some(whole) = self.next() else {
+            return 0;
+        };
+        let text = whole.trim_ascii_start();
+        let (value, rest) = leading_long(text);
+        let exact = std::str::from_utf8(text).is_ok_and(|s| s.parse::<i64>().is_ok());
+        let number = rest.is_empty() && !text.is_empty();
+        self.remark(&whole, number, exact && fits(value));
+        value
     }
     fn float(&mut self) -> f64 {
-        let Some(text) = self.next().map(<[u8]>::to_vec) else {
+        let Some(whole) = self.next() else {
             return 0.0;
         };
-        let all = std::str::from_utf8(&text).unwrap_or_default();
-        if let Some((value, used)) = bu_fmt::hex_prefix(all).filter(|v| v.1 == all.len()) {
-            let _ = used;
+        let text = whole.trim_ascii_start();
+        let all = std::str::from_utf8(text).unwrap_or_default();
+        if let Some((value, _)) = bu_fmt::hex_prefix(all).filter(|v| v.1 == all.len()) {
+            self.remark(&whole, true, true);
             return value;
         }
         // The longest prefix that is a number counts.
@@ -202,11 +215,8 @@ impl Values<'_> {
             .filter_map(|n| all.get(..n))
             .find_map(|s| Some((s.len(), s.parse::<f64>().ok()?)));
         let (used, value) = found.unwrap_or((0, 0.0));
-        if used < text.len() {
-            self.note(&[b"non-numeric argument ", &text]);
-        } else if value.is_infinite() && text.iter().any(u8::is_ascii_digit) {
-            self.note(&[b"numeric overflow detected"]);
-        }
+        let fits = !value.is_infinite() || !text.iter().any(u8::is_ascii_digit);
+        self.remark(&whole, used == text.len() && used > 0, fits);
         value
     }
 }
@@ -312,6 +322,8 @@ pub fn format(whole: &[u8], args: &[Bytes]) -> (Bytes, Vec<Note>) {
                 } else {
                     let n = if values.rest.len() == 0 {
                         0
+                    } else if bits == 64 {
+                        values.long()
                     } else {
                         values.int()
                     };

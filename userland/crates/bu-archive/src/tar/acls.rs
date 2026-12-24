@@ -53,8 +53,10 @@ impl Labels {
     pub fn collect(o: &Options, file: &File, mode: u32) -> Result<Self> {
         let mut labels = Self::default();
         if o.labels.acls {
+            // macOS and FreeBSD keep no such lists. Std has no kind for macOS's ENOTSUP.
+            let absent = cfg!(any(target_os = "macos", target_os = "freebsd"));
             let read = |default| match bu_sys::acl::get_open(file, default) {
-                Err(e) if e.kind() == io::ErrorKind::Unsupported => Ok(None),
+                Err(e) if absent || e.kind() == io::ErrorKind::Unsupported => Ok(None),
                 other => other.map(|v| v.and_then(|b| Acl::decode(&b))),
             };
             let default = read(true)?;
