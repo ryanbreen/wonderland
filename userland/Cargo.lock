@@ -7020,6 +7020,7 @@ dependencies = [
 name = "wget"
 version = "0.1.1"
 dependencies = [
+ "bu-crc",
  "bu-diag",
  "bu-flate",
  "bu-ftp",

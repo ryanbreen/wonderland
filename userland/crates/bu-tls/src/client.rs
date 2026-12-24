@@ -3,6 +3,7 @@ use super::exchange::Secrets;
 use super::hello::*;
 use super::*;
 use std::cell::Cell;
+use std::ops::Range;
 use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
 
 /// Certificates that the user trusts.
@@ -195,15 +196,22 @@ pub struct Client<S: Read + Write> {
     early: usize,
     watch: Option<Arc<dyn Watch>>,
     short: bool,
-    /// What arrived of the next record.
+    /// What arrived, from the start of the next record on.
     raw: Vec<u8>,
-    pending: io::Cursor<Vec<u8>>,
+    next: Range<usize>,
+    /// Where the data of the record before that waits, decrypted in its place.
+    plain: Range<usize>,
     post: Vec<u8>,
     closed: bool,
     failed: bool,
 }
 /// The most records in a row that can carry no data.
 const IDLE: usize = 1000;
+/// Room for what arrives, which holds a few of the largest records.
+const ROOM: usize = 4 * (5 + 18432);
+/// When a record this large has not all arrived, others may well follow it, so
+/// they are read too. After a small one the stream can end up with someone else.
+const LARGE: usize = 4096;
 
 impl<S: Read + Write> Client<S> {
     pub fn connect(mut stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
@@ -542,8 +550,9 @@ impl<S: Read + Write> Client<S> {
             early: 0,
             watch: None,
             short: false,
-            raw: Vec::new(),
-            pending: io::Cursor::default(),
+            raw: vec![0; ROOM],
+            next: 0..0,
+            plain: 0..0,
             post: Vec::new(),
             closed: false,
             failed: false,
@@ -678,11 +687,12 @@ impl<S: Read + Write> Client<S> {
         }
         // Nothing more goes out through TLS, not even an end.
         self.failed = true;
-        Ok(())
+        // The caller could not get at this.
+        ensure(self.next.is_empty())
     }
     /// Whether decrypted data waits to be read.
     pub fn buffered(&self) -> bool {
-        (self.pending.position() as usize) < self.pending.get_ref().len()
+        !self.plain.is_empty()
     }
     pub fn get_ref(&self) -> &S {
         &self.stream
@@ -692,33 +702,52 @@ impl<S: Read + Write> Client<S> {
     /// now, and what else came, such as a session ticket, is handled.
     pub fn quiet(&mut self) -> bool {
         let waits = self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock);
-        waits && self.raw.is_empty()
+        waits && self.next.is_empty()
     }
     /// Read up to the end of the next record. After WouldBlock, another call
     /// goes on from there.
     fn arrive(&mut self) -> io::Result<()> {
         loop {
-            let size = match self.raw[..] {
-                [_, _, _, high, low, ..] => {
+            let size = match self.raw[self.next.clone()] {
+                [a, b, c, high, low, ..] => {
                     // Nothing waits for the rest of a record that is no good.
-                    ensure(self.rx.fits(&self.raw))?;
+                    ensure(self.rx.fits(&[a, b, c, high, low]))?;
                     5 + usize::from(u16::from_be_bytes([high, low]))
                 }
                 _ => 5,
             };
-            let left = size - self.raw.len();
-            if left == 0 {
+            let Some(left) = size.checked_sub(self.next.len()).filter(|n| *n > 0) else {
                 return Ok(());
+            };
+            if self.next.start + size > ROOM {
+                self.raw.copy_within(self.next.clone(), 0);
+                self.next = 0..self.next.len();
             }
-            let mut part = (&mut self.stream).take(left as u64);
-            if part.read_to_end(&mut self.raw)? < left {
-                return Err(Fault::Cut.into());
+            let end = self.next.end;
+            let most = if left < LARGE { left } else { ROOM - end };
+            match self.stream.read(&mut self.raw[end..end + most]) {
+                Ok(0) => return Err(Fault::Cut.into()),
+                Ok(n) => self.next.end += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
             }
         }
     }
+    /// Take the record that arrived.
     fn refill(&mut self) -> io::Result<()> {
-        let raw = std::mem::take(&mut self.raw);
-        let (kind, data) = self.rx.recv(&mut &raw[..], false)?;
+        let (header, rest) = self.raw[self.next.clone()]
+            .split_first_chunk_mut::<5>()
+            .ok_or(Fault::Cut)?;
+        let size = usize::from(u16::from_be_bytes([header[3], header[4]]));
+        self.rx.tell(false, Piece::Header, header);
+        let start = self.next.start + 5;
+        self.next.start = start + size;
+        let (kind, own) = self.rx.opened(*header, &mut rest[..size])?;
+        let own = start + own.start..start + own.end;
+        let data = &self.raw[own.clone()];
+        if kind == 21 {
+            self.rx.tell(false, Piece::Alert, data);
+        }
         match kind {
             22 if !data.is_empty() => {
                 self.post.extend(data);
@@ -754,14 +783,14 @@ impl<S: Read + Write> Client<S> {
                     self.post.drain(..n);
                 }
             }
-            23 if self.post.is_empty() => self.pending = io::Cursor::new(data),
+            23 if self.post.is_empty() => self.plain = own,
             21 if self.post.is_empty() => match data[..] {
                 [1 | 2, 0] => self.closed = true,
                 // user_canceled, which a close follows, and in TLS 1.2 any
                 // other warning.
                 [1, 90] => {}
                 [1, _] if self.session.version == Version::Tls12 => {}
-                _ => return Err(alert(&data)),
+                _ => return Err(alert(data)),
             },
             _ => return Err(invalid("unexpected TLS record")),
         }
@@ -841,7 +870,10 @@ impl<S: Read + Write> Read for Client<S> {
             self.refill()?;
             self.failed = false;
         }
-        self.pending.read(out)
+        let size = out.len().min(self.plain.len());
+        out[..size].copy_from_slice(&self.raw[self.plain.start..][..size]);
+        self.plain.start += size;
+        Ok(size)
     }
 }
 impl<S: Read + Write> Write for Client<S> {

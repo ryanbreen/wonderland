@@ -108,3 +108,6 @@ opt-level = 3
 # Breenix's has the ciphers, MACs, and hashes.
 [profile.release.package.libbreenix]
 opt-level = 3
+
+[profile.release.package.bu-tls]
+opt-level = 3

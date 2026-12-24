@@ -22,7 +22,9 @@ pub fn os_str(bytes: &[u8]) -> &std::ffi::OsStr {
 }
 
 pub mod accounts;
+pub mod aes;
 mod calls;
+pub mod chacha;
 pub mod configuration;
 pub mod console;
 pub mod cpu;

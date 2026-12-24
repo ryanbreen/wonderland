@@ -3,6 +3,7 @@
 //! The inputs are at most one TLS record.
 use super::cbc::Cbc;
 use super::*;
+use std::ops::Range;
 
 /// A cipher and a hash. TLS 1.3 names the two alone, and TLS 1.2 also names
 /// the key exchange and the kind of certificate.
@@ -81,20 +82,20 @@ const fn cbc(id: u16, kind: Kind, mac: usize, by: By) -> Suite {
 pub(super) const AES: Suite = suite(0x1301, Kind::Aes128, 256);
 /// The TLS 1.3 suites (RFC 8446 appendix B.4), in the order of preference.
 pub(super) const MODERN: [Suite; 3] = [
+    suite(0x1302, Kind::Aes256, 384),
     suite(0x1303, Kind::ChaCha, 256),
     AES,
-    suite(0x1302, Kind::Aes256, 384),
 ];
 /// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 7905, and
-/// RFC 8422 section 6). ChaCha20 comes first, as it is the fastest here, then
-/// what keeps past connections closed, and then CBC and the server's own key.
+/// RFC 8422 section 6). First comes what keeps past connections closed, and then
+/// CBC and the server's own key.
 pub(super) const OLDER: [Suite; 31] = [
-    aead(0xcca9, Kind::ChaCha, 256, By::Ecdsa),
-    aead(0xcca8, Kind::ChaCha, 256, By::Curve),
-    aead(0xccaa, Kind::ChaCha, 256, By::Field),
     aead(0xc02c, Kind::Aes256, 384, By::Ecdsa),
     aead(0xc030, Kind::Aes256, 384, By::Curve),
     aead(0x009f, Kind::Aes256, 384, By::Field),
+    aead(0xcca9, Kind::ChaCha, 256, By::Ecdsa),
+    aead(0xcca8, Kind::ChaCha, 256, By::Curve),
+    aead(0xccaa, Kind::ChaCha, 256, By::Field),
     aead(0xc02b, Kind::Aes128, 256, By::Ecdsa),
     aead(0xc02f, Kind::Aes128, 256, By::Curve),
     aead(0x009e, Kind::Aes128, 256, By::Field),
@@ -195,7 +196,7 @@ pub(super) fn prf(bits: usize, secret: &[u8], name: &[u8], seed: &[u8], size: us
 }
 
 pub(super) enum Cipher {
-    Aes(aes::Aes),
+    Aes(gcm::Gcm),
     ChaCha([u8; 32]),
     /// This makes and reads whole records of TLS 1.2, and has no tags.
     Cbc(Cbc),
@@ -204,25 +205,13 @@ impl Cipher {
     pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
         match kind {
             Kind::ChaCha => Self::ChaCha(key.try_into().unwrap()),
-            _ => Self::Aes(aes::Aes::new(key)),
+            _ => Self::Aes(gcm::Gcm::new(aes::Aes::new(key))),
         }
     }
     fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
         match self {
             Self::ChaCha(key) => chacha::chacha20_xor(key, 1, nonce, data),
-            Self::Aes(c) => {
-                for (i, chunk) in data.chunks_mut(64).enumerate() {
-                    let mut blocks = [[0; 16]; 4];
-                    for (j, b) in blocks.iter_mut().enumerate() {
-                        b[..12].copy_from_slice(nonce);
-                        b[12..].copy_from_slice(&((i * 4 + j + 2) as u32).to_be_bytes());
-                    }
-                    c.encrypt_blocks(&mut blocks);
-                    for (b, k) in chunk.iter_mut().zip(blocks.into_iter().flatten()) {
-                        *b ^= k
-                    }
-                }
-            }
+            Self::Aes(gcm) => gcm.xor(nonce, data),
             Self::Cbc(_) => {}
         }
     }
@@ -230,28 +219,14 @@ impl Cipher {
         match self {
             Self::ChaCha(key) => {
                 let otk = chacha::chacha20_block(key, 0, nonce);
-                let mut mac = Vec::new();
-                for input in [aad, data] {
-                    mac.extend(input);
-                    mac.resize(mac.len().next_multiple_of(16), 0);
-                }
-                for input in [aad, data] {
-                    mac.extend((input.len() as u64).to_le_bytes())
-                }
-                poly1305::poly1305(otk[..32].try_into().unwrap(), &mac)
+                let mut mac = poly1305::Poly1305::new(otk.first_chunk().unwrap());
+                mac.padded(aad);
+                mac.padded(data);
+                let sizes = [aad, data].map(|input| (input.len() as u64).to_le_bytes());
+                mac.padded(sizes.as_flattened());
+                mac.finish()
             }
-            Self::Aes(c) => {
-                let mut h = [0; 16];
-                c.encrypt_block(&mut h);
-                let mut block = [0; 16];
-                block[..12].copy_from_slice(nonce);
-                block[15] = 1;
-                c.encrypt_block(&mut block);
-                for (b, g) in block.iter_mut().zip(aes::ghash(&h, aad, data)) {
-                    *b ^= g
-                }
-                block
-            }
+            Self::Aes(gcm) => gcm.tag(nonce, aad, data),
             Self::Cbc(_) => [0; 16],
         }
     }
@@ -259,18 +234,17 @@ impl Cipher {
         self.xor(nonce, data);
         self.tag(nonce, aad, data)
     }
-    /// Check the tag that follows the data, and decrypt what is before it.
-    fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut Vec<u8>) -> io::Result<()> {
-        let n = data
-            .len()
-            .checked_sub(16)
+    /// Check the tag that follows the data, and decrypt what is before it. The
+    /// result is its size.
+    fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> io::Result<usize> {
+        let (data, tag) = data
+            .split_last_chunk_mut::<16>()
             .ok_or_else(|| invalid("short TLS record"))?;
-        if !ct_eq(&self.tag(nonce, aad, &data[..n]), &data[n..]) {
+        if !ct_eq(&self.tag(nonce, aad, data), tag) {
             return Err(invalid("TLS authentication failed"));
         }
-        data.truncate(n);
         self.xor(nonce, data);
-        Ok(())
+        Ok(data.len())
     }
 }
 
@@ -472,9 +446,7 @@ impl Traffic {
     fn receive(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
         loop {
             let (hdr, mut data) = frame(r, |own| self.tell(false, Piece::Header, own))?;
-            if self.secret.is_none() {
-                return self.recv_older(hdr, data);
-            }
+            let handshake = handshake && self.secret.is_some();
             if handshake && hdr[0] == 20 && data == [1] {
                 self.tell(false, Piece::Change, &data);
                 continue;
@@ -483,36 +455,44 @@ impl Traffic {
             if handshake && hdr[0] == 21 && data.len() == 2 {
                 return Ok((21, data));
             }
-            ensure(self.fits(&hdr))?;
-            let (nonce, _) = self.nonce()?;
-            self.cipher.open(&nonce, &hdr, &mut data)?;
-            while data.last() == Some(&0) {
-                data.pop();
-            }
-            let kind = data
-                .pop()
-                .ok_or_else(|| invalid("missing TLS content type"))?;
-            self.tell(false, Piece::Kind, &[kind]);
+            let (kind, own) = self.opened(hdr, &mut data)?;
+            data.truncate(own.end);
+            data.drain(..own.start);
             return Ok((kind, data));
         }
     }
-    fn recv_older(&mut self, hdr: [u8; 5], mut data: Vec<u8>) -> io::Result<(u8, Vec<u8>)> {
+    /// Decrypt the body of a record in place. The result is the kind of its
+    /// content and where that is.
+    pub(super) fn opened(
+        &mut self,
+        hdr: [u8; 5],
+        data: &mut [u8],
+    ) -> io::Result<(u8, Range<usize>)> {
+        ensure(self.fits(&hdr) && usize::from(u16::from_be_bytes([hdr[3], hdr[4]])) == data.len())?;
         let front = self.explicit();
-        ensure(self.fits(&hdr))?;
         let (mut nonce, count) = self.nonce()?;
+        if self.secret.is_some() {
+            let size = self.cipher.open(&nonce, &hdr, data)?;
+            // Zeros can follow the kind (RFC 8446 section 5.4).
+            let end = data[..size].iter().rposition(|b| *b != 0);
+            let end = end.ok_or_else(|| invalid("missing TLS content type"))?;
+            self.tell(false, Piece::Kind, &data[end..=end]);
+            return Ok((data[end], 0..end));
+        }
         if let Cipher::Cbc(cbc) = &self.cipher {
-            let data = cbc.open(count, hdr[0], data)?;
-            ensure(data.len() <= 16384)?;
-            return Ok((hdr[0], data));
+            let plain = cbc.open(count, hdr[0], data.to_vec())?;
+            ensure(plain.len() <= 16384)?;
+            data[..plain.len()].copy_from_slice(&plain);
+            return Ok((hdr[0], 0..plain.len()));
         }
         if front > 0 {
             // The server chooses this part (RFC 5288 section 3).
             nonce[4..].copy_from_slice(&data[..front]);
-            data.drain(..front);
         }
+        let data = &mut data[front..];
         let aad = associated(count, hdr[0], data.len() - 16);
-        self.cipher.open(&nonce, &aad, &mut data)?;
-        Ok((hdr[0], data))
+        let size = self.cipher.open(&nonce, &aad, data)?;
+        Ok((hdr[0], front..front + size))
     }
 }
 /// The associated data of a TLS 1.2 record (RFC 5246 section 6.2.3.3).
