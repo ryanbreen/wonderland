@@ -5,15 +5,19 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::rc::Rc;
 use std::thread;
-use tempfile::{tempdir, NamedTempFile};
+use std::time::Duration;
+use tempfile::{tempdir, NamedTempFile, TempDir};
 use wait_timeout::ChildExt;
 mod accounts;
 mod battery;
+mod container;
 mod cross;
 mod network;
 mod tokens;
+use container::{Cell, Container};
 use cross::Support;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -22,11 +26,11 @@ const DEBIAN: &str =
 
 enum Oracle {
     Brew(PathBuf),
-    Debian(String),
+    Debian(String, Rc<Container>),
     Linux {
         path: String,
-        image: String,
         version: String,
+        container: Rc<Container>,
     },
 }
 
@@ -53,28 +57,6 @@ fn linux_image() -> Result<String> {
     Ok(image.into())
 }
 
-/// docker(1) mounts tmpfs with noexec unless told otherwise.
-fn container(exec: bool) -> Command {
-    let mut cmd = Command::new("docker");
-    cmd.args([
-        "run",
-        "--rm",
-        "-i",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--pids-limit=16",
-        "--tmpfs=/tmp",
-        if exec {
-            "--tmpfs=/work:size=64m,exec"
-        } else {
-            "--tmpfs=/work:size=64m"
-        },
-    ]);
-    cmd
-}
-
 /// Whether a manual-page fixture has a mandb(8) index at its top or in one of
 /// its directories, which debian.sh then builds with the reference's mandb.
 fn indexed(scratch: &Path) -> Result<bool> {
@@ -89,6 +71,25 @@ fn indexed(scratch: &Path) -> Result<bool> {
     Ok(false)
 }
 
+/// How long a command that is not a case may take.
+const SETUP: Duration = Duration::from_secs(60);
+
+fn debian_image(name: &str) -> &'static str {
+    match name {
+        // The optional column image adds bsdextrautils to bookworm-slim.
+        "column" => option_env!("BCAPTURE_COLUMN_IMAGE").unwrap_or(DEBIAN),
+        "cal" => "breenix-p2c-util",
+        "patch" => "breenix-w2f-patch",
+        "hexdump" | "hd" | "xxd" | "dos2unix" | "unix2dos" | "strings" | "getopt" => {
+            "breenix-p2c-oracle"
+        }
+        _ => DEBIAN,
+    }
+}
+
+/// `KEY=VALUE` words, and the variables whose values are not UTF-8.
+type Environment<'a> = (Vec<String>, Vec<(&'a String, &'a std::ffi::OsString)>);
+
 impl Oracle {
     fn new(binary: &str, debian: bool) -> Result<Self> {
         let name = match binary {
@@ -98,7 +99,8 @@ impl Oracle {
         };
         if debian {
             let name = if name == "awk" { "gawk" } else { name };
-            return Ok(Self::Debian(format!("/usr/bin/{name}")));
+            let container = Container::start(debian_image(name), true)?;
+            return Ok(Self::Debian(format!("/usr/bin/{name}"), container.into()));
         }
         if matches!(name, "xargs" | "env" | "nice" | "nohup") {
             return Err(format!("{name} can launch host commands, use --debian").into());
@@ -137,9 +139,7 @@ impl Oracle {
         Err(format!("install Homebrew {formula} for {executable}").into())
     }
 
-    fn linux(binary: &str) -> Result<Self> {
-        let image = linux_image()?;
-        let image = image.as_str();
+    fn linux(binary: &str, container: Rc<Container>) -> Result<Self> {
         let name = match binary {
             "awk" => "gawk",
             "bracket" => "[",
@@ -160,17 +160,10 @@ impl Oracle {
         };
         // Resolve the actual file (including administrative tools) and its
         // installed package. Some commands have no version flag.
-        let info = container(false)
-            .args([
-                image,
-                "/bin/sh",
-                "-c",
-                include_str!("linux.sh"),
-                "bcapture",
-                name,
-            ])
-            .stdin(Stdio::null())
-            .output()?;
+        let mut cell = Cell::new(false);
+        cell.args(["/bin/sh", "-c", include_str!("linux.sh"), "bcapture", name]);
+        let at = container.directory()?;
+        let info = cell.run(&container, at.path(), None, MAX_OUTPUT, SETUP)?;
         if !info.status.success() {
             return Err(format!(
                 "cannot identify Linux package for {name}: {}",
@@ -193,25 +186,26 @@ impl Oracle {
         }
         Ok(Self::Linux {
             path: path.into(),
-            image: image.into(),
             version: version.into(),
+            container,
         })
     }
 
+    /// The reference's container, unless it is Homebrew's.
+    fn container(&self) -> Option<&Container> {
+        match self {
+            Self::Brew(_) => None,
+            Self::Debian(_, container) | Self::Linux { container, .. } => Some(container),
+        }
+    }
+
     fn image(&self) -> &str {
-        if let Self::Linux { image, .. } = self {
-            return image;
-        }
-        match self.name() {
-            // The optional column image adds bsdextrautils to bookworm-slim.
-            "column" => option_env!("BCAPTURE_COLUMN_IMAGE").unwrap_or(DEBIAN),
-            "cal" => "breenix-p2c-util",
-            "patch" => "breenix-w2f-patch",
-            "hexdump" | "hd" | "xxd" | "dos2unix" | "unix2dos" | "strings" | "getopt" => {
-                "breenix-p2c-oracle"
-            }
-            _ => DEBIAN,
-        }
+        self.container().map_or("Homebrew", |c| &c.image)
+    }
+
+    /// A directory for one case. The container sees it as well.
+    fn directory(&self) -> Result<TempDir> {
+        self.container().map_or_else(|| Ok(tempdir()?), Container::directory)
     }
 
     fn name(&self) -> &str {
@@ -221,16 +215,11 @@ impl Oracle {
     fn path(&self) -> &str {
         match self {
             Self::Brew(path) => path.to_str().unwrap(),
-            Self::Debian(path) | Self::Linux { path, .. } => path,
+            Self::Debian(path, _) | Self::Linux { path, .. } => path,
         }
     }
 
-    fn command(
-        &self,
-        scratch: &Path,
-        case: Option<&Case>,
-        support: Option<&Support>,
-    ) -> Result<Command> {
+    fn environment<'a>(&self, case: Option<&'a Case>) -> Result<Environment<'a>> {
         let mut env = vec![
             match self.path() {
                 "/usr/sbin/mkfs" | "/usr/sbin/fsck" => "PATH=/usr/sbin:/usr/bin:/bin",
@@ -248,7 +237,7 @@ impl Oracle {
                     if matches!(key.as_str(), "PATH" | "HOME" | "TZ" | "LC_ALL" | "TMPDIR")
                         || key.starts_with("DYLD_")
                         || key.starts_with("LD_")
-                        || matches!(self, Self::Debian(_))
+                        || matches!(self, Self::Debian(..))
                     {
                         return Err(format!("unsupported native value for {key}").into());
                     }
@@ -276,419 +265,388 @@ impl Oracle {
             }
         }
         env.push(format!("LC_ALL={locale}"));
-        match self {
-            Self::Brew(path) => {
-                let mut cmd = Command::new("/usr/bin/sandbox-exec");
-                cmd.current_dir(scratch).env_clear().envs(native);
-                for entry in env {
-                    let (key, value) = entry.split_once('=').unwrap();
-                    cmd.env(key, value);
-                }
-                // Keep sort's spill files out of the fixture directory.
-                let tmp = scratch.with_file_name("tmp");
-                cmd.env("TMPDIR", &tmp)
-                    .arg("-D")
-                    .arg(format!("ORACLE={}", path.canonicalize()?.display()))
-                    .arg("-D")
-                    .arg(format!("TMP={}", tmp.display()))
-                    .arg("-D")
-                    .arg(format!("ROOT={}", scratch.display()))
-                    .arg("-p")
-                    .arg(
-                        r#"(version 1)
-                        (allow default)
-                        (deny network* process-fork process-exec file-write*)
-                        (allow process-exec (literal (param "ORACLE")))
-                        (allow file-write* (subpath (param "ROOT"))
-                            (subpath (param "TMP")) (literal "/dev/null"))"#,
-                    )
-                    .arg(path);
-                Ok(cmd)
-            }
-            Self::Debian(path) | Self::Linux { path, .. } => {
-                // A shell's cases also run the scripts in their fixtures, and
-                // access(2) finds no file executable on a noexec mount, so
-                // the program `which` would report none.
-                // The loader must be able to map executable segments of the
-                // trusted version fixture even when tracing dependencies.
-                let process = case.is_some_and(|c| c.env.contains_key("BTEST_PROCESS"));
-                if process && !matches!(self, Self::Linux { .. }) {
-                    return Err("process fixtures require --linux".into());
-                }
-                let mut cmd = container(
-                    process
-                        || matches!(self.name(), "bash" | "run-parts" | "which")
-                        || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
-                );
-                // Only these shadow tools need chroot into the private copy.
-                if accounts::rooted(self.name())
-                    && case.is_some_and(|c| accounts::fixture_root(&c.argv))
-                {
-                    cmd.arg("--cap-add=SYS_CHROOT");
-                }
-                // PAM needs its binary modules outside the scratch tree.
-                // Put the fixture at the root of this disposable container.
-                let account_root = accounts::etc_fixture(self.name())
-                    && case.is_some_and(|c| accounts::fixture_root(&c.argv));
-                if account_root {
-                    cmd.arg("--tmpfs=/etc:mode=0755,size=4m");
-                }
-                // GNU traceroute listens for UDP errors on a raw ICMP socket.
-                // Keep this capture in the private loopback-only namespace.
-                if path == "/usr/bin/traceroute"
-                    && case.is_some_and(|c| {
-                        c.id == "udp"
-                            && c.env.contains_key("LOOPBACK_PEER")
-                            && c.argv.last().is_some_and(|s| {
-                                s.to_str().and_then(|v| v.parse().ok())
-                                    == Some(std::net::Ipv4Addr::LOCALHOST)
-                            })
+        Ok((env, native))
+    }
+
+    /// Homebrew's program, in the Mac's sandbox.
+    fn brew(&self, path: &Path, scratch: &Path, case: Option<&Case>) -> Result<Command> {
+        let (env, native) = self.environment(case)?;
+        let mut cmd = Command::new("/usr/bin/sandbox-exec");
+        cmd.current_dir(scratch).env_clear().envs(native);
+        for entry in env {
+            let (key, value) = entry.split_once('=').unwrap();
+            cmd.env(key, value);
+        }
+        // Keep sort's spill files out of the fixture directory.
+        let tmp = scratch.with_file_name("tmp");
+        cmd.env("TMPDIR", &tmp)
+            .arg("-D")
+            .arg(format!("ORACLE={}", path.canonicalize()?.display()))
+            .arg("-D")
+            .arg(format!("TMP={}", tmp.display()))
+            .arg("-D")
+            .arg(format!("ROOT={}", scratch.display()))
+            .arg("-p")
+            .arg(
+                r#"(version 1)
+                (allow default)
+                (deny network* process-fork process-exec file-write*)
+                (allow process-exec (literal (param "ORACLE")))
+                (allow file-write* (subpath (param "ROOT"))
+                    (subpath (param "TMP")) (literal "/dev/null"))"#,
+            )
+            .arg(path);
+        Ok(cmd)
+    }
+
+    /// The command of a case, or of a version probe, in the reference's container.
+    fn cell(
+        &self,
+        container: &Container,
+        scratch: &Path,
+        case: Option<&Case>,
+        support: Option<&Support>,
+    ) -> Result<Cell> {
+        let (env, native) = self.environment(case)?;
+        let path = self.path();
+        // A shell's cases also run the scripts in their fixtures, and
+        // access(2) finds no file executable on a noexec mount, so
+        // the program `which` would report none.
+        // The loader must be able to map executable segments of the
+        // trusted version fixture even when tracing dependencies.
+        let process = case.is_some_and(|c| c.env.contains_key("BTEST_PROCESS"));
+        if process && !matches!(self, Self::Linux { .. }) {
+            return Err("process fixtures require --linux".into());
+        }
+        let mut cell = Cell::new(
+            process
+                || matches!(self.name(), "bash" | "run-parts" | "which")
+                || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
+        );
+        // Only these shadow tools need chroot into the private copy.
+        if accounts::rooted(self.name())
+            && case.is_some_and(|c| accounts::fixture_root(&c.argv))
+        {
+            cell.capabilities(&["SYS_CHROOT"]);
+        }
+        // PAM needs its binary modules outside the scratch tree.
+        // Put the fixture at the root of this disposable container.
+        let account_root = accounts::etc_fixture(self.name())
+            && case.is_some_and(|c| accounts::fixture_root(&c.argv));
+        if account_root {
+            cell.tmpfs("/etc", "mode=0755,size=4m");
+        }
+        // GNU traceroute listens for UDP errors on a raw ICMP socket.
+        // Keep this capture in the private loopback-only namespace.
+        if path == "/usr/bin/traceroute"
+            && case.is_some_and(|c| {
+                c.id == "udp"
+                    && c.env.contains_key("LOOPBACK_PEER")
+                    && c.argv.last().is_some_and(|s| {
+                        s.to_str().and_then(|v| v.parse().ok())
+                            == Some(std::net::Ipv4Addr::LOCALHOST)
                     })
-                {
-                    cmd.arg("--cap-add=NET_RAW");
-                }
-                // Both daemons lock their pid file, including in no-action mode.
-                if matches!(
-                    path.as_str(),
-                    "/usr/sbin/watchdog" | "/opt/sysvinit-core/usr/sbin/shutdown"
-                ) {
-                    cmd.arg("--tmpfs=/run:mode=0755,size=1m");
-                }
-                // The privilege commands change identity only as root. A
-                // BTEST_ROOT case gets the two identity capabilities and the
-                // audit write PAM needs, a private /run for sudo's records,
-                // and a host name that resolves, as the guest's does.
-                // A BTEST_UNPRIVILEGED case runs as an ordinary account, as btest
-                // runs it, without them. So do telinit's cases, which btest runs that
-                // way: telinit answers root and other callers differently.
-                let unprivileged = self.name() == "telinit"
-                    || case
-                        .is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
-                if matches!(
-                    self.name(),
-                    "su" | "runuser" | "sudo" | "sudoedit" | "visudo" | "login" | "sulogin"
-                ) && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
-                    && !unprivileged
-                {
-                    cmd.args([
-                        "--cap-add=SETUID",
-                        "--cap-add=SETGID",
-                        "--cap-add=AUDIT_WRITE",
-                        "--tmpfs=/run:mode=0755,size=1m",
-                        "--hostname=localhost",
-                    ]);
-                    // sudoedit keeps its copies there.
-                    if matches!(self.name(), "sudo" | "sudoedit") {
-                        cmd.arg("--tmpfs=/var/tmp:mode=1777,size=1m");
-                    }
-                }
-                // acct(2) needs CAP_SYS_PACCT, which root holds on the guest.
-                // A BTEST_ROOT case of accton gets that one capability back.
-                if self.name() == "accton"
-                    && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
-                    && !unprivileged
-                {
-                    cmd.arg("--cap-add=SYS_PACCT");
-                }
-                // Docker's default seccomp profile admits personality(2) for
-                // only a few values and answers the rest with EPERM, which
-                // the guest's kernel never does. setarch's cases run without
-                // that filter, still with no capabilities.
-                if self.name() == "setarch" {
-                    cmd.arg("--security-opt=seccomp=unconfined");
-                }
-                // FIFREEZE and FITHAW need CAP_SYS_ADMIN, which root holds on
-                // the guest. A BTEST_ROOT case of fsfreeze gets it back; its
-                // cases name only the container's tmpfs and procfs, which
-                // cannot be frozen.
-                if self.name() == "fsfreeze"
-                    && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
-                    && !unprivileged
-                {
-                    cmd.arg("--cap-add=SYS_ADMIN");
-                }
-                // unshare and nsenter need CAP_SYS_ADMIN for namespaces and
-                // mounts, CAP_SETFCAP to map user 0 (user_namespaces(7)), and
-                // CAP_SYS_CHROOT for a root directory. setpriv needs
-                // CAP_SETPCAP for its bounding set. All three change IDs. Root
-                // holds these on the guest, so a BTEST_ROOT case gets them back.
-                if case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
-                    && !unprivileged
-                {
-                    match self.name() {
-                        "unshare" | "nsenter" => {
-                            cmd.args([
-                                "--cap-add=SYS_ADMIN",
-                                "--cap-add=SETFCAP",
-                                "--cap-add=SETUID",
-                                "--cap-add=SETGID",
-                                "--cap-add=SYS_CHROOT",
-                            ]);
-                        }
-                        // chroot changes the root directory, then both IDs.
-                        "chroot" => {
-                            cmd.args([
-                                "--cap-add=SYS_CHROOT",
-                                "--cap-add=SETUID",
-                                "--cap-add=SETGID",
-                            ]);
-                        }
-                        "setpriv" => {
-                            cmd.args([
-                                "--cap-add=SETPCAP",
-                                "--cap-add=SETUID",
-                                "--cap-add=SETGID",
-                            ]);
-                        }
-                        _ => {}
-                    }
-                }
-                // The Docker host's loop devices are not the container's: hide
-                // them, so losetup lists none.
-                if self.name() == "losetup" {
-                    cmd.arg("--tmpfs=/sys/block:ro,size=4k");
-                }
-                // ISC cron creates its validation temporary even for -n.
-                if path == "/usr/bin/crontab" {
-                    cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");
-                    cmd.arg("--tmpfs=/var/spool/cron/crontabs:mode=0700,size=2m");
-                }
-                // chmem and chcpu have no option for another sysfs, and write to
-                // it: a BTEST_ACCOUNTS case gives them the fixture's own copy.
-                if matches!(self.name(), "chmem" | "chcpu")
-                    && case.is_some_and(|c| c.env.get("BTEST_ACCOUNTS").is_some_and(|v| v == "1"))
-                {
-                    let sys = scratch.join("sys").canonicalize()?;
-                    if !sys.starts_with(scratch.canonicalize()?) || !sys.is_dir() {
-                        return Err("invalid sysfs fixture".into());
-                    }
-                    // A tree case records what was written, in its own directory.
-                    for dst in ["/sys", "/work/sys"] {
-                        cmd.arg("--mount").arg(format!("type=bind,src={},dst={dst}", sys.display()));
-                    }
-                }
-                let mut mount = |src: &Path, dst: &str| {
-                    cmd.arg("--mount").arg(format!(
-                        "type=bind,src={},dst={dst},readonly",
-                        src.display()
-                    ));
-                };
-                // lastlog -R requires chroot. Keep the capability set empty
-                // and supply the two databases at the container's root.
-                if path == "/opt/records/lastlog" && scratch.join("var/log/lastlog").exists() {
-                    for db in ["etc/passwd", "var/log/lastlog"] {
-                        let file = scratch.join(db).canonicalize()?;
-                        if !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
-                            return Err("invalid lastlog database fixture".into());
-                        }
-                        mount(&file, &format!("/{db}"));
-                    }
-                }
-                // btest runs a BTEST_ACCOUNTS case in its own directory as the
-                // root directory. The reference reads the same three account
-                // files from the fixture in place of the image's.
-                let fixture = matches!(self.name(), "expiry" | "lslogins")
-                    && case.is_some_and(|c| accounts::fixture_root(&c.argv));
-                if fixture
-                    || case.is_some_and(|c| c.env.get("BTEST_ACCOUNTS").is_some_and(|v| v == "1"))
-                {
-                    for file_name in ["etc/passwd", "etc/group", "etc/shadow"] {
-                        let db = if fixture {
-                            format!("db/{file_name}")
-                        } else {
-                            file_name.to_owned()
-                        };
-                        let file = scratch.join(db).canonicalize()?;
-                        if !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
-                            return Err("invalid account fixture".into());
-                        }
-                        mount(&file, &format!("/{file_name}"));
-                    }
-                    // getsubids, newuidmap, and newgidmap read the subordinate
-                    // ID files, subuid(5) and subgid(5), and swapon and swapoff
-                    // fstab(5) and the kernel's list of swap areas (proc(5)). A
-                    // fixture may supply these beside the three.
-                    let more: &[&str] = match self.name() {
-                        "swapon" | "swapoff" => &["etc/fstab", "proc/swaps"],
-                        _ => &["etc/subuid", "etc/subgid"],
-                    };
-                    for file_name in more {
-                        let Ok(file) = scratch.join(file_name).canonicalize() else {
-                            continue;
-                        };
-                        if fixture || !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
-                            return Err("invalid account fixture".into());
-                        }
-                        mount(&file, &format!("/{file_name}"));
-                    }
-                }
-                if account_root {
-                    let driver = scratch.with_file_name("account-root.sh");
-                    fs::write(&driver, include_bytes!("account-root.sh"))?;
-                    mount(&driver, "/account-root.sh");
-                }
-                if process {
-                    let driver = scratch.with_file_name("process.pl");
-                    fs::write(&driver, include_bytes!("process.pl"))?;
-                    mount(&driver, "/process.pl");
-                }
-                let tree = case.is_some_and(|c| !c.tree.is_empty());
-                if tree {
-                    let (driver, manifest) = support
-                        .and_then(|s| s.tree.as_ref())
-                        .ok_or("missing tree driver")?;
-                    mount(driver, "/tree");
-                    mount(manifest, "/manifest.json");
-                }
-                let encoder = format!("/encoder/{}", self.name());
-                let path = if case.is_some_and(|c| c.cross_decode) {
-                    mount(
-                        support
-                            .and_then(|s| s.encoder.as_deref())
-                            .ok_or("missing encoder")?,
-                        &encoder,
-                    );
-                    encoder.as_str()
-                } else {
-                    path.as_str()
-                };
-                // mandb(8) as root tries to change ownership of the manpath.
-                // Use the unprivileged UID/GID from Debian Policy §9.2.2.
-                // locate and sendmail drop group privileges when invoked as root.
-                // chown's --from filter needs an unprivileged fixture owner.
-                if path == "/usr/bin/chown"
-                    || (path == "/usr/bin/man" && scratch.join("whatis").is_file())
-                    || (matches!(self.name(), "apropos" | "whatis" | "accessdb" | "catman")
-                        && indexed(scratch)?)
-                    || matches!(
-                        path,
-                        "/usr/bin/locate" | "/usr/bin/mandb" | "/usr/sbin/sendmail"
-                    )
-                    || unprivileged
-                {
-                    cmd.args(["--user", "65534:65534"]);
-                }
-                let peer = case.filter(|c| c.env.contains_key("LOOPBACK_PEER"));
-                if peer.is_some() {
-                    let driver = std::env::var_os("BCAPTURE_PEER")
-                        .ok_or("set BCAPTURE_PEER to the Linux peer driver")?;
-                    cmd.arg("--mount").arg(format!(
-                        "type=bind,src={},dst=/peer,readonly",
-                        Path::new(&driver).canonicalize()?.display()
-                    ));
-                }
-                let script = case.and_then(|c| c.script.as_ref());
-                if script.is_some() {
-                    if !matches!(self, Self::Linux { .. }) {
-                        return Err("terminal steps require --linux".into());
-                    }
-                    let driver = std::env::var_os("BCAPTURE_PTY")
-                        .ok_or("set BCAPTURE_PTY to the Linux terminal driver (see README)")?;
-                    cmd.arg("--mount").arg(format!(
-                        "type=bind,src={},dst=/pty,readonly",
-                        Path::new(&driver).canonicalize()?.display()
-                    ));
-                }
-                if matches!(case.map(|c| c.stdout), Some(Stdout::Prefix(_))) {
-                    let driver = scratch.with_file_name("prefix.pl");
-                    fs::write(&driver, include_bytes!("prefix.pl"))?;
-                    cmd.arg("--mount").arg(format!(
-                        "type=bind,src={},dst=/prefix.pl,readonly",
-                        driver.display()
-                    ));
-                }
-                cmd.arg("--mount")
-                    .arg(format!(
-                        "type=bind,src={},dst=/fixture,readonly",
-                        scratch.display()
-                    ))
-                    .args([
-                        "-w",
-                        "/work",
-                        self.image(),
-                        "/bin/sh",
-                        "-c",
-                        include_str!("debian.sh"),
-                        path,
-                    ])
-                    .args(env);
-                for (key, value) in native {
-                    cmd.arg("--bcapture-env")
-                        .arg(format!("{key}={}", octal(value.as_encoded_bytes())));
-                }
-                if let Some(case) = case {
-                    // The wrapper reopens stdout read-only, as btest and
-                    // breplay do, so the reference's writes fail with EBADF.
-                    if matches!(case.stdout, Stdout::Closed) {
-                        if script.is_some() {
-                            return Err("closed stdout requires direct pipes".into());
-                        }
-                        cmd.arg("--bcapture-closed");
-                    }
-                    if let Some(peer) = peer {
-                        cmd.arg("/peer").arg(self.name()).arg(&peer.id);
-                    }
-                    if let Some(script) = script {
-                        // The terminal's status goes first and the tree last,
-                        // so the recorder runs the driver.
-                        if tree {
-                            cmd.arg("/tree").arg(&case.id);
-                        }
-                        cmd.arg("/pty")
-                            .arg(case.timeout.as_millis().to_string())
-                            .arg(&script.json);
-                    } else {
-                        cmd.args(["/usr/bin/timeout", "-s", "KILL"])
-                            .arg(format!("{}s", case.timeout.as_secs_f64()));
-                        if process {
-                            cmd.args(["/usr/bin/perl", "/process.pl"]);
-                        }
-                        if let Stdout::Prefix(n) = case.stdout {
-                            cmd.args(["/usr/bin/perl", "/prefix.pl"]).arg(n.to_string());
-                        }
-                        if tree {
-                            cmd.arg("/tree").arg(&case.id);
-                        }
-                    }
-                }
-                if case.is_some() {
-                    if account_root {
-                        cmd.args(["/bin/sh", "/account-root.sh"]);
-                    }
-                    cmd.arg(path).arg("--bcapture-args");
-                } else {
-                    cmd.arg(path);
-                }
-                Ok(cmd)
+            })
+        {
+            cell.capabilities(&["NET_RAW"]);
+        }
+        // Both daemons lock their pid file, including in no-action mode.
+        if matches!(
+            path,
+            "/usr/sbin/watchdog" | "/opt/sysvinit-core/usr/sbin/shutdown"
+        ) {
+            cell.tmpfs("/run", "mode=0755,size=1m");
+        }
+        // The privilege commands change identity only as root. A
+        // BTEST_ROOT case gets the two identity capabilities and the
+        // audit write PAM needs, a private /run for sudo's records,
+        // and a host name that resolves, as the guest's does.
+        // A BTEST_UNPRIVILEGED case runs as an ordinary account, as btest
+        // runs it, without them. So do telinit's cases, which btest runs that
+        // way: telinit answers root and other callers differently.
+        let unprivileged = self.name() == "telinit"
+            || case
+                .is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
+        if matches!(
+            self.name(),
+            "su" | "runuser" | "sudo" | "sudoedit" | "visudo" | "login" | "sulogin"
+        ) && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+            && !unprivileged
+        {
+            cell.capabilities(&["SETUID", "SETGID", "AUDIT_WRITE"]);
+            cell.tmpfs("/run", "mode=0755,size=1m");
+            cell.hostname = "localhost";
+            // sudoedit keeps its copies there.
+            if matches!(self.name(), "sudo" | "sudoedit") {
+                cell.tmpfs("/var/tmp", "mode=1777,size=1m");
             }
         }
+        // acct(2) needs CAP_SYS_PACCT, which root holds on the guest.
+        // A BTEST_ROOT case of accton gets that one capability back.
+        if self.name() == "accton"
+            && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+            && !unprivileged
+        {
+            cell.capabilities(&["SYS_PACCT"]);
+        }
+        // FIFREEZE and FITHAW need CAP_SYS_ADMIN, which root holds on
+        // the guest. A BTEST_ROOT case of fsfreeze gets it back; its
+        // cases name only the container's tmpfs and procfs, which
+        // cannot be frozen.
+        if self.name() == "fsfreeze"
+            && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+            && !unprivileged
+        {
+            cell.capabilities(&["SYS_ADMIN"]);
+        }
+        // unshare and nsenter need CAP_SYS_ADMIN for namespaces and
+        // mounts, CAP_SETFCAP to map user 0 (user_namespaces(7)), and
+        // CAP_SYS_CHROOT for a root directory. setpriv needs
+        // CAP_SETPCAP for its bounding set. All three change IDs. Root
+        // holds these on the guest, so a BTEST_ROOT case gets them back.
+        if case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+            && !unprivileged
+        {
+            match self.name() {
+                "unshare" | "nsenter" => {
+                    cell.capabilities(&["SYS_ADMIN", "SETFCAP", "SETUID", "SETGID", "SYS_CHROOT"]);
+                }
+                // chroot changes the root directory, then both IDs.
+                "chroot" => {
+                    cell.capabilities(&["SYS_CHROOT", "SETUID", "SETGID"]);
+                }
+                "setpriv" => {
+                    cell.capabilities(&["SETPCAP", "SETUID", "SETGID"]);
+                }
+                _ => {}
+            }
+        }
+        // The Docker host's loop devices are not the container's: hide
+        // them, so losetup lists none.
+        if self.name() == "losetup" {
+            cell.tmpfs("/sys/block", "ro,size=4k");
+        }
+        // ISC cron creates its validation temporary even for -n.
+        if path == "/usr/bin/crontab" {
+            cell.tmpfs("/var/spool/cron", "mode=0700,size=2m");
+            cell.tmpfs("/var/spool/cron/crontabs", "mode=0700,size=2m");
+        }
+        // chmem and chcpu have no option for another sysfs, and write to
+        // it: a BTEST_ACCOUNTS case gives them the fixture's own copy.
+        if matches!(self.name(), "chmem" | "chcpu")
+            && case.is_some_and(|c| c.env.get("BTEST_ACCOUNTS").is_some_and(|v| v == "1"))
+        {
+            let sys = scratch.join("sys").canonicalize()?;
+            if !sys.starts_with(scratch.canonicalize()?) || !sys.is_dir() {
+                return Err("invalid sysfs fixture".into());
+            }
+            // A tree case records what was written, in its own directory.
+            for dst in ["/sys", "/work/sys"] {
+                cell.mount(container, &sys, dst, "X-mount.mkdir")?;
+            }
+        }
+        let mut mount = |src: &Path, dst: &str| cell.mount(container, src, dst, "ro");
+        // lastlog -R requires chroot. Keep the capability set empty
+        // and supply the two databases at the container's root.
+        if path == "/opt/records/lastlog" && scratch.join("var/log/lastlog").exists() {
+            for db in ["etc/passwd", "var/log/lastlog"] {
+                let file = scratch.join(db).canonicalize()?;
+                if !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
+                    return Err("invalid lastlog database fixture".into());
+                }
+                mount(&file, &format!("/{db}"))?;
+            }
+        }
+        // btest runs a BTEST_ACCOUNTS case in its own directory as the
+        // root directory. The reference reads the same three account
+        // files from the fixture in place of the image's.
+        let fixture = matches!(self.name(), "expiry" | "lslogins")
+            && case.is_some_and(|c| accounts::fixture_root(&c.argv));
+        if fixture
+            || case.is_some_and(|c| c.env.get("BTEST_ACCOUNTS").is_some_and(|v| v == "1"))
+        {
+            for file_name in ["etc/passwd", "etc/group", "etc/shadow"] {
+                let db = if fixture {
+                    format!("db/{file_name}")
+                } else {
+                    file_name.to_owned()
+                };
+                let file = scratch.join(db).canonicalize()?;
+                if !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
+                    return Err("invalid account fixture".into());
+                }
+                mount(&file, &format!("/{file_name}"))?;
+            }
+            // getsubids, newuidmap, and newgidmap read the subordinate
+            // ID files, subuid(5) and subgid(5), and swapon and swapoff
+            // fstab(5) and the kernel's list of swap areas (proc(5)). A
+            // fixture may supply these beside the three.
+            let more: &[&str] = match self.name() {
+                "swapon" | "swapoff" => &["etc/fstab", "proc/swaps"],
+                _ => &["etc/subuid", "etc/subgid"],
+            };
+            for file_name in more {
+                let Ok(file) = scratch.join(file_name).canonicalize() else {
+                    continue;
+                };
+                if fixture || !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
+                    return Err("invalid account fixture".into());
+                }
+                mount(&file, &format!("/{file_name}"))?;
+            }
+        }
+        if account_root {
+            let driver = scratch.with_file_name("account-root.sh");
+            fs::write(&driver, include_bytes!("account-root.sh"))?;
+            mount(&driver, "/account-root.sh")?;
+        }
+        if process {
+            let driver = scratch.with_file_name("process.pl");
+            fs::write(&driver, include_bytes!("process.pl"))?;
+            mount(&driver, "/process.pl")?;
+        }
+        let tree = case.is_some_and(|c| !c.tree.is_empty());
+        if tree {
+            let (driver, manifest) = support
+                .and_then(|s| s.tree.as_ref())
+                .ok_or("missing tree driver")?;
+            mount(driver, "/tree")?;
+            mount(manifest, "/manifest.json")?;
+        }
+        let encoder = format!("/encoder/{}", self.name());
+        let path = if case.is_some_and(|c| c.cross_decode) {
+            mount(
+                support
+                    .and_then(|s| s.encoder.as_deref())
+                    .ok_or("missing encoder")?,
+                &encoder,
+            )?;
+            encoder.as_str()
+        } else {
+            path
+        };
+        // mandb(8) as root tries to change ownership of the manpath.
+        // Use the unprivileged UID/GID from Debian Policy §9.2.2.
+        // locate and sendmail drop group privileges when invoked as root.
+        // chown's --from filter needs an unprivileged fixture owner.
+        if path == "/usr/bin/chown"
+            || (path == "/usr/bin/man" && scratch.join("whatis").is_file())
+            || (matches!(self.name(), "apropos" | "whatis" | "accessdb" | "catman")
+                && indexed(scratch)?)
+            || matches!(
+                path,
+                "/usr/bin/locate" | "/usr/bin/mandb" | "/usr/sbin/sendmail"
+            )
+            || unprivileged
+        {
+            cell.nobody = true;
+        }
+        let peer = case.filter(|c| c.env.contains_key("LOOPBACK_PEER"));
+        if peer.is_some() {
+            let driver = std::env::var_os("BCAPTURE_PEER")
+                .ok_or("set BCAPTURE_PEER to the Linux peer driver")?;
+            cell.mount(container, Path::new(&driver), "/peer", "ro")?;
+        }
+        let script = case.and_then(|c| c.script.as_ref());
+        if script.is_some() {
+            if !matches!(self, Self::Linux { .. }) {
+                return Err("terminal steps require --linux".into());
+            }
+            let driver = std::env::var_os("BCAPTURE_PTY")
+                .ok_or("set BCAPTURE_PTY to the Linux terminal driver (see README)")?;
+            cell.mount(container, Path::new(&driver), "/pty", "ro")?;
+        }
+        if matches!(case.map(|c| c.stdout), Some(Stdout::Prefix(_))) {
+            let driver = scratch.with_file_name("prefix.pl");
+            fs::write(&driver, include_bytes!("prefix.pl"))?;
+            cell.mount(container, &driver, "/prefix.pl", "ro")?;
+        }
+        cell.mount(container, scratch, "/fixture", "ro")?;
+        cell.args(["/bin/sh", "-c", include_str!("debian.sh"), path])
+            .args(env);
+        for (key, value) in native {
+            cell.arg("--bcapture-env")
+                .arg(format!("{key}={}", octal(value.as_encoded_bytes())));
+        }
+        if let Some(case) = case {
+            // The wrapper reopens stdout read-only, as btest and
+            // breplay do, so the reference's writes fail with EBADF.
+            if matches!(case.stdout, Stdout::Closed) {
+                if script.is_some() {
+                    return Err("closed stdout requires direct pipes".into());
+                }
+                cell.arg("--bcapture-closed");
+            }
+            if let Some(peer) = peer {
+                cell.arg("/peer").arg(self.name()).arg(&peer.id);
+            }
+            if let Some(script) = script {
+                // The terminal's status goes first and the tree last,
+                // so the recorder runs the driver.
+                if tree {
+                    cell.arg("/tree").arg(&case.id);
+                }
+                cell.arg("/pty")
+                    .arg(case.timeout.as_millis().to_string())
+                    .arg(&script.json);
+            } else {
+                cell.args(["/usr/bin/timeout", "-s", "KILL"])
+                    .arg(format!("{}s", case.timeout.as_secs_f64()));
+                if process {
+                    cell.args(["/usr/bin/perl", "/process.pl"]);
+                }
+                if let Stdout::Prefix(n) = case.stdout {
+                    cell.args(["/usr/bin/perl", "/prefix.pl"]).arg(n.to_string());
+                }
+                if tree {
+                    cell.arg("/tree").arg(&case.id);
+                }
+            }
+        }
+        if case.is_some() {
+            if account_root {
+                cell.args(["/bin/sh", "/account-root.sh"]);
+            }
+            cell.arg(path).arg("--bcapture-args");
+        } else {
+            cell.arg(path);
+        }
+        Ok(cell)
     }
 
     fn version(&self) -> Result<String> {
-        if let Self::Linux { image, version, .. } = self {
-            return Ok(format!("{image} {}\t{version}", self.name()));
+        if let Self::Linux { version, .. } = self {
+            return Ok(format!("{} {}\t{version}", self.image(), self.name()));
         }
-        let scratch = tempdir()?;
         let ncurses = matches!(self.name(), "clear" | "reset" | "tput" | "tset");
         // test treats --version as an expression. Its companion [ in the
         // same coreutils installation reports the release.
         let companion;
         let reporter = if matches!(self.name(), "test" | "gtest") {
-            companion = Self::new("bracket", matches!(self, Self::Debian(_)))?;
+            companion = match self {
+                Self::Debian(_, container) => Self::Debian("/usr/bin/[".into(), container.clone()),
+                _ => Self::new("bracket", false)?,
+            };
             &companion
         } else {
             self
         };
-        let output = reporter
-            .command(&scratch_tree(scratch.path())?, None, None)?
-            .arg(if ncurses {
-                "-V"
-            } else if self.name() == "xxd" {
-                "-v"
-            } else {
-                "--version"
-            })
-            .output()?;
+        let flag = if ncurses {
+            "-V"
+        } else if self.name() == "xxd" {
+            "-v"
+        } else {
+            "--version"
+        };
+        let tmp = reporter.directory()?;
+        let scratch = scratch_tree(tmp.path())?;
+        let output = match reporter {
+            Self::Brew(path) => reporter.brew(path, &scratch, None)?.arg(flag).output()?,
+            Self::Debian(_, container) | Self::Linux { container, .. } => {
+                let mut cell = reporter.cell(container, &scratch, None, None)?;
+                cell.arg(flag).run(container, tmp.path(), None, MAX_OUTPUT, SETUP)?
+            }
+        };
         let banner = std::str::from_utf8(
             if matches!(self.name(), "xxd" | "dos2unix" | "unix2dos") && output.stdout.is_empty() {
                 &output.stderr
@@ -707,7 +665,7 @@ impl Oracle {
         } else if matches!(self.name(), "bc" | "dc") {
             version.starts_with(&format!("{} ", self.name()))
                 && banner.contains("Free Software Foundation")
-        } else if matches!(self, Self::Debian(_)) && matches!(self.name(), "column" | "rev") {
+        } else if matches!(self, Self::Debian(..)) && matches!(self.name(), "column" | "rev") {
             version.starts_with(&format!("{} from util-linux ", self.name()))
         } else if self.name() == "getconf" {
             version.starts_with("getconf (Debian GLIBC ")
@@ -719,7 +677,9 @@ impl Oracle {
             // reported by GNU cp alongside this executable.
             let cp = match self {
                 Self::Brew(path) => Self::Brew(path.with_file_name("gcp")),
-                Self::Debian(_) | Self::Linux { .. } => Self::Debian("/usr/bin/cp".into()),
+                Self::Debian(_, container) | Self::Linux { container, .. } => {
+                    Self::Debian("/usr/bin/cp".into(), container.clone())
+                }
             };
             cp.version()?.ends_with(&format!(
                 "cp (GNU coreutils) {}",
@@ -743,11 +703,7 @@ impl Oracle {
             )
             .into());
         }
-        let source = match self {
-            Self::Brew(_) => "Homebrew",
-            Self::Debian(_) | Self::Linux { .. } => self.image(),
-        };
-        Ok(format!("{source} {}\t{version}", self.name()))
+        Ok(format!("{} {}\t{version}", self.image(), self.name()))
     }
 }
 
@@ -825,6 +781,39 @@ fn stage_fixture(spec: &str, root: &Path, debian: bool) -> Result<Vec<(String, S
     Ok(moves)
 }
 
+/// Run a case of a Homebrew program and collect what it wrote.
+fn capture_brew(mut cmd: Command, case: &Case, input: Option<File>) -> Result<Output> {
+    let stdout = match case.stdout {
+        Stdout::Closed => Stdio::from(io::pipe()?.0),
+        _ => Stdio::piped(),
+    };
+    let mut child = cmd
+        .args(&case.argv)
+        .stdin(input.map_or_else(Stdio::null, Stdio::from))
+        .stdout(stdout)
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let limit = match case.stdout {
+        Stdout::Prefix(n) => n,
+        _ => MAX_OUTPUT + 1,
+    };
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take().unwrap();
+    // Drop the prefix pipe immediately after the requested bytes, before waiting for SIGPIPE.
+    let out = thread::spawn(move || stdout.map_or(Ok(Vec::new()), |r| drain(r, limit)));
+    let err = thread::spawn(move || drain(stderr, MAX_OUTPUT + 1));
+    let Some(status) = child.wait_timeout(case.timeout)? else {
+        child.kill()?;
+        child.wait()?;
+        return Err("oracle timed out".into());
+    };
+    Ok(Output {
+        status,
+        stdout: out.join().unwrap()?,
+        stderr: err.join().unwrap()?,
+    })
+}
+
 fn capture(
     suite: &Path,
     oracle: &Oracle,
@@ -849,7 +838,7 @@ fn capture(
     }) {
         return Err("write help cases manually".into());
     }
-    let tmp = tempdir()?;
+    let tmp = oracle.directory()?;
     let root = scratch_tree(tmp.path())?;
     let mut moves = Vec::new();
     if let Some(name) = &case.fixture {
@@ -857,39 +846,34 @@ fn capture(
         moves = stage_fixture(&spec, &root, !matches!(oracle, Oracle::Brew(_)))?;
     }
     let input = suite.join("inputs").join(format!("{}.in", case.input_id()));
-    let stdin = if let Some(spec) = &case.fuzz {
+    let input = if let Some(spec) = &case.fuzz {
         use std::io::Seek;
         let mut file = tempfile::tempfile()?;
         file.write_all(&spec.input(&input)?)?;
         file.rewind()?;
-        Stdio::from(file)
+        Some(file)
     } else {
         match File::open(input) {
-            Ok(file) => Stdio::from(file),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Stdio::null(),
+            Ok(file) => Some(file),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         }
     };
-    let stdout = match case.stdout {
-        Stdout::Closed => Stdio::from(io::pipe()?.0),
-        _ => Stdio::piped(),
-    };
-    let mut cmd = oracle.command(&root, Some(case), support)?;
     let (container_args, prefixes) = match oracle {
         Oracle::Brew(_) => (case.argv.clone(), Vec::new()),
         _ => accounts::absolute_prefix(oracle.name(), &case.argv),
     };
-    match oracle {
-        Oracle::Brew(_) => {
-            cmd.args(&case.argv);
-        }
-        Oracle::Debian(_) | Oracle::Linux { .. } => {
+    let tree = !case.tree.is_empty();
+    let output = match oracle {
+        Oracle::Brew(path) => capture_brew(oracle.brew(path, &root, Some(case))?, case, input)?,
+        Oracle::Debian(_, container) | Oracle::Linux { container, .. } => {
+            let mut cell = oracle.cell(container, &root, Some(case), support)?;
             for (src, dst) in moves {
-                cmd.arg("m").arg(src).arg(dst);
+                cell.arg("m").arg(src).arg(dst);
             }
-            cmd.arg("a");
+            cell.arg("a");
             if case.script.is_some() {
-                cmd.arg(
+                cell.arg(
                     if suite
                         .join("inputs")
                         .join(format!("{}.in", case.id))
@@ -903,7 +887,7 @@ fn capture(
             }
             if oracle.name() == "bash" {
                 // bash(1): follow POSIX where the default behavior differs.
-                cmd.arg("s--posix");
+                cell.arg("s--posix");
             }
             // Docker serializes argv as JSON. Encode malformed arguments
             // before crossing that boundary. The wrapper restores each word.
@@ -925,51 +909,23 @@ fn capture(
             }
             for arg in args {
                 if let Some(text) = arg.to_str() {
-                    cmd.arg(format!("s{text}"));
+                    cell.arg(format!("s{text}"));
                 } else {
-                    cmd.arg(format!("b{}", octal(arg.as_encoded_bytes())));
+                    cell.arg(format!("b{}", octal(arg.as_encoded_bytes())));
                 }
             }
+            let keep = match case.stdout {
+                Stdout::Prefix(n) => n,
+                _ if tree => 2 * MAX_OUTPUT + 9,
+                _ => MAX_OUTPUT + 1,
+            };
+            cell.run(container, tmp.path(), input, keep, case.timeout)?
         }
+    };
+    let (status, mut out, mut raw) = (output.status, output.stdout, output.stderr);
+    if raw.len() > MAX_OUTPUT || out.len() > MAX_OUTPUT && !tree {
+        return Err("output exceeds 1 MiB".into());
     }
-    let mut child = cmd
-        .stdin(stdin)
-        .stdout(stdout)
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let limit = match case.stdout {
-        Stdout::Prefix(n) => n,
-        _ => MAX_OUTPUT + 1,
-    };
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take().unwrap();
-    // Drop the prefix pipe immediately after the requested bytes, before waiting for SIGPIPE.
-    let tree = !case.tree.is_empty();
-    let out = thread::spawn(move || {
-        stdout.map_or(Ok(Vec::new()), |r| {
-            if !tree {
-                return drain(r, limit);
-            }
-            let mut bytes = Vec::new();
-            r.take((2 * MAX_OUTPUT + 9) as u64)
-                .read_to_end(&mut bytes)?;
-            Ok(bytes)
-        })
-    });
-    let err = thread::spawn(move || drain(stderr, MAX_OUTPUT + 1));
-    let status = match oracle {
-        Oracle::Brew(_) => match child.wait_timeout(case.timeout)? {
-            Some(status) => status,
-            None => {
-                child.kill()?;
-                child.wait()?;
-                return Err("oracle timed out".into());
-            }
-        },
-        Oracle::Debian(_) | Oracle::Linux { .. } => child.wait()?,
-    };
-    let mut out = out.join().unwrap()?;
-    let mut raw = err.join().unwrap()?;
     accounts::restore(&mut raw, &prefixes);
     let tree = if tree {
         let end = out.len().checked_sub(8).ok_or("missing tree frame")?;
@@ -1138,7 +1094,11 @@ fn run() -> Result<()> {
         .filter_map(|row| Some((row.split_once('\t')?.0, row)))
         .collect();
     let oracle = if flag == Some("--linux") || coreutils {
-        Oracle::linux(&suite.binary)?
+        // Docker's filter of system calls admits personality(2) for only a few values and answers
+        // the rest with EPERM, which the guest's kernel never does. setarch's cases run without
+        // that filter, still with no capabilities.
+        let container = Container::start(&linux_image()?, suite.binary != "setarch")?;
+        Oracle::linux(&suite.binary, container.into())?
     } else {
         Oracle::new(&suite.binary, debian)?
     };
@@ -1173,7 +1133,7 @@ fn run() -> Result<()> {
         && std::env::var_os("BCAPTURE_DIFF_HISTORY").is_some()
     {
         let cases: Vec<_> = suite.cases.iter().filter(|c| c.source == "gnu").collect();
-        Some(revisions::capture(dir, &cases)?.into_iter())
+        Some(revisions::capture(dir, &oracle, &cases)?.into_iter())
     } else {
         None
     };
