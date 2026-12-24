@@ -198,10 +198,10 @@ And some facts about the whole:
 - **Other people's scripts are a test, too.** The
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
   projects, that use `curl` or `wget`. In the latest
-  [recorded run](userland/batteries/real-world/results.tsv), 98 of them gave the same output,
-  files, and requests as with the original programs, and the two that differed show faults of
-  our `curl`. They are not as fast yet: of the 99 that were timed, 51 took more than 1.2 times
-  as long, because of TLS. In the first run, a day earlier, none of the 100 matched.
+  [recorded run](userland/batteries/real-world/results.tsv), all of them gave the same output,
+  files, and requests as with the original programs, and none of the 69 that were long
+  enough to time took more than 1.2 times as long. In the first run, a day earlier, none of
+  the 100 matched.
 - **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
   Breenix.
 
