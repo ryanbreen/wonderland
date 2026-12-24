@@ -587,13 +587,20 @@ fn fits(head: &[u8]) -> Option<Match> {
             _ => "",
         };
     }
-    if let Some(axes) = card(2, b"NAXIS") {
+    let axes = card(2, b"NAXIS");
+    if let Some(axes) = axes {
         text += &format!(", {axes} axes");
-        if let (Some(width), Some(height)) = (card(3, b"NAXIS1"), card(4, b"NAXIS2")) {
+        // Without a picture of its own, the first extension has the sizes.
+        let size = |name| (3..head.len().min(8640) / 80).find_map(|i| card(i, name));
+        if let (Some(width), Some(height)) = (size(b"NAXIS1"), size(b"NAXIS2")) {
             text += &format!(", {width} x {height}");
         }
     }
-    Some(Match::new(text, "image/fits").extensions("fits/fit/fts"))
+    let mime = match axes {
+        Some(0) => "application/fits",
+        _ => "image/fits",
+    };
+    Some(Match::new(text, mime).extensions("fits/fit/fts"))
 }
 
 /// DICOM PS3.10, section 7.1: a preamble of 128 bytes, and the prefix.

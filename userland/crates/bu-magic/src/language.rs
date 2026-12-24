@@ -16,6 +16,8 @@ enum End {
     Text,
     /// , ASCII text executable
     Executable,
+    /// CSV ASCII text
+    Joined,
     /// The answer says what the text is.
     Bare,
 }
@@ -41,12 +43,13 @@ impl Kind {
 }
 
 const PLAIN: &str = "text/plain";
-/// How far a language is looked for.
+/// How far a language is looked for, and how far from there its other line is.
 const REACH: usize = 8192;
 
 pub fn identify(head: &[u8], text: &Text) -> Option<Match> {
     let start = text.decode(&head[..head.len().min(4 * REACH)]);
     let found = json(&text.decode(head))
+        .or_else(|| commas(&start))
         .or_else(|| data(&start))
         .or_else(|| markup(&start))
         .or_else(|| message(&start))
@@ -54,10 +57,11 @@ pub fn identify(head: &[u8], text: &Text) -> Option<Match> {
         .or_else(|| page(&start))
         .or_else(|| key(&start))
         .or_else(|| image(&start))
-        .or_else(|| program(&start[..start.len().min(REACH)]))?;
+        .or_else(|| program(&start[..start.len().min(2 * REACH)]))?;
     let mut words = found.text;
     match found.end {
         Bare => {}
+        End::Joined => say!(words, " {}", text.describe(false)),
         end => say!(words, ", {}", text.describe(end == Executable)),
     }
     Some(Match::new(words, found.mime).extensions(found.extensions))
@@ -103,6 +107,35 @@ fn json(text: &[u8]) -> Option<Kind> {
     }
     (rest[0] == first[0] && json_value(rest, 0).is_some())
         .then(|| kind("New Line Delimited JSON text data", "application/x-ndjson").end(Bare))
+}
+/// RFC 4180: at least two lines, and three fields or more, as many in each. The
+/// first ten lines decide. The words about the characters are part of the name.
+fn commas(text: &[u8]) -> Option<Kind> {
+    let (mut fields, mut lines) = (1, 0);
+    let mut first = 0;
+    let mut quoted = false;
+    for &b in text {
+        match b {
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b',' => fields += 1,
+            b'\n' => {
+                if lines == 0 {
+                    first = fields;
+                }
+                if fields < 3 || fields != first {
+                    return None;
+                }
+                lines += 1;
+                fields = 1;
+                if lines == 10 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    (lines >= 2 && !quoted).then(|| kind("CSV", "text/csv").end(End::Joined))
 }
 /// Gives what follows the value. A comma may come before the closing bracket,
 /// which many programs write.
@@ -633,10 +666,11 @@ fn image(text: &[u8]) -> Option<Kind> {
 }
 
 /// The languages, the clearest first: what one line can say of several.
-const LANGUAGES: [(&str, &str, &str); 30] = [
+const LANGUAGES: [(&str, &str, &str); 33] = [
+    ("Autoconf macros", "text/x-m4", ""),
     ("GNU gettext message catalogue", "text/x-po", ""),
-    ("Ruby script", "text/x-ruby", ""),
     ("Perl5 module source", PLAIN, ""),
+    ("Ruby script", "text/x-ruby", ""),
     ("JavaScript source", "application/javascript", "js"),
     ("HTML document", "text/html", ""),
     ("Objective-C source", "text/x-objective-c", ""),
@@ -656,25 +690,30 @@ const LANGUAGES: [(&str, &str, &str); 30] = [
     ),
     ("LaTeX raw index file", "text/x-tex", ""),
     ("Java source", "text/x-java", ""),
+    ("libtool library file", PLAIN, ""),
+    ("libtool object file", PLAIN, ""),
     ("C source", "text/x-c", ""),
-    ("Perl POD document", PLAIN, ""),
     ("M4 macro processor script", "text/x-m4", ""),
-    ("sendmail m4 text file", PLAIN, ""),
+    ("Perl POD document", PLAIN, ""),
     ("uuencoded or xxencoded text", PLAIN, ""),
-    ("exported SGML document", PLAIN, ""),
     ("awk or perl script", PLAIN, ""),
+    ("C declarations", "text/x-c", ""),
+    ("exported SGML document", PLAIN, ""),
     ("Lisp/Scheme program", "text/x-lisp", ""),
     ("assembler source", "text/x-asm", ""),
     ("automake makefile script", "text/x-makefile", ""),
     ("Tcl script", PLAIN, ""),
     ("BibTeX text file", PLAIN, ""),
 ];
-const GETTEXT: usize = 0;
-const RUBY: usize = 1;
-const PYTHON: usize = 6;
-const C: usize = 18;
-const UUENCODED: usize = 22;
-const BIBTEX: usize = 29;
+const AUTOCONF: usize = 0;
+const GETTEXT: usize = 1;
+const RUBY: usize = 3;
+const PYTHON: usize = 7;
+const C: usize = 21;
+const M4: usize = 22;
+const UUENCODED: usize = 24;
+const DECLARATIONS: usize = 26;
+const BIBTEX: usize = 32;
 
 fn program(text: &[u8]) -> Option<Kind> {
     let first = lines(text).next()?;
@@ -689,35 +728,54 @@ fn program(text: &[u8]) -> Option<Kind> {
     if first.starts_with(b"@") && bibtex(first) {
         return Some(kind(LANGUAGES[BIBTEX].0, PLAIN));
     }
+    // "Sendmail Installation and Operation Guide": what comes before the macros
+    // is thrown away.
+    if first == b"divert(-1)" {
+        let macros = lines(text).any(|line| after(line, "dnl").is_some());
+        let mime = if macros { "text/x-m4" } else { PLAIN };
+        return Some(kind("sendmail m4 text file", mime).end(Bare));
+    }
     let mut best = LANGUAGES.len();
     // What only several lines together show.
-    let (mut entry, mut opened, mut block, mut tried) = (false, false, false, false);
-    let mut guard = None;
+    let (mut entry, mut block) = (false, false);
+    let [mut opened, mut tried, mut guarded] = [None; 3];
     let mut at = 0;
     let mut encoded = &b""[..];
-    for line in lines(text) {
+    for (number, line) in lines(text).enumerate() {
         let bare = line.trim_ascii_start();
-        let mut found = language(line, at);
+        let early = at < REACH;
+        let near = |from: Option<usize>| from.is_some_and(|from| at - from < REACH);
+        let mut found = early.then(|| language(line, at, number)).flatten();
         if found == Some(UUENCODED) && encoded.is_empty() {
             encoded = string(&line[10..], 256);
         }
         // Ruby ends with a word what Python ends with a smaller margin.
         let word = line.trim_ascii();
-        opened |= ruby_opening(bare);
-        if word == b"end" && opened {
+        if opened.is_none() && early && ruby_opening(bare) {
+            opened = Some(at);
+        }
+        if word == b"end" && near(opened) {
             found = Some(RUBY);
         }
         if word == b"try:" {
-            tried = true;
-        } else if tried && bare.starts_with(b"except") && word.ends_with(b":") {
+            tried = tried.or(Some(at).filter(|&at| at < 4096));
+        } else if near(tried)
+            && (word == b"finally:" || bare.starts_with(b"except") && word.ends_with(b":"))
+        {
             found = Some(found.map_or(PYTHON, |other| other.min(PYTHON)));
         }
-        // A header that is read once asks for a name and defines it.
-        let defined = after(line, "#define").and_then(name).map(|(name, _)| name);
-        if defined.is_some() && defined == guard {
+        // The preprocessor of C asks for a name, and does something about it.
+        let directive = line.strip_prefix(b"#").map(<[u8]>::trim_ascii_start);
+        let directive = |words: &[&[u8]]| {
+            let word = directive.and_then(name).map(|(word, _)| word);
+            word.is_some_and(|word| words.contains(&word))
+        };
+        if near(guarded) && directive(&[b"define", b"endif", b"include"]) {
             found = Some(found.map_or(C, |other| other.min(C)));
         }
-        guard = after(line, "#ifndef").and_then(name).map(|(name, _)| name);
+        if guarded.is_none() && early && directive(&[b"ifdef", b"ifndef"]) {
+            guarded = Some(at);
+        }
         // A catalog of messages has pairs of them.
         entry &= line.starts_with(b"msgstr ") || line.starts_with(b"\"");
         if entry && line.starts_with(b"msgstr ") && at > 0 && !first.starts_with(b"msgid") {
@@ -735,7 +793,13 @@ fn program(text: &[u8]) -> Option<Kind> {
         }
         at += line.len() + 1;
     }
-    let &(words, mime, extensions) = LANGUAGES.get(best)?;
+    // What is clear in one way and less so in another has two places.
+    let shown = match best {
+        AUTOCONF => M4,
+        DECLARATIONS => C,
+        _ => best,
+    };
+    let &(words, mime, extensions) = LANGUAGES.get(shown)?;
     let mut words = words.as_bytes().to_vec();
     if best == UUENCODED {
         words.extend(b", file name \"");
@@ -769,12 +833,8 @@ fn bibtex(line: &[u8]) -> bool {
     .any(|word| starts(line, word))
 }
 
-/// The start of a class, a module, or a method without a colon at its end.
+/// The start of a class, a module, or a method.
 fn ruby_opening(line: &[u8]) -> bool {
-    let line = line.trim_ascii_end();
-    if line.ends_with(b":") || line.ends_with(b"{") || line.ends_with(b";") {
-        return false;
-    }
     let of = |word| after(line, word);
     of("def").is_some_and(|rest| name(rest).is_some())
         || of("class")
@@ -792,7 +852,7 @@ fn main_function(line: &[u8]) -> Option<bool> {
 }
 
 /// What one line says. Each group names the manual that has the words.
-fn language(line: &[u8], at: usize) -> Option<usize> {
+fn language(line: &[u8], at: usize, number: usize) -> Option<usize> {
     let bare = line.trim_ascii_start();
     let index = |name: &str| LANGUAGES.iter().position(|(words, ..)| *words == name);
     let begins = |words: &[&str]| words.iter().any(|w| line.starts_with(w.as_bytes()));
@@ -806,15 +866,29 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
     };
 
     // The Ruby and Perl documentation.
-    if let Some(rest) = after(line, "require") {
-        if rest.starts_with(b"'") {
+    if let Some(rest) = bare.strip_prefix(b"require") {
+        let path = |b: &u8| b.is_ascii_alphabetic() || matches!(b, b'_' | b'.' | b'/');
+        let file = rest.get(1..).and_then(|rest| rest.strip_prefix(b"'"));
+        let end = |file: &[u8]| {
+            file.iter()
+                .position(|b| !path(b))
+                .map(|end| (end, file[end]))
+        };
+        if matches!(rest.first(), Some(b' ' | b'\t'))
+            && file
+                .and_then(end)
+                .is_some_and(|(end, b)| end > 0 && b == b'\'')
+        {
             say("Ruby script");
         }
     }
     if let Some(rest) = after(line, "package") {
-        let end = rest.iter().position(|&b| b == b';');
         let part = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':');
-        if end.is_some_and(|end| end > 0 && rest[..end].iter().all(part)) {
+        let digit = |b: &u8| b.is_ascii_digit() || matches!(b, b'.' | b'v');
+        let end = rest.iter().position(|b| !part(b)).unwrap_or(rest.len());
+        let version = rest[end..].trim_ascii_start();
+        let version = &version[version.iter().take_while(|b| digit(b)).count()..];
+        if end > 0 && version.trim_ascii_start().starts_with(b";") {
             say("Perl5 module source");
         }
     }
@@ -831,8 +905,9 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         .iter()
         .find_map(|word| after(line, word));
     if strict.iter().any(|word| bare.starts_with(&word[..]))
-        || bare.starts_with(b"(function(")
-        || begins(&["(function ("])
+        || has(line, "(function(")
+        || has(line, "(function ")
+        || has(line, "typeof ") && has(line, " === ")
         || begins(&["module.exports ", "module.exports="])
         || declared.is_some_and(|rest| has(rest, "= require('") || has(rest, "= require(\""))
         || after(line, "export").is_some_and(|rest| {
@@ -852,13 +927,14 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         let mut parts = (0..line.len()).filter(|&i| line[i] == b'<');
         let tag = |rest: &[u8]| {
             tags.iter().any(|tag| {
-                starts(rest, tag) && !rest.get(tag.len()).is_some_and(u8::is_ascii_alphanumeric)
-                    || *tag == "<a href=" && starts(rest, tag)
+                let next = rest.get(tag.len());
+                starts(rest, tag)
+                    && (*tag == "<a href=" || matches!(next, None | Some(b' ' | b'\t' | b'>')))
             }) || starts(rest, "<!doctype html")
         };
         if parts.any(|i| tag(&line[i..])) {
             say("HTML document");
-        } else if starts(bare, "<!doctype ") || bare.starts_with(b"<!--") {
+        } else if has(line, "<!--") || (0..line.len()).any(|i| starts(&line[i..], "<!doctype ")) {
             say("exported SGML document");
         }
     }
@@ -868,8 +944,9 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         let end = rest.iter().position(|b| matches!(b, b' ' | b'\t'));
         end.is_some_and(|end| after(rest[end..].trim_ascii_start(), "import").is_some())
     }) || after(line, "import").is_some_and(|rest| {
-        let end = rest.iter().position(|&b| b == b' ');
-        end.is_some_and(|end| after(rest[end..].trim_ascii_start(), "as").is_some())
+        // A short name of one letter. English has longer words there.
+        let short = name(rest).and_then(|(_, rest)| after(rest.trim_ascii_start(), "as"));
+        short.is_some_and(|short| matches!(short.trim_ascii(), [b] if b.is_ascii_alphabetic()))
     }) || after(bare, "def").is_some_and(|rest| heading(rest, b",_*", false))
         || after(line, "class").is_some_and(|rest| heading(rest, b",_.", true))
         || bare.starts_with(b"if __name__") && has(line, "__main__");
@@ -894,7 +971,7 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         .is_some_and(|rest| rest.trim_ascii_start().starts_with(b"<"))
         || line.trim_ascii_end() == b"using namespace std;"
         || follows("class").is_some_and(brace)
-        || follows("virtual").is_some_and(|rest| !rest.is_empty())
+        || follows("virtual").is_some_and(|rest| has(rest, ";"))
         || matches!(label, b"public:" | b"private:" | b"protected:")
         || after(line, "namespace").is_some_and(|rest| {
             name(rest).is_some_and(|(_, rest)| rest.trim_ascii_start().starts_with(b"{"))
@@ -906,18 +983,21 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         let rest = bare.strip_prefix(word.as_bytes())?.trim_ascii_start();
         name(rest.strip_prefix(b"*")?.trim_ascii_start())
     };
-    if has(line, "#include")
-        || has(line, "#pragma")
+    if begins(&["#include"])
         || main_function(line) == Some(true)
+        || after(line, "union").is_some_and(|rest| !rest.is_empty())
+    {
+        say("C source");
+    }
+    if begins(&["#pragma"])
         || follows("extern").is_some_and(|rest| !rest.is_empty())
-        || ["struct", "union"]
-            .iter()
-            .any(|word| after(line, word).is_some_and(|rest| !rest.is_empty()))
+        || after(line, "struct").is_some_and(|rest| !rest.is_empty())
         || ["char", "double", "float"]
             .iter()
             .any(|word| pointer(word).is_some())
+            && has(line, ";")
     {
-        say("C source");
+        say("C declarations");
     }
 
     // The Java Language Specification, sections 7.5 and 12.1.4.
@@ -932,7 +1012,7 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
         let rest = line.strip_prefix(word.as_bytes())?.trim_ascii_start();
         rest.strip_prefix(b"=")
     };
-    if at < 512 {
+    if number < 100 {
         if ["CFLAGS", "LDFLAGS", "VPATH"]
             .iter()
             .any(|v| set(v).is_some())
@@ -944,12 +1024,23 @@ fn language(line: &[u8], at: usize) -> Option<usize> {
             say("automake makefile script");
         }
     }
-    // The GNU M4 manual, and "Sendmail Installation and Operation Guide".
+    // The GNU M4 and Autoconf manuals.
     if after(line, "dnl").is_some_and(|rest| !rest.is_empty()) {
         say("M4 macro processor script");
     }
-    if begins(&["divert(-1)"]) {
-        say("sendmail m4 text file");
+    if begins(&["AC_DEFUN(["]) {
+        say("Autoconf macros");
+    }
+    // The GNU Libtool manual, "Using libtool": the first lines of its files.
+    if let Some(rest) = line.strip_prefix(b"# ") {
+        for (words, name) in [
+            (" - a libtool library file", "libtool library file"),
+            (" - a libtool object file", "libtool object file"),
+        ] {
+            if has(rest, words) {
+                say(name);
+            }
+        }
     }
 
     // Leslie Lamport, "LaTeX: A Document Preparation System", and "The TeXbook".

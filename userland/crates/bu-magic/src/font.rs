@@ -116,7 +116,13 @@ fn postscript(head: &[u8]) -> Option<Match> {
         Some(rest) => (rest.get(4..)?, "program data"),
         None => (head, "text"),
     };
-    let name = program.strip_prefix(b"%!PS-AdobeFont-1.")?.get(3..)?;
+    let Some(name) = program.strip_prefix(b"%!PS-AdobeFont-1.") else {
+        let first = string(program, 128).trim_ascii_end();
+        // The document structuring conventions have a line for a font too.
+        return (first == b"%!PS-Adobe-3.0 Resource-Font")
+            .then(|| Match::new("PostScript Type 1 font text", ""));
+    };
+    let name = name.get(3..)?;
     let mut out = format!("PostScript Type 1 font {words} (").into_bytes();
     out.extend(string(name, 128).trim_ascii_end());
     out.push(b')');

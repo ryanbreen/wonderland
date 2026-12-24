@@ -203,7 +203,10 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
         notes.read(&file, &programs, PT_NOTE, (4, 8), (16, 32));
     }
     let cut = notes.cut;
-    let notes = notes.build + &notes.system;
+    let notes = match notes.system_first {
+        true => notes.system + &notes.build,
+        false => notes.build + &notes.system,
+    };
     let finish = |mut text: Vec<u8>| {
         if cut {
             text.extend(format!(", too many notes ({})", limits.elf_notes).bytes());
@@ -329,6 +332,7 @@ impl Segments {
 /// What the notes say, and how much more of them may be read.
 struct Notes {
     build: String,
+    system_first: bool,
     system: String,
     left: usize,
     bytes: u64,
@@ -339,6 +343,7 @@ impl Notes {
     fn new(limits: &Limits) -> Self {
         Self {
             build: String::new(),
+            system_first: false,
             system: String::new(),
             left: limits.elf_notes,
             bytes: limits.elf_shsize,
@@ -417,6 +422,7 @@ impl Notes {
                             3 => "kFreeBSD",
                             _ => "<unknown>",
                         };
+                        self.system_first = self.build.is_empty();
                         self.system = format!(", for GNU/{os} {a}.{b}.{c}");
                     }
                 }

@@ -279,11 +279,12 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
         if tests.formats && report.matches.is_empty() {
             let words = text.as_ref().filter(|_| tests.encoding);
             report.matches.extend(script::identify(head, words));
-            if report.matches.is_empty() {
+            // An interpreter without a name of its own says less than the text.
+            if report.matches.len() < 2 {
                 let found = text
                     .as_ref()
                     .and_then(|text| language::identify(head, text));
-                report.matches.extend(found);
+                report.matches.splice(..0, found);
             }
         }
         let text = text.or_else(|| text::padded(sample, cut));

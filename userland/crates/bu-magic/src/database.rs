@@ -115,11 +115,13 @@ pub fn identify(head: &[u8]) -> Option<Match> {
         .or_else(|| signed(head, SIGNS))
         .or_else(|| berkeley(head))
         .or_else(|| matlab(head))
+        .or_else(|| matrix(head))
         .or_else(|| capture(head))
         .or_else(|| numbers(head))
         .or_else(|| messages(head))
         .or_else(|| zone(head))
         .or_else(|| keyring(head))
+        .or_else(|| terminal(head))
 }
 
 /// SQLite's "Database File Format", sections 1.3, "The Database Header", and
@@ -258,19 +260,73 @@ fn matlab(head: &[u8]) -> Option<Match> {
     let release = if version >> 8 == 2 { "7.3" } else { "5" };
     let mut out = format!("Matlab v{release} mat-file ({order} endian) version ").into_bytes();
     say!(out, "{}", hex(version));
-    for part in words.split(|&b| b == b',') {
-        let part = part.trim_ascii();
-        if let Some(name) = part.strip_prefix(b"Platform: ") {
-            out.extend(b", platform ");
-            out.extend(name);
-        } else if let Some(time) = part.strip_prefix(b"Created on: ") {
-            out.extend(b", created ");
-            // Version 7.3 goes on with the name of the format inside.
-            let end = time.windows(5).position(|w| w == b" HDF5");
-            out.extend(string(&time[..end.unwrap_or(time.len())], 64));
-        }
+    let find = |word: &str| {
+        let mut parts = words.windows(word.len());
+        let at = parts.position(|part| part.eq_ignore_ascii_case(word.as_bytes()))?;
+        Some(&words[at + word.len()..])
+    };
+    let platform = find("Platform: ");
+    if let Some(name) = platform {
+        out.extend(b", platform ");
+        out.extend(name.split(|&b| b == b',').next()?);
+    } else {
+        // Another program has words of its own there.
+        out.extend(b" \"");
+        let start = words.iter().position(|&b| b == b' ')?;
+        out.extend(string(&words[start + 1..], 116).trim_ascii_end());
+        out.push(b'"');
+    }
+    if let Some(time) = find("Created on: ") {
+        out.extend(b", created ");
+        out.extend(string(time, 24));
     }
     Some(Match::new(out, "application/x-matlab-data").extensions("mat"))
+}
+
+/// The same document, "Level 4 MAT-File Format": five integers, and the name of
+/// the first matrix with a NUL at its end. The thousands of the first integer
+/// tell the machine that wrote the numbers.
+fn matrix(head: &[u8]) -> Option<Match> {
+    let read = |word: fn(&[u8], usize) -> Option<u32>| {
+        let [kind, rows, columns, imaginary, length] = [0, 4, 8, 12, 16].map(|at| word(head, at));
+        let (kind, imaginary, length) = (kind?, imaginary?, length? as usize);
+        let name = head.get(20..20 + length.min(256))?.strip_suffix(b"\0")?;
+        let known = kind < 5000 && kind / 100 % 10 == 0 && kind / 10 % 10 <= 5 && kind % 10 <= 2;
+        let named = name.first()?.is_ascii_alphabetic()
+            && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_');
+        (known && named && imaginary <= 1).then_some((kind, rows?, columns?, imaginary, name))
+    };
+    let (order, (kind, rows, columns, imaginary, name)) = match (read(le32), read(be32)) {
+        (Some(found), _) if found.0 < 1000 => ("little", found),
+        (_, Some(found)) if found.0 >= 1000 => ("big", found),
+        _ => return None,
+    };
+    let mut out = format!("Matlab v4 mat-file ({order} endian) ").into_bytes();
+    out.extend(name);
+    let class = ["numeric", "text", "sparse"][kind as usize % 10];
+    say!(out, ", {class}, rows {rows}, columns {columns}");
+    if imaginary == 1 {
+        out.extend(b", imaginary (1)");
+    }
+    Some(Match::new(out, "application/x-matlab-data").extensions("mat"))
+}
+
+/// term(5) of ncurses, "Storage format" and "Extended number format": six
+/// 16-bit integers, and the names of the terminal with bars between them.
+fn terminal(head: &[u8]) -> Option<Match> {
+    let (words, mime) = match le16(head, 0)? {
+        0o432 => ("Compiled terminfo entry", "application/x-terminfo"),
+        0o1036 => ("Compiled 32-bit terminfo entry", "application/x-terminfo2"),
+        _ => return None,
+    };
+    let length = usize::from(le16(head, 2)?);
+    let names = head.get(12..12 + length)?.strip_suffix(b"\0")?;
+    if !names.iter().all(|b| (b' '..=b'~').contains(b)) {
+        return None;
+    }
+    let name = names.split(|&b| b == b'|').next()?;
+    let text = [words.as_bytes(), b" \"", name, b"\""].concat();
+    Some(Match::new(text, mime))
 }
 
 /// "PCAP Capture File Format" and "PCAP Now Generic (pcapng) Capture File
@@ -359,7 +415,7 @@ fn numbers(head: &[u8]) -> Option<Match> {
     let (major, minor) = (header.first()?, header.get(1)?);
     let start = if *major == 1 { 4 } else { 6 };
     let mut out = format!("NumPy data file, version {major}.{minor}, description ").into_bytes();
-    out.extend(string(header.get(start..)?, 512).trim_ascii_end());
+    out.extend(string(header.get(start..)?, 512));
     Some(Match::new(out, "application/x-numpy-data"))
 }
 
@@ -393,7 +449,9 @@ fn messages(head: &[u8]) -> Option<Match> {
         let Some(text) = head.get(start as usize..) else {
             break;
         };
-        let text = string(text, (length as usize).min(128));
+        // A message can start with an empty line, which is not shown.
+        let text = &text[..text.len().min(length as usize)];
+        let text = string(text.strip_prefix(b"\n").unwrap_or(text), 128);
         if i == 0 {
             out.extend(b", ");
             out.extend(text);

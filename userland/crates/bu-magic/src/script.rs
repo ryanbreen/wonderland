@@ -82,7 +82,8 @@ pub fn identify(head: &[u8], text: Option<&Text>) -> Vec<Match> {
             general.mime = b"application/octet-stream".into();
         }
     }
-    let Some((language, mime, style)) = known(name) else {
+    // Only a path names a program: execve(2) looks nothing up.
+    let Some((language, mime, style)) = known(name).filter(|_| path.contains(&b'/')) else {
         return vec![general];
     };
     let description = match (style, text) {
