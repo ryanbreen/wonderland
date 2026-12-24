@@ -154,10 +154,12 @@ fn an_output_that_stays() {
     // The output is the file whose patch is refused, or what its link names.
     assert_eq!(run(&edit("l"), &["-o", "h"]), all_old(1));
     assert_eq!(run(&edit("l"), &["-o", "l"]), all_old(1));
-    // No file was read, or the refused file was not the output.
+    // No file was read.
     assert_eq!(run(&absent, &["-o", "kept"]), all_old(1));
+    // A read-only file is only read when the output is another. (patch 2.7.6 refused it.)
     let refuse = ["--read-only=fail", "-o", "kept"];
-    assert_eq!(run(&edit("f"), &refuse), all_old(1));
+    let expected = (Some(0), text("old\n"), text("old\n"), text("new\n"));
+    assert_eq!(run(&edit("f"), &refuse), expected);
     // The file that the command line names is not there. The reference returns 0 for a
     // change of the mode alone.
     let mode = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\n";

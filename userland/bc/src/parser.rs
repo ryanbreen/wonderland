@@ -1,4 +1,3 @@
-use super::Result;
 use std::rc::Rc;
 
 pub enum Expr {
@@ -20,13 +19,19 @@ pub struct Param {
 pub struct Function {
     pub params: Vec<Param>,
     pub locals: Vec<Param>,
-    pub body: Vec<Stmt>,
+    pub body: Vec<Step>,
     pub void: bool,
 }
+/// A statement and the offset of its code, which run-time diagnostics name.
+pub struct Step {
+    pub at: usize,
+    pub stmt: Stmt,
+}
+type At = Option<(usize, Expr)>;
 pub enum Stmt {
-    Block(Vec<Stmt>),
-    If(Expr, Box<Stmt>, Option<Box<Stmt>>),
-    Loop(Option<Expr>, Option<Expr>, Option<Expr>, Box<Stmt>),
+    Block(Vec<Step>),
+    If(Expr, Box<Step>, Option<Box<Step>>),
+    Loop(Option<Expr>, At, At, Box<Step>),
     Define(String, Rc<Function>),
     Return(Option<Expr>),
     Print(Vec<Expr>),
@@ -36,17 +41,79 @@ pub enum Stmt {
 pub fn assignment(op: &str) -> bool {
     matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=")
 }
+fn relational(op: &str) -> bool {
+    matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=")
+}
+/// A constant as the program stores it: without the zeros before it and the
+/// point after it.
+fn constant(s: &str) -> &str {
+    let s = s.trim_start_matches('0');
+    s.strip_suffix('.').unwrap_or(s)
+}
+/// The bytes of code a constant takes: 0 and 1 have operations of their own.
+pub fn constant_size(s: &str) -> usize {
+    match constant(s) {
+        "" | "1" => 1,
+        s => s.len() + 2,
+    }
+}
+/// The bytes of code an expression takes. The evaluator counts the same
+/// bytes as it goes; this counts those that it skips.
+pub fn size(e: &Expr) -> usize {
+    match e {
+        Expr::Literal(s) => constant_size(s),
+        Expr::Var(_) => 2,
+        Expr::Array(_) => 3,
+        Expr::Index(_, i) => size(i) + 2,
+        Expr::Group(e) => size(e),
+        Expr::Text(s) => s.chars().count() + 2,
+        Expr::Unary(op, e, post) => match (op.as_str(), &**e) {
+            ("-" | "!", e) => size(e) + 1,
+            (_, Expr::Index(_, i)) => size(i) + 5 + usize::from(*post),
+            _ => 4,
+        },
+        Expr::Binary(op, a, b) => {
+            size(b)
+                + match (op.as_str(), &**a) {
+                    ("&&" | "||", a) => size(a) + 11,
+                    ("=", Expr::Index(_, i)) => size(i) + 2,
+                    ("=", _) => 2,
+                    (op, Expr::Index(_, i)) if assignment(op) => size(i) + 6,
+                    (op, _) if assignment(op) => 5,
+                    (_, a) => size(a) + 1,
+                }
+        }
+        Expr::Call(name, args) => {
+            let user = !matches!(
+                name.as_str(),
+                "length" | "scale" | "sqrt" | "read" | "random"
+            );
+            args.iter().map(size).sum::<usize>() + 2 + if user { args.len() + 1 } else { 0 }
+        }
+    }
+}
+/// Tokens of the statements that a line completes. A new line that does not
+/// complete them, inside braces or after a header, is a token of its own.
 #[derive(Default)]
 pub struct Lexer {
     pub tokens: Vec<String>,
-    pub illegal: Vec<u8>,
-    comment: bool,
-    string: Option<String>,
+    /// The line of each token. A new line belongs to the line it starts.
+    pub rows: Vec<usize>,
+    /// Bytes that no token can hold, and their lines.
+    pub illegal: Vec<(usize, u8)>,
+    pub comment: bool,
+    /// The text after an opening quote, and the line of that quote.
+    pub string: Option<(usize, String)>,
     depth: i32,
     continued_number: bool,
 }
 impl Lexer {
-    pub fn line(&mut self, line: &[u8], strict: bool) -> bool {
+    fn push(&mut self, token: String, row: usize) {
+        self.tokens.push(token);
+        self.rows.push(row);
+    }
+    pub fn line(&mut self, line: &[u8], row: usize, strict: bool) -> bool {
+        let before = self.tokens.len();
         let mut chars = line.iter().copied().map(char::from).peekable();
         while let Some(c) = chars.next() {
             if self.comment {
@@ -55,9 +122,10 @@ impl Lexer {
                 }
                 continue;
             }
-            if let Some(s) = &mut self.string {
+            if let Some((_, s)) = &mut self.string {
                 if c == '"' {
-                    self.tokens.push(self.string.take().unwrap())
+                    let s = self.string.take().unwrap().1;
+                    self.push(format!("\"{s}"), row)
                 } else {
                     s.push(c)
                 }
@@ -72,11 +140,11 @@ impl Lexer {
                 }
                 '#' if !strict => break,
                 '"' => {
-                    self.string = Some(token);
+                    self.string = Some((row, String::new()));
                     continue;
                 }
                 '\\' if chars.peek() == Some(&'\n') => return false,
-                c if c.is_ascii_whitespace() => continue,
+                ' ' | '\t' | '\n' => continue,
                 '{' => self.depth += 1,
                 '}' => self.depth -= 1,
                 'a'..='z' => {
@@ -87,96 +155,83 @@ impl Lexer {
                     }
                 }
                 '0'..='9' | 'A'..='Z' | '.' => {
-                    if resume {
+                    // A number holds one point.
+                    if resume && !(c == '.' && self.tokens.last().unwrap().contains('.')) {
                         token = self.tokens.pop().unwrap();
+                        self.rows.pop();
                         token.push(c);
                     }
-                    while let Some(x) =
-                        chars.next_if(|x| x.is_ascii_digit() || x.is_ascii_uppercase() || *x == '.')
-                    {
+                    while let Some(x) = chars.next_if(|x| {
+                        x.is_ascii_digit()
+                            || x.is_ascii_uppercase()
+                            || *x == '.' && !token.contains('.')
+                    }) {
                         token.push(x)
                     }
                     self.continued_number = chars.clone().eq("\\\n".chars());
                     if self.continued_number {
-                        self.tokens.push(token);
+                        self.push(token, row);
                         return false;
                     }
                 }
-                c if !c.is_ascii() => {
-                    self.illegal.push(c as u8);
-                    continue;
-                }
-                _ => {
+                '+' | '-' | '*' | '/' | '%' | '^' | '<' | '>' | '!' | '=' | '&' | '|' | '('
+                | ')' | '[' | ']' | ',' | ';' => {
                     if let Some(x) = chars.next_if(|x| {
                         *x == '=' && "+-*/%^<>!=".contains(c) || *x == c && "+-&|".contains(c)
                     }) {
                         token.push(x)
+                    } else if c == '|' {
+                        self.illegal.push((row, c as u8));
+                        continue;
                     }
                 }
+                _ => {
+                    self.illegal.push((row, c as u8));
+                    continue;
+                }
             }
-            self.tokens.push(token)
+            self.push(token, row)
         }
         if self.string.is_some() || self.comment {
             return false;
         }
+        if !line.ends_with(b"\n") {
+            self.depth = self.depth.max(0);
+            return self.depth == 0;
+        }
         if self.depth > 0 {
-            self.tokens.push(";".into());
+            self.push("\n".into(), row + 1);
             return false;
         }
-        // A completed header still needs a statement. An ordinary call
-        // ending in ')' must execute immediately, even on an interactive pipe.
-        if self.tokens.last().is_some_and(|s| s == ")") {
-            if let Some(i) = opening_paren(&self.tokens, self.tokens.len() - 1) {
+        // A completed header still needs a statement, which one new line may
+        // precede. An ordinary call ending in ')' must execute immediately,
+        // even on an interactive pipe.
+        let header = match self.tokens.last().map(String::as_str) {
+            Some("else") => self.tokens.iter().any(|s| s == "if"),
+            Some(")") => opening_paren(&self.tokens, self.tokens.len() - 1).is_some_and(|i| {
                 let before = &self.tokens[..i];
-                if matches!(
+                matches!(
                     before.last().map(String::as_str),
                     Some("if" | "while" | "for")
                 ) || matches!(before, [.., keyword, _] if keyword == "define")
                     || matches!(before, [.., keyword, modifier, _] if keyword == "define" && modifier == "void")
-                {
-                    return false;
-                }
-            }
+            }),
+            _ => false,
+        };
+        if header {
+            self.push("\n".into(), row + 1);
+            return false;
+        }
+        // A comment may still leave a header waiting; an empty line may not.
+        if before == self.tokens.len()
+            && self.tokens.last().is_some_and(|s| s == "\n")
+            && !line.trim_ascii().is_empty()
+        {
+            return false;
         }
         self.depth = 0;
         true
     }
-}
-// A POSIX condition allows a single comparison, in the middle clause
-// for a for-loop. Track parentheses separately from transaction boundaries.
-fn condition(words: &[String]) -> bool {
-    let mut depth = 0;
-    let mut start = None;
-    let mut clause = 0;
-    let mut seen = false;
-    for (i, word) in words.iter().enumerate() {
-        match word.as_str() {
-            "(" => {
-                depth += 1;
-                if i > 0 && matches!(words[i - 1].as_str(), "if" | "while" | "for") {
-                    start = Some((depth, words[i - 1] == "for"));
-                    clause = 0;
-                    seen = false;
-                }
-            }
-            ")" => {
-                if start.is_some_and(|(d, _)| d == depth) {
-                    start = None
-                }
-                depth -= 1;
-            }
-            ";" => {
-                clause += 1;
-                seen = false;
-            }
-            "<" | ">" | "<=" | ">=" | "==" | "!=" => seen = true,
-            _ => (),
-        }
-    }
-    start.is_some_and(|(_, is_for)| !seen && (!is_for || clause == 1))
-}
-fn in_for(words: &[String], index: usize) -> bool {
-    opening_paren(words, index).is_some_and(|i| i > 0 && words[i - 1] == "for")
 }
 fn opening_paren(words: &[String], index: usize) -> Option<usize> {
     let mut nested = 0;
@@ -190,66 +245,100 @@ fn opening_paren(words: &[String], index: usize) -> Option<usize> {
     }
     None
 }
-pub fn extension(words: &[String], index: usize) -> Option<String> {
-    let word = words[index].as_str();
-    let prev = index.checked_sub(1).map(|i| words[i].as_str());
-    match word {
-        ";" if (prev == Some("(") && index >= 2 && words[index - 2] == "for")
-            || prev == Some(";") && in_for(words, index) =>
-        {
-            Some("Missing expression in for statement".into())
-        }
-        ")" if prev == Some(";") && in_for(words, index) => {
-            Some("Missing expression in for statement".into())
-        }
-        "*" if matches!(prev, Some("(" | ",")) => Some("variable array parameter".into()),
-        "return"
-            if words
-                .get(index + 1)
-                .is_some_and(|s| !matches!(s.as_str(), "(" | ";" | "}")) =>
-        {
-            Some("return expression requires parenthesis".into())
-        }
-        "auto" | "break" | "define" | "for" | "if" | "ibase" | "length" | "obase" | "quit"
-        | "return" | "scale" | "sqrt" | "while" => None,
-        "<" | ">" | "<=" | ">=" | "==" | "!=" if !condition(&words[..index]) => {
-            Some("comparison in expression".into())
-        }
-        "read" => Some("read function".into()),
-        "print" | "halt" | "else" | "continue" | "void" | "limits" | "warranty" => {
-            Some(format!("{word} statement"))
-        }
-        "." | "last" => Some("Last variable".into()),
-        "&&" | "||" | "!" => Some(format!("{word} operator")),
-        s if s.len() > 1 && s.as_bytes()[0].is_ascii_lowercase() => {
-            Some(format!("multiple letter name - {s}"))
-        }
-        _ => None,
-    }
+/// Something to report about the statements, on a line.
+pub struct Note {
+    pub row: usize,
+    pub message: String,
+    /// Standard syntax lacks this, though this program accepts it.
+    pub extension: bool,
 }
+/// A syntax error, at the token that the parser has reached.
+struct Unexpected;
+type Result<T> = std::result::Result<T, Unexpected>;
 struct Parser<'a> {
     words: &'a [String],
+    rows: &'a [usize],
+    /// The line that the end of the statements counts for.
+    end: usize,
     at: usize,
+    notes: Vec<Note>,
+    is_void: &'a dyn Fn(&str) -> bool,
+    /// Void functions that these statements define.
+    voids: Vec<String>,
+    /// Inside a definition, and whether that is of a void function.
+    function: Option<bool>,
+    loops: usize,
+    /// The value of the expression so far is that of a comparison, which
+    /// standard syntax keeps to conditions.
+    compared: bool,
+    /// Where the current line or definition began: a definition stands alone.
+    start: usize,
+    /// Where parsing went on after the last syntax error.
+    resumed: Option<usize>,
+    code: usize,
 }
-pub fn parse(words: &[String]) -> Result<Vec<Stmt>> {
-    let mut p = Parser { words, at: 0 };
-    let list = p.list()?;
-    if p.at != words.len() {
-        return Err("syntax error".into());
+/// Parse the statements of `lexer`, whose end counts for line `end`. The notes
+/// are in the order of the statements and include the syntax errors.
+pub fn parse(lexer: &Lexer, end: usize, is_void: &dyn Fn(&str) -> bool) -> (Vec<Note>, Vec<Step>) {
+    let mut p = Parser {
+        words: &lexer.tokens,
+        rows: &lexer.rows,
+        end,
+        at: 0,
+        notes: vec![],
+        is_void,
+        voids: vec![],
+        function: None,
+        loops: 0,
+        compared: false,
+        start: 0,
+        resumed: None,
+        code: 0,
+    };
+    let mut list = p.list();
+    // A closing brace that nothing opened, or an end within the last line.
+    while p.at != p.words.len() {
+        p.recover();
+        list = p.list();
     }
-    Ok(list)
+    (p.notes, list)
+}
+const KEYWORDS: [&str; 18] = [
+    "auto", "break", "continue", "define", "else", "for", "halt", "if", "length", "limits",
+    "print", "quit", "random", "read", "return", "sqrt", "void", "warranty",
+];
+fn keyword(s: &str) -> bool {
+    KEYWORDS.contains(&s) || s == "while"
 }
 impl<'a> Parser<'a> {
     fn peek(&self) -> &'a str {
         self.words.get(self.at).map_or("", String::as_str)
     }
-    fn take(&mut self) -> Result<&'a str> {
-        let s = self.peek();
-        if s.is_empty() {
-            return Err("syntax error".into());
+    /// The line of the next token.
+    fn row(&self) -> usize {
+        self.rows.get(self.at).copied().unwrap_or(self.end)
+    }
+    fn fail<T>(&self) -> Result<T> {
+        Err(Unexpected)
+    }
+    /// Report a syntax error, unless fewer than three tokens followed the last
+    /// one, and go on at the next token that can begin a statement.
+    fn recover(&mut self) {
+        if self.resumed.is_none_or(|at| self.at >= at + 3) {
+            self.mistake("syntax error");
+        } else if self.resumed == Some(self.at) {
+            self.at += 1;
         }
-        self.at += 1;
-        Ok(s)
+        while self.words.get(self.at).is_some_and(|s| {
+            matches!(s.as_str(), "" | "define" | "auto" | "else" | "void")
+                || !s.starts_with(|c: char| c.is_ascii_alphanumeric() || "{(-!.\"".contains(c))
+                    && s != "++"
+                || s == "!="
+        }) {
+            self.at += 1;
+        }
+        self.at = self.at.min(self.words.len());
+        self.resumed = Some(self.at);
     }
     fn eat(&mut self, s: &str) -> bool {
         if self.peek() == s {
@@ -263,65 +352,180 @@ impl<'a> Parser<'a> {
         if self.eat(s) {
             Ok(())
         } else {
-            Err("syntax error".into())
+            self.fail()
         }
     }
+    fn note_at(&mut self, row: usize, extension: bool, message: impl Into<String>) {
+        self.notes.push(Note {
+            row,
+            message: message.into(),
+            extension,
+        })
+    }
+    fn extension(&mut self, message: impl Into<String>) {
+        self.note_at(self.row(), true, message)
+    }
+    fn mistake(&mut self, message: impl Into<String>) {
+        self.note_at(self.row(), false, message)
+    }
+    /// Report `message` when the expression has no value.
+    fn value(&mut self, e: &Expr, message: impl Into<String>) {
+        if matches!(e, Expr::Call(s, _) if (self.is_void)(s) || self.voids.contains(s)) {
+            self.mistake(message)
+        }
+    }
+    fn long_name(&mut self, name: &str) {
+        if name.len() > 1 && !matches!(name, "ibase" | "obase" | "scale" | "last") {
+            self.extension(format!("multiple letter name - {name}"))
+        }
+    }
+    fn name(&mut self) -> Result<&'a str> {
+        let s = self.peek();
+        if !s.starts_with(|c: char| c.is_ascii_lowercase())
+            || keyword(s)
+            || matches!(s, "ibase" | "obase" | "scale" | "last")
+        {
+            return self.fail();
+        }
+        self.at += 1;
+        Ok(s)
+    }
+    fn argument(&mut self) -> Result<Expr> {
+        if let [name, open, close, ..] = &self.words[self.at..] {
+            if name.starts_with(|c: char| c.is_ascii_lowercase()) && open == "[" && close == "]" {
+                let name = self.name()?;
+                self.at += 2;
+                self.long_name(name);
+                return Ok(Expr::Array(name.into()));
+            }
+        }
+        let outer = std::mem::take(&mut self.compared);
+        let e = self.expr(1)?;
+        if std::mem::replace(&mut self.compared, outer) {
+            self.extension("comparison in argument");
+        }
+        self.value(&e, "void argument");
+        Ok(e)
+    }
+    fn word(&mut self, s: &'a str) -> Result<Expr> {
+        let row = self.row();
+        self.at += 1;
+        if self.peek() == "(" && (matches!(s, "length" | "scale" | "sqrt") || !keyword(s)) {
+            if matches!(s, "ibase" | "obase" | "last") {
+                return self.fail();
+            }
+            self.at += 1;
+            if matches!(s, "length" | "scale" | "sqrt") {
+                let e = self.expr(1)?;
+                self.compared = false;
+                self.value(&e, format!("void expression in {s}()"));
+                self.need(")")?;
+                return Ok(Expr::Call(s.into(), vec![e]));
+            }
+            self.long_name(s);
+            let mut args = vec![];
+            if !self.eat(")") {
+                loop {
+                    args.push(self.argument()?);
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.need(")")?
+            }
+            return Ok(Expr::Call(s.into(), args));
+        }
+        if matches!(s, "read" | "random") {
+            self.need("(")?;
+            self.need(")")?;
+            self.note_at(row, true, format!("{s} function"));
+            return Ok(Expr::Call(s.into(), vec![]));
+        }
+        if matches!(s, "length" | "sqrt") {
+            return self.fail();
+        }
+        if keyword(s) {
+            self.at -= 1;
+            return self.fail();
+        }
+        if s == "last" {
+            self.note_at(row, true, "Last variable");
+        } else if self.peek() == "[" {
+            self.at += 1;
+            let i = self.expr(1)?;
+            self.value(&i, "void expression as subscript");
+            self.need("]")?;
+            let row = self.rows[self.at - 1];
+            if std::mem::take(&mut self.compared) {
+                self.note_at(row, true, "comparison in subscript");
+            }
+            if s.len() > 1 {
+                self.note_at(row, true, format!("multiple letter name - {s}"));
+            }
+            return Ok(Expr::Index(s.into(), Box::new(i)));
+        } else {
+            self.long_name(s);
+        }
+        Ok(Expr::Var(s.into()))
+    }
     fn expr(&mut self, min: u8) -> Result<Expr> {
-        let first = self.take()?;
+        let first = self.peek();
         let mut x = match first {
             "(" => {
+                self.at += 1;
                 let e = self.expr(1)?;
+                self.value(&e, "void expression in parenthesis");
                 self.need(")")?;
                 Expr::Group(Box::new(e))
             }
-            "-" | "!" | "++" | "--" => Expr::Unary(
-                first.into(),
-                Box::new(self.expr(if first == "!" { 4 } else { 9 })?),
-                false,
-            ),
-            "." => Expr::Var("last".into()),
-            s if s.starts_with('"') => Expr::Text(s[1..].into()),
-            s if s.as_bytes()[0].is_ascii_lowercase() => {
-                if self.eat("(") {
-                    let mut args = vec![];
-                    if !self.eat(")") {
-                        loop {
-                            args.push(self.expr(1)?);
-                            if !self.eat(",") {
-                                break;
-                            }
-                        }
-                        self.need(")")?
-                    }
-                    Expr::Call(s.into(), args)
-                } else if matches!(s, "read" | "random") {
-                    return Err("syntax error".into());
-                } else if self.eat("[") {
-                    if self.eat("]") {
-                        Expr::Array(s.into())
-                    } else {
-                        let i = self.expr(1)?;
-                        self.need("]")?;
-                        Expr::Index(s.into(), Box::new(i))
-                    }
-                } else {
-                    Expr::Var(s.into())
+            "-" => {
+                self.at += 1;
+                let e = self.expr(9)?;
+                let row = self.rows[self.at - 1];
+                if matches!(&e, Expr::Call(s, _) if (self.is_void)(s) || self.voids.contains(s)) {
+                    self.note_at(row, false, "void expression with unary -");
                 }
+                Expr::Unary(first.into(), Box::new(e), false)
             }
-            s if s.starts_with('.')
-                || s.as_bytes()[0].is_ascii_digit()
-                || s.as_bytes()[0].is_ascii_uppercase() =>
+            "!" => {
+                self.at += 1;
+                let e = self.expr(4)?;
+                self.extension("! operator");
+                self.value(&e, "void expression with !");
+                Expr::Unary(first.into(), Box::new(e), false)
+            }
+            "++" | "--" => {
+                self.at += 1;
+                let start = self.at;
+                // A precedence above every operator leaves the operand alone.
+                let e = self.expr(u8::MAX)?;
+                if !matches!(e, Expr::Var(_) | Expr::Index(..)) {
+                    self.at = start;
+                    return self.fail();
+                }
+                Expr::Unary(first.into(), Box::new(e), false)
+            }
+            "." => {
+                self.extension("Last variable");
+                self.at += 1;
+                Expr::Var("last".into())
+            }
+            s if s.starts_with(|c: char| c.is_ascii_lowercase()) => self.word(s)?,
+            s if s.starts_with(|c: char| {
+                c == '.' || c.is_ascii_digit() || c.is_ascii_uppercase()
+            }) =>
             {
+                self.at += 1;
                 Expr::Literal(s.into())
             }
-            _ => return Err("syntax error".into()),
+            _ => return self.fail(),
         };
         loop {
             let op = self.peek();
             let p = match op {
                 "||" => 1,
                 "&&" => 2,
-                "<" | ">" | "<=" | ">=" | "==" | "!=" => 4,
+                s if relational(s) => 4,
                 s if assignment(s) => 5,
                 "+" | "-" => 6,
                 "*" | "/" | "%" => 7,
@@ -330,8 +534,15 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             // An assignment binds to the adjacent lvalue even inside a sum.
-            if p < min && !(assignment(op) && matches!(x, Expr::Var(_) | Expr::Index(..))) {
+            let lvalue = matches!(x, Expr::Var(_) | Expr::Index(..));
+            if min == u8::MAX || p < min && !(p == 5 && lvalue) {
                 break;
+            }
+            if matches!(p, 5 | 10) && !lvalue {
+                return self.fail();
+            }
+            if p < 3 {
+                self.extension(format!("{op} operator"));
             }
             self.at += 1;
             if p == 10 {
@@ -339,42 +550,63 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let y = self.expr(if p == 5 || p == 8 { p } else { p + 1 })?;
+            if p == 5 {
+                self.value(&y, "Assignment of a void expression");
+            } else {
+                let what = if p == 4 { "comparison" } else { op };
+                let count = self.notes.len();
+                for side in [&x, &y] {
+                    if self.notes.len() == count {
+                        self.value(side, format!("void expression with {what}"));
+                    }
+                }
+            }
+            self.compared = p == 4 || p != 5 && self.compared;
             x = Expr::Binary(op.into(), Box::new(x), Box::new(y))
         }
         Ok(x)
     }
-    fn list(&mut self) -> Result<Vec<Stmt>> {
+    fn list(&mut self) -> Vec<Step> {
         let mut list = vec![];
         while !matches!(self.peek(), "" | "}") {
-            if self.eat(";") {
+            if self.eat(";") || self.eat("\n") {
                 continue;
             }
-            list.push(self.stmt()?);
-            if !matches!(self.peek(), "" | "}" | ";") {
-                return Err("syntax error".into());
+            let function = self.function;
+            match self.step() {
+                Ok(step) => {
+                    // Nothing need separate a definition from what follows it.
+                    let define = matches!(step.stmt, Stmt::Define(..));
+                    if define {
+                        self.start = self.at;
+                    }
+                    list.push(step);
+                    if define || matches!(self.peek(), "" | "}" | ";" | "\n") {
+                        continue;
+                    }
+                }
+                Err(Unexpected) => self.function = function,
             }
+            self.recover();
         }
-        Ok(list)
+        list
     }
     fn params(&mut self) -> Result<Vec<Param>> {
         let mut params: Vec<Param> = vec![];
         loop {
             let reference = self.eat("*");
-            let name = self.take()?.to_owned();
-            if matches!(
-                name.as_str(),
-                "scale" | "ibase" | "obase" | "read" | "length" | "sqrt"
-            ) || !name.as_bytes()[0].is_ascii_lowercase()
-            {
-                return Err("syntax error".into());
-            }
+            let name = self.name()?.to_owned();
             let array = self.eat("[");
             if array {
                 self.need("]")?
             }
-            if params.iter().any(|p| p.name == name && p.array == array) {
-                return Err("duplicate parameter names".into());
+            if reference {
+                if !array {
+                    return self.fail();
+                }
+                self.extension("Call by variable arrays");
             }
+            self.long_name(&name);
             params.push(Param {
                 name,
                 array,
@@ -386,108 +618,263 @@ impl<'a> Parser<'a> {
         }
         Ok(params)
     }
-    fn optional(&mut self, end: &str) -> Result<Option<Expr>> {
-        if self.eat(end) {
+    fn unique(&mut self, list: &[Param], others: &[Param], message: &str) {
+        let same = |a: &Param, b: &Param| a.name == b.name && a.array == b.array;
+        if list
+            .iter()
+            .enumerate()
+            .any(|(i, p)| others.iter().chain(&list[..i]).any(|q| same(p, q)))
+        {
+            self.mistake(message)
+        }
+    }
+    /// A clause of a for statement: the expression and its code's offset.
+    fn clause(&mut self, end: &str, which: &str) -> Result<At> {
+        let at = self.code;
+        if self.peek() == end {
+            self.extension("Missing expression in for statement");
+            self.at += 1;
             return Ok(None);
         }
-        let x = self.expr(1)?;
+        self.compared = false;
+        let e = self.expr(1)?;
+        self.value(&e, format!("{which} expression is void"));
+        if self.compared && which != "second" {
+            self.extension(format!("Comparison in {which} for expression"));
+        }
         self.need(end)?;
-        Ok(Some(x))
+        self.code += size(&e);
+        Ok(Some((at, e)))
     }
-    fn body(&mut self) -> Result<Box<Stmt>> {
-        while self.eat(";") {}
-        Ok(Box::new(self.stmt()?))
+    fn condition(&mut self) -> Result<Expr> {
+        self.need("(")?;
+        let cond = self.expr(1)?;
+        self.value(&cond, "void expression");
+        self.need(")")?;
+        self.code += size(&cond);
+        Ok(cond)
+    }
+    /// The statement that a header controls, on the same line or the next.
+    fn body(&mut self) -> Result<Box<Step>> {
+        self.eat("\n");
+        Ok(Box::new(self.step()?))
+    }
+    fn step(&mut self) -> Result<Step> {
+        let at = self.code;
+        self.compared = false;
+        Ok(Step {
+            at,
+            stmt: self.stmt()?,
+        })
+    }
+    fn define(&mut self) -> Result<Stmt> {
+        if self.at != self.start + 1 {
+            self.at -= 1;
+            return self.fail();
+        }
+        let void = self.eat("void");
+        if void {
+            self.extension("void functions");
+        }
+        let name = self.name()?;
+        self.need("(")?;
+        let params = if self.peek() == ")" {
+            vec![]
+        } else {
+            self.params()?
+        };
+        self.need(")")?;
+        self.unique(&params, &[], "duplicate parameter names");
+        if self.peek() == "\n" {
+            self.extension("newline not allowed");
+            self.at += 1;
+        }
+        self.need("{")?;
+        if self.peek() != "\n" {
+            self.extension("End of line required");
+        } else {
+            self.at += 1;
+        }
+        self.long_name(name);
+        if params.iter().any(|p| p.reference) {
+            self.extension("Variable array parameter");
+        }
+        let mut locals = vec![];
+        if self.eat("auto") {
+            locals = self.params()?;
+            if !self.eat(";") {
+                self.need("\n")?;
+            }
+            self.unique(&locals, &[], "duplicate auto variable names");
+            for p in &params {
+                self.unique(
+                    std::slice::from_ref(p),
+                    &locals,
+                    "variable in both parameter and auto lists",
+                );
+            }
+        }
+        self.function = Some(void);
+        let outer = std::mem::take(&mut self.code);
+        let body = self.list();
+        self.need("}")?;
+        self.code = outer;
+        self.function = None;
+        if void {
+            self.voids.push(name.into());
+        }
+        Ok(Stmt::Define(
+            name.into(),
+            Rc::new(Function {
+                params,
+                locals,
+                body,
+                void,
+            }),
+        ))
     }
     fn stmt(&mut self) -> Result<Stmt> {
         let word = self.peek();
+        let row = self.row();
+        if let Some(text) = word.strip_prefix('"') {
+            self.at += 1;
+            let text = Expr::Text(text.into());
+            self.code += size(&text);
+            return Ok(Stmt::Eval(text));
+        }
+        if !matches!(
+            word,
+            "{" | "define"
+                | "if"
+                | "while"
+                | "for"
+                | "print"
+                | "return"
+                | "break"
+                | "continue"
+                | "halt"
+                | "quit"
+                | "limits"
+                | "warranty"
+        ) {
+            let e = self.expr(1)?;
+            if self.compared {
+                self.extension("comparison in expression");
+            }
+            self.code += size(&e) + 1;
+            return Ok(Stmt::Eval(e));
+        }
+        self.at += 1;
         Ok(match word {
             "{" => {
-                self.at += 1;
-                let v = self.list()?;
+                let v = self.list();
                 self.need("}")?;
                 Stmt::Block(v)
             }
-            "define" => {
-                self.at += 1;
-                let void = self.eat("void");
-                let name = self.take()?.into();
-                self.need("(")?;
-                let params = if self.peek() == ")" {
-                    vec![]
-                } else {
-                    self.params()?
-                };
-                self.need(")")?;
-                while self.eat(";") {}
-                self.need("{")?;
-                while self.eat(";") {}
-                let locals = if self.eat("auto") {
-                    self.params()?
-                } else {
-                    vec![]
-                };
-                let body = self.list()?;
-                self.need("}")?;
-                Stmt::Define(
-                    name,
-                    Rc::new(Function {
-                        params,
-                        locals,
-                        body,
-                        void,
-                    }),
-                )
-            }
-            "if" | "while" => {
-                self.at += 1;
-                self.need("(")?;
-                let cond = self.expr(1)?;
-                self.need(")")?;
+            "define" => self.define()?,
+            "if" => {
+                let cond = self.condition()?;
+                self.code += 3;
                 let body = self.body()?;
-                if word == "while" {
-                    Stmt::Loop(None, Some(cond), None, body)
-                } else {
-                    let after = self.at;
-                    while self.eat(";") {}
-                    let alt = if self.eat("else") {
-                        Some(self.body()?)
-                    } else {
-                        self.at = after;
-                        None
-                    };
-                    Stmt::If(cond, body, alt)
+                let mut other = None;
+                if self.peek() == "else" {
+                    self.extension("else clause in if statement");
+                    self.at += 1;
+                    self.code += 3;
+                    other = Some(self.body()?);
                 }
+                Stmt::If(cond, body, other)
+            }
+            "while" => {
+                let at = self.code;
+                self.loops += 1;
+                let cond = self.condition()?;
+                self.code += 3;
+                let body = self.body()?;
+                self.loops -= 1;
+                self.code += 3;
+                Stmt::Loop(None, Some((at, cond)), None, body)
             }
             "for" => {
-                self.at += 1;
+                self.loops += 1;
                 self.need("(")?;
-                Stmt::Loop(
-                    self.optional(";")?,
-                    self.optional(";")?,
-                    self.optional(")")?,
-                    self.body()?,
-                )
+                let first = self.clause(";", "first")?.map(|(_, e)| e);
+                self.code += usize::from(first.is_some());
+                let cond = self.clause(";", "second")?;
+                // A missing condition is the constant 1.
+                self.code += 6 + usize::from(cond.is_none());
+                let step = self.clause(")", "third")?;
+                self.code += 3 + usize::from(step.is_some());
+                let body = self.body()?;
+                self.loops -= 1;
+                self.code += 3;
+                Stmt::Loop(first, cond, step, body)
             }
             "print" => {
-                self.at += 1;
-                let mut v = vec![self.expr(1)?];
-                while self.eat(",") {
-                    v.push(self.expr(1)?)
+                self.note_at(row, true, "print statement");
+                let mut v = vec![];
+                loop {
+                    if let Some(text) = self.peek().strip_prefix('"') {
+                        self.at += 1;
+                        let text = Expr::Text(text.into());
+                        self.code += size(&text);
+                        v.push(text);
+                    } else {
+                        let e = self.expr(1)?;
+                        self.value(&e, "void expression in print");
+                        self.code += size(&e) + 1;
+                        v.push(e);
+                    }
+                    if !self.eat(",") {
+                        break;
+                    }
                 }
                 Stmt::Print(v)
             }
             "return" => {
-                self.at += 1;
-                Stmt::Return(if matches!(self.peek(), "" | ";" | "}") {
-                    None
-                } else {
-                    Some(self.expr(1)?)
-                })
+                let mut value = None;
+                self.code += 2;
+                if !matches!(self.peek(), "" | ";" | "}" | "\n") {
+                    let bare = self.peek() != "(";
+                    let e = self.expr(1)?;
+                    if self.compared {
+                        self.extension("comparison in return expression");
+                    }
+                    if bare {
+                        self.extension("return expression requires parenthesis");
+                    }
+                    self.value(&e, "return requires non-void expression");
+                    if self.function == Some(true) {
+                        self.mistake("Return expression in a void function.");
+                    }
+                    self.code += size(&e) - 1;
+                    value = Some(e);
+                }
+                if self.function.is_none() {
+                    self.mistake("Return outside of a function.");
+                }
+                Stmt::Return(value)
             }
-            "break" | "continue" | "halt" | "quit" | "limits" | "warranty" => {
-                Stmt::Command(self.take()?.into())
+            _ => {
+                match word {
+                    "break" => {
+                        self.code += 3;
+                        if self.loops == 0 {
+                            self.note_at(row, false, "Break outside a for/while");
+                        }
+                    }
+                    "continue" => {
+                        self.code += 3;
+                        self.note_at(row, true, "Continue statement");
+                        if self.loops == 0 {
+                            self.note_at(row, false, "Continue outside a for");
+                        }
+                    }
+                    "halt" => self.code += 1,
+                    _ => (),
+                }
+                Stmt::Command(word.into())
             }
-            _ => Stmt::Eval(self.expr(1)?),
         })
     }
 }

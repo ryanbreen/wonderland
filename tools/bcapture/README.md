@@ -161,11 +161,8 @@ An `argv` entry may be a string or a byte sequence such as
 NUL is invalid. Build both bcapture and the guest btest runner from
 this tree before using byte arguments.
 
-For `clear`, bcapture uses Homebrew ncurses and verifies its version with
-`-V`. Set `TERM` in each case to pin the terminal capabilities.
-For `bc` and `dc`, use the Homebrew `bc` formula. Both binaries are
-unprefixed. The GNU bc version banner identifies the publisher after
-the version line.
+Set `TERM` in each case of `clear`, `reset`, `tput`, and `tset` to pin the
+terminal capabilities.
 Without `--linux` or `--debian`, bcapture runs Homebrew's g-prefixed binary
 from gawk and other formulas, as older captures did. The Mac sandbox permits
 writes to the fresh fixture directory, a private `TMPDIR`, and `/dev/null`. It
@@ -277,11 +274,10 @@ its portable prefix cases into capture in a temporary manifest.
 
 ## Additional binary packages
 
-For patch, build the binary-only oracle with its editor, then use --debian.
+`patch.Dockerfile` made the older captures of patch. Use `--linux` for it, whose
+image has the editor that ed scripts need.
 
-    docker build -t breenix-w2f-patch -f patch.Dockerfile .
-
-For the dump, conversion, getopt and calendar suites, build the two
+For the dump, conversion, getopt, and calendar suites, build the two
 local oracle images from this directory before using --debian.
 The driver selects the image by binary name. The calendar uses
 Fedora's util-linux package because Debian's cal has a different interface.

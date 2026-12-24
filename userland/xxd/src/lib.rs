@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 const HELP: &str =
-    "Usage: xxd [-rpiubCe] [-c COLS] [-g GROUP] [-l LENGTH] [-s OFFSET] [INPUT [OUTPUT]]
-Dump bytes as grouped hex, plain hex (-p), bits (-b) or a C array (-i).
+    "Usage: xxd [-abCdEeipruv] [-c COLS] [-g GROUP] [-l LENGTH] [-s OFFSET] [INPUT [OUTPUT]]
+Dump bytes as grouped hex, plain hex (-p), bits (-b), or a C array (-i).
+-a shortens runs of zeros, -d counts in decimal, -E shows EBCDIC text, and
+-R WHEN colors the output (always, auto, or never).
 -r reads hex and patches the output at the specified addresses.
 ";
 
@@ -10,7 +12,7 @@ use bu_opt::{Arg, Spec};
 use std::{
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
-    os::unix::fs::MetadataExt,
+    os::{fd::AsFd, unix::fs::MetadataExt},
     process::ExitCode,
 };
 
@@ -29,6 +31,10 @@ const OPT: &[Spec] = &[
     Spec::new("upper", Some('u'), Arg::Flag),
     Spec::new("bits", Some('b'), Arg::Flag),
     Spec::new("little", Some('e'), Arg::Flag),
+    Spec::new("autoskip", Some('a'), Arg::Flag),
+    Spec::new("EBCDIC", Some('E'), Arg::Flag),
+    Spec::new("decimal", Some('d'), Arg::Flag),
+    Spec::new("color", Some('R'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -42,6 +48,10 @@ struct Config {
     little: bool,
     upper: bool,
     capitalize: bool,
+    autoskip: bool,
+    ebcdic: bool,
+    decimal: bool,
+    color: bool,
     cols: usize,
     group: usize,
     offset: i64,
@@ -49,39 +59,81 @@ struct Config {
     name: Option<String>,
 }
 
-fn number(s: &str) -> io::Result<i64> {
-    let sign = if s.starts_with('-') { -1 } else { 1 };
-    let s = s.trim_start_matches(['-', '+']);
-    let (digits, base) = if let Some(d) = s.strip_prefix("0x") {
-        (d, 16)
-    } else if s.starts_with('0') {
-        (s, 8)
-    } else {
-        (s, 10)
+/// A count in decimal, octal, or hex. Whatever follows its digits is ignored,
+/// and text without digits is 0.
+fn number(s: &str) -> i64 {
+    let (negative, s) = match s.strip_prefix('-') {
+        Some(s) => (true, s),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
     };
-    i64::from_str_radix(digits, base)
-        .map(|n| n * sign)
-        .map_err(|_| io::Error::other("invalid number"))
+    let (digits, base) = match s.strip_prefix("0x").or(s.strip_prefix("0X")) {
+        Some(s) => (s, 16),
+        None if s.starts_with('0') => (s, 8),
+        None => (s, 10),
+    };
+    let n = digits
+        .chars()
+        .map_while(|c| c.to_digit(base))
+        .fold(0i64, |n, d| {
+            n.saturating_mul(base.into()).saturating_add(d.into())
+        });
+    if negative {
+        -n
+    } else {
+        n
+    }
 }
 
-fn decode_hex(data: &[u8], max: usize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut high = None;
+/// The EBCDIC characters from 0x40 on. A point stands for none, except at 0x4b.
+const EBCDIC: &[u8; 192] = b" ...........<(+|&.........!$*);~-/.........,%_>?.........`:#@'=\"\
+.abcdefghi.......jklmnopqr^.......stuvwxyz...[...............]..\
+{ABCDEFGHI......}JKLMNOPQR......\\.STUVWXYZ......0123456789......";
+
+/// The bytes of a reversed row, which end at two characters that are no digits.
+fn decode(data: &[u8], base: u32, max: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(max);
+    let (mut value, mut digits, mut junk) = (0, 0, false);
     for b in data {
-        if let Some(x) = (*b as char).to_digit(16) {
-            if let Some(a) = high.take() {
-                bytes.push((a * 16 + x) as u8);
-                if bytes.len() == max {
-                    break;
-                }
-            } else {
-                high = Some(x)
+        if bytes.len() == max {
+            break;
+        }
+        if let Some(digit) = (*b as char).to_digit(base) {
+            junk = false;
+            value = value * base + digit;
+            digits += 1;
+            if digits == if base == 2 { 8 } else { 2 } {
+                bytes.push(value as u8);
+                (value, digits) = (0, 0);
             }
+        } else if junk {
+            break;
         } else {
-            high = None;
+            // A space may stand between the bits of a byte, and what follows
+            // half a hex byte does not count.
+            junk = base == 2 || digits == 0;
+            if base == 16 {
+                (value, digits) = (0, 0);
+            }
         }
     }
     bytes
+}
+/// What a row shows for a byte in its text, and the color for it.
+fn shown(b: u8, ebcdic: bool) -> (u8, u8) {
+    let (text, breaks): (_, &[u8]) = if ebcdic {
+        let c = EBCDIC.get(usize::from(b).wrapping_sub(0x40)).copied();
+        (c.filter(|&c| c != b'.' || b == 0x4b), &[0x05, 0x0d, 0x25])
+    } else {
+        (Some(b).filter(|b| (32..127).contains(b)), b"\t\n\r")
+    };
+    let color = match b {
+        0 => b'7',
+        0xff => b'4',
+        b if breaks.contains(&b) => b'3',
+        _ if text.is_some() => b'2',
+        _ => b'1',
+    };
+    (text.unwrap_or(b'.'), color)
 }
 
 impl Config {
@@ -125,7 +177,7 @@ impl Config {
         let mut line = Vec::new();
         loop {
             line.clear();
-            let bound = 64 + self.cols * 4;
+            let bound = 64 + self.cols * if self.bits { 9 } else { 4 };
             if reader
                 .by_ref()
                 .take(bound as u64)
@@ -139,38 +191,34 @@ impl Config {
             } else if line.len() == bound {
                 reader.skip_until(b'\n')?;
             }
-            let Some(colon) = line.iter().position(|b| *b == b':') else {
+            // The first hex digits are the address, and one character of any
+            // kind ends it.
+            let Some(start) = line.iter().position(u8::is_ascii_hexdigit) else {
                 continue;
             };
-            let Ok(address) = u64::from_str_radix(
-                std::str::from_utf8(&line[..colon])
-                    .unwrap_or_default()
-                    .trim(),
-                16,
-            ) else {
+            let line = &line[start..];
+            let Some(end) = line.iter().position(|b| !b.is_ascii_hexdigit()) else {
                 continue;
             };
+            let digits = std::str::from_utf8(&line[..end]).unwrap_or_default();
+            let Ok(address) = u64::from_str_radix(digits, 16) else {
+                continue;
+            };
+            let data = &line[end + 1..];
+            let bytes = decode(data, if self.bits { 2 } else { 16 }, self.cols);
+            if bytes.is_empty() {
+                continue;
+            }
             let address = address
                 .checked_add_signed(self.seek)
-                .ok_or_else(|| io::Error::other("invalid offset"))?;
-            let mut data = &line[colon + 1..];
-            if data.starts_with(b"  ") {
-                continue;
-            }
-            if data.first() == Some(&b' ') {
-                data = &data[1..]
-            }
-            if let Some(stop) = data.windows(2).position(|v| v == b"  ") {
-                data = &data[..stop]
-            }
-            let bytes = decode_hex(data, self.cols);
+                .ok_or_else(backwards)?;
             if let Some(dst) = file.as_deref_mut() {
                 dst.seek(SeekFrom::Start(address))?;
                 dst.write_all(&bytes)?
             } else {
                 if address < pos {
                     out.flush()?;
-                    return Err(io::Error::other("cannot seek backwards"));
+                    return Err(backwards());
                 }
                 io::copy(&mut io::repeat(0).take(address - pos), out)?;
                 out.write_all(&bytes)?;
@@ -179,6 +227,102 @@ impl Config {
                     .ok_or_else(|| io::Error::other("offset overflow"))?
             }
         }
+        Ok(())
+    }
+    /// One row of a dump: its address, its cells, and its text.
+    fn row(&self, at: u64, data: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+        let at = at.wrapping_add_signed(self.offset);
+        if self.decimal {
+            write!(out, "{:08}: ", at as i64)?;
+        } else {
+            write!(out, "{at:08x}: ")?;
+        }
+        let colored = self.color && !self.bits;
+        let paint = |out: &mut Vec<u8>, color: u8, text: &str| {
+            if colored {
+                write!(out, "\x1b[1;3{}m{text}\x1b[0m", char::from(color))
+            } else {
+                write!(out, "{text}")
+            }
+        };
+        let (group, width) = (self.group, if self.bits { 8 } else { 2 });
+        let (slots, filled) = if self.little {
+            (
+                self.cols.next_multiple_of(group),
+                data.len().next_multiple_of(group),
+            )
+        } else {
+            (self.cols, data.len())
+        };
+        for i in 0..filled {
+            if i > 0 && i % group == 0 {
+                out.push(b' ');
+            }
+            if !self.little {
+                self.cell(data[i], out, paint)?;
+                continue;
+            }
+            let start = i / group * group;
+            let missing = (start + group).saturating_sub(data.len());
+            // The bytes that a last group lacks come before the ones it has.
+            if i - start >= missing {
+                self.cell(data[start + group - 1 - (i - start)], out, paint)?;
+            } else if i == start {
+                for _ in 0..missing {
+                    paint(out, b'1', " ")?;
+                }
+                write!(out, "{:missing$}", "")?;
+            }
+        }
+        // Colored output has a colored space for each cell that is not there,
+        // within the same width.
+        let end = |cells: usize| cells * width + cells.div_ceil(group).max(1) - 1;
+        let empty = end(slots) - end(filled) + 2;
+        let missing = slots - filled;
+        if colored && missing > 0 {
+            let before = (2 * group + 1) * missing / group - missing
+                + usize::from(filled.is_multiple_of(group));
+            write!(out, "{:before$}", "")?;
+            for _ in 0..missing {
+                paint(out, b'1', " ")?;
+            }
+            write!(out, "{:1$}", "", empty - before - missing)?;
+        } else {
+            write!(out, "{:empty$}", "")?;
+        }
+        for &b in data {
+            let (c, color) = shown(b, self.ebcdic);
+            if self.color {
+                write!(
+                    out,
+                    "\x1b[1;3{}m{}\x1b[0m",
+                    char::from(color),
+                    char::from(c)
+                )?;
+            } else {
+                out.push(c);
+            }
+        }
+        out.push(b'\n');
+        Ok(())
+    }
+    fn cell(
+        &self,
+        b: u8,
+        out: &mut Vec<u8>,
+        paint: impl Fn(&mut Vec<u8>, u8, &str) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.bits {
+            return write!(out, "{b:08b}");
+        }
+        const DIGITS: [&[u8; 16]; 2] = [b"0123456789abcdef", b"0123456789ABCDEF"];
+        let digits = DIGITS[usize::from(self.upper)];
+        let pair = [digits[usize::from(b >> 4)], digits[usize::from(b & 15)]];
+        if self.color {
+            let text = pair.map(char::from).iter().collect::<String>();
+            return paint(out, shown(b, self.ebcdic).1, &text);
+        }
+        out.extend(pair);
         Ok(())
     }
     fn dump(&self, mut input: impl Read, out: &mut impl Write) -> io::Result<()> {
@@ -206,6 +350,8 @@ impl Config {
         }
         let mut total = 0u64;
         let mut row = vec![0; self.cols];
+        let (mut line, mut held, mut between) = (Vec::new(), Vec::new(), Vec::new());
+        let mut zeros = 0u64;
         if self.include {
             if let Some(n) = &self.name {
                 writeln!(out, "unsigned char {n}[] = {{")?
@@ -233,38 +379,46 @@ impl Config {
                     if i != 0 {
                         write!(out, ", ")?
                     }
-                    write!(out, "0x{}", hex(b))?
+                    if self.bits {
+                        write!(out, "0b{b:08b}")?
+                    } else {
+                        write!(out, "0{}{}", if self.upper { 'X' } else { 'x' }, hex(b))?
+                    }
                 }
             } else {
-                write!(out, "{:08x}: ", total.wrapping_add_signed(self.offset))?;
-                let slots = if self.little {
-                    self.cols.next_multiple_of(self.group)
+                line.clear();
+                self.row(total, data, &mut line)?;
+                // The first of the rows of zeros is shown, and so is the last
+                // of the dump. One row between is, but more become an asterisk.
+                if self.autoskip && data.iter().all(|b| *b == 0) {
+                    zeros += 1;
+                    if zeros > 1 {
+                        if zeros == 3 {
+                            between.clone_from(&held);
+                        }
+                        std::mem::swap(&mut held, &mut line);
+                        total += used as u64;
+                        continue;
+                    }
                 } else {
-                    self.cols
-                };
-                for i in 0..slots {
-                    if i > 0 && i % self.group == 0 {
-                        write!(out, " ")?
+                    if zeros == 2 {
+                        out.write_all(&held)?;
+                    } else if zeros > 2 {
+                        writeln!(out, "*")?;
                     }
-                    let k = if self.little {
-                        i / self.group * self.group + self.group - 1 - i % self.group
-                    } else {
-                        i
-                    };
-                    match data.get(k) {
-                        Some(b) if self.bits => write!(out, "{b:08b}")?,
-                        Some(b) => write!(out, "{}", hex(*b))?,
-                        None => write!(out, "{}", if self.bits { "        " } else { "  " })?,
-                    }
+                    zeros = 0;
                 }
-                let overlap = 2 * (slots - self.cols);
-                out.write_all(&b"  "[overlap.min(2)..])?;
-                for &b in data.iter().skip(overlap.saturating_sub(2)) {
-                    out.write_all(&[if (32..127).contains(&b) { b } else { b'.' }])?
-                }
-                writeln!(out)?
+                out.write_all(&line)?;
             }
             total += used as u64
+        }
+        if zeros == 3 {
+            out.write_all(&between)?;
+        } else if zeros > 3 {
+            writeln!(out, "*")?;
+        }
+        if zeros > 1 {
+            out.write_all(&held)?;
         }
         if self.include {
             if total != 0 {
@@ -294,23 +448,62 @@ fn identifier(s: &std::ffi::OsStr) -> String {
         })
         .collect()
 }
+/// An error with an exit status of its own.
 #[derive(Debug)]
-struct InputError;
-impl std::fmt::Display for InputError {
+struct Failure(u8, String);
+impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("input error")
+        f.write_str(&self.1)
     }
 }
-impl std::error::Error for InputError {}
+impl std::error::Error for Failure {}
+fn failure(status: u8, message: impl Into<String>) -> io::Error {
+    io::Error::other(Failure(status, message.into()))
+}
+fn backwards() -> io::Error {
+    failure(5, "Sorry, cannot seek backwards.")
+}
+fn unseekable() -> io::Error {
+    failure(4, "Sorry, cannot seek.")
+}
+/// Standard input or a file, whose errors are those of the input.
+struct Input<R>(R);
+impl<R: Read> Read for Input<R> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.0
+            .read(bytes)
+            .map_err(|e| failure(2, bu_diag::file_error(&e)))
+    }
+}
+/// Where -s puts the start of the input.
+fn place(seek: i64, relative: bool) -> SeekFrom {
+    match u64::try_from(seek) {
+        _ if relative => SeekFrom::Current(seek),
+        Ok(start) => SeekFrom::Start(start),
+        Err(_) => SeekFrom::End(seek),
+    }
+}
+/// Report a file that does not open, which its name may need as bytes.
+fn opening(status: u8, name: &std::ffi::OsStr, error: &io::Error) -> io::Error {
+    let mut err = io::stderr().lock();
+    let _ = err
+        .write_all(b"xxd: ")
+        .and_then(|()| err.write_all(name.as_encoded_bytes()))
+        .and_then(|()| writeln!(err, ": {}", bu_diag::file_error(error)));
+    failure(status, "")
+}
 fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
     let mut cfg = Config::default();
+    let columns = || failure(1, "invalid number of columns (max. 256).");
+    let automatic =
+        bu_sys::isatty_fd(1) && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    cfg.color = automatic;
+    let mut relative = false;
     let mut limit = u64::MAX;
     let mut cols = None;
     let mut group = None;
     for o in p.options {
         let v = o.value.unwrap_or_default().to_str().unwrap_or_default();
-        let unsigned =
-            || usize::try_from(number(v)?).map_err(|_| io::Error::other("negative count"));
         match o.name {
             "plain" | "postscript" => cfg.plain = true,
             "include" => cfg.include = true,
@@ -319,11 +512,27 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
             "bits" => cfg.bits = true,
             "little" => cfg.little = true,
             "capitalize" => cfg.capitalize = true,
-            "cols" => cols = Some(unsigned()?),
-            "groupsize" => group = Some(unsigned()?),
-            "len" => limit = unsigned()? as u64,
-            "seek" => cfg.seek = number(v)?,
-            "offset" => cfg.offset = number(v)?,
+            "autoskip" => cfg.autoskip = !cfg.autoskip,
+            "EBCDIC" => cfg.ebcdic = true,
+            "decimal" => cfg.decimal = true,
+            "color" => {
+                cfg.color = match v {
+                    "always" => true,
+                    "never" => false,
+                    "auto" => automatic,
+                    _ => return Err(failure(1, format!("invalid -R value '{v}'"))),
+                }
+            }
+            "cols" => {
+                cols = Some(usize::try_from(number(v)).map_err(|_| columns())?);
+            }
+            "groupsize" => group = usize::try_from(number(v)).ok(),
+            "len" => limit = u64::try_from(number(v)).unwrap_or(u64::MAX),
+            "seek" => {
+                relative = v.starts_with('+');
+                cfg.seek = number(v.strip_prefix('+').unwrap_or(v));
+            }
+            "offset" => cfg.offset = number(v),
             "name" => cfg.name = Some(identifier(o.value.unwrap())),
             _ => unreachable!(),
         }
@@ -332,15 +541,26 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         .filter(|&n| n != 0 || cfg.plain)
         .unwrap_or(if cfg.plain {
             30
-        } else if cfg.include {
-            12
         } else if cfg.bits {
             6
+        } else if cfg.include {
+            12
         } else {
             16
         });
-    if !cfg.plain && !(1..=256).contains(&cfg.cols) {
-        return Err(io::Error::other("invalid number of columns"));
+    if [cfg.plain, cfg.little, cfg.bits || cfg.include]
+        .iter()
+        .filter(|&&kind| kind)
+        .count()
+        > 1
+    {
+        return Err(failure(1, "only one of -b, -e, -u, -p, -i can be used"));
+    }
+    if cfg.reverse && (cfg.little || cfg.include) {
+        return Err(failure(255, "Sorry, cannot revert this type of hexdump"));
+    }
+    if !cfg.plain && !cfg.include && cfg.cols > 256 {
+        return Err(columns());
     }
     cfg.group = group
         .filter(|n| *n > 0 && *n <= cfg.cols)
@@ -353,20 +573,19 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         } else {
             2
         });
+    if cfg.little && !cfg.group.is_power_of_two() && group.is_some_and(|n| n <= cfg.cols) {
+        return Err(failure(
+            1,
+            "number of octets per group must be a power of 2 with -e.",
+        ));
+    }
     if p.operands.len() > 2 {
-        return Err(io::Error::other("too many files"));
+        return Err(failure(1, "too many files"));
     }
     let mut source = None;
     let mut input: Box<dyn Read> = match p.operands.first() {
         Some(f) if *f != "-" => {
-            let mut file = File::open(f).map_err(|e| {
-                let mut err = io::stderr().lock();
-                let _ = err
-                    .write_all(b"xxd: ")
-                    .and_then(|()| err.write_all(f.as_encoded_bytes()))
-                    .and_then(|()| writeln!(err, ": {}", bu_diag::file_error(&e)));
-                io::Error::other(InputError)
-            })?;
+            let mut file = File::open(f).map_err(|e| opening(2, f, &e))?;
             let info = file.metadata()?;
             source = Some((info.dev(), info.ino()));
             if cfg.name.is_none() {
@@ -377,24 +596,31 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 cfg.name = Some(n)
             }
             if !cfg.reverse && cfg.seek != 0 {
-                let start = file.seek(if cfg.seek < 0 {
-                    SeekFrom::End(cfg.seek)
-                } else {
-                    SeekFrom::Start(cfg.seek as u64)
-                })?;
+                let start = file
+                    .seek(place(cfg.seek, relative))
+                    .map_err(|_| unseekable())?;
                 cfg.offset = cfg.offset.wrapping_add(start as i64)
             }
-            Box::new(file)
+            Box::new(Input(file))
         }
         _ => {
             let mut stdin = io::stdin().lock();
-            if !cfg.reverse {
-                let n = u64::try_from(cfg.seek)
-                    .map_err(|_| io::Error::other("cannot seek from end of stdin"))?;
-                io::copy(&mut stdin.by_ref().take(n), &mut io::sink())?;
-                cfg.offset = cfg.offset.wrapping_add(cfg.seek)
+            if !cfg.reverse && (cfg.seek != 0 || relative) {
+                // Another program may have read the start of the same file.
+                let mut file = File::from(stdin.as_fd().try_clone_to_owned()?);
+                let start = match file.seek(place(cfg.seek, relative)) {
+                    Ok(start) => start,
+                    Err(_) => {
+                        let n = u64::try_from(cfg.seek).map_err(|_| unseekable())?;
+                        if io::copy(&mut stdin.by_ref().take(n), &mut io::sink())? < n {
+                            return Err(unseekable());
+                        }
+                        n
+                    }
+                };
+                cfg.offset = cfg.offset.wrapping_add(start as i64)
             }
-            Box::new(stdin)
+            Box::new(Input(stdin))
         }
     };
     if cfg.capitalize {
@@ -408,7 +634,8 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
                 .create(true)
                 .write(true)
                 .truncate(false)
-                .open(f)?;
+                .open(f)
+                .map_err(|e| opening(3, f, &e))?;
             let info = dest.metadata()?;
             if source == Some((info.dev(), info.ino())) {
                 return Err(io::Error::other("input and output refer to the same file"));
@@ -421,6 +648,15 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         _ => None,
     };
     if cfg.reverse && !cfg.plain {
+        // Standard output may be a file too, whose addresses start where it is.
+        if file.is_none() {
+            let mut out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+            if out.metadata()?.is_file() {
+                let start = out.stream_position()?;
+                cfg.seek = cfg.seek.saturating_add_unsigned(start);
+                file = Some(out);
+            }
+        }
         return bu_io::stdout(|out| cfg.reverse(input, out, file.as_mut()));
     }
     let sink: Box<dyn Write> = if let Some(f) = file {
@@ -440,30 +676,30 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let d = Diagnostics("xxd");
     let mut args = argv.skip(1).collect::<Vec<_>>();
+    let mut value = false;
     for a in &mut args {
+        if std::mem::take(&mut value) {
+            continue;
+        }
         if a == "--" {
             break;
         }
-        let Some(s) = a.to_str() else { continue };
+        let Some(s) = a.to_str().filter(|s| !s.starts_with("--")) else {
+            continue;
+        };
         if matches!(
             s,
-            "-cols"
-                | "-len"
-                | "-seek"
-                | "-revert"
-                | "-plain"
-                | "-include"
-                | "-groupsize"
-                | "-offset"
-                | "-name"
-                | "-help"
-                | "-version"
-                | "-bits"
-                | "-capitalize"
+            "-cols" | "-len" | "-seek" | "-groupsize" | "-offset" | "-name" | "-capitalize"
         ) {
+            value = s != "-capitalize";
             *a = format!("-{s}").into()
-        } else if s == "-ps" {
-            *a = "-p".into()
+        } else if let Some(letter) = s.strip_prefix('-').and_then(|s| s.chars().next()) {
+            // A flag is its first letter, so -ps, -plain, and -p are the same.
+            if "abCdEehiPpruv".contains(letter) {
+                *a = format!("-{letter}").into()
+            } else {
+                value = s.len() == 2 && "cglnosR".contains(letter);
+            }
         }
     }
     let p = match bu_opt::parse(OPT, &args, true) {
@@ -477,16 +713,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => (),
         }
     }
-    if p.options.iter().any(|o| o.name == "revert")
-        && p.options
-            .iter()
-            .any(|o| matches!(o.name, "bits" | "little" | "include"))
-    {
-        return d.error("Sorry, cannot revert this type of hexdump", 255);
-    }
     match bu_sys::default_sigpipe().and_then(|()| execute(p)) {
-        Err(e) if e.get_ref().is_some_and(|cause| cause.is::<InputError>()) => 2.into(),
-        Err(e) if e.to_string() == "cannot seek backwards" => d.error(e, 5),
-        result => d.finish(result, 0),
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => match e
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<Failure>())
+        {
+            Some(Failure(status, message)) if message.is_empty() => (*status).into(),
+            Some(Failure(status, message)) => d.error(message, *status),
+            None => d.error(bu_diag::file_error(&e), 3),
+        },
     }
 }

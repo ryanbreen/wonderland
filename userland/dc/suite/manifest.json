@@ -162,7 +162,21 @@
       "argv": [],
       "source": "gnu"
     },
-    {"id": "missing-file", "argv": ["-f", "absent"], "source": "gnu"}
+    {"id": "missing-file", "argv": ["-f", "absent"], "source": "gnu"},
+    {"id": "quit-levels", "argv": ["-e", "[[[2Q 1p]x 2p]x 3p]x 4p", "-e", "[[[1Q 1p]x 2p]x 3p]x 4p", "-e", "[[[q 1p]x 2p]x 3p]x 4p", "-e", "0Q _1Q [a]Q 5p", "-e", "3Q 6p", "-e", "7p q 8p", "-e", "9p"], "source": "gnu"},
+    {"id": "quit-program", "argv": [], "source": "gnu"},
+    {"id": "register-numbers", "argv": ["-e", "5sx 1 2>x f c 1 2>y f c 1 2<x f c Lx f Lx s", "-e", "1 2<"], "source": "gnu"},
+    {"id": "array-errors", "argv": ["-e", "9 _1:x f 9[a]:x f _1;x f [a];x f 9 2147483648:x f 9 3000000000:x f 3 1.9:a 1;ap"], "source": "gnu"},
+    {"id": "bad-settings", "argv": ["-e", "1i 17i [a]i 1o [a]o _1k [a]k 99999999999k 99999999999R IOKf"], "source": "gnu"},
+    {"id": "powers", "argv": ["-e", "2 .5^p 2 3.7^p 0 _1^p 2 99999999999^p f c 4k 2 _1.5^p"], "source": "gnu"},
+    {"id": "roots", "argv": ["-e", "9 _1v f [a]v f 2v p v p v p"], "source": "gnu"},
+    {"id": "zero-divisors", "argv": ["-e", "7 0/ f c 7 0% f c 7 0~ f c 7 2 0| f c 7 _2 5| f"], "source": "gnu"},
+    {"id": "modular-fractions", "argv": ["-e", "7.5 2.5 3.5|p 7 2 3.5|p 7.9 2 5|p"], "source": "gnu"},
+    {"id": "characters", "argv": ["-e", "65an 321an _191an []an [xyz]an 1 r f c 1 2 3 _2R f"], "source": "gnu"},
+    {"id": "unknown-command", "argv": ["-e", "5 u p", "-e", "(", "-e", "é"], "source": "gnu"},
+    {"id": "bare-signs", "argv": ["-e", "_ f c 1__5 f c ..5 f c ."], "source": "gnu"},
+    {"id": "shared-input", "argv": [], "source": "gnu"},
+    {"id": "directory-operand", "argv": ["d", "missing", "f"], "fixture": "directory-operand", "source": "gnu"}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(417), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

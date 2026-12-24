@@ -1,0 +1,11 @@
+define void f(x){x}
+f(1)
+1+f(5)
+a=f(1)
+(f(1))
+-f(1)
+print f(1)
+if(f(1))5
+a[f(1)]
+sqrt(f(1))
+f(f(1))

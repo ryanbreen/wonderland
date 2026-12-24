@@ -3,7 +3,7 @@ from sys import argv
 
 for script, expected in [
     ("[a]1+f 5p", b"1\na\n5\n"),
-    ("_1 v p", b"-1\n"),
+    ("7 _1 v p", b"7\n"),
     ("20i5p", b"5\n"),
     ("_1k 0o La p 5p", b"5\n"),
     ("5 _1:a 6p", b"6\n"),

@@ -106,16 +106,12 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 image	debian@sha256:e67eeead736f	getconf	libc-bin 2.36-9+deb12u14
-image	debian@sha256:e67eeead736f	tput reset tset	ncurses-bin 6.4-4
 image	debian@sha256:e67eeead736f	rev	util-linux 2.38.1-5+deb12u3
 image	sha256:9d9c6971feee	column	bsdextrautils 2.38.1-5+deb12u4
 image	breenix-p2c-oracle	getopt	util-linux 2.38.1-5+deb12u4
 image	breenix-p2c-oracle	hd hexdump	bsdextrautils 2.38.1-5+deb12u4
-image	breenix-p2c-oracle	strings	binutils 2.40-2
 image	breenix-p2c-oracle	dos2unix unix2dos	dos2unix 7.4.3-1
-image	breenix-p2c-oracle	xxd	xxd 2:9.0.1378-2+deb12u2
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
-image	breenix-w2f-patch	patch	patch 2.7.6-7+deb12u1
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 program	beep	beep
 program	chroot	GNU Coreutils
@@ -166,6 +162,7 @@ own	lsirq	order pairs
 own	mpstat	usage
 own	ntpd	minsane foreground
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
+own	patch	ed
 own	pgrep	namespace environment
 own	pidof	separator
 own	pidstat	usage
@@ -227,8 +224,8 @@ system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kern
 system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
 system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
 system	stty	macos	macOS 27.0.1	Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md).
-system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
-system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
-system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
+system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
+system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
 system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.

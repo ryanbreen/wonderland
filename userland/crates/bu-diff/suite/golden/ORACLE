@@ -8,9 +8,9 @@ dot	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff
 partial	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 visible	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
-fuzz	Homebrew gpatch	GNU patch 2.8.1
-reverse	Homebrew gpatch	GNU patch 2.8.1
-offset	Homebrew gpatch	GNU patch 2.8.1
+fuzz	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+reverse	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
+offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 normal-color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 context-color	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 wide	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4

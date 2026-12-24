@@ -4,7 +4,7 @@ mod parser;
 use bu_diag::Diagnostics;
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
-use parser::{Expr, Function, Stmt};
+use parser::{Expr, Function, Step, Stmt};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -15,15 +15,17 @@ use std::{
     rc::Rc,
 };
 const DIM_MAX: i64 = 16_777_215;
+const EXPONENT_MAX: u64 = 2_147_483_649;
 type Result<T> = std::result::Result<T, String>;
 fn num(n: impl ToString) -> N {
     n.to_string().parse().unwrap()
 }
-fn integer(n: &N) -> Result<i64> {
+/// The integer part of a number, or the nearest one that fits.
+fn integer(n: &N) -> i64 {
     n.rescale(0)
         .to_string()
         .parse()
-        .map_err(|_| "integer out of range".into())
+        .unwrap_or(if n.is_negative() { i64::MIN } else { i64::MAX })
 }
 fn arithmetic(e: bu_num::Error) -> String {
     match e {
@@ -42,7 +44,11 @@ struct Scope {
 }
 enum Location {
     Scalar(usize, String),
-    Element(Array, i64),
+    Element(Array, i64, String),
+}
+enum Value {
+    Number(N),
+    Array(Array),
 }
 enum Flow {
     Next,
@@ -69,6 +75,8 @@ struct Machine {
     strict: bool,
     warn: bool,
     halt: bool,
+    failed: bool,
+    lexer: parser::Lexer,
 }
 impl Machine {
     fn runtime(&self, kind: &str, message: &str) {
@@ -78,7 +86,7 @@ impl Machine {
         );
     }
     fn setting(&self, name: &str, n: &N, min: i64, max: i64) -> Result<i64> {
-        let value = integer(n)?;
+        let value = integer(n);
         let adjusted = value.clamp(min, max);
         if value != adjusted {
             let reason = if value < 0 {
@@ -112,29 +120,37 @@ impl Machine {
                 name.clone(),
             )),
             Expr::Index(name, i) => {
-                let index = integer(&self.eval(i)?)?;
-                if !(0..=DIM_MAX).contains(&index) {
-                    return Err("Array subscript out of bounds".into());
-                }
-                Ok(Location::Element(self.array(name), index))
+                let index = integer(&self.eval(i)?);
+                Ok(Location::Element(self.array(name), index, name.clone()))
             }
             _ => Err("invalid assignment".into()),
         }
     }
-    fn load(&self, l: &Location) -> N {
-        match l {
-            Location::Element(a, i) => a.borrow().get(i).cloned().unwrap_or_default(),
+    fn element(index: i64, name: &str) -> Result<()> {
+        if (0..=DIM_MAX).contains(&index) {
+            Ok(())
+        } else {
+            Err(format!("Array {name} subscript out of bounds."))
+        }
+    }
+    fn load(&self, l: &Location) -> Result<N> {
+        Ok(match l {
+            Location::Element(a, i, name) => {
+                Self::element(*i, name)?;
+                a.borrow().get(i).cloned().unwrap_or_default()
+            }
             Location::Scalar(i, s) => match s.as_str() {
                 "ibase" => num(self.ibase),
                 "obase" => num(self.obase),
                 "scale" => num(self.scale),
                 _ => self.scopes[*i].vars.get(s).cloned().unwrap_or_default(),
             },
-        }
+        })
     }
     fn store(&mut self, l: Location, n: N) -> Result<()> {
         match l {
-            Location::Element(a, i) => {
+            Location::Element(a, i, name) => {
+                Self::element(i, &name)?;
                 a.borrow_mut().insert(i, n);
             }
             Location::Scalar(i, s) => match s.as_str() {
@@ -157,12 +173,20 @@ impl Machine {
             "-" => x.sub(&y),
             "*" => x.mul(&y, self.scale),
             "/" => x.div(&y, self.scale).map_err(arithmetic)?,
+            "%" if y.is_zero() => return Err("Modulo by zero".into()),
             "%" => x.rem(&y, self.scale).map_err(arithmetic)?,
             "^" => {
                 if y.scale() > 0 {
                     self.runtime("warning", "non-zero scale in exponent");
                 }
-                x.pow(integer(&y)?, self.scale).map_err(arithmetic)?
+                let exponent = integer(&y);
+                if exponent.unsigned_abs() > EXPONENT_MAX {
+                    return Err("exponent too large in raise".into());
+                }
+                if exponent < 0 && x.is_zero() {
+                    return Err("divide by zero".into());
+                }
+                x.pow(exponent, self.scale).map_err(arithmetic)?
             }
             _ => num(u8::from(match op {
                 "==" => x == y,
@@ -171,7 +195,6 @@ impl Machine {
                 ">" => x > y,
                 "<=" => x <= y,
                 ">=" => x >= y,
-                "&&" | "||" => !y.is_zero(),
                 _ => return Err("invalid operator".into()),
             })),
         })
@@ -179,20 +202,15 @@ impl Machine {
     fn eval(&mut self, e: &Expr) -> Result<N> {
         match e {
             Expr::Literal(s) => {
-                // Diagnostic offsets count the compact 0/1 instructions, or
-                // the literal opcode, digits and terminator for other constants.
-                self.address += if matches!(s.as_str(), "0" | "1") {
-                    1
-                } else {
-                    s.len() + 2
-                };
+                // Diagnostics name the offset in the program's code.
+                self.address += parser::constant_size(s);
                 N::from_bc(s, self.call_base.unwrap_or(self.ibase)).map_err(arithmetic)
             }
             Expr::Group(inner) => self.eval(inner),
             Expr::Var(_) | Expr::Index(..) => {
                 let l = self.locate(e)?;
                 self.address += 2;
-                Ok(self.load(&l))
+                self.load(&l)
             }
             Expr::Unary(op, arg, post) => match op.as_str() {
                 "-" => {
@@ -200,10 +218,18 @@ impl Machine {
                     self.address += 1;
                     Ok(N::default().sub(&n))
                 }
-                "!" => Ok(num(u8::from(self.eval(arg)?.is_zero()))),
+                "!" => {
+                    let n = self.eval(arg)?;
+                    self.address += 1;
+                    Ok(num(u8::from(n.is_zero())))
+                }
                 _ => {
                     let l = self.locate(arg)?;
-                    let x = self.load(&l);
+                    // An element's index is copied for the load and the store.
+                    let element = matches!(l, Location::Element(..));
+                    self.address += if element { 3 } else { 2 };
+                    let x = self.load(&l)?;
+                    self.address += 2 + usize::from(element && *post);
                     let y = if op == "++" {
                         x.add(&num(1))
                     } else {
@@ -215,25 +241,39 @@ impl Machine {
             },
             Expr::Binary(op, a, b) if parser::assignment(op) => {
                 let l = self.locate(a)?;
-                let x = self.load(&l);
-                let y = self.eval(b)?;
                 let v = if op == "=" {
-                    y
+                    self.eval(b)?
                 } else {
+                    self.address += if matches!(l, Location::Element(..)) {
+                        3
+                    } else {
+                        2
+                    };
+                    let x = self.load(&l)?;
+                    let y = self.eval(b)?;
+                    self.address += 1;
                     self.binary(&op[..1], x, y)?
                 };
                 self.address += 2;
                 self.store(l, v.clone())?;
                 Ok(v)
             }
+            Expr::Binary(op, a, b) if matches!(op.as_str(), "&&" | "||") => {
+                let x = !self.eval(a)?.is_zero();
+                let or = op == "||";
+                if x == or {
+                    self.address += 11 + parser::size(b);
+                    return Ok(num(u8::from(or)));
+                }
+                // The branches around the second operand take 11 bytes.
+                let before = if or { 3 } else { 5 };
+                self.address += before;
+                let y = !self.eval(b)?.is_zero();
+                self.address += 11 - before;
+                Ok(num(u8::from(y)))
+            }
             Expr::Binary(op, a, b) => {
                 let x = self.eval(a)?;
-                if op == "&&" && x.is_zero() {
-                    return Ok(num(0));
-                }
-                if op == "||" && !x.is_zero() {
-                    return Ok(num(1));
-                }
                 let y = self.eval(b)?;
                 self.address += 1;
                 self.binary(op, x, y)
@@ -242,28 +282,71 @@ impl Machine {
             _ => Err("expected a number".into()),
         }
     }
+    /// Check a call's arguments against the names and kinds of the parameters.
+    fn matching(&mut self, params: &[(&str, bool)], args: &[Expr]) -> Result<()> {
+        let wrong = || Err("Parameter number mismatch".into());
+        for (i, arg) in args.iter().rev().enumerate() {
+            self.address += 1;
+            let Some((name, array)) = params.len().checked_sub(i + 1).map(|i| params[i]) else {
+                return wrong();
+            };
+            if array != matches!(arg, Expr::Array(_)) {
+                self.runtime(
+                    "error",
+                    &if array {
+                        format!("Parameter type mismatch parameter {name}.")
+                    } else {
+                        // The reference has no name to give here.
+                        "Parameter type mismatch, parameter (null).".into()
+                    },
+                );
+                self.address += 1;
+                return wrong();
+            }
+        }
+        self.address += 1;
+        if params.len() == args.len() {
+            Ok(())
+        } else {
+            wrong()
+        }
+    }
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<N> {
         if let Some(f) = self.functions.get(name).cloned() {
-            if f.params.len() != args.len() {
-                return Err("Parameter number mismatch".into());
+            let mut values = vec![];
+            for arg in args {
+                values.push(match arg {
+                    Expr::Array(s) => {
+                        self.address += 3;
+                        Value::Array(self.array(s))
+                    }
+                    e => Value::Number(self.eval(e)?),
+                });
             }
+            self.address += 2;
+            // Arguments are matched from the last to the first.
+            let kinds: Vec<_> = f
+                .params
+                .iter()
+                .map(|p| (p.name.as_str(), p.array))
+                .collect();
+            self.matching(&kinds, args)?;
             let mut frame = Scope::default();
-            for (p, arg) in f.params.iter().zip(args) {
-                if p.array {
-                    let Expr::Array(s) = arg else {
-                        return Err("expected array".into());
-                    };
-                    let a = self.array(s);
-                    frame.arrays.insert(
-                        p.name.clone(),
-                        if p.reference {
-                            a
-                        } else {
-                            Rc::new(RefCell::new(a.borrow().clone()))
-                        },
-                    );
-                } else {
-                    frame.vars.insert(p.name.clone(), self.eval(arg)?);
+            for (p, value) in f.params.iter().zip(values) {
+                match value {
+                    Value::Array(a) => {
+                        frame.arrays.insert(
+                            p.name.clone(),
+                            if p.reference {
+                                a
+                            } else {
+                                Rc::new(RefCell::new(a.borrow().clone()))
+                            },
+                        );
+                    }
+                    Value::Number(n) => {
+                        frame.vars.insert(p.name.clone(), n);
+                    }
                 }
             }
             for p in &f.locals {
@@ -276,11 +359,11 @@ impl Machine {
             self.scopes.push(frame);
             let base = self.call_base.replace(self.ibase);
             let caller = std::mem::replace(&mut self.function, name.into());
-            let offset = std::mem::take(&mut self.address);
+            let after = self.address;
             let flow = self.list(&f.body);
             if flow.is_ok() {
                 self.function = caller;
-                self.address = offset + 3 + args.len();
+                self.address = after;
             }
             self.call_base = base;
             self.scopes.pop();
@@ -293,10 +376,16 @@ impl Machine {
                 _ => Ok(N::default()),
             };
         }
-        let v = args
-            .iter()
-            .map(|e| self.eval(e))
-            .collect::<Result<Vec<_>>>()?;
+        let mut v = vec![];
+        for arg in args {
+            v.push(match arg {
+                Expr::Array(_) => {
+                    self.address += 3;
+                    N::default()
+                }
+                e => self.eval(e)?,
+            });
+        }
         self.address += 2;
         match (name, v.as_slice()) {
             ("random", []) => {
@@ -337,7 +426,11 @@ impl Machine {
                 .max(x.scale()))),
             ("scale", [x]) => Ok(num(x.scale())),
             ("sqrt", [x]) => x.sqrt(self.scale).map_err(arithmetic),
-            _ if self.math => math::evaluate(name, &v, self.scale, &mut self.period),
+            ("s" | "c" | "a" | "l" | "e" | "j", _) if self.math => {
+                let kinds = [("x", false); 2];
+                self.matching(&kinds[..1 + usize::from(name == "j")], args)?;
+                math::evaluate(name, &v, self.scale, &mut self.period)
+            }
             _ => Err(format!("Function {name} not defined.")),
         }
     }
@@ -348,15 +441,16 @@ impl Machine {
             1 | 2 => 68,
             v => v - 2,
         };
-        let mut out = io::stdout().lock();
+        let mut out = Vec::with_capacity(raw.len());
         for &b in raw.as_bytes() {
             if self.column >= width {
-                let _ = out.write_all(b"\\\n");
+                out.extend(b"\\\n");
                 self.column = 0;
             }
-            let _ = out.write_all(&[b]);
+            out.push(b);
             self.column += 1;
         }
+        self.output(&out);
         self.scopes[0].vars.insert("last".into(), n);
         Ok(())
     }
@@ -369,9 +463,27 @@ impl Machine {
                 self.column += 1;
             }
         }
-        let _ = io::stdout().write_all(&bytes);
+        self.output(&bytes);
     }
-    fn list(&mut self, body: &[Stmt]) -> Result<Flow> {
+    /// A failed write ends the run.
+    fn output(&mut self, bytes: &[u8]) {
+        if self.failed {
+            return;
+        }
+        if let Err(e) = io::stdout().write_all(bytes) {
+            self.write_failed(&e);
+        }
+    }
+    fn write_failed(&mut self, error: &io::Error) {
+        // The reference names dc, which shares its output code.
+        eprintln!(
+            "dc: could not write output file: {}",
+            bu_diag::file_error(error)
+        );
+        self.failed = true;
+        self.halt = true;
+    }
+    fn list(&mut self, body: &[Step]) -> Result<Flow> {
         for stmt in body {
             let flow = self.execute(stmt)?;
             if self.halt {
@@ -383,8 +495,9 @@ impl Machine {
         }
         Ok(Flow::Next)
     }
-    fn execute(&mut self, s: &Stmt) -> Result<Flow> {
-        match s {
+    fn execute(&mut self, step: &Step) -> Result<Flow> {
+        self.address = step.at;
+        match &step.stmt {
             Stmt::Block(v) => return self.list(v),
             Stmt::If(cond, body, alt) => {
                 if !self.eval(cond)?.is_zero() {
@@ -399,7 +512,8 @@ impl Machine {
                     self.eval(e)?;
                 }
                 loop {
-                    if let Some(e) = cond {
+                    if let Some((at, e)) = cond {
+                        self.address = *at;
                         if self.eval(e)?.is_zero() {
                             break;
                         }
@@ -409,7 +523,8 @@ impl Machine {
                         Flow::Next | Flow::Continue => (),
                         other => return Ok(other),
                     }
-                    if let Some(e) = step {
+                    if let Some((at, e)) = step {
+                        self.address = *at;
                         self.eval(e)?;
                     }
                 }
@@ -431,7 +546,9 @@ impl Machine {
                     "BC_BASE_MAX     = 2147483647\n\
 BC_DIM_MAX      = {DIM_MAX}\n\
 BC_SCALE_MAX    = 2147483647\n\
-BC_STRING_MAX   = 2147483647\n"
+BC_STRING_MAX   = 2147483647\n\
+MAX Exponent    = 9223372036854775807\n\
+Number of vars  = 32767\n"
                 )),
                 "warranty" => self.text("Wonderland bc is supplied without warranty.\n"),
                 _ => unreachable!(),
@@ -439,9 +556,11 @@ BC_STRING_MAX   = 2147483647\n"
             Stmt::Print(items) => {
                 for e in items {
                     if let Expr::Text(s) = e {
+                        self.address += parser::size(e);
                         self.text(&escaped(s))
                     } else {
                         let n = self.eval(e)?;
+                        self.address += 1;
                         self.display(n)?
                     }
                 }
@@ -462,6 +581,18 @@ BC_STRING_MAX   = 2147483647\n"
         }
         Ok(Flow::Next)
     }
+    fn report(label: &OsStr, row: usize, msg: &str) {
+        let mut err = io::stderr().lock();
+        let _ = err.write_all(if label == "-" {
+            b"(standard_in)"
+        } else {
+            label.as_bytes()
+        });
+        let _ = writeln!(err, " {row}: {msg}");
+    }
+    /// Run a file's statements. The files and then standard input are one
+    /// program, so that statements may begin in one and end in the next. True
+    /// means that the run is over.
     fn file(&mut self, path: &OsStr) -> Result<bool> {
         let Ok(mut f) = bu_io::input(path) else {
             let mut err = io::stderr().lock();
@@ -471,105 +602,98 @@ BC_STRING_MAX   = 2147483647\n"
             self.unavailable = true;
             return Ok(true);
         };
-        let label = if path == "-" {
-            b"(standard_in)".as_slice()
-        } else {
-            path.as_bytes()
-        };
-        let report = |row: usize, msg: &str| {
-            let mut err = io::stderr().lock();
-            let _ = err.write_all(label);
-            let _ = writeln!(err, " {row}: {msg}");
-        };
-        let mut lexer = parser::Lexer::default();
-        let mut illegal_list = false;
         let mut line = Vec::new();
         let mut number = 0;
         loop {
             line.clear();
             if f.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
-                break;
+                // A quote that nothing closes is no token. Read what follows
+                // it again.
+                let Some((row, rest)) = self.lexer.string.take() else {
+                    break;
+                };
+                self.lexer.illegal.push((row, b'"'));
+                number = row - 1;
+                f = Box::new(io::Cursor::new(
+                    rest.chars().map(|c| c as u8).collect::<Vec<_>>(),
+                ));
+                continue;
             }
             number += 1;
-            let complete = lexer.line(&line, self.strict);
-            for b in lexer.illegal.drain(..) {
-                illegal_list = true;
-                report(number, &format!("illegal character: \\{b:03o}"));
-            }
-            if !complete {
-                continue;
-            }
-            let tokens = std::mem::take(&mut lexer.tokens);
-            if std::mem::take(&mut illegal_list) {
-                continue;
-            }
-            if tokens.iter().any(|s| s == "quit") {
-                return Ok(true);
-            }
-            // A definition ends at its closing brace. Ordinary statement
-            // lists still require a newline, even at end of input.
-            if !line.ends_with(b"\n")
-                && !tokens.is_empty()
-                && !matches!(&tokens[..], [first, .., last] if first == "define" && last == "}")
-            {
-                report(number, "syntax error");
-                break;
-            }
-            if self.strict || self.warn {
-                let mut rejected = false;
-                for (i, word) in tokens.iter().enumerate() {
-                    if word == "#" {
-                        report(number, "illegal character: #");
-                        rejected = true;
-                        continue;
-                    }
-                    if let Some(msg) = parser::extension(&tokens, i) {
-                        let row = number
-                            + usize::from(
-                                word == "!"
-                                    || msg == "comparison in expression"
-                                    || i + 1 == tokens.len() && msg.starts_with("multiple letter"),
-                            );
-                        if self.strict {
-                            report(row, &format!("Error: {msg}"));
-                            rejected = true;
-                            continue;
-                        }
-                        report(row, &format!("(Warning) {msg}"));
-                    }
+            if self.lexer.line(&line, number, self.strict) {
+                // A definition ends at its closing brace. Other statements
+                // need the end of a line, which the next file may hold.
+                let ends = line.ends_with(b"\n");
+                if (ends || self.definition()) && self.transaction(path, number + 1)? {
+                    return Ok(true);
                 }
-                if rejected {
-                    continue;
-                }
-            }
-            self.address = 0;
-            self.function = "(main)".into();
-            match parser::parse(&tokens) {
-                Err(msg) => {
-                    // A bad auto declaration leaves the closing brace unmatched.
-                    if msg == "syntax error"
-                        && tokens.iter().any(|t| t == "auto")
-                        && tokens.last().is_some_and(|t| t == "}")
-                    {
-                        report(number, &msg);
-                    }
-                    let row = number + usize::from(tokens.last().is_some_and(|t| t == "read"));
-                    report(row, &msg);
-                }
-                Ok(body) => match self.list(&body) {
-                    Ok(Flow::Halt) => return Ok(true),
-                    Err(msg) => self.runtime("error", &msg),
-                    Ok(Flow::Return(_)) => report(number + 1, "Return outside of a function."),
-                    Ok(Flow::Break) => report(number, "Break outside a for/while"),
-                    Ok(Flow::Continue) => report(number, "Continue outside a for"),
-                    _ => (),
-                },
             }
         }
-        if !lexer.tokens.is_empty() {
-            report(number, "syntax error")
+        if std::mem::take(&mut self.lexer.comment) {
+            eprintln!("EOF encountered in a comment.");
         }
         Ok(false)
+    }
+    fn definition(&self) -> bool {
+        matches!(&self.lexer.tokens[..], [first, .., last] if first == "define" && last == "}")
+    }
+    /// Run the statements read so far, whose end counts for line `end`.
+    fn transaction(&mut self, path: &OsStr, end: usize) -> Result<bool> {
+        let lexer = std::mem::take(&mut self.lexer);
+        for &(row, b) in &lexer.illegal {
+            let shown = match b {
+                0..=31 => format!("^{}", char::from(b + 64)),
+                32..=126 => char::from(b).into(),
+                _ => format!("\\{b:03o}"),
+            };
+            Self::report(path, row, &format!("illegal character: {shown}"));
+        }
+        if lexer.tokens.iter().any(|s| s == "quit") {
+            return Ok(true);
+        }
+        let functions = &self.functions;
+        let (notes, body) = parser::parse(&lexer, end, &|name| {
+            functions.get(name).is_some_and(|f| f.void)
+        });
+        let mut stop = !lexer.illegal.is_empty();
+        for note in notes {
+            let message = note.message;
+            if !note.extension {
+                stop = true;
+                Self::report(path, note.row, &message);
+            } else if self.strict {
+                stop = true;
+                Self::report(path, note.row, &format!("Error: {message}"));
+            } else if self.warn {
+                Self::report(path, note.row, &format!("(Warning) {message}"));
+            }
+        }
+        if stop {
+            return Ok(false);
+        }
+        self.address = 0;
+        self.function = "(main)".into();
+        match self.list(&body) {
+            Ok(Flow::Halt) => return Ok(true),
+            Err(msg) => self.runtime("error", &msg),
+            _ => (),
+        }
+        Ok(false)
+    }
+    /// Report what is left when the program ends within a line or a statement.
+    fn unfinished(&mut self) {
+        if self.lexer.tokens.is_empty() && self.lexer.illegal.is_empty() {
+            return;
+        }
+        let tokens = self.lexer.tokens.len();
+        self.lexer.tokens.push(String::new());
+        self.lexer.rows.push(1);
+        // The empty token fits nowhere, so nothing runs.
+        if tokens == 0 {
+            self.lexer.tokens.clear();
+            self.lexer.rows.clear();
+        }
+        let _ = self.transaction("-".as_ref(), 1);
     }
 }
 fn escaped(s: &str) -> String {
@@ -664,11 +788,18 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
     }
     for path in opts.operands {
         if m.file(path)? {
-            return Ok(u8::from(m.unavailable).into());
+            return Ok(u8::from(m.unavailable || m.failed).into());
         }
     }
-    m.file("-".as_ref())?;
-    Ok(ExitCode::SUCCESS)
+    if !m.file("-".as_ref())? {
+        m.unfinished();
+    }
+    if !m.failed {
+        if let Err(e) = io::stdout().flush() {
+            m.write_failed(&e);
+        }
+    }
+    Ok(u8::from(m.failed).into())
 }
 const HELP: &str = "Usage: bc [OPTIONS] [FILE]...
 Evaluate calculator statements in each file and then on standard input.

@@ -13,8 +13,8 @@ Debian's package can differ. The 595 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 530 | Debian stable's version, in every recorded case |
-| 29 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 539 | Debian stable's version, in every recorded case |
+| 20 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 19 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 126 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 127 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -49,10 +49,8 @@ the one that these cases were run from.
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 31 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 134 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 119 | `cmp diff diff3 sdiff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 85 | `patch` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 1 | `patch` |
-| [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.08.2 | 1.07.1 | unknown (Homebrew) | 50 | `bc dc` |
-| [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 3 | `bc dc` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 86 | `patch` |
+| [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 80 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 57 | `m4` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.26 | 2.21 | unknown (Homebrew) | 6 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
@@ -71,8 +69,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 110 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 92 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2 | 53 | `ex vi view` |
-| [Vim](https://github.com/vim/vim/tags) | 9.0.1378 | 9.1.1230 | xxd 2:9.0.1378-2+deb12u2 | 12 | `xxd` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 88 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 117 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 38 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 5 | `hexedit` |
@@ -128,8 +125,7 @@ the one that these cases were run from.
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 4 | `ipcalc` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 3 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 4 | `sendmail` |
-| [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 224 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strip` |
-| [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.40 | 2.44 | binutils 2.40-2 | 6 | `strings` |
+| [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 230 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 96 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck.ext2 logsave lsattr mke2fs mkfs-ext2 mkfs.ext2 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 65 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
 | [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 3 | `partprobe` |
@@ -137,9 +133,7 @@ the one that these cases were run from.
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 4 | `lspci` |
 | [usbutils](https://www.kernel.org/pub/linux/utils/usb/usbutils/) | 018 | same | usbutils 1:018-2 | 5 | `lsusb` |
-| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 51 | `captoinfo clear infocmp infotocap tabs tic toe tput tset` |
-| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.4 | 6.5+20250216 | ncurses-bin 6.4-4 | 6 | `reset tput tset` |
-| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.6 | 6.5+20250216 | unknown (Homebrew) | 18 | `clear tput` |
+| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 75 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
 | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | same | kbd 2.7.1-2 | 147 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 2 | `fbset` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
@@ -161,13 +155,10 @@ cases are to be captured again from Debian stable's.
 | Program | Versions, with the cases from each | Debian 13 | Note |
 |---|---|---|---|
 | `awk` | GNU Awk 5.4.2 (14), GNU Awk 5.2.1 (2) | 5.2.1 |  |
-| `bc` | GNU bc 1.08.2 (27), GNU bc 1.07.1 (1) | 1.07.1 |  |
 | `bits` | util-linux 2.42.4 (5) | 2.41.5 |  |
 | `chsh` | shadow-utils 4.17.5 (2), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
-| `clear` | GNU ncurses 6.5+20250216 (5), GNU ncurses 6.6 (3) | 6.5+20250216 |  |
 | `column` | util-linux 2.38.1 (15) | 2.41.5 |  |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run. |
-| `dc` | GNU bc 1.08.2 (23), GNU bc 1.07.1 (2) | 1.07.1 |  |
 | `dos2unix` | dos2unix 7.4.3 (10) | 7.5.2 |  |
 | `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) | 5.2.1 |  |
 | `getconf` | GNU C Library 2.36 (6) | 2.41 |  |
@@ -175,20 +166,14 @@ cases are to be captured again from Debian stable's.
 | `halt` | sysvinit 3.06 (2) | 3.14 |  |
 | `hd` | util-linux 2.38.1 (5) | 2.41.5 |  |
 | `hexdump` | util-linux 2.38.1 (7) | 2.41.5 |  |
-| `patch` | GNU patch 2.7.6 (85), GNU patch 2.8 (1) | 2.8 |  |
 | `poweroff` | sysvinit 3.06 (1) | 3.14 |  |
 | `reboot` | sysvinit 3.06 (2) | 3.14 |  |
-| `reset` | GNU ncurses 6.4 (1) | 6.5+20250216 |  |
 | `rev` | util-linux 2.38.1 (5) | 2.41.5 |  |
 | `runlevel` | sysvinit 3.06 (3) | 3.14 |  |
 | `shutdown` | sysvinit 3.06 (5) | 3.14 |  |
-| `strings` | GNU Binutils 2.40 (6) | 2.44 |  |
-| `tput` | GNU ncurses 6.6 (15), GNU ncurses 6.4 (3), GNU ncurses 6.5+20250216 (1) | 6.5+20250216 |  |
 | `tree` | tree 2.3.2 (7) | 2.2.1 |  |
-| `tset` | GNU ncurses 6.4 (2), GNU ncurses 6.5+20250216 (1) | 6.5+20250216 |  |
 | `unix2dos` | dos2unix 7.4.3 (10) | 7.5.2 |  |
 | `which` | GNU which 2.26 (6) | 2.21 | Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils. |
-| `xxd` | Vim 9.0.1378 (12) | 9.1.1230 |  |
 
 ## Commands that Debian stable does not have
 
@@ -255,9 +240,9 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `telinit` | FreeBSD | 1 | unknown | No record says. |
 | `telinit` | Linux | 1 | unknown | No record says. |
 | `telinit` | macOS | 1 | unknown | No record says. |
-| `tset` | FreeBSD | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. The other cases came from 6.4. |
-| `tset` | Linux | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. The other cases came from 6.4. |
-| `tset` | macOS | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. The other cases came from 6.4. |
+| `tset` | FreeBSD | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. |
+| `tset` | Linux | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. |
+| `tset` | macOS | 1 | ncurses-bin 6.5+20250216-2 | The original, in a Linux container. |
 | `uname` | Linux | 2 | unknown | No record says. |
 | `utmpdump` | x86-64 | 1 | util-linux 2.38.1-5+deb12u3 | The original on x86-64, where a record is shorter. |
 | `xzcmp` | FreeBSD | 6 | unknown | The original's output with the system's own name for a pipe. |
@@ -293,6 +278,7 @@ written by hand.
 | `mpstat` | sysstat 12.7.5 | 1 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 0 | `minsane foreground` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
+| `patch` | GNU patch 2.8 | 86 | `ed` |
 | `pgrep` | procps 4.0.4 | 8 | `namespace environment` |
 | `pidof` | sysvinit 3.14 | 9 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 1 | `usage` |
@@ -381,12 +367,12 @@ commands, not cases.
 | `bu-crc` | GNU Coreutils 9.7 (1) |
 | `bu-cron` | cron 3.0pl1 (1) |
 | `bu-crypt` | whois 5.6.3 (2) |
-| `bu-diff` | GNU Diffutils 3.10 (13), GNU patch 2.8.1 (3) |
+| `bu-diff` | GNU Diffutils 3.10 (13), GNU patch 2.8 (3) |
 | `bu-fmt` | GNU Coreutils 9.7 (9) |
 | `bu-hash` | GNU Coreutils 9.7 (10) |
 | `bu-human` | GNU Coreutils 9.7 (21) |
 | `bu-locale` | GNU Coreutils 9.7 (2) |
-| `bu-num` | GNU Coreutils 9.7 (1), GNU bc 1.08.2 (4) |
+| `bu-num` | GNU Coreutils 9.7 (1), GNU bc 1.07.1 (4) |
 | `bu-opt` | GNU Coreutils 9.7 (14) |
 | `bu-pcre` | GNU Grep 3.11 (26) |
 | `bu-quote` | GNU Coreutils 9.7 (7) |
