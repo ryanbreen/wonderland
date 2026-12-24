@@ -167,7 +167,7 @@ impl Runner<'_> {
         if let Some(class) = &self.class {
             p.env("CLASS", OsStr::from_bytes(class));
         }
-        for (key, value) in &s.stanza.options {
+        for (key, value) in s.stanza.options() {
             let letters = key.iter().filter_map(|b| match b {
                 b'-' | b'_' => Some(b'_'),
                 b if b.is_ascii_alphanumeric() => Some(b.to_ascii_uppercase()),
@@ -269,7 +269,7 @@ impl Runner<'_> {
             (false, true) => ([b"down", b"pre-down"], "pre-down"),
             (false, false) => ([b"post-down"; 2], "post-down"),
         };
-        for (name, text) in &s.stanza.hooks {
+        for (name, text) in s.stanza.hooks() {
             if !names.contains(&&name[..]) {
                 continue;
             }
@@ -380,7 +380,9 @@ impl Runner<'_> {
                 }
                 // A command without messages may fail: ::1 can be there.
                 let end = text.trim_ascii_end();
-                let quiet = end.ends_with(b"|| true") || end.ends_with(b"2>/dev/null");
+                // One that sysctl refuses leaves the kernel's setting.
+                let sysctl = text.windows(7).any(|w| w == b"sysctl ");
+                let quiet = sysctl || end.ends_with(b"|| true") || end.ends_with(b"2>/dev/null");
                 if !self.net.fixture() && (self.net.netlink() || native.is_empty()) {
                     return self.shell(&text, s, phase) || quiet;
                 }
@@ -657,8 +659,71 @@ impl Runner<'_> {
             .collect()
     }
 
-    fn known(&self, logical: &[u8]) -> bool {
+    fn defined(&self, logical: &[u8]) -> bool {
         self.config.named(logical).next().is_some()
+    }
+    /// Whether an interface or a mapping of the file has this name.
+    fn known(&self, name: &[u8]) -> bool {
+        let mut patterns = self.config.mappings.iter().flat_map(|m| &m.patterns);
+        self.defined(name) || patterns.any(|p| glob(p, name))
+    }
+    /// The logical name that the mappings give an interface.
+    fn logical(&self, dev: &[u8], given: Option<&[u8]>) -> Option<Vec<u8>> {
+        let mut logical = given.unwrap_or(dev).to_vec();
+        for mapping in &self.config.mappings {
+            if self.mappings && mapping.patterns.iter().any(|p| glob(p, &logical)) {
+                logical = self.map(mapping, dev)?;
+            }
+        }
+        Some(logical)
+    }
+    /// The stanzas of an interface, with the options of the command line and
+    /// the values that the file leaves out.
+    fn whole(&self, logical: &[u8]) -> Vec<Stanza> {
+        let stanzas = self.config.named(logical);
+        stanzas.map(|s| complete(s, &self.options)).collect()
+    }
+    /// Write the options of an interface as the file and the defaults give them.
+    pub fn show(&self, dev: &[u8], given: Option<&[u8]>, out: &mut dyn Write) -> Result<bool> {
+        let own = given.unwrap_or(dev);
+        if !self.known(own) {
+            self.say(&[b"unknown interface ", own]);
+            return Ok(false);
+        }
+        let Some(logical) = self.logical(dev, given) else {
+            return Ok(false);
+        };
+        let stanzas = self.whole(&logical);
+        if self.mappings && stanzas.is_empty() {
+            self.say(&[b"unknown interface ", dev]);
+            return Ok(false);
+        }
+        for s in stanzas.iter().filter(|_| self.verbose) {
+            let text = b"querying interface ";
+            self.say(&[text, dev, b"=", &logical, b" (", &s.family, b")"]);
+        }
+        for (name, value) in stanzas.iter().flat_map(|s| &s.lines) {
+            out.write_all(&[&name[..], b": ", value, b"\n"].concat())?;
+        }
+        Ok(true)
+    }
+    /// Write the names that the file knows.
+    pub fn show_name(&self, dev: &[u8], given: Option<&[u8]>, out: &mut dyn Write) -> Result<bool> {
+        let own = given.unwrap_or(dev);
+        if !self.known(own) {
+            self.say(&[b"unknown interface ", own]);
+            return Ok(false);
+        }
+        out.write_all(&[dev, b"\n"].concat())?;
+        Ok(true)
+    }
+    /// Write what is recorded for an interface.
+    pub fn show_state(&self, dev: &[u8], out: &mut dyn Write) -> Result<bool> {
+        let Some(logical) = Some(dev).filter(|d| plain(d)).and_then(|d| self.state(d)) else {
+            return Ok(false);
+        };
+        out.write_all(&[dev, b"=", &logical, b"\n"].concat())?;
+        Ok(true)
     }
     fn busy(&self, dev: &[u8]) -> Option<String> {
         let own = self.held.iter().find(|h| h.0 == dev);
@@ -673,18 +738,14 @@ impl Runner<'_> {
         if self.stopped() {
             return false;
         }
-        if !plain(dev) && !dev.is_empty() {
-            self.say(&[b"interface name not supported: ", dev]);
+        let own = given.unwrap_or(dev);
+        let marked = !self.up && !dev.is_empty() && self.marker(dev).exists();
+        if dev.is_empty() || !(self.known(own) || marked) {
+            self.say(&[b"unknown interface ", own]);
             return false;
         }
-        let own = given.unwrap_or(dev);
-        let mapped = |name: &[u8]| {
-            let patterns = self.config.mappings.iter().flat_map(|m| &m.patterns);
-            given.is_none() && patterns.into_iter().any(|p| glob(p, name))
-        };
-        let marked = !self.up && !dev.is_empty() && self.marker(dev).exists();
-        if dev.is_empty() || !(self.known(own) || mapped(own) || marked) {
-            self.say(&[b"unknown interface ", own]);
+        if !plain(dev) {
+            self.say(&[b"interface name not supported: ", dev]);
             return false;
         }
         if let Some(phase) = self.busy(dev) {
@@ -699,7 +760,7 @@ impl Runner<'_> {
             .filter(|_| self.up && (self.force || self.state(dev).is_none()));
         if let Some((parent, _)) = parent.filter(|p| self.busy(p.0).is_none()) {
             let allowed = |names: &Vec<Vec<u8>>| names.iter().any(|n| n == parent);
-            let wanted = self.known(parent)
+            let wanted = self.defined(parent)
                 && !self.excludes(parent)
                 && self.state(parent).is_none()
                 && self.only.as_ref().is_none_or(allowed);
@@ -747,36 +808,18 @@ impl Runner<'_> {
         let mut logical = given.unwrap_or(dev).to_vec();
         if !self.up {
             logical = state.clone().unwrap_or(logical);
-        } else if self.mappings && given.is_none() {
-            for index in 0..self.config.mappings.len() {
-                let mapping = &self.config.mappings[index];
-                if mapping.patterns.iter().any(|p| glob(p, &logical)) {
-                    match self.map(mapping, dev) {
-                        Some(name) => logical = name,
-                        None => return false,
-                    }
-                }
+        } else {
+            match self.logical(dev, given) {
+                Some(name) => logical = name,
+                None => return false,
             }
         }
-        let mut stanzas: Vec<_> = self.config.named(&logical).cloned().collect();
+        let stanzas = self.whole(&logical);
         if stanzas.is_empty() {
             if !self.force {
                 self.say(&[b"ignoring unknown interface ", dev, b"=", &logical]);
             }
             return self.save(marker.as_ref(), dev, None);
-        }
-        for stanza in &mut stanzas {
-            for (name, value) in &self.options {
-                match std::str::from_utf8(name) {
-                    _ if value.is_empty() => {}
-                    Ok("pre-up" | "up" | "post-up" | "down" | "pre-down" | "post-down") => {
-                        stanza.add(name, value);
-                    }
-                    Ok(name) => stanza.set(name, value),
-                    Err(_) => {}
-                }
-            }
-            *stanza = complete(stanza);
         }
         if !self.up {
             // The VLANs on a device go down before it.
@@ -785,7 +828,7 @@ impl Runner<'_> {
                 if self.excludes(&child) || stays.any(|p| glob(p, &child)) {
                     continue;
                 }
-                let known = self.state(&child).is_some_and(|l| self.known(&l));
+                let known = self.state(&child).is_some_and(|l| self.defined(&l));
                 if known && vlan(&child, &self.net.root).is_some_and(|v| v.0 == dev) {
                     self.interface(&child, None, false);
                 }
@@ -985,10 +1028,10 @@ mod tests {
             stanza,
         };
         let runner = runner(&mut net);
-        let full = complete(&stanza);
+        let full = complete(&stanza, &[]);
         assert!(runner.hooks(&subject(&full), false));
         stanza.add(b"up", b"false");
-        let failing = complete(&stanza);
+        let failing = complete(&stanza, &[]);
         assert!(!runner.hooks(&subject(&failing), false));
     }
 
@@ -1003,13 +1046,18 @@ mod tests {
         fs::set_permissions(&new, fs::Permissions::from_mode(0o700)).unwrap();
         fs::rename(&new, &path).unwrap();
         let mapping = Mapping {
+            patterns: vec![b"off*".to_vec()],
             script: Some(path.as_os_str().as_bytes().to_vec()),
             input: b"key value\n".to_vec(),
-            ..Mapping::default()
         };
         let mut net = Net::open().unwrap();
-        let name = runner(&mut net).map(&mapping, b"d0");
+        let mut runner = runner(&mut net);
+        runner.config.mappings.push(mapping);
+        // A name from the command line can be one that a mapping has.
+        let name = runner.logical(b"d0", Some(b"office"));
+        let own = runner.logical(b"d0", None);
         fs::remove_file(&path).unwrap();
         assert_eq!(name.as_deref(), Some(&b"d0-value"[..]));
+        assert_eq!(own.as_deref(), Some(&b"d0"[..]));
     }
 }

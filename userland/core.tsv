@@ -198,6 +198,7 @@ iconv
 id
 ifconfig
 ifdown
+ifquery
 ifup
 inetd
 info

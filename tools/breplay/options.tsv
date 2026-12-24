@@ -19,6 +19,7 @@ arp	-a -n -d	-a,--display -n,--numeric -d:,--delete: -i:,--device: -e -s:,--set:
 netstat	-tulpn -r -i -s	-tulpn -r,--route -i,--interfaces -s,--statistics -t,--tcp -u,--udp -U,--udplite -S,--sctp -l,--listening -p,--programs -n,--numeric -a,--all -e,--extend -v,--verbose -c,--continuous -g,--groups -M,--masquerade -o,--timers -w,--raw -x,--unix -A:,--protocol: -W,--wide -4,--inet -6,--inet6 -F,--fib -C,--cache -N,--symbolic -Z -2 -f --numeric-hosts --numeric-ports --numeric-users
 ifup	-a -v	-a,--all -v,--verbose
 ifdown	-a -v	-a,--all -v,--verbose
+ifquery	--list --state	--list --state -a,--all --allow -v,--verbose
 # psh is measured by its language, so its daily names include traps, job control, and [[ ]].
 # Families of names in core.tsv that share one implementation.
 # Each #alias row gives the command, family, local mode, witness case, and exact argv.

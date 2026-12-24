@@ -24,7 +24,7 @@ grep egrep fgrep
 gzip gunzip uncompress zcat
 hexdump hd
 id groups logname whoami
-ifup ifdown
+ifup ifdown ifquery
 last lastb
 newgrp sg
 sudo sudoedit

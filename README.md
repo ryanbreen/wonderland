@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **583 commands.** 582 stand in for programs from 87 existing packages, and the other
+- **584 commands.** 583 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **484,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -121,7 +121,7 @@ the project's test tools and shared libraries.
 | **socat** | 1 | `socat` |
 | **tftp-hpa** | 2 | `tftp tftpd` |
 | **hostname** | 5 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
-| **ifupdown** | 2 | `ifdown ifup` |
+| **ifupdown** | 3 | `ifdown ifquery ifup` |
 | **ipcalc-ng** | 1 | `ipcalc` |
 | **NTPsec** | 1 | `ntpd` |
 | **rdate** | 1 | `rdate` |

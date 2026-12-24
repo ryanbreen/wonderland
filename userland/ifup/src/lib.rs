@@ -1,4 +1,4 @@
-//! ifup(8), ifdown(8), and interfaces(5).
+//! ifup(8), ifdown(8), ifquery(8), and interfaces(5).
 #![forbid(unsafe_code)]
 mod config;
 #[rustfmt::skip]
@@ -18,6 +18,15 @@ use std::{
     process::ExitCode,
 };
 
+/// What the program with this name does.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Task {
+    Up,
+    Down,
+    Query,
+}
+use Task::*;
+
 const OPTIONS: &[Spec] = &[
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
@@ -26,28 +35,38 @@ const OPTIONS: &[Spec] = &[
     Spec::new("interfaces", Some('i'), Arg::Required),
     Spec::new("state-dir", None, Arg::Required),
     Spec::new("exclude", Some('X'), Arg::Required),
-    Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("verbose", Some('v'), Arg::Flag),
     Spec::new("option", Some('o'), Arg::Required),
     Spec::new("no-mappings", None, Arg::Flag),
     Spec::new("no-scripts", None, Arg::Flag),
     Spec::new("no-loopback", None, Arg::Flag),
-    Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("ignore-errors", None, Arg::Flag),
 ];
+const CHANGE: &[Spec] = &[
+    Spec::new("no-act", Some('n'), Arg::Flag),
+    Spec::new("force", Some('f'), Arg::Flag),
+];
+const QUERY: &[Spec] = &[
+    Spec::new("list", None, Arg::Flag),
+    Spec::new("state", None, Arg::Flag),
+];
+fn options(task: Task) -> Vec<Spec> {
+    [OPTIONS, if task == Query { QUERY } else { CHANGE }].concat()
+}
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
-    dispatch(true, env!("CARGO_PKG_VERSION"), args)
+    dispatch(Up, env!("CARGO_PKG_VERSION"), args)
 }
-fn help(up: bool) -> String {
-    let (cmd, verb, all, state) = match up {
-        true => ("ifup", "Configure", "\"auto\" interfaces", "configured"),
-        false => (
+fn help(task: Task) -> String {
+    let (cmd, verb, all, state) = match task {
+        Up => ("ifup", "Configure", "\"auto\" interfaces", "configured"),
+        Down => (
             "ifdown",
             "Deconfigure",
             "interfaces that are configured",
             "deconfigured",
         ),
+        Query => return QUERY_HELP.into(),
     };
     format!(
         "Usage: {cmd} [OPTION]... -a | IFACE[=LOGICAL]...
@@ -72,10 +91,37 @@ fn help(up: bool) -> String {
   -V, --version          show the version"
     )
 }
-pub fn dispatch(up: bool, version: &str, args: impl Iterator<Item = OsString>) -> ExitCode {
-    let cmd = if up { "ifup" } else { "ifdown" };
-    entry(cmd, version, &help(up), args, |net, args, out| {
-        run(net, args, out, up, cmd, version)
+const QUERY_HELP: &str = "Usage: ifquery [OPTION]... IFACE[=LOGICAL]...
+       ifquery [OPTION]... --list [IFACE]...
+       ifquery [OPTION]... --state [IFACE]...
+Show what /etc/network/interfaces says about network interfaces, or which of
+them are configured.
+
+      --list             the names of the \"auto\" interfaces, or of each IFACE
+                           that the file has
+      --state            what is configured, each as IFACE=LOGICAL
+  -a, --all              the same as no IFACE, for --list and --state
+      --allow CLASS      only interfaces of an \"allow-CLASS\" line
+  -i, --interfaces FILE  read FILE in place of /etc/network/interfaces
+      --state-dir DIR    read from DIR what is configured
+  -X, --exclude PATTERN  leave out interfaces that match PATTERN
+  -v, --verbose          name each stanza and mapping script that is used
+  -o, --option NAME=VALUE
+                         use VALUE for an option of the interfaces file
+      --no-mappings      do not look for mappings
+      --no-scripts       no effect here
+      --no-loopback      do not define lo when the file does not
+      --ignore-errors    no effect here
+  -h, --help             show this help
+  -V, --version          show the version";
+pub fn dispatch(task: Task, version: &str, args: impl Iterator<Item = OsString>) -> ExitCode {
+    let cmd = match task {
+        Up => "ifup",
+        Down => "ifdown",
+        Query => "ifquery",
+    };
+    entry(cmd, version, &help(task), args, |net, args, out| {
+        run(net, args, out, task, cmd, version)
     })
 }
 
@@ -83,10 +129,11 @@ fn run(
     net: &mut Net,
     args: Args,
     out: &mut dyn Write,
-    up: bool,
+    task: Task,
     cmd: &str,
     version: &str,
 ) -> Result<()> {
+    let up = task == Up;
     let wrong = |text: &[u8], hint: bool| {
         let hint = match hint {
             true => format!("{cmd}: Use --help for help\n"),
@@ -102,7 +149,7 @@ fn run(
         .map(|a| OsStr::from_bytes(a).to_owned())
         .collect();
     let parsed =
-        bu_opt::getopt_native(OPTIONS, &words).map_err(|text| wrong(text.as_bytes(), true))?;
+        bu_opt::getopt_native(&options(task), &words).map_err(|text| wrong(text.as_bytes(), true))?;
     let mut file = net.root.join("etc/network/interfaces");
     let mut runner = Runner {
         dir: net.root.join("run/network"),
@@ -125,10 +172,11 @@ fn run(
         told: Default::default(),
     };
     let (mut all, mut loopback, mut default) = (false, true, true);
+    let (mut list, mut state) = (false, false);
     for option in &parsed.options {
         let value = option.value.unwrap_or_default();
         match option.name {
-            "help" => return writeln!(out, "{}", help(up)),
+            "help" => return writeln!(out, "{}", help(task)),
             "version" => return writeln!(out, "{}", bu_diag::version_line(cmd, version)),
             "all" => all = true,
             "allow" => runner.class = Some(value.as_bytes().to_vec()),
@@ -141,6 +189,13 @@ fn run(
             "no-scripts" => runner.scripts = false,
             "no-loopback" => loopback = false,
             "force" => runner.force = true,
+            "list" => list = true,
+            // The original has no word for this pair in the one order, and
+            // takes the last in the other.
+            "state" if list => {
+                return Err(wrong(b"use either --list or --state", true));
+            }
+            "state" => state = true,
             "ignore-errors" => runner.ignore = true,
             _ => {
                 let bytes = value.as_bytes();
@@ -155,12 +210,29 @@ fn run(
             }
         }
     }
-    match (all, parsed.operands.is_empty()) {
+    let operands = parsed.operands.iter().map(|w| w.as_bytes().to_vec());
+    let operands: Vec<_> = operands.collect();
+    let stop = || refuse(Vec::new(), 1);
+    if state && (operands.is_empty() || !all) {
+        let mut names = operands;
+        if names.is_empty() {
+            names = runner.configured();
+        }
+        let mut worked = true;
+        for dev in &names {
+            worked &= runner.show_state(dev, out)?;
+        }
+        return worked.then_some(()).ok_or_else(stop);
+    }
+    match (all, operands.is_empty()) {
         (true, false) => {
             let text = b"either use the --all option, or specify interface(s), but not both";
             return Err(wrong(text, true));
         }
-        (false, true) => return Err(wrong(b"no interface(s) specified", true)),
+        (true, true) if task == Query && !list => {
+            return Err(wrong(b"--all needs --list or --state", true));
+        }
+        (false, true) if !list => return Err(wrong(b"no interface(s) specified", true)),
         _ => {}
     }
 
@@ -194,7 +266,7 @@ fn run(
         }
         runner.config.allow(b"auto", b"lo", true);
     }
-    if !runner.dry {
+    if !runner.dry && task != Query {
         if !runner.net.fixture() && !bu_sys::netcfg::supported() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -208,7 +280,6 @@ fn run(
         };
     }
 
-    let stop = || refuse(Vec::new(), 1);
     let renamed = runner.rename().map_err(|()| stop())?;
     let allow = runner.class.clone();
     let class = allow.clone().unwrap_or_else(|| b"auto".to_vec());
@@ -226,7 +297,9 @@ fn run(
         .is_some()
         .then(|| members.iter().map(|m| m.0.clone()).collect());
     let member = |dev: &[u8]| members.iter().any(|m| m.0 == dev);
+    let listed = list && operands.is_empty();
     let mut wanted = match (all, up) {
+        _ if listed => members.clone(),
         (true, true) => members.clone(),
         (true, false) => {
             let mut list = runner.configured();
@@ -236,15 +309,23 @@ fn run(
             });
             list.into_iter().map(|dev| (dev, None)).collect()
         }
-        _ => {
-            let words = parsed.operands.iter().map(|w| w.as_bytes().to_vec());
-            expand(&runner, &words.collect::<Vec<_>>())
-        }
+        _ => expand(&runner, &operands),
     };
     wanted.retain(|w| !runner.excludes(&w.0));
     let mut seen = std::collections::HashSet::new();
     wanted.retain(|w| seen.insert((w.0.clone(), w.1.clone().unwrap_or_else(|| w.0.clone()))));
     let mut worked = true;
+    if task == Query {
+        for (dev, logical) in &wanted {
+            let logical = logical.as_deref();
+            worked &= match list {
+                _ if allow.is_some() && !member(dev) => true,
+                true => runner.show_name(dev, logical, out)?,
+                false => runner.show(dev, logical, out)?,
+            };
+        }
+        return worked.then_some(()).ok_or_else(stop);
+    }
     if all {
         (runner.class, runner.all) = (Some(class), true);
         if !runner.everything(true) {
@@ -262,7 +343,7 @@ fn run(
             for (child, logical) in &members {
                 let on_it = vlan(child, &runner.net.root).is_some_and(|v| v.0 == *dev);
                 if on_it && !runner.excludes(child) {
-                    worked &= runner.interface(child, logical.as_deref(), false);
+                    worked &= runner.interface(child, logical.as_deref(), true);
                 }
             }
         }
@@ -280,8 +361,8 @@ mod tests {
 
     #[test]
     fn the_help_lists_every_option() {
-        for up in [true, false] {
-            assert_eq!(bu_opt::unlisted(OPTIONS, &help(up)), [""; 0]);
+        for task in [Up, Down, Query] {
+            assert_eq!(bu_opt::unlisted(&options(task), &help(task)), [""; 0]);
         }
     }
 }

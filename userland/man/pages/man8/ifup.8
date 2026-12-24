@@ -19,10 +19,8 @@ Each
 is the name of a device, and
 .I logical
 is the name of the stanzas to use for it.
-Without
-.IR logical ,
-a mapping of the file chooses the stanzas, or they have the name of the
-device.
+Without it, they have the name of the device.
+A mapping of the file whose pattern matches that name puts another in its place.
 All stanzas of that name are used, in the order of the file.
 .PP
 An
@@ -47,6 +45,9 @@ When nobody reads what ifup prints, it goes on, so the record stays right.
 .PP
 When a command fails, ifup stops with that interface, records that it is not
 configured, and goes on with the next one.
+What the commands before it did stays, as with the original.
+A setting that sysctl(8) refuses, such as an MTU that is too small for IPv6, has
+its message and does not stop the interface.
 .SH OPTIONS
 .TP
 .BR \-a ", " \-\-all
@@ -150,7 +151,7 @@ Interface names consist of letters, digits, and the characters
 _ . : \- + @ , %, because they become part of commands for the shell; bytes
 that are not ASCII are accepted too.
 The methods that interfaces(5) lists as not supported end with a message.
-The programs ifquery(8) and wpa_supplicant(8) have no counterpart here.
+The program wpa_supplicant(8) has no counterpart here.
 .PP
 The original takes a name such as br.prod for a VLAN too, and ifdown then
 deletes that device.
@@ -168,4 +169,4 @@ kernel's own requests, and DHCP is a service of the kernel.
 Other systems can only use
 .BR \-n .
 .SH SEE ALSO
-interfaces(5), ifdown(8), ip(8), run\-parts(8)
+interfaces(5), ifdown(8), ifquery(8), ip(8), run\-parts(8)

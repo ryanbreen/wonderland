@@ -119,6 +119,12 @@ class Record(unittest.TestCase):
         self.assertEqual(self.go(IFUP, text, "t0"), (0, ""))
         self.assertEqual(self.state(), ["t0=known"])
 
+    def test_a_setting_that_the_kernel_refuses(self):
+        # No interface can have an MTU of 1 for IPv6.
+        status, out = self.go(IFUP, "iface lo inet6 manual\n mtu 1\n", "lo")
+        self.assertIn("sysctl: ", out)
+        self.assertEqual((status, self.state()), (0, ["lo=lo"]))
+
     def test_a_list_that_cannot_be_written(self):
         # A directory is in the way.
         (self.work / "state/ifstate").mkdir()

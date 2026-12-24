@@ -17,40 +17,48 @@ const LINES: usize = 65536;
 pub struct Stanza {
     pub family: Vec<u8>,
     pub method: Vec<u8>,
-    /// Each option once, with the values of its repetitions on lines of their
-    /// own.
-    pub options: Vec<(Vec<u8>, Vec<u8>)>,
-    pub hooks: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The options and the commands, in their order. Each option is there once,
+    /// with the values of its repetitions on lines of their own.
+    pub lines: Vec<(Vec<u8>, Vec<u8>)>,
     /// The loopback interface that no file defines.
     pub implicit: bool,
 }
 impl Stanza {
     /// The first value of an option.
     pub fn option(&self, name: &str) -> Option<&[u8]> {
-        let (_, value) = self.options.iter().find(|o| o.0 == name.as_bytes())?;
+        let (_, value) = self.lines.iter().find(|o| o.0 == name.as_bytes())?;
         value.split(|b| *b == b'\n').next()
+    }
+    pub fn options(&self) -> impl Iterator<Item = &(Vec<u8>, Vec<u8>)> {
+        self.lines.iter().filter(|l| !hook(&l.0))
+    }
+    pub fn hooks(&self) -> impl Iterator<Item = &(Vec<u8>, Vec<u8>)> {
+        self.lines.iter().filter(|l| hook(&l.0))
     }
     /// Take an option or a command, after the ones that are there.
     pub fn add(&mut self, name: &[u8], value: &[u8]) {
-        let entry = (name.to_vec(), value.to_vec());
-        if matches!(
-            name,
-            b"pre-up" | b"up" | b"post-up" | b"down" | b"pre-down" | b"post-down"
-        ) {
-            self.hooks.push(entry);
-        } else if let Some((_, old)) = self.options.iter_mut().find(|o| o.0 == name) {
-            old.push(b'\n');
-            old.extend(value);
-        } else {
-            self.options.push(entry);
+        match self.lines.iter_mut().find(|o| o.0 == name) {
+            Some((_, old)) if !hook(name) => {
+                old.push(b'\n');
+                old.extend(value);
+            }
+            _ => self.lines.push((name.to_vec(), value.to_vec())),
         }
     }
-    /// Give an option this value alone.
+    /// Give an option this value alone, in its place.
     pub fn set(&mut self, name: &str, value: &[u8]) {
-        self.options.retain(|o| o.0 != name.as_bytes());
-        self.options
-            .push((name.as_bytes().to_vec(), value.to_vec()));
+        match self.lines.iter_mut().find(|o| o.0 == name.as_bytes()) {
+            Some((_, old)) => *old = value.to_vec(),
+            None => self.lines.push((name.as_bytes().to_vec(), value.to_vec())),
+        }
     }
+}
+/// Whether the value of an option is a command.
+pub fn hook(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"pre-up" | b"up" | b"post-up" | b"down" | b"pre-down" | b"post-down"
+    )
 }
 
 #[derive(Default)]
@@ -605,9 +613,10 @@ mod tests {
             (&first.family[..], &first.method[..]),
             (&b"inet"[..], &b"static"[..])
         );
-        assert_eq!(first.options, [(b"mtu".to_vec(), b"1\n2".to_vec())]);
+        let options: Vec<_> = first.options().collect();
+        assert_eq!(options, [&(b"mtu".to_vec(), b"1\n2".to_vec())]);
         assert_eq!(first.option("mtu"), Some(&b"1"[..]));
-        let hooks: Vec<_> = first.hooks.iter().map(|h| &h.1[..]).collect();
+        let hooks: Vec<_> = first.hooks().map(|h| &h.1[..]).collect();
         assert_eq!(hooks, [b"x", b"y"]);
         assert_eq!(config.class(b"auto").len(), 1);
         assert_eq!(config.class(b"hotplug").len(), 1);
