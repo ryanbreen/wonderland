@@ -1,0 +1,12 @@
+#: p.awk:1
+msgid "text"
+msgstr ""
+
+msgid "one\tfile"
+msgid_plural "%d files"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "\"\303\251\"\n"
+msgstr ""
+

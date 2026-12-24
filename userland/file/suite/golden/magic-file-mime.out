@@ -1,0 +1,8 @@
+pkg:   application/x-pkg; charset=binary
+pix:   application/octet-stream; charset=binary
+odd:   application/octet-stream; charset=binary
+entry: application/x-entry; charset=us-ascii
+mail:  text/plain; charset=us-ascii
+run:   text/plain; charset=us-ascii
+words: text/plain; charset=us-ascii
+bin:   application/octet-stream; charset=binary

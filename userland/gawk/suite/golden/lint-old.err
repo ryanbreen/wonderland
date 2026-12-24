@@ -1,0 +1,8 @@
+{prog}: cmd. line:1: warning: `function' is not supported in old awk
+{prog}: cmd. line:1: warning: `return' is not supported in old awk
+{prog}: cmd. line:1: warning: operator `^' is not supported in old awk
+{prog}: cmd. line:1: warning: `delete' is not supported in old awk
+{prog}: cmd. line:1: warning: `toupper' is not supported in old awk
+{prog}: cmd. line:1: warning: operator `**' is not supported in old awk
+{prog}: cmd. line:1: warning: old awk does not support the keyword `in' except after `for'
+{prog}: cmd. line:1: warning: `sub' is not supported in old awk
