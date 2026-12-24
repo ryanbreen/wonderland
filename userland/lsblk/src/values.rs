@@ -167,6 +167,12 @@ impl Cell {
         }
     }
 }
+/// How much of the file system is in use, to the nearest percent. Unlike df's, the size
+/// has the blocks that only the superuser can fill.
+fn share(used: u64, size: u64) -> Option<String> {
+    (size > 0).then(|| format!("{:.0}%", used as f64 * 100. / size as f64))
+}
+
 fn cell(value: impl Into<Vec<u8>>) -> Cell {
     Cell {
         text: value.into(),
@@ -281,12 +287,7 @@ impl Report<'_> {
             }
             "FSUSE%" => cell(
                 usage()
-                    .and_then(|s| {
-                        let used = u128::from(s.f_blocks.saturating_sub(s.f_bfree));
-                        let total = used + u128::from(s.f_bavail);
-                        // The reference rounds down, so 0% is possible.
-                        (total > 0).then(|| format!("{}%", used * 100 / total))
-                    })
+                    .and_then(|s| share(s.f_blocks.saturating_sub(s.f_bfree), s.f_blocks))
                     .unwrap_or_default(),
             ),
             "PTTYPE" | "PTUUID" => {
@@ -441,4 +442,16 @@ fn one_line(path: &std::ffi::OsStr) -> Vec<u8> {
         }
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    // What the reference printed for an ext4 file system of 56037 blocks with 40% of them
+    // reserved.
+    #[test]
+    fn the_share_in_use_is_of_all_blocks() {
+        for (used, share) in [(46, "0%"), (2646, "5%"), (13046, "23%"), (35146, "63%")] {
+            assert_eq!(super::share(used, 56037).as_deref(), Some(share));
+        }
+    }
 }

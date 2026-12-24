@@ -200,24 +200,28 @@ fn directory(dir: &Path) -> Result<Table> {
     table.sort();
     Ok(table)
 }
-fn partition(name: &[u8]) -> bool {
-    if name.starts_with(b"nvme") || name.starts_with(b"mmcblk") || name.starts_with(b"loop") {
-        name.contains(&b'p')
-            && !name.ends_with(b"loop")
-            && name.iter().rposition(|&v| v == b'p').is_some_and(|i| i > 3)
-    } else {
-        [b"sd", b"vd", b"hd"].iter().any(|s| name.starts_with(*s))
-            && name.last().is_some_and(u8::is_ascii_digit)
+/// The disk that `name` is a partition of, if there is such a disk: a partition has the
+/// name of its disk and a number, with a p between them where the disk's name ends in a
+/// digit too, as in sda1, nvme0n1p2, md127p1, and nbd0p1.
+fn disk_of(name: &[u8]) -> Option<&[u8]> {
+    let end = name.iter().rposition(|b| !b.is_ascii_digit())? + 1;
+    if end == name.len() {
+        return None;
     }
+    let disk = &name[..end];
+    match disk.strip_suffix(b"p") {
+        Some(short) if short.last().is_some_and(u8::is_ascii_digit) => Some(short),
+        _ => Some(disk),
+    }
+}
+/// Whether `name` is a partition of one of the devices listed with it. A name alone does
+/// not tell: a Xen guest can have an xvda1 that is a disk.
+pub(super) fn partition(name: &[u8], listed: impl Fn(&[u8]) -> bool) -> bool {
+    disk_of(name).is_some_and(listed)
 }
 /// Whether `name` is `disk` or one of its partitions.
 fn within(name: &[u8], disk: &[u8]) -> bool {
-    name.strip_prefix(disk).is_some_and(|rest| {
-        rest.strip_prefix(b"p")
-            .unwrap_or(rest)
-            .iter()
-            .all(u8::is_ascii_digit)
-    })
+    name == disk || disk_of(name) == Some(disk)
 }
 /// sysfs(5): the whole devices under /sys/block, which has those that /proc/diskstats
 /// leaves out because they have never been used. A slash in a name is a ! there. A disk's
@@ -265,12 +269,13 @@ fn read(o: &Options, p: &Proc) -> Result<Table> {
     let every = o.every || o.partitions.as_ref().is_some_and(Vec::is_empty);
     let whole = |table: Table| -> Table {
         let named = o.named();
+        let names: BTreeSet<_> = table.iter().map(|(name, _)| name.clone()).collect();
         table
             .into_iter()
             .filter(|(name, _)| {
                 every
                     || named.contains(name)
-                    || !partition(name)
+                    || !partition(name, |disk| names.contains(disk))
                     || o.partitions
                         .as_ref()
                         .is_some_and(|list| list.iter().any(|disk| within(name, disk)))

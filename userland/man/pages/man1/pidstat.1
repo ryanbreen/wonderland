@@ -16,8 +16,15 @@ by name, \-U for account names and an optional account filter,
 Select processor time (\-u), memory and page faults (\-r), disk
 traffic (\-d), context switches (\-w), stack sizes (\-s), scheduling
 policy (\-R), or thread and descriptor counts (\-v).
-Use \-I to scale CPU usage by processor count, \-h to combine reports
-on one line, \-H for epoch time, and \-\-dec=N to set precision.
+Without \-p, the \-s, \-v, and \-R reports hold the tasks whose values went up or
+down, and \-r those with a page fault or another size. On the Average line, sizes,
+threads, and descriptors are the mean of the readings.
+Use \-I to scale CPU usage by processor count, \-H for epoch time, and
+\-\-dec=N to set precision. Use \-h to combine reports on one line for a
+script: its heading begins with #, and there is no average.
+.PP
+With \-t, a line for the process has \- for the thread, and each thread follows
+on a line of its own with |__ before its name.
 .SH HOSTS
 On macOS and FreeBSD the I/O, stack, and context switch counts of a task are
 not known, and show as 0 or are left out.
