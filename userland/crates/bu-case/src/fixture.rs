@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::{self, File, FileTimes, OpenOptions, Permissions};
 use std::io::{self, Write};
-use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{symlink, FileExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,7 +13,8 @@ pub struct Fixture(BTreeMap<PathBuf, Entry>);
 
 enum Entry {
     Directory(Attributes),
-    File(Attributes, Contents, usize),
+    // The contents, how often they repeat, and what then lies at some offsets.
+    File(Attributes, Contents, usize, Vec<(u64, Vec<u8>)>),
     Symlink(std::ffi::OsString),
 }
 
@@ -121,7 +122,25 @@ impl Fixture {
                     bytes_left = bytes_left
                         .checked_sub(size)
                         .ok_or("fixture exceeds 16 MiB")?;
-                    Entry::File(Attributes::parse(&mut fields, 0o644)?, contents, repeat)
+                    let mut parts = Vec::new();
+                    if fields.0.contains_key("parts") {
+                        for part in fields.array("parts")? {
+                            let mut part = Fields::new(part)?;
+                            let at = part.integer("at")?.ok_or("a part needs an offset")?;
+                            let bytes = decode_hex(&part.required_string("hex")?)?;
+                            part.finish()?;
+                            if usize::try_from(at)
+                                .ok()
+                                .and_then(|at| at.checked_add(bytes.len()))
+                                .is_none_or(|end| end > size)
+                            {
+                                return Err(format!("{name:?}: a part lies past the end"));
+                            }
+                            parts.push((at, bytes));
+                        }
+                    }
+                    let attributes = Attributes::parse(&mut fields, 0o644)?;
+                    Entry::File(attributes, contents, repeat, parts)
                 }
                 kind => return Err(format!("{name:?}: unknown fixture kind {kind:?}")),
             };
@@ -160,12 +179,15 @@ impl Fixture {
             match entry {
                 Entry::Directory(_) => fs::create_dir(&path)?,
                 Entry::Symlink(target) => symlink(target, path)?,
-                Entry::File(attrs, contents, repeat) => {
+                Entry::File(attrs, contents, repeat, parts) => {
                     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
                     let bytes = contents.bytes(&file)?;
                     if !bytes.is_empty() {
                         // Make one write for common generators such as a repeated byte.
                         file.write_all(&bytes.repeat(*repeat))?;
+                    }
+                    for (at, bytes) in parts {
+                        file.write_all_at(bytes, *at)?;
                     }
                     attrs.apply(&file)?;
                 }

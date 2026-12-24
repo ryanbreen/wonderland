@@ -18,13 +18,12 @@ bash \- run shell commands in the language of bash
 .SH DESCRIPTION
 A shell with the language of GNU Bash 5.2.37, for scripts, for the string of
 .BR \-c ,
-and for standard input. It has all of
+for standard input, and for work at a terminal. It has all of
 .BR psh (1),
 the POSIX shell that it shares its engine with, and what is described here.
 .PP
-Its prompt is plain, and has no line editing as in bash: see LIMITS.
-.B "set \-o vi"
-edits a line as POSIX describes.
+At a terminal, it edits the line with the keys of Emacs or vi, keeps a history
+in a file, and completes words. LIMITS says what is not there.
 .SH OPTIONS
 Long options come before the others.
 .TP
@@ -38,9 +37,7 @@ Prompt, and go on after an error in a command.
 .BR \-l ", " \-\-login
 Start as a login shell. Run /etc/profile, and then the first of .bash_profile,
 \&.bash_login, and .profile in the home directory. A name that begins with a
-hyphen does the same. With
-.BR \-\-posix ,
-no file is read.
+hyphen does the same. See STARTUP FILES.
 .TP
 .B \-s
 Read commands from standard input, and use the operands as $1, $2, and
@@ -58,14 +55,17 @@ Turn on an option of
 .B +o
 turns it off.
 .TP
+.BI \-\-rcfile " FILE" "\fR,\fP \-\-init\-file" " FILE"
+Read FILE in place of .bashrc.
+.TP
 .B \-\-noediting
-Do not edit lines with the keys of bash, which this shell never does.
+Read lines at a terminal without the editor. The terminal's own keys erase.
 .TP
 .B \-\-noprofile
 Do not read the files of a login shell.
 .TP
 .B \-\-norc
-Do not read .bashrc, which this shell never does.
+Do not read /etc/bash.bashrc and .bashrc.
 .TP
 .B \-\-posix
 Follow POSIX where bash differs from it. The environment variable
@@ -141,18 +141,40 @@ The shell sets
 .BR BASH_CMDS ,
 .BR BASH_COMMAND ", " BASH_EXECUTION_STRING ", " BASH_LINENO ", " BASH_REMATCH ,
 .BR BASH_SOURCE ", " BASH_SUBSHELL ", " BASH_VERSINFO ", " BASH_VERSION ,
-.BR COPROC ", " EPOCHREALTIME ", " EPOCHSECONDS ", " EUID ", " FUNCNAME ,
-.BR GROUPS ", " HOSTNAME ", " HOSTTYPE ", " LINENO ", " MACHTYPE ", " MAPFILE ,
+.BR COLUMNS ", " COPROC ", " EPOCHREALTIME ", " EPOCHSECONDS ", " EUID ", " FUNCNAME ,
+.BR GROUPS ", " HISTCMD ", " HOSTNAME ", " HOSTTYPE ", " LINENO ", " LINES ", " MACHTYPE ", " MAPFILE ,
 .BR OLDPWD ", " OPTARG ", " OPTIND ", " OSTYPE ", " PIPESTATUS ", " PPID ", " PWD ,
 .BR RANDOM ", " REPLY ", " SECONDS ", " SHELLOPTS ", " SHLVL ", " SRANDOM ,
 and
 .BR UID .
 It uses
-.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " EXECIGNORE ", " FUNCNEST ,
-.BR GLOBIGNORE ", " HOME ", " IFS ", " OPTERR ", " PATH ", " POSIXLY_CORRECT ,
-.BR PS0 ", " PS1 ", " PS2 ", " PS3 ", " PS4 ", " TIMEFORMAT ,
+.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " COMP_WORDBREAKS ", " EDITOR ,
+.BR EXECIGNORE ", " FCEDIT ", " FIGNORE ", " FUNCNEST ", " GLOBIGNORE ,
+.BR HISTCONTROL ", " HISTFILE ", " HISTFILESIZE ", " HISTIGNORE ", " HISTSIZE ,
+.BR HISTTIMEFORMAT ", " HOME ", " HOSTFILE ", " IFS ", " IGNOREEOF ", " INPUTRC ,
+.BR MAIL ", " MAILCHECK ", " MAILPATH ", " OPTERR ", " PATH ", " POSIXLY_CORRECT ,
+.BR PROMPT_COMMAND ", " PROMPT_DIRTRIM ", " PS0 ", " PS1 ", " PS2 ", " PS3 ,
+.BR PS4 ", " TERM ", " TIMEFORMAT ", " TMOUT ,
 and
-.BR TMOUT .
+.BR VISUAL .
+Without
+.BR HOME ,
+the home directory is the one of the user's account.
+.TP
+.B IGNOREEOF
+How many times Ctrl-D at the start of a line does not end the shell. A value that
+is not a number means 10.
+.B "set \-o ignoreeof"
+sets it.
+.TP
+.B MAILCHECK
+The shell looks at the file
+.B MAIL
+or at the files in
+.B MAILPATH
+before a prompt, if this many seconds have passed, 60 unless it is set. In
+.BR MAILPATH ,
+colons separate the files, and FILE?TEXT gives a message of its own.
 .PP
 .BR LC_ALL ", " LC_NUMERIC ", " LC_TIME ,
 and
@@ -277,12 +299,104 @@ Move a descriptor.
 Those of
 .BR psh (1),
 and
-.BR builtin ", " caller ", " declare ", " let ", " mapfile ", " readarray ,
-.BR shopt ,
+.BR bind ", " builtin ", " caller ", " declare ", " history ", " let ", " logout ,
+.BR mapfile ", " readarray ", " shopt ,
 and
 .BR typeset .
 An error in a special one does not end a script, except with
 .BR \-\-posix .
+.TP
+.B bind [\-lpsvPSVX] [\-m KEYMAP] [\-f FILE] [\-q NAME] [\-u NAME] [\-r KEYS]
+.TQ
+.B bind [\-m KEYMAP] \-x 'KEYS: COMMAND'
+.TQ
+.B bind [\-m KEYMAP] 'KEYS: FUNCTION or \(dqTEXT\(dq'
+.TQ
+.B bind 'set VARIABLE VALUE'
+Show or change what the keys do, with the syntax of KEYS AND INPUTRC.
+.B \-l
+lists the functions,
+.B \-p
+and
+.B \-P
+show the functions with their keys,
+.B \-s
+and
+.B \-S
+the keys that stand for text,
+.B \-v
+and
+.B \-V
+the variables, and
+.B \-X
+the keys that run commands. The small letters give lines that bind and inputrc
+can read.
+.B \-m
+is for one keymap: emacs, emacs\-standard, emacs\-meta, emacs\-ctlx, vi, vi\-move,
+vi\-command, or vi\-insert.
+.B \-f
+reads a file,
+.B \-q
+says which keys have a function,
+.B \-u
+frees them, and
+.B \-r
+frees one sequence.
+.IP
+.B \-x
+runs a shell command at a key. The command can read and change the line in
+.BR READLINE_LINE ,
+the place of the cursor in
+.BR READLINE_POINT ,
+and that of the mark in
+.BR READLINE_MARK .
+A numeric argument is in
+.BR READLINE_ARGUMENT .
+.TP
+.B fc [\-e EDITOR] [\-lnr] [FIRST] [LAST]
+.TQ
+.B fc \-s [OLD=NEW] [COMMAND]
+As in
+.BR psh (1),
+over the history of this shell. Without
+.BR \-e ,
+the editor is that of the variable
+.B FCEDIT
+or
+.BR EDITOR ,
+or else the command
+.B editor
+or
+.BR vi .
+.TP
+.B history [N]
+Show the history, or its last N lines, each after its number. A star follows the
+number of a line that was changed.
+.B HISTTIMEFORMAT
+puts the time before the command, in a format of
+.BR strftime (3).
+.TP
+.B history [\-c] [\-d N] [\-d N\-M] [\-anrw [FILE]] [\-p WORD...] [\-s WORD...]
+.B \-c
+clears the history.
+.B \-d
+removes a command, or those from N to M. A negative number counts back from the
+end.
+.B \-a
+adds the commands of this session to the file,
+.B \-n
+reads the lines of the file that are new,
+.B \-r
+reads all of it, and
+.B \-w
+writes the history to it.
+.B \-p
+shows what ! expansion makes of the words, and
+.B \-s
+puts the words into the history as one command.
+.TP
+.B logout [N]
+Leave a login shell.
 .TP
 .B mapfile [\-d D] [\-n N] [\-O N] [\-s N] [\-t] [\-u N] [\-C COMMAND] [\-c N] [ARRAY]
 Read lines into an array.
@@ -299,14 +413,22 @@ writes it: \-1 is now, and \-2 the start of the shell.
 .B \-a
 reads the words into an array, and
 .B \-N
-reads exactly that many characters. The others are as in
+reads exactly that many characters.
+.B \-e
+edits the line at a terminal, with the keys of the prompt and the completion of
+file names, and
+.B \-i
+starts it with TEXT. The others are as in
 .BR psh (1).
 .TP
 .B shopt [\-pqsu] [\-o] [NAME]...
 Show the options, or turn them on or off. These have an effect:
-.BR cdable_vars ", " checkhash ", " dotglob ", " execfail ,
-.BR expand_aliases ", " extglob ", " failglob ", " globstar ,
-.BR inherit_errexit ", " lastpipe ", " localvar_inherit ", " localvar_unset ,
+.BR cdable_vars ", " checkhash ", " checkwinsize ", " cmdhist ,
+.BR direxpand ", " dirspell ", " dotglob ", " execfail ,
+.BR expand_aliases ", " extglob ", " failglob ", " force_fignore ,
+.BR globstar ", " histappend ", " histreedit ", " histverify ", " hostcomplete ,
+.BR inherit_errexit ", " interactive_comments ", " lastpipe ", " lithist ,
+.BR localvar_inherit ", " localvar_unset ", " mailwarn ", " no_empty_cmd_completion ,
 .BR nocaseglob ", " nocasematch ", " nullglob ", " patsub_replacement ,
 .BR promptvars ", " shift_verbose ", " sourcepath ,
 and
@@ -331,32 +453,254 @@ Say what a name is.
 .B "export \-f"
 gives a function to the bash commands that the shell starts. A shell takes a
 function from its environment only if the text is that one function.
+.SH STARTUP FILES
+.TP
+A login shell
+runs /etc/profile, and then the first of .bash_profile, .bash_login, and .profile in
+the home directory. When exit, logout, or Ctrl\-D ends it, it runs .bash_logout and
+/etc/bash.bash_logout.
+.TP
+Another interactive shell
+runs /etc/bash.bashrc, and then .bashrc or the file of
+.BR \-\-rcfile .
+So does a command that ssh runs on another machine, unless the name of the shell is sh.
+.TP
+A script or \fB\-c\fP
+runs the file that
+.B BASH_ENV
+names.
+.TP
+With \fB\-\-posix\fP or the name sh,
+an interactive shell runs the file that
+.B ENV
+names. A login shell reads no file with
+.BR \-\-posix ,
+and /etc/profile and .profile with the name sh.
+.PP
+A shell whose real and effective user differ reads none of the user's files.
+.SH PROMPT
+.B PS1
+is before a command,
+.B PS2
+before each further line of it, and
+.B PS4
+before each line of
+.BR "set \-x" .
+.B PS0
+is shown after Enter, before the command runs. The commands in
+.BR PROMPT_COMMAND ,
+which can be an array, run before each
+.BR PS1 .
+In a prompt, these stand for:
+.PP
+.nf
+\eu    user                 \et     time, as 15:04:05
+\eh    host, up to a dot    \eT     time, as 03:04:05
+\eH    host                 \e@     time, as 03:04 PM
+\ew    folder               \eA     time, as 15:04
+\eW    its last part        \ed     date, as Tue May 26
+\es    name of the shell    \eD{F}  time in a format F of strftime(3)
+\ev    version, as 5.2      \e!     number in the history
+\eV    version, as 5.2.37   \e#     number of the command
+\ej    how many jobs        \e$     # for root, and $ for others
+\el    terminal             \e\e     a backslash
+\en \er newline and return   \eNNN   a byte in octal
+\ea \ee bell and escape      \e[ \e]  around text without width
+.fi
+.PP
+After that, variables, arithmetic, and commands in the prompt are expanded, unless
+.B "shopt \-u promptvars"
+turned that off.
+.B PROMPT_DIRTRIM
+is the number of folders that \ew and \eW keep at the end.
+.SH EDITING THE LINE
+.B "set \-o emacs"
+is on from the start, and
+.B "set \-o vi"
+changes to the keys of vi. C\- is the Ctrl key, and M\- is Alt, or Escape before the
+key.
+.PP
+.nf
+C\-b C\-f, arrows       back or forward one character
+M\-b M\-f, C\-arrows     back or forward one word
+C\-a C\-e, Home End     start or end of the line
+C\-p C\-n, arrows       command before or after in the history
+M\-< M\->              first command, and the new line
+C\-r C\-s              search the history back or forward
+M\-p M\-n              search for text that is typed first
+PageUp PageDown      the next command that starts as the line does
+M\-. M\-C\-y            last or first argument of the command before
+C\-d DEL              erase the character here, or the one before
+C\-k C\-u              cut to the end or to the start of the line
+M\-d M\-DEL C\-w        cut the word after, before, or back to a blank
+C\-y M\-y              put back what was cut, and then an older cut
+C\-_ C\-x C\-u          undo
+M\-r                  undo every change to this line
+C\-t M\-t              swap two characters or words
+M\-u M\-l M\-c          make the word uppercase, lowercase, or capitalized
+C\-v                  take the next key as it is
+C\-l M\-C\-l            clear the screen, or its older lines too
+C\-@ C\-x C\-x          set the mark, and go to it
+M\-0 to M\-9 M\-\-       a count for the next key
+C\-x ( C\-x ) C\-x e    start, end, and play a macro
+C\-x C\-e              edit the command in VISUAL or EDITOR, and run it
+C\-o                  run this old command, and get the one after it
+C\-] M\-C\-]            go to a character that is typed next
+M\-# M\-\e              make the line a comment; erase blanks
+M\-^ M\-C\-e            expand ! or everything in the line
+TAB M\-? M\-*          complete, show, or insert the possible words
+C\-x C\-r              read the inputrc file again
+C\-x C\-v              show the version
+.fi
+.PP
+.B "bind \-p"
+lists every key, and
+.B "bind \-l"
+also the functions that have none, such as menu\-complete and
+history\-substring\-search\-backward. Text that the terminal pastes goes in as it is, also
+with newlines and from any key or mode of the editor, and does not run until Enter. When
+the text has the character of Ctrl\-C, Ctrl\-\e, or Ctrl\-Z, the shell acts on that, and
+drops the rest of the text.
+.PP
+In vi mode, the line starts for typing, and Escape goes to the commands:
+.PP
+.nf
+h l w b e W B E 0 ^ $ |    move
+f F t T ; ,                to a character
+%  m `                     to the other bracket; marks
+i a I A R                  type here, after, at the ends, or over
+x X d c y D C Y s S r ~    erase, change, copy, replace, swap case
+p P u U .                  put, undo, undo all, and repeat
+j k + \- G / ? n N          the history
+_                          last argument of the command before
+\e * = &                    complete, insert all, show, and expand ~
+v #                        an editor; make the line a comment
+.fi
+.SH KEYS AND INPUTRC
+The editor reads the file that
+.B INPUTRC
+names, or .inputrc in the home directory, or /etc/inputrc. Each line is one of:
+.TP
+.B set VARIABLE VALUE
+for a variable of the Readline library.
+.B "bind \-v"
+lists them with their values.
+.TP
+.B \(dqKEYS\(dq: FUNCTION
+.TQ
+.B \(dqKEYS\(dq: \(dqTEXT\(dq
+In quotes, \eC\- and \eM\- are the Ctrl and Alt keys, \ee is Escape, and \ea, \eb, \ed, \ef, \en,
+\er, \et, \ev, \eNNN, and \exNN are as in C, with \ed for DEL.
+.TP
+.B KEY: FUNCTION
+with the name of one key, such as Control\-u, Meta\-Rubout, or TAB.
+.TP
+.BR $if ", " $else ", " $endif
+Read the lines between them only if the test holds: mode=vi, mode=emacs, term=NAME,
+version >= 8.0, VARIABLE=VALUE, or the name bash.
+.TP
+.B $include FILE
+Read another file.
+.SH HISTORY
+A shell at a prompt keeps its commands, and reads and writes them in the file
+.BR HISTFILE ,
+which is .bash_history in the home directory unless the variable is set or unset.
+.B "set \-o history"
+does the same for a script.
+.TP
+.BR HISTSIZE ", " HISTFILESIZE
+How many commands to keep, and how many lines in the file: 500 and the same number. A
+negative number is no limit.
+.TP
+.B HISTCONTROL
+Words with colons between:
+.B ignorespace
+leaves out a line that starts with a space,
+.B ignoredups
+one that repeats the line before,
+.B ignoreboth
+is both, and
+.B erasedups
+removes older copies of the line.
+.TP
+.B HISTIGNORE
+Patterns with colons between, for lines to leave out. & is the line before.
+.TP
+.B HISTTIMEFORMAT
+If it is set, the file has the time of each command.
+.PP
+The shell writes over the file when it ends, or after
+.B "shopt \-s histappend"
+adds to it.
+.B "shopt \-s cmdhist"
+is on, and keeps the lines of one command together, joined with semicolons, or
+with newlines after
+.BR "shopt \-s lithist" .
+.PP
+At a prompt, ! names a command of the history, except before a blank, =, or (, and in
+single quotes.
+.B "set +H"
+turns this off.
+.PP
+.nf
+!! !N !\-N         the last command, number N, and the Nth from the end
+!TEXT !?TEXT?     the last one that starts with TEXT, or has it
+^OLD^NEW^         the last command with one change
+!#                this line so far
+:0 :N :^ :$       a word: the command, the Nth, the first, the last
+:%                the word that !?TEXT? found
+:X\-Y :* :X* :X\-   from X to Y, all but 0, from X, and from X but the last
+:h :t             only the directory of a path, or what comes after it
+:r :e             without the suffix, or only it
+:s/OLD/NEW/ :&    change the first OLD, and do that again
+:g :a :G          before s or &: everywhere, or once in each word
+:p :q :x          only show it, quote it, or quote each word
+.fi
+.PP
+The shell shows the new line before it runs it. After
+.BR "shopt \-s histverify" ,
+the line comes back for editing, and after
+.BR "shopt \-s histreedit" ,
+one that failed does.
+.B histchars
+has the characters for !, ^, and the comment.
+.SH COMPLETION
+TAB completes the word before the cursor: a variable after $, a user after ~, a host
+after @, a command at the start, and otherwise a file. A second TAB shows the possible
+words.
+.B FIGNORE
+has the ends of file names to leave out,
+.B HOSTFILE
+the file with the hosts, which is /etc/hosts without it, and
+.B COMP_WORDBREAKS
+the characters that divide words.
 .SH LIMITS
 These parts of bash are not there. An option that is not there gives an error,
 and a command that is not there is not found.
 .PP
-At a prompt: line editing with the keys of Emacs and
-.BR bind ,
-the command
-.BR history ,
-a history file, and ! for the history (only
-.B fc
-reads it, and it is in memory), completion with
+At a prompt: completion that a person writes, with
 .BR complete ", " compgen ,
 and
 .BR compopt ,
-and the files .bashrc and .bash_logout, with
-.B \-\-rcfile
-and
-.BR \-\-init\-file .
-.B "read \-e"
-fails on a terminal. The options of
+and the
 .B shopt
-for a prompt can be set in a script, where they have no effect, but not at a
-prompt.
+options
+.BR autocd ", " cdspell ", " checkjobs ", " huponexit ,
+and
+.BR progcomp_alias .
+.B complete_fullquote
+and
+.B progcomp
+cannot be turned off. The variables
+.BR blink\-matching\-paren ", " colored\-completion\-prefix ,
+and
+.B colored\-stats
+of the editor cannot be turned on. In a script, the options of
+.B shopt
+for a prompt can be set, and have no effect.
 .PP
 Commands:
-.BR dirs ", " disown ", " enable ", " help ", " logout ", " popd ", " pushd ,
+.BR dirs ", " disown ", " enable ", " help ", " popd ", " pushd ,
 and
 .BR suspend .
 .PP
@@ -366,7 +710,7 @@ and
 .BR \-p ;
 .BR "jobs \-x" ;
 .BR "cd \-@" ;
-.BR "set \-H" ", " \-k ,
+.B "set \-k"
 and
 .BR \-p ;
 the options of
@@ -391,9 +735,25 @@ and
 Variables:
 .BR BASH_ARGC ", " BASH_ARGV ", " BASH_COMPAT ", " BASH_LOADABLES_PATH ,
 .B DIRSTACK
-with ~N, and those of the history and of completion.
+with ~N, and those that a completion function reads, such as
+.BR COMP_WORDS .
 .PP
 Different from bash:
+.IP \(bu 2
+A keyboard macro keeps everything that was typed, also when it came faster than the
+shell read it.
+.IP \(bu 2
+In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
+.IP \(bu 2
+In vi mode, a find such as 3fx, with fewer than three matches in the line, does nothing.
+.IP \(bu 2
+The rest of a paste after Ctrl\-C, Ctrl\-\e, or Ctrl\-Z never runs.
+.IP \(bu 2
+M\-C\-e leaves words in single quotes as they are, and the editor quotes the names that it
+puts in the line, also for M\-& and for the correction of C\-x s.
+.IP \(bu 2
+Lists of names, \ew, \eW, and the lines about jobs show the control characters of a name as
+^X or in octal, so that a name cannot send commands to the terminal.
 .IP \(bu 2
 .B RANDOM
 gives other numbers for the same seed.

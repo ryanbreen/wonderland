@@ -302,14 +302,9 @@ impl Work<'_> {
         let _ = self.with(As::Caller, || fs::remove_file(copy));
     }
 
-    /// Run the editor on the copies, as the caller, and wait for it.
-    fn run(
-        &self,
-        editor: &Editor,
-        drafts: &[Draft],
-        start: &Start,
-        close: &dyn Fn() -> Result<(), u8>,
-    ) -> io::Result<wait::Outcome> {
+    /// Run the editor on the copies, as the caller, and wait for it. A log also
+    /// has what goes over the terminal, so the editor gets one of its own then.
+    fn run(&self, editor: &Editor, drafts: &[Draft], start: &Start) -> io::Result<job::Outcome> {
         let mut args = editor.args.clone();
         args.extend(drafts.iter().map(|draft| draft.copy.clone().into()));
         let start = Start {
@@ -320,11 +315,13 @@ impl Work<'_> {
             env: std::env::vars_os().collect(),
             ..*start
         };
-        let run = || match close() {
-            Ok(()) => start.run(Session::Same),
-            Err(status) => status,
-        };
-        wait::stand_by(run, start.timeout)
+        match job::terminal().filter(|_| start.tape.is_some()) {
+            Some(tty) => job::follow(&start, tty, true),
+            None => {
+                let run = |taps| start.run(Session::Taped(taps));
+                wait::stand_by(run, start.timeout, start.tape)
+            }
+        }
     }
 
     /// Write a copy back if the editor changed it, and if it is `whole`. The
@@ -674,18 +671,40 @@ impl Call<'_> {
         ]
         .concat();
         self.record(&target, whole.as_ref(), command);
-        self.allowed()?;
+        self.close()?;
+        let words = [
+            &[editor.name.clone()],
+            &editor.args[..],
+            &["--".into()],
+            &files[..],
+        ]
+        .concat();
+        let env: launch::Env = std::env::vars_os().collect();
+        let scene = tape::Scene {
+            target: &target,
+            group: whole.as_ref(),
+            path: &editor.path,
+            words: &words,
+            env: &env,
+        };
+        let tape = self.tape(db, &permit, &scene)?;
+        // Nothing follows in the log of an editor that does not start.
+        let over = |status| {
+            self.untape(tape.as_deref());
+            status
+        };
+        self.allowed().map_err(over)?;
 
         let mut drafts = Vec::new();
         for file in &files {
             match work.draft(Path::new(file)) {
                 Ok(draft) => drafts.push(draft),
-                Err(Bar::Nowhere) => return Err(fail(&[Bar::Nowhere.text().as_bytes()])),
+                Err(Bar::Nowhere) => return Err(over(fail(&[Bar::Nowhere.text().as_bytes()]))),
                 Err(bar) => say(&[file.as_bytes(), b": ", bar.text().as_bytes()]),
             }
         }
         if drafts.is_empty() {
-            return Ok(1);
+            return Ok(over(1));
         }
         let start = Start {
             name: name(),
@@ -702,19 +721,28 @@ impl Call<'_> {
             greet: None,
             noexec: permit.noexec,
             shell_scripts: true,
+            tape: tape.as_ref(),
             ended: None,
         };
-        let ran = work.run(&editor, &drafts, &start, &|| self.close());
-        let wait::Outcome { end, told, late } = ran.map_err(|e| {
-            drafts.iter().for_each(|draft| work.discard(&draft.copy));
-            fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()])
+        let ran = work.run(&editor, &drafts, &start);
+        self.untape(tape.as_deref());
+        let job::Outcome { end, told, late, lost } = ran.map_err(|e| {
+            let status = fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()]);
+            // The editor may have saved something before that.
+            for draft in &drafts {
+                work.install(draft, false);
+            }
+            status
         })?;
         // An editor that a signal ended, maybe one of its own as at the limit
         // for the size of a file, can have written half of a copy. A shell
         // tells it by a status above 128. One that was told to end can do the
         // same, and then end with any status.
         let whole = told.is_none() && !late && end.is_ok_and(|code| code <= 128);
-        let mut good = true;
+        let mut good = lost.is_none();
+        if let Some(why) = lost {
+            say(&[why.as_bytes()]);
+        }
         for draft in &drafts {
             good &= work.install(draft, whole);
         }

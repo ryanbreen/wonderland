@@ -1,25 +1,38 @@
 #![forbid(unsafe_code)]
-use std::{
-    ffi::OsString,
-    io::{self, Write},
-    process::ExitCode,
-};
-
 use bu_diag::Diagnostics;
-const HELP:&str="Usage: mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]\n  -t, --type TYPE  Select mkfs.TYPE (default ext2)\n  -V, --verbose    Show the command. Twice prints it without running it.\nFilesystem options follow the type. The image is a block device or an existing file.\n  -h, --help     Show this guide\n      --version  Show the version\n";
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, ErrorKind, Write},
+    os::unix::ffi::OsStrExt,
+    process::{Command, ExitCode},
+};
+const HELP: &str = "Usage: mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]
+  -t, --type TYPE  Select mkfs.TYPE (default ext2)
+  -V, --verbose    Show the command. Twice prints it without running it.
+Filesystem options follow the type, and go to mkfs.TYPE as they are.
+  -h, --help     Show this guide
+      --version  Show the version
+";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("mkfs");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    match args.first().map(|s| s.as_encoded_bytes()) {
-        Some(b"--help" | b"-h") => return diag.help(HELP, 0),
-        Some(b"--version") => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-        _ => {}
+    let Asked {
+        kind,
+        verbose,
+        rest,
+    } = match Asked::read(&args) {
+        Ok(asked) => asked,
+        Err("help") => return diag.help(HELP, 0),
+        Err(_) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+    };
+    if rest.is_empty() {
+        return diag.usage("no device specified", 1);
     }
     let mut out = io::stdout().lock();
-    match run(&args, &mut out).and_then(|code| {
+    match run(&kind, verbose, rest, &mut out).and_then(|code| {
         out.flush()?;
         Ok(code)
     }) {
@@ -28,71 +41,65 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path, process::Command};
-/// Whether a file named `tool` is in a directory of PATH.
-fn on_path(tool: &OsStr) -> bool {
-    std::env::var_os("PATH").is_some_and(|dirs| {
-        dirs.as_bytes()
-            .split(|&b| b == b':')
-            .map(|dir| if dir.is_empty() { b".".as_slice() } else { dir })
-            .any(|dir| Path::new(OsStr::from_bytes(dir)).join(tool).is_file())
-    })
+/// What the words before those of mkfs.TYPE ask for.
+struct Asked<'a> {
+    kind: OsString,
+    verbose: usize,
+    rest: &'a [OsString],
 }
-fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
-    let mut kind = OsStr::new("ext2");
-    let mut verbose = 0;
-    let mut words = args.iter().peekable();
-    while let Some(word) = words.peek() {
-        match word.as_bytes() {
-            b"-t" | b"--type" => {
-                words.next();
-                kind = words
-                    .next()
-                    .ok_or_else(|| io::Error::other("missing filesystem type"))?
+impl<'a> Asked<'a> {
+    /// The error names the guide or the version when one is wanted.
+    fn read(args: &'a [OsString]) -> Result<Self, &'static str> {
+        let mut asked = Self {
+            kind: "ext2".into(),
+            verbose: 0,
+            rest: args,
+        };
+        while let [word, rest @ ..] = asked.rest {
+            let word = word.as_bytes();
+            let mut kind = word.strip_prefix(b"--type=").filter(|k| !k.is_empty());
+            let mut named = word == b"--type";
+            match word {
+                b"--" => {
+                    asked.rest = rest;
+                    break;
+                }
+                b"-h" | b"--help" => return Err("help"),
+                b"--version" => return Err("version"),
+                b"--verbose" => asked.verbose += 1,
+                [b'-', letters @ ..] if kind.is_none() && !named => {
+                    let shown = letters.iter().take_while(|&&c| c == b'V').count();
+                    match &letters[shown..] {
+                        [] if shown > 0 => {}
+                        [b't'] => named = true,
+                        [b't', name @ ..] => kind = Some(name),
+                        _ => break,
+                    }
+                    asked.verbose += shown;
+                }
+                _ if kind.is_none() && !named => break,
+                _ => {}
             }
-            b"-V" | b"--verbose" => {
-                verbose += 1;
-                words.next();
+            asked.rest = rest;
+            if named {
+                // Without a type it is a word for the default one.
+                let [name, rest @ ..] = rest else { break };
+                kind = Some(name.as_bytes());
+                asked.rest = rest;
             }
-            b"-VV" => {
-                verbose += 2;
-                words.next();
+            if let Some(kind) = kind {
+                asked.kind = OsStr::from_bytes(kind).to_owned();
             }
-            b"--" => {
-                words.next();
-                break;
-            }
-            s if s.starts_with(b"-t") || s.starts_with(b"--type=") => {
-                kind = OsStr::from_bytes(&s[if s[1] == b't' { 2 } else { 7 }..]);
-                words.next();
-            }
-            _ => break,
         }
+        Ok(asked)
     }
+}
+fn run(kind: &OsStr, verbose: usize, rest: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let mut tool = OsString::from("mkfs.");
     tool.push(kind);
-    if !matches!(kind.as_bytes(), b"minix" | b"ext2" | b"fat" | b"vfat") {
-        // With no helper of that name to run, report it as the reference
-        // does (case bad-type). A helper outside the four image formats
-        // above is still refused rather than run on the operand.
-        if !on_path(&tool) {
-            let line = [
-                b"mkfs: failed to execute " as &[u8],
-                tool.as_bytes(),
-                b": No such file or directory\n",
-            ];
-            io::stderr().write_all(&line.concat())?;
-            return Ok(1);
-        }
-        return Err(io::Error::other("unsupported filesystem type"));
-    }
-    let rest = words.cloned().collect::<Vec<_>>();
-    if rest.is_empty() {
-        return Err(io::Error::other("missing image"));
-    }
     if verbose != 0 {
         writeln!(out, "mkfs from Wonderland {}", env!("CARGO_PKG_VERSION"))?;
-        for word in std::iter::once(&tool).chain(&rest) {
+        for word in std::iter::once(&tool).chain(rest) {
             out.write_all(word.as_bytes())?;
             out.write_all(b" ")?
         }
@@ -103,53 +110,43 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
         }
     }
     if kind == "minix" {
-        return Ok(
-            if mkfs_minix::main(std::iter::once(tool).chain(rest)) == ExitCode::SUCCESS {
-                0
-            } else {
-                8
-            },
-        );
+        let args = std::iter::once(tool).chain(rest.iter().cloned());
+        let done = mkfs_minix::main(args) == ExitCode::SUCCESS;
+        return Ok(if done { 0 } else { 8 });
     }
-    // Consume option values before locating the image, even for numeric labels.
-    let mut operands = rest.as_slice();
-    while let [flag, tail @ ..] = operands {
-        let takes_value = match (kind.as_bytes(), flag.as_bytes()) {
-            (
-                b"ext2",
-                b"-L" | b"-M" | b"-T" | b"-b" | b"-e" | b"-i" | b"-I" | b"-m" | b"-N" | b"-o"
-                | b"-U",
-            )
-            | (b"fat" | b"vfat", b"-F" | b"-n" | b"-i" | b"-s" | b"-S") => true,
-            (_, b"-c" | b"-v") | (b"ext2", b"-F" | b"-n" | b"-q") => false,
-            (_, s) if s.starts_with(b"-") => {
-                return Err(io::Error::other("unsupported helper option"))
-            }
-            _ => break,
-        };
-        operands = tail
-            .get(usize::from(takes_value)..)
-            .ok_or_else(|| io::Error::other("missing option value"))?;
-    }
-    let path = match operands {
-        [path] => path,
-        // mke2fs takes a unit after the number as well.
-        [path, count] if count.as_bytes().first().is_some_and(u8::is_ascii_digit) => path,
-        _ => {
-            return Err(io::Error::other(
-                "expected an image and optional block count",
-            ))
+    match Command::new(&tool).args(rest).status() {
+        Ok(status) => Ok(status.code().unwrap_or(1) as u8),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let line = [
+                b"mkfs: failed to execute " as &[u8],
+                tool.as_bytes(),
+                b": No such file or directory\n",
+            ];
+            io::stderr().write_all(&line.concat())?;
+            Ok(1)
         }
-    };
-    // mke2fs makes an image that does not exist when it is given a size.
-    if kind != "ext2" || Path::new(path).exists() {
-        bu_probe::image(Path::new(path), false)?;
+        Err(e) => Err(e),
     }
-    Ok(Command::new(tool)
-        .args(&rest[..rest.len() - operands.len()])
-        .arg("--")
-        .args(operands)
-        .status()?
-        .code()
-        .unwrap_or(1) as u8)
+}
+
+#[test]
+fn the_type_ends_the_words_of_mkfs() {
+    let read = |line: &str| {
+        let words: Vec<_> = line.split(' ').map(OsString::from).collect();
+        let asked = Asked::read(&words).unwrap();
+        let rest = asked.rest.join(OsStr::new(" "));
+        let text = |s: OsString| s.into_string().unwrap();
+        (text(asked.kind), asked.verbose, text(rest))
+    };
+    let got = |kind: &str, verbose, rest: &str| (kind.to_owned(), verbose, rest.to_owned());
+    // What the original does.
+    assert_eq!(read("-t ext4 -L x -q disk"), got("ext4", 0, "-L x -q disk"));
+    assert_eq!(
+        read("-L x -t ext4 disk"),
+        got("ext2", 0, "-L x -t ext4 disk")
+    );
+    assert_eq!(read("-Vt ext4 disk"), got("ext4", 1, "disk"));
+    assert_eq!(read("-VV -text3 -- disk 40"), got("ext3", 2, "disk 40"));
+    assert_eq!(read("--type=vfat disk"), got("vfat", 0, "disk"));
+    assert_eq!(read("-tV"), got("V", 0, ""));
 }

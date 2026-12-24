@@ -204,11 +204,13 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     if tool == "usermod" && writes.is_empty() && args.0.options.iter().all(field) {
         println!("usermod: no changes");
     }
-    let made = files.before(root)?;
+    let mut made = files.before(root)?;
     if !writes.is_empty() {
         commands::replace(root, &writes, &mut ac::journal::no_hook)?;
     }
+    let kept = made.leave_old_home();
     made.keep();
+    files.left_behind(tool, &kept);
     files.after(root, tool)
 }
 

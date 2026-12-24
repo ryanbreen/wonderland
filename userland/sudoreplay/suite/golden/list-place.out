@@ -1,0 +1,1 @@
+Sep 17 10:01:00 2009 : bo : HOST=box ; TTY=pts/4 ; CWD=/srv/ab ; USER=www ; GROUP=web ; TSID=000002 ; COMMAND=/usr/bin/printf %s 'a b' c\'d e\\f g#012h i#033j

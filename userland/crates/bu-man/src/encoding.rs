@@ -1,6 +1,6 @@
 //! The character sets of page sources: a page's own declaration, and
 //! conversion from the first of several sets that fits (manconv(1)).
-use bu_locale::charset::{Charset, Error};
+use bu_locale::charset::{Charset, Decoder, Encoder, Error};
 use std::{fmt, ops::Range};
 
 /// What to do with a character the output set lacks.
@@ -98,44 +98,62 @@ fn flag(code: &str, name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
-/// Decode all of `text`, or give the offset of what does not decode.
+/// Decode all of `text`, or give the offset of what does not decode. The bytes of
+/// a backslash and a tilde are a yen sign and an overline in Shift_JIS and in the
+/// Roman set of ISO-2022-JP. In a page they are what roff(7) reads, so they stay.
 fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool)> {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
+    let mut decoder = Decoder::new(from);
     while at < text.len() {
-        match from.decode(&text[at..]) {
+        match decoder.next(&text[at..]) {
             Ok((c, width)) => {
-                out.push(c);
+                let own = Some(char::from(text[at])).filter(|c| width == 1 && c.is_ascii());
+                out.extend(c.and(own).or(c));
                 at += width;
             }
-            Err(_) if skip => at += from.unit_size(),
+            Err(Error::Invalid(width)) if skip => at += width,
+            Err(Error::Short) if skip => break,
             Err(e) => return Err((at, e == Error::Short)),
         }
     }
     Ok(out)
 }
 
-/// Encode `text`, or give the first character that is refused.
+/// Encode `text`, or give the first character that is refused. A yen sign or an
+/// overline with the byte of a backslash or a tilde counts as one that the set lacks,
+/// as roff(7) would read an escape there.
 fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u8>, char> {
     let mut out = Vec::with_capacity(text.len());
+    let mut encoder = Encoder::new(to);
     // iconv(1): the names without a byte order write a mark first.
     if ["UTF-16", "UTF16", "UTF-32", "UTF32"]
         .iter()
         .any(|n| n.eq_ignore_ascii_case(base(code)))
     {
-        out.extend_from_slice(to.encode('\u{feff}', &mut [0; 4]).unwrap_or_default());
+        encoder.push('\u{feff}', &mut out);
     }
     for c in text.chars() {
-        if let Some(bytes) = to.encode(c, &mut [0; 4]) {
-            out.extend_from_slice(bytes);
-        } else {
+        let before = matches!(c, '\u{a5}' | '\u{203e}').then(|| (encoder.clone(), out.len()));
+        let mut is_there = encoder.push(c, &mut out);
+        if let Some((old, length)) = before.filter(|_| matches!(out.last(), Some(b'\\' | b'~'))) {
+            encoder = old;
+            out.truncate(length);
+            is_there = false;
+        }
+        if !is_there {
             match missing {
-                Missing::Approximate => out.extend_from_slice(iconv::transliterate(c, false)),
+                Missing::Approximate => {
+                    for &b in iconv::transliterate(c, false) {
+                        encoder.push(char::from(b), &mut out);
+                    }
+                }
                 Missing::Drop => (),
                 Missing::Refuse => return Err(c),
             }
         }
     }
+    encoder.finish(&mut out);
     Ok(out)
 }
 
@@ -150,8 +168,8 @@ pub fn convert(
     missing: Missing,
     mut skipped: impl FnMut(&Failure),
 ) -> Result<Vec<u8>, Failure> {
-    let place = declaration(text);
-    let own = place.clone().map(|range| declared(&text[range]));
+    let own = declaration(text).map(|range| declared(&text[range]));
+    let is_new = |own: &String| !own.eq_ignore_ascii_case(base(to));
     let list = match &own {
         Some(name) => vec![name.as_str()],
         None => from.to_vec(),
@@ -186,10 +204,12 @@ pub fn convert(
         // iconv(3): //IGNORE also passes over what does not decode.
         match decode(text, source, last && flag(to, "IGNORE")) {
             Ok(mut decoded) => {
-                if let Some(range) = place {
-                    // The first line is ASCII up to the end of the name.
-                    if decoded.get(range.clone()).map(str::as_bytes) == Some(&text[range.clone()]) {
+                if own.as_ref().is_some_and(is_new) {
+                    if let Some(range) = declaration(decoded.as_bytes()) {
                         decoded.replace_range(range, base(to));
+                        if !decoded.contains('\n') {
+                            decoded.push('\n');
+                        }
                     }
                 }
                 return encode(&decoded, to, target, missing).map_err(|character| {

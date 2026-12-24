@@ -19,12 +19,14 @@ use std::{
 };
 
 const VERSION: &str = "1.47.2 (1-Jan-2025)";
+mod check;
 mod files;
 mod header;
 mod layout;
 mod repair;
 mod report;
 mod tune;
+pub use check::{check, visible, Event, Halt, Mode, Problem, Report};
 pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;

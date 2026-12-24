@@ -8,7 +8,8 @@ fn materializes_bytes_mode_time_and_symlink() {
         r#"{"entries":[
         {"path":"dir/link","kind":"symlink","target":"file"},
         {"path":"dir","kind":"directory","mode":"0750"},
-        {"path":"dir/file","kind":"file","hex":"00ff","repeat":2,"mode":"0640","mtime":12345}
+        {"path":"dir/file","kind":"file","hex":"00ff","repeat":2,"mode":"0640","mtime":12345,
+         "parts":[{"at":1,"hex":"0102"}]}
     ]}"#,
     )
     .unwrap();
@@ -21,7 +22,7 @@ fn materializes_bytes_mode_time_and_symlink() {
     let link = fs::read_link(root.join("dir/link")).unwrap();
     fs::remove_dir_all(root).unwrap();
 
-    assert_eq!(contents, [0, 255, 0, 255]);
+    assert_eq!(contents, [0, 1, 2, 255]);
     assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
     assert_eq!(
         metadata

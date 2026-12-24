@@ -1,0 +1,16 @@
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Duplicate entry 'note' found.
+	Marking / (2) to be rebuilt.
+
+Pass 3: Checking directory connectivity
+Pass 3A: Optimizing directories
+Entry 'note' in / (2) has a non-unique filename.
+Rename to no~0? no
+
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+crash: ********** WARNING: Filesystem still has errors **********
+
+crash: 19/128 files (5.3% non-contiguous), 1148/3072 blocks

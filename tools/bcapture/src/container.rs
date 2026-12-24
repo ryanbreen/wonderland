@@ -48,8 +48,8 @@ const CAPABILITIES: [&str; 11] = [
 
 pub(crate) struct Container {
     pub image: String,
-    /// The container's `/mnt`.
-    share: PathBuf,
+    /// Where a case's directory is made. The container's `/mnt` is `mnt` in it.
+    root: PathBuf,
     child: Child,
     cases: Option<ChildStdin>,
     answers: RefCell<BufReader<ChildStdout>>,
@@ -61,7 +61,9 @@ impl Container {
     pub(crate) fn start(image: &str, confined: bool) -> Result<Self> {
         let directory = tempdir()?;
         // The path of a bind mount must not pass through a symbolic link.
-        let share = directory.path().canonicalize()?;
+        let root = directory.path().canonicalize()?;
+        let share = root.join("mnt");
+        fs::create_dir(&share)?;
         fs::write(share.join("cases.sh"), include_bytes!("cases.sh"))?;
         fs::write(share.join("case.sh"), include_bytes!("case.sh"))?;
         let mut cmd = docker_run(64);
@@ -80,7 +82,7 @@ impl Container {
             .spawn()?;
         Ok(Self {
             image: image.into(),
-            share,
+            root,
             cases: child.stdin.take(),
             answers: RefCell::new(BufReader::new(child.stdout.take().unwrap())),
             child,
@@ -88,9 +90,10 @@ impl Container {
         })
     }
 
-    /// A directory for one case, which the container sees too.
+    /// A directory for one case. The container sees it when the case runs, not before: Docker Desktop looks at each new
+    /// file in a mounted directory, and for about a second the container then reads one that was still empty as empty.
     pub(crate) fn directory(&self) -> Result<TempDir> {
-        Ok(tempdir_in(&self.share)?)
+        Ok(tempdir_in(&self.root)?)
     }
 }
 
@@ -133,13 +136,14 @@ impl Cell {
 
     /// Show a file or a directory at `target`. One from outside the container's own directory is copied there once.
     pub(crate) fn mount(&mut self, container: &Container, from: &Path, target: &str, options: &str) -> Result<()> {
-        let name = match from.strip_prefix(&container.share) {
+        let name = match from.strip_prefix(&container.root) {
             Ok(name) => name.to_owned(),
             Err(_) => {
                 let name = Path::new("drivers").join(target.trim_start_matches('/').replace('/', "-"));
-                let copy = container.share.join(&name);
+                let share = container.root.join("mnt");
+                let copy = share.join(&name);
                 if !copy.exists() {
-                    fs::create_dir_all(container.share.join("drivers"))?;
+                    fs::create_dir_all(share.join("drivers"))?;
                     fs::copy(from, copy).map_err(|e| format!("{}: {e}", from.display()))?;
                 }
                 name
@@ -195,7 +199,10 @@ impl Cell {
             write!(script, " '{}'", word.replace('\'', r"'\''"))?;
         }
         fs::write(at.join("case"), script + "\n")?;
-        let name = at.file_name().ok_or("invalid case directory")?.display();
+        let name = at.file_name().ok_or("invalid case directory")?;
+        let shown = container.root.join("mnt").join(name);
+        fs::rename(at, &shown)?;
+        let name = name.display();
         // The command's own limit comes first. This one is for what runs before it.
         let limit = timeout + Duration::from_secs(30);
         let start = Instant::now();
@@ -210,6 +217,7 @@ impl Cell {
             return Err(format!("the container could not copy: {}", answer.trim()).into());
         }
         let elapsed = start.elapsed();
+        fs::rename(shown, at)?;
         let stderr = fs::read(at.join("err"))?;
         let code: i32 = fs::read_to_string(at.join("status"))
             .map_err(|_| format!("the case did not start: {}", String::from_utf8_lossy(&stderr)))?

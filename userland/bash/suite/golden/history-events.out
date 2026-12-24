@@ -1,0 +1,63 @@
+one two three four
+echo one two three four
+echo one two three four
+echo one two three four
+one
+one one one
+echo
+one two three four
+one two echo one two
+one two three four
+two three four
+one two three four
+two three
+one two three four
+/tmp/dir/file.tar.gz
+/tmp/dir file.tar.gz /tmp/dir/file.tar .gz
+a b a b
+c b c b
+one  two
+echo 'one  two'
+echo 'one  two'
+in echo 'echo' ''\''one' '' 'two'\''' quotes and !! not !!
+after
+first
+first
+x
+!!
+    1  echo one two three four
+    2  echo echo one two three four
+    3  echo echo one two three four
+    4  echo echo one two three four
+    5  echo one
+    6  echo one one one
+    7  echo echo 
+    8  echo one two three four
+    9  echo one two echo one two
+   10  echo one two three four
+   11  echo two three four
+   12  echo one two three four
+   13  echo two three
+   14  echa two three
+   15  echo one two three four
+   16  echo one 2 three four
+   17  echo /tmp/dir/file.tar.gz
+   18  echo /tmp/dir file.tar.gz /tmp/dir/file.tar .gz
+   19  echo a b a b
+   20  echo c b c b
+   21  eccho cc b cc b
+   22  ecccho cc b cc b
+   23  echo 'one  two'
+   24  echo 'echo '\''one  two'\'''
+   25  echo 'echo' ''\''one' '' 'two'\'''
+   26  echo "in echo 'echo' ''\''one' '' 'two'\''' quotes" 'and !! not' \!!
+   27  echo after
+   28  histchars='@^'
+   29  echo first
+   30  echo first
+   31  histchars='@^#'
+   32  echo x # @@
+   33  histchars=
+   34  echo !!
+   35  history
+!!

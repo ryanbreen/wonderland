@@ -5,16 +5,18 @@ Run shell commands from a script, a string, or standard input.
 
 Long options, which come before the others:
   --login        Start as a login shell, like -l
-  --noediting    Accepted, because this shell does not edit lines as bash does
+  --init-file F  Read F in place of ~/.bashrc, as --rcfile does
+  --noediting    Read lines at a terminal without the editor
   --noprofile    Do not read the startup files of a login shell
-  --norc         Accepted, because this shell does not read ~/.bashrc
+  --norc         Do not read ~/.bashrc
   --posix        Follow POSIX where bash differs from it
+  --rcfile F     Read F in place of ~/.bashrc
   --verbose      Show the input as it is read, like -v
   --help         Show this guide
   --version      Show the version
 
   -c  Read the commands from the first operand; NAME becomes $0
-  -i  Prompt for commands, as on a terminal
+  -i  Prompt for commands, as on a terminal, and read ~/.bashrc first
   -l  Start as a login shell: run /etc/profile, and then the first of
       ~/.bash_profile, ~/.bash_login, and ~/.profile
   -s  Read standard input, and use the operands as $1, $2, ...
@@ -29,6 +31,7 @@ Settings, which set can also change. A plus sign turns one off:
   -E  Let functions and subshells have the trap for ERR
   -f  Do not expand pathname patterns
   -h  Remember where commands are
+  -H  Expand ! from the history, which is the default for a prompt
   -m  Control jobs, which is the default for -i on a terminal
   -n  Check the syntax without running commands
   -P  Resolve symbolic links in cd and pwd

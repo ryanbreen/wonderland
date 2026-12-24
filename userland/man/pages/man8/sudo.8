@@ -118,7 +118,7 @@ sudo stays behind and copies what is typed and what is shown. When the command s
 .PP
 sudo passes the signals HUP, INT, QUIT, TERM, TSTP, USR1, USR2, and ALRM on to the command, except those that the caller ignores, and including one that the command itself sent. If the command ends by a signal, sudo ends by the same one. If sudo is killed, the command gets HUP, then TERM, and then KILL.
 .PP
-Without a terminal, or with use_pty off, the command takes the place of sudo, unless the setting mail_always or log_exit_status, or a limit for its time, needs sudo to wait for its end. Then sudo passes on the same signals, and TTIN and TTOU, but not one that the command itself sent, nor one that the terminal sent to the whole job, such as INT, QUIT, and TSTP for its keys, which the command gets anyway. On macOS, which does not tell a key from another process, that is every INT, QUIT, TSTP, TTIN, and TTOU when there is a terminal. sudo stops only when the command does. The time goes on then, and a command that is still stopped when it is over is killed two seconds later.
+Without a terminal, or with use_pty off, the command takes the place of sudo, unless the setting mail_always or log_exit_status, a limit for its time, or a log of the session needs sudo to wait for its end. With such a log, a command in a terminal always gets the new pseudo\-terminal, and a stream that is logged and is no terminal becomes a pipe between sudo and the command. Then sudo passes on the same signals, and TTIN and TTOU, but not one that the command itself sent, nor one that the terminal sent to the whole job, such as INT, QUIT, and TSTP for its keys, which the command gets anyway. On macOS, which does not tell a key from another process, that is every INT, QUIT, TSTP, TTIN, and TTOU when there is a terminal. sudo stops only when the command does. The time goes on then, and a command that is still stopped when it is over is killed two seconds later.
 .PP
 While sudo waits for a command, on either kind of terminal, or without one, only root can send it a signal, and the keys of the terminal can. The original lets callers do so without a terminal of its own, and then they can end or stop the sudo that keeps the time. sudo adds no utmp(5) record for the new terminal.
 .SH ENVIRONMENT
@@ -135,7 +135,7 @@ The prompt when \-p gives none.
 .B SUDO_PS1
 PS1 for the command, if the rule lets the caller choose variables.
 .SH RECORDS
-sudo writes a record of each command and each refusal to the authentication log, and sends one to syslogd(8). The log file and the mail of the settings in sudoers(5) are further ones. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
+sudo writes a record of each command and each refusal to the authentication log, and sends one to syslogd(8). The log file and the mail of the settings in sudoers(5) are further ones. If the policy logs the session, with log_output for example, the record has the ID of that log as TSID, which sudoreplay(8) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -149,6 +149,9 @@ One empty file for each user who has had the lecture, named by the user ID.
 .TP
 .I /var/log/auth.log
 One record for each command and each refusal. A missing file is created with mode 0640. A command whose record cannot be written does not run.
+.TP
+.I /var/log/sudo\-io
+The logs of sessions, for sudoreplay(8).
 .TP
 .I /etc/hosts
 Where sudo looks up the full name of this machine for the rules.
@@ -170,4 +173,4 @@ Apple's own login system there. Use Apple's sudo(8).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO
-sudoers(5), sudoedit(8), visudo(8), su(1), passwd(5)
+sudoers(5), sudoedit(8), sudoreplay(8), visudo(8), su(1), passwd(5)

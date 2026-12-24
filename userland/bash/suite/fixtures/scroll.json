@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "rc", "kind": "file", "text": "set horizontal-scroll-mode on\n", "mode": "0644"}
+  ]
+}

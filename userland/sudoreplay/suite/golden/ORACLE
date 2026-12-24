@@ -1,0 +1,39 @@
+list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-and	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-or	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-terminal	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-from	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-to	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-to-before	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+list-no-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-ambiguous	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-no-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-open	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-or	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-not	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-date	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+term-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-long	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-filter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-capped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-stopped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+play-path	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+no-id	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+bad-filter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+bad-wait	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+bad-speed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+bad-offset	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay	sudo 1.9.16p2-3+deb13u9
+speed-0	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay -d logs -n -s 0 000001 manual: the reference waits without end for a factor of 0, and ours refuses it	sudo 1.9.16p2-3+deb13u9
+list-terminal-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay -d logs -l tty tty1 manual: the reference finds a terminal only by its name with /dev/ in front, against its own manual page, and ours finds it by either name	sudo 1.9.16p2-3+deb13u9
+no-operand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay -d logs manual: the usage text is in our own words	sudo 1.9.16p2-3+deb13u9
+two-operands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sudoreplay -d logs 000001 000002 manual: the usage text is in our own words	sudo 1.9.16p2-3+deb13u9

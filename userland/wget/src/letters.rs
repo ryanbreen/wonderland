@@ -2,16 +2,15 @@
 //! and arguments, and the names of hosts. A URL holds UTF-8 (RFC 3987 section
 //! 3.1), with the names that DNS knows (RFC 5890).
 use super::*;
-use bu_locale::charset::Charset;
+use bu_locale::charset::{self, Charset, Decoder, Error};
 use std::borrow::Cow;
 
-/// The encoding that a name stands for, if it is one that has a byte for each
-/// character, or UTF-8.
+/// The encoding that a name stands for, if ASCII has its own bytes in it.
 pub(super) fn named(name: &[u8]) -> Option<Charset> {
     let charset = Charset::parse(std::str::from_utf8(name).ok()?)?;
     match charset {
-        Charset::Utf8 | Charset::Ascii | Charset::Single(..) => Some(charset),
         Charset::Utf16(_) | Charset::Utf32(_) => None,
+        _ => Some(charset),
     }
 }
 
@@ -50,6 +49,31 @@ impl Letters {
             settled: true,
         }
     }
+    /// Whether bytes of ASCII can be parts of characters that have two of them.
+    pub fn shifts(&self) -> bool {
+        matches!(self.charset, Some(Charset::EastAsian(set)) if set.is_shifted())
+    }
+    /// The bytes of a text, with those of such characters as `Shift` marks them.
+    pub fn marked<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
+        if !self.shifts() {
+            return raw.into();
+        }
+        let mut raw = raw.to_vec();
+        Shift::default().mark(&mut raw, true);
+        raw.into()
+    }
+    /// A part of a link in UTF-8, for a page that has its own bytes for the letters.
+    pub fn quoted(&self, link: &[u8]) -> Vec<u8> {
+        let own = other(self.charset, link).is_some();
+        let mut out = Vec::with_capacity(link.len());
+        for &byte in link {
+            match own && !byte.is_ascii() {
+                true => convert::quote(&mut out, byte),
+                false => out.push(byte),
+            }
+        }
+        out
+    }
     /// Read the content of a meta that stands for a Content-Type field.
     pub fn meta(&mut self, content: &[u8]) {
         if !self.settled {
@@ -58,19 +82,69 @@ impl Letters {
             }
         }
     }
-    /// The text in UTF-8. A byte that is no character stays.
+    /// The text in UTF-8, also of one that has marks. A byte that is no character
+    /// stays.
     pub fn text<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
-        let Some(charset @ Charset::Single(..)) = self.charset.filter(|_| !raw.is_ascii()) else {
+        let Some(charset) = other(self.charset, raw) else {
             return raw.into();
         };
+        let mut raw = Cow::from(raw);
+        if self.shifts() {
+            Shift::default().mark(raw.to_mut(), false);
+        }
+        let mut letters = Decoder::new(charset);
         let mut out = Vec::with_capacity(raw.len() * 2);
-        for byte in raw {
-            match charset.decode(&[*byte]) {
-                Ok((char, _)) => out.extend(char.encode_utf8(&mut [0; 4]).as_bytes()),
-                Err(_) => out.push(*byte),
-            }
+        let mut at = 0;
+        while at < raw.len() {
+            at += match letters.next(&raw[at..]) {
+                Ok((char, length)) => {
+                    out.extend(char.iter().collect::<String>().as_bytes());
+                    length
+                }
+                Err(Error::Invalid(_) | Error::Short) => {
+                    out.push(raw[at]);
+                    1
+                }
+            };
         }
         out.into()
+    }
+}
+/// Where a text in ISO-2022-JP (RFC 1468) has characters of two bytes. Each of the
+/// two can be the one of a quote or a bracket.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shift {
+    double: bool,
+    /// The last byte of an escape sequence that has not ended.
+    escape: u8,
+}
+impl Shift {
+    /// Set the high bit of the bytes of such characters, as EUC-JP has them, or
+    /// clear it. No byte that is marked ends a value or a tag.
+    pub fn mark(&mut self, text: &mut [u8], on: bool) {
+        for byte in text {
+            self.escape = match (self.escape, *byte) {
+                (_, 0x1b) | (0x1b, b'$' | b'(') => *byte,
+                (b'$', b'@' | b'B') | (b'(', b'B' | b'J') => {
+                    self.double = self.escape == b'$';
+                    0
+                }
+                (_, now) => {
+                    if self.double && matches!(now & 0x7f, 0x21..=0x7e) {
+                        *byte = now & 0x7f | if on { 0x80 } else { 0 };
+                    }
+                    0
+                }
+            };
+        }
+    }
+}
+/// The encoding, if this text may be another one in UTF-8.
+fn other(charset: Option<Charset>, text: &[u8]) -> Option<Charset> {
+    match charset? {
+        Charset::Single(..) if text.is_ascii() => None,
+        charset @ (Charset::Single(..) | Charset::EastAsian(_)) => Some(charset),
+        _ => None,
     }
 }
 /// The charset of a media type (RFC 9110 section 8.3.2).
@@ -87,17 +161,13 @@ fn charset(field: &[u8]) -> Option<&[u8]> {
 }
 
 /// A name in the encoding of the user, or as it is when it has a character that
-/// the encoding lacks.
+/// the encoding lacks. ISO-2022-JP has characters with the byte of a slash,
+/// which must not lead to another directory.
 pub(super) fn kept(name: Vec<u8>, letters: Option<Charset>) -> Vec<u8> {
-    let Some(charset @ Charset::Single(..)) = letters.filter(|_| !name.is_ascii()) else {
-        return name;
-    };
-    let own = std::str::from_utf8(&name).ok().and_then(|text| {
-        let mut out = Vec::with_capacity(text.len());
-        for char in text.chars() {
-            out.extend(charset.encode(char, &mut [0; 4])?);
-        }
-        Some(out)
+    let slashes = |name: &[u8]| name.iter().filter(|b| **b == b'/').count();
+    let own = other(letters, &name).and_then(|charset| {
+        let text = std::str::from_utf8(&name).ok()?;
+        charset::encode(charset, text).filter(|own| slashes(own) == slashes(&name))
     });
     own.unwrap_or(name)
 }
@@ -220,6 +290,24 @@ fn encodings_of_pages() {
         *b"\xe2\x82\xac\x81"
     );
     assert!(named(b"UTF-16").is_none());
+    // The second byte of a character may be one of ASCII, and a byte that starts
+    // no character stays.
+    opt.remote_letters = named(b"Shift_JIS");
+    let text = Letters::remote(&opt, None)
+        .text(b"\x95\x5c%\x82 \x82")
+        .into_owned();
+    assert_eq!(text, [&b"\xe8\xa1\xa8%"[..], b"\x82 \x82"].concat());
+    // ISO-2022-JP has nothing but bytes of ASCII.
+    opt.remote_letters = named(b"ISO-2022-JP");
+    let text = Letters::remote(&opt, None)
+        .text(b"\x1b$B4A;z\x1b(B/")
+        .into_owned();
+    assert_eq!(text, "\u{6f22}\u{5b57}/".as_bytes());
+    let japanese = named(b"ISO-2022-JP");
+    assert_eq!(kept("\u{6f22}".into(), japanese), b"\x1b$B4A\x1b(B");
+    // The second byte of this one would be a slash.
+    let slash = "\u{6e25}";
+    assert_eq!(kept(slash.into(), japanese), slash.as_bytes());
     let latin = named(b"latin1");
     assert_eq!(kept("\u{e9}".into(), latin), b"\xe9");
     assert_eq!(
