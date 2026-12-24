@@ -41,9 +41,8 @@ pub struct Config {
     /// Modules loaded with -l or @load, and libraries read with -i or @include.
     pub modules: Vec<String>,
     pub libraries: Vec<String>,
-    /// Where the source has the inplace library, and each @namespace that
-    /// only puts the namespace back after a file.
-    pub inplace: Option<usize>,
+    /// Where the source has each @namespace that only puts the namespace back
+    /// after a file.
     pub implied: Vec<usize>,
     /// Program files, and the file and line of each line of the source. The
     /// first file is the command line.
@@ -256,7 +255,6 @@ struct Sources {
     text: String,
     modules: Vec<String>,
     libraries: Vec<String>,
-    inplace: Option<usize>,
     implied: Vec<usize>,
     traditional: bool,
     /// The place and the line of the first @include or @load.
@@ -314,12 +312,6 @@ impl Sources {
         Ok(())
     }
     fn library(&mut self, name: &OsStr, depth: usize) -> Result<(), Vec<u8>> {
-        if name == "inplace" && !self.traditional || name == "inplace.awk" {
-            self.inplace.get_or_insert(self.text.len());
-            let line = "@load \"inplace\"".to_owned();
-            self.directive.get_or_insert(("inplace:30".into(), line));
-            return self.load(b"inplace");
-        }
         self.libraries
             .push(name.as_bytes().diagnostic().to_string());
         self.file(name, true, depth)
@@ -710,7 +702,6 @@ fn parse_options(
     config.source = sources.text;
     config.modules = sources.modules;
     config.libraries = sources.libraries;
-    config.inplace = sources.inplace;
     config.implied = sources.implied;
     config.files = sources.files;
     config.lines = sources.lines;

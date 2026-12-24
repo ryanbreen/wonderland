@@ -59,12 +59,7 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         }
     }
     for module in &cfg.modules {
-        let word = if cfg.inplace.is_some() && module == "inplace" {
-            "include"
-        } else {
-            "load"
-        };
-        p.out += &format!("{tab}@{word} \"{module}\"\n");
+        p.out += &format!("{tab}@load \"{module}\"\n");
     }
     if !cfg.modules.is_empty() {
         p.out.push('\n');

@@ -1,18 +1,16 @@
-//! The functions that -l and @load add, and editing files in place. GNU Awk
-//! User's Guide, section 17.7.
+//! The functions that -l and @load add. GNU Awk User's Guide, section 17.7.
 use super::{
-    code::{ERRNO, FILENAME},
+    code::ERRNO,
     syntax,
     table::Table,
     value::{Array, Value},
     vm::{subscripted, Vm},
-    ByteSlice, Flow, OsStr, OsStrExt, OsStringExt, Res,
+    Flow, OsStr, OsStrExt, OsStringExt, Res,
 };
 use std::{
-    fs,
-    io::{self, Write},
-    os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
-    path::{Path, PathBuf},
+    fs, io,
+    os::unix::fs::{FileTypeExt, MetadataExt},
+    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use Value::*;
@@ -64,13 +62,12 @@ pub const BUILTINS: [&str; 42] = [
 ];
 
 /// Each module's functions, and the arguments each cannot do without.
-const MODULES: [(&str, &[(&str, usize)]); 7] = [
+const MODULES: [(&str, &[(&str, usize)]); 6] = [
     ("ordchr", &[("ord", 1), ("chr", 1)]),
     ("readfile", &[("readfile", 1)]),
     ("time", &[("gettimeofday", 0), ("sleep", 1)]),
     ("intdiv", &[("intdiv", 3)]),
     ("filefuncs", &[("chdir", 1), ("stat", 2)]),
-    ("inplace", &[("inplace::begin", 2), ("inplace::end", 2)]),
     ("readdir", &[]),
 ];
 
@@ -115,13 +112,6 @@ pub fn array(name: &str) -> Option<usize> {
         "stat" => Some(1),
         _ => None,
     }
-}
-
-/// A file being replaced by what the program prints.
-pub(super) struct Edit {
-    path: PathBuf,
-    new: PathBuf,
-    screen: fs::File,
 }
 
 fn reason(e: &io::Error) -> String {
@@ -195,16 +185,6 @@ impl Vm {
                 self.answer(found, Num(-1.))
             }
             "intdiv" => self.divide(&values[0], &values[1], &array),
-            "inplace::begin" | "inplace::end" => {
-                let path = self.text(&values[0])?;
-                let suffix = self.text(&values[1])?;
-                if name == "inplace::begin" {
-                    self.begin(&path)?;
-                } else {
-                    self.end(&path, &suffix)?;
-                }
-                Ok(Num(0.))
-            }
             _ => Err(format!("function `{name}' not defined").into()),
         }
     }
@@ -337,138 +317,4 @@ impl Vm {
         *array.borrow_mut() = items;
         Ok(Num(0.))
     }
-
-    /// Send what the program prints to a file that will replace this one.
-    fn begin(&mut self, path: &[u8]) -> Res<()> {
-        let shown = path.diagnostic();
-        if self.edit.is_some() {
-            return Err("inplace::begin: in-place editing already active".into());
-        }
-        if special(path) {
-            self.warn(&format!(
-                "inplace::begin: disabling in-place editing for invalid FILENAME `{shown}'"
-            ));
-            return Ok(());
-        }
-        let file = Path::new(OsStr::from_bytes(path));
-        let data = match fs::metadata(file) {
-            Ok(data) => data,
-            Err(e) => {
-                self.warn(&format!(
-                    "inplace::begin: Cannot stat `{shown}' ({})",
-                    reason(&e)
-                ));
-                return Ok(());
-            }
-        };
-        if !data.is_file() {
-            self.warn(&format!("inplace::begin: `{shown}' is not a regular file"));
-            return Ok(());
-        }
-        self.streams.flush(b"/dev/stdout")?;
-        let fail = |what: &str, e: io::Error| {
-            Flow::from(format!(
-                "inplace::begin: {what} `{shown}' failed ({})",
-                reason(&e)
-            ))
-        };
-        let mut name = file.as_os_str().to_owned();
-        name.push(format!(".gawk.{}", std::process::id()));
-        let new = PathBuf::from(name);
-        let target = fs::File::create_new(&new).map_err(|e| fail("creating a file beside", e))?;
-        let screen = self.redirect(&target, &data).inspect_err(|_| {
-            let _ = fs::remove_file(&new);
-        });
-        self.edit = Some(Edit {
-            path: file.to_owned(),
-            screen: screen.map_err(|e| fail("replacing", e))?,
-            new,
-        });
-        Ok(())
-    }
-    fn redirect(&self, target: &fs::File, old: &fs::Metadata) -> io::Result<fs::File> {
-        // Only root can keep another owner.
-        let _ = std::os::unix::fs::fchown(target, Some(old.uid()), Some(old.gid()));
-        target.set_permissions(fs::Permissions::from_mode(old.mode() & 0o7777))?;
-        let screen = std::os::fd::AsFd::as_fd(&io::stdout()).try_clone_to_owned()?;
-        bu_sys::launch::redirect(target, 1)?;
-        Ok(screen.into())
-    }
-    /// Put the new file in place, and the old one under a second name if asked.
-    fn end(&mut self, path: &[u8], suffix: &[u8]) -> Res<()> {
-        if special(path) {
-            return Ok(());
-        }
-        let Some(edit) = self.edit.take() else {
-            self.warn("inplace::end: in-place editing not active");
-            return Ok(());
-        };
-        let flushed = self.streams.flush(b"/dev/stdout");
-        let restored = bu_sys::launch::redirect(&edit.screen, 1);
-        let result = flushed.map(drop).and_then(|()| {
-            restored.map_err(|e| Flow::from(format!("inplace::end: {}", reason(&e))))?;
-            if !suffix.is_empty() {
-                let mut backup = edit.path.clone().into_os_string();
-                backup.push(OsStr::from_bytes(suffix));
-                let _ = fs::remove_file(&backup);
-                fs::hard_link(&edit.path, &backup).map_err(|e| {
-                    let (old, new) = (path.diagnostic(), backup.as_bytes().diagnostic());
-                    format!(
-                        "inplace::end: link(`{old}', `{new}') failed ({})",
-                        reason(&e)
-                    )
-                })?;
-            }
-            fs::rename(&edit.new, &edit.path).map_err(|e| {
-                let (new, old) = (
-                    edit.new.as_os_str().as_bytes().diagnostic(),
-                    path.diagnostic(),
-                );
-                Flow::from(format!(
-                    "inplace::end: rename(`{new}', `{old}') failed ({})",
-                    reason(&e)
-                ))
-            })
-        });
-        if result.is_err() {
-            let _ = fs::remove_file(&edit.new);
-        }
-        result
-    }
-    /// What -i inplace does before each file.
-    pub(super) fn begin_file(&mut self) -> Res<()> {
-        self.end_edit("inplace:57: ")?;
-        if !self.get("inplace::enable").truth() {
-            return Ok(());
-        }
-        self.within("inplace:59: ");
-        let path = self.plain_global(FILENAME);
-        self.edited = Some(path.clone());
-        self.begin(&path)
-    }
-    /// What -i inplace does before the next file, and among the END rules.
-    pub(super) fn end_edit(&mut self, library: &'static str) -> Res<()> {
-        let Some(path) = self.edited.take() else {
-            return Ok(());
-        };
-        self.within(library);
-        let mut suffix = self.get("inplace::suffix");
-        if suffix.is_unset() {
-            suffix = self.get("INPLACE_SUFFIX");
-        }
-        self.end(&path, &suffix.plain())
-    }
-    /// Leave no half-written file after an error.
-    pub(super) fn abandon(&mut self) {
-        if let Some(edit) = self.edit.take() {
-            let _ = io::stdout().flush();
-            let _ = bu_sys::launch::redirect(&edit.screen, 1);
-            let _ = fs::remove_file(edit.new);
-        }
-    }
-}
-
-/// Names that are not files.
-fn special(path: &[u8]) -> bool {
-    matches!(path, b"" | b"-" | b"/dev/stdin") || path.starts_with(b"/dev/fd/")
 }

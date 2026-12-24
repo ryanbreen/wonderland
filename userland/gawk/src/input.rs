@@ -55,7 +55,7 @@ impl Vm {
                 } else if let Some((k, v)) = cli::assignment(&path, &self.cfg) {
                     let function = self.code.functions.iter().any(|f| f.name == k);
                     if function || cli::reserved(&path, &self.cfg) {
-                        self.within("");
+                        self.leave_line();
                         let what = if function { "function" } else { "gawk builtin" };
                         return Err(format!("cannot use {what} `{k}' as variable name").into());
                     }

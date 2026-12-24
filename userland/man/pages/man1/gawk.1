@@ -43,15 +43,6 @@ See LIMITS.
 .B \-l MODULE, \-\-load=MODULE
 Load a module of functions, as @load "MODULE" does. See MODULES.
 .TP
-.B \-i inplace
-Replace each file with what the program prints while reading it. Set
-inplace::suffix to keep the old file under a second name, and set
-inplace::enable to 0 between the files to leave some alone. The library has
-BEGINFILE and END rules, which run where \-i stands among the others. A
-BEGINFILE rule in an \-e before it can skip a file with nextfile. In a rule
-after it, nextfile is too late and leaves the file empty, even one that cannot
-be read.
-.TP
 .B \-d[FILE], \-\-dump\-variables[=FILE]
 Write the global variables and their values to FILE at the end, or to
 awkvars.out. A FILE of - is standard output.
@@ -98,10 +89,6 @@ on failure, and stat then leaves DATA empty.
 .TP
 .B readdir
 A directory among the files is read as INODE/NAME/TYPE records.
-.TP
-.B inplace
-inplace::begin(FILE, SUFFIX) and inplace::end(FILE, SUFFIX), which \-i inplace
-calls.
 .SH LIMITS
 \-D (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
 here. filefuncs has no fts(). \-r, \-N, \-O, and \-s do not change evaluation.

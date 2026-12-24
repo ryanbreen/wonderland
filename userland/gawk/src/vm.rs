@@ -58,10 +58,6 @@ pub(super) struct Vm {
     pub(super) counts: Vec<u64>,
     /// Has a warning named text that is not UTF-8?
     malformed: Cell<bool>,
-    /// The place in a library of ours, when no operation has one.
-    pub(super) library: &'static str,
-    pub(super) edit: Option<modules::Edit>,
-    pub(super) edited: Option<Vec<u8>>,
     pub(super) stack: Vec<Value>,
     frames: Vec<Frame>,
     base: usize,
@@ -212,9 +208,6 @@ impl Vm {
             names: std::mem::take(&mut code.names),
             counts: vec![0; code.counts.len()],
             malformed: Cell::new(false),
-            library: "",
-            edit: None,
-            edited: None,
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
             code: Rc::new(code),
@@ -318,6 +311,7 @@ impl Vm {
         self.names.iter().position(|n| n == name)
     }
     /// The value of a global variable, if there is one of this name.
+    #[cfg(test)]
     pub(super) fn get(&self, name: &str) -> Value {
         self.slot(name)
             .map_or(Unset, |slot| self.globals[slot].clone())
@@ -337,16 +331,15 @@ impl Vm {
     fn line(&self) -> usize {
         self.code.line(self.at)
     }
-    /// Name a place in a library of ours in messages.
-    pub(super) fn within(&mut self, library: &'static str) {
+    /// Name no line of the program in messages.
+    pub(super) fn leave_line(&mut self) {
         self.at = usize::MAX;
-        self.library = library;
     }
     /// The program's name, and the line it has come to.
     fn spot(&self) -> String {
         let name = self.cfg.name();
         match self.line() {
-            0 => format!("{name}: {}", self.library),
+            0 => format!("{name}: "),
             line => format!("{name}: {}: ", self.cfg.place(line)),
         }
     }
@@ -385,7 +378,7 @@ impl Vm {
     fn record_place(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
         // Between two files there is no record.
-        let between = self.at == usize::MAX && self.library.is_empty();
+        let between = self.at == usize::MAX;
         if fnr > 0. && !between {
             let file = self.globals[FILENAME as usize].plain();
             format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
@@ -1503,14 +1496,6 @@ impl Vm {
                     let v = self.module_call(&code.texts[i as usize], n as usize)?;
                     self.stack.push(v);
                 }
-                Op::Inplace(start) => {
-                    self.library = "";
-                    if start {
-                        self.begin_file()?;
-                    } else {
-                        self.end_edit("inplace:66: ")?;
-                    }
-                }
                 Op::Count(i) => self.counts[i as usize] += 1,
                 Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
                 Op::Return => {
@@ -1570,13 +1555,7 @@ impl Vm {
                     }
                     return Err(Flow::Exit);
                 }
-                Op::End => {
-                    // What the library did last is the place to name.
-                    if matches!(ops[pc - 2], Op::Inplace(_)) && !self.library.is_empty() {
-                        self.at = usize::MAX;
-                    }
-                    return Ok(());
-                }
+                Op::End => return Ok(()),
             }
         }
     }

@@ -282,8 +282,6 @@ pub(super) enum Op {
     Next,
     NextFile,
     Exit(bool),
-    /// Start or end editing the current file in place.
-    Inplace(bool),
     /// Count for the profile.
     Count(u32),
     /// Stop with one of the texts.
@@ -531,11 +529,9 @@ impl<'a> Compiler<'a> {
             if !chosen(pattern) {
                 continue;
             }
-            let at = program.rule_at.get(i).copied().unwrap_or(usize::MAX);
-            if at != usize::MAX {
-                self.mark(self.line_of(at));
-                self.count(at, 0);
-            }
+            let at = program.rule_at[i];
+            self.mark(self.line_of(at));
+            self.count(at, 0);
             self.hook = match pattern {
                 Pattern::BeginFile => Some("BEGINFILE"),
                 Pattern::EndFile => Some("ENDFILE"),
@@ -1127,14 +1123,6 @@ impl<'a> Compiler<'a> {
         self.count(at, 0);
         match stmt {
             Stmt::Located(..) | Stmt::Close(_) => return Err(syntax("syntax error")),
-            Stmt::Inplace(Pattern::Begin) => {
-                let slot = self.global("inplace::enable");
-                self.emit(Op::Num(1.));
-                self.emit(Op::Store(Target::Global(slot), false));
-            }
-            Stmt::Inplace(kind) => {
-                self.emit(Op::Inplace(*kind == Pattern::BeginFile));
-            }
             Stmt::Expr(e) => self.discard(e)?,
             Stmt::Print(formatted, args, redirect) => {
                 for arg in args {
