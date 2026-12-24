@@ -41,9 +41,30 @@ fn the_destination_chooses_the_form_before_the_options_are_checked() {
     assert_eq!(form(&["-s65527", "::1"]), "six");
     // The operand of such an option is not the destination.
     assert_eq!(form(&["-I", "::1", "127.0.0.1"]), "invalid option -- 'I'");
-    assert_eq!(form(&["-w", "2", "127.0.0.1"]), "invalid option -- 'w'");
-    assert_eq!(form(&["-4", "-w", "2", "::1"]), "invalid option -- 'w'");
-    assert_eq!(form(&["-w", "2"]), "invalid option -- 'w'");
+    assert_eq!(form(&["-w", "2", "127.0.0.1", "::1"]), "four");
+    assert_eq!(form(&["-4", "-w", "2", "::1"]), UNKNOWN);
+    assert_eq!(form(&["-w", "2"]), MISSING);
+}
+
+// The words and the limits of the reference.
+#[test]
+fn values_that_do_not_fit() {
+    for (args, text) in [
+        ("-T 256 a", "option value too big: 256"),
+        ("-T x a", "invalid value (`x' near `x')"),
+        ("--ttl 0 a", "option value too small: 0"),
+        ("-w 0 a", "option value too small: 0"),
+        ("-l x a", "invalid preload value (x)"),
+        ("-p xyz a", "error in pattern near xyz"),
+        ("-f -i 1 a", "-f and -i incompatible options"),
+    ] {
+        let args: Vec<_> = args.split(' ').map(OsString::from).collect();
+        assert_eq!(Options::parse(&args).err().unwrap(), text, "{args:?}");
+    }
+    let args = ["-T0x10", "-p", "f0123", "-c0", "a", "b"].map(OsString::from);
+    let o = Options::parse(&args).unwrap();
+    assert_eq!((o.service, o.count, o.hosts.len()), (Some(16), None, 2));
+    assert_eq!(o.pattern, [0xf0, 0x12, 3]);
 }
 
 #[test]

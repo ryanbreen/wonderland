@@ -41,6 +41,7 @@ fn time_exceeded_then_silence_stops_at_max_hop() {
                     ttl: None,
                     time: None,
                     error: Some((11, 0)),
+                    size: 36,
                 },
                 Duration::ZERO,
             )))
