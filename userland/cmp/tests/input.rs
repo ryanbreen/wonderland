@@ -222,3 +222,15 @@ fn a_first_operand_that_fails_leaves_the_second_unread() {
     left.read_to_string(&mut kept).unwrap();
     assert_eq!(kept, "kept");
 }
+
+/// On Linux a skip leaves the place in such a device where it was, so that both
+/// operands are the same bytes of the same file.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_endless_device_is_equal_to_itself() {
+    let out = Command::new(env!("CARGO_BIN_EXE_cmp"))
+        .args(["-i", "1:2", "/dev/zero", "/dev/zero"])
+        .output()
+        .unwrap();
+    check(&out, 0, "", "/dev/zero from two places");
+}

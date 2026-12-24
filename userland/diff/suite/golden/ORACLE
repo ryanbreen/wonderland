@@ -81,3 +81,9 @@ same-folder-condition	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464
 same-file-script	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 same-file-closed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff manual: diff -s closed closed-link; the fixture's file at mode 0000, run in the image as uid 1000 with every capability dropped; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	diffutils 1:3.10-4
 same-file-closed-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff manual: diff -y closed closed-link; the fixture's file at mode 0000, run in the image as uid 1000 with every capability dropped; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	diffutils 1:3.10-4
+condition-no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+condition-same-no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+group-no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+old-line-no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+trailing-space-no-newline	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+same-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4

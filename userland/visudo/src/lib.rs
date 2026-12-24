@@ -209,7 +209,10 @@ fn host() -> Vec<u8> {
 /// Standard input, up to the size of any other policy file.
 fn standard_input() -> Result<Vec<u8>, String> {
     let file = io::stdin().as_fd().try_clone_to_owned();
-    bu_sudoers::bounded(file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?.into())
+    bu_sudoers::bounded(
+        file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?
+            .into(),
+    )
 }
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |e: io::Error| format!(": {}", bu_diag::file_error(&e));
@@ -235,7 +238,8 @@ impl Options {
             else {
                 let unread = error.file == self.path && error.why.starts_with(": ");
                 let open: &[u8] = if unread { b"unable to open " } else { b"" };
-                say(&[open, &error.bytes()]);
+                let line = if error.at.is_some() { bare } else { say };
+                line(&[open, &error.bytes()]);
                 continue;
             };
             let text = files.iter().find(|f| f.path == error.file);
@@ -268,7 +272,7 @@ impl Options {
     fn warn(&self, policy: &Policy) {
         for unused in &policy.unused {
             if !self.quiet {
-                say(&[b"Warning: ", &unused.bytes()]);
+                bare(&[b"Warning: ", &unused.bytes()]);
             }
         }
     }
@@ -368,9 +372,9 @@ impl Options {
         let (defaults, files, errors) = match self.load(&drafts, false) {
             Ok(mut policy) => {
                 // A setting for a network can say which editors are allowed.
-                policy
-                    .find_networks()
-                    .map_err(|e| fail(&[b"network interfaces: ", bu_diag::file_error(&e).as_bytes()]))?;
+                policy.find_networks().map_err(|e| {
+                    fail(&[b"network interfaces: ", bu_diag::file_error(&e).as_bytes()])
+                })?;
                 (policy.defaults(None), policy.files, Vec::new())
             }
             Err((files, errors)) => (Defaults::default(), files, errors),

@@ -21,9 +21,12 @@ const OPT: &[Spec] = &[
     Spec::new("traditional", None, Arg::Flag),
     Spec::new("address-radix", Some('A'), Arg::Required),
     Spec::new("format", Some('t'), Arg::Required),
-    Spec::new("skip-bytes", Some('j'), Arg::Required),
-    Spec::new("read-bytes", Some('N'), Arg::Required),
-    Spec::new("width", Some('w'), Arg::Optional),
+    Spec::new("skip-bytes", None, Arg::Required),
+    Spec::new("j", Some('j'), Arg::Required),
+    Spec::new("read-bytes", None, Arg::Required),
+    Spec::new("N", Some('N'), Arg::Required),
+    Spec::new("width", None, Arg::Optional),
+    Spec::new("w", Some('w'), Arg::Optional),
     Spec::new("output-duplicates", Some('v'), Arg::Flag),
     Spec::new("endian", None, Arg::Required),
     Spec::new("strings", None, Arg::Optional),
@@ -52,30 +55,65 @@ const OPT: &[Spec] = &[
     Spec::new("o4", Some('O'), Arg::Flag),
 ];
 
-fn number(s: &str) -> io::Result<u64> {
-    let (s, scale) = if let Some(n) = s.strip_suffix("KiB") {
-        (n, 1024)
-    } else if let Some(n) = s.strip_suffix("kB") {
-        (n, 1000)
-    } else {
-        match s.as_bytes().last() {
-            Some(b'b') if !s.starts_with("0x") => (&s[..s.len() - 1], 512),
-            Some(b'k' | b'K') => (&s[..s.len() - 1], 1024),
-            Some(b'm' | b'M') => (&s[..s.len() - 1], 1048576),
-            Some(b'G') => (&s[..s.len() - 1], 1073741824),
-            _ => (s, 1),
-        }
+/// An error whose message ends with a hint at --help.
+fn misuse(text: String) -> io::Error {
+    io::Error::other(text + "\nTry 'od --help' for more information.")
+}
+
+fn dashed(option: &str) -> String {
+    let dashes = if option.len() == 1 { "-" } else { "--" };
+    format!("{dashes}{option}")
+}
+
+/// The number that is the value of an option. A unit may follow it, or stand for
+/// one of it, except in a width, which is always decimal.
+fn number(option: &str, text: &str) -> io::Result<u64> {
+    let units = !matches!(option, "w" | "width");
+    let dashed = dashed(option);
+    let wrong =
+        |what: &str, end: &str| io::Error::other(format!("{what}{dashed} argument '{text}'{end}"));
+    let s = text.trim_start();
+    let s = s.strip_prefix('+').unwrap_or(s);
+    let (radix, s) = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) if units && hex.starts_with(|c: char| c.is_ascii_hexdigit()) => (16, hex),
+        _ if units && s.starts_with('0') => (8, s),
+        _ => (10, s),
     };
-    let n = if let Some(hex) = s.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16)
-    } else if s.starts_with('0') {
-        u64::from_str_radix(s, 8)
-    } else {
-        s.parse()
+    let (digits, unit) = s.split_at(s.find(|c: char| !c.is_digit(radix)).unwrap_or(s.len()));
+    let power = |c: u8| {
+        let c = if matches!(c, b'k' | b'm') {
+            c.to_ascii_uppercase()
+        } else {
+            c
+        };
+        b"KMGTPEZYRQ".iter().position(|&u| u == c)
     };
-    n.ok()
-        .and_then(|v| v.checked_mul(scale))
-        .ok_or_else(|| io::Error::other(format!("invalid number: '{s}'")))
+    let scale = match unit.as_bytes() {
+        [] => Some((1, 0)),
+        b"b" => Some((512, 1)),
+        [c, tail @ ..] => power(*c).and_then(|power| match tail {
+            b"" | b"iB" => Some((1024, power as u32 + 1)),
+            b"B" => Some((1000, power as u32 + 1)),
+            _ => None,
+        }),
+    }
+    .filter(|_| units || unit.is_empty());
+    let Some((base, power)) = scale else {
+        return Err(if digits.is_empty() {
+            wrong("invalid ", "")
+        } else {
+            wrong("invalid suffix in ", "")
+        });
+    };
+    let count = match digits {
+        "" if unit.is_empty() => return Err(wrong("invalid ", "")),
+        "" => Ok(1),
+        _ => u64::from_str_radix(digits, radix),
+    };
+    count
+        .ok()
+        .and_then(|n| n.checked_mul(u64::checked_pow(base, power)?))
+        .ok_or_else(|| wrong("", " too large"))
 }
 
 const NAMES: &str = "nul soh stx etx eot enq ack bel bs ht nl vt ff cr so si \
@@ -87,20 +125,24 @@ struct Field {
     z: bool,
 }
 
-fn fields(mut s: &str, formats: &mut Vec<Field>) -> io::Result<()> {
-    if s.is_empty() {
-        return Err(io::Error::other("empty type string"));
-    }
+fn fields(all: &str, formats: &mut Vec<Field>) -> io::Result<()> {
+    let mut s = all;
     while let Some(kind) = s.chars().next() {
+        let all = || bu_quote::locale(all);
         if !"acdfoux".contains(kind) {
-            return Err(io::Error::other(format!("invalid type string '{s}'")));
+            return Err(io::Error::other(format!(
+                "invalid character '{kind}' in type string {}",
+                all()
+            )));
         }
         s = &s[1..];
         let mut size = 1;
         if !matches!(kind, 'a' | 'c') {
             let suffix = s.trim_start_matches(|c: char| c.is_ascii_digit());
             size = if suffix.len() != s.len() {
-                let n = s[..s.len() - suffix.len()].parse().unwrap_or(0);
+                let n = s[..s.len() - suffix.len()]
+                    .parse()
+                    .map_err(|_| io::Error::other(format!("invalid type string {}", all())))?;
                 s = suffix;
                 n
             } else {
@@ -134,7 +176,15 @@ fn fields(mut s: &str, formats: &mut Vec<Field>) -> io::Result<()> {
                 }
             };
             if !matches!(size, 1 | 2 | 4 | 8) || (kind == 'f' && size < 4) {
-                return Err(io::Error::other(format!("invalid type size {size}")));
+                let kind = if kind == 'f' {
+                    "floating point"
+                } else {
+                    "integral"
+                };
+                return Err(io::Error::other(format!(
+                    "invalid type string {};\nthis system doesn't provide a {size}-byte {kind} type",
+                    all()
+                )));
             }
         }
         let z = s.starts_with('z');
@@ -409,39 +459,66 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
     });
     let mut operands = p.operands;
     for o in p.options {
-        let v = o.value.unwrap_or_default().to_str().unwrap_or_default();
+        let value = o.value.unwrap_or_default();
+        let v = match value.to_str() {
+            Some(v) => v,
+            None if matches!(o.name, "address-radix" | "endian") => "",
+            None if o.name == "format" => {
+                let text = format!("invalid type string {}", bu_quote::locale(value));
+                return Err(io::Error::other(text));
+            }
+            // No number. The message has the bytes as they are.
+            None => {
+                let text = format!("od: invalid {} argument '", dashed(o.name));
+                let text = [text.as_bytes(), value.as_encoded_bytes(), b"'\n"];
+                let _ = io::stderr().lock().write_all(&text.concat());
+                status.set(1);
+                return Ok(false);
+            }
+        };
         match o.name {
             "traditional" => traditional = true,
             "address-radix" => {
-                if !matches!(v, "d" | "o" | "x" | "n") {
-                    return Err(io::Error::other("invalid address radix"));
+                // Only the first letter counts, as in the reference.
+                let letter = v.chars().next().unwrap_or('\0');
+                if !matches!(letter, 'd' | 'o' | 'x' | 'n') {
+                    return Err(io::Error::other(format!(
+                        "invalid output address radix '{letter}'; it must be one character from [doxn]"
+                    )));
                 }
-                radix = v.to_owned()
+                radix = letter.to_string()
             }
             "format" => fields(v, &mut formats)?,
-            "skip-bytes" => skip = number(v)?,
-            "read-bytes" => limit = number(v)?,
+            "skip-bytes" | "j" => skip = number(o.name, v)?,
+            "read-bytes" | "N" => limit = number(o.name, v)?,
             "endian" => {
                 big = match v {
                     s if !s.is_empty() && "big".starts_with(s) => true,
                     s if !s.is_empty() && "little".starts_with(s) => false,
-                    _ => return Err(io::Error::other("invalid byte order")),
+                    _ => {
+                        // An empty one is the start of both.
+                        let fault = if value.is_empty() {
+                            "ambiguous"
+                        } else {
+                            "invalid"
+                        };
+                        let v = bu_quote::locale(value);
+                        return Err(misuse(format!(
+                            "{fault} argument {v} for ‘--endian’\nValid arguments are:\n  - ‘little’\n  - ‘big’"
+                        )));
+                    }
                 }
             }
-            "strings" | "S" => strings = Some(if v.is_empty() { 3 } else { number(v)? as usize }),
-            "width" => {
-                width = Some(if o.value.is_none() {
-                    32
-                } else {
-                    let Ok(n) = number(v) else {
-                        let mut err = io::stderr().lock();
-                        err.write_all(b"od: invalid -w argument '")?;
-                        err.write_all(o.value.unwrap().as_encoded_bytes())?;
-                        writeln!(err, "'")?;
-                        status.set(1);
-                        return Ok(false);
-                    };
-                    n as usize
+            "strings" | "S" => {
+                strings = Some(match o.value {
+                    Some(_) => number(o.name, v)? as usize,
+                    None => 3,
+                })
+            }
+            "width" | "w" => {
+                width = Some(match o.value {
+                    Some(_) => number(o.name, v)? as usize,
+                    None => 32,
                 })
             }
             "output-duplicates" => verbose = true,
@@ -450,7 +527,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
     }
     if strings.is_some() && !formats.is_empty() {
         return Err(io::Error::other(
-            "cannot combine string and numeric formats",
+            "no type may be specified when dumping strings",
         ));
     }
     if formats.is_empty() {
@@ -475,21 +552,22 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
         .unwrap();
     let mut label = None;
     if traditional {
-        if operands.len() > 3 {
-            return Err(io::Error::other("too many operands"));
-        }
-        if operands.len() >= 2 && offset(operands[operands.len() - 2]).is_some() {
+        let few = operands.len() <= 3;
+        if few && operands.len() >= 2 && offset(operands[operands.len() - 2]).is_some() {
             label = offset(operands.last().unwrap());
             if label.is_some() {
                 operands.pop();
             }
         }
-        if let Some(n) = operands.last().and_then(|s| offset(s)) {
+        if let Some(n) = operands.last().filter(|_| few).and_then(|s| offset(s)) {
             skip = n;
             operands.pop();
         }
-        if operands.len() > 1 {
-            return Err(io::Error::other("invalid offset"));
+        if let Some(extra) = operands.get(1) {
+            let extra = bu_quote::locale(extra);
+            return Err(misuse(format!(
+                "extra operand {extra}\nod: compatibility mode supports at most one file"
+            )));
         }
     } else if short_form && operands.len() <= 2 {
         if let Some(n) = operands

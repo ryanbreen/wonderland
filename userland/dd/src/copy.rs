@@ -557,6 +557,10 @@ impl Copy<'_> {
                     if n != 0 {
                         // Only fullblock can hold bytes from before the error.
                         self.stats.input.add(n, j.ibs);
+                        if j.pad {
+                            block.from(n)[..j.ibs - n].fill(padding);
+                            n = j.ibs;
+                        }
                         self.convert(&mut block.from(0)[..n], &table, &mut odd)?;
                     }
                     return self.odd(odd).map(|()| Err(Failed));

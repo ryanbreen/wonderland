@@ -22,7 +22,24 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(e, 1);
     }
     let mut args: Vec<_> = argv.skip(1).collect();
+    let mut value = false;
     for arg in args.iter_mut().take_while(|a| *a != "--") {
+        // The list of -t can begin with a dash, too.
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        value = arg.to_str().is_some_and(|s| match s.strip_prefix("--") {
+            Some(word) => {
+                !word.contains('=')
+                    && matches!(
+                        bu_opt::long_option(OPTIONS, word.as_bytes()),
+                        Ok(("tabs", _))
+                    )
+            }
+            None => s
+                .strip_prefix('-')
+                .is_some_and(|w| w.trim_start_matches('i') == "t"),
+        });
         if let Some(t) = arg
             .to_str()
             .and_then(|s| s.strip_prefix('-'))
@@ -52,35 +69,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     for o in parsed.options {
         match o.name {
-            "tabs" => {
-                let value = o.value.unwrap();
-                let Some(text) = value.to_str() else {
-                    return diag.error(
-                        format!(
-                            "tab size contains invalid character(s): ‘{}’",
-                            bu_diag::option_value(value)
-                        ),
-                        1,
-                    );
-                };
-                tabs.push(text);
-            }
+            "tabs" => tabs.push(o.value.unwrap().as_encoded_bytes()),
             "initial" => initial = true,
             _ => {}
         }
     }
 
-    let stops = match bu_fmt::tabs::Stops::parse(&tabs.join(",")) {
+    let quote = |text: &[u8]| {
+        String::from_utf8(bu_quote::Style::Locale.quote_bytes(text))
+            .expect("locale quoting escapes malformed bytes")
+    };
+    let stops = match bu_fmt::tabs::Stops::parse(tabs, quote) {
         Ok(v) => v,
-        Err(e) => {
-            return diag.error(
-                e.replacen(
-                    "invalid tab size:",
-                    "tab size contains invalid character(s):",
-                    1,
-                ),
-                1,
-            )
+        Err(errors) => {
+            for e in errors {
+                diag.error(e, 1);
+            }
+            return ExitCode::FAILURE;
         }
     };
     let mut col = 0usize;

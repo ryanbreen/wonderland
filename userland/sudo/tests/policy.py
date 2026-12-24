@@ -604,6 +604,26 @@ def test_sudoedit_cannot_be_led_elsewhere():
     kept.unlink()
 
 
+def test_sudoedit_sees_a_change_while_it_saves():
+    # Copying this takes long enough for somebody to save the file meanwhile.
+    size = 100 << 20
+    ways = ("echo theirs >> big", "cp big new; echo theirs >> new; mv new big")
+    for way in ways:
+        editing("ua ALL=(root) NOPASSWD: ALL\n", big="x")
+        os.truncate("/srv/edit/big", size)
+        wait = "while ! ls -A | grep -q '^.big'; do :; done; "
+        other = subprocess.Popen(["sh", "-c", wait + way], cwd="/srv/edit")
+        status, out, err = sudoedit("edit/big", env=editor("echo mine >> $1\n"))
+        assert other.wait(timeout=20) == 0
+        assert status == 1 and b"has changed since the edit began" in err, (way, err)
+        with open("/srv/edit/big", "rb") as file:
+            file.seek(size)
+            assert file.read() == b"theirs\n", way
+        assert sorted(os.listdir("/srv/edit")) == ["a", "big"], way
+        for copy in copies():
+            copy.unlink()
+
+
 def test_sudoedit_on_a_full_disk():
     editing("ua ALL=(root, ub) NOPASSWD: ALL\n")
     assert os.path.ismount("/small")
