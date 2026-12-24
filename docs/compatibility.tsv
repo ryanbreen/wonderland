@@ -143,7 +143,7 @@ filefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/li
 fincore	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 find	GNU Findutils	4.10.0	findutils 4.10.0-3	92	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
 findfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	65	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	88	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 flock	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 fmt	GNU Coreutils	9.7	coreutils 9.7-3	20	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 fold	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -268,7 +268,7 @@ lslocks	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/p
 lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	14	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsmem	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	58	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsns	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	24	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	14	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same
+lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	17	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same
 lspci	pciutils	3.13.0	pciutils 1:3.13.0-2	70	https://www.kernel.org/pub/software/utils/pciutils/	unknown	0	none	3.13.0	pciutils 1:3.13.0-2	same
 lsusb	usbutils	018	usbutils 1:018-2	5	https://www.kernel.org/pub/linux/utils/usb/usbutils/	unknown	0	none	018	usbutils 1:018-2	same
 lzcat	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
@@ -368,14 +368,14 @@ printenv	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	
 printf	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 prlimit	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 prtstat	psmisc	23.7	psmisc 23.7-2	2	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-ps	procps	4.0.4	procps 2:4.0.4-9	56	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
+ps	procps	4.0.4	procps 2:4.0.4-9	60	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 psfaddtable	kbd	2.7.1	kbd 2.7.1-2	13	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfgettable	kbd	2.7.1	kbd 2.7.1-2	15	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfstriptable	kbd	2.7.1	kbd 2.7.1-2	11	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfxtable	kbd	2.7.1	kbd 2.7.1-2	19	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psh	GNU Bash	5.2.37	bash 5.2.37-2+b10	150	https://ftp.gnu.org/gnu/bash/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
 pslog	psmisc	23.7	psmisc 23.7-2	1	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-pstree	psmisc	23.7	psmisc 23.7-2	4	https://gitlab.com/psmisc/psmisc/-/tags	unknown	2	none	23.7	psmisc 23.7-2	same
+pstree	psmisc	23.7	psmisc 23.7-2	8	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 ptx	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 pv	pv	1.9.31	pv 1.9.31-1	50	https://www.ivarch.com/programs/pv.shtml	unknown	0	none	1.9.31	pv 1.9.31-1	same
 pwck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
@@ -541,7 +541,7 @@ vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	un
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 visudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	20	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
 vlock	vlock	2.2.2	vlock 2.2.2-12+b1	2	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
-vmstat	procps	4.0.4	procps 2:4.0.4-9	4	https://gitlab.com/procps-ng/procps/-/tags	unknown	2	none	4.0.4	procps 2:4.0.4-9	same
+vmstat	procps	4.0.4	procps 2:4.0.4-9	6	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 w	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 waitpid	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	19	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 wall	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
