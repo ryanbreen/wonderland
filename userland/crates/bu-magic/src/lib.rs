@@ -248,14 +248,9 @@ pub fn identify_with(
         readable: text.is_some(),
         ..*search
     };
-    let find = |input: &Input, text| {
-        let mut answers = Vec::new();
-        for set in sets.iter().filter(|_| tests.formats) {
-            answers.extend(set.search(input, text, search)?);
-            if !search.all && !answers.is_empty() {
-                break;
-            }
-        }
+    let find = |text: Option<&[u8]>| {
+        let sets = if tests.formats { sets } else { &[] };
+        let mut answers = patterns::search(sets, input, text, search)?;
         answers.retain(search.wanted);
         Ok::<_, Vec<u8>>(answers.into_iter().map(|found| Match {
             description: found.description,
@@ -266,7 +261,7 @@ pub fn identify_with(
     };
     if matches.is_empty() || search.all {
         let start = matches.len();
-        matches.extend(find(input, false)?);
+        matches.extend(find(None)?);
         if let Some(first) = matches.get_mut(start).filter(|_| tests.elf_details) {
             let details = elf::details(input, limits).unwrap_or_default();
             first.description.extend(details);
@@ -276,13 +271,7 @@ pub fn identify_with(
     if matches.is_empty() || search.all {
         if let Some(text) = text.as_ref().filter(|_| tests.text) {
             let before = matches.len();
-            let decoded = text.decode(input.head);
-            let inner = Input {
-                head: &decoded,
-                size: None,
-                read_at: None,
-            };
-            matches.extend(find(&inner, true)?);
+            matches.extend(find(Some(&text.decode(input.head)))?);
             plain_text = matches.is_empty();
             let words = text.describe(false);
             let mut own = Match::new(words.clone(), "text/plain");

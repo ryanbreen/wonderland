@@ -188,9 +188,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        if information.is_none() && usage.is_ok() {
+        let complete = information.is_none() && usage.is_ok();
+        if complete || listed {
             let files = pattern_files.or_else(|| std::env::var_os("MAGIC"));
-            if let Some(action) = action {
+            if let Some(action) = action.filter(|_| complete) {
                 return patterns::act(action, files.as_deref(), out);
             }
             let loaded = files.map(|files| patterns::load(&files, false));

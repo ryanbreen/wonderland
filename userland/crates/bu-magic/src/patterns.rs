@@ -8,7 +8,7 @@ mod show;
 use bu_regex::Regex;
 use std::cmp::{Ordering, Reverse};
 
-pub use run::{Bounds, Found, Options};
+pub use run::{search, Bounds, Found, Options};
 
 /// The most bytes that a message keeps.
 const MESSAGE_LIMIT: usize = 63;
@@ -215,9 +215,11 @@ impl Patterns {
         (patterns, result)
     }
 
+    /// The last file that has the name counts, and there the first place.
     fn name(&self, name: &[u8]) -> Option<&Entry> {
         let wanted = |entry: &&Entry| matches!(&entry.lines[0].value, Value::Bytes(b) if b == name);
-        self.named.iter().rev().find(wanted)
+        let entries = self.named.iter().rev().filter(wanted);
+        entries.max_by_key(|entry| entry.file)
     }
 }
 
@@ -259,6 +261,9 @@ fn order(a: &Entry, b: &Entry) -> Ordering {
                 (bytes.len() + prefix, bytes.clone())
             }
             Value::Number(n) => (0, n.to_le_bytes().to_vec()),
+            Value::Float(n) if line.kind.width() == Some(4) => {
+                (0, (*n as f32).to_le_bytes().to_vec())
+            }
             Value::Float(n) => (0, n.to_le_bytes().to_vec()),
             Value::None => (0, Vec::new()),
         };

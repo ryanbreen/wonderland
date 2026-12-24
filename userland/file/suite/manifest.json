@@ -113,6 +113,18 @@
     {"id": "compiled-elsewhere", "argv": ["-m", "a.db", "words"], "source": "manual", "fixture": "pattern-check"},
     {"id": "debug", "argv": ["-d", "-m", "magic", "words"], "source": "manual", "fixture": "pattern-check"},
     {"id": "magic-file-wrong", "argv": ["-m", "wrong", "words"], "source": "manual", "fixture": "pattern-check"},
-    {"id": "magic-file-missing", "argv": ["-m", "nowhere", "words"], "source": "manual", "fixture": "pattern-check"}
+    {"id": "magic-file-missing", "argv": ["-m", "nowhere", "words"], "source": "manual", "fixture": "pattern-check"},
+    {"id": "magic-file-list-names", "argv": ["-m", "formats:common:more", "pic", "boxed", "boxed-far"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-file-directory-names", "argv": ["-m", "names", "pic"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-missing-bytes", "argv": ["-m", "short", "abc", "abc0", "abcd"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-floats", "argv": ["-b", "-m", "floats", "tenth"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-floats-list", "argv": ["-l", "-m", "floats"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-limit", "argv": ["-P", "bytes=64", "-m", "limit", "long", "long-box"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-limit-inside", "argv": ["-b", "-P", "bytes=82", "-m", "limit", "long"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-limit-none", "argv": ["-m", "limit", "long", "long-box"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-text-size", "argv": ["-m", "greeting", "plain", "utf8", "latin", "utf16"], "source": "gnu", "fixture": "pattern-places"},
+    {"id": "magic-file-bad-option", "argv": ["-m", "common:formats:more", "-f", "list", "--bogus"], "source": "manual", "fixture": "pattern-places"},
+    {"id": "compile-over-source", "argv": ["-C", "-m", "magic.mgc"], "source": "manual", "tree": ["magic.mgc"], "fixture": "pattern-places"},
+    {"id": "compile-same-name", "argv": ["-C", "-m", "vendor/magic:magic.mgc"], "source": "manual", "tree": ["magic.mgc"], "fixture": "pattern-places"}
   ]
 }

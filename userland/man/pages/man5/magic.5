@@ -23,7 +23,8 @@ tried. A line without > starts a new pattern.
 The byte to look at, in decimal, in octal after 0, or in hexadecimal after 0x.
 .TP
 \-\fIn\fR
-Count back from the end of the file.
+Count back from the end of the file. The end of a pipe is not known, so there the
+line does not hold.
 .TP
 &\fIn\fR
 Count from the end of the match one level up.
@@ -97,11 +98,12 @@ default holds if no line before it at this level did. clear forgets them.
 .TP
 name, use
 name at level 0 starts a named pattern, which is not tried by itself. use tries
-the one with this name, counting from this offset. With \e^ before the name,
+the one with this name, counting from this offset. It can be in another file of \-m,
+and the first file with the name counts. With \e^ before the name,
 little-endian and big-endian change places in it.
 .TP
 indirect
-Try all patterns on the file from this offset.
+Try all patterns, those of the other files of \-m too, on the file from this offset.
 .PP
 The value of default, clear, and indirect is x. A number can have an operator and a
 second number after its type, as in ubyte&0x0f. The operators are +, \-, *, /,
@@ -115,7 +117,8 @@ Equal.
 Less or greater. For strings, the order is that of the bytes.
 .TP
 !\fIvalue\fR
-Not equal.
+Not equal. This also holds if the file has fewer bytes than the test needs. No other
+test of a value does.
 .TP
 &\fIvalue\fR, ^\fIvalue\fR
 All bits of the value are set, or at least one of them is not.
@@ -157,6 +160,13 @@ a regex or a search for readable characters, and those with /t.
 A file with a wrong line is refused, with a warning for each such line. A use can
 be 100 deep, and an indirect 50. The \-P option of file(1) changes these and the
 length for regex.
+.PP
+Patterns see as much of a file as \-P bytes lets file(1) read. Places after that hold
+nothing. A line that counts back from the end sees as many of the last bytes, and its
+offsets, as offset shows them, count from the start of what was read. In UTF-16 text,
+patterns see the text as UTF-8, but a line that counts back from the end sees the file.
+.PP
+A float is compared, and changed by an operator, in single precision.
 .PP
 The tests >= and <=, and the type der, are not supported. After a line that counts back
 from the end, relative offsets count from the true place of the match.

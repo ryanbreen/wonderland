@@ -1,10 +1,13 @@
 //! Pattern files: find them, read them, and do what -C, -c, and -l ask.
 use bu_magic::patterns::{self, Patterns};
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
     path::Path,
 };
 
@@ -79,9 +82,48 @@ fn read(path: &OsStr) -> io::Result<Vec<File>> {
     }
 }
 
-fn compiled(name: &[u8]) -> std::ffi::OsString {
+fn compiled(name: &[u8]) -> OsString {
     let name = name.strip_suffix(b".mgc").unwrap_or(name);
     OsStringExt::from_vec([name, b".mgc"].concat())
+}
+
+/// Check the patterns of each path, and write them. Nothing is written before it
+/// is clear that no source and no other result is lost.
+fn compile(paths: &OsStr) -> io::Result<()> {
+    let identity = |name: &OsStr| fs::metadata(name).map(|file| (file.dev(), file.ino()));
+    let mut sources = Vec::new();
+    let mut results: Vec<(OsString, Vec<u8>)> = Vec::new();
+    for path in paths.as_bytes().split(|&b| b == b':') {
+        let files = read(OsStr::from_bytes(path)).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => unusable(),
+            _ => e,
+        })?;
+        for (name, _) in &files {
+            sources.push(identity(OsStr::from_bytes(name))?);
+        }
+        let bytes = patterns::compile(&files);
+        let (_, result) = Patterns::parse(files, &mut |warning| eprintln!("{warning}"));
+        result.map_err(|_| unusable())?;
+        let name = Path::new(OsStr::from_bytes(path)).file_name();
+        let name = compiled(name.unwrap_or_default().as_bytes());
+        if results.iter().any(|(other, _)| *other == name) {
+            return Err(io::Error::other(format!(
+                "two of the files would be compiled to {}",
+                bu_diag::option_value(&name)
+            )));
+        }
+        results.push((name, bytes));
+    }
+    for (name, _) in &results {
+        if identity(name).is_ok_and(|file| sources.contains(&file)) {
+            return Err(io::Error::other(format!(
+                "{} is one of the pattern files, so nothing can be compiled to it",
+                bu_diag::option_value(name)
+            )));
+        }
+    }
+    let mut results = results.iter();
+    results.try_for_each(|(name, bytes)| fs::write(name, bytes))
 }
 
 pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Result<()> {
@@ -99,19 +141,7 @@ pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Resu
         };
     };
     match action {
-        "compile" => {
-            for path in paths.as_bytes().split(|&b| b == b':') {
-                let files = read(OsStr::from_bytes(path)).map_err(|e| match e.kind() {
-                    io::ErrorKind::NotFound => unusable(),
-                    _ => e,
-                })?;
-                let bytes = patterns::compile(&files);
-                let (_, result) = Patterns::parse(files, &mut |warning| eprintln!("{warning}"));
-                result.map_err(|_| unusable())?;
-                let name = Path::new(OsStr::from_bytes(path)).file_name();
-                fs::write(compiled(name.unwrap_or_default().as_bytes()), bytes)?;
-            }
-        }
+        "compile" => compile(paths)?,
         "list" => {
             let sets = load(paths, true)?;
             for (index, set) in sets.iter().enumerate() {

@@ -1,6 +1,6 @@
 //! Pattern files, through the interface that file uses.
 use bu_magic::{
-    patterns::{compile, Bounds, Found, Options, Patterns},
+    patterns::{compile, search, Bounds, Found, Options, Patterns},
     Input,
 };
 
@@ -12,13 +12,17 @@ fn parse(text: &str) -> (Patterns, bool, Vec<String>) {
 }
 
 fn answer(text: &str, file: &[u8], bounds: Bounds) -> Result<String, String> {
-    let (patterns, sound, warnings) = parse(text);
-    assert!(sound, "{warnings:?}");
     let input = Input {
         head: file,
         size: Some(file.len() as u64),
         read_at: None,
     };
+    answer_for(text, &input, bounds)
+}
+
+fn answer_for(text: &str, input: &Input, bounds: Bounds) -> Result<String, String> {
+    let (patterns, sound, warnings) = parse(text);
+    assert!(sound, "{warnings:?}");
     let options = Options {
         wanted: |found: &Found| found.said,
         all: false,
@@ -29,7 +33,7 @@ fn answer(text: &str, file: &[u8], bounds: Bounds) -> Result<String, String> {
         trace: None,
     };
     let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
-    match patterns.search(&input, false, &options) {
+    match search(&[patterns], input, None, &options) {
         Ok(found) => Ok(found
             .first()
             .map_or(String::new(), |f| text(&f.description))),
@@ -73,6 +77,32 @@ fn offsets_out_of_range_do_not_match() {
     let say = |file: &[u8]| answer(&rules, file, Bounds::default());
     assert_eq!(say(&[0xff; 16]), Ok("start d".into()));
     assert_eq!(say(&[0x7f; 16]), Ok("start d".into()));
+}
+
+#[test]
+fn only_the_end_is_read_past_the_limit() {
+    let file: Vec<u8> = (0..5000u32).map(|n| n as u8).collect();
+    let reads = std::cell::RefCell::new(Vec::new());
+    let read_at = |offset: u64, buffer: &mut [u8]| {
+        reads.borrow_mut().push((offset, buffer.len()));
+        buffer.copy_from_slice(&file[offset as usize..][..buffer.len()]);
+        Ok(())
+    };
+    let input = |size| Input {
+        head: &file[..64],
+        size,
+        read_at: Some(&read_at),
+    };
+    let say = |rules: &str, size| answer_for(rules, &input(size), Bounds::default());
+    let far =
+        "0 byte 0 start\n>64 byte x a\n>4096 string x b\n>(63.b+4000) byte x c\n>60 belong x %x\n";
+    assert_eq!(say(far, Some(5000)), Ok("start 3c3d3e3f".into()));
+    assert_eq!(*reads.borrow(), []);
+    let near = "0 byte 0 start\n>-2 beshort x %x\n>-1 byte x %d\n>-64 byte x %d\n>-65 byte x a\n";
+    assert_eq!(say(near, Some(5000)), Ok("start ffff8687 -121 72".into()));
+    assert_eq!(*reads.borrow(), [(4936, 64)]);
+    // A stream has no end to count from.
+    assert_eq!(say(near, None), Ok("start".into()));
 }
 
 #[test]

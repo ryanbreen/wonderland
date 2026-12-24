@@ -95,7 +95,8 @@ Report a file that cannot be found as an error, and exit 1 at the end.
 .TP
 .B \-m, \-\-magic\-file=LIST
 Use the patterns in these files in place of the formats and the kinds of scripts
-below. LIST has a colon between the names. A directory stands for all files in it.
+below. LIST has a colon between the names, and the first file with an answer counts.
+A directory stands for all files in it.
 If there is no file NAME, NAME.mgc is read. The details of ELF files, the test for tar
 archives, and the kinds of text are still built in. magic(5) describes the patterns.
 .TP
@@ -109,8 +110,9 @@ are none, and only the heading is printed.
 .TP
 .B \-C, \-\-compile
 Check the patterns of each file or directory of \-m, and write them without comments to
-NAME.mgc in the current directory. That file is text of the same form. Databases
-that another program compiled cannot be read.
+NAME.mgc in the current directory. That file is text of the same form. It is an error,
+and nothing is written, if NAME.mgc is one of the files of \-m or if two names give the
+same NAME.mgc. Databases that another program compiled cannot be read.
 .TP
 .B \-d, \-\-debug
 Say on standard error what each line of the patterns finds.
@@ -128,7 +130,8 @@ The same, but ignore a name that is not known.
 .TP
 .B \-P, \-\-parameter=NAME=VALUE
 Set a limit. bytes is how much of a file is read (7340032), apart from the tables
-of an ELF file and the size at the end of a gzip file. encoding is how
+of an ELF file, the size at the end of a gzip file, and as many bytes at the end of
+the file for patterns that count back from it. encoding is how
 much of that decides the character set (65536). elf_notes (256), elf_phnum
 (2048), elf_shnum (32768), and elf_shsize (134217728) bound the parts of an ELF
 file. indir (50) and name (100) bound how deep patterns can use others, and regex

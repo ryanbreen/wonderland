@@ -24,6 +24,11 @@ These rows are manual:
   without `-m` names them, and there is nothing for `-C` to compile.
 - `compile` and `compiled-elsewhere`. Our compiled file is the text of the patterns
   without comments. We do not read or write the reference's database.
+- `compile-over-source` and `compile-same-name`. The reference writes over a pattern
+  file that has the name of its result, and lets the last of two results with one name
+  win. Ours refuses both before it writes anything.
+- `magic-file-bad-option`. As in the reference, `-m` still counts for a list that comes
+  before a wrong option or `--version`. The message is ours.
 - `checking-printout-messages`. The reference prints control characters in a message
   as they are, leaves out `&` before a relative offset and `-` before one from the end,
   and in some cases says `*unknown*` in place of the file name.
@@ -40,8 +45,12 @@ These rows are manual:
 Other differences have no row:
 
 - `NAME.mgc` is only read if there is no `NAME`. The reference prefers it.
-- In patterns, `qwdate` is always UTC. A relative offset after an offset from the end
-  counts from the true place of the match. `octal` shows the value of a number with a
+- In patterns, `qwdate` is always UTC. After a line that counts from the end, relative
+  offsets count from the true place of the match, and offsets from the start still count
+  from the start. After a `!` that holds because the file is too short, `default` does
+  not hold. With `-P bytes`, `offset` never shows more than that limit for an 8-bit
+  text. Two patterns with one name in a file get no warning, and as in the reference the
+  first counts. `octal` shows the value of a number with a
   leading 0, where the reference shows 0. We also take byte orders before `guid`. The
   type `der` is refused, and `beid3` and `leid3` work, where the reference warns
   about all three.

@@ -1,7 +1,7 @@
 //! Try patterns on a file, and write what they say.
 use super::{Amount, Clock, Entry, Flags, Kind, Line, Order, Patterns, Pointer, Value};
 use crate::Input;
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::OnceCell};
 
 /// How much of a string is read to print it.
 const STRING_LIMIT: usize = 127;
@@ -9,8 +9,6 @@ const STRING_LIMIT: usize = 127;
 const VALUE_LIMIT: usize = 511;
 /// How much a regular expression looks at, for each line that it can match.
 const LINE_LENGTH: usize = 80;
-/// How much is read of a place that is beyond the start of a long file.
-const FAR_LIMIT: u64 = 1 << 20;
 
 /// The bounds that -P sets.
 #[derive(Clone, Copy, Debug)]
@@ -57,6 +55,92 @@ pub struct Options<'a> {
     pub trace: Option<&'a dyn Fn(String)>,
 }
 
+/// The end of a file, as much of it as there is of the start.
+struct Tail<'a> {
+    input: &'a Input<'a>,
+    bytes: OnceCell<Option<Cow<'a, [u8]>>>,
+}
+impl Tail<'_> {
+    /// The end of a stream is not known.
+    fn get(&self) -> Option<&[u8]> {
+        let read = || {
+            let head = self.input.head;
+            match self.input.size?.checked_sub(head.len() as u64) {
+                None | Some(0) => Some(head.into()),
+                Some(start) => self.input.slice(start, head.len()).map(Cow::Owned),
+            }
+        };
+        self.bytes.get_or_init(read).as_deref()
+    }
+}
+
+/// What patterns see of a file.
+#[derive(Clone, Copy)]
+struct View<'a> {
+    head: &'a [u8],
+    tail: &'a Tail<'a>,
+    /// The offset of the end.
+    size: i64,
+}
+impl<'a> View<'a> {
+    /// The bytes from a place on. Beyond what was read there are none.
+    fn from(self, spot: Spot) -> Option<&'a [u8]> {
+        if !spot.back {
+            return self.head.get(usize::try_from(spot.at).ok()?..);
+        }
+        let tail = self.tail.get()?;
+        let left = usize::try_from(self.size.checked_sub(spot.at)?).ok()?;
+        tail.get(tail.len().checked_sub(left)?..)
+    }
+}
+
+/// A place in a file.
+#[derive(Clone, Copy)]
+struct Spot {
+    at: i64,
+    /// It was counted from the end, so the bytes are those of the tail.
+    back: bool,
+}
+impl Spot {
+    fn front(at: i64) -> Self {
+        Self { at, back: false }
+    }
+    fn plus(self, distance: i64) -> Option<Self> {
+        let at = self.at.checked_add(distance)?;
+        Some(Self { at, ..self })
+    }
+}
+
+/// Try the patterns of each set, the strongest first. With a `text`, which is
+/// the file as UTF-8, these are the patterns for text, and else the others.
+/// Without `all`, a set with an answer is the last one.
+pub fn search(
+    sets: &[Patterns],
+    input: &Input,
+    text: Option<&[u8]>,
+    search: &Options,
+) -> Result<Vec<Found>, Vec<u8>> {
+    let tail = Tail {
+        input,
+        bytes: OnceCell::new(),
+    };
+    let head = text.unwrap_or(input.head);
+    let view = View {
+        head,
+        tail: &tail,
+        // A character of an 8-bit set can take two bytes in the text.
+        size: head.len().min(input.head.len()) as i64,
+    };
+    let mut answers = Vec::new();
+    for set in sets {
+        answers.extend(set.search(sets, view, text.is_some(), search)?);
+        if !search.all && !answers.is_empty() {
+            break;
+        }
+    }
+    Ok(answers)
+}
+
 impl Patterns {
     /// The patterns that a search tries, the strongest first.
     pub(super) fn tried(&self, text: bool) -> impl Iterator<Item = &Entry> {
@@ -64,10 +148,11 @@ impl Patterns {
         entries.filter(move |entry| entry.text == text && entry.strength > 0)
     }
 
-    /// Try the text patterns or the others, the strongest first.
-    pub fn search(
+    /// The patterns of this set can use those of all `sets`.
+    fn search(
         &self,
-        input: &Input,
+        sets: &[Patterns],
+        view: View,
         text: bool,
         search: &Options,
     ) -> Result<Vec<Found>, Vec<u8>> {
@@ -82,7 +167,7 @@ impl Patterns {
                 continue;
             }
             let mut run = Run {
-                patterns: self,
+                sets,
                 search,
                 found: Found::default(),
                 separate: false,
@@ -90,7 +175,7 @@ impl Patterns {
                 calls: 0,
                 depth: 0,
             };
-            if let Err(problem) = run.entry(entry, input, 0, false) {
+            if let Err(problem) = run.entry(self, entry, view, Spot::front(0), false) {
                 let mut text = run.found.description;
                 if !text.is_empty() {
                     text.push(b' ');
@@ -112,7 +197,7 @@ impl Patterns {
 }
 
 struct Run<'a> {
-    patterns: &'a Patterns,
+    sets: &'a [Patterns],
     search: &'a Options<'a>,
     found: Found,
     /// A blank goes before the next message.
@@ -134,17 +219,19 @@ enum Shown {
 
 struct Hit {
     /// Where relative offsets count from.
-    end: i64,
+    end: Spot,
     shown: Shown,
 }
 
 impl Run<'_> {
-    /// Gives whether the first line matched. A name always does.
+    /// Gives whether the first line matched. A name always does. The entry is one
+    /// of `set`.
     fn entry(
         &mut self,
+        set: &Patterns,
         entry: &Entry,
-        input: &Input,
-        base: i64,
+        view: View,
+        base: Spot,
         flip: bool,
     ) -> Result<bool, String> {
         let mut ends = vec![base];
@@ -175,11 +262,11 @@ impl Run<'_> {
                     })
                 }
                 Kind::Default if matched[level] => None,
-                _ => self.line(line, input, base, last, flip)?,
+                _ => self.line(line, view, base, last, flip)?,
             };
             if let Some(trace) = self.search.trace {
                 let result = if hit.is_some() { "matches" } else { "no" };
-                let file = String::from_utf8_lossy(&self.patterns.files[entry.file]);
+                let file = String::from_utf8_lossy(&set.files[entry.file]);
                 trace(format!(
                     "{file}, {}: {}: {result}",
                     line.number,
@@ -231,50 +318,52 @@ impl Run<'_> {
     fn line(
         &mut self,
         line: &Line,
-        input: &Input,
-        base: i64,
-        last: i64,
+        view: View,
+        base: Spot,
+        last: Spot,
         flip: bool,
     ) -> Result<Option<Hit>, String> {
-        let size = input.size.unwrap_or(input.head.len() as u64) as i64;
-        let Some(offset) = offset(line, input, base, last, flip, size) else {
+        let Some(spot) = offset(line, view, base, last, flip) else {
             return Ok(None);
         };
+        let hit = |distance: usize, shown| {
+            let end = spot.plus(distance as i64)?;
+            Some(Hit { end, shown })
+        };
         Ok(match line.kind {
-            Kind::Default => Some(Hit {
-                end: offset,
-                shown: Shown::Nothing,
-            }),
+            Kind::Default => hit(0, Shown::Nothing),
             Kind::Offset => {
-                let number = Value::Number(offset as u64);
-                self.numbers(line, number)
-                    .map(|shown| Hit { end: offset, shown })
+                let number = Value::Number(spot.at as u64);
+                self.numbers(line, number).and_then(|shown| hit(0, shown))
             }
-            Kind::Use => self.call(line, input, offset, flip)?,
-            Kind::Indirect => self.indirect(line, input, offset)?,
-            _ if offset > size => None,
-            _ if line.kind.is_text() => self.text(line, &rest(input, offset, size), offset, flip),
-            Kind::Guid(order) => {
-                let bytes = rest(input, offset, size);
-                bytes.first_chunk().and_then(|bytes| {
-                    let text = guid(bytes, turn(order, flip));
-                    let same = matches!(&line.value, Value::Bytes(value) if *value == text);
-                    holds(line, same).then_some(Hit {
-                        end: offset + 16,
-                        shown: Shown::Text(text),
-                    })
-                })
-            }
-            _ => {
-                let width = line.kind.width().unwrap_or(1);
-                let bytes = rest(input, offset, size);
-                let value = bytes.get(..width).map(|bytes| read(line, bytes, flip));
-                value
-                    .and_then(|value| self.numbers(line, value))
-                    .map(|shown| Hit {
-                        end: offset + width as i64,
-                        shown,
-                    })
+            Kind::Use => self.call(line, view, spot, flip)?,
+            Kind::Indirect => self.indirect(line, view, spot)?,
+            kind => {
+                let least = match kind {
+                    Kind::Counted => line.prefix.0,
+                    Kind::Guid(_) => 16,
+                    kind => kind.width().unwrap_or(0),
+                };
+                let bytes = view.from(spot).filter(|bytes| bytes.len() >= least);
+                match (kind, bytes) {
+                    // Bytes that are not there differ from any value.
+                    (_, None) if line.operator == b'!' => hit(0, Shown::Nothing),
+                    (_, None) => None,
+                    (Kind::Guid(order), Some(bytes)) => bytes.first_chunk().and_then(|bytes| {
+                        let text = guid(bytes, turn(order, flip));
+                        let same = matches!(&line.value, Value::Bytes(value) if *value == text);
+                        holds(line, same).then_some(())?;
+                        hit(least, Shown::Text(text))
+                    }),
+                    (kind, Some(bytes)) if kind.is_text() => self
+                        .text(line, bytes, flip)
+                        .and_then(|(length, shown)| hit(length, shown)),
+                    (_, Some(bytes)) => {
+                        let value = read(line, &bytes[..least], flip);
+                        self.numbers(line, value)
+                            .and_then(|shown| hit(least, shown))
+                    }
+                }
             }
         })
     }
@@ -283,19 +372,27 @@ impl Run<'_> {
         let width = line.kind.width().unwrap_or(8);
         match (value, &line.value) {
             (Value::Float(value), wanted) => {
+                // A float has only its own precision, also in a pattern.
+                let own = |value: f64| match width {
+                    4 => f64::from(value as f32),
+                    _ => value,
+                };
                 let value = match line.mask {
-                    Some((operator, mask)) => change_float(operator, value, mask as f64),
+                    Some((operator, mask)) => own(change_float(operator, value, own(mask as f64))),
                     None => value,
                 };
                 let holds = match (line.operator, wanted) {
                     (b'x', _) => true,
-                    (operator, Value::Float(wanted)) => match operator {
-                        b'=' => value == *wanted,
-                        b'!' => value != *wanted,
-                        b'<' => value < *wanted,
-                        b'>' => value > *wanted,
-                        _ => false,
-                    },
+                    (operator, Value::Float(wanted)) => {
+                        let wanted = own(*wanted);
+                        match operator {
+                            b'=' => value == wanted,
+                            b'!' => value != wanted,
+                            b'<' => value < wanted,
+                            b'>' => value > wanted,
+                            _ => false,
+                        }
+                    }
                     _ => false,
                 };
                 holds.then_some(Shown::Float(value))
@@ -330,12 +427,13 @@ impl Run<'_> {
         }
     }
 
-    /// `use` tries the lines of a `name` from this offset.
+    /// `use` tries the lines of a `name` from this offset. The first set that has
+    /// the name counts.
     fn call(
         &mut self,
         line: &Line,
-        input: &Input,
-        offset: i64,
+        view: View,
+        spot: Spot,
         flip: bool,
     ) -> Result<Option<Hit>, String> {
         let Value::Bytes(name) = &line.value else {
@@ -345,8 +443,8 @@ impl Run<'_> {
             Some(name) => (name, true),
             None => (&name[..], false),
         };
-        let patterns = self.patterns;
-        let Some(entry) = patterns.name(name) else {
+        let named = |set| Some((set, Patterns::name(set, name)?));
+        let Some((set, entry)) = self.sets.iter().find_map(named) else {
             let name = String::from_utf8_lossy(name);
             return Err(format!("cannot find entry `{name}'"));
         };
@@ -356,46 +454,44 @@ impl Run<'_> {
             return Err(format!("name use count ({limit}) exceeded"));
         }
         let before = self.found.description.len();
-        let found = self.entry(entry, input, offset, flip != turned)?;
+        let found = self.entry(set, entry, view, spot, flip != turned)?;
         self.calls -= 1;
         self.nested += usize::from(self.found.description.len() > before);
         if found && !line.message.is_empty() && !line.joined {
             self.found.description.push(b' ');
         }
         Ok(found.then_some(Hit {
-            end: offset,
+            end: spot,
             shown: Shown::Nothing,
         }))
     }
 
     /// `indirect` tries every pattern on the file from this offset.
-    fn indirect(&mut self, line: &Line, input: &Input, offset: i64) -> Result<Option<Hit>, String> {
+    fn indirect(&mut self, line: &Line, view: View, spot: Spot) -> Result<Option<Hit>, String> {
         let limit = self.search.bounds.indirect;
         if self.depth >= limit {
             return Err(format!("more than {limit} indirect tests"));
         }
-        let head = usize::try_from(offset)
-            .ok()
-            .and_then(|n| input.head.get(n..));
         // At the start of the file it would only meet itself again.
-        let Some(head) = head.filter(|head| offset > 0 && !head.is_empty()) else {
+        let head = view.from(spot).filter(|_| spot.at > 0);
+        let Some(head) = head.filter(|head| !head.is_empty()) else {
             return Ok(None);
         };
-        let inner = Input {
+        let inner = View {
             head,
-            size: input.size.map(|size| size.saturating_sub(offset as u64)),
-            read_at: None,
+            size: head.len() as i64,
+            ..view
         };
         let outer = std::mem::take(&mut self.found);
         let separate = self.separate;
         let nested = self.nested;
         self.depth += 1;
         let mut answer = None;
-        let patterns = self.patterns;
-        for entry in patterns.tried(false) {
+        let sets = self.sets.iter();
+        for (set, entry) in sets.flat_map(|set| set.tried(false).map(move |entry| (set, entry))) {
             self.found = Found::default();
             self.separate = false;
-            self.entry(entry, &inner, 0, false)?;
+            self.entry(set, entry, inner, Spot::front(0), false)?;
             if self.found.said {
                 answer = Some(std::mem::take(&mut self.found));
                 break;
@@ -431,13 +527,13 @@ impl Run<'_> {
             }
         }
         Ok(Some(Hit {
-            end: offset,
+            end: spot,
             shown: Shown::Nothing,
         }))
     }
 
-    /// `bytes` start at the offset.
-    fn text(&self, line: &Line, bytes: &[u8], offset: i64, flip: bool) -> Option<Hit> {
+    /// `bytes` start at the offset. Gives how far the match goes.
+    fn text(&self, line: &Line, bytes: &[u8], flip: bool) -> Option<(usize, Shown)> {
         let wanted = match &line.value {
             Value::Bytes(wanted) => &wanted[..],
             _ => b"",
@@ -448,10 +544,7 @@ impl Run<'_> {
             } else {
                 text
             };
-            Some(Hit {
-                end: offset + end as i64,
-                shown: Shown::Text(self.shown(text)),
-            })
+            Some((end, Shown::Text(self.shown(text))))
         };
         match line.kind {
             Kind::Regex => {
@@ -492,9 +585,11 @@ impl Run<'_> {
                 if line.operator == b'x' {
                     return hit(0, until(bytes, |b| b == 0));
                 }
+                // The last place where the characters still fit.
+                let most = (bytes.len() + 1).saturating_sub(wanted.len().max(1));
                 let places = match line.range {
-                    0 => bytes.len(),
-                    range => range.min(bytes.len()),
+                    0 => most,
+                    range => range.min(most),
                 };
                 let found =
                     (0..places).find(|&at| compare(wanted, &bytes[at..], line.flags).is_eq());
@@ -516,10 +611,14 @@ impl Run<'_> {
             }
             Kind::Text16(order) => {
                 let text = narrow(bytes, turn(order, flip));
-                let holds = line.operator == b'x' || ordered(line, wanted, &text);
+                // Here a NUL at the end of a value also stands for the end of the
+                // file, as in the reference.
+                let mut padded = text.clone();
+                padded.resize(text.len().max(wanted.len()), 0);
+                let holds = line.operator == b'x' || ordered(line, wanted, &padded);
                 holds.then_some(())?;
                 match line.operator {
-                    b'=' | b'!' => hit(wanted.len(), wanted),
+                    b'=' | b'!' => hit(wanted.len(), until(wanted, |b| b == 0)),
                     _ => hit(text.len(), until(&text, |b| b == b'\n')),
                 }
             }
@@ -549,7 +648,7 @@ impl Run<'_> {
                 let any = line.operator == b'x';
                 (any || ordered(line, wanted, bytes)).then_some(())?;
                 if matches!(line.operator, b'=' | b'!') {
-                    return hit(wanted.len(), wanted);
+                    return hit(wanted.len(), until(wanted, |b| b == 0));
                 }
                 let window = &bytes[..bytes.len().min(STRING_LIMIT)];
                 let mut text = until(window, |b| b == 0);
@@ -599,51 +698,38 @@ fn until(bytes: &[u8], end: impl Fn(u8) -> bool) -> &[u8] {
     &bytes[..end.unwrap_or(bytes.len())]
 }
 
-/// The bytes from an offset to the end. A place past the start of a long file
-/// is read again.
-fn rest<'a>(input: &Input<'a>, offset: i64, size: i64) -> Cow<'a, [u8]> {
-    let start = usize::try_from(offset).unwrap_or(usize::MAX);
-    match input.head.get(start..) {
-        Some(bytes) if !bytes.is_empty() || size as usize == input.head.len() => bytes.into(),
-        _ => {
-            let length = (size as u64).saturating_sub(offset as u64).min(FAR_LIMIT);
-            input
-                .slice(offset as u64, length as usize)
-                .unwrap_or_default()
-                .into()
-        }
-    }
-}
-
 /// Where a line looks. An offset before the start is nowhere.
-fn offset(line: &Line, input: &Input, base: i64, last: i64, flip: bool, size: i64) -> Option<i64> {
+fn offset(line: &Line, view: View, base: Spot, last: Spot, flip: bool) -> Option<Spot> {
     let place = &line.place;
-    if place.from_end {
-        // The end of a stream is not known.
-        input.size?;
-        return size.checked_add(place.offset).filter(|&n| n >= 0);
-    }
     let start = if place.relative { last } else { base };
-    let offset = match &place.pointer {
-        None if line.kind == Kind::Indirect && !line.from_entry && !place.relative => place.offset,
-        None => start.checked_add(place.offset)?,
+    let spot = match &place.pointer {
+        _ if place.from_end => {
+            view.tail.get()?;
+            Spot {
+                at: view.size.checked_add(place.offset)?,
+                back: true,
+            }
+        }
+        None if line.kind == Kind::Indirect && !line.from_entry && !place.relative => {
+            Spot::front(place.offset)
+        }
+        None => start.plus(place.offset)?,
         Some(pointer) => {
             let from = if pointer.relative { last } else { base };
-            let at = from.checked_add(place.offset)?;
-            let value = follow(pointer, input, at, flip, size)?;
+            let value = follow(pointer, view, from.plus(place.offset)?, flip)?;
             if place.relative {
-                last.checked_add(value)?
+                last.plus(value)?
             } else {
-                value
+                Spot::front(value)
             }
         }
     };
-    (offset >= 0).then_some(offset)
+    (spot.at >= 0).then_some(spot)
 }
 
 /// The value of a pointer, with its change.
-fn follow(pointer: &Pointer, input: &Input, at: i64, flip: bool, size: i64) -> Option<i64> {
-    let get = |at: i64| {
+fn follow(pointer: &Pointer, view: View, at: Spot, flip: bool) -> Option<i64> {
+    let get = |at: Spot| {
         let (width, order) = match pointer.letter {
             b'b' | b'c' | b'B' | b'C' => (1, Order::Little),
             b'h' | b's' => (2, Order::Little),
@@ -655,7 +741,7 @@ fn follow(pointer: &Pointer, input: &Input, at: i64, flip: bool, size: i64) -> O
             b'o' => (0, Order::Native),
             _ => (8, Order::Big),
         };
-        let bytes = rest(input, (0..=size).contains(&at).then_some(at)?, size);
+        let bytes = view.from(at)?;
         if width == 0 {
             let digits = bytes.iter().skip_while(|b| **b == b' ');
             let digits = digits.take_while(|b| (b'0'..=b'7').contains(b)).take(21);
@@ -674,7 +760,7 @@ fn follow(pointer: &Pointer, input: &Input, at: i64, flip: bool, size: i64) -> O
     };
     let amount = match amount {
         Amount::Number(n) => n,
-        Amount::At(distance) => get(at.checked_add(distance)?)?,
+        Amount::At(distance) => get(at.plus(distance)?)?,
     };
     Some(match operator {
         b'+' => value.wrapping_add(amount),
@@ -781,6 +867,10 @@ fn holds(line: &Line, same: bool) -> bool {
 }
 
 fn ordered(line: &Line, wanted: &[u8], bytes: &[u8]) -> bool {
+    // With fewer bytes than the value has, there is nothing to put in order.
+    if bytes.len() < wanted.len() {
+        return line.operator == b'!';
+    }
     let order = compare(wanted, bytes, line.flags);
     match line.operator {
         b'=' => order.is_eq(),
@@ -792,9 +882,9 @@ fn ordered(line: &Line, wanted: &[u8], bytes: &[u8]) -> bool {
 }
 
 /// How the start of `bytes` compares with a pattern, which decides how much of
-/// it counts.
+/// it counts. The end of the bytes comes before any character, a NUL too.
 fn compare(wanted: &[u8], bytes: &[u8], flags: Flags) -> std::cmp::Ordering {
-    use std::cmp::Ordering::Equal;
+    use std::cmp::Ordering::{Equal, Less};
     let blank = |b: &u8| b.is_ascii_whitespace();
     let mut left = bytes;
     let mut pattern = wanted;
@@ -803,11 +893,7 @@ fn compare(wanted: &[u8], bytes: &[u8], flags: Flags) -> std::cmp::Ordering {
         if flags.compact && blank(&want) {
             let run = left.iter().take_while(|b| blank(b)).count();
             if run == 0 {
-                return left
-                    .first()
-                    .unwrap_or(&0)
-                    .cmp(&want)
-                    .then(std::cmp::Ordering::Less);
+                return left.first().map_or(Less, |have| have.cmp(&want));
             }
             left = &left[1..];
             if !pattern.first().is_some_and(blank) {
@@ -819,7 +905,9 @@ fn compare(wanted: &[u8], bytes: &[u8], flags: Flags) -> std::cmp::Ordering {
             left = left.trim_ascii_start();
             continue;
         }
-        let have = left.first().copied().unwrap_or(0);
+        let Some(&have) = left.first() else {
+            return Less;
+        };
         let folded = if flags.lower && want.is_ascii_lowercase() {
             have.to_ascii_lowercase()
         } else if flags.upper && want.is_ascii_uppercase() {
@@ -828,7 +916,7 @@ fn compare(wanted: &[u8], bytes: &[u8], flags: Flags) -> std::cmp::Ordering {
             have
         };
         match folded.cmp(&want) {
-            Equal => left = left.get(1..).unwrap_or_default(),
+            Equal => left = &left[1..],
             other => return other,
         }
     }
