@@ -57,6 +57,327 @@
         "reverse"
       ],
       "fixture": "image"
+    },
+    {
+      "id": "exec",
+      "argv": [
+        "-t5",
+        "-",
+        "EXEC:cat"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "exec-pipes",
+      "argv": [
+        "-t1",
+        "-",
+        "EXEC:cat,pipes"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "exec-numbers",
+      "argv": [
+        "-u",
+        "OPEN:input",
+        "EXEC:cat,fdin=0"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system",
+      "argv": [
+        "-t5",
+        "-",
+        "SYSTEM:read a; echo got $a; read b; echo and $b"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system-stderr",
+      "argv": [
+        "-u",
+        "SYSTEM:echo out; echo err >&2,stderr",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system-status",
+      "argv": [
+        "-d0",
+        "-u",
+        "SYSTEM:echo last; exit 3",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "system-nofork",
+      "argv": [
+        "-d0",
+        "-u",
+        "OPEN:input",
+        "SYSTEM:cat >copy; exit 3,nofork"
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "system-reverse",
+      "argv": [
+        "-U",
+        "-",
+        "SYSTEM:echo one; echo two"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "shell",
+      "argv": [
+        "-u",
+        "SHELL:echo $((6*7))",
+        "-"
+      ],
+      "source": "gnu",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "fixture": "image"
+    },
+    {
+      "id": "crnl",
+      "argv": [
+        "-u",
+        "-",
+        "STDOUT,crnl"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "crnl-read",
+      "argv": [
+        "-u",
+        "-,crnl",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "cr",
+      "argv": [
+        "-u",
+        "-",
+        "STDOUT,cr"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "readbytes",
+      "argv": [
+        "-u",
+        "-,readbytes=5",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "escape",
+      "argv": [
+        "-u",
+        "-,escape=0x1d",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "ignoreeof-limit",
+      "argv": [
+        "-T0.3",
+        "-u",
+        "OPEN:input,ignoreeof",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "null-eof",
+      "argv": [
+        "-u",
+        "-,null-eof",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "pipe",
+      "argv": [
+        "-t0.5",
+        "-",
+        "PIPE"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "dual",
+      "argv": [
+        "-d0",
+        "-u",
+        "OPEN:input!!STDOUT",
+        "CREATE:copy"
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "dual-reply",
+      "argv": [
+        "-d0",
+        "-U",
+        "OPEN:input!!CREATE:copy",
+        "OPEN:input"
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "gopen",
+      "argv": [
+        "-u",
+        "-",
+        "GOPEN:input"
+      ],
+      "source": "gnu",
+      "tree": [
+        "input"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "append",
+      "argv": [
+        "-u",
+        "-",
+        "OPEN:input,append"
+      ],
+      "source": "gnu",
+      "tree": [
+        "input"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "seek",
+      "argv": [
+        "-u",
+        "-",
+        "OPEN:input,seek=1"
+      ],
+      "source": "gnu",
+      "tree": [
+        "input"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "seek-end",
+      "argv": [
+        "-u",
+        "-",
+        "OPEN:input,seek-end=-1"
+      ],
+      "source": "gnu",
+      "tree": [
+        "input"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "ftruncate",
+      "argv": [
+        "-u",
+        "-",
+        "OPEN:input,ftruncate=1"
+      ],
+      "source": "gnu",
+      "tree": [
+        "input"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "create-mode",
+      "argv": [
+        "-u",
+        "-",
+        "CREATE:copy,mode=0600"
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "umask",
+      "argv": [
+        "-u",
+        "-",
+        "CREATE:copy,umask=0077"
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "chdir",
+      "argv": [
+        "-u",
+        "-",
+        "CREATE:copy,chdir=."
+      ],
+      "source": "gnu",
+      "tree": [
+        "copy"
+      ],
+      "fixture": "image"
+    },
+    {
+      "id": "lowercase",
+      "argv": [
+        "-u",
+        "open:input",
+        "stdout"
+      ],
+      "source": "gnu",
+      "fixture": "image"
     }
   ]
 }

@@ -162,7 +162,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         }
     }
     match (program, case.id.as_str()) {
-        ("inetd", "dispatch") => names.push("cat"),
+        ("inetd", "dispatch") | ("socat", "exec" | "exec-pipes" | "exec-numbers" | "system-nofork") => {
+            names.push("cat");
+        }
         // The commands of the archives that shar made for the fixtures.
         ("unshar", _) => names.extend([
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
@@ -273,6 +275,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
             "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell"),
+            "socat" => case.id.starts_with("system") || case.id.starts_with("shell"),
             "split" => case
                 .argv
                 .iter()
@@ -370,7 +373,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
     let environment = case.env.iter().filter_map(|(key, value)| {
         let shell = key == "SHELL"
             && value == "/bin/sh"
-            && matches!(program, "script" | "scriptlive" | "resize");
+            && matches!(program, "script" | "scriptlive" | "resize" | "socat");
         // which checks executable metadata without launching the result.
         let lookup = program == "which" && key == "PATH" && value == ".:/bin";
         (!shell && !lookup).then_some(value)

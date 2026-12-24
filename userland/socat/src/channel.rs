@@ -1,0 +1,390 @@
+//! The two ends of a transfer: where each reads and writes, what happens to
+//! the data on the way, and how each hears that the other has finished.
+use super::{log::*, options::Options, program::Program};
+use bu_inet::Cidr;
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    net::{IpAddr, Shutdown, SocketAddr, TcpStream, UdpSocket},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::net::UnixDatagram,
+    },
+    rc::Rc,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Peer {
+    Udp(SocketAddr),
+    /// The path of a UNIX socket.
+    Unix(super::socket::Local),
+}
+pub(super) enum Datagram {
+    Udp(UdpSocket),
+    Unix(UnixDatagram),
+}
+impl Datagram {
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Udp(s) => s.as_fd(),
+            Self::Unix(s) => s.as_fd(),
+        }
+    }
+    pub fn receive(&self, buf: &mut [u8]) -> io::Result<(usize, Option<Peer>)> {
+        match self {
+            Self::Udp(s) => s.recv_from(buf).map(|(n, from)| (n, Some(Peer::Udp(from)))),
+            Self::Unix(s) => s
+                .recv_from(buf)
+                .map(|(n, from)| (n, super::socket::Local::of(&from).map(Peer::Unix))),
+        }
+    }
+    fn send(&self, data: &[u8], to: Option<&Peer>) -> io::Result<usize> {
+        match (self, to) {
+            (Self::Udp(s), Some(Peer::Udp(to))) => s.send_to(data, to),
+            (Self::Udp(s), _) => s.send(data),
+            (Self::Unix(s), Some(Peer::Unix(to))) => s.send_to_addr(data, &to.address()?),
+            (Self::Unix(s), _) => s.send(data),
+        }
+    }
+}
+
+/// The peers whose packets count.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Filter {
+    Any,
+    Only(SocketAddr),
+    Range(Cidr),
+}
+impl Filter {
+    pub fn admits(&self, peer: Option<&Peer>) -> bool {
+        match (self, peer) {
+            (Self::Any, _) => true,
+            (Self::Only(a), Some(Peer::Udp(b))) => a == b,
+            (Self::Range(range), Some(Peer::Udp(peer))) => within(*range, peer.ip()),
+            _ => false,
+        }
+    }
+}
+/// Whether ADDRESS is in RANGE. An IPv6 socket shows an IPv4 peer as a mapped
+/// address, which counts as the IPv4 one.
+pub(super) fn within(range: Cidr, address: IpAddr) -> bool {
+    Cidr::new(address.to_canonical(), range.prefix_len())
+        .is_some_and(|peer| peer.network() == range.network())
+}
+
+pub(super) enum Way {
+    Stream(File),
+    Packets {
+        socket: Rc<Datagram>,
+        to: Option<Peer>,
+        from: Filter,
+    },
+}
+impl Way {
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Stream(file) => file.as_fd(),
+            Self::Packets { socket, .. } => socket.fd(),
+        }
+    }
+}
+
+/// How one side ends its lines, and the other takes them.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Line {
+    Nl,
+    Cr,
+    CrNl,
+}
+impl Line {
+    fn of(o: &Options) -> Self {
+        o.order()
+            .filter_map(|name| match name {
+                "cr" => Some(Self::Cr),
+                "crnl" => Some(Self::CrNl),
+                _ => None,
+            })
+            .last()
+            .unwrap_or(Self::Nl)
+    }
+    /// DATA with the line ends of TO in place of the ones of SELF.
+    pub fn convert(self, to: Self, data: &[u8]) -> Vec<u8> {
+        let end: &[u8] = match to {
+            Self::Nl => b"\n",
+            Self::Cr => b"\r",
+            Self::CrNl => b"\r\n",
+        };
+        let mark = if self == Self::Cr { b'\r' } else { b'\n' };
+        let mut out = Vec::with_capacity(data.len());
+        for &b in data {
+            if b == mark {
+                out.extend(end);
+            } else if b != b'\r' || self != Self::CrNl {
+                out.push(b);
+            }
+        }
+        out
+    }
+}
+
+pub(super) struct Reader {
+    pub way: Way,
+    pub line: Line,
+    /// Wait for more at the end of the data.
+    pub follow: bool,
+    pub escape: Option<u8>,
+    pub left: Option<u64>,
+    pub null_eof: bool,
+    /// A packet that came before the transfer.
+    pub first: Option<Vec<u8>>,
+    /// That packet is all there is.
+    pub once: bool,
+}
+pub(super) enum Input {
+    Data(usize),
+    End,
+    /// Nothing for this transfer.
+    Nothing,
+}
+impl Reader {
+    pub fn new(way: Way) -> Self {
+        Self {
+            way,
+            line: Line::Nl,
+            follow: false,
+            escape: None,
+            left: None,
+            null_eof: false,
+            first: None,
+            once: false,
+        }
+    }
+    pub fn apply(&mut self, o: &Options) -> Result<()> {
+        self.line = Line::of(o);
+        self.follow = o.on("ignoreeof");
+        self.null_eof = o.on("null-eof");
+        self.left = o.number("readbytes").filter(|&n| n > 0).map(|n| n as u64);
+        self.escape = match o.number("escape") {
+            Some(n) => Some(u8::try_from(n).map_err(|_| fail("escape character out of range"))?),
+            None => None,
+        };
+        Ok(())
+    }
+    /// Read once into BUF. The data ends at the escape character, and with
+    /// readbytes at that many bytes.
+    pub fn read(&mut self, buf: &mut [u8]) -> io::Result<Input> {
+        let most = self
+            .left
+            .map_or(buf.len(), |n| n.min(buf.len() as u64) as usize);
+        if most == 0 {
+            return Ok(Input::End);
+        }
+        let buf = &mut buf[..most];
+        let mut n = match &mut self.way {
+            _ if self.first.is_some() => {
+                let packet = self.first.take().unwrap_or_default();
+                let n = packet.len().min(buf.len());
+                buf[..n].copy_from_slice(&packet[..n]);
+                if n == 0 {
+                    return Ok(Input::Nothing);
+                }
+                n
+            }
+            _ if self.once => 0,
+            Way::Stream(file) => match file.read(buf) {
+                // The other side of a terminal has closed.
+                Err(e) if e.raw_os_error() == Some(5) => 0,
+                result => result?,
+            },
+            Way::Packets { socket, from, .. } => {
+                let (n, peer) = socket.receive(buf)?;
+                if !from.admits(peer.as_ref()) || n == 0 && !self.null_eof {
+                    return Ok(Input::Nothing);
+                }
+                n
+            }
+        };
+        if n == 0 {
+            return Ok(Input::End);
+        }
+        if let Some(at) = self
+            .escape
+            .and_then(|c| buf[..n].iter().position(|&b| b == c))
+        {
+            // The next read ends the data.
+            self.left = Some(0);
+            n = at;
+        } else if let Some(left) = &mut self.left {
+            *left -= n as u64;
+        }
+        Ok(if n == 0 { Input::End } else { Input::Data(n) })
+    }
+    /// Whether the next read needs no input.
+    pub fn ready(&self) -> bool {
+        self.first.is_some() || self.once || self.left == Some(0)
+    }
+}
+
+/// What tells the reader of an endpoint that the data has ended.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Shut {
+    Nothing,
+    /// Shut down the sending side of a socket.
+    Down,
+    /// Close the descriptor, and the standard one it is a copy of.
+    Close(Option<i32>),
+    /// Send an empty packet.
+    Null,
+}
+pub(super) struct Writer {
+    /// Nothing once it has closed.
+    pub way: Option<Way>,
+    pub line: Line,
+    pub shut: Shut,
+    /// The most that one write takes without holding up the other way.
+    pub chunk: usize,
+}
+impl Writer {
+    pub fn new(way: Way, shut: Shut) -> Self {
+        let chunk = match &way {
+            Way::Stream(file) => match file.metadata() {
+                Ok(m) if m.is_file() => usize::MAX,
+                // poll(2) says that this much fits in a pipe.
+                _ => 4096,
+            },
+            Way::Packets { .. } => usize::MAX,
+        };
+        Self {
+            way: Some(way),
+            line: Line::Nl,
+            shut,
+            chunk,
+        }
+    }
+    pub fn apply(&mut self, o: &Options) {
+        self.line = Line::of(o);
+        for name in o.order() {
+            self.shut = match name {
+                "shut-none" => Shut::Nothing,
+                "shut-down" => Shut::Down,
+                "shut-close" => Shut::Close(None),
+                "shut-null" => Shut::Null,
+                _ => continue,
+            };
+        }
+    }
+    pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        match &mut self.way {
+            Some(Way::Stream(file)) => file.write(&data[..data.len().min(self.chunk)]),
+            Some(Way::Packets { socket, to, .. }) => {
+                socket.send(data, to.as_ref())?;
+                Ok(data.len())
+            }
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+    /// End a connection in both directions before it closes. A peer then
+    /// sees the end of the data where a close alone could reset it.
+    pub fn hang_up(&self) {
+        if let (Shut::Down, Some(way)) = (self.shut, &self.way) {
+            if let Ok(copy) = way.fd().try_clone_to_owned() {
+                let _ = TcpStream::from(copy).shutdown(Shutdown::Both);
+            }
+        }
+    }
+    /// The data has ended.
+    pub fn finish(&mut self) {
+        match self.shut {
+            Shut::Nothing => {}
+            Shut::Down => {
+                // Std's shutdown works on any socket. A peer that has gone
+                // needs no word.
+                if let Some(copy) = self
+                    .way
+                    .as_ref()
+                    .and_then(|w| w.fd().try_clone_to_owned().ok())
+                {
+                    let _ = TcpStream::from(copy).shutdown(Shutdown::Write);
+                }
+            }
+            Shut::Close(standard) => {
+                self.way = None;
+                if let Some(fd) = standard {
+                    bu_sys::shell::close(fd);
+                }
+            }
+            Shut::Null => {
+                if let Some(Way::Packets { socket, to, .. }) = &self.way {
+                    let _ = socket.send(b"", to.as_ref());
+                } else if let Some(copy) = self
+                    .way
+                    .as_ref()
+                    .and_then(|w| w.fd().try_clone_to_owned().ok())
+                {
+                    let _ = UdpSocket::from(copy).send(b"");
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct End {
+    pub reader: Option<Reader>,
+    pub writer: Option<Writer>,
+    pub programs: Vec<Program>,
+    /// Descriptors that only have to stay open, such as the terminal side of
+    /// a PTY, whose master would otherwise report an end.
+    pub keep: Vec<File>,
+}
+impl End {
+    /// An endpoint that reads one descriptor and writes the other.
+    pub fn halves(input: OwnedFd, output: OwnedFd, shut: Shut, way: super::address::Use) -> Self {
+        let mut end = Self::default();
+        if way.reading {
+            end.reader = Some(Reader::new(Way::Stream(input.into())));
+        }
+        if way.writing {
+            end.writer = Some(Writer::new(Way::Stream(output.into()), shut));
+        }
+        end
+    }
+    /// An endpoint that reads and writes one descriptor.
+    pub fn both(fd: OwnedFd, shut: Shut, way: super::address::Use) -> io::Result<Self> {
+        Ok(Self::halves(fd.try_clone()?, fd, shut, way))
+    }
+    /// Take the writing half of another endpoint.
+    pub fn join(&mut self, other: Self) {
+        self.writer = other.writer;
+        self.programs.extend(other.programs);
+        self.keep.extend(other.keep);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{within, Line};
+    use bu_inet::Cidr;
+
+    // The bytes that socat 1.8.0.3 writes for these.
+    #[test]
+    fn line_ends_convert_both_ways() {
+        assert_eq!(Line::Nl.convert(Line::CrNl, b"a\nb"), b"a\r\nb");
+        assert_eq!(Line::CrNl.convert(Line::Nl, b"a\r\nb\rc\n"), b"a\nbc\n");
+        assert_eq!(Line::Nl.convert(Line::Cr, b"a\nb\rc\r\n"), b"a\rb\rc\r\r");
+        assert_eq!(Line::Cr.convert(Line::Nl, b"a\rb\nc"), b"a\nb\nc");
+        assert_eq!(
+            Line::Cr.convert(Line::CrNl, b"a\rb\nc\r\nd"),
+            b"a\r\nb\nc\r\n\nd"
+        );
+    }
+
+    #[test]
+    fn a_range_holds_mapped_addresses() {
+        let range = Cidr::parse(b"10.0.0.0/8").unwrap();
+        assert!(within(range, "10.9.8.7".parse().unwrap()));
+        assert!(within(range, "::ffff:10.9.8.7".parse().unwrap()));
+        assert!(!within(range, "11.0.0.1".parse().unwrap()));
+        assert!(!within(range, "::1".parse().unwrap()));
+    }
+}

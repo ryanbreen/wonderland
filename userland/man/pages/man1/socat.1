@@ -3,95 +3,184 @@
 socat \- relay bytes between two addresses
 .SH SYNOPSIS
 .B socat
-.RI [ options ] " left right"
+.RI [ options ] " address address"
 .SH DESCRIPTION
-Open the left address first and then the right one. Forward incoming
-bytes in both directions. On a stream socket, end of input shuts down
-the other socket's sending side so that its peer can finish replying.
-Each listener handles one connection.
+Open the first address, then the second, and pass on what arrives at
+either to the other. An address is a file, a socket, a listener, a
+program, or a terminal. At the end of input of one side, the writing half
+of the other is shut down, so that a peer can still answer.
 .SH OPTIONS
 .TP
 .BR \-u ", " \-U
-Copy only from left to right or only from right to left, respectively.
+Copy only from the first address to the second, or only back.
 .TP
 .BI \-b " bytes"
-Set the largest transfer per read. The default is 8192 bytes.
+Read at most this much at once. The default is 8192.
 .TP
 .BI \-t " seconds"
-Allow this long for a reply after the first end of input. The default
-is half a second.
+After one side has ended, wait this long for the other one. The default
+is half a second, and each transfer starts it again.
 .TP
 .BI \-T " seconds"
-Exit after this much inactivity during transfer. A negative value
-removes the limit. Both time options accept fractional seconds.
+End after this long without a transfer. Both times may have a fraction.
 .TP
 .BR \-4 ", " \-6 ", " \-0
-Select IPv4 (the default), IPv6, or resolver order for network peers.
+Prefer IPv4 (the default), IPv6, or neither.
 .TP
 .BR \-v ", " \-x
-Trace transferred bytes as text or hexadecimal. The arrows > and <
-identify the direction.
+Write what passes to standard error, as text or in hexadecimal. The
+marks > and < give the direction.
 .TP
-.BI \-r " file"
-Save the bytes sent to the right. Use
-.B \-R
-to record bytes sent to the left.
+.BI \-r " file\fR, " \-R " file"
+Append what goes to the second address, or to the first, to a file.
 .TP
-.BR \-d ", " \-D ", " \-\-statistics
-Report activity, show descriptors at startup, or report the number of
-blocks and bytes in each direction on completion. Repeat
-.B \-d
-up to four times for more detail.
+.BR \-d ", " \-d0 " to " \-d4
+Report more. By default errors and warnings show; \-d0 hides warnings.
 .TP
-.BI \-lf " file"
-Append diagnostics to a file. Use
-.B \-ls
-to return to standard error or
-.B \-lp
-to set the name in errors.
+.BR \-D ", " \-\-statistics
+List the open descriptors before the transfer, or report the blocks and
+bytes of each direction after it. USR1 also reports them, at any time.
 .TP
-.BI \-L " path"
-Create an exclusive lock file and remove it on normal exit.
+.BR \-ls ", " \-lf " \fIfile\fR, " \-ly "[\fIfacility\fR], " \-lm [\fIfacility\fR]
+Report to standard error, a file, the system log, or standard error
+until the transfer starts and the system log from then on.
 .TP
-.BR \-h ", " \-V
-Show usage or version information. Use
-.B \-hh
-for address modifiers.
+.BI \-lp " name\fR, " \-lu "\fR, " \-lh
+Set the name in reports and in the names of variables, add microseconds,
+or add the host name.
+.TP
+.BI \-L " file\fR, " \-W " file"
+Take a lock file, or fail, or wait for it. It is removed at the end.
+.TP
+.BR \-h ", " \-hh ", " \-V
+Show the options and addresses, the address options too, or the version.
 .SH ADDRESSES
-Append modifiers after commas. For example, readbytes=64 finishes
-after the first 64 input bytes on that side.
+An address is a name, arguments after colons, and options after commas.
+Names and options ignore case. Quotes, a backslash, and brackets protect
+commas and colons. Two addresses joined by !! are read and written.
 .TP
-.BR STDIO ", " \-
-Read standard input and write standard output. For a single direction
-use STDIN, STDOUT, or STDERR.
+.BR \- ", " STDIO ", " STDIN ", " STDOUT ", " STDERR ", " FD:\fInumber\fR
+Standard input and output, or a descriptor that is open already. A
+number alone is one too.
 .TP
-.BR OPEN: path ", " CREATE: path
-Open a file or create and truncate one. File writes are restricted
-to regular files. Modifiers include creat, trunc, append, and mode
-(an octal value for a new file).
+.BR OPEN:\fIfile\fR ", " CREATE:\fIfile\fR ", " GOPEN:\fIfile\fR
+Open a file, make or empty one, or do what suits the entry: append to a
+file, or connect to a socket. A word with a slash means GOPEN.
 .TP
-.BR TCP: host:port ", " TCP-LISTEN: port
-Connect to a stream or accept a peer. Append bind=address to choose
-a local interface for a listener. Use nodelay for immediate sends and
-connect-timeout=seconds to bound a connection attempt.
+.BR PIPE ", " PIPE:\fIfile\fR ", " SOCKETPAIR
+What is written comes back. With a name, use or make a named pipe.
 .TP
-.BR UDP: host:port ", " UDP-LISTEN: port
-Send and receive datagrams. A listener selects its peer from the
-first arriving packet. Use a block size large enough for one packet.
-.TP
-.BR UNIX-CONNECT: path ", " UNIX-LISTEN: path
-Connect to or listen on a local stream socket. A listener leaves an
-existing path untouched. Set unlink-close=0 to keep the socket on exit.
+.BR EXEC:\fIcommand\fR ", " SYSTEM:\fIcommand\fR ", " SHELL:\fIcommand\fR
+Run a program, a command of
+.BR sh (1),
+or a command of the shell that SHELL names. Options:
+.BR pty ,
+.BR pipes ,
+.BR stderr ,
+.BR fdin ,
+.BR fdout ,
+.BR nofork ,
+.BR path ,
+.BR login ,
+.BR setsid ,
+.BR setpgid ,
+and
+.BR ctty .
 .TP
 .B PTY
-Allocate a pseudo-terminal. Use link=path to publish the slave name
-as a new symbolic link, rawer for byte transfers, and echo=0 to
-disable local echo. The relay holds the slave open for clients.
-Use a time or input limit if no other address supplies end of input.
+Make a pseudo-terminal. Options:
+.B link=\fIfile\fR
+for a symbolic link to it,
+.BR wait-slave ,
+.BR pty-interval ,
+.BR mode ,
+.BR raw ,
+.BR rawer ,
+and
+.BR echo=0 .
+.TP
+.BR TCP:\fIhost\fR:\fIport\fR ", " TCP-LISTEN:\fIport\fR
+Connect, or accept a client. TCP4 and TCP6 choose the version. The same
+two forms, and the four of datagrams below, exist for UDP.
+.TP
+.BR UDP-SENDTO ", " UDP-RECVFROM ", " UDP-RECV ", " UDP-DATAGRAM
+Exchange packets with one address, answer the sender of one packet, only
+receive, or use a broadcast or multicast address.
+.TP
+.BR UNIX-CONNECT:\fIfile\fR ", " UNIX-LISTEN ", " UNIX-CLIENT
+Use a local socket. UNIX-SENDTO, UNIX-RECVFROM, and UNIX-RECV are those of
+packets. The same names with ABSTRACT use Linux names without a file.
+.TP
+.BR SOCKS4:\fIserver\fR:\fIhost\fR:\fIport\fR ", " SOCKS4A ", " SOCKS5-CONNECT ", " PROXY
+Connect through a SOCKS server or an HTTP proxy. Options:
+.BR socksport ,
+.BR socksuser ,
+.BR proxyport ,
+.BR proxy-auth ,
+and
+.BR resolve .
+.SH "ADDRESS OPTIONS"
+.TP
+.BR fork ", " max-children=\fIn\fR
+Serve each client in a process of its own, at most \fIn\fR at once.
+.TP
+.BR retry=\fIn\fR ", " forever ", " interval=\fIseconds\fR
+Try again after a failure.
+.TP
+.BR bind=\fIaddress\fR ", " sourceport=\fIport\fR ", " range=\fInetwork\fR/\fIbits\fR ", " lowport
+Set the local address or port, or turn other clients away.
+.TP
+.BR reuseaddr ", " backlog=\fIn\fR ", " accept-timeout=\fIseconds\fR ", " connect-timeout=\fIseconds\fR
+Control a listener or a connection. A TCP listener has reuseaddr on
+unless it is given as reuseaddr=0.
+.TP
+.BR crnl ", " cr
+Turn line feeds into CR LF or CR when writing, and back when reading.
+.TP
+.BR readbytes=\fIn\fR ", " escape=\fIcode\fR ", " ignoreeof ", " null-eof
+End after \fIn\fR bytes or at a byte, wait for more at the end of a file,
+or take an empty packet as the end.
+.TP
+.BR shut-none ", " shut-down ", " shut-close ", " shut-null
+Choose what happens to this side when the other one has ended.
+.TP
+.BR creat ", " excl ", " trunc ", " append ", " seek=\fIn\fR ", " ftruncate=\fIn\fR
+Control how a file opens.
+.TP
+.BR mode ", " user ", " group ", " umask ", " unlink-early ", " unlink-close ", " lockfile
+Set the mode and owner of what is made, or when it is removed.
+.TP
+.BR su=\fIuser\fR ", " setuid ", " setgid ", " chroot ", " chdir
+Change what the process may do after opening the address.
+.PP
+.B \-hh
+lists every option, with its other names.
+.SH ENVIRONMENT
+A program run by EXEC, SYSTEM, or SHELL gets SOCAT_PEERADDR,
+SOCAT_PEERPORT, SOCAT_SOCKADDR, SOCAT_SOCKPORT, SOCAT_PID, SOCAT_PPID, and
+SOCAT_VERSION. The last one names the version compared with, 1.8.0.3.
+.SH "EXIT STATUS"
+0 after a transfer, 1 after an error, and 128 plus its number after a
+signal. A program that fails gives 1, or its own status with nofork.
+.SH NOTES
+TLS, SCTP, DCCP, UDP-Lite, raw IP, SOCKET-, TUN, INTERFACE, VSOCK, POSIXMQ,
+READLINE, and a SOCKS5 listener are not supported. Neither are \-g, \-s, a
+mask after \-S, bind with UNIX-CONNECT, and the options for file locks,
+TCP wrappers, network namespaces, name servers, and other terminal
+settings. They are refused, never ignored.
+.PP
+With
+.BR pipes ,
+a program sees the end of its input at once. The reference leaves the
+pipe open until \-t runs out. SIGPIPE keeps its usual action in a program,
+which the reference leaves ignored.
 .SH EXAMPLES
 .nf
+socat TCP-LISTEN:8080,fork,reuseaddr TCP:server:80
+socat UNIX-LISTEN:control,fork EXEC:./handler
 socat \-u STDIN OPEN:record,creat,trunc
 socat PTY,link=terminal,rawer UNIX-CONNECT:control
 .fi
 .SH SEE ALSO
-nc(1), stty(1)
+.BR nc (1),
+.BR stty (1)
