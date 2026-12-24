@@ -584,7 +584,7 @@ impl Shell {
         self.line = line;
         match result {
             // An error of the action's syntax is written, and no more.
-            Ok(()) | Err(Unwind::Abort | Unwind::Discard) => {
+            Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {
                 self.status = status;
                 Ok(())
             }

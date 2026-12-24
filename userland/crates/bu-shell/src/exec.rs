@@ -136,10 +136,20 @@ impl Shell {
 
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {
         let mut prefix = self.source.clone();
+        let own = self.bash && self.session;
+        // At a prompt a message names the file that has the error.
+        let file = own && label.is_empty() && !self.scripts.is_empty();
+        if own {
+            prefix.clone_from(&self.name);
+        }
+        if file {
+            prefix.extend([b": ", &self.source[..]].concat());
+        }
         if !label.is_empty() {
             prefix.extend(format!(": {label}").as_bytes());
         }
-        if !self.session {
+        let lines = file || !self.session;
+        if lines {
             prefix.extend(format!(": line {}", error.line).as_bytes());
         }
         prefix.extend(b": ");
@@ -147,7 +157,7 @@ impl Shell {
         for message in error.reason.iter().chain([&error.message]) {
             text.extend([&prefix[..], message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| !self.session) {
+        if let Some(source) = error.source.filter(|_| lines) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
         self.error_text(&text);
@@ -797,12 +807,19 @@ impl Shell {
     /// Evaluate an expression that is a command. An error writes a message
     /// and gives nothing.
     fn arithmetic(&mut self, text: &[u8], made: &[bool]) -> Flow<Option<i64>> {
-        match crate::arith::evaluate_expanded(text, made, self) {
+        // An error here is the status of the command, also for `set -e`.
+        let excused = std::mem::replace(&mut self.excused, true);
+        let result = crate::arith::evaluate_expanded(text, made, self);
+        self.excused = excused;
+        match result {
             Ok(value) => Ok(Some(value)),
             Err(message) if message.ends_with(crate::arith::UNBOUND) => {
                 Err(self.arithmetic_error(&message, b""))
             }
-            Err(message) if message.is_empty() => self.pass_error().map(|()| None),
+            Err(message) if message.is_empty() => match self.failed_part.take() {
+                Some(unwind) => Err(unwind),
+                None => self.pass_error().map(|()| None),
+            },
             Err(message) => {
                 self.error(&[b"((: ", &message[..]].concat());
                 Ok(None)
@@ -1379,6 +1396,11 @@ impl Shell {
                 job.join(pid);
                 return self.finish_foreground(job).map(|_| ());
             }
+        }
+        // This shell itself becomes the command.
+        let whole = tail && self.bash && self.from_string && self.subshells == 0;
+        if whole && !self.stays() && redirects.is_empty() {
+            self.step_down();
         }
         self.finish_child(|shell| {
             if !shell.redirect(redirects)? {

@@ -469,7 +469,11 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     match operand.value {
         Given::Nothing => {}
         Given::Text(text) if wanted.has(b'n') => variable.value = Value::Text(text),
-        Given::Text(text) => {
+        Given::Text(mut text) => {
+            if variable.integer {
+                let number = shell.evaluate_text(&text, wanted.command.as_bytes())?;
+                text = number.to_string().into();
+            }
             let place = match &operand.subscript {
                 Some(subscript) => {
                     let subscript = shell.subscript_text(&name, subscript)?;

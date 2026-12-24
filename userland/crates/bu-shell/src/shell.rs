@@ -45,6 +45,10 @@ pub enum Unwind {
     Fatal,
     /// An error that ends the rest of a line of bash's, and not the script.
     Discard,
+    /// The same for a subscript or the value of an integer. It ends the line
+    /// of the script itself, also from inside `eval` or a function, and all of
+    /// the text after `-c`.
+    Restart,
     /// The user interrupted a command of an interactive shell, or a command
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
@@ -230,6 +234,8 @@ pub struct Shell {
     pub trapped: Option<(i32, usize)>,
     /// What a signal asked for while the shell read a line.
     pub unwind: Option<Unwind>,
+    /// Why a part of an arithmetic expression failed, after its message.
+    pub failed_part: Option<Unwind>,
     pub editing: Editing,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
@@ -266,6 +272,10 @@ pub struct Shell {
     /// after an error does not depend on `from_string`.
     pub nested: bool,
     pub from_stdin: bool,
+    /// Whether the shell still runs its startup files.
+    pub starting: bool,
+    /// Whether the files for the end of a login shell have run.
+    pub logged_out: bool,
     /// How many times a trace repeats the first character of `PS4`.
     pub levels: usize,
     /// The descriptor that `BASH_XTRACEFD` names, if it is not standard error.
@@ -340,6 +350,7 @@ impl Shell {
             traps: Traps::default(),
             trapped: None,
             unwind: None,
+            failed_part: None,
             editing: Editing::default(),
             substituted: None,
             hashed: BTreeMap::new(),
@@ -358,6 +369,8 @@ impl Shell {
             from_string: false,
             nested: false,
             from_stdin: false,
+            starting: false,
+            logged_out: false,
             levels: 0,
             trace_file: None,
             captured: false,
@@ -450,6 +463,19 @@ impl Shell {
         flags
     }
 
+    /// Count one shell less while another program takes this one's place.
+    /// The result is the variable as it was.
+    pub fn step_down(&mut self) -> Option<Variable> {
+        let level = self.value(b"SHLVL").unwrap_or_default();
+        let level = std::str::from_utf8(&level).ok();
+        let level = level.and_then(|n| n.parse::<i64>().ok()).unwrap_or(0);
+        let shown = Variable {
+            export: true,
+            ..Variable::new((level - 1).max(0).to_string().into())
+        };
+        self.variables.insert(b"SHLVL".to_vec(), shown)
+    }
+
     /// Import the environment and set the variables a shell starts with.
     pub fn start_environment(&mut self) {
         use std::os::unix::ffi::OsStringExt;
@@ -495,6 +521,11 @@ impl Shell {
         // Scripts test PS1 to see whether a user is there.
         let prompts = [("PS4", &b"+ "[..]), ("PS1", prompt), ("PS2", b"> ")];
         let count = if self.interactive { prompts.len() } else { 1 };
+        if self.bash && !self.interactive {
+            // Scripts, and what they start, see that nobody is there.
+            self.variables.remove(&b"PS1"[..]);
+            self.variables.remove(&b"PS2"[..]);
+        }
         for (name, value) in &prompts[..count] {
             // A raised privilege must not run text from the environment. A
             // program that raised its own can have both numbers of root, so
@@ -560,6 +591,21 @@ impl Shell {
         }
     }
 
+    /// The error of a subscript or of the value of an integer.
+    pub fn restart(&mut self) -> Unwind {
+        match self.discard() {
+            Unwind::Discard => Unwind::Restart,
+            unwind => unwind,
+        }
+    }
+
+    /// End a command after an error whose message is written, in a part of
+    /// its expression.
+    pub fn fail_part(&mut self) -> Unwind {
+        let kept = self.failed_part.take();
+        kept.unwrap_or_else(|| self.abort())
+    }
+
     /// Go on after an error whose message is written, unless `set -e` ends
     /// the shell.
     pub fn pass_error(&mut self) -> Flow {
@@ -575,6 +621,9 @@ impl Shell {
 
     /// The same for `${name?}` and `set -u`, which end a script of bash too.
     pub fn fail_expansion(&mut self) -> Unwind {
+        if self.lenient() && self.starting {
+            return self.restart();
+        }
         let unwind = self.abort();
         if self.lenient() && !self.interactive {
             let first = self.from_string && !self.nested;
@@ -591,7 +640,8 @@ impl Shell {
 
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
-        let mut text = self.source.clone();
+        let own = self.bash && self.session;
+        let mut text = if own { &self.name } else { &self.source }.clone();
         if !self.session {
             text.extend(format!(": line {}", self.line).as_bytes());
         }
@@ -604,6 +654,15 @@ impl Shell {
     pub fn error_text(&self, text: &[u8]) {
         // A failure of standard error itself cannot be reported there.
         let _ = write_all(2, text);
+    }
+
+    /// Tell the user at a prompt that the shell ends.
+    pub fn say_exit(&self) {
+        if self.bash && self.starting {
+            return;
+        }
+        let login = self.bash && self.toggles.is(Toggle::LoginShell);
+        self.error_text(if login { b"logout\n" } else { b"exit\n" });
     }
 
     pub fn error_about(&self, subject: &[u8], reason: &str) {

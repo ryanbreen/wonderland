@@ -583,7 +583,7 @@ impl Shell {
             }
             return Ok(Key::Name(subscript.to_vec()));
         }
-        if subscript.trim_ascii().is_empty() {
+        if subscript.trim_ascii().is_empty() && !self.bash {
             return bad(self);
         }
         let index = self.evaluate_text(subscript, b"")?;
@@ -598,13 +598,18 @@ impl Shell {
         if let Some(number) = std::str::from_utf8(text).ok().and_then(arith::plain_number) {
             return Ok(number);
         }
-        arith::evaluate(text, self).map_err(|message| self.arithmetic_error(&message, command))
+        arith::evaluate(text, self).map_err(|message| {
+            match self.arithmetic_error(&message, command) {
+                Unwind::Discard => self.restart(),
+                unwind => unwind,
+            }
+        })
     }
 
     /// Write the message of an expression that failed, unless it is empty.
     pub fn arithmetic_error(&mut self, message: &[u8], command: &[u8]) -> Unwind {
         if message.is_empty() {
-            return self.abort();
+            return self.fail_part();
         }
         let prefix = if command.is_empty() {
             Vec::new()
@@ -798,8 +803,8 @@ impl Shell {
     /// Whether an assignment of a built-in worked. After an error it goes on
     /// with the status from before, unless the shell ends.
     pub fn went_on(&mut self, result: Flow, status: i32) -> Flow<bool> {
-        if let Err(Unwind::Exit) = result {
-            return Err(Unwind::Exit);
+        if let Err(unwind @ (Unwind::Exit | Unwind::Restart)) = result {
+            return Err(unwind);
         }
         self.status = status;
         Ok(result.is_ok())

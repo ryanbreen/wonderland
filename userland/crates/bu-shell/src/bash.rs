@@ -276,12 +276,19 @@ pub fn let_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut last = 0;
     for word in &words[1..] {
-        match arith::evaluate(word, shell) {
+        // An error here is the status of `let`, also for `set -e`.
+        let excused = std::mem::replace(&mut shell.excused, true);
+        let result = arith::evaluate(word, shell);
+        shell.excused = excused;
+        match result {
             Ok(value) => last = value,
             Err(message) if message.ends_with(arith::UNBOUND) => {
-                return Err(shell.arithmetic_error(&message, b"let"));
+                return Err(shell.arithmetic_error(&message, b""));
             }
             Err(message) if message.is_empty() => {
+                if let Some(unwind) = shell.failed_part.take() {
+                    return Err(unwind);
+                }
                 shell.pass_error()?;
                 return Ok(1);
             }

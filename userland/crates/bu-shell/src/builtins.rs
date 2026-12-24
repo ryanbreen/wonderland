@@ -322,7 +322,7 @@ fn leave_loop(shell: &mut Shell, args: &[Bytes], unwind: fn(usize) -> Unwind) ->
 
 fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.interactive {
-        shell.error_text(b"exit\n");
+        shell.say_exit();
     }
     let args = operands(args);
     if args.len() > 1 {
@@ -340,6 +340,7 @@ fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if !shell.may_leave() {
         return Ok(1);
     }
+    shell.log_out();
     Err(Unwind::Exit)
 }
 
@@ -663,12 +664,17 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         let control = shell.control;
         shell.stop_control();
+        let whole = shell.subshells == 0;
+        let level = whole.then(|| shell.step_down()).flatten();
         let environment = if clean {
             Vec::new()
         } else {
             shell.environment()
         };
         shell.execute_with(&words, found, &environment)?;
+        if let Some(level) = level {
+            shell.variables.insert(b"SHLVL".to_vec(), level);
+        }
         if Path::new(OsStr::from_bytes(command)).is_dir() {
             let subject = [b"exec: ", &command[..]].concat();
             shell.error_about(&subject, "cannot execute: Is a directory");

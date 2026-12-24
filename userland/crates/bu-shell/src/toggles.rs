@@ -22,6 +22,8 @@ pub enum Toggle {
     LastPipe,
     LocalInherit,
     LocalUnset,
+    /// The shell itself sets it, and nothing can change it.
+    LoginShell,
     NoCaseGlob,
     NoCaseMatch,
     NullGlob,
@@ -36,13 +38,15 @@ const COUNT: usize = Toggle::XpgEcho as usize + 1;
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Works(Toggle),
+    /// It has an effect, but only the shell itself sets it.
+    Told(Toggle),
     /// It matters only to a shell that reads from a terminal. Such a shell
     /// refuses a value other than the one it has.
     Prompt,
     /// The shell knows only the value that it has.
     Fixed,
 }
-use Kind::{Fixed, Prompt, Works};
+use Kind::{Fixed, Prompt, Told, Works};
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
     ("autocd", false, Prompt),
@@ -86,7 +90,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("lithist", false, Prompt),
     ("localvar_inherit", false, Works(Toggle::LocalInherit)),
     ("localvar_unset", false, Works(Toggle::LocalUnset)),
-    ("login_shell", false, Fixed),
+    ("login_shell", false, Told(Toggle::LoginShell)),
     ("mailwarn", false, Prompt),
     ("no_empty_cmd_completion", false, Prompt),
     ("nocaseglob", false, Works(Toggle::NoCaseGlob)),
@@ -131,20 +135,15 @@ impl Toggles {
 
     fn change(&mut self, index: usize, on: bool) {
         self.all[index] = on;
-        if let Works(toggle) = TOGGLES[index].2 {
+        if let Works(toggle) | Told(toggle) = TOGGLES[index].2 {
             self.works[toggle as usize] = on;
         }
     }
 
     pub fn set(&mut self, toggle: Toggle, on: bool) {
-        let place = TOGGLES.iter().position(|(.., kind)| *kind == Works(toggle));
+        let own = |kind: Kind| kind == Works(toggle) || kind == Told(toggle);
+        let place = TOGGLES.iter().position(|(.., kind)| own(*kind));
         place.into_iter().for_each(|index| self.change(index, on));
-    }
-
-    /// A login shell says so, and nothing can change it.
-    pub fn set_login(&mut self) {
-        let place = TOGGLES.iter().position(|(name, ..)| *name == "login_shell");
-        place.into_iter().for_each(|index| self.all[index] = true);
     }
 
     fn list(&self) -> impl Iterator<Item = (&'static str, bool)> + '_ {
@@ -169,7 +168,7 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
     let known = match TOGGLES[index].2 {
         Works(_) => true,
         Prompt => !shell.interactive,
-        Fixed => false,
+        Fixed | Told(_) => false,
     };
     if !known && shell.toggles.all[index] != on {
         let state = if on { "on" } else { "off" };
