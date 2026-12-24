@@ -135,6 +135,8 @@ struct Found {
     /// The number of the first transaction that is not replayed.
     next: usize,
     damage: Option<Damage>,
+    /// Where copies belong that are not what was logged.
+    spoiled: Vec<usize>,
 }
 
 impl Volume<'_> {
@@ -318,6 +320,10 @@ impl Volume<'_> {
         }
         (self.tell)(&self.label, Event::Named("recovering journal"))?;
         let found = self.read_log(&log, start)?;
+        for target in &found.spoiled {
+            let text = format!("JBD2: Invalid checksum recovering data block {target} in log");
+            self.say(&text)?;
+        }
         let sound = found.damage.is_none();
         let quiet = matches!(found.damage, Some(Damage::Commit(_)));
         match found.damage {
@@ -370,6 +376,7 @@ impl Volume<'_> {
             copies: BTreeMap::new(),
             next: high(&log.head, 24),
             damage: None,
+            spoiled: Vec::new(),
         };
         if start == 0 {
             return Ok(found);
@@ -380,6 +387,7 @@ impl Volume<'_> {
         // Of the transaction that is being read.
         let mut copies: Vec<(usize, Copy)> = Vec::new();
         let mut withdrawn: Vec<usize> = Vec::new();
+        let mut spoiled = Vec::new();
         let mut damage = None;
         let mut state = u32::MAX;
         let mut ended = false;
@@ -417,6 +425,7 @@ impl Volume<'_> {
                             if log.sums != 0 && (crc32c(seed, &data) & mask) as usize != sum {
                                 damage.get_or_insert(Damage::Sum);
                                 good = false;
+                                spoiled.push((target, found.next));
                             }
                             if whole {
                                 state = crc32_be(state, &data);
@@ -483,9 +492,13 @@ impl Volume<'_> {
                 revoked.extend(later.into_iter().map(|target| (target, found.next)));
             }
         }
+        let kept =
+            |target: &usize, sequence| revoked.get(target).is_none_or(|&last| sequence > last);
         found
             .copies
-            .retain(|target, copy| revoked.get(target).is_none_or(|&last| copy.sequence > last));
+            .retain(|target, copy| kept(target, copy.sequence));
+        spoiled.retain(|(target, sequence)| *sequence < found.next && kept(target, *sequence));
+        found.spoiled = spoiled.into_iter().map(|(target, _)| target).collect();
         Ok(found)
     }
     /// Whether the rest of the log holds the end of a transaction that is not

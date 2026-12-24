@@ -4,7 +4,7 @@ use super::super::files::is_directory;
 use super::super::layout::*;
 use super::super::*;
 use super::maps::{Blocks, Inodes};
-use super::{Event, Halt, Mode, Problem, Tell};
+use super::{Census, Event, Halt, Mode, Problem, Tell};
 use crate::crc::{crc32c, inode_sum};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -72,6 +72,8 @@ pub(super) struct Volume<'a> {
     pub named: Option<Vec<u8>>,
     /// Directories with names that may have changed without a trace.
     pub unsure: BTreeSet<usize>,
+    /// Directories with a name that stands twice in one block.
+    pub again: BTreeSet<usize>,
     /// The directory /lost+found.
     pub lost: Option<usize>,
     /// Which of `folders` the root leads to, or a question was asked about.
@@ -79,6 +81,7 @@ pub(super) struct Volume<'a> {
     /// A file is longer than the first ext2 allows.
     pub large: bool,
     pub fragmented: usize,
+    pub census: Census,
 }
 impl<'a> Volume<'a> {
     pub fn new(
@@ -103,10 +106,12 @@ impl<'a> Volume<'a> {
             shared: BTreeMap::new(),
             named: None,
             unsure: BTreeSet::new(),
+            again: BTreeSet::new(),
             lost: None,
             reached: Vec::new(),
             large: false,
             fragmented: 0,
+            census: Census::default(),
             was: disk.sb.clone(),
             f,
             disk,
@@ -150,10 +155,12 @@ impl<'a> Volume<'a> {
         self.shared.clear();
         self.named = None;
         self.unsure.clear();
+        self.again.clear();
         self.lost = None;
         self.reached.clear();
         self.large = false;
         self.fragmented = 0;
+        self.census = Census::default();
     }
     pub fn count(&self) -> usize {
         self.disk.count

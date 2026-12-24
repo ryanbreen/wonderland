@@ -13,7 +13,7 @@ const TAIL: usize = 12;
 const TAIL_KIND: usize = 0xde00_000c;
 
 /// The entry at a place, if it can be one: its inode, its length, and its name.
-fn entry(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
+pub(super) fn entry(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
     if at + 8 > b.len() {
         return None;
     }
@@ -142,7 +142,7 @@ impl Volume<'_> {
         Ok(())
     }
     /// The blocks of a directory, if they follow each other without a hole.
-    fn blocks_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<usize>> {
+    pub fn blocks_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<usize>> {
         let mut blocks = Vec::new();
         for run in self.disk.map(self.f, n, inode).ok()? {
             if let super::super::files::Use::Data(first) = run.place {
@@ -360,6 +360,7 @@ impl Volume<'_> {
                 }
             }
         }
+        self.compare_names(n, &b[..end])?;
         if !sound && !changed {
             let text = format!(
                 "Directory inode {n}, block #{index}: directory passes checks but fails checksum."

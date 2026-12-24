@@ -292,18 +292,6 @@ impl Volume<'_> {
             differences(&mut list, base, n, &stored.map, &live);
             if list.len() > before {
                 wrong.push(g);
-            } else if !stored.sound {
-                let first = if list.is_empty() && wrong.is_empty() {
-                    format!("{name} bitmap differences: ")
-                } else {
-                    String::new()
-                };
-                let kind = name.to_lowercase();
-                let text = format!("Group {g} {kind} bitmap does not match checksum.");
-                let problem = Problem::new(text).line().latched(first);
-                if self.ask(problem)? {
-                    self.store(g, of, stored.map);
-                }
             }
         }
         if wrong.is_empty() {
@@ -406,10 +394,36 @@ impl Volume<'_> {
                 put32(&mut self.disk.sb, 16, free);
             }
         }
-        for (of, name) in [(Of::Inodes, "inode"), (Of::Blocks, "block")] {
+        let kinds = [(Of::Inodes, "inode"), (Of::Blocks, "block")];
+        for (of, name) in kinds {
             self.padding(of, name)?;
         }
+        for (of, name) in kinds {
+            self.unsound(of, name)?;
+        }
         self.orphan_file_is_clean()
+    }
+    /// Give the bitmaps that are right their checksums.
+    fn unsound(&mut self, of: Of, name: &str) -> Result<()> {
+        let mut first = format!(
+            "{}{} bitmap differences: ",
+            name[..1].to_uppercase(),
+            &name[1..]
+        );
+        for g in 0..self.count() {
+            let stored = self.stored(g, of)?;
+            if stored.sound {
+                continue;
+            }
+            let text = format!("Group {g} {name} bitmap does not match checksum.");
+            let problem = Problem::new(text)
+                .line()
+                .latched(std::mem::take(&mut first));
+            if self.ask(problem)? {
+                self.store(g, of, stored.map);
+            }
+        }
+        Ok(())
     }
     fn padding(&mut self, of: Of, name: &str) -> Result<()> {
         let mut wrong = Vec::new();

@@ -1,0 +1,36 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 15 is in use, but has dtime set.  Fix? yes
+
+Inode 19, i_blocks is 2, should be 22.  Fix? yes
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Unconnected directory inode 17 (was in /sub)
+Connect to /lost+found? yes
+
+Pass 4: Checking reference counts
+Inode 14 ref count is 4, should be 1.  Fix? yes
+
+Inode 17 ref count is 3, should be 2.  Fix? yes
+
+Unattached inode 20
+Connect to /lost+found? yes
+
+Inode 20 ref count is 2, should be 1.  Fix? yes
+
+Pass 5: Checking group summary information
+Block bitmap differences:  -(1900--1904)
+Fix? yes
+
+Free blocks count wrong (7, counted=1913).
+Fix? yes
+
+Inode bitmap differences:  +20
+Fix? yes
+
+Free inodes count wrong (7, counted=108).
+Fix? yes
+
+
+crash: ***** FILE SYSTEM WAS MODIFIED *****
+crash: 20/128 files (5.0% non-contiguous), 1159/3072 blocks

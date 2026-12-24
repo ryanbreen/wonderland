@@ -1,28 +1,36 @@
 .TH E2FSCK 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-e2fsck \- check or repair an ext2 image
+e2fsck \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B e2fsck [\-f] [\-n|\-p|\-y] IMAGE
+.B e2fsck [\-fvV] [\-n|\-p|\-y] IMAGE
 .SH DESCRIPTION
-Check a classic ext2 image. Without a repair mode, ask before changes.
+Check an ext2, ext3, or ext4 file system on a block device or in an image file.
+Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and
+fsck.ext4 are the same program, and read from the image what it is.
 .PP
-An image that is marked clean is only reported, unless
+A volume that is marked clean is only reported, unless
 .B \-f
 is given, or it was mounted too often or too long ago since its last check.
 A question is answered with
 .B y
-and Enter; every other line declines the repair.
-The answers are kept until the last one. If the image has been mounted by then, it is
-not changed, and the status is 4.
+and Enter,
+.B n
+and Enter, or
+.B a
+and Enter for yes to this question and to every later one. Enter alone is yes, and
+the end of the input is no.
+.PP
+The repairs are written together at the end of the check. If the image has been
+mounted by then, it is not changed, and the status is 4.
 .TP
 .B \-f
-Inspect even a clean filesystem
+Inspect even a clean file system
 .TP
 .B \-n
 Read only and decline repairs
 .TP
 .B \-p
-Apply safe repairs without questions
+Apply safe repairs without questions, and stop at a problem that needs a decision
 .TP
 .B \-y
 Accept proposed repairs
@@ -31,21 +39,67 @@ Accept proposed repairs
 The same as
 .B \-p
 .TP
+.B \-v
+At the end of a full check, count the files by their types, and say how they lie,
+in place of the one line
+.TP
+.B \-V
+Show the version of the original whose words this check uses, and stop
+.TP
+.B \-r
+Nothing. It has no effect in the original either.
+.TP
 .B \-\-help
 Show this guide
 .TP
 .B \-\-version
 Show the package version
+.SH JOURNAL
+A volume that was not unmounted has changes in its journal that are not in their
+places yet. Before anything else they are copied there, except with
+.BR \-n ,
+which says so and checks the volume as it is. Transactions are copied up to the last
+one that was written whole. The checksums of the journal are checked where it has
+them. A block that fails its own is not copied. A damaged transaction ends the
+replay, the errors are said, and a full check follows, or with
+.B \-p
+the check stops with status 4.
 .SH REPAIRS
-These are found and repaired: a wrong size or count of blocks in an inode, a
-time of deletion on a file in use, a device, pipe, or socket with a size, a
-wrong file type in a directory entry, a wrong count of links, a missing
+These are found and repaired:
+.IP \(bu 2
+files that were deleted or cut short while they were open, from the list in the
+superblock and from the orphan file
+.IP \(bu 2
+wrong sizes, counts of blocks, times of deletion, flags, and checksums of inodes,
+and pointers to blocks outside the volume
+.IP \(bu 2
+checksums of extent blocks, of directory blocks, and of blocks of attributes
+.IP \(bu 2
+directory entries that name an unused or impossible inode or have a wrong file type,
+and wrong "." and ".." entries
+.IP \(bu 2
+a name that stands twice in a block of a directory: one of the two gets a ~ and a
+number at its end
+.IP \(bu 2
+a damaged index of a directory: the index is taken away, and the names stay
+.IP \(bu 2
+files and directories that no directory names, which go to
 .I lost+found
-directory, wrong maps of blocks and inodes, and wrong totals of a group or of
-the volume. On a terminal, control characters in the names of files and in the label
-of the volume are spelled out. With
-.BR \-p ,
-a wrong file type is not repaired: the check stops there, with status 4.
+with their number as the name, and a missing
+.I lost+found
+.IP \(bu 2
+wrong counts of links, wrong maps of blocks and inodes, and wrong totals and
+checksums of a group or of the volume
+.PP
+A problem that this check cannot settle surely is told with
+.BR "LEFT AS IT IS." ,
+also with
+.BR \-y ,
+and what depends on it is not changed. The volume is then marked so that the next
+check is a full one, and the status is 4. When blocks could be freed that something
+still uses, the maps are not repaired, and the check says that it ends there. On a
+terminal, control characters in the names of files and in the label of the volume
+are spelled out.
 .SH "EXIT STATUS"
 .TP
 .B 0
@@ -58,40 +112,49 @@ Errors were repaired
 Errors are left
 .TP
 .B 8
-The image could not be opened or read, or is in use
+The image could not be opened or read, has a feature that is not supported, or is in
+use
+.TP
+.B 12
+The check was given up, and errors are left
 .TP
 .B 16
 The command line is wrong
+.SH ENVIRONMENT
+.TP
+.B E2FSCK_TIME
+Seconds since 1970 to use as the time of the check
+.SH EXAMPLES
+.nf
+e2fsck \-fn backup.img
+e2fsck \-p /dev/sdb1
+.fi
 .SH LIMITS
-Block devices and image files are accepted, with classic ext2 metadata, at most
-4 GiB, 512 groups, and 262144 inodes. A volume with a journal, extents, or any
-other feature of ext3 or ext4 is refused.
+A volume with a feature that this check does not know is refused, and nothing is
+written: bigalloc, casefold, ea_inode, encrypt, inline_data, journal_dev, mmp,
+project, quota, shared_blocks, stable_inodes, and verity, and a journal on another
+device or with fast commits to replay.
 .PP
-Damage with more than one possible repair is refused as a whole: the message is
-.BR "invalid or unsupported ext2 metadata" ,
-the status is 4, and nothing is written. That is a block claimed twice or
-outside the volume, a file that no directory names, an entry of an unused inode,
-an inode of no known type or with a flag of a later format, a damaged directory,
-symbolic link, reserved inode, or group table, a superblock that names a journal,
-quotas, clusters, or anything else that its features leave out, and a file that
-was deleted while it was open. The original repairs these, some of them by moving files to
-.I lost+found
-or by copying blocks.
+These are told and left, where the original repairs them:
+.IP \(bu 2
+blocks that more than one file claims: the files are listed, and none is copied
+.IP \(bu 2
+a damaged block of a directory, a directory with a hole, and one without its "."
+or ".." entry
+.IP \(bu 2
+a damaged tree of extents or of blocks, and damaged attributes
+.IP \(bu 2
+an inode with data and an impossible type, or whose type and names disagree. One
+wrong bit makes a socket of a file, and the original then clears the size and frees
+the data.
+.IP \(bu 2
+a damaged or missing root directory, journal, resize inode, or orphan file, none of
+which is made again, and bitmaps and inode tables in impossible places
 .PP
-One wrong bit makes a socket of a file. The original then clears the size and frees
-the data. Here the size and the blocks of a device, pipe, or socket are repaired only
-if every directory entry of the inode has the same type. They are not repaired either
-when an entry and its inode disagree on whether it is a symbolic link. A message
-names the inode, the status is 4, and nothing is written.
-The order of a directory's index is not checked, only its structure. A missing
-.I lost+found
-is created only while the root directory is not indexed, and the first group has
-room. An unused inode whose time of deletion is as small as the number of an
-inode is not reported. The original takes it for a rest of the list of files
-that were deleted while they were open.
-.PP
-The options
+A damaged superblock is refused, and so is a group table that leads to other places
+than its copy. Neither is read from the copy. The option for that,
 .BR \-b ,
+is missing, and so are
 .BR \-B ,
 .BR \-c ,
 .BR \-C ,
@@ -103,11 +166,19 @@ The options
 .BR \-k ,
 .BR \-l ,
 .BR \-L ,
-.BR \-r ,
 .BR \-t ,
-.BR \-v ,
-.BR \-V ,
 and
-.B \-z
-of the original are missing, and are refused: a damaged superblock is not read
-from its copy, and bad blocks are not looked for.
+.BR \-z ,
+which are refused: bad blocks are not looked for, and progress is not shown.
+.PP
+Whether a name lies in the right part of a directory's index is not checked, only
+the structure of the index, and the checksum of an attribute, which the published
+format does not define, is not checked either. The original makes the index again,
+and here the directory works without one. A journal with a damaged superblock is
+emptied by the original's
+.BR \-p ,
+where this one stops. After a damaged journal its next transaction can have a higher
+number than the original gives it, and the count of KiB written that the superblock
+keeps can differ by a few.
+.SH SEE ALSO
+fsck(1), mke2fs(1), dumpe2fs(8), tune2fs(8)

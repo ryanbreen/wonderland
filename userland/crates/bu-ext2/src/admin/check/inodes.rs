@@ -366,6 +366,9 @@ impl Volume<'_> {
         for run in self.disk.map(self.f, 1, inode)? {
             let mut twice = Vec::new();
             self.blocks.claim(run.block, run.count, |b| twice.push(b));
+            if matches!(run.place, super::super::files::Use::Data(_)) {
+                self.census.bad += run.count;
+            }
             if let Some(b) = twice.first() {
                 let text = format!("Block {b} is damaged, and the filesystem needs it.");
                 self.hide(Problem::new(text).line().relocate())?;
@@ -456,6 +459,7 @@ impl Volume<'_> {
         if walk.scattered && n != 7 {
             self.fragmented += 1;
         }
+        self.take_census(n, &inode, walk.scattered);
         match kind {
             2 => {
                 self.folders.push(Folder {
@@ -494,6 +498,31 @@ impl Volume<'_> {
             self.checksum(n, &inode)
         } else {
             self.stage_inode(n, inode)
+        }
+    }
+    fn take_census(&mut self, n: usize, inode: &[u8], scattered: bool) {
+        let kind = usize::from(kind(inode));
+        let own = n == 2 || n >= self.first_inode();
+        let listed = self.orphan_file() != Some(n);
+        let fast = self.disk.fast_link(inode).is_some();
+        let census = &mut self.census;
+        // The inode that has the room for more groups can be one.
+        census.large += usize::from(kind == 1 && length(inode) >> 31 != 0);
+        if has_extents(inode) {
+            let depth = word(inode, 46);
+            census.depths.resize(census.depths.len().max(depth + 1), 0);
+            census.depths[depth] += 1;
+        }
+        if !own || !listed {
+            return;
+        }
+        census.kinds[kind] += 1;
+        census.fast += usize::from(kind == 7 && fast);
+        census.scattered += usize::from(kind == 2 && scattered);
+        if matches!(kind, 1 | 2 | 7) && !fast && !has_extents(inode) {
+            for (i, count) in census.pointers.iter_mut().enumerate() {
+                *count += usize::from(long(inode, 88 + i * 4) != 0);
+            }
         }
     }
     /// Clear flags of features that the volume does not have, where the rest of

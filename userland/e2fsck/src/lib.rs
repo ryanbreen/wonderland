@@ -8,12 +8,14 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: e2fsck [-f] [-n|-p|-y] IMAGE
+const HELP: &str = "Usage: e2fsck [-fvV] [-n|-p|-y] IMAGE
 Check an ext2, ext3, or ext4 image. Without a repair mode, ask before changes.
   -f       Inspect even a clean filesystem
   -n       Read only and decline repairs
   -p       Apply safe repairs without questions
   -y       Accept proposed repairs
+  -v       Count the files by their types at the end
+  -V       Show the version of the original that this check follows
   --help   Show this guide
   --version Show the package version
 ";
@@ -30,6 +32,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("p", Some('p'), Arg::Flag),
     Spec::new("y", Some('y'), Arg::Flag),
     Spec::new("a", Some('a'), Arg::Flag),
+    Spec::new("v", Some('v'), Arg::Flag),
+    Spec::new("V", Some('V'), Arg::Flag),
+    // It did something in the original once.
+    Spec::new("r", Some('r'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -58,6 +64,13 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(&HELP.replacen("e2fsck", name, 1), 0);
     }
+    if parsed.options.iter().any(|o| o.name == "V") {
+        let text = "e2fsck 1.47.2 (1-Jan-2025)\n\tUsing EXT2FS Library version 1.47.2, 1-Jan-2025";
+        return match writeln!(io::stderr(), "{text}") {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => diag.error(e, 8),
+        };
+    }
     if parsed.operands.len() != 1 {
         return diag.usage("expected one image", 16);
     }
@@ -81,7 +94,7 @@ filesystem (and not swap or ufs or something else), then the superblock
 is corrupt.
 ";
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
-    let mut force = false;
+    let (mut force, mut verbose) = (false, false);
     let mut mode = Mode::Ask;
     for o in &p.options {
         let new = match o.name {
@@ -89,6 +102,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 force = true;
                 continue;
             }
+            "v" => {
+                verbose = true;
+                continue;
+            }
+            "r" => continue,
             "n" => Mode::Read,
             "y" => Mode::Yes,
             "p" | "a" => Mode::Preen,
@@ -255,7 +273,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         if let Some(first) = problem.latched.as_ref().filter(|_| mode != Mode::Ask) {
             let yes = mode == Mode::Yes;
             let done = if yes { done } else { "IGNORED" };
-            writeln!(out, "{first}{text}{gap}{done}.\n")?;
+            writeln!(out, "{first}{text}{gap}{done}.")?;
             return Ok(yes);
         }
         write!(out, "{text}{gap}")?;
@@ -336,7 +354,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             Some(12)
         }
     };
-    let stats = r.stats;
+    let stats = &r.stats;
     let loud = mode != Mode::Preen;
     if loud && r.modified && !r.skipped {
         writeln!(out)?;
@@ -354,8 +372,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     if let Some(status) = status {
         return Ok(status);
     }
-    named(out, &r.label, ": ")?;
+    let exit = if r.errors { 4 } else { u8::from(r.repaired) };
     let files = stats.inodes.saturating_sub(stats.unused);
+    if verbose && !r.skipped {
+        census(out, &r)?;
+        return Ok(exit);
+    }
+    named(out, &r.label, ": ")?;
     if r.skipped {
         write!(out, "clean, ")?
     }
@@ -378,5 +401,79 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         Some(n) => writeln!(out, " (check in {n} mounts)")?,
         None => writeln!(out)?,
     }
-    Ok(if r.errors { 4 } else { u8::from(r.repaired) })
+    Ok(exit)
+}
+/// Say how many of a thing there are, in the words for one or for more.
+fn many(out: &mut impl Write, count: usize, one: &str, more: &str) -> Result<()> {
+    let name = if count == 1 { one } else { more };
+    write!(out, "{count:12} {name}")
+}
+/// How many files of each type there are, and how they lie.
+fn census(out: &mut impl Write, r: &bu_ext2::Report) -> Result<()> {
+    let (stats, c) = (&r.stats, &r.census);
+    let used = stats.inodes.saturating_sub(stats.unused);
+    let blocks = stats.blocks.saturating_sub(stats.free);
+    let part = |of: usize, whole: usize| 100. * of as f64 / whole.max(1) as f64;
+    writeln!(out)?;
+    many(out, used, "inode used", "inodes used")?;
+    let share = part(used, stats.inodes);
+    writeln!(out, " ({share:.2}%, out of {})", stats.inodes)?;
+    // The directories are told apart here only.
+    let whole = r.fragmented.saturating_sub(c.scattered);
+    for (count, one, more) in [
+        (whole, "non-contiguous file", "non-contiguous files"),
+        (
+            c.scattered,
+            "non-contiguous directory",
+            "non-contiguous directories",
+        ),
+    ] {
+        many(out, count, one, more)?;
+        writeln!(out, " ({:.1}%)", part(count, used))?;
+    }
+    let [one, two, three] = c.pointers;
+    writeln!(
+        out,
+        "{:13}# of inodes with ind/dind/tind blocks: {one}/{two}/{three}",
+        ""
+    )?;
+    if !c.depths.is_empty() {
+        let depths: Vec<_> = c.depths.iter().map(usize::to_string).collect();
+        writeln!(out, "{:13}Extent depth histogram: {}", "", depths.join("/"))?;
+    }
+    many(out, blocks, "block used", "blocks used")?;
+    let share = part(blocks, stats.blocks);
+    writeln!(out, " ({share:.2}%, out of {})", stats.blocks)?;
+    let [_, files, folders, characters, devices, pipes, sockets, symbolic] = c.kinds;
+    let lines = [
+        (c.bad, "bad block", "bad blocks"),
+        (c.large, "large file", "large files"),
+        (files, "regular file", "regular files"),
+        (folders, "directory", "directories"),
+        (
+            characters,
+            "character device file",
+            "character device files",
+        ),
+        (devices, "block device file", "block device files"),
+        (pipes, "fifo", "fifos"),
+        (c.links, "link", "links"),
+        (symbolic, "symbolic link", "symbolic links"),
+        (sockets, "socket", "sockets"),
+    ];
+    for (i, (count, one, more)) in lines.into_iter().enumerate() {
+        if i == 2 {
+            writeln!(out)?;
+        }
+        many(out, count, one, more)?;
+        if one == "symbolic link" {
+            let name = if c.fast == 1 { "link" } else { "links" };
+            write!(out, " ({} fast symbolic {name})", c.fast)?;
+        }
+        writeln!(out)?;
+    }
+    writeln!(out, "------------")?;
+    let all = c.kinds[1..].iter().sum::<usize>() + c.links;
+    many(out, all, "file", "files")?;
+    writeln!(out)
 }

@@ -396,6 +396,9 @@ impl Volume<'_> {
                     }
                 }
                 let (said, found) = (self.nodes.said(n), self.nodes.found(n));
+                if state & KIND != 2 {
+                    self.census.links += found.saturating_sub(1);
+                }
                 // More links than fit are not counted.
                 let many = state & KIND == 2 && self.disk.restrict() & MANY_FOLDERS != 0;
                 if said == found || many && said == 1 && found > MOST_LINKS {

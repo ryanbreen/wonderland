@@ -7,6 +7,7 @@ mod groups;
 mod inodes;
 mod journal;
 mod maps;
+mod names;
 mod orphans;
 mod tree;
 mod volume;
@@ -30,6 +31,24 @@ pub struct Counts {
     pub inodes: usize,
     pub free: usize,
     pub unused: usize,
+}
+/// What kinds of files the inodes in use are, and how they lie.
+#[derive(Clone, Default)]
+pub struct Census {
+    /// By the type that a directory entry gives them.
+    pub kinds: [usize; 8],
+    /// Symbolic links whose target is in the inode.
+    pub fast: usize,
+    /// Names of files past the first one.
+    pub links: usize,
+    pub large: usize,
+    pub bad: usize,
+    /// Directories in more than one piece.
+    pub scattered: usize,
+    /// Files with single, double, and triple blocks of pointers.
+    pub pointers: [usize; 3],
+    /// Files by how deep their trees of extents are.
+    pub depths: Vec<usize>,
 }
 /// Why a check ended before its last pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +88,7 @@ pub struct Report {
     /// The volume was marked as damaged or in use, or damage was repaired.
     pub repaired: bool,
     pub fragmented: usize,
+    pub census: Census,
     pub halted: Option<Halt>,
 }
 /// What the check reports while it runs, in the order of its passes.
@@ -320,6 +340,7 @@ pub fn check(
         modified: volume.tally.modified,
         repaired: volume.tally.repaired,
         fragmented: volume.fragmented,
+        census: std::mem::take(&mut volume.census),
         halted,
         label: std::mem::take(&mut volume.label),
     })
@@ -364,10 +385,11 @@ impl<'a> Volume<'a> {
         Ok(false)
     }
     fn passes(&mut self) -> Result<()> {
-        let passes: [fn(&mut Self) -> Result<()>; 5] = [
+        let passes: [fn(&mut Self) -> Result<()>; 6] = [
             Self::inodes_pass,
             Self::folders_pass,
             Self::tree_pass,
+            Self::names_pass,
             Self::links_pass,
             Self::groups,
         ];
