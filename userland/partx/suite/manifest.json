@@ -45,6 +45,8 @@
     {"id":"update-empty","argv":["-u","empty"],"source":"gnu","fixture":"other"},
     {"id":"add-directory","argv":["-a","dir"],"source":"gnu","fixture":"other"},
     {"id":"show-directory","argv":["-s","dir"],"source":"gnu","fixture":"other"},
-    {"id":"none","argv":[],"source":"gnu","fixture":"other"}
+    {"id":"none","argv":[],"source":"gnu","fixture":"other"},
+    {"id": "logical", "argv": ["-s", "disk"], "fixture": "logical", "source": "gnu"},
+    {"id": "logical-raw", "argv": ["-r", "--nr", "5:", "disk"], "fixture": "logical", "source": "gnu"}
   ]
 }

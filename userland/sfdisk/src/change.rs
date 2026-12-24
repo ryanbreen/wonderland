@@ -310,11 +310,10 @@ impl Header {
     }
 }
 
-/// Whether no partition can be added, not even a logical one. 5 is the only
-/// extended type that a table may have here.
+/// Whether no partition can be added, not even a logical one.
 fn is_full(t: &Table) -> bool {
     let mut slots = t.slots.iter();
-    slots.all(|slot| slot.as_ref().is_some_and(|p| p.kind != "5"))
+    slots.all(|slot| slot.as_ref().is_some_and(|p| !p.extended()))
 }
 
 /// Run a script. `None` means that it gave up, and that nothing may be
@@ -580,6 +579,11 @@ pub fn action(
     let Some(mut t) = Table::load(&mut f)? else {
         return refuse(&[b"does not contain a recognized partition table"]);
     };
+    notes(Some(&t))?;
+    // Deleting everything needs no knowledge of what goes.
+    if modify && !(what == "delete" && rest.is_empty()) {
+        t.changeable()?;
+    }
     let say = |out: &mut dyn Write, text: String| {
         if mode.quiet {
             return Ok(());
@@ -592,7 +596,7 @@ pub fn action(
                 return Ok(1);
             };
             if list.is_empty() {
-                t.slots.fill(None);
+                t.clear();
             }
             for n in list {
                 if t.slots.get_mut(n - 1).and_then(Option::take).is_none() {

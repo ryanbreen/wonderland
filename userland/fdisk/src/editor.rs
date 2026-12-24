@@ -396,7 +396,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let free: Vec<_> = (1..=self.table.slots.len())
             .filter(|i| self.table.slots[i - 1].is_none())
             .collect();
-        let extended = self.table.parts().filter(|(_, p)| p.kind == "5").count();
+        let extended = self.table.parts().filter(|(_, p)| p.extended()).count();
         let gpt = self.table.gpt;
         let Some(&next) = free.first() else {
             let text = match (gpt, extended) {
@@ -404,7 +404,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 (_, 0) => {
                     "To create more partitions, first replace a primary with an extended partition."
                 }
-                _ => "All primary partitions are in use, and logical ones are not supported.",
+                _ => "All primary partitions are in use, and logical ones can't be made here.",
             };
             self.say(text)?;
             return Ok(());
@@ -445,7 +445,7 @@ impl<'a, W: Write> Editor<'a, W> {
                     "p" => {}
                     "e" if extended == 0 => kind = "5",
                     "l" => {
-                        self.warn("Logical partitions are not supported.")?;
+                        self.warn("Logical partitions can't be made here.")?;
                         continue;
                     }
                     _ => {
@@ -508,6 +508,7 @@ impl<'a, W: Write> Editor<'a, W> {
             name: String::new(),
             boot: false,
             attributes: 0,
+            entry: None,
         };
         let text = change::added(gpt, number, &new);
         self.change(number - 1, new)?;
@@ -720,6 +721,9 @@ impl<'a, W: Write> Editor<'a, W> {
 
     fn expert(&mut self, letter: &str) -> Step<()> {
         let gpt = self.table.gpt;
+        if matches!(letter, "f" | "i") {
+            self.table.changeable()?
+        }
         match letter {
             "m" => {
                 let own = if gpt { EXPERT_GPT } else { EXPERT_DOS };
@@ -815,6 +819,9 @@ impl<'a, W: Write> Editor<'a, W> {
 
     fn command(&mut self, letter: &str) -> Step<()> {
         let gpt = self.table.gpt;
+        if matches!(letter, "n" | "d" | "t" | "e" | "a") {
+            self.table.changeable()?
+        }
         match letter {
             "m" => {
                 let own = "\n  DOS (MBR)\n   a   toggle a bootable flag\n";

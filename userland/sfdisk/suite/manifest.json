@@ -586,6 +586,92 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "logical",
+      "argv": [
+        "-l",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-dump",
+      "argv": [
+        "-d",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-json",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-verify",
+      "argv": [
+        "-V",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-active",
+      "argv": [
+        "-A",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-type",
+      "argv": [
+        "--part-type",
+        "disk",
+        "5"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-beyond",
+      "argv": [
+        "--part-type",
+        "disk",
+        "9"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-replace",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "logical",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json-empty",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "fixture": "no-partitions",
+      "source": "gnu"
     }
   ]
 }

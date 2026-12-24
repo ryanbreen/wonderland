@@ -137,9 +137,16 @@ Show this guide
 Show the version
 .SH LIMITS
 Disks must have sectors of 512 bytes. A DOS table has four primary partitions:
-one of them can have the type of an extended partition, but logical ones are
-neither shown nor made, and a script that has them is refused before anything is
-written. A GPT has 128 entries.
+one of them can have the type of an extended partition. The logical ones in it
+are shown, dumped, and checked, but not made or changed. On a disk that has them,
+\-\-append, \-\-partno, and the commands that change one field are refused. So is a
+script that asks for them, such as the dump of such a disk, before anything is
+written. A script without them replaces the whole table, and \-\-delete without a
+number deletes every partition. A GPT has 128 entries.
+A partition with data in its first sector does not become an extended one, whose
+boot record goes there. Delete it first.
+\-\-list\-free counts the boot record of a logical partition as used, where the
+reference counts it, and one more sector, as free.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A script with an unknown type word, a size larger than the disk, or a line that
 is not understood is refused before anything is written, where the reference may

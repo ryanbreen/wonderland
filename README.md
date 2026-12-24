@@ -225,9 +225,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   over HTTPS, or Kerberos logins, and does not speak SFTP, IMAP, POP3, or WebSocket. `wget`
   cannot read certificate revocation lists. `sudo`, `su`, and `login` check SHA-512 password
   hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
-  systems of up to 4 GiB, and `fdisk` does not handle logical partitions. `objdump`
-  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  accepts connections only on Breenix; elsewhere it checks its configuration and keys. The
+  systems of up to 4 GiB, and `fdisk` shows logical partitions, but does not change them.
+  `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or pictures.
+  `sshd` accepts connections only on Breenix; elsewhere it checks its configuration and keys. The
   manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -364,12 +364,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,510 cases. bcapture records the 9,564 marked
+The suites' manifests hold 10,524 cases. bcapture records the 9,578 marked
 `"source":"gnu"`, and the 946 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 9,971 rows, for 573 commands: 9,856 name a pinned reference program
+ORACLE files hold 9,985 rows, for 573 commands: 9,870 name a pinned reference program
 (335 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 574 of 10,510 cases
+reference (`none`): Breenix-only cases with no reference golden. 574 of 10,524 cases
 have no ORACLE row (574 of the 946 marked `manual`).
 <!-- goldens: end -->
 
