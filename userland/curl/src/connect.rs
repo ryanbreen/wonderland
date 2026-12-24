@@ -162,6 +162,8 @@ struct Arrived {
     fault: Option<io::Error>,
     /// Nothing more was there a moment ago.
     dry: bool,
+    /// That does not count now.
+    doubts: bool,
 }
 impl Arrived {
     /// Look at the socket, which does not block. The buffer is empty.
@@ -178,7 +180,7 @@ impl Arrived {
             if let Some(fault) = self.fault.take() {
                 return Err(fault);
             }
-            if std::mem::take(&mut self.dry) {
+            if std::mem::take(&mut self.dry) && !self.doubts {
                 return Err(WouldBlock.into());
             }
             self.fill(socket)?;
@@ -453,6 +455,18 @@ impl Connection {
             duplex.crowded |= duplex.queue.len() >= PIECE;
             duplex.crowded
         })
+    }
+    /// Let each read look at the socket, whatever the last one found there, or
+    /// save the looks that find nothing again.
+    pub(crate) fn doubt(&self, on: bool) {
+        held(&self.arrived).doubts = on;
+    }
+    /// The state in which a thread has just sent all that there was, while
+    /// another one found no room.
+    #[cfg(test)]
+    pub(crate) fn crowd(&self) {
+        self.duplex(false).unwrap();
+        held(&self.duplex).as_mut().unwrap().crowded = true;
     }
     /// Whether something waits for the network, without another try.
     pub(crate) fn queued(&self) -> bool {

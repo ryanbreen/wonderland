@@ -385,13 +385,13 @@ fn interim_replies_count_when_nothing_follows() {
         true => b"HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 cut".to_vec(),
         false => b"HTTP/1.1 100 Continue\r\n\r\ngarbage\r\n\r\ncut".to_vec(),
     });
-    let format = "[%{http_code} %{exitcode} %{size_header} %{num_headers}]";
+    let format = "[%{http_code} %{exitcode} %{size_header} %{num_headers} %{http_version}]";
     for (path, text) in [
         (
             "/hints",
-            "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n[103 52 37 1]",
+            "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n[103 52 37 1 1.1]",
         ),
-        ("/garbage", "HTTP/1.1 100 Continue\r\n\r\n[100 8 25 0]"),
+        ("/garbage", "HTTP/1.1 100 Continue\r\n\r\n[100 8 25 0 1.1]"),
     ] {
         let out = dir.curl(&["-i", "-w", format, &(url.clone() + path)]);
         assert_eq!(String::from_utf8_lossy(&out.stdout), text);

@@ -108,6 +108,9 @@ const SHAPE: &[&str] = &[
     "ftp-ssl-ccc",
     "ftp-ssl-ccc-mode",
     "ftp-ssl-control",
+    // The server knows the client by the start of the connection.
+    "haproxy-clientip",
+    "haproxy-protocol",
     "krb",
     "ssl",
     "ssl-reqd",
@@ -897,9 +900,7 @@ fn enter(opts: &Options, c: &mut Control, info: &mut Report) -> Result<()> {
     }
     let place = c.send(b"PWD", None)?;
     if place.starts_with(b"257 ") {
-        let quoted = split(&place, b'"').1;
-        let end = quoted.iter().rposition(|b| *b == b'"');
-        info.entry = end.map(|end| quoted[..end].to_vec());
+        info.entry = quoted(&place);
         if let Some(entry) = &info.entry {
             let entry = String::from_utf8_lossy(entry);
             trace::info(&format!("Entry path is '{entry}'"));
@@ -907,6 +908,19 @@ fn enter(opts: &Options, c: &mut Control, info: &mut Report) -> Result<()> {
         c.kept.entry = info.entry.clone();
     }
     Ok(())
+}
+/// The name in a reply, where a quote that is a part of it comes twice (RFC 959
+/// appendix II).
+fn quoted(line: &[u8]) -> Option<Vec<u8>> {
+    let mut rest = split(line, b'"').1.iter();
+    let mut name = Vec::new();
+    loop {
+        match rest.next()? {
+            b'"' if rest.as_slice().first() == Some(&b'"') => name.extend(rest.next()),
+            b'"' => return Some(name),
+            other => name.push(*other),
+        }
+    }
 }
 /// The path of a URL without a ";type=X" at its end, and that letter.
 fn kind(url: &Url) -> (Vec<u8>, Option<u8>) {
@@ -1512,6 +1526,19 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     result.map_err(|e| this.sink.cause(quiet(tftp_error(e))))?;
     this.sink.begins();
     this.sink.finish()
+}
+
+#[test]
+fn names_with_quotes() {
+    for (line, name) in [
+        ("257 \"/a\" is \"it\"", Some("/a")),
+        ("257 \"/a\"\"b\"\"\" is it", Some("/a\"b\"")),
+        ("257 \"\"", Some("")),
+        ("257 \"/a", None),
+        ("257 a", None),
+    ] {
+        assert_eq!(quoted(line.as_bytes()), name.map(Vec::from), "{line}");
+    }
 }
 
 #[test]

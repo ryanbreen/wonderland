@@ -788,7 +788,9 @@ number that it refused.
 Transfers from one server with the same login and the same options about both share a session, and each goes
 from the first directory of that session to its own. A command of
 .B \-Q
-can change what the next transfer finds there.
+can change what the next transfer finds there. Another address for
+.B \-\-haproxy\-clientip
+starts a session of its own, where the original goes on in the one of the first address.
 .TP
 .B \-l, \-\-list\-only
 List only the names in a directory.
@@ -1157,7 +1159,13 @@ to the second URL, and so on.
 .TP
 .B \-o, \-\-output FILE
 Write to FILE. A dash selects standard output. A file:// URL that names the
-output file itself ends with status 23, and the file stays as it is.
+output file itself ends with status 23, and the file stays as it is. FILE can be one that the request still
+sends with
+.B \-T
+or
+.BR \-F :
+the server gets all that it held, which stays in memory from the first byte of the reply on. The original empties
+the file, and the upload ends with status 26.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
 Use the final path component of the original URL. The second does so for each

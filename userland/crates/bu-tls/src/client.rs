@@ -383,8 +383,10 @@ impl<S: Read + Write> Client<S> {
         let mut secrets = Secrets::default();
         if modern {
             // The server of a ticket has shown which group it takes. A share for
-            // another one can cost a second ClientHello.
-            let known = ticket.map(|ticket| ticket.group);
+            // another one can cost a second ClientHello. A list of the caller says
+            // which shares there are.
+            let known = ticket.filter(|_| settings.groups.is_empty());
+            let known = known.map(|ticket| ticket.group);
             secrets = match known.filter(|group| groups.contains(group)) {
                 Some(group) => Secrets::new(&[group]),
                 None => Secrets::new(&exchange::shared(settings, &groups)),

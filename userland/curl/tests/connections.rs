@@ -116,10 +116,9 @@ fn upload(name: &str, body: &[u8], url: &str) -> Output {
     done
 }
 
-/// The server sends each part back before it reads the next one.
-#[test]
-fn an_upload_does_not_wait_for_a_server_that_waits() {
-    let (url, peer) = serve(|mut stream| {
+/// A server that sends each part back before it reads the next one.
+fn echo() -> (String, JoinHandle<()>) {
+    serve(|mut stream| {
         header(&mut stream);
         let (mut held, mut ended) = (Vec::new(), false);
         // The windows that the client opened before its request.
@@ -150,7 +149,67 @@ fn an_upload_does_not_wait_for_a_server_that_waits() {
         stream.write_all(&out).unwrap();
         // Linux resets a connection that closes with something left to read.
         let _ = stream.read_to_end(&mut Vec::new());
+    })
+}
+/// The reply takes the place of the file while the file is still on its way.
+#[test]
+fn a_file_goes_out_whole_when_the_reply_replaces_it() {
+    let body: Vec<u8> = (0..4 << 20).map(|n| (n / 999) as u8).collect();
+    let path = std::env::temp_dir().join(format!("curl-photo-{}", std::process::id()));
+    let name = path.to_str().unwrap();
+    let form = format!("file=@{name}");
+    for args in [["-T", name], ["-F", &form]] {
+        let (url, peer) = echo();
+        std::fs::write(&path, &body).unwrap();
+        let own = ["--http2-prior-knowledge", "-o", name, &url];
+        let done = curl(&[&args[..], &own].concat());
+        assert_eq!(done.status.code(), Some(0), "{done:?}");
+        let back = std::fs::read(&path).unwrap();
+        let head = back.windows(4).position(|w| w == b"\r\n\r\n");
+        let start = head.filter(|_| args[0] == "-F").map_or(0, |at| at + 4);
+        assert!(back[start..].starts_with(&body), "{args:?}");
+        peer.join().unwrap();
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A server can end a connection between two transfers, also after a last word.
+#[test]
+fn a_connection_that_ended_takes_no_transfer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        for pings in [false, true, false] {
+            let mut stream = listener.accept().unwrap().0;
+            stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+            stream.write_all(&out).unwrap();
+            while Frame::read(&mut stream).unwrap().kind != h2::HEADERS {}
+            let (mut block, mut out) = (Vec::new(), Vec::new());
+            hpack::encode(&mut block, b":status", b"200");
+            h2::headers(&mut out, 1, &block, false);
+            h2::frame(&mut out, h2::DATA, h2::END, 1, b"ok\n");
+            stream.write_all(&out).unwrap();
+            thread::sleep(std::time::Duration::from_millis(100));
+            if pings {
+                const PING: u8 = 6;
+                let mut out = Vec::new();
+                h2::frame(&mut out, PING, 0, 0, &[0; 8]);
+                stream.write_all(&out).unwrap();
+            }
+        }
     });
+    let own = ["--http2-prior-knowledge", "--rate", "2/s"];
+    let done = curl(&[&own[..], &[&url, &url, &url]].concat());
+    assert_eq!(done.status.code(), Some(0), "{done:?}");
+    assert_eq!(done.stdout, b"ok\nok\nok\n");
+    peer.join().unwrap();
+}
+
+#[test]
+fn an_upload_does_not_wait_for_a_server_that_waits() {
+    let (url, peer) = echo();
     let body: Vec<u8> = (0..LARGE).map(|n| (n / 999) as u8).collect();
     let done = upload("echo", &body, &url);
     let error = String::from_utf8_lossy(&done.stderr);

@@ -57,7 +57,7 @@ fn clock(text: &str) -> Option<i64> {
     let (hour, minute) = (parts.next()??, parts.next()??);
     let second = parts.next().unwrap_or(Some(0))?;
     let real = hour < 24 && minute < 60 && second <= 60 && parts.next().is_none();
-    real.then_some(hour * 3600 + minute * 60 + second)
+    real.then(|| hour * 3600 + minute * 60 + second)
 }
 /// The value of a part of the date, which can be there only once.
 fn once<T>(part: &mut Option<T>, value: T) -> Option<()> {
@@ -166,6 +166,7 @@ fn forms() {
         "1 Jan 2024 10:00 PM",
         "1 Jan 2024 10:00 GMT +0100",
         "1 Jan 2024 23:60",
+        "1 Jan 2024 9223372036854775807:00",
         "1 Jan 1582",
         "Jan 2024",
         "Sun",

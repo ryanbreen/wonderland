@@ -320,7 +320,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         Some(offset) => i64::try_from(offset).unwrap_or(i64::MAX),
         None => 0,
     };
-    let ready = prepare(job).and_then(|ready| Ok((ready, job.plan.body(&job.url)?)));
+    let ready = prepare(job).and_then(|ready| Ok((ready, job.body()?)));
     let (upload, mut sink, body) = match ready {
         Ok((Ready::Go(upload, sink), body)) => (upload, sink, body),
         Ok((Ready::Skip(name, offset), _)) => {
@@ -569,12 +569,6 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
-    if let Some(upload) = &mut upload {
-        // A server can reply before it has all of the file, which the reply replaces.
-        if upload.bytes.place().is_some_and(|file| sink.empties(&file)) {
-            upload.bytes = upload.bytes.whole()?.into_owned().into();
-        }
-    }
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     let begins = |name: &OsString| {
         let mut start = Vec::new();
@@ -1625,7 +1619,14 @@ impl Try<'_, '_> {
         let mut last = headers[..headers.len() - 4].windows(4);
         let last = last.rposition(|w| w == b"\r\n\r\n").map_or(0, |at| at + 4);
         info.header = headers[last..].to_vec();
-        let status = split(&info.header, b' ').1.get(..3);
+        let (version, status) = split(&info.header, b' ');
+        info.version = match version {
+            b"HTTP/3" => "3",
+            b"HTTP/2" => "2",
+            b"HTTP/1.0" => "1",
+            _ => "1.1",
+        };
+        let status = status.get(..3);
         let status = status.and_then(|text| std::str::from_utf8(text).ok()?.parse().ok());
         info.status = status.unwrap_or(0);
         info.answered += headers.len() as u64;

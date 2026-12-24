@@ -352,8 +352,7 @@ fn printable(bytes: &[u8]) -> Vec<u8> {
 
 fn file(path: &[u8]) -> Result<Body> {
     use std::os::unix::ffi::OsStrExt;
-    let file = std::fs::File::open(std::ffi::OsStr::from_bytes(path));
-    file.and_then(Body::of).map_err(|_| UNREAD)
+    Body::at(std::ffi::OsStr::from_bytes(path)).map_err(|_| UNREAD)
 }
 /// The fields of a file. One that cannot be read has none, and a dash is no
 /// more than the name of a file, as in the reference.

@@ -455,7 +455,9 @@ impl Hub {
         if self.socket.0.push() {
             let mut state = held(&self.state);
             state.wake();
-            self.pass(&mut state, self.socket.0.queued());
+            // The one that looks after the connection can wait for room too, and
+            // has not heard that there is some.
+            self.pass(&mut state, true);
         }
         result
     }
@@ -475,11 +477,14 @@ impl Hub {
         const TURNS: usize = 100;
         if users == 0 {
             let mut state = held(&self.state);
+            // The connection can have ended since anyone looked at it.
+            self.socket.0.doubt(true);
             for _ in 0..TURNS {
                 if !self.turn(&mut state) {
                     break;
                 }
             }
+            self.socket.0.doubt(false);
         }
         let most = self.most.load(Relaxed);
         (most > 0, users < most)
@@ -1031,47 +1036,83 @@ impl Handle {
     }
 }
 
-/// The server says nothing, and no byte waits for the network when a write
-/// fails. The transfer that waits must hear of it all the same.
-#[test]
-fn a_write_that_fails_wakes_the_one_that_waits() {
-    struct Fails(Arc<AtomicBool>);
-    impl Read for Fails {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::WouldBlock.into())
+/// A server that says nothing, and to which nothing goes any more once this is set.
+#[cfg(test)]
+struct Fails(Arc<AtomicBool>);
+#[cfg(test)]
+impl Read for Fails {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::WouldBlock.into())
+    }
+}
+#[cfg(test)]
+impl Write for Fails {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.0.load(Relaxed) {
+            true => Err(io::ErrorKind::BrokenPipe.into()),
+            false => Ok(bytes.len()),
         }
     }
-    impl Write for Fails {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            match self.0.load(Relaxed) {
-                true => Err(io::ErrorKind::BrokenPipe.into()),
-                false => Ok(bytes.len()),
-            }
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
-    impl crate::connect::Stream for Fails {
-        fn quiet(&mut self) -> bool {
-            true
-        }
-        fn waits(&mut self) -> bool {
-            false
-        }
+}
+#[cfg(test)]
+impl crate::connect::Stream for Fails {
+    fn quiet(&mut self) -> bool {
+        true
     }
-    let fails = Arc::new(AtomicBool::new(false));
+    fn waits(&mut self) -> bool {
+        false
+    }
+}
+#[cfg(test)]
+fn idle(fails: Arc<AtomicBool>) -> (Hub, Connection, Arc<Trunks>) {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     let socket = Connection::udp(socket, Some(end));
     let trunks = Arc::new(Trunks::default());
     trunks.prepare(false);
-    let mux = h2::Mux::new(Box::new(Fails(fails.clone())) as Wire);
-    let hub = Hub::new(Core::Two(Box::new(mux)), socket.clone(), None, &trunks);
-    let ask = |state: &mut State| {
-        let request = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
-        state.core.ask(request, (false, false), |_| ()).unwrap()
-    };
+    let core = Core::Two(Box::new(h2::Mux::new(Box::new(Fails(fails)) as Wire)));
+    let hub = Hub::new(core, socket.clone(), None, &trunks);
+    (hub, socket, trunks)
+}
+
+#[cfg(test)]
+fn ask(state: &mut State) -> u64 {
+    let request = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+    state.core.ask(request, (false, false), |_| ()).unwrap()
+}
+
+/// The thread that looks after the connection waits for room, which another one
+/// makes while the server says nothing.
+#[test]
+fn room_wakes_the_one_that_looks_after_the_connection() {
+    let (hub, socket, _trunks) = idle(Arc::default());
+    let id = hub.now(ask);
+    let room = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            hub.until(&socket, Want::Reply(id), |_| {
+                room.load(Relaxed).then_some(Ok(()))
+            })
+        });
+        while !held(&hub.state).driven {
+            std::thread::yield_now();
+        }
+        room.store(true, Relaxed);
+        socket.crowd();
+        hub.now(|_| ());
+        waits.join().unwrap().unwrap();
+    });
+}
+
+/// The server says nothing, and no byte waits for the network when a write
+/// fails. The transfer that waits must hear of it all the same.
+#[test]
+fn a_write_that_fails_wakes_the_one_that_waits() {
+    let fails = Arc::new(AtomicBool::new(false));
+    let (hub, socket, _trunks) = idle(fails.clone());
     let id = hub.now(ask);
     std::thread::scope(|scope| {
         let waits = scope.spawn(|| {
