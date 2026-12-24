@@ -4,48 +4,72 @@ use super::hello::*;
 use super::*;
 use std::cell::Cell;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
 
 /// Certificates that the user trusts.
 #[derive(Default)]
-pub struct Authorities(Vec<Vec<u8>>);
+pub struct Authorities {
+    named: Vec<Vec<u8>>,
+    /// Directories whose files count too.
+    more: Vec<PathBuf>,
+}
 impl Authorities {
+    pub(super) fn new(named: Vec<Vec<u8>>) -> Self {
+        let more = Vec::new();
+        Self { named, more }
+    }
     /// Read PEM or DER certificates. Those of servers count too, for themselves.
     /// None when the text holds none.
     pub fn read(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
         cert::import(text, false, &mut roots);
-        (!roots.is_empty()).then_some(Self(roots))
+        (!roots.is_empty()).then(|| Self::new(roots))
     }
     /// The same, but without the certificates of servers.
     pub fn issuers(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
         cert::import(text, true, &mut roots);
-        (!roots.is_empty()).then_some(Self(roots))
+        (!roots.is_empty()).then(|| Self::new(roots))
     }
     /// Read every certificate file in a directory, without the certificates of
     /// servers. A directory without an authority leaves no one to trust.
     pub fn directory(path: &std::path::Path) -> Self {
         let mut roots = Vec::new();
         cert::collect(path, true, &mut roots, |_| true);
-        Self(roots)
+        Self::new(roots)
     }
-    /// Read the files of a directory whose names are hashes, as those that
-    /// c_rehash(1ssl) makes: eight digits, a period, and a number.
+    /// The files of a directory whose names are hashes, as those that
+    /// c_rehash(1ssl) makes: eight digits, a period, and a number. They are read
+    /// once the other authorities do not vouch for a server.
     pub fn hashed(path: &std::path::Path) -> Self {
-        let mut roots = Vec::new();
-        cert::collect(path, false, &mut roots, |name| {
-            let hash = name.get(..9).is_some_and(|hash| {
-                let hex = |b: &u8| b.is_ascii_digit() || matches!(b, b'a'..=b'f');
-                hash[..8].iter().all(hex) && hash[8] == b'.'
-            });
-            hash && name.len() > 9 && name[9..].iter().all(u8::is_ascii_digit)
-        });
-        Self(roots)
+        Self {
+            named: Vec::new(),
+            more: vec![path.to_path_buf()],
+        }
     }
     /// Trust the others too.
     pub fn join(&mut self, others: Self) {
-        self.0.extend(others.0);
+        self.named.extend(others.named);
+        self.more.extend(others.more);
+    }
+    /// Those that were read, and then, if they are not enough, all of them.
+    pub(super) fn judge<T>(&self, judge: impl Fn(&[Vec<u8>]) -> Result<T, u8>) -> Result<T, u8> {
+        let first = judge(&self.named);
+        if first.is_ok() || self.more.is_empty() {
+            return first;
+        }
+        let mut all = self.named.clone();
+        for path in &self.more {
+            cert::collect(path, false, &mut all, |name| {
+                let hash = name.get(..9).is_some_and(|hash| {
+                    let hex = |b: &u8| b.is_ascii_digit() || matches!(b, b'a'..=b'f');
+                    hash[..8].iter().all(hex) && hash[8] == b'.'
+                });
+                hash && name.len() > 9 && name[9..].iter().all(u8::is_ascii_digit)
+            });
+        }
+        judge(&all)
     }
 }
 
@@ -346,13 +370,13 @@ impl<S: Read + Write> Client<S> {
                 let found = cert::anchors();
                 // Without a store no one vouches for the server, which is
                 // only worth a note here.
-                system = match doubt {
+                system = Authorities::new(match doubt {
                     Some(_) => found.unwrap_or_default(),
                     None => found?,
-                };
+                });
                 Judge::Roots(&system, revoked)
             }
-            Trust::Only(named) => Judge::Roots(&named.0, revoked),
+            Trust::Only(named) => Judge::Roots(named, revoked),
             Trust::Anyone => Judge::Anyone,
             Trust::Later(_) | Trust::Noted(..) => {
                 return Err(io::Error::other("one trust inside another"));

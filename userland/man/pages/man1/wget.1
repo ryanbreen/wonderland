@@ -601,8 +601,9 @@ can read what was recorded.
 Go on, with a warning, when no authority vouches for the certificate or it is
 for another name. The connection remains
 encrypted, but an impostor can supply the file. Without this option,
-HTTPS requires a valid certificate and trusted roots in /etc/ssl/certs.
-When that directory is absent, Breenix uses its bundled roots.
+HTTPS requires a valid certificate and trusted roots, which are those in
+/etc/ssl/certs/ca\-certificates.crt, or without any there those in all files of
+/etc/ssl/certs. When that directory is absent, Breenix uses its bundled roots.
 On macOS the system decides instead, with its own roots and those that its owner
 added, and the certificate must pass the checks here as well.
 .TP
