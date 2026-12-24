@@ -210,6 +210,20 @@ impl<W: Write> Write for Output<W> {
         Ok(self.inner.flush().map_err(Unwritten::from)?)
     }
 }
+/// A failure to make the output, where the message names the output file.
+#[derive(Debug)]
+struct Uncreated(io::Error);
+impl Uncreated {
+    fn wrap(e: io::Error) -> io::Error {
+        io::Error::new(e.kind(), Self(e))
+    }
+}
+impl std::fmt::Display for Uncreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&bu_diag::file_error(&self.0))
+    }
+}
+impl std::error::Error for Uncreated {}
 /// A failure of the output, which messages tell from one of the input.
 #[derive(Debug)]
 struct Unwritten(io::Error);
@@ -380,7 +394,8 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter) -> io::Result<()> {
     if cmd.force && fs::symlink_metadata(&dest).is_ok() {
         fs::remove_file(&dest)?;
     }
-    let (guard, out) = bu_sys::ScratchFile::create(Path::new(&dest).into())?;
+    let (guard, out) =
+        bu_sys::ScratchFile::create(Path::new(&dest).into()).map_err(Uncreated::wrap)?;
     let created = out.metadata()?;
     let result: io::Result<()> = (|| {
         if cmd.mode == Mode::Decode && cmd.sparse {
@@ -472,7 +487,8 @@ impl Run<'_> {
         let _ = write!(err, "{name}: ");
         let unwritten = e.get_ref().is_some_and(|e| e.is::<Unwritten>());
         let console = unwritten && (path == "-" || self.cmd.stdout);
-        let destination = (unwritten || e.kind() == io::ErrorKind::AlreadyExists)
+        let uncreated = e.get_ref().is_some_and(|e| e.is::<Uncreated>());
+        let destination = (unwritten || uncreated || e.kind() == io::ErrorKind::AlreadyExists)
             .then(|| target(Path::new(path), self.cmd).ok())
             .flatten();
         let operand = destination.as_deref().unwrap_or(path);
@@ -483,7 +499,7 @@ impl Run<'_> {
         } else {
             operand.as_bytes()
         });
-        let _ = writeln!(err, ": {}", msg);
+        let _ = writeln!(err, ": {msg}");
         if let Some(need) = e
             .get_ref()
             .and_then(|e| e.downcast_ref::<bu_xz::MemoryNeeded>())
@@ -536,6 +552,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let cmd = match Command::parse(name, argv) {
         Ok(c) => c,
         Err(e) => {

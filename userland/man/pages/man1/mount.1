@@ -183,7 +183,8 @@ a device, bind mounts, moves, and remounts ignore the three options.
 .SH EXIT STATUS
 0 on success, 1 for a usage error or something that fstab does not have, 2 when
 the namespace cannot be entered, 32 when a mount failed, and 64 when \-a did some
-and failed at others. Where fstab says nofail, a missing device is no failure.
+and failed at others. Where fstab says nofail, a missing device is no failure, and counts as
+a mount that was done.
 .SH EXAMPLES
 .EX
 mount \-m \-t tmpfs \-o size=64m tmpfs /mnt/scratch

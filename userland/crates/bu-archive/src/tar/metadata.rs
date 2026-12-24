@@ -175,6 +175,7 @@ impl Settings {
         }
         if let Some(t) = self.time {
             if !self.clamp || e.mtime > t {
+                e.own_time = Some(e.mtime);
                 e.mtime = t;
             }
         }

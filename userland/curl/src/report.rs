@@ -13,6 +13,7 @@ use std::{
     fs::File,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
+    sync::{atomic::AtomicBool, Arc},
     time::{Duration, Instant},
 };
 
@@ -40,8 +41,12 @@ pub(crate) struct Report {
     pub(crate) version: &'static str,
     pub(crate) content_type: Option<Vec<u8>>,
     pub(crate) failure: Option<Error>,
+    /// The trace has all that there is to say about the failure.
+    pub(crate) heard: bool,
     /// The server refused the connection, which --retry-connrefused forgives.
     pub(crate) refused: bool,
+    /// Set once another connection is faster than the one that begins.
+    pub(crate) rival: Option<Arc<AtomicBool>>,
     pub(crate) status: u16,
     /// The status of a proxy's reply to CONNECT.
     pub(crate) tunnel: u16,
@@ -116,7 +121,9 @@ impl Report {
             version: "0",
             content_type: None,
             failure: None,
+            heard: false,
             refused: false,
+            rival: None,
             status: 0,
             tunnel: 0,
             size: 0,

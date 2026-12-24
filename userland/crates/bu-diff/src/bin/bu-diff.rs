@@ -240,6 +240,9 @@ fn main() -> ExitCode {
                     _ => panic!("{arg}"),
                 }
             }
+            if let Format::Unified(n) | Format::Context(n) = format {
+                options.horizon = n;
+            }
             let (a, b) = (fs::read("a").unwrap(), fs::read("b").unwrap());
             let d = compare(&a, &b, &options);
             io::stdout()

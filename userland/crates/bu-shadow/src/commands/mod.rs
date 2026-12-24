@@ -13,6 +13,7 @@ mod groups;
 mod locks;
 mod logins;
 pub(crate) mod passwords;
+pub(super) use locks::locked;
 mod porttime;
 mod profile;
 #[cfg(test)]
@@ -298,9 +299,13 @@ fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result
             hook("publish").map_err(ioerr)
         })?;
     }
-    let writes = db.writes(root, &old)?;
-    ac::journal::begin(root, &writes, hook)?;
-    ac::replace_set(root, &writes, &mut || hook("publish").map_err(ioerr))?;
+    replace(root, &db.writes(root, &old)?, hook)
+}
+
+/// Under the locks, replace a set of databases with a journal.
+pub(super) fn replace(root: &Path, writes: &[Change], hook: ac::journal::Hook) -> Result<()> {
+    ac::journal::begin(root, writes, hook)?;
+    ac::replace_set(root, writes, &mut || hook("publish").map_err(ioerr))?;
     Ok(ac::journal::commit(root, hook)?)
 }
 

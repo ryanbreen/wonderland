@@ -1,0 +1,18 @@
+connection 1, request 1
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /last
+accept: */*
+
+
+3 1 200 0
+connection 2, request 1
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /b
+accept: */*
+
+
+3 1 200 0

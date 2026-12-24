@@ -222,8 +222,15 @@ fn a_header_alone_refuses_a_record() {
         };
         let [high, low] = size.to_be_bytes();
         let stream = Stalled(io::Cursor::new(vec![23, 3, 3, high, low]));
-        let session = fixture::blank(version, AES);
-        let mut client = Client::new(stream, keys(), keys(), session);
+        let met = Met {
+            session: fixture::blank(version, AES),
+            resumed: false,
+            status: None,
+            scheme: None,
+            path: Vec::new(),
+            short: false,
+        };
+        let mut client = Client::new(stream, keys(), keys(), met);
         let error = client.read(&mut [0]).unwrap_err();
         assert_eq!(error.kind(), kind, "{version:?} {size}");
     }

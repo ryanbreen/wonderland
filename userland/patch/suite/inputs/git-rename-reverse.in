@@ -1,0 +1,11 @@
+diff --git a/a b/c
+similarity index 80%
+rename from a
+rename to c
+--- a/a
++++ b/c
+@@ -1,3 +1,3 @@
+ 1
+-2
++X
+ 3

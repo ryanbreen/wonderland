@@ -59,6 +59,9 @@ fn fetch(replies: Vec<u8>) -> io::Result<(String, Vec<u8>, Vec<u8>)> {
     let mut input = BufReader::new(exchange);
     let (mut head, mut body) = (Vec::new(), Vec::new());
     Response::read_two(&mut input, false, &mut head)?.copy_body(&mut input, &mut body)?;
+    if io::BufRead::fill_buf(&mut input)?.is_empty() {
+        head.extend(&input.get_ref().trailer);
+    }
     let sent = std::mem::take(&mut input.get_mut().io.get_mut().1);
     Ok((String::from_utf8(head).unwrap(), body, sent))
 }
@@ -87,7 +90,7 @@ fn a_reply_in_pieces() {
     .unwrap();
     assert_eq!(
         head,
-        "HTTP/2 103 \r\nlink: </s>\r\n\r\nHTTP/2 200 \r\ncontent-length: 4\r\nx-a: b\r\n\r\n"
+        "HTTP/2 103 \r\nlink: </s>\r\n\r\nHTTP/2 200 \r\ncontent-length: 4\r\nx-a: b\r\n\r\nx-sum: 1\r\n"
     );
     assert_eq!(body, b"abcd");
     // The request, and answers to the settings and the ping.

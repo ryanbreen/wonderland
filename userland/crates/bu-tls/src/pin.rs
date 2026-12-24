@@ -1,8 +1,11 @@
 //! Public keys that a user knows already (RFC 7469 section 2.4 has the form
 //! of the hash).
 use super::cert::{blocks, decode};
-use super::hash;
 
+/// The hash of a key, as `Client::public_key` gives it.
+pub fn hash(key: &[u8]) -> Vec<u8> {
+    super::hash(256, key)
+}
 /// Whether a key, as `Client::public_key` gives it, is one of those that a pin
 /// names: hashes, as in "sha256//BASE64;sha256//BASE64", or a file with the
 /// key in PEM or DER.
@@ -12,7 +15,7 @@ pub fn matches(pin: &[u8], key: &[u8]) -> bool {
         return false;
     }
     if pin.starts_with(b"sha256//") {
-        let own = hash(256, key);
+        let own = hash(key);
         let mut hashes = pin.split(|b| *b == b';');
         return hashes.any(|one| {
             let text = one.trim_ascii().strip_prefix(b"sha256//");

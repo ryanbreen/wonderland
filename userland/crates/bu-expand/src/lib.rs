@@ -8,8 +8,21 @@ use std::{
     io::{self, BufReader, BufWriter, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
 };
+
+/// Whether the program that writes this command's output ended by SIGPIPE, because
+/// nobody reads the output any more.
+pub fn unread(status: ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal() == Some(bu_sys::signal::SIGPIPE)
+}
+/// End by SIGPIPE too. Remove temporary files first.
+pub fn end_unread() {
+    if bu_sys::default_sigpipe().is_ok() {
+        let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {

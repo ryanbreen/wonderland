@@ -203,10 +203,8 @@ fn patch_envelope() {
     );
     for tail in ["@@ broken\n", "--- other\n+++ file\n", "+extra\n"] {
         let malformed = format!("@@ -1 +1 @@\n-a\n+b\n{tail}");
-        assert_eq!(
-            apply(b"a\n", malformed.as_bytes(), PatchOptions::default()).unwrap_err(),
-            PatchError::Malformed
-        );
+        let error = apply(b"a\n", malformed.as_bytes(), PatchOptions::default()).unwrap_err();
+        assert!(matches!(error, PatchError::Malformed(3, _)));
     }
 }
 

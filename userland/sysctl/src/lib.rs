@@ -231,28 +231,21 @@ impl Settings<'_> {
                 self.list(&relative)
             }
             Ok(_) if relative.ends_with(b"/") => {
-                Ok(self.missing(&relative, &io::ErrorKind::NotADirectory.into(), false))
+                Ok(self.missing(&relative, &io::ErrorKind::NotADirectory.into()))
             }
             Ok((path, metadata)) => self.show(&relative, &path, &metadata),
-            Err(e) => Ok(self.missing(&relative, &e, false)),
+            Err(e) => Ok(self.missing(&relative, &e)),
         }
     }
 
     /// Report a key that is not there. True when that may be.
-    fn missing(&self, relative: &[u8], e: &io::Error, optional: bool) -> bool {
+    fn missing(&self, relative: &[u8], e: &io::Error) -> bool {
         if self.ignore && e.kind() == io::ErrorKind::NotFound {
             return true;
         }
         let why = reason(e);
-        let end: &[u8] = if optional { b", ignoring" } else { b"" };
-        diagnostic(&[
-            b"cannot stat /proc/sys/",
-            relative,
-            b": ",
-            why.as_bytes(),
-            end,
-        ]);
-        optional
+        diagnostic(&[b"cannot stat /proc/sys/", relative, b": ", why.as_bytes()]);
+        false
     }
 
     fn set(&mut self, wanted: &Assignment) -> io::Result<bool> {
@@ -263,16 +256,10 @@ impl Settings<'_> {
         }
         let (path, metadata) = match self.find(&relative) {
             Ok(found) => found,
-            Err(e) => return Ok(self.missing(&relative, &e, wanted.optional)),
+            Err(e) => return Ok(self.missing(&relative, &e) || wanted.optional),
         };
-        let end: &[u8] = if wanted.optional { b", ignoring" } else { b"" };
         if metadata.is_dir() || metadata.permissions().mode() & 0o222 == 0 {
-            diagnostic(&[
-                b"setting key \"",
-                &name,
-                b"\": Operation not permitted",
-                end,
-            ]);
+            diagnostic(&[b"setting key \"", &name, b"\": Operation not permitted"]);
             return Ok(true);
         }
         // A single record including its terminator also clears an empty
@@ -288,11 +275,12 @@ impl Settings<'_> {
             if let Err(e) = written {
                 match e.kind() {
                     io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                        let end: &[u8] = if wanted.optional { b", ignoring" } else { b"" };
                         diagnostic(&[b"permission denied on key \"", &name, b"\"", end]);
                     }
                     _ => {
                         let why = reason(&e);
-                        diagnostic(&[b"setting key \"", &name, b"\": ", why.as_bytes(), end]);
+                        diagnostic(&[b"setting key \"", &name, b"\": ", why.as_bytes()]);
                     }
                 }
                 return Ok(wanted.optional);

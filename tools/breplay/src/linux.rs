@@ -411,7 +411,8 @@ pub fn command(
         allow(&rules, &binary.with_file_name(helper), READ_FILE | EXECUTE)?;
     }
     if program == "tar" && case.id == "x-unsupported" {
-        allow(&rules, Path::new("/proc"), READ_DIR)?;
+        // tar opens the directory that -C names, which is the root here.
+        allow(&rules, Path::new("/"), READ_DIR)?;
         allow(&rules, Path::new("/proc/version"), READ_FILE)?;
     }
     if program == "find" && case.id == "proc-status" {

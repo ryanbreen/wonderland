@@ -1,0 +1,315 @@
+{
+  "format": 1,
+  "program": "ifquery",
+  "binary": "ifquery",
+  "cases": [
+    {
+      "id": "stanzas",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-v",
+        "eth2",
+        "eth1=home"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "defaults",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "auto6"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "option",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-o",
+        "mtu=99",
+        "-o",
+        "up=x",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "several",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "eth1",
+        "nosuch",
+        "home"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-mappings",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--no-mappings",
+        "wlan0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "exclude",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-X",
+        "eth*",
+        "eth0",
+        "home"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "class",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--allow=hotplug",
+        "eth0",
+        "eth1"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--list"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list-all",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--list",
+        "-a",
+        "-X",
+        "lo"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list-class",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--list",
+        "--allow",
+        "hotplug"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "list-named",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--list",
+        "eth1",
+        "wlan0",
+        "nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "state",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--state"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "state-all",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-a",
+        "--state"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "state-named",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--state",
+        "eth1",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "state-down",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--state",
+        "eth0",
+        "eth2"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "nothing",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=."
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "all-and-name",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "-a",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-check",
+      "argv": [
+        "-i",
+        "interfaces",
+        "--state-dir=.",
+        "--check",
+        "eth0"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "no-loopback",
+      "argv": [
+        "-i",
+        "missing",
+        "--no-loopback",
+        "lo"
+      ],
+      "source": "gnu",
+      "fixture": "net",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    }
+  ]
+}

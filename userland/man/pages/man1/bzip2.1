@@ -6,7 +6,8 @@ bzip2 \- compress files or restore bzip2 streams
 .SH DESCRIPTION
 By default, replace each regular file with a compressed file whose name
 ends in .bz2. With no file names, compress standard input to standard output.
-A named output inherits the mode and timestamps of its input. An existing
+A named output inherits the mode and timestamps of its input, without its
+set-user-ID and set-group-ID bits. An existing
 output stops that conversion unless you give \-f.
 .PP
 For decompression, strip .bz or .bz2, change .tbz or .tbz2 to .tar,

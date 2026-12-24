@@ -18,13 +18,15 @@ option, patch uses only the last component of each name.
 Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
-Accept only unified, context, normal, or ed input. Git-style text patches can
-carry file modes, and a change of the mode alone needs no hunks. The mode changes when
-some hunks are rejected, but not when all are.
+Accept only unified, context, normal, or ed input. An ed script can have the
+commands a, c, d, and i, and the s/.// and s/^\e.// with which diff and diff3 take a
+dot off again. Another command that would change the text is an error, and nothing in
+the file changes then. Other lines are passed over as text around the script.
 .TP
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
-Without this option, patch refuses a link.
+Without this option, patch refuses a link, also as the new name of a file that is
+renamed or copied.
 .TP
 .B \-\-read\-only=ACTION
 Handle a file that you may not write. ACTION is ignore, warn (the default),
@@ -59,6 +61,19 @@ here, because the old lines stay. It is reported, and the exit status is 1.
 Set the time of each patched file from its header, which \-Z reads as UTC and
 \-T as local time. A file whose time or contents do not match the old header
 keeps the current time, unless you also give \-f.
+.SS Git patches
+A patch that git made can also rename or copy a file, make or delete an empty one,
+and set the mode. None of these needs a hunk. The mode changes when some hunks are
+rejected, but not when all are. The names in a patch that renames or copies are the
+names before any of it, so two files can change places. Text between two parts, such
+as the next message in a mailbox, starts another commit, which sees the results
+of the first. So does a patch that renames a file after a part that changes it. With
+\-R a copy stays, and the change goes to the file it came from.
+.PP
+A folder that a rename or a deletion leaves empty is removed.
+.PP
+In a patch that renames or copies, all of the new files are written before any takes
+its place. If one cannot be written, no file changes, and the exit status is 2.
 .SS Backups
 .TP
 .B \-b
@@ -84,7 +99,8 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 .TP
 .B \-o FILE, \-r FILE, \-E
 Redirect the result or the rejected changes, or remove empty files. A FILE of
-\- means standard output, and with \-r it discards the rejects. A FILE that you
+\- means standard output, and with \-r it discards the rejects. With \-E, an empty
+file that a Git patch renames goes too. A FILE that you
 may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
 changed then. A result in a new file is readable by you alone. The rejects of
 several patches for one file go into one reject file, one after another.
@@ -111,10 +127,39 @@ output.
 The status is 0 when every hunk applied, 1 when some did not, and 2 for a
 larger problem.
 .SH LIMITS
-Binary Git patches and unsupported Git metadata fail. An ed script cannot
-be reversed, and only its a, c, d, w, and q commands work. A name that leads
+A Git binary patch is reported and changes nothing, and the exit status is
+then 1. The line "Binary files ... differ", which Git writes in its place without
+\-\-binary, counts as one. The rest of the patch applies. Git's symbolic links and submodules are
+refused, before anything changes. An ed script cannot be reversed. A name that leads
 outside the directory or through a link is refused. In a reject, a line that
 ends its file without a newline keeps the marker that says so.
+.PP
+Some cases differ from GNU patch 2.8, which can lose text in them:
+.TP
+Renaming or copying over a file
+The file that was there is kept as a backup, unless the same patch
+renames or deletes it, or \-\-posix or \-\-no\-backup\-if\-mismatch is given. When the
+rename or the deletion of that file is refused, it is kept too. If it has a backup from
+earlier in the input, the next one is numbered. A folder or a symbolic link in its place
+is an error, but see \-\-follow\-symlinks.
+.TP
+Several commits in one input
+They apply one after another when there is text between them. GNU patch loses the first
+change to a file that a later commit renames. Without text between them, a file that is
+changed and then copied is copied as it was before.
+.TP
+Other commands in an ed script
+GNU patch passes over them, also over the s/^\e.// of its own diff3, and the text is then
+not what the script is for.
+.TP
+Lines after a hunk
+A hunk that follows text after a hunk of the same file still applies. A line there that
+starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
+GNU patch passes over both.
+.TP
+\-\-merge
+The line numbers in messages are those of the result, also after hunks that removed
+lines.
 .PP
 With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit

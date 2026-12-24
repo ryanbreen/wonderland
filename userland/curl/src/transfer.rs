@@ -9,7 +9,9 @@ use super::{
     options::{Options, Output},
     output::{self, How, Sink, FULL},
     plan::Job,
-    pop3, reason,
+    pop3,
+    quic::Tended,
+    reason,
     report::Report,
     request::{self, Ask},
     route,
@@ -21,7 +23,7 @@ use super::{
     tls::{self, Sessions},
     trace, ws, Error, Payload, Result, BAD,
 };
-use crate::connect::{failure, Again, Found, Line, Load, Place, Pool, Speech, OLDER};
+use crate::connect::{failure, Again, Found, Line, Load, Place, Pool, Speech, OLDER, VERSIONS};
 use bu_http::{
     auth::Login,
     cookies::{Dialect, Jar},
@@ -360,9 +362,11 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 ftp::LEVEL.1,
                 tls::UNKNOWN.1,
                 file::UNSENT.1,
+                super::quic::SOCKET.1,
             ];
             let told = !mute.contains(&error.1) && *error != super::shown::RESET;
-            if error.0 != 0 && told && !info.ended {
+            let heard = std::mem::take(&mut info.heard);
+            if error.0 != 0 && told && !info.ended && !heard {
                 trace::info(error.1);
             }
             if let Some(id) = info.connection.filter(|_| !info.ended) {
@@ -1013,15 +1017,19 @@ impl Try<'_, '_> {
                 .0
                 .iter()
                 .any(|line| !line.old() && line.place == place);
-            let old = opts.last(&["http1.0", "http1.1", "http2"]) == Some("http1.0");
+            let old = opts.last(&VERSIONS) == Some("http1.0");
             let turns = tls && opts.has("alt-svc") && !settled && !old;
+            let mut spoken = speech;
             if turns && route::chosen(opts, &url)?.is_none() {
                 let speech = match door.binds(&url) {
                     true => Speech::Old,
                     false => speech,
                 };
                 let instead = held(&self.shared.services).find(&url, speech, now());
-                instead.into_iter().for_each(|instead| place.turn(instead));
+                if let Some((instead, speech)) = instead {
+                    place.turn(instead);
+                    spoken = speech;
+                }
             }
             let proxied = place.path.reader().is_some();
             let mut early = Vec::new();
@@ -1045,7 +1053,7 @@ impl Try<'_, '_> {
                 continue;
             }
             if binds {
-                speech = Speech::Old;
+                (speech, spoken) = (Speech::Old, Speech::Old);
             }
             let reused = kept.is_some();
             let mut line = match kept {
@@ -1065,7 +1073,7 @@ impl Try<'_, '_> {
                     self.shared,
                     &url,
                     place,
-                    speech,
+                    spoken,
                     self.deadline,
                     &mut early,
                     self.info,
@@ -1129,6 +1137,7 @@ impl Try<'_, '_> {
                 tunneled,
                 socket: None,
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
+                framed: !line.old(),
                 verb,
                 body: sends,
                 withheld: nothing.is_some(),
@@ -1427,6 +1436,7 @@ impl Try<'_, '_> {
             }
             if head {
                 self.sink.finish()?;
+                line.over();
                 line.leave(lasts, self.pool);
             } else {
                 if opts.has("ignore-content-length") {
@@ -1434,8 +1444,13 @@ impl Try<'_, '_> {
                 }
                 let trailer = reply.trailer.clone();
                 self.copy(reply, &mut line)?;
-                let trailer = trailer.take();
+                let lasts = line.finish(lasts)?;
+                let mut trailer = trailer.take();
+                trailer.extend(line.trailer());
                 if !trailer.is_empty() && !opts.has("raw") {
+                    trailer
+                        .split_inclusive(|b| *b == b'\n')
+                        .for_each(trace::answered);
                     if include {
                         self.put(&self.styled(&trailer))?;
                     }
@@ -1443,8 +1458,8 @@ impl Try<'_, '_> {
                         file.write_all(&trailer).map_err(|_| FULL)?;
                     }
                 }
+                line.over();
                 self.sink.finish()?;
-                let lasts = line.finish(lasts)?;
                 meter::last();
                 line.leave(lasts, self.pool);
             }
@@ -1582,6 +1597,8 @@ impl Try<'_, '_> {
         let raw = opts.has("raw");
         let decoded = opts.has("compressed") && !raw;
         let (kept, consumed) = (RefCell::default(), Cell::new(0));
+        let rate = opts.size("limit-rate");
+        let three = line.three().filter(|_| rate.is_some());
         let mut tap = Tap {
             line: &mut *line,
             kept: raw.then_some(&kept),
@@ -1592,7 +1609,11 @@ impl Try<'_, '_> {
         let written = Cell::new(0);
         let mut counted = Counted::new(&mut *self.sink, opts, &written);
         counted.metered = !raw && !decoded;
-        let mut paced = Paced::new(counted, opts.size("limit-rate"), self.deadline);
+        let tended = Tended {
+            out: counted,
+            three,
+        };
+        let mut paced = Paced::new(tended, rate, self.deadline);
         let result = if raw {
             let mut body = reply.body(&mut tap);
             let mut held = vec![0; 1 << 16];

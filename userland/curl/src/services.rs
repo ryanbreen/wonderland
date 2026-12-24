@@ -13,7 +13,7 @@ use bu_http::{url::Url, Response};
 pub(crate) enum Kind {
     One,
     Two,
-    /// HTTP over QUIC. The file keeps such a place, but no connection goes there.
+    /// HTTP over QUIC.
     Three,
 }
 impl Kind {
@@ -186,13 +186,18 @@ impl Services {
         let lines = current.filter_map(Service::line);
         [HEAD.as_bytes().to_vec(), lines.collect::<Vec<_>>().concat()].concat()
     }
-    /// The place to go to for a URL of https. What the server said over HTTP/2
-    /// comes first, and then the first place that speaks what the request can.
-    pub(crate) fn find(&self, url: &Url, speech: Speech, now: i64) -> Option<Server> {
+    /// The place to go to for a URL of https, and what to speak there. What the
+    /// server said over the latest protocol comes first, and then the first
+    /// place that speaks what the request can.
+    pub(crate) fn find(&self, url: &Url, speech: Speech, now: i64) -> Option<(Server, Speech)> {
+        const ALL: [Kind; 3] = [Kind::Three, Kind::Two, Kind::One];
         let (from, to): (&[Kind], &[Kind]) = match speech {
-            Speech::Auto | Speech::Two => (&[Kind::Two, Kind::One], &[Kind::Two, Kind::One]),
-            Speech::OnlyTwo => (&[Kind::Two, Kind::One], &[Kind::Two]),
-            Speech::One | Speech::Old => (&[Kind::One], &[Kind::One]),
+            Speech::Auto => (&ALL[1..], &ALL),
+            Speech::Two => (&ALL[1..], &ALL[1..]),
+            Speech::OnlyTwo => (&ALL[1..], &ALL[1..2]),
+            Speech::One | Speech::Old => (&ALL[2..], &ALL[2..]),
+            Speech::Three => (&ALL, &ALL),
+            Speech::OnlyThree => (&ALL[..1], &ALL[..1]),
             Speech::Bare => return None,
         };
         let found = from.iter().find_map(|from| {
@@ -210,28 +215,39 @@ impl Services {
             shown(&found.from),
             shown(&found.to)
         ));
-        Some(found.to.1.clone())
+        // A place for another protocol than that of the server says what to
+        // speak too, and one for HTTP/3 has nothing else to offer.
+        let speech = match found.to.0 {
+            to if to == found.from.0 => speech,
+            Kind::Three => Speech::OnlyThree,
+            Kind::Two if speech != Speech::OnlyTwo => Speech::Two,
+            Kind::One => Speech::One,
+            Kind::Two => speech,
+        };
+        Some((found.to.1.clone(), speech))
     }
     /// Take the Alt-Svc fields of a reply over HTTPS. They take the place of all
-    /// that the server said before.
+    /// that the server said before (RFC 7838 section 3). What it said over
+    /// another protocol stays as long as the fields name the same place.
     pub(crate) fn note(&mut self, url: &Url, reply: &Response, now: i64) {
         let fields: Vec<_> = reply.headers(b"alt-svc").collect();
         if fields.is_empty() {
             return;
         }
         let spoken = match reply.version {
+            "3" => Kind::Three,
             "2" => Kind::Two,
             _ => Kind::One,
         };
         // How long the reply was on its way through caches.
         let age = reply.header(b"age").and_then(number).unwrap_or(0);
         let fields = fields.join(&b","[..]);
-        self.0.retain(|service| !service.serves(url));
-        let mut news = Vec::new();
+        let mut news: Vec<Service> = Vec::new();
         for entry in parts(&fields, b',') {
             // The word clear stands alone, and the case of its letters matters.
             if entry == b"clear" {
-                return;
+                news.clear();
+                break;
             }
             let Some((to, words)) = alternative(entry, &url.host) else {
                 continue;
@@ -257,6 +273,10 @@ impl Services {
                 news.push(service);
             }
         }
+        self.0.retain(|old| {
+            let stays = old.from.0 != spoken && news.iter().any(|new| new.to == old.to);
+            stays || !old.serves(url)
+        });
         for service in &news {
             let (kind, server) = &service.to;
             let server = String::from_utf8_lossy(&authority(server)).into_owned();
@@ -370,10 +390,24 @@ mod tests {
         );
         services.note(&web, &reply("Alt-Svc: h1=\":3\""), NOW);
         services.note(&web, &reply("Server: x"), NOW);
-        let find = |services: &Services, url| services.find(&url, Speech::One, NOW).map(|to| to.1);
+        let find = |services: &Services, url| {
+            let found = services.find(&url, Speech::One, NOW);
+            found.map(|((_, port), _)| port)
+        };
         assert_eq!(find(&services, url("https://WEB.test/")), Some(3));
         assert_eq!(find(&services, url("https://web.test:444/")), Some(2));
-        services.note(&web, &reply("Alt-Svc: clear"), NOW);
+        // What the server said over another protocol counts too.
+        let three = |fields| {
+            let mut reply = reply(fields);
+            reply.version = "3";
+            reply
+        };
+        services.note(&web, &three("Alt-Svc: h1=\":3\", h1=\":4\""), NOW);
+        assert_eq!(find(&services, url("https://web.test/")), Some(3));
+        services.note(&web, &three("Alt-Svc: h1=\":4\""), NOW);
+        assert_eq!(find(&services, url("https://web.test/")), None);
+        services.note(&web, &reply("Alt-Svc: h1=\":3\""), NOW);
+        services.note(&web, &three("Alt-Svc: clear"), NOW);
         assert_eq!(find(&services, url("https://web.test/")), None);
         assert_eq!(find(&services, url("https://web.test:444/")), Some(2));
     }
@@ -397,9 +431,13 @@ mod tests {
         services.load([&wrong[..], &good].concat().join("\n").as_bytes());
         let text = String::from_utf8(services.text(NOW)).unwrap();
         assert_eq!(text.strip_prefix(HEAD).unwrap(), good.join("\n") + "\n");
-        // The first place needs a protocol that this command does not speak.
         let find = |speech| services.find(&url("https://web.test/"), speech, NOW);
-        assert_eq!(find(Speech::Auto), Some((b"::1".to_vec(), 8443)));
+        let three = Some(((b"web.test".to_vec(), 443), Speech::OnlyThree));
+        assert_eq!(find(Speech::Auto), three);
+        assert_eq!(find(Speech::Three), three);
+        let two = find(Speech::Two);
+        assert_eq!(two, Some(((b"::1".to_vec(), 8443), Speech::Two)));
         assert_eq!(find(Speech::OnlyTwo), None);
+        assert_eq!(find(Speech::OnlyThree), None);
     }
 }

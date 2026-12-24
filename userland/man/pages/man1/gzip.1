@@ -33,8 +33,10 @@ Send the result to standard output and leave the input alone.
 Retain input files when writing to disk.
 .TP
 .B \-r, \-\-recursive
-Process directory contents, including subdirectories. With \-f, follow
-symbolic links to files. Never descend through directory links.
+Process directory contents, including subdirectories. A file that has the suffix
+already, or none when decoding, is passed over without a message, unless \-v is
+given. A symbolic link is an error. With \-f, follow symbolic links to files.
+Never descend through directory links.
 .TP
 .B \-l, \-\-list
 Show sizes, savings, and output names. For a sequence of gzip members,
@@ -65,7 +67,8 @@ endings when expanding files. Use 1 to 30 bytes without a slash.
 .TP
 .B \-q, \-\-quiet, \-\-silent
 Suppress optional warnings, list headings, and totals. Exit status still
-reflects warnings. An existing destination is still reported.
+reflects warnings, except the one for a file with no known suffix. An existing
+destination is still reported.
 .TP
 .B \-v, \-\-verbose
 Report file conversions or successful integrity checks on standard error.

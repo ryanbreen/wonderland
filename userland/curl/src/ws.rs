@@ -119,6 +119,7 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         proxy: line.place.path.reader(),
         tunneled,
         upgrade: false,
+        framed: false,
         socket: Some(&key),
         verb,
         body,
