@@ -56,6 +56,10 @@ impl Probe {
                     return Ok(None);
                 };
                 let data = &self.buffer[..msg.size];
+                // The message is its own header and the quote, whose IPv4
+                // header the kernel leaves out here.
+                let whole = data.first().is_some_and(|v| v >> 4 == 4);
+                let size = data.len() + if whole { 8 } else { 28 };
                 let seq = if self.target.port() == 0 {
                     // The quote includes the original ICMP header, possibly
                     // preceded by the IPv4 header on a raw socket.
@@ -82,6 +86,7 @@ impl Probe {
                     ttl: meta.ttl,
                     time: meta.time,
                     error: Some((kind, code)),
+                    size,
                 }));
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {

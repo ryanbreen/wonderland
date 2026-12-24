@@ -81,6 +81,7 @@ pub mod storage;
 pub mod server;
 pub mod sha;
 pub mod shell;
+pub mod socket;
 mod stdio;
 #[cfg(target_os = "macos")]
 mod trust;

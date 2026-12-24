@@ -262,13 +262,15 @@ pub fn selected(args: &[OsString]) -> bool {
 }
 
 /// The destination in arguments of ping that do not ask for IPv4. The options
-/// here include those of the IPv4 form, so either form's operand is found.
+/// here include those of the IPv4 form, so either form's operand is found. A
+/// name counts only if this form takes the arguments, because looking it up
+/// can take long, and an error in the options needs no network.
 pub fn operand(args: &[OsString]) -> Option<&OsStr> {
     let parsed = bu_opt::getopt_partial(&OPTIONS, args).0;
-    match parsed.operands.as_slice() {
-        [host] if !parsed.options.iter().any(|option| option.name == "4") => Some(host),
-        _ => None,
-    }
+    let [host] = parsed.operands.as_slice() else { return None };
+    let four = parsed.options.iter().any(|option| option.name == "4");
+    let address = host.as_encoded_bytes().contains(&b':');
+    (!four && (address || parse(args, true).is_ok())).then_some(*host)
 }
 
 /// Read the arguments. `root` is whether the caller is root.
