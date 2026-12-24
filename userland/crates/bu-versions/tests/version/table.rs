@@ -208,6 +208,7 @@ const COMMANDS: &[Row] = &[
     ("id", "id", portable!(::id::main)),
     ("ifconfig", "ifconfig", portable!(::ifconfig::main)),
     ("ifdown", "ifdown", portable!(::ifdown::main)),
+    ("ifquery", "ifquery", portable!(::ifquery::main)),
     ("ifup", "ifup", portable!(::ifup::main)),
     ("inetd", "inetd", portable!(::inetd::main)),
     ("info", "info", portable!(::info::main)),

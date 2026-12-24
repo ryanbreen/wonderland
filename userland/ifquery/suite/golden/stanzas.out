@@ -1,0 +1,19 @@
+address: 192.0.2.1
+gateway: 192.0.2.2
+pre-up: echo a  b
+hwaddress: 02:00:00:00:00:01
+dns-nameservers: 192.0.2.3 	  192.0.2.4
+mtu: 1400
+1300
+up: echo c
+up: echo d
+broadcast: 192.0.2.255
+netmask: 255.255.255.0
+address: 2001:db8::1
+gateway: fe80::1
+autoconf: 0
+preferred-lifetime: 
+dad-attempts: 60
+dad-interval: 0.1
+netmask: 64
+accept_ra: 0

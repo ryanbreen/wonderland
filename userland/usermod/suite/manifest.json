@@ -207,6 +207,22 @@
       "tree": [
         "db/etc/shadow"
       ]
+    },
+    {
+      "id": "move-exists",
+      "argv": [
+        "-P",
+        "db",
+        "-m",
+        "-d",
+        "/home/new",
+        "test"
+      ],
+      "source": "gnu",
+      "fixture": "moved",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory. The absolute prefix in stderr is reduced to the fixture path."

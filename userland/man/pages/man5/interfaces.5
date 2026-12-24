@@ -91,8 +91,9 @@ The lines of a mapping stanza are
 and any number of
 .B map
 .IR TEXT .
-When a pattern of the stanza matches the name of the interface, ifup runs the
-program with that name as its argument and the texts of the map lines as its
+When a pattern of the stanza matches the name of the interface, or the logical
+name that the command line gives it, ifup runs the program with the name of the
+interface as its argument and the texts of the map lines as its
 input.
 The first line that it prints is the logical name.
 Later mappings that match the logical name are used in the same way.
@@ -303,4 +304,4 @@ iface eth0.5 inet dhcp
 source interfaces.d/*
 .fi
 .SH SEE ALSO
-ifup(8), ifdown(8), ip(8), run\-parts(8)
+ifup(8), ifdown(8), ifquery(8), ip(8), run\-parts(8)
