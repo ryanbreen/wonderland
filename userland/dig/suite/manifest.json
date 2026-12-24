@@ -860,6 +860,27 @@
       }
     },
     {
+      "id": "edns-stubborn",
+      "argv": [
+        {
+          "hex": "403132372e302e302e31"
+        },
+        "-p",
+        "49461",
+        "+nocmd",
+        "+nostats",
+        "+nocookie",
+        "+qid=7",
+        "+edns=1",
+        "+tries=1",
+        "stubborn.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "ednsnegotiation",
       "argv": [
         {
@@ -1518,6 +1539,21 @@
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "nssearch-ipv6",
+      "argv": [
+        "-6",
+        "@::1",
+        "-p",
+        "49461",
+        "+nssearch",
+        "zone.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
       }
     },
     {

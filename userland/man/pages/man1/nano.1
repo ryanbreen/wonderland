@@ -16,6 +16,8 @@ Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo.
 Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
 .PP
 Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file.
+With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one
+that is open.
 Ctrl+R inserts another file.
 Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the
 command the marked text, or all of the text.
@@ -43,6 +45,10 @@ Read files into buffers of their own.
 .TP
 .B \-G, \-\-locking
 Make a lock file as vim does, and ask before editing a file that another editor has locked.
+No opens nothing, and Ctrl+C does the same, or ends nano while it starts.
+Yes replaces the lock file of another nano.
+Any other program's lock file stays as it is, because vim keeps unsaved text in it, and the
+file is then edited without a lock of our own.
 .TP
 .B \-L, \-\-nonewlines
 Do not add a newline to text that ends without one.
@@ -126,6 +132,7 @@ Read the keys' own sequences, which turns the mouse off.
 .TP
 .B \-m, \-\-mouse
 Place the cursor and choose help entries with the mouse. A second click sets the mark.
+In a line that is scrolled sideways, the cursor goes to the character that the click shows.
 .TP
 .B \-p, \-\-preserve
 Leave Ctrl+S and Ctrl+Q to the terminal.

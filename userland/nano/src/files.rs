@@ -215,7 +215,10 @@ fn user_name() -> Vec<u8> {
         .or_else(|| env::var_os("USER").map(OsString::into_vec))
         .unwrap_or_default()
 }
-pub(super) fn lock(path: &Path, version: &str) -> io::Result<Lock> {
+/// Lock a file, or leave the lock that is there and give `None`. `over`
+/// replaces the lock file of another nano, which holds nothing else. Any other
+/// program's stays: vim keeps unsaved text in its own.
+pub(super) fn lock(path: &Path, version: &str, over: bool) -> io::Result<Option<Lock>> {
     let mut data = vec![0; 1024];
     let mut put = |at: usize, text: &[u8], most: usize| {
         let n = text.len().min(most);
@@ -229,14 +232,22 @@ pub(super) fn lock(path: &Path, version: &str) -> io::Result<Lock> {
     put(68, &host.unwrap_or_default(), 39);
     put(108, path.as_os_str().as_bytes(), 767);
     let name = lock_path(path);
-    let _ = fs::remove_file(&name);
-    let mut file = fs::File::options()
-        .write(true)
-        .create_new(true)
-        .open(&name)?;
+    let mut start = vec![];
+    if over
+        && fs::File::open(&name)
+            .and_then(|f| f.take(7).read_to_end(&mut start))
+            .is_ok()
+        && start == b"b0nano "
+    {
+        fs::remove_file(&name)?
+    }
+    let mut file = match fs::File::options().write(true).create_new(true).open(&name) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+        other => other?,
+    };
     let lock = Lock(name);
     file.write_all(&data)?;
-    Ok(lock)
+    Ok(Some(lock))
 }
 
 /// The directory of the logs: ~/.nano when there is one, or else a "nano" in

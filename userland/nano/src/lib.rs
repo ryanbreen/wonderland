@@ -182,12 +182,20 @@ fn run(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) ->
     };
     let mut editor = Editor::new(o, buffers);
     let result = edit(&mut editor);
-    if result.is_err() {
-        for b in editor.bufs.iter().filter(|b| b.dirty()) {
-            b.recover(&editor.o)?;
-        }
+    let kept = match result {
+        Ok(()) => Ok(()),
+        Err(_) => recover(&editor.bufs, &editor.o),
+    };
+    let stored = editor.history.store();
+    kept.and(result).and(stored)
+}
+/// Keep the text of each changed buffer. One that cannot be kept does not stop
+/// the others; the first such failure is the result.
+fn recover(bufs: &[Buffer], o: &Config) -> io::Result<()> {
+    let mut result = Ok(());
+    for b in bufs.iter().filter(|b| b.dirty()) {
+        result = result.and(b.recover(o));
     }
-    editor.history.store()?;
     result
 }
 /// Show the editor and give it keys until it quits.

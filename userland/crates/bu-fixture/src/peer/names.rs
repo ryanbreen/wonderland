@@ -382,7 +382,13 @@ fn reply(bytes: &[u8], tcp: bool) -> Option<Vec<u8>> {
         let data = options(&q, asked);
         let mut row = vec![0];
         row.extend(numbers(&[41, 1232]));
-        row.extend([extended, 0]);
+        // One name refuses even the version that it says it has.
+        let known = if q.name == b"stubborn.test." {
+            *version
+        } else {
+            0
+        };
+        row.extend([extended, known]);
         row.extend(numbers(&[flags & 0x8000, data.len() as u16]));
         row.extend(data);
         opt = Some(row);

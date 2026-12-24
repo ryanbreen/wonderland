@@ -122,6 +122,78 @@
       ]
     },
     {
+      "id": "replace-line-starts",
+      "argv": [
+        "-I",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001c"
+        },
+        {
+          "wait": "Search (to replace)",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\u001br"
+        },
+        {
+          "send": "^\r"
+        },
+        {
+          "wait": "Replace with",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "# \r"
+        },
+        {
+          "wait": "Replace this instance?",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "a"
+        },
+        {
+          "wait": "Replaced 2 occurrences",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
       "id": "view",
       "argv": [
         "-I",
@@ -197,6 +269,74 @@
       "tree": [
         "doc",
         "doc~"
+      ]
+    },
+    {
+      "id": "save-selection",
+      "argv": [
+        "-I",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001ba"
+        },
+        {
+          "send": "\u0005"
+        },
+        {
+          "send": "\u000fother\r"
+        },
+        {
+          "wait": "File \"other\" exists; OVERWRITE?",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "Write Selection to File: other",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "OVERWRITE?",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "y"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc",
+        "other"
       ]
     },
     {
@@ -508,6 +648,73 @@
           "exit": true,
           "terminal_only": true
         }
+      ]
+    },
+    {
+      "id": "lock-cancel",
+      "argv": [
+        "-I",
+        "-F",
+        "-G",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "rival",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "mine",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "new "
+        },
+        {
+          "send": "\u0012other\r"
+        },
+        {
+          "wait": "edited by ann",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0003"
+        },
+        {
+          "wait": "new mine",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "text "
+        },
+        {
+          "wait": "new text mine",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc",
+        "other"
       ]
     },
     {
@@ -914,6 +1121,75 @@
       ],
       "tree": [
         "dos"
+      ]
+    },
+    {
+      "id": "noconvert-prompt",
+      "argv": [
+        "-I",
+        "-F",
+        "open"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012"
+        },
+        {
+          "wait": "File to read into new buffer",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\u001bn"
+        },
+        {
+          "wait": "File to read unconverted",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "dos\r"
+        },
+        {
+          "wait": "one^M",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "dos",
+        "open"
       ]
     },
     {
@@ -1923,6 +2199,66 @@
           "wait": "seXcond",
           "row": 3,
           "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "mouse-scrolled",
+      "argv": [
+        "-I",
+        "-m",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "wide",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "000-001",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0005"
+        },
+        {
+          "wait": "<",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[M -\""
+        },
+        {
+          "send": "\u001b[M#-\""
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "038-X039",
+          "row": 2,
+          "any_col": true
         },
         {
           "send": "\u0013"

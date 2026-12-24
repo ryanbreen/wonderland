@@ -613,7 +613,8 @@ impl Buffer {
         self.pos += line.units().take(col).map(|u| u.width()).sum::<usize>();
         self.aim = Aim::Center;
     }
-    /// The next match from a position on, or the last one before it.
+    /// The next match from a position on, or the last one before it. The empty
+    /// line after the last newline is not a part of the text to search.
     pub fn seek(
         &self,
         pattern: &[u8],
@@ -632,8 +633,14 @@ impl Buffer {
         } else {
             None
         };
+        let end = self.data.len();
+        let beyond = self.data.last().is_none_or(|&c| c == 10);
         let find = |i: usize| match &compiled {
-            Some(r) => r.find_at_bytes(&self.data, i).ok().flatten(),
+            Some(r) => r
+                .find_at_bytes(&self.data, i)
+                .ok()
+                .flatten()
+                .filter(|r| !(beyond && r.start == end)),
             None => self.data[i..]
                 .windows(pattern.len())
                 .position(|w| {

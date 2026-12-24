@@ -25,10 +25,10 @@ The options \-4, \-6, \-b, \-k, \-p, \-u, \-y, +cmd, +domain, +ndots, +search, +
 .SH OPTIONS
 .TP
 .B \-4, \-6
-Use only IPv4, or only IPv6.
+Use only IPv4, or only IPv6, also for the servers that +trace and +nssearch find.
 .TP
 .B \-b ADDRESS[#PORT]
-Send UDP queries from this address of this host.
+Send UDP queries from this address of this host, and only to addresses of its family.
 .TP
 .B \-c CLASS
 Ask for this class: IN, CH, HS, or ANY.
@@ -253,7 +253,8 @@ There is no DNS over TLS or HTTPS, no PROXY header, no YAML, no conversion of
 international names, and no search for DNS64 prefixes: +tls, +tls\-ca, +tls\-certfile,
 +tls\-hostname, +tls\-keyfile, +https, +https\-get, +http\-plain, +http\-plain\-get, +proxy,
 +proxy\-plain, +yaml, +idn, and +dns64prefix are refused, and their +no forms are accepted.
-\-b does not work over TCP.
+\-b does not work over TCP, so with it a truncated reply ends dig with an error, or is
+shown as it came with +ignore.
 .PP
 A key file holds one key statement and no other. \-k does not read the older pairs of
 key files, or SIG(0) keys.

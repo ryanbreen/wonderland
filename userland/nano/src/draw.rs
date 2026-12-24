@@ -306,12 +306,20 @@ fn scrolled(x: usize, w: usize) -> usize {
         x.saturating_sub(w / 2)
     }
 }
+/// The first column to show of a line: only the cursor's line is scrolled.
+pub(super) fn first_column(lay: &Lay, o: &Config, width: usize, pos: usize, line: usize) -> usize {
+    if o.wrap || lay.line_of(pos) != line {
+        0
+    } else {
+        scrolled(lay.col(line, pos), width)
+    }
+}
 fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, usize) {
     let (o, b) = (&e.o, e.shown());
     let lay = Lay::new(&b.data, o, geo.width);
     let cur = lay.spot(b.pos);
     let x = lay.col(cur.0, b.pos);
-    let from = if o.wrap { 0 } else { scrolled(x, geo.width) };
+    let from = first_column(&lay, o, geo.width, b.pos, cur.0);
     let last = lay.step(b.top, geo.height as isize).0 .0;
     let spans = match b.syntax.filter(|_| !o.plain && e.viewer.is_none()) {
         Some(i) => syntax::paint(&o.syntaxes[i], b.top.0..last + 1, &lay),

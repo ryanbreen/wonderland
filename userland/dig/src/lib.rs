@@ -13,7 +13,7 @@ use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{Ipv4Addr, SocketAddr},
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -149,23 +149,29 @@ impl Session {
             ([], found) => found.iter().map(own).collect(),
             (given, _) => given.to_vec(),
         };
-        let six = self.v6 || self.source.is_some_and(|s| s.is_ipv6());
-        servers.retain(|s| match s.address.ip() {
-            IpAddr::V4(ip) if six => {
-                say(&format!(";; Skipping mapped address '::ffff:{ip}'\n"));
-                false
-            }
-            IpAddr::V6(_) if self.v4 => false,
-            _ => true,
-        });
+        self.acceptable(&mut servers);
         servers
+    }
+    /// Leave out the servers of a family that is not to be asked, and say so
+    /// when none is left.
+    fn acceptable(&self, servers: &mut Vec<Server>) {
+        servers.retain(|s| {
+            let ip = s.address.ip();
+            let fits = self.family(ip);
+            if ip.is_ipv4() && !fits {
+                say(&format!(";; Skipping mapped address '::ffff:{ip}'\n"));
+            }
+            fits
+        });
+        if servers.is_empty() {
+            say(";; No acceptable nameservers\n");
+        }
     }
     /// Run one lookup, and tell whether a server answered.
     fn run(&self, l: &Lookup) -> Result<bool, Stop> {
         let resolver = bu_dns::Resolver::load(self.port);
         let servers = self.servers(l, &resolver.servers);
         if servers.is_empty() {
-            say(";; No acceptable nameservers\n");
             return Ok(true);
         }
         let text = String::from_utf8_lossy(&l.name).into_owned();
@@ -217,8 +223,8 @@ impl Session {
         }
         Ok(true)
     }
-    /// The addresses of the servers that NS records name. The addresses that
-    /// come with the records save a question.
+    /// The addresses of the servers that NS records name, of the families that
+    /// may be asked. The addresses that come with the records save a question.
     fn delegated<'a>(
         &self,
         m: &Message,
@@ -237,7 +243,8 @@ impl Session {
                 .iter()
                 .filter(|a| a.name.eq_ignore_ascii_case(&r.data));
             let glue = glue.filter_map(|a| {
-                bu_inet::socket_from_octets(&a.data, [0; 2]).filter(|_| matches!(a.ty, 1 | 28))
+                bu_inet::socket_from_octets(&a.data, [0; 2])
+                    .filter(|s| matches!(a.ty, 1 | 28) && self.family(s.ip()))
             });
             let before = servers.len();
             servers.extend(glue.take(16).map(|address| Server {
@@ -248,20 +255,19 @@ impl Session {
                 continue;
             }
             // Only an address loses the final dot: a name stays absolute.
-            let ask = if bu_inet::parse_ip(shown.as_bytes()).is_some() {
-                shown
-            } else {
-                &name
-            };
-            match self.resolve(ask.as_bytes()) {
-                Ok(found) => servers.extend(found.into_iter().take(16).map(|s| Server {
-                    name: shown.into(),
-                    ..s
-                })),
-                Err(_) => {
-                    say(&format!("couldn't get address for '{shown}': failure\n"));
-                    last.get_or_insert(shown.to_owned());
-                }
+            let literal = bu_inet::parse_ip(shown.as_bytes()).is_some();
+            let ask = if literal { shown } else { &name };
+            let found = self.resolve(ask.as_bytes()).unwrap_or_default();
+            let found = found
+                .into_iter()
+                .filter(|s| literal || self.family(s.address.ip()));
+            servers.extend(found.take(16).map(|s| Server {
+                name: shown.into(),
+                ..s
+            }));
+            if servers.len() == before {
+                say(&format!("couldn't get address for '{shown}': failure\n"));
+                last.get_or_insert(shown.to_owned());
             }
         }
         match last.filter(|_| servers.is_empty()) {
@@ -269,7 +275,12 @@ impl Session {
                 1,
                 format!("couldn't get address for '{name}': no more"),
             )),
-            None => Ok(servers),
+            None => {
+                if !servers.is_empty() {
+                    self.acceptable(&mut servers);
+                }
+                Ok(servers)
+            }
         }
     }
     /// The SOA record that each of a zone's name servers has.
@@ -457,6 +468,87 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 mod tests {
     use super::*;
 
+    /// A delegation to a name that is also an IPv4 address, and the records
+    /// that come with it.
+    fn delegation(glue: &[(u16, Vec<u8>)]) -> Message {
+        let host = b"\x03127\x010\x010\x011\0".to_vec();
+        let mut bytes = vec![0, 7, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, glue.len() as u8];
+        let ns = [(vec![0], NS, &host)].into_iter();
+        for (name, ty, data) in ns.chain(glue.iter().map(|(ty, data)| (host.clone(), *ty, data))) {
+            bytes.extend(name);
+            bytes.extend(ty.to_be_bytes());
+            bytes.extend([0, 1, 0, 0, 0, 60, 0, data.len() as u8]);
+            bytes.extend(data);
+        }
+        Message::read(&bytes)
+    }
+    #[test]
+    fn delegations_keep_to_the_family_that_was_asked_for() {
+        let six = std::net::Ipv6Addr::LOCALHOST.octets().to_vec();
+        let both = delegation(&[(1, vec![192, 0, 2, 1]), (28, six)]);
+        let none = delegation(&[]);
+        let source = |text: &str| Session {
+            source: Some(SocketAddr::new(text.parse().unwrap(), 0)),
+            ..Session::default()
+        };
+        let four = Session {
+            v4: true,
+            ..Session::default()
+        };
+        let six = Session {
+            v6: true,
+            ..Session::default()
+        };
+        let found = |s: &Session, m: &Message| {
+            let servers = s.delegated(m, m.sections[0].iter()).ok()?;
+            Some(servers.iter().map(|s| s.address.ip().to_string()).collect())
+        };
+        let list = |all: &[&str]| -> Option<Vec<String>> {
+            Some(all.iter().map(|a| a.to_string()).collect())
+        };
+        assert_eq!(
+            found(&Session::default(), &both),
+            list(&["192.0.2.1", "::1"])
+        );
+        for s in [four, source("127.0.0.1")] {
+            assert_eq!(found(&s, &both), list(&["192.0.2.1"]));
+            assert_eq!(found(&s, &none), list(&["127.0.0.1"]));
+        }
+        for s in [six, source("::1")] {
+            assert_eq!(found(&s, &both), list(&["::1"]));
+            assert_eq!(found(&s, &none), list(&[]));
+        }
+    }
+    /// The query over TCP could leave from another address than -b's.
+    #[test]
+    fn a_truncated_reply_is_not_asked_again_without_the_source_address() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        // A second query would find the port closed.
+        let _tcp = std::net::TcpListener::bind(address).unwrap();
+        let session = Session {
+            port: address.port(),
+            source: Some("127.0.0.1:0".parse().unwrap()),
+            short: true,
+            ..Session::default()
+        };
+        let worker = std::thread::spawn(move || {
+            let mut packet = [0; 512];
+            let (n, client) = server.recv_from(&mut packet).unwrap();
+            // A reply (QR) that is cut short (TC).
+            packet[2] = 0x82;
+            server.send_to(&packet[..n], client).unwrap();
+        });
+        let name = Server {
+            address,
+            name: "one".into(),
+        };
+        let lookup = Lookup::default();
+        let stop = session.ask(&lookup, b"\x03one\0", "one", &[name]).err();
+        worker.join().unwrap();
+        let text = String::from_utf8(stop.expect("the lookup must stop").text).unwrap();
+        assert!(text.contains("-b is not supported over TCP"), "{text}");
+    }
     /// A server can send anything. Whatever a record holds, and wherever a
     /// message ends, dig shows it or says that it cannot.
     #[test]

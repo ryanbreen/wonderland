@@ -274,7 +274,15 @@ impl Default for Session {
     }
 }
 impl Session {
-    /// A server's addresses, of the families that -4 and -6 leave.
+    /// Whether -4, -6, and the family of the -b address allow this address.
+    pub fn family(&self, ip: IpAddr) -> bool {
+        match ip {
+            IpAddr::V4(_) => !self.v6 && self.source.is_none_or(|s| s.is_ipv4()),
+            IpAddr::V6(_) => !self.v4 && self.source.is_none_or(|s| s.is_ipv6()),
+        }
+    }
+    /// A server's addresses, of the families that may be asked. An IPv4 one
+    /// can stand alone, for `acceptable` to tell about.
     pub fn resolve(&self, name: &[u8]) -> Result<Vec<Server>> {
         let text = String::from_utf8_lossy(name);
         let bad = |why| {
@@ -300,7 +308,7 @@ impl Session {
         found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), self.port));
         let mut servers: Vec<Server> = Vec::new();
         for address in found {
-            let left_out = self.v4 && address.is_ipv6();
+            let left_out = address.is_ipv6() && !self.family(address.ip());
             if !left_out && !servers.iter().any(|s| s.address == address) {
                 servers.push(Server {
                     address,
@@ -311,7 +319,8 @@ impl Session {
         if servers.is_empty() {
             return Err(bad(b"address family not supported"));
         }
-        if self.v6 && servers.iter().any(|s| s.address.is_ipv6()) {
+        let six = servers.iter().any(|s| s.address.is_ipv6());
+        if six && !self.family(Ipv4Addr::UNSPECIFIED.into()) {
             servers.retain(|s| s.address.is_ipv6());
         }
         Ok(servers)

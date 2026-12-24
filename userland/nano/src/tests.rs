@@ -100,6 +100,113 @@ fn review_replace() {
     assert_eq!(b.data, b"dog cat dog");
 }
 
+/// vim's swap file for a document, as far as nano reads it, and text that
+/// only it has.
+fn swap_file() -> Vec<u8> {
+    let mut data = vec![0; 8192];
+    data[..9].copy_from_slice(b"b0VIM 9.1");
+    data[28..33].copy_from_slice(b"alice");
+    data[4096..4103].copy_from_slice(b"unsaved");
+    data
+}
+#[test]
+fn a_lock_file_of_another_program_is_never_replaced() {
+    let s = Scratch::new("swap");
+    let (doc, new, swap) = (
+        s.0.join("work/doc"),
+        s.0.join("work/new"),
+        s.0.join("work/.doc.swp"),
+    );
+    fs::write(&swap, swap_file()).unwrap();
+    let o = Config {
+        lock: true,
+        ..Config::default()
+    };
+    // Open the document in spite of the lock, save it, and leave.
+    let mut e = Editor::new(o.clone(), vec![Buffer::open(doc.clone(), &o).unwrap()]);
+    e.take_locks();
+    for k in [b'y', b'X', 19, 24] {
+        e.key(Key::Byte(k));
+    }
+    drop(e);
+    assert_eq!(fs::read(&doc).unwrap(), b"Xold\n");
+    assert_eq!(fs::read(&swap).unwrap(), swap_file());
+    // Save another document over it.
+    fs::write(&new, b"").unwrap();
+    let mut e = Editor::new(o.clone(), vec![Buffer::open(new, &o).unwrap()]);
+    e.take_locks();
+    e.key(Key::Byte(b'Z'));
+    e.key(Key::Byte(15));
+    e.prompt = doc.as_os_str().as_bytes().to_vec();
+    for k in [Key::Enter, Key::Byte(b'y'), Key::Byte(b'y')] {
+        e.key(k);
+    }
+    let status = e.status.take().map(|s| s.text).unwrap_or_default();
+    assert_eq!(status, b"Someone else is also editing this file");
+    drop(e);
+    assert_eq!(fs::read(&doc).unwrap(), b"Z\n");
+    assert_eq!(fs::read(&swap).unwrap(), swap_file());
+    // The lock of another nano holds nothing, and is replaced.
+    let mut old = swap_file();
+    old[2..12].copy_from_slice(b"nano 8.4\0\0");
+    fs::write(&swap, old).unwrap();
+    assert!(files::lock(&doc, "1", false).unwrap().is_none());
+    let lock = files::lock(&doc, "1", true).unwrap();
+    assert!(lock.is_some() && fs::read(&swap).unwrap().starts_with(b"b0nano 1\0"));
+}
+#[test]
+fn every_changed_buffer_is_recovered_when_one_cannot_be() {
+    let s = Scratch::new("recover");
+    let o = Config::default();
+    let changed = |path: &str| {
+        let mut b = Buffer {
+            path: s.0.join(path),
+            ..Buffer::empty()
+        };
+        b.insert(path.as_bytes());
+        b
+    };
+    let bufs = ["missing/a", "work/b", "missing/c", "work/d"].map(changed);
+    assert!(recover(&bufs, &o).is_err());
+    assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
+    assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
+}
+/// Replace every match, from the start of each line.
+fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
+    let starts = (0..=text.len()).filter(|&at| at == 0 || text[at - 1] == 10);
+    for at in starts {
+        let mut b = Buffer::empty();
+        b.data = text.to_vec();
+        b.pos = at;
+        let o = Config {
+            regex: query != b"\n",
+            ..Config::default()
+        };
+        let mut e = Editor::new(o, vec![b]);
+        for k in [
+            Key::Byte(28),
+            Key::Paste(query.to_vec()),
+            Key::Enter,
+            Key::Paste(with.to_vec()),
+            Key::Enter,
+            Key::Byte(b'a'),
+        ] {
+            e.key(k);
+        }
+        assert_eq!(e.bufs[0].data, after, "{query:?} from {at}");
+    }
+}
+#[test]
+fn replacing_every_match_ends() {
+    replace_all(b"a\nb\n", b"^", b"# ", b"# a\n# b\n");
+    replace_all(b"a\n\nb\n", b"$", b";", b"a;\n;\nb;\n");
+    replace_all(b"axb\ny\n", b"x*", b"-", b"-a-b-\n-y-\n");
+    // Empty text has no match, so the answer is typed.
+    replace_all(b"", b"^", b"#", b"a\n");
+    // A paste can put a newline into the prompt.
+    replace_all(b"a\nb\n", b"\n", b"n", b"anbn\n");
+}
+
 #[test]
 fn review_undo() {
     let mut b = Buffer::default();

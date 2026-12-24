@@ -318,6 +318,13 @@ impl Session {
                 }
                 let m = &reply.message;
                 if m.flags & 0x200 != 0 && !l.ignore && !tcp {
+                    if self.source.is_some() {
+                        return Err(Stop::new(
+                            1,
+                            "the reply is truncated, and -b is not supported over TCP \
+                             (+ignore shows the reply as it is)",
+                        ));
+                    }
                     if !self.short && l.comments {
                         say(";; Truncated, retrying in TCP mode.\n");
                     }
@@ -326,12 +333,13 @@ impl Session {
                     continue;
                 }
                 let code = m.rcode();
-                if code == 16 && l.negotiate && l.edns.is_some_and(|v| v > 0) {
+                // The server's record holds the version that it knows. Only a
+                // lower one is worth another query, so this comes to an end.
+                let version = m.opt.as_ref().map_or(0, |o| (o.ttl >> 16) as u8);
+                if code == 16 && l.negotiate && l.edns.is_some_and(|v| v > version) {
                     if l.show_bad_version {
                         self.reply(&l, &reply);
                     }
-                    // The server's record holds the version that it knows.
-                    let version = m.opt.as_ref().map_or(0, |o| (o.ttl >> 16) as u8);
                     if !self.short && l.comments {
                         say(&format!(
                             ";; BADVERS, retrying with EDNS version {version}.\n"

@@ -74,27 +74,27 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,167 cases. bcapture records the 7,277 marked
+The suites' manifests hold 8,174 cases. bcapture records the 7,284 marked
 `"source":"gnu"`, and the 890 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 7,635 rows, for 561 commands.
+The ORACLE files hold 7,642 rows, for 561 commands.
 
-- 7,530 rows name a pinned reference program:
-  - 6,972 by a container image's SHA-256 ID (`sha256:...`);
+- 7,537 rows name a pinned reference program:
+  - 6,979 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
   304 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 7,226 name the reference without a note.
+  note says why. The other 7,233 name the reference without a note.
 - 93 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 12 of 7,635 rows, in 5 commands (`colcrt`, `crond`, `dircolors`, `ed`, and `vi`),
+- 12 of 7,642 rows, in 5 commands (`colcrt`, `crond`, `dircolors`, `ed`, and `vi`),
   name the reference `none`. They are Breenix-only cases with no reference golden, so
   their goldens are not a reference's output. 12 of 12 say why after `manual:`.
 
-567 of 8,167 cases have no ORACLE row (567 of the 890 marked `manual`).
+567 of 8,174 cases have no ORACLE row (567 of the 890 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

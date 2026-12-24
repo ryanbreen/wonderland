@@ -154,6 +154,8 @@ pub(super) struct Editor {
     clicked: Option<usize>,
     /// How many buffers at the front have been checked for a lock.
     checked: usize,
+    /// The buffer that was shown before the one now being opened.
+    came_from: Option<usize>,
 }
 fn step(text: &[u8], at: usize) -> usize {
     at + text[at..].units().next().map_or(0, |u| u.width())
@@ -182,7 +184,7 @@ impl Editor {
             format: Format::Unix,
             part: Part::All,
             back_up: false,
-            convert: true,
+            convert: !o.raw,
             spot: None,
             recording: false,
             fresh: true,
@@ -208,6 +210,7 @@ impl Editor {
             macros: vec![],
             clicked: None,
             checked: 0,
+            came_from: None,
             o,
             bufs,
         };
@@ -301,34 +304,49 @@ impl Editor {
                         self.bufs[self.checked].greeting = None;
                         self.alarm(bad)
                     }
-                    None => self.lock(self.checked),
+                    None => {
+                        self.lock(self.checked, false);
+                    }
                 }
             }
             self.checked += 1
         }
+        self.came_from = None
     }
-    fn lock(&mut self, i: usize) {
+    /// Lock a buffer's file; false when another editor has it, and keeps it.
+    /// `over` replaces the lock of another nano.
+    fn lock(&mut self, i: usize, over: bool) -> bool {
         let b = &mut self.bufs[i];
         b.lock = None;
         if !self.o.lock || b.path.as_os_str().is_empty() {
-            return;
+            return true;
         }
-        match files::lock(&b.path, &self.o.version) {
-            Ok(lock) => b.lock = Some(lock),
+        match files::lock(&b.path, &self.o.version, over) {
+            Ok(lock) => {
+                b.lock = lock;
+                return b.lock.is_some();
+            }
             Err(e) => {
                 let text = format!("Error writing lock file: {}", files::plain(&e));
                 self.alarm(text)
             }
         }
+        true
     }
     fn answer_lock(&mut self, answer: u8) -> Outcome {
         self.ask = None;
-        match answer {
-            b'y' => {
-                self.lock(self.checked);
+        match (answer, self.came_from.take()) {
+            (b'y', _) => {
+                self.lock(self.checked, true);
                 self.checked += 1;
             }
-            b'n' => {
+            // The buffers that were open before stay as they are.
+            (_, Some(from)) => {
+                self.bufs.remove(self.checked);
+                self.at = from;
+                self.status = None
+            }
+            (b'n', None) => {
                 self.bufs.remove(self.checked);
                 if self.at >= self.bufs.len() {
                     self.at = self.bufs.len().saturating_sub(1)
@@ -519,7 +537,6 @@ impl Editor {
                     if moved {
                         b.syntax = syntax::choose(&o, &b.path, &b.data);
                     }
-                    self.lock(self.at);
                 } else {
                     b.format = old
                 }
@@ -529,6 +546,9 @@ impl Editor {
                     !self.o.minibar,
                     false,
                 );
+                if whole && moved && !self.lock(self.at, false) {
+                    self.alarm("Someone else is also editing this file")
+                }
                 if exit {
                     return self.close();
                 }
@@ -559,6 +579,9 @@ impl Editor {
                 self.ask = Some(Ask::Changed { exit });
                 return Outcome::Key;
             }
+        } else if self.part == Part::Selection && path.symlink_metadata().is_ok() {
+            self.ask = Some(Ask::Exists { exit });
+            return Outcome::Key;
         }
         self.save(name, exit)
     }
@@ -593,6 +616,7 @@ impl Editor {
     /// Open a buffer after the others and show it.
     fn adopt(&mut self, mut b: Buffer) {
         b.finish(&self.o);
+        self.came_from = Some(self.at);
         self.checked = self.bufs.len();
         self.bufs.push(b);
         self.at = self.bufs.len() - 1;
@@ -665,6 +689,9 @@ impl Editor {
     }
     fn answer_each(&mut self, answer: u8) {
         while let Some(Ask::Each(range, mut sweep)) = self.ask.clone() {
+            // A newline that the text needs after a replacement at its end is
+            // not searched.
+            let last = range.end == self.bufs[self.at].data.len();
             if answer != b'n' {
                 let text = self.replacement(&range);
                 let b = &mut self.bufs[self.at];
@@ -673,7 +700,7 @@ impl Editor {
                 sweep.all = answer == b'a';
                 // The places after the match move by the change in length.
                 let moved = |at: usize| (at + text.len()).saturating_sub(range.len());
-                if sweep.from >= range.end {
+                if sweep.from >= range.end && sweep.from > range.start {
                     sweep.from = moved(sweep.from)
                 }
                 sweep.end = sweep.end.map(moved);
@@ -683,20 +710,28 @@ impl Editor {
             } else {
                 self.bufs[self.at].pos = range.end;
             }
-            // An empty match moves on by one character before the next search.
+            // An empty match moves on by one character before the next search,
+            // and none counts right after the text of another match.
             let b = &self.bufs[self.at];
-            let start = if !range.is_empty() {
-                Some(b.pos)
-            } else if b.pos < b.data.len() {
-                Some(b.next())
-            } else {
+            let start = if last {
                 None
+            } else if !range.is_empty() && !self.empty_here() {
+                Some(b.pos)
+            } else {
+                Some(b.next())
             };
             self.next_replacement(start, sweep);
             if answer != b'a' {
                 break;
             }
         }
+    }
+    /// Whether the next match is an empty one at the cursor.
+    fn empty_here(&self) -> bool {
+        let b = &self.bufs[self.at];
+        self.regex
+            && b.seek(&self.query, true, self.case, b.pos, false)
+                .is_ok_and(|r| r == Some(b.pos..b.pos))
     }
     /// The replacement text, where \1 to \9 are groups of a regex.
     fn replacement(&self, range: &Range<usize>) -> Vec<u8> {
@@ -759,6 +794,7 @@ impl Editor {
             Ok(Some(r)) => {
                 b.pos = r.start;
                 b.aim = Aim::Reveal;
+                self.status = None;
                 self.o.post = true;
                 self.spot = Some(r.clone());
                 self.goal = None;
@@ -777,7 +813,11 @@ impl Editor {
             _ => PathBuf::from(OsStr::from_bytes(name)),
         };
         if self.o.multi {
-            match Buffer::open(path, &self.o) {
+            let o = Config {
+                raw: !self.convert,
+                ..self.o.clone()
+            };
+            match Buffer::open(path, &o) {
                 Ok(mut b) => {
                     if self.o.positions {
                         if let Some((r, c)) = files::position(&b.path) {
@@ -806,12 +846,16 @@ impl Editor {
             Err(e) => self.alarm(files::read_failure(&e)),
         }
     }
-    fn take_text(&mut self, mut data: Vec<u8>, kind: Kind) {
-        let format = if self.convert && !self.o.raw {
-            buffer::decode(&mut data)
+    /// Convert the line endings, unless the prompt or -N says to keep them.
+    fn decode(&self, data: &mut Vec<u8>) -> Format {
+        if self.convert {
+            buffer::decode(data)
         } else {
             Format::Unix
-        };
+        }
+    }
+    fn take_text(&mut self, mut data: Vec<u8>, kind: Kind) {
+        let format = self.decode(&mut data);
         let note = buffer::size_note(&data, format);
         let b = &mut self.bufs[self.at];
         b.mark = None;
@@ -846,7 +890,7 @@ impl Editor {
         };
         if self.o.multi {
             let mut b = Buffer::empty();
-            b.format = buffer::decode(&mut data);
+            b.format = self.decode(&mut data);
             b.greeting = Some(format!("Read {}", buffer::size_note(&data, b.format)).into());
             b.data = data;
             b.saved = None;
@@ -857,7 +901,7 @@ impl Editor {
             self.take_text(data, Kind::Insertion);
             return;
         }
-        let format = buffer::decode(&mut data);
+        let format = self.decode(&mut data);
         let note = buffer::size_note(&data, format);
         self.filter(range, &data, false);
         self.say(format!("Read {note}"))
@@ -1680,7 +1724,8 @@ impl Editor {
         let pos = if left > 0 {
             b.data.len()
         } else {
-            lay.place(spot, col - geo.margin)
+            let from = draw::first_column(&lay, &self.o, geo.width, b.pos, spot.0);
+            lay.place(spot, from + col - geo.margin)
         };
         let again = self.clicked == Some(pos) && b.pos == pos;
         self.typing = false;
@@ -2293,10 +2338,7 @@ impl Editor {
             }
             WriteOut => self.write_prompt(false),
             Save => return self.save_now(false),
-            Insert => {
-                self.convert = !o.raw;
-                self.start_prompt(Ask::Insert, vec![])
-            }
+            Insert => self.start_prompt(Ask::Insert, vec![]),
             Execute => self.start_prompt(Ask::Execute, vec![]),
             Where | WhereWas => {
                 self.backward = cmd == WhereWas;
