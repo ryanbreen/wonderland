@@ -4,7 +4,9 @@ passwd \- Change a password or inspect its status
 .SH SYNOPSIS
 .B passwd [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must verify their existing password. Administrative updates require root. New passwords contain 8 to 1024 bytes.
+Ordinary callers must verify their existing password. Administrative updates require root. An ordinary user's new password has 8 to 1024 bytes. Root may set any password of 1 to 1024 bytes.
+.PP
+The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
@@ -12,7 +14,7 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 Disable password authentication.
 .TP
 .B \-u, \-\-unlock
-Remove one password lock.
+Remove one password lock. A lock without a password behind it stays, and the exit status is 3.
 .TP
 .B \-d, \-\-delete
 Clear the stored password.
@@ -39,7 +41,7 @@ Set the grace period.
 Set the warning interval.
 .TP
 .B \-q, \-\-quiet
-Omit the success message.
+Omit the message after a change of the other fields.
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.
@@ -49,6 +51,19 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH EXIT STATUS
+.TP
+.B 3
+The lock has no password behind it.
+.TP
+.B 5
+The account files are in use.
+.TP
+.B 6
+The options are wrong.
+.TP
+.B 10
+The password was not changed.
 .SH FILES
 .TP
 .I /var/log/auth.log

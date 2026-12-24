@@ -3,7 +3,7 @@
 use super::*;
 use bu_sys::accounts::session::{self, Secret};
 use std::io::{self, Write};
-mod adduser;
+pub(super) mod adduser;
 mod batch;
 mod convert;
 pub(super) mod deluser;
@@ -12,7 +12,7 @@ mod faillog;
 mod groups;
 mod locks;
 mod logins;
-mod passwords;
+pub(crate) mod passwords;
 mod porttime;
 mod profile;
 #[cfg(test)]
@@ -203,11 +203,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             println!("Removing user {} from group {group}", shown(user));
         }
     }
-    if tool == "passwd" && !a.has("quiet") && !a.has("status") {
-        if ["lock", "unlock", "delete"].iter().any(|k| a.has(k)) {
+    if tool == "passwd" && !a.has("status") {
+        if passwords::asks(a) {
+            eprintln!("passwd: password updated successfully");
+        } else if !a.has("quiet") {
             println!("passwd: password changed.");
-        } else {
-            println!("passwd: password updated for {login}");
         }
     }
     Ok(())
@@ -237,7 +237,7 @@ pub fn renew(login: &str, old: &Secret, new: &Secret) -> Result<()> {
 fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()> {
     let row = lookup(&db.passwords, name(login.as_bytes())?)?;
     passwords::verify(&db.passwords[row][1], old)?;
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }
@@ -268,7 +268,7 @@ fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }

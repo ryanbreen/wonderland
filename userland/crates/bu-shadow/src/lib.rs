@@ -252,7 +252,7 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // adduser(8) reports as "fatal: ..." without its name.
-            if e.starts_with("fatal: ") {
+            if ["fatal: ", "warn: ", "err: "].iter().any(|p| e.starts_with(p)) {
                 eprintln!("{e}")
             } else if !e.is_empty() {
                 eprintln!("{tool}: {e}")
@@ -263,16 +263,16 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
 }
 
 fn exit_status(tool: &str, error: &str) -> u8 {
-    if tool == "adduser"
-        && error.starts_with("fatal: The user `")
-        && error.ends_with("' already exists.")
-    {
-        return 11;
+    if tool == "adduser" {
+        if let Some(status) = commands::adduser::status(error) {
+            return status;
+        }
     }
     if tool == "passwd" {
         return match error {
-            "unlock would leave a passwordless account" => 3,
+            commands::passwords::PASSWORDLESS => 3,
             "password file busy" => 5,
+            commands::passwords::UNCHANGED => 10,
             "invalid option or missing value"
             | "expected one name"
             | "invalid number"
@@ -285,6 +285,14 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         error.starts_with(kind) && error.ends_with(tail) && error.contains(" '")
     };
     match error {
+        _ if tool == "chpasswd" && error.starts_with("line ") => 1,
+        _ if error.starts_with("unsupported crypt method: ") => 2,
+        _ if tool == "gpasswd"
+            && (error.contains("' is not a member of '")
+                || error.ends_with("' does not exist in /etc/group")) =>
+        {
+            3
+        }
         "invalid option or missing value"
         | "expected one name"
         | "incompatible options"

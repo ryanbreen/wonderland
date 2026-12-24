@@ -114,7 +114,12 @@ impl Edit<'_> {
         let old = self.old.kept.get(file);
         let known = |line: &Vec<u8>| old.is_some_and(|old| old.iter().any(|(_, own)| own == line));
         if let Some((_, line)) = kept.iter().find(|(_, line)| !known(line)) {
-            return Err(format!("invalid {file} entry '{}'", shown(line)));
+            // The line itself may hold a hash.
+            let at = bytes.split(|b| *b == b'\n').position(|own| own == line);
+            return Err(format!(
+                "invalid {file} entry on line {}",
+                at.map_or(0, |at| at + 1)
+            ));
         }
         *table(db, file) = rows;
         db.kept.insert(file, kept);

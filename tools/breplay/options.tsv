@@ -355,7 +355,7 @@ newgrp	@group	@group
 sg	-c	-c:,--command:
 vipw	-s	-s,--shadow -p,--passwd -g,--group -q,--quiet
 vigr	-s	-s,--shadow -p,--passwd -g,--group -q,--quiet
-adduser	--system --group --home --shell --disabled-password	--system --group --home: --shell: --disabled-password
+adduser	--system --group --home --shell --disabled-password --gecos	--system --group --home: --shell: --disabled-password --disabled-login --gecos:,--comment: --no-create-home --ingroup: --uid: --gid: --firstuid: --lastuid: --firstgid: --lastgid: --allow-bad-names,--force-badname --allow-all-names --add-extra-groups --encrypt-home --conf: --quiet --verbose --debug
 agetty,getty	-L -a -8 -J	-8,--8bits -a:,--autologin: -c,--noreset -E,--remote -f:,--issue-file: --show-issue -h,--flow-control -H:,--host: -i,--noissue -I:,--init-string: -J,--noclear -l:,--login-program: -L?,--local-line? -m,--extract-baud --list-speeds -n,--skip-login -N,--nonewline -o:,--login-options: -p,--login-pause -r:,--chroot: -R,--hangup -s,--keep-baud -t:,--timeout: -U,--detect-case -w,--wait-cr --nohints --nohostname --long-hostname --erase-chars: --kill-chars: --nologin-message: --chdir: --delay: --nice: --reload
 login	-p -f -h	-p -f -h: -H -s:,--shell: --help -V,--version
 su	-l -c -s -m	-l,--login -c:,--command: -s:,--shell: -m,-p,--preserve-environment -f,--fast -g:,--group: -G:,--supp-group: -P,--pty --session-command: -w:,--whitelist-environment: -T,--no-pty -h,--help -V,--version

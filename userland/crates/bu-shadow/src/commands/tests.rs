@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
-    let field = passwords::confirmed(&secret, &secret).unwrap();
+    let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
+    let field = passwords::new_password_from(8, &mut ask).unwrap();
     assert!(field.starts_with(b"$6$rounds=500000$"));
 }
 
