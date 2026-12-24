@@ -56,6 +56,24 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
             }
         }
     }
+    if program == "dig" {
+        // How long a reply took, where a line ends with it.
+        for text in &mut lines {
+            let ends: [&[u8]; 2] = [b" ms\n", b" ms.\n"];
+            let ends = ends.iter().find(|e| text.ends_with(e));
+            if let Some(end) = ends {
+                let end = text.len() - end.len();
+                let count = text[..end]
+                    .iter()
+                    .rev()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
+                if count > 0 && text[..end - count].ends_with(b" in ") {
+                    text.splice(end - count..end, *b"{time}");
+                }
+            }
+        }
+    }
     let mut out = lines.concat();
     if (program, id) == ("ls", "hyperlink") {
         let scheme = b"file://";
@@ -116,6 +134,12 @@ mod tests {
                 "tcp-info",
                 "\t cubic lastsnd:1012 lastack:9\n".into(),
                 "\t cubic lastsnd:{time} lastack:{time}\n".into(),
+            ),
+            (
+                "dig",
+                "trace",
+                "MX 5 . from server ::1 in 12 ms.\n;; Received 5 bytes in 0 ms\n".into(),
+                "MX 5 . from server ::1 in {time} ms.\n;; Received 5 bytes in {time} ms\n".into(),
             ),
             // Every other case keeps its bytes.
             ("ls", "sizes", "12 f2\n".into(), "12 f2\n".into()),

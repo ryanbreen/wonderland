@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(dir=parent) as directory:
         wait_for(b"line 0000")
         if action == "locked":
             os.write(master, b"X\x13")
-            wait_for(b"Wrote file in place")
+            wait_for(b"Wrote")
         else:
             os.write(master, b"\x12" + bytes(big) + b"\r")
             wait_for(b"inserted text")

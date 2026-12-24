@@ -1,0 +1,13 @@
+;; communications error to {loopback}#49461: timed out
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 7
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+;lost.test.			IN	A
+
+;; AUTHORITY SECTION:
+test.			300	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+

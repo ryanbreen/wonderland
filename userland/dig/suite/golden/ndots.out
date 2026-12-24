@@ -1,0 +1,2 @@
+;_dns._udp.test.			IN	SRV
+_dns._udp.test.		3600	IN	SRV	0 5 53 ns1.test.

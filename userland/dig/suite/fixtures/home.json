@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": ".digrc",
+      "kind": "file",
+      "text": "+noall +answer\n"
+    }
+  ]
+}
