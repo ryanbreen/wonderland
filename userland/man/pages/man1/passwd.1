@@ -49,5 +49,9 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH FILES
+.TP
+.I /var/log/auth.log
+One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, passwd warns, and its exit status is still that of the change.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

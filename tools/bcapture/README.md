@@ -82,6 +82,7 @@ For output files, use the [tree field](https://github.com/ryanbreen/breenix/blob
 which the guide of Breenix's own test runner describes.
 The static tree helper runs in the same disposable tmpfs as the reference.
 It appends the tree and its little-endian byte length to the stdout pipe.
+A case with steps can have a tree too: the helper then runs the terminal driver.
 bcapture separates the streams before checking sizes or writing goldens.
 Both sides use the same bu-case recorder, including for non-UTF-8 paths.
 

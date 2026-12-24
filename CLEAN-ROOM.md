@@ -74,28 +74,28 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,400 cases. bcapture records the 7,508 marked
-`"source":"gnu"`, and the 892 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 8,588 cases. bcapture records the 7,692 marked
+`"source":"gnu"`, and the 896 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 7,864 rows, for 561 commands.
+The ORACLE files hold 8,052 rows, for 561 commands.
 
-- 7,748 rows name a pinned reference program:
-  - 7,190 by a container image's SHA-256 ID (`sha256:...`);
+- 7,937 rows name a pinned reference program:
+  - 7,379 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
-  299 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 7,449 name the reference without a note.
+  304 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 7,633 name the reference without a note.
 - 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 15 of 7,864 rows, in 7 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, `vi`,
-  and `zip`), name the reference `none`. They are Breenix-only cases with no reference
-  golden, so their goldens are not a reference's output. 15 of 15 say why after
+- 14 of 8,052 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+  `zip`), name the reference `none`. They are Breenix-only cases with no reference
+  golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-571 of 8,400 cases have no ORACLE row (571 of the 892 marked `manual`).
+571 of 8,588 cases have no ORACLE row (571 of the 896 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code
