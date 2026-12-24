@@ -3311,6 +3311,7 @@ dependencies = [
  "bu-flate",
  "bu-io",
  "bu-locale",
+ "bu-lzw",
  "bu-magic",
  "bu-mount",
  "bu-opt",

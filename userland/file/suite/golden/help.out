@@ -1,12 +1,13 @@
 Usage: file [OPTION]... FILE...
 Say what each FILE holds. - reads standard input.
   -v, --version               Print the release.
-  -z, --uncompress            Look inside gzip, bzip2, xz, and ZIP files.
+  -z, --uncompress            Look inside gzip, compress, bzip2, lzip, LZMA, xz,
+                              zlib, Zstandard, and ZIP files.
   -Z, --uncompress-noreport   Look inside, and leave the compression out.
   -b, --brief                 Leave out the file names.
-  -e, --exclude TEST          Skip a test: ascii, compress, elf, encoding, soft,
-                              tar, or text. apptype, cdf, csv, json, simh, and
-                              tokens are accepted.
+  -e, --exclude TEST          Skip a test: ascii, cdf, compress, csv, elf,
+                              encoding, json, soft, tar, or text. apptype, simh,
+                              and tokens are accepted, and we have no such test.
       --exclude-quiet TEST    The same, and ignore an unknown name.
   -f, --files-from LIST       Read file names from LIST, one per line.
   -F, --separator TEXT        Print TEXT after the file name instead of a colon.

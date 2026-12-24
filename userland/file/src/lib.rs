@@ -16,12 +16,13 @@ use std::{
 const HELP: &str = "Usage: file [OPTION]... FILE...
 Say what each FILE holds. - reads standard input.
   -v, --version               Print the release.
-  -z, --uncompress            Look inside gzip, bzip2, xz, and ZIP files.
+  -z, --uncompress            Look inside gzip, compress, bzip2, lzip, LZMA, xz,
+                              zlib, Zstandard, and ZIP files.
   -Z, --uncompress-noreport   Look inside, and leave the compression out.
   -b, --brief                 Leave out the file names.
-  -e, --exclude TEST          Skip a test: ascii, compress, elf, encoding, soft,
-                              tar, or text. apptype, cdf, csv, json, simh, and
-                              tokens are accepted.
+  -e, --exclude TEST          Skip a test: ascii, cdf, compress, csv, elf,
+                              encoding, json, soft, tar, or text. apptype, simh,
+                              and tokens are accepted, and we have no such test.
       --exclude-quiet TEST    The same, and ignore an unknown name.
   -f, --files-from LIST       Read file names from LIST, one per line.
   -F, --separator TEXT        Print TEXT after the file name instead of a colon.
@@ -250,7 +251,10 @@ impl Settings {
             "mime-encoding" => self.charset = true,
             "apple" => self.apple = true,
             "extension" => self.extension = true,
-            "keep-going" => self.keep_going = true,
+            "keep-going" => {
+                self.keep_going = true;
+                self.tests.all = true;
+            }
             "dereference" => self.follow = true,
             "no-dereference" => self.follow = false,
             "no-buffer" => self.flush = true,
@@ -291,7 +295,10 @@ impl Settings {
             b"encoding" => self.tests.encoding = false,
             b"soft" => self.tests.formats = false,
             b"tar" => self.tests.tar = false,
-            b"apptype" | b"cdf" | b"csv" | b"json" | b"simh" | b"tokens" => {}
+            b"cdf" => self.tests.compound = false,
+            b"csv" => self.tests.csv = false,
+            b"json" => self.tests.json = false,
+            b"apptype" | b"simh" | b"tokens" => {}
             _ => return false,
         }
         true

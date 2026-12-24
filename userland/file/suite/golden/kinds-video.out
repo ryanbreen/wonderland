@@ -1,0 +1,25 @@
+a.3gp:  ISO Media, MPEG v4 system, 3GPP
+a.dv:   DIF (DVCPRO) movie file (NTSC)
+a.flv:  Macromedia Flash Video
+a.gif:  GIF image data, version 89a, 320 x 240
+a.h264: JVT NAL sequence, H.264 video @ L 12
+a.m1v:  MPEG sequence, v1, progressive Y'CbCr 4:2:0 video, 320x240, 4:3, 25 fps
+a.m2ts: BDAV MPEG-2 Transport Stream (M2TS)
+a.m2v:  MPEG sequence, v2, MP@ML progressive Y'CbCr 4:2:0 video, 320x240, 25 fps
+a.m4v:  ISO Media, Apple iTunes Video (.M4V) Video
+a.mkv:  Matroska data
+a.mov:  ISO Media, Apple QuickTime movie, Apple QuickTime (.MOV/QT)
+a.mp4:  ISO Media, MP4 Base Media v1 [ISO 14496-12:2003]
+a.mpg:  MPEG sequence, v1, system multiplex
+a.mxf:  Material exchange container format
+a.nut:  NUT multimedia container
+a.ogv:  Ogg data, Theora video
+a.rm:   RealMedia file
+a.swf:  Macromedia Flash data, version 6
+a.ts:   MPEG transport stream data
+a.vob:  MPEG sequence, v2, program multiplex
+a.webm: WebM
+a.wmv:  Microsoft ASF
+b.avi:  RIFF (little-endian) data, AVI, 320 x 240, 10.00 fps, video: Motion JPEG
+b.mp4:  ISO Media, MP4 v2 [ISO 14496-14]
+c.avi:  RIFF (little-endian) data, AVI, 320 x 240, 10.00 fps, video: XviD
