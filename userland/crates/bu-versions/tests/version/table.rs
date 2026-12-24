@@ -25,6 +25,7 @@ const COMMANDS: &[Row] = &[
     ("base64", "base64", portable!(::base64::main)),
     ("basename", "basename", portable!(::basename::main)),
     ("basenc", "basenc", portable!(::basenc::main)),
+    ("bash", "bash", portable!(::bash::main)),
     ("battery", "battery", native!(::battery::main)),
     ("bc", "bc", portable!(::bc::main)),
     ("beep", "beep", portable!(::beep::main)),

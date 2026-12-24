@@ -107,7 +107,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | sed | stat for mode and permissions |
 | tar | cat for command, child-ignore, and child-reset, ln for check-link, gzip for filter, and lzop for lzop |
 | vi, ex | tr |
-| psh | cat, env, kill, and sleep |
+| bash, psh | cat, env, kill, and sleep |
 | watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |

@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **584 commands.** 583 stand in for programs from 87 existing packages, and the other
+- **585 commands.** 584 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **513,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -69,6 +69,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | `psh` |
+| **GNU Bash** | 1 | `bash` |
 | **Vim** | 4 | `ex vi view xxd` |
 | **GNU nano** | 2 | `nano rnano` |
 | **GNU ed** | 2 | `ed red` |
@@ -154,6 +155,11 @@ Some of these names are large programs in their own right:
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
+- **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
+  name references, every parameter expansion, `[[ ]]` with regular expressions, extended
+  patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
+  `RETURN`. At a prompt it has no line editing as in the original, no history file, no
+  completion, and no `~/.bashrc`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended

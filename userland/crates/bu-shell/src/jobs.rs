@@ -1159,6 +1159,11 @@ pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    if shell.bash {
+        if let Err(status) = letters(shell, args, b"", "[id ...]") {
+            return Ok(status);
+        }
+    }
     let args = operands(args);
     if args.len() == 1 {
         shell.jobs.disown();

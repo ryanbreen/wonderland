@@ -92,7 +92,7 @@ def row(name, families):
     implementation = (library_file if library_file.exists() else source_dir / "main.rs").read_text()
     if "bu_ext2::admin" in implementation or "bu_fat::admin" in implementation:
         policy = "Default"
-    elif "bu_sys::restore_sigpipe()" in implementation:
+    elif "bu_sys::restore_sigpipe()" in implementation or "bu_shell::main(" in implementation:
         policy = "Inherit"
     elif family == "tset" or (family not in DEFERRED and "bu_sys::default_sigpipe()" in implementation):
         policy = "Default"

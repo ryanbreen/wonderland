@@ -25,6 +25,7 @@ const COMMANDS: &[Command] = &[
     ("base64", "basenc", Pipe::Ignore, base64::main),
     ("basename", "basename", Pipe::Default, basename::main),
     ("basenc", "basenc", Pipe::Ignore, basenc::main),
+    ("bash", "bash", Pipe::Inherit, bash::main),
     ("bc", "bc", Pipe::Default, bc::main),
     ("beep", "beep", Pipe::Ignore, beep::main),
     ("bits", "bits", Pipe::Inherit, bits::main),

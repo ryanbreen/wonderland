@@ -8,7 +8,7 @@ package	adduser	adduser	3.152	addgroup adduser delgroup deluser
 package	adjtimex	adjtimex	1.29-12	adjtimex
 package	anacron	anacron	2.3-43	anacron
 package	attr	attr	1:2.5.2-3	attr getfattr setfattr
-package	GNU Bash	bash	5.2.37-2+b10	
+package	GNU Bash	bash	5.2.37-2+b10	bash
 package	GNU bc	bc	1.07.1-4+b1	bc
 package	beep	beep	1.4.9-1.1+b1	beep
 package	BIND 9	bind9-dnsutils	1:9.20.30-1~deb13u1	dig nslookup

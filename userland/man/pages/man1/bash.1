@@ -1,0 +1,407 @@
+.TH BASH 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+bash \- run shell commands in the language of bash
+.SH SYNOPSIS
+.B bash
+.RI [ option ]...
+.RI [ script " [" argument ]...]
+.br
+.B bash
+.RI [ option ]...
+.BI \-c " commands"
+.RI [ name " [" argument ]...]
+.br
+.B bash
+.RI [ option ]...
+.B \-s
+.RI [ argument ]...
+.SH DESCRIPTION
+A shell with the language of GNU Bash 5.2.37, for scripts, for the string of
+.BR \-c ,
+and for standard input. It has all of
+.BR psh (1),
+the POSIX shell that it shares its engine with, and what is described here.
+.PP
+Its prompt is plain, and has no line editing as in bash: see LIMITS.
+.B "set \-o vi"
+edits a line as POSIX describes.
+.SH OPTIONS
+Long options come before the others.
+.TP
+.B \-c
+Run the commands in the first operand. The next operand becomes $0, and
+the rest become $1, $2, and so on.
+.TP
+.B \-i
+Prompt, and go on after an error in a command.
+.TP
+.BR \-l ", " \-\-login
+Start as a login shell. Run /etc/profile, and then the first of .bash_profile,
+\&.bash_login, and .profile in the home directory. A name that begins with a
+hyphen does the same. With
+.BR \-\-posix ,
+no file is read.
+.TP
+.B \-s
+Read commands from standard input, and use the operands as $1, $2, and
+so on.
+.TP
+.BI \-O " NAME"
+Turn on an option of
+.BR shopt .
+.B +O
+turns it off. Without a name, list the options.
+.TP
+.BI \-o " NAME"
+Turn on an option of
+.BR set .
+.B +o
+turns it off.
+.TP
+.B \-\-noediting
+Do not edit lines with the keys of bash, which this shell never does.
+.TP
+.B \-\-noprofile
+Do not read the files of a login shell.
+.TP
+.B \-\-norc
+Do not read .bashrc, which this shell never does.
+.TP
+.B \-\-posix
+Follow POSIX where bash differs from it. The environment variable
+.B POSIXLY_CORRECT
+and the name sh do the same.
+.TP
+.BR \-v ", " \-\-verbose
+Show the input as it is read.
+.TP
+.B \-\-help
+Show a guide to the options.
+.TP
+.B \-\-version
+Show the version of this program, and the version of bash whose language it
+has. The variables
+.B BASH_VERSION
+and
+.B BASH_VERSINFO
+have the second one, for scripts that ask.
+.PP
+The letters of
+.B set
+work here too. Besides those of
+.BR psh (1),
+they are
+.B \-B
+for brace expansion, which is on from the start,
+.B \-E
+.RB ( errtrace )
+and
+.B \-T
+.RB ( functrace )
+to give functions and subshells the traps for ERR, and for DEBUG and RETURN,
+.B \-P
+.RB ( physical )
+to resolve symbolic links in
+.B cd
+and
+.BR pwd ,
+and
+.B \-t
+.RB ( onecmd )
+to end after one command.
+.SH VARIABLES
+.TP
+.BR NAME=(...) ", " NAME[SUBSCRIPT]=VALUE
+An indexed array, whose subscripts are arithmetic. With
+.BR "declare \-A" ,
+the subscripts are text. ${NAME[@]} is all values, ${!NAME[@]} all
+subscripts, and ${#NAME[@]} their number. A negative subscript counts from
+the end.
+.TP
+.B NAME+=VALUE
+Add to the end of the text or array, or to the number of an integer.
+.TP
+.BR "declare \-aAcgiIlnrtux" ", " "typeset" ", " "local" ", " "readonly" ", " "export"
+Set attributes: array, associative array, capitalized, integer, lowercase, reference to
+another name, read only, trace, uppercase, and exported. A plus sign takes one
+off.
+.B \-g
+is for the global variable,
+.B \-I
+takes the value of an outer function,
+.B \-p
+shows, and
+.B \-f
+and
+.B \-F
+show functions.
+.PP
+The shell sets
+.BR BASH ", " BASHOPTS ", " BASHPID ", " BASH_ALIASES ", " BASH_ARGV0 ,
+.BR BASH_CMDS ,
+.BR BASH_COMMAND ", " BASH_EXECUTION_STRING ", " BASH_LINENO ", " BASH_REMATCH ,
+.BR BASH_SOURCE ", " BASH_SUBSHELL ", " BASH_VERSINFO ", " BASH_VERSION ,
+.BR COPROC ", " EPOCHREALTIME ", " EPOCHSECONDS ", " EUID ", " FUNCNAME ,
+.BR GROUPS ", " HOSTNAME ", " HOSTTYPE ", " LINENO ", " MACHTYPE ", " MAPFILE ,
+.BR OLDPWD ", " OPTARG ", " OPTIND ", " OSTYPE ", " PIPESTATUS ", " PPID ", " PWD ,
+.BR RANDOM ", " REPLY ", " SECONDS ", " SHELLOPTS ", " SHLVL ", " SRANDOM ,
+and
+.BR UID .
+It uses
+.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " EXECIGNORE ", " FUNCNEST ,
+.BR GLOBIGNORE ", " HOME ", " IFS ", " OPTERR ", " PATH ", " POSIXLY_CORRECT ,
+.BR PS0 ", " PS1 ", " PS2 ", " PS3 ", " PS4 ", " TIMEFORMAT ,
+and
+.BR TMOUT .
+.SH EXPANSIONS
+.TP
+.BR a{b,c}d ", " {1..9..2} ", " {a..e}
+Make a word for each choice or each step.
+.TP
+.BR ${NAME:OFFSET:LENGTH}
+A part of the text, or of an array or the parameters.
+.TP
+.BR ${NAME/PATTERN/TEXT} ", " ${NAME//PATTERN/TEXT}
+Replace the first match, or each one. # and % before the pattern bind it to the
+start and the end. An & in the text is what matched.
+.TP
+.BR ${NAME^} ", " ${NAME^^} ", " ${NAME,} ", " ${NAME,,}
+Change the first letter or all letters to uppercase or lowercase, where a
+pattern after the operator matches.
+.TP
+.BR ${!NAME} ", " ${!PREFIX*} ", " ${!PREFIX@}
+The variable whose name is the value of NAME, and all names that start with
+PREFIX.
+.TP
+.BR ${NAME@OPERATOR}
+Q quotes the value, E expands backslashes, P expands it as a prompt, A gives a
+command that sets it, a its attributes, K and k its subscripts and values, U
+uppercase, u an uppercase first letter, and L lowercase.
+.TP
+.BR $'TEXT' ", " $\(dqTEXT\(dq
+Text with backslash escapes such as \en, \ex41, and \eu00e9, and text for
+translation, which is as it is here.
+.TP
+.BR <(COMMANDS) ", " >(COMMANDS)
+The name of a file that reads from the commands or writes to them.
+.TP
+.BR ~+ ", " ~\-
+.B PWD
+and
+.BR OLDPWD .
+.PP
+Pathname patterns are those of
+.BR psh (1).
+After
+.BR "shopt \-s extglob" ,
+the forms ?(A|B), *(A|B), +(A|B), @(A|B), and !(A|B) work everywhere, not only
+in [[ ]]. After
+.BR "shopt \-s globstar" ,
+** matches folders at any depth.
+.SH COMMANDS
+.TP
+.B (( EXPRESSION ))
+Gives 0 if the arithmetic is not zero. Arithmetic has every operator of C,
+assignments, ** for powers, and numbers such as 16#ff.
+.TP
+.B for (( START; CONDITION; STEP )); do ...; done
+Count.
+.TP
+.B select NAME in WORDS; do ...; done
+Show a menu, and run the commands for each choice that is read.
+.TP
+.B [[ CONDITION ]]
+As in
+.BR psh (1).
+.B \-v
+also takes NAME[SUBSCRIPT],
+.B \-R
+asks for a reference, and
+.B BASH_REMATCH
+is an array.
+.TP
+.B function NAME { ...; }
+The same as NAME() { ...; }.
+.TP
+.B coproc [NAME] COMMAND
+Run a command whose input and output are pipes, in NAME[1] and NAME[0].
+.TP
+.B time [\-p] PIPELINE
+Show how long it took, in the form of
+.BR TIMEFORMAT .
+.PP
+In a
+.BR case ,
+;& goes on with the next commands, and ;;& with the next pattern.
+.SH REDIRECTIONS
+.TP
+.BR "<<< WORD"
+The word as input, with a newline.
+.TP
+.BR "&> FILE" ", " "&>> FILE" ", " "|&"
+Standard output and standard error together, to a file or a pipe.
+.TP
+.BR {NAME}>FILE
+A free descriptor, whose number NAME gets. {NAME}>&\- closes it.
+.TP
+.BR "N>&M\-"
+Move a descriptor.
+.SH BUILT-IN COMMANDS
+Those of
+.BR psh (1),
+and
+.BR builtin ", " caller ", " declare ", " let ", " mapfile ", " readarray ,
+.BR shopt ,
+and
+.BR typeset .
+An error in a special one does not end a script, except with
+.BR \-\-posix .
+.TP
+.B mapfile [\-d D] [\-n N] [\-O N] [\-s N] [\-t] [\-u N] [\-C COMMAND] [\-c N] [ARRAY]
+Read lines into an array.
+.B readarray
+is the same.
+.TP
+.B printf [\-v NAME] FORMAT [ARGUMENT]...
+.B \-v
+puts the text into a variable. %(FORMAT)T is a time as
+.BR date (1)
+writes it: \-1 is now, and \-2 the start of the shell.
+.TP
+.B read [\-ers] [\-a ARRAY] [\-d D] [\-i TEXT] [\-n N] [\-N N] [\-p TEXT] [\-t TIME] [\-u N]
+.B \-a
+reads the words into an array, and
+.B \-N
+reads exactly that many characters. The others are as in
+.BR psh (1).
+.TP
+.B shopt [\-pqsu] [\-o] [NAME]...
+Show the options, or turn them on or off. These have an effect:
+.BR cdable_vars ", " checkhash ", " dotglob ", " execfail ,
+.BR expand_aliases ", " extglob ", " failglob ", " globstar ,
+.BR inherit_errexit ", " lastpipe ", " localvar_inherit ", " localvar_unset ,
+.BR nocaseglob ", " nocasematch ", " nullglob ", " patsub_replacement ,
+.BR promptvars ", " shift_verbose ", " sourcepath ,
+and
+.BR xpg_echo .
+.TP
+.B trap ACTION CONDITION...
+Besides signals and
+.BR EXIT ,
+.B DEBUG
+comes before each command,
+.B ERR
+after one that fails where
+.B "set \-e"
+would end the shell, and
+.B RETURN
+after a function or a file of
+.BR source .
+.TP
+.B type [\-afptP] NAME...
+Say what a name is.
+.PP
+.B "export \-f"
+gives a function to the bash commands that the shell starts. A shell takes a
+function from its environment only if the text is that one function.
+.SH LIMITS
+These parts of bash are not there. An option that is not there gives an error,
+and a command that is not there is not found.
+.PP
+At a prompt: line editing with the keys of Emacs and
+.BR bind ,
+the command
+.BR history ,
+a history file, and ! for the history (only
+.B fc
+reads it, and it is in memory), completion with
+.BR complete ", " compgen ,
+and
+.BR compopt ,
+and the files .bashrc and .bash_logout, with
+.B \-\-rcfile
+and
+.BR \-\-init\-file .
+.B "read \-e"
+fails on a terminal. The options of
+.B shopt
+for a prompt can be set in a script, where they have no effect, but not at a
+prompt.
+.PP
+Commands:
+.BR dirs ", " disown ", " enable ", " help ", " logout ", " popd ", " pushd ,
+and
+.BR suspend .
+.PP
+Options:
+.BR "wait \-f" ", " \-n ,
+and
+.BR \-p ;
+.BR "jobs \-x" ;
+.BR "cd \-@" ;
+.BR "set \-H" ", " \-k ,
+and
+.BR \-p ;
+the options of
+.B ulimit
+that
+.B "ulimit \-a"
+does not list; the
+.B shopt
+options
+.BR assoc_expand_once ,
+those that begin with
+.BR compat ,
+.BR extdebug ", " gnu_errfmt ", " noexpand_translation ,
+and
+.BR varredir_close ;
+and, when bash starts,
+.BR \-D ", " \-p ", " \-r ", " \-\-debugger ", " \-\-dump\-strings ,
+.BR \-\-dump\-po\-strings ,
+and
+.BR \-\-restricted .
+.PP
+Variables:
+.BR BASH_ARGC ", " BASH_ARGV ", " BASH_COMPAT ", " BASH_LOADABLES_PATH ,
+.B DIRSTACK
+with ~N, and those of the history and of completion.
+.PP
+Different from bash:
+.IP \(bu 2
+.B RANDOM
+gives other numbers for the same seed.
+.IP \(bu 2
+An associative array lists its subscripts in the order in which they came.
+.IP \(bu 2
+.B "declare \-f"
+shows a command substitution as it was written.
+.IP \(bu 2
+.B "set +B"
+counts from the next line.
+.IP \(bu 2
+Several coprocesses can run at once without a warning.
+.IP \(bu 2
+Text that names a subscript, as in
+.BR "read 'a[$(date)]'" ,
+does not run commands.
+.SH EXIT STATUS
+As in
+.BR psh (1).
+An unset parameter after
+.B "set \-u"
+ends the shell with 1, or with 127 for
+.BR \-c .
+.SH EXAMPLE
+Count the words of a file.
+.EX
+bash \-c 'declare \-A n
+while read \-ra words; do
+    for w in "${words[@],,}"; do ((++n[$w])); done
+done
+for w in "${!n[@]}"; do echo "${n[$w]} $w"; done' <README.md | sort \-n
+.EE
+.SH SEE ALSO
+.BR env (1),
+.BR printf (1),
+.BR psh (1),
+.BR test (1)

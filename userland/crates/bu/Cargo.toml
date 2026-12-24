@@ -197,6 +197,7 @@ base32 = { path = "../../base32" }
 base64 = { path = "../../base64" }
 basename = { path = "../../basename" }
 basenc = { path = "../../basenc" }
+bash = { path = "../../bash" }
 bc = { path = "../../bc" }
 bracket = { path = "../../bracket" }
 bunzip2 = { path = "../../bunzip2" }
