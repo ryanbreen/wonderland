@@ -1,0 +1,5 @@
+DN: cn=one
+	cn: one
+
+
+ldap 000 22 0 1 GET 0 56

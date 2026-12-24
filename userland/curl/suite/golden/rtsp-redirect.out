@@ -1,0 +1,13 @@
+HTTP/1.1 302 Found
+Location: rtsp://{loopback}:29484/film
+Content-Length: 0
+Connection: close
+
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: x
+Content-Type: application/sdp
+Content-Length: 13
+

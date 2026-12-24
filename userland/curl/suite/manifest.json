@@ -4260,6 +4260,954 @@
       }
     },
     {
+      "id": "mqtt-topics",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/a/b",
+        "mqtt://127.0.0.1:29483/a%2Fb%20c?q",
+        "mqtt://127.0.0.1:29483/large",
+        "-o",
+        "-",
+        "-o",
+        "-",
+        "-o",
+        "large"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "large"
+      ]
+    },
+    {
+      "id": "mqtt-publish",
+      "argv": [
+        "--no-progress-meter",
+        "-d",
+        "hello",
+        "-u",
+        "ann:pw",
+        "mqtt://127.0.0.1:29483/news",
+        "--next",
+        "--no-progress-meter",
+        "--data-binary",
+        "a=b&c",
+        "mqtt://127.0.0.1:29483/x%2Fy",
+        "--next",
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-login",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://ann:pw@127.0.0.1:29483/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-login-control",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://ann:p%0aw@127.0.0.1:29483/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:no",
+        "mqtt://127.0.0.1:29483/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-options",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "-X",
+        "PUT",
+        "-G",
+        "-d",
+        "x",
+        "-C",
+        "2",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "mqtt://127.0.0.1:29483/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-range",
+      "argv": [
+        "--no-progress-meter",
+        "-r",
+        "1-2",
+        "--limit-rate",
+        "1",
+        "mqtt://127.0.0.1:29483/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-topicless",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-no",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/no"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-cut",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-gone",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://127.0.0.1:29483/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "1000",
+        "mqtt://127.0.0.1:29483/large"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "mqtt://127.0.0.1:29483/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "mqtt-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-L",
+        "--proto-redir",
+        "=mqtt",
+        "-u",
+        "ann:no",
+        "http://127.0.0.1:29483/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-asks",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-i",
+        "rtsp://127.0.0.1:29484/film",
+        "-o",
+        "film",
+        "-D",
+        "heads",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "film",
+        "heads"
+      ]
+    },
+    {
+      "id": "rtsp-options",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-I",
+        "-u",
+        "ann:pw",
+        "-r",
+        "10-20",
+        "-e",
+        "http://a.test/",
+        "-X",
+        "PLAY",
+        "-H",
+        "X-One: 1",
+        "-H",
+        "X-Two;",
+        "-H",
+        "Accept: application/sdp",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-data",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-i",
+        "-d",
+        "v=0",
+        "--oauth2-bearer",
+        "tok",
+        "-b",
+        "a=b",
+        "--compressed",
+        "rtsp://127.0.0.1:29484/film",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-i",
+        "--json",
+        "{}",
+        "rtsp://127.0.0.1:29484/film",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "",
+        "-i",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-digest",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "ask",
+        "-i",
+        "--digest",
+        "-u",
+        "ann:pw",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-login-control",
+      "argv": [
+        "--no-progress-meter",
+        "rtsp://ann%1f:pw@127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-anyauth",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "ask",
+        "-i",
+        "--anyauth",
+        "-u",
+        "ann:pw",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "ask",
+        "-i",
+        "-u",
+        "ann:pw",
+        "rtsp://127.0.0.1:29484/film",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-i",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-media",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "media",
+        "-i",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-missing",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "missing",
+        "rtsp://127.0.0.1:29484/film",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "missing",
+        "-f",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-missing-body",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "missing",
+        "--fail-with-body",
+        "-i",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-other",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "other",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-none",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "none",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-later",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "later",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-mute",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "mute",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-own-number",
+      "argv": [
+        "--no-progress-meter",
+        "-H",
+        "CSeq: 4",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-own-session",
+      "argv": [
+        "--no-progress-meter",
+        "-H",
+        "Session: 4",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-resume",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-C",
+        "5",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-large",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "--max-filesize",
+        "5",
+        "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-L",
+        "--proto-redir",
+        "=rtsp",
+        "-i",
+        "-u",
+        "ann:pw",
+        "-H",
+        "Authorization: Basic secret",
+        "http://127.0.0.1:29484/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-search",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/cn=a%2Cdc=test?cn,,a%2cb?SUB?(%26(a=*b\\2a*c)(|(!%20(b>=1))(c<=2)%20(d~=3))(e=*)(f;x:dn:1.2.3:=g)(:dn:h:=\\28)(i=a%20b))?x=1",
+        "ldap://127.0.0.1:29485/b??one?j=k",
+        "ldap://127.0.0.1:29485/?*,+??",
+        "ldap://127.0.0.1:29485/told#x",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-forms",
+      "argv": [
+        "--no-progress-meter",
+        "-B",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/forms"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-filters",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b)c",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(!(a=b)(c=d))",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=**)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=\\zz)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a_b=c)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(:=b)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a>=*)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b(c)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(&)"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-scope",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a??two"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-extensions",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a????,",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a????x?y",
+        "--next",
+        "--no-progress-meter",
+        "ldap://ann:pw@127.0.0.1:29485/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-login",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "ann:no",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "busy:pw",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-cram",
+      "argv": [
+        "--no-progress-meter",
+        "--login-options",
+        "AUTH=CRAM-MD5",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-sasl-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "ann:no",
+        "--anyauth",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "--digest",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "--login-options",
+        "PLAIN",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "--cacert",
+        "none.pem",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-tls-denied",
+      "argv": [
+        "--no-progress-meter",
+        "--ssl",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-none",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a",
+        "ldap://127.0.0.1:29485/none",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-some",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/some"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-cut",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-away",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/away"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-broken",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/broken"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-elsewhere",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/elsewhere"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-options",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "-d",
+        "x",
+        "-X",
+        "PUT",
+        "-D",
+        "heads",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a",
+        "-o",
+        "out"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "heads",
+        "out"
+      ]
+    },
+    {
+      "id": "ldap-resume",
+      "argv": [
+        "--no-progress-meter",
+        "-C",
+        "2",
+        "ldap://127.0.0.1:29485/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "ldap://127.0.0.1:29485/a",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "9",
+        "ldap://127.0.0.1:29485/a",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-L",
+        "--proto-redir",
+        "=ldap",
+        "-u",
+        "ann:no",
+        "http://127.0.0.1:29485/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldaps-search",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldaps://127.0.0.1:29486/told",
+        "--next",
+        "--no-progress-meter",
+        "--cacert",
+        "none.pem",
+        "ldaps://127.0.0.1:29486/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "ws-text",
       "argv": [
         "--no-progress-meter",
@@ -4717,6 +5665,23 @@
         "-",
         "-H",
         "X: y",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-device",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{size_upload}\\n",
         "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",

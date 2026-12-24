@@ -206,8 +206,11 @@ pub(crate) fn pass(
         Some((_, value, true)) => value.to_vec(),
         _ if store && !known => b"UNSIGNED-PAYLOAD".to_vec(),
         _ => {
-            let bytes = body.filter(|_| known).map(|body| &body.bytes[..]);
-            hex(&digest("sha256", &[bytes.unwrap_or_default()])).into_bytes()
+            let bytes = match body.filter(|_| known) {
+                Some(body) => body.bytes.whole()?,
+                None => Default::default(),
+            };
+            hex(&digest("sha256", &[&bytes])).into_bytes()
         }
     };
     if store && find(&hash).is_none() {

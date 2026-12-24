@@ -1,0 +1,27 @@
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: x
+X-Got: Authorization: Bearer tok
+Content-Type: application/sdp
+Content-Length: 13
+
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: x
+X-Got: Content-Type: application/json
+X-Got: Accept: application/json
+Content-Type: application/sdp
+Content-Length: 13
+
+RTSP/1.0 200 OK
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: 
+Content-Type: application/sdp
+Content-Length: 13
+
