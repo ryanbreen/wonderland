@@ -1,11 +1,13 @@
 .TH CROND 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-crond \- schedule personal cron jobs
+crond \- run scheduled commands
 .SH SYNOPSIS
 .B crond [\-f] [\-L MASK] [\-c DIR] [\-\-once]
 .SH DESCRIPTION
-Run @reboot entries at startup and check personal schedules at minute boundaries. Run jobs as the account named by each table. \-f leaves the daemon in the foreground.
+Run @reboot entries at startup and check the tables at minute boundaries. The tables are the personal ones in /var/spool/cron/crontabs, /etc/crontab, and the files in /etc/cron.d. Each command runs as the account that its table or its line names. cron(8) has the details. \-f leaves the daemon in the foreground.
 .PP
 \-L takes a sum of 1 for starts, 2 for completions, 4 for failures, and 8 for process IDs. The default is 1.
 .PP
 \-c DIR reads the private file DIR/crontab as the invoking account. \-\-once with \-c runs only the startup entries, forwards output, and exits.
+.SH SEE ALSO
+cron(8), crontab(1)

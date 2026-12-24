@@ -25,6 +25,7 @@ column	5	5	10	16	Aliases --separator=-s. 17 prior named groups
 comm	3	4	8	8	Distinct daily forms -1 -2 -3 --check-order
 cp	8	12	24	28	Distinct daily forms -a -r -p -v -i -u -n --parents -t --backup --sparse --reflink. Aliases --context=-Z --update=-u -R=-r --preserve=-p -b=--backup. 33 prior named groups
 cpio	8	9	8	24	Distinct daily forms -o -i -t -d -m -v -H -0 --no-absolute-filenames. Added --no-preserve-owner --only-verify-crc --quiet --reproducible -R. 19 prior named groups
+cron	3	3	10	12	Daily forms -f -l -L of Debian's cron in place of cronie's. Full roster -f -l -L -n -N -x -h -i -P --spool --once -V
 crond	2	2	2	4	Full roster -f -L -c --once. Names from our crond(8)
 crontab	4	4	4	7	Full roster -u -e -l -r -i -n -c. Names from our crontab(1), and -i from the reference
 csplit	4	4	9	7	Full roster -b -f -k --suppress-matched -n -s -z

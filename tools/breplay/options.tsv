@@ -486,7 +486,7 @@ zstdgrep	-i -n -c -F -q	-E,--extended-regexp -F,--fixed-strings -G,--basic-regex
 zstdless	@input -S	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U -e -E -K -I -a -A -g -G -p: -j: -t: -T: --lesskey-src: --header: --wordwrap --incsearch -k: -w -z: --file-size --follow-name --lesskey-content: --no-search-headers @input
 logrotate	-f -d -s -v	-f,--force -d,--debug -s:,--state: --skip-state-lock --wait-for-state-lock -v,--verbose -l:,--log: -m:,--mail: --usage -?,--help --version
 anacron	-f -n -s -d -q -t -S -T	-f -u -s -n -d -q -t: -T -S: -V -h
-cron	-n -i -P	-h -i -m: -n,-f -p -P -c -s -x: -V
+cron	-f -l -L	-f -l -L: -n: -N -x: -h -i -P --spool: --once -V
 cronnext	-t -q -j	-i: -e: -s -a -t: -q: -j: -l -c -f -h -V
 telinit	@level	@level
 tracepath	-4 -n -b -l -m -p	-4 -6 -n -b -l: -m: -p: -e -V

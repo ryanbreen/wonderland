@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "tab",
+      "kind": "file",
+      "mode": "0600",
+      "text": "SHELL=/bin/sh\nRANDOM_DELAY=5\nSTART_HOURS_RANGE=3-22\n1\t5\tcron.daily\trun-parts daily\n@monthly 15 month \\\n  echo ok\n@yearly 1 year echo ok\n"
+    }
+  ]
+}

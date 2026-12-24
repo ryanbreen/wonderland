@@ -1,22 +1,45 @@
 //! anacrontab(5) uses civil dates, including across offset changes.
-use super::{invalid, token, Env, Timestamp, Zone};
+use super::{invalid, mail, token, Env, Timestamp, Zone};
 use std::{
     ffi::OsStr,
-    fs::OpenOptions,
+    fs::{File, OpenOptions},
     io::{self, Read, Seek, Write},
     os::{
         fd::AsFd,
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
+            process::ExitStatusExt,
         },
     },
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[derive(Clone, Copy, PartialEq)]
+enum Period {
+    Days(u32),
+    Month,
+    Year,
+}
+impl Period {
+    /// The days that must pass. Debian's anacron 2.3-43, run under other dates, takes
+    /// the shorter of this month and the last for a month, and 365 days for a year.
+    fn days(self, today: &[u8]) -> io::Result<i64> {
+        let first = |back: i64| -> io::Result<i64> {
+            let month = i64::from(number(&today[..4])?) * 12 + i64::from(number(&today[4..6])?) - 1;
+            let at = month - back;
+            day(format!("{:04}{:02}01", at.div_euclid(12), at.rem_euclid(12) + 1).as_bytes())
+        };
+        Ok(match self {
+            Self::Days(n) => n.into(),
+            Self::Month => (first(-1)? - first(0)?).min(first(0)? - first(1)?),
+            Self::Year => 365,
+        })
+    }
+}
 pub struct Job {
-    period: Option<u32>,
+    period: Period,
     delay: u32,
     id: Vec<u8>,
     command: Vec<u8>,
@@ -28,44 +51,87 @@ fn number(v: &[u8]) -> io::Result<u32> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(invalid)
 }
-pub fn parse(data: &[u8]) -> io::Result<Vec<Job>> {
-    if data.contains(&0) {
-        return Err(invalid());
-    }
+/// The jobs of a table, and a complaint about each line that is left out. A line that
+/// is wrong does not stop the others, as with the reference.
+pub fn parse(data: &[u8], name: &str) -> (Vec<Job>, Vec<String>) {
     let mut env = Env::new();
-    let mut jobs = Vec::new();
-    let mut ids = std::collections::BTreeSet::new();
-    for mut line in data.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_start) {
+    let mut jobs = Vec::<Job>::new();
+    let mut complaints = Vec::new();
+    let mut lines = data.split(|b| *b == b'\n').enumerate();
+    while let Some((n, first)) = lines.next() {
+        let mut whole = first.to_vec();
+        // A backslash at the end of a line continues it on the next.
+        while whole.ends_with(b"\\") {
+            whole.pop();
+            match lines.next() {
+                Some((_, more)) => whole.extend_from_slice(more),
+                None => break,
+            }
+        }
+        let line = whole.trim_ascii_start();
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
         if let Some(i) = line.iter().position(|b| *b == b'=') {
             let key = line[..i].trim_ascii_end();
-            if !key.is_empty() && key.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_') {
+            if !line.contains(&0)
+                && !key.is_empty()
+                && key.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            {
                 env.insert(key.to_vec(), line[i + 1..].to_vec());
                 continue;
             }
         }
-        let period = match token(&mut line).ok_or_else(invalid)? {
-            b"@monthly" => None,
-            b"@daily" => Some(1),
-            b"@weekly" => Some(7),
-            v => Some(number(v)?),
-        };
-        let delay = number(token(&mut line).ok_or_else(invalid)?)?;
-        let id = token(&mut line).ok_or_else(invalid)?;
-        if id.contains(&b'/') || matches!(id, b"." | b"..") || line.is_empty() || !ids.insert(id) {
-            return Err(invalid());
+        match entry(line, &env) {
+            Ok(job) if jobs.iter().any(|j| j.id == job.id) => complaints.push(format!(
+                "Job `{}' in {name} on line {} has the name of an earlier job - skipping this line",
+                String::from_utf8_lossy(&job.id),
+                n + 1
+            )),
+            Ok(job) => jobs.push(job),
+            Err(Wrong::Period) => complaints.push(format!(
+                "{name}: Unknown named period on line {}, skipping",
+                n + 1
+            )),
+            Err(Wrong::Line) => complaints.push(format!(
+                "Invalid syntax in {name} on line {} - skipping this line",
+                n + 1
+            )),
         }
-        jobs.push(Job {
-            period,
-            delay,
-            id: id.to_vec(),
-            command: line.to_vec(),
-            env: env.clone(),
-        });
     }
-    Ok(jobs)
+    (jobs, complaints)
+}
+enum Wrong {
+    Period,
+    Line,
+}
+fn entry(mut line: &[u8], env: &Env) -> Result<Job, Wrong> {
+    if line.contains(&0) {
+        return Err(Wrong::Line);
+    }
+    let period = match token(&mut line).ok_or(Wrong::Line)? {
+        b"@monthly" => Period::Month,
+        b"@yearly" => Period::Year,
+        // The reference knows only the two above.
+        b"@daily" => Period::Days(1),
+        b"@weekly" => Period::Days(7),
+        v if v.starts_with(b"@") => return Err(Wrong::Period),
+        v => Period::Days(number(v).map_err(|_| Wrong::Line)?),
+    };
+    let delay = token(&mut line).and_then(|v| number(v).ok());
+    let delay = delay.ok_or(Wrong::Line)?;
+    let id = token(&mut line).ok_or(Wrong::Line)?;
+    // The name is a file in the spool.
+    if id.contains(&b'/') || matches!(id, b"." | b"..") || line.is_empty() {
+        return Err(Wrong::Line);
+    }
+    Ok(Job {
+        period,
+        delay,
+        id: id.to_vec(),
+        command: line.to_vec(),
+        env: env.clone(),
+    })
 }
 fn day(date: &[u8]) -> io::Result<i64> {
     if date.len() != 8 || !date.iter().all(u8::is_ascii_digit) {
@@ -101,109 +167,268 @@ pub struct Options<'a> {
     pub serial: bool,
     pub now: bool,
     pub quiet: bool,
+    pub version: &'a str,
 }
-impl Options<'_> {
-    pub fn execute(&self, mut jobs: Vec<Job>) -> io::Result<()> {
-        let start = Instant::now();
-        let date = today("%Y%m%d")?;
-        let mut workers = Vec::new();
-        jobs.sort_by_key(|j| j.delay);
-        for job in jobs {
-            if !self.patterns.is_empty()
-                && !self
-                    .patterns
-                    .iter()
-                    .any(|p| bu_walk::matches_bytes(p.as_bytes(), &job.id, false))
-            {
-                continue;
-            }
-            let path = self.spool.join(OsStr::from_bytes(&job.id));
-            let mut file = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .mode(0o600)
-                .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
-                .open(path)?;
-            let meta = file.metadata()?;
-            if !meta.is_file() || meta.nlink() != 1 {
-                return Err(invalid());
-            }
-            if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-                if e.kind() == io::ErrorKind::WouldBlock {
-                    continue;
-                }
-                return Err(e);
-            }
-            let mut previous = Vec::new();
-            Read::by_ref(&mut file)
-                .take(32)
-                .read_to_end(&mut previous)?;
-            let last = previous.trim_ascii();
-            if !self.force && !self.update && !last.is_empty() {
-                let elapsed = day(date.as_bytes())? - day(last)?;
-                if elapsed >= 0
-                    && match job.period {
-                        Some(n) => elapsed < i64::from(n),
-                        None => last[..6] == date.as_bytes()[..6],
-                    }
-                {
-                    continue;
-                }
-            }
-            let run = move || -> io::Result<()> {
-                if !self.update {
-                    if !self.now {
-                        let delay = Duration::from_secs(u64::from(job.delay) * 60);
-                        if let Some(left) = delay.checked_sub(start.elapsed()) {
-                            bu_sys::screen::poll_input(None, left)?;
-                        }
-                        if let Some(range) = job.env.get(&b"START_HOURS_RANGE"[..]) {
-                            let mut v = range.split(|b| *b == b'-');
-                            let lo = number(v.next().ok_or_else(invalid)?)?;
-                            let hi = number(v.next().ok_or_else(invalid)?)?;
-                            if !(lo..hi).contains(&number(today("%H")?.as_bytes())?) {
-                                return Ok(());
-                            }
-                        }
-                    }
-                    if !self.quiet {
-                        let mut err = io::stderr().lock();
-                        err.write_all(b"Running job ")?;
-                        err.write_all(&job.id)?;
-                        writeln!(err)?
-                    }
-                    let mut cmd = Command::new(
-                        job.env
-                            .get(&b"SHELL"[..])
-                            .map_or(OsStr::new("/bin/sh"), |x| OsStr::from_bytes(x)),
-                    );
-                    for (k, v) in job.env {
-                        cmd.env(OsStr::from_bytes(&k), OsStr::from_bytes(&v));
-                    }
-                    cmd.arg("-c")
-                        .arg(OsStr::from_bytes(&job.command))
-                        .status()?;
-                }
-                file.rewind()?;
-                writeln!(file, "{}", today("%Y%m%d")?)?;
-                file.set_len(9)
-            };
-            if self.serial || self.update {
-                run()?
-            } else {
-                workers.push(run)
+/// Run in the background or with -d, a message goes to the log and to standard error.
+pub fn tell(quiet: bool, message: &str) {
+    // LOG_CRON | LOG_NOTICE
+    let tag = format!("anacron[{}]", std::process::id());
+    let _ = bu_syslog::local(77, tag.as_bytes(), message.as_bytes());
+    if !quiet {
+        let _ = writeln!(io::stderr(), "{message}");
+    }
+}
+const MAILER: &str = "/usr/sbin/sendmail";
+/// Mail what a job wrote to MAILTO, or to the account that runs anacron.
+fn deliver(job: &Job, mut output: File, to: &[u8], user: &str) -> io::Result<()> {
+    if !mail::safe(to) || !Path::new(MAILER).exists() {
+        return Err(io::Error::other("no mail address or no mail program"));
+    }
+    let host = bu_sys::system_fields()?[1].clone();
+    let mut sender = Command::new(MAILER)
+        .args(["-FAnacron", "-odi"])
+        .arg(OsStr::from_bytes(to))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = sender.stdin.take().unwrap();
+    output.rewind()?;
+    let written = (|| {
+        writeln!(input, "From: Anacron <{user}>")?;
+        for (part, end) in [(&b"To: "[..], to), (b"Subject: Anacron job '", &job.id)] {
+            input.write_all(part)?;
+            input.write_all(end)?;
+            if part.starts_with(b"To") {
+                input.write_all(b"\n")?;
             }
         }
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = workers.into_iter().map(|run| scope.spawn(run)).collect();
-            for h in handles {
-                h.join()
-                    .map_err(|_| io::Error::other("job worker failed"))??
+        writeln!(input, "' on {}", host.display())?;
+        input.write_all(b"Content-Type: text/plain; charset=US-ASCII\n\n")?;
+        io::copy(&mut output, &mut input).map(|_| ())
+    })();
+    drop(input);
+    let status = sender.wait()?;
+    written?;
+    if !status.success() {
+        return Err(io::Error::other("the mail program failed"));
+    }
+    Ok(())
+}
+/// A file without a name, which holds a job's output until the job ends.
+fn anonymous() -> io::Result<File> {
+    let mut bytes = [0u8; 16];
+    if bu_sys::random_bytes(&mut bytes)? != bytes.len() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    let path = std::env::temp_dir().join(format!(".anacron-{:032x}", u128::from_ne_bytes(bytes)));
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    std::fs::remove_file(path)?;
+    Ok(file)
+}
+impl Options<'_> {
+    fn tell(&self, message: &str) {
+        tell(self.quiet, message)
+    }
+    /// The jobs to consider: in the order of the patterns, or else of the table.
+    fn chosen(&self, jobs: Vec<Job>) -> Vec<Job> {
+        if self.patterns.is_empty() {
+            return jobs;
+        }
+        let mut left: Vec<_> = jobs.into_iter().map(Some).collect();
+        let mut out = Vec::new();
+        for p in self.patterns {
+            for slot in &mut left {
+                if slot
+                    .as_ref()
+                    .is_some_and(|j| bu_walk::matches_bytes(p.as_bytes(), &j.id, false))
+                {
+                    out.extend(slot.take());
+                }
             }
-            Ok(())
-        })
+        }
+        out
+    }
+    /// The job's date file, locked, unless the job is not due or runs already.
+    fn claim(&self, job: &Job, date: &str) -> io::Result<Option<File>> {
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
+            .open(self.spool.join(OsStr::from_bytes(&job.id)))?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(invalid());
+        }
+        if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+            if e.kind() == io::ErrorKind::WouldBlock {
+                self.tell(&format!(
+                    "Job `{}' locked by another anacron - skipping",
+                    String::from_utf8_lossy(&job.id)
+                ));
+                return Ok(None);
+            }
+            return Err(e);
+        }
+        let mut previous = Vec::new();
+        Read::by_ref(&mut file)
+            .take(32)
+            .read_to_end(&mut previous)?;
+        // A date that cannot be read counts as none, and so does one in the future.
+        let last = previous.trim_ascii();
+        if !self.force && !self.update {
+            if let Ok(then) = day(last) {
+                let elapsed = day(date.as_bytes())? - then;
+                if elapsed >= 0 && elapsed < job.period.days(date.as_bytes())? {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(file))
+    }
+    /// Wait for the delay, run the command, mail its output, and record the date.
+    fn run(&self, job: &Job, mut file: File, start: Instant) -> io::Result<bool> {
+        let name = String::from_utf8_lossy(&job.id);
+        if !self.now {
+            let delay = Duration::from_secs(u64::from(job.delay) * 60);
+            if let Some(left) = delay.checked_sub(start.elapsed()) {
+                bu_sys::screen::poll_input(None, left)?;
+            }
+            if let Some(range) = job.env.get(b"START_HOURS_RANGE") {
+                let mut v = range.split(|b| *b == b'-');
+                let lo = number(v.next().ok_or_else(invalid)?)?;
+                let hi = number(v.next().ok_or_else(invalid)?)?;
+                if !(lo..hi).contains(&number(today("%H")?.as_bytes())?) {
+                    return Ok(false);
+                }
+            }
+        }
+        self.tell(&format!("Job `{name}' started"));
+        let mut cmd = Command::new(
+            job.env
+                .get(b"SHELL")
+                .map_or(OsStr::new("/bin/sh"), |x| OsStr::from_bytes(x)),
+        );
+        for (k, v) in job.env.iter() {
+            cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+        }
+        let output = anonymous()?;
+        let status = cmd
+            .arg("-c")
+            .arg(OsStr::from_bytes(&job.command))
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output.try_clone()?)
+            .status()?;
+        let mut how = match (status.code(), status.signal()) {
+            (Some(0), _) => String::new(),
+            (Some(n), _) => format!(" (exit status: {n})"),
+            (None, n) => format!(" due to signal {}", n.unwrap_or_default()),
+        };
+        if output.metadata()?.len() > 0 {
+            let user =
+                bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0)
+                    .map_or_else(|| "root".to_owned(), |a| a.name.display().to_string());
+            let to = job.env.get(b"MAILTO").map_or(user.as_bytes(), |v| v);
+            if to.is_empty() {
+                how.push_str(" (output discarded)");
+            } else if let Err(e) = deliver(job, output, to, &user) {
+                how.push_str(&format!(" (cannot mail output: {e})"));
+            } else {
+                how.push_str(" (mailing output)");
+            }
+        }
+        self.record(&mut file)?;
+        self.tell(&format!("Job `{name}' terminated{how}"));
+        Ok(true)
+    }
+    fn record(&self, file: &mut File) -> io::Result<()> {
+        file.rewind()?;
+        writeln!(file, "{}", today("%Y%m%d")?)?;
+        file.set_len(9)
+    }
+    pub fn execute(&self, jobs: Vec<Job>) -> io::Result<()> {
+        let start = Instant::now();
+        let date = today("%Y%m%d")?;
+        let shown = today("%Y-%m-%d")?;
+        let mut jobs = self.chosen(jobs);
+        if self.update {
+            for job in &jobs {
+                if let Some(mut file) = self.claim(job, &date)? {
+                    self.record(&mut file)?;
+                    self.tell(&format!(
+                        "Updated timestamp for job `{}' to {shown}",
+                        String::from_utf8_lossy(&job.id)
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        self.tell(&format!(
+            "Anacron (Wonderland) {} started on {shown}",
+            self.version
+        ));
+        if !self.now {
+            jobs.sort_by_key(|j| j.delay);
+        }
+        let mut ready = Vec::new();
+        for job in jobs {
+            if let Some(file) = self.claim(&job, &date)? {
+                let name = String::from_utf8_lossy(&job.id);
+                self.tell(&if self.now {
+                    format!("Will run job `{name}'")
+                } else {
+                    format!("Will run job `{name}' in {} min.", job.delay)
+                });
+                ready.push((job, file));
+            }
+        }
+        if self.serial && !ready.is_empty() {
+            self.tell("Jobs will be executed sequentially");
+        }
+        let mut count = 0;
+        // One job that cannot start does not keep the others from running.
+        let mut result = Ok(());
+        let mut settle = |ran: io::Result<bool>| match ran {
+            Ok(ran) => count += u32::from(ran),
+            Err(e) => {
+                if result.is_ok() {
+                    result = Err(e)
+                }
+            }
+        };
+        if self.serial {
+            for (job, file) in ready {
+                settle(self.run(&job, file, start));
+            }
+        } else {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = ready
+                    .into_iter()
+                    .map(|(job, file)| scope.spawn(move || self.run(&job, file, start)))
+                    .collect();
+                for h in handles {
+                    settle(
+                        h.join()
+                            .unwrap_or_else(|_| Err(io::Error::other("job worker failed"))),
+                    );
+                }
+            });
+        }
+        self.tell(&format!(
+            "Normal exit ({count} job{} run)",
+            if count == 1 { "" } else { "s" }
+        ));
+        result
     }
 }
 #[cfg(test)]
@@ -212,10 +437,40 @@ mod tests {
     #[test]
     fn dates_and_names() {
         assert_eq!(day(b"20240301").unwrap() - day(b"20240228").unwrap(), 2);
-        assert!(parse(b"1 0 ../escape echo x\n").is_err());
+        assert_eq!(parse(b"1 0 ../escape echo x\n", "t").0.len(), 0);
         assert_eq!(
-            parse(b"1 0 a\xff echo \xfe\n").unwrap()[0].command,
+            parse(b"1 0 a\xff echo \xfe\n", "t").0[0].command,
             b"echo \xfe"
+        );
+    }
+    #[test]
+    fn months_and_years() {
+        for (today, days) in [
+            ("20260315", 28),
+            ("20260410", 30),
+            ("20260831", 31),
+            ("20280229", 29),
+            ("20290105", 31),
+        ] {
+            assert_eq!(
+                Period::Month.days(today.as_bytes()).unwrap(),
+                days,
+                "{today}"
+            );
+            assert_eq!(Period::Year.days(today.as_bytes()).unwrap(), 365);
+        }
+    }
+    #[test]
+    fn a_wrong_line_does_not_stop_the_others() {
+        let (jobs, complaints) = parse(b"@yearly 1 y a \\\n b\n@often 1 x a\nword\n7 2 w c\n", "t");
+        assert!(jobs[0].period == Period::Year && jobs[0].command == b"a  b");
+        assert!(jobs[1].period == Period::Days(7) && jobs.len() == 2);
+        assert_eq!(
+            complaints,
+            [
+                "t: Unknown named period on line 3, skipping",
+                "Invalid syntax in t on line 4 - skipping this line"
+            ]
         );
     }
 }

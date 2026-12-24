@@ -1,4 +1,8 @@
-//! crond
+//! crond, and cron, which is Debian's daemon.
+//!
+//! The daemon reads the system tables as root, because only root can write them. It
+//! starts one worker for each account with work to do. The worker gives up root before
+//! it parses a personal table or starts a command.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
@@ -13,21 +17,28 @@ const OPTIONS: &[Spec] = &[
     Spec::new("spool", Some('c'), Arg::Required),
     Spec::new("once", None, Arg::Flag),
     Spec::new("dispatch", None, Arg::Required),
+    Spec::new("table", None, Arg::Required),
+    Spec::new("changed", None, Arg::Flag),
+    Spec::new("all", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: crond [-f] [-L MASK] [-c DIR] [--once]\nRun personal schedules. -f keeps the daemon attached. Add log bits 1 for start, 2 for end, 4 for failure, and 8 for PID.\n-c DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.";
+const HELP:&str="Usage: crond [-f] [-L MASK] [-c DIR] [--once]\nRun personal and system schedules. -f keeps the daemon attached. Add log bits 1 for start, 2 for end, 4 for failure, and 8 for PID.\n-c DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
-const CRON_HELP:&str="Usage: cron [-n|-f] [-iP] [--spool DIR --once]\nRun personal schedules. -n and -f stay attached, -i selects polling, and -P inherits PATH.";
+const CRON_HELP:&str="Usage: cron [-f] [-l] [-L MASK] [-n FQDN] [-iP] [--spool DIR --once]\n       cron -N\nRun personal and system schedules. -f stays attached, -l takes LSB names in /etc/cron.d, and -n names the host in the subject of mail.\n-N runs every job now and exits. -i selects polling, and -P inherits PATH.";
 const CRON: &[Spec] = &[
-    Spec::new("foreground", Some('n'), Arg::Flag),
-    Spec::short_only("foreground", 'f'),
+    Spec::new("foreground", Some('f'), Arg::Flag),
+    Spec::short_only("lsb", 'l'),
+    Spec::short_value("host", 'n'),
+    Spec::short_only("all", 'N'),
     Spec::short_only("poll", 'i'),
     Spec::new("spool", None, Arg::Required),
     Spec::new("once", None, Arg::Flag),
     Spec::new("dispatch", None, Arg::Required),
+    Spec::new("table", None, Arg::Required),
+    Spec::new("changed", None, Arg::Flag),
     Spec::new("loglevel", Some('L'), Arg::Required),
     Spec::short_only("path", 'P'),
     Spec::new("help", Some('h'), Arg::Flag),
@@ -39,7 +50,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 pub fn cron(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     command("cron", version, argv)
 }
-fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(if name == "cron" { CRON } else { OPTIONS }, &args) {
         Ok(p) => p,
@@ -78,163 +89,259 @@ fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> E
     }
 }
 
-use bu_cron::{spool, Job};
+use bu_cron::{mail, spool, Env, Job};
 use std::{
-    fs,
-    path::Path,
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{BufRead, BufReader, Seek},
+    os::{
+        fd::AsFd,
+        unix::{
+            fs::{MetadataExt, OpenOptionsExt},
+            process::{CommandExt, ExitStatusExt},
+        },
+    },
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-fn log(message: &[u8]) {
-    if bu_syslog::local(78, b"CRON", message).is_err() {
+/// The log of the daemon, or of a worker, which signs with the name in capitals.
+fn log(tag: &str, message: &[u8]) {
+    let tag = format!("{tag}[{}]", std::process::id());
+    // LOG_CRON | LOG_INFO
+    if bu_syslog::local(78, tag.as_bytes(), message).is_err() {
         let _ = io::stderr().write_all(message);
         let _ = writeln!(io::stderr());
     }
 }
-fn send_output(output: io::PipeReader, recipient: &OsStr) -> io::Result<()> {
-    use io::{BufRead, BufReader};
-    let mut reader = BufReader::new(output);
-    if reader.fill_buf()?.is_empty() {
+/// What each job of one worker needs besides its own line.
+#[derive(Clone)]
+struct Setting {
+    tag: String,
+    level: u8,
+    /// A private table runs as the caller, whose streams carry the output.
+    scratch: bool,
+    inherit: bool,
+    host: Vec<u8>,
+    charset: &'static str,
+}
+impl Setting {
+    fn log(&self, message: &[u8]) {
+        log(&self.tag, message)
+    }
+}
+/// A file without a name for the output, which waits there for the exit status.
+fn anonymous() -> io::Result<File> {
+    let mut bytes = [0u8; 16];
+    if bu_sys::random_bytes(&mut bytes)? != bytes.len() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    let path = std::env::temp_dir().join(format!(".cron-{:032x}", u128::from_ne_bytes(bytes)));
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    fs::remove_file(path)?;
+    Ok(file)
+}
+const MAILER: &str = "/usr/sbin/sendmail";
+fn send(message: &mail::Message<'_>, mut output: File, set: &Setting) -> io::Result<()> {
+    output.rewind()?;
+    let mut body = BufReader::new(output);
+    if body.fill_buf()?.is_empty() {
         return Ok(());
     }
-    let delivery = (|| {
-        let mut sender = Command::new("/usr/sbin/sendmail")
-            .env_clear()
-            .arg("--")
-            .arg(recipient)
-            .stdin(Stdio::piped())
-            .spawn()?;
-        let mut msg = sender.stdin.take().unwrap();
-        let written = msg
-            .write_all(b"Subject: Cron job output\n\n")
-            .and_then(|_| io::copy(&mut reader, &mut msg));
-        drop(msg);
-        let status = sender.wait()?;
-        written?;
-        if !status.success() {
-            return Err(bad("mail delivery failed"));
-        }
-        Ok(())
-    })();
-    // A missing or short-reading mailer must not break the job's pipe.
-    if delivery.is_err() {
-        io::copy(&mut reader, &mut io::sink())?;
+    if !mail::safe(message.to) {
+        let mut text = [b"(", message.user, b") UNSAFE MAIL ("].concat();
+        text.extend_from_slice(message.to);
+        text.push(b')');
+        set.log(&text);
+        return Ok(());
     }
-    delivery
+    if !Path::new(MAILER).exists() {
+        set.log(b"(CRON) info (No MTA installed, discarding output)");
+        return Ok(());
+    }
+    let mut sender = Command::new(MAILER)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .args(["-FCronDaemon", "-i", "-B8BITMIME", "-oem"])
+        .arg(OsStr::from_bytes(message.to))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = io::BufWriter::new(sender.stdin.take().unwrap());
+    let written = message.write(body, &mut input).and_then(|_| input.flush());
+    drop(input);
+    let status = sender.wait()?;
+    written?;
+    if !status.success() {
+        return Err(bad("mail delivery failed"));
+    }
+    Ok(())
 }
-fn execute(job: Job, level: u8, scratch: bool, inherit: bool) -> io::Result<bool> {
+fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     let user = bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0);
-    let var = |name: &[u8]| job.env.get(name).map(|x| OsStr::from_bytes(x));
-    let shell = var(b"SHELL").unwrap_or(OsStr::new("/bin/sh"));
-    let mut c = Command::new(shell);
-    c.env_clear().env("SHELL", shell).env(
-        "PATH",
-        if inherit {
-            std::env::var_os("PATH").unwrap_or_default()
-        } else {
-            OsString::from("/usr/bin:/bin")
-        },
-    );
-    for (key, value) in &job.env {
-        c.env(OsStr::from_bytes(key), OsStr::from_bytes(value));
-    }
-    let mut recipient = OsString::new();
-    if let Some(a) = user {
-        let home = OsStr::new(&a.home);
-        let home = var(b"HOME").unwrap_or(home);
-        recipient = OsStr::new(&a.name).to_owned();
-        c.env("HOME", home)
-            .env("LOGNAME", &recipient)
-            .env("USER", &recipient);
-        if !scratch {
-            c.current_dir(home);
-        }
-    } else if !scratch {
+    if user.is_none() && !set.scratch {
         return Err(spool::denied());
     }
-    if let Some(mail) = var(b"MAILTO") {
-        recipient = mail.to_owned()
+    let (name, home) = user.map_or_else(Default::default, |a| (a.name, a.home));
+    let (name, home): (OsString, OsString) = (name, home);
+    // crontab(5): a table can set SHELL, HOME, and PATH, but not LOGNAME.
+    let mut env = Env::new();
+    for (key, value) in job.env.iter() {
+        env.insert(key.to_vec(), value.to_vec());
     }
-    let output = if !scratch && !recipient.is_empty() {
+    let path = std::env::var_os("PATH")
+        .filter(|_| set.inherit)
+        .unwrap_or_else(|| "/usr/bin:/bin".into());
+    for (key, value) in [
+        ("SHELL", OsStr::new("/bin/sh")),
+        ("HOME", &home),
+        ("PATH", &path),
+    ] {
+        if env.get(key.as_bytes()).is_none() && !value.is_empty() {
+            env.insert(key.into(), value.as_bytes().to_vec());
+        }
+    }
+    if !name.is_empty() {
+        env.insert(b"LOGNAME".to_vec(), name.as_bytes().to_vec());
+    }
+    let shell = env.get(b"SHELL").cloned().unwrap_or_default();
+    let mut c = Command::new(OsStr::from_bytes(&shell));
+    c.env_clear();
+    for (key, value) in env.iter() {
+        c.env(OsStr::from_bytes(key), OsStr::from_bytes(value));
+    }
+    if !set.scratch {
+        // A home that cannot be entered does not stop the job, as with the reference.
+        let home = env.get(b"HOME").map(|h| Path::new(OsStr::from_bytes(h)));
+        let home = home.filter(|h| h.is_absolute() && h.join(".").is_dir());
+        c.current_dir(home.unwrap_or(Path::new("/")));
+        bu_sys::launch::new_session(&mut c, false);
+    }
+    let recipient = env
+        .get(b"MAILTO")
+        .cloned()
+        .unwrap_or_else(|| name.as_bytes().to_vec());
+    let output = if !set.scratch && !recipient.is_empty() {
         let (read, write) = io::pipe()?;
         c.stdout(write.try_clone()?).stderr(write);
         Some(read)
     } else {
-        if !scratch {
+        if !set.scratch {
             c.stdout(Stdio::null()).stderr(Stdio::null());
         }
         None
     };
-    let mut child = c
+    let child = c
         .arg("-c")
         .arg(OsStr::from_bytes(&job.command))
         .stdin(Stdio::piped())
-        .spawn()?;
+        .spawn();
     drop(c); // Release both parent copies of the output writer before reading.
-    let id = child.id();
-    let label = if level & 8 != 0 {
-        format!("[{id}] ")
-    } else {
-        String::new()
-    };
-    if level & 1 != 0 {
-        log(&[label.as_bytes(), b"START ", &job.command].concat())
-    }
-    let mut pipe = child.stdin.take().unwrap();
-    let (status, delivery) = std::thread::scope(|s| {
-        let writer = s.spawn(|| {
-            let result = pipe.write_all(&job.input);
-            drop(pipe);
-            result
-        });
-        let delivery = output.map(|r| send_output(r, &recipient)).transpose();
-        let result = child.wait();
-        if let Err(e) = writer.join().unwrap() {
-            if e.kind() != io::ErrorKind::BrokenPipe {
-                return Err(e);
-            }
+    let label = |child: &Child| {
+        if set.level & 8 != 0 {
+            format!("[{}] ", child.id())
+        } else {
+            String::new()
         }
-        result.map(|status| (status, delivery))
-    })?;
-    let success = status.success();
-    if level & 2 != 0 || (!success && level & 4 != 0) {
-        log(&[
-            label.as_bytes(),
-            format!("END {status} ").as_bytes(),
-            &job.command,
-        ]
-        .concat())
+    };
+    let note = |what: &str, label: &str| {
+        let head = format!("({}) {what} ({label}", name.display());
+        set.log(&[head.as_bytes(), &job.command, b")"].concat())
+    };
+    let mut kept = output.as_ref().map(|_| anonymous()).transpose()?;
+    let failed = match child {
+        Err(e) => {
+            let mut text = shell.clone();
+            text.extend_from_slice(b": execle: ");
+            text.extend_from_slice(bu_diag::file_error(&e).as_bytes());
+            text.push(b'\n');
+            match kept.as_mut() {
+                Some(file) => file.write_all(&text)?,
+                None => set.log(&text[..text.len() - 1]),
+            }
+            true
+        }
+        Ok(mut child) => {
+            let label = label(&child);
+            if set.level & 1 != 0 {
+                note("CMD", &label)
+            }
+            let mut pipe = child.stdin.take().unwrap();
+            let (status, copied) = std::thread::scope(|s| {
+                let writer = s.spawn(|| {
+                    let result = pipe.write_all(&job.input);
+                    drop(pipe);
+                    result
+                });
+                // A full disk must not stop the job, so the rest is read and dropped.
+                let copied = output.map(|mut from| {
+                    let done = io::copy(&mut from, kept.as_mut().unwrap());
+                    if done.is_err() {
+                        let _ = io::copy(&mut from, &mut io::sink());
+                    }
+                    done
+                });
+                let status = child.wait();
+                if let Err(e) = writer.join().unwrap() {
+                    if e.kind() != io::ErrorKind::BrokenPipe {
+                        return Err(e);
+                    }
+                }
+                status.map(|status| (status, copied))
+            })?;
+            if !status.success() && set.level & 4 != 0 {
+                let id = child.id();
+                let how = match (status.code(), status.signal()) {
+                    (Some(n), _) => format!("failed with exit status {n}"),
+                    (_, n) => format!("terminated by signal {}", n.unwrap_or_default()),
+                };
+                set.log(format!("(CRON) error (grandchild #{id} {how})").as_bytes())
+            }
+            if set.level & 2 != 0 {
+                note("END", &label)
+            }
+            if let Some(Err(e)) = copied {
+                set.log(format!("(CRON) error (cannot keep the output of a job: {e})").as_bytes())
+            }
+            !status.success()
+        }
+    };
+    if let Some(file) = kept {
+        let message = mail::Message {
+            env: &env,
+            to: &recipient,
+            user: name.as_bytes(),
+            host: &set.host,
+            command: &job.command,
+            failed: failed && set.level & 4 != 0,
+            charset: set.charset,
+        };
+        send(&message, file, set)?;
     }
-    delivery?;
-    Ok(success)
+    Ok(!failed)
 }
-fn jobs(
-    data: &[u8],
-    times: &[i64],
-    level: u8,
-    scratch: bool,
-    wait: bool,
-    inherit: bool,
-) -> io::Result<u8> {
+fn perform(jobs: Vec<Job>, set: &Setting, wait: bool) -> u8 {
     let mut tasks = Vec::new();
     let mut failed = false;
-    for job in bu_cron::parse(data)? {
-        if !job.scheduled(times)? {
-            continue;
-        }
-        match std::thread::Builder::new().spawn(move || {
-            match execute(job, level, scratch, inherit) {
-                Ok(success) => success,
-                Err(e) => {
-                    log(e.to_string().as_bytes());
-                    false
-                }
+    for job in jobs {
+        let own = set.clone();
+        match std::thread::Builder::new().spawn(move || match execute(job, &own) {
+            Ok(success) => success,
+            Err(e) => {
+                own.log(format!("(CRON) error ({e})").as_bytes());
+                false
             }
         }) {
             Ok(handle) => tasks.push(handle),
             Err(e) => {
                 failed = true;
-                log(e.to_string().as_bytes())
+                set.log(format!("(CRON) error ({e})").as_bytes())
             }
         }
     }
@@ -243,16 +350,74 @@ fn jobs(
             failed |= !task.join().unwrap_or(false)
         }
     }
-    Ok(u8::from(failed))
+    u8::from(failed)
 }
-fn dispatch(name: &OsStr, times: &[i64], level: u8, inherit: bool) -> io::Result<u8> {
+/// The jobs of a table that are due: at startup, at the last of `times`, or all.
+fn due(jobs: Vec<Job>, times: &[i64], all: bool) -> io::Result<Vec<Job>> {
+    let mut out = Vec::new();
+    for job in jobs {
+        if all && !job.reboot() || !all && job.scheduled(times)? {
+            out.push(job)
+        }
+    }
+    Ok(out)
+}
+/// LANG, LC_ALL, and LC_CTYPE choose the character set of mail (cron(8)): the
+/// daemon's own, then /etc/environment, and then /etc/default/locale.
+fn charset() -> &'static str {
+    const NAMES: [&str; 3] = ["LC_ALL", "LC_CTYPE", "LANG"];
+    let mut values = NAMES.map(|name| std::env::var(name).unwrap_or_default());
+    for file in ["/etc/environment", "/etc/default/locale"] {
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        for (key, value) in text.lines().filter_map(|l| l.trim().split_once('=')) {
+            if let Some(i) = NAMES.iter().position(|n| *n == key.trim_end()) {
+                value
+                    .trim()
+                    .trim_matches(['"', '\''])
+                    .clone_into(&mut values[i]);
+            }
+        }
+    }
+    let locale = values.iter().find(|v| !v.is_empty());
+    let locale = locale.map_or(String::new(), |v| v.to_ascii_lowercase());
+    if locale.contains("utf-8") || locale.contains("utf8") {
+        "UTF-8"
+    } else {
+        "US-ASCII"
+    }
+}
+struct Dispatch<'a> {
+    name: &'a OsStr,
+    table: Option<&'a Path>,
+    times: Vec<i64>,
+    all: bool,
+    changed: bool,
+}
+fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     use bu_sys::process::{setgroups, setresgid, setresuid};
     if bu_sys::user_ids() != (0, 0) {
         return Err(spool::denied());
     }
-    spool::directory(Path::new(spool::ROOT), 0)?;
+    let name = order.name;
     let (path, uid) = spool::account(Some(name), 0)?;
-    let data = spool::read(&path, 0)?;
+    let (path, data) = match order.table {
+        Some(path) => (path, spool::read_system(path)),
+        None => {
+            spool::installed()?;
+            (path.as_path(), spool::read_personal(&path, uid))
+        }
+    };
+    let data = match data {
+        Ok(data) => data,
+        // The table went away since the daemon listed it.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => {
+            set.log(format!("({}) {e} ({})", name.display(), shown(path)).as_bytes());
+            return Ok(1);
+        }
+    };
     let user =
         bu_sys::identity::session::account_by_uid(Path::new("/"), uid).ok_or_else(spool::denied)?;
     if OsStr::new(&user.name) != name {
@@ -261,10 +426,305 @@ fn dispatch(name: &OsStr, times: &[i64], level: u8, inherit: bool) -> io::Result
     setgroups(&user.groups)?;
     setresgid(user.gid, user.gid, user.gid)?;
     setresuid(uid, uid, uid)?;
-    if bu_sys::user_ids() != (uid, uid) {
+    if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != user.gid {
         return Err(spool::denied());
     }
-    jobs(&data, times, level, false, true, inherit)
+    let jobs = if order.table.is_some() {
+        let mut jobs = bu_cron::parse_system(&data)?;
+        jobs.retain(|j| j.user == name.as_bytes());
+        jobs
+    } else {
+        match bu_cron::parse(&data) {
+            Ok(jobs) => jobs,
+            Err(e) => {
+                if order.changed {
+                    let what = format!("crontab for user {}", name.display());
+                    ignored(&set.tag, &name.display().to_string(), &what, &e)
+                }
+                return Ok(1);
+            }
+        }
+    };
+    Ok(perform(due(jobs, &order.times, order.all)?, set, true))
+}
+/// The spool's files are named from its parent, as the reference names them.
+fn shown(path: &Path) -> String {
+    path.strip_prefix("/var/spool/cron")
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+/// Log why a table is ignored as a whole.
+fn ignored(tag: &str, owner: &str, what: &str, error: &io::Error) {
+    let fault = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<bu_cron::Fault>());
+    if fault.is_some_and(|f| f.reason == bu_cron::NO_NEWLINE) {
+        let text = "ERROR (Missing newline before EOF, this crontab file will be ignored)";
+        return log(tag, format!("({owner}) {text}").as_bytes());
+    }
+    let (reason, line) = fault.map_or((error.to_string(), String::new()), |f| {
+        (f.reason.to_owned(), format!(", line {}", f.line))
+    });
+    log(
+        tag,
+        format!("Error: {reason}; while reading {what}{line}").as_bytes(),
+    );
+    let text = "ERROR (Syntax error, this crontab file will be ignored)";
+    log(tag, format!("({owner}) {text}").as_bytes());
+}
+/// run-parts(8): letters, digits, underscores, and hyphens, or with `lsb` the LSB's
+/// names too, which have dots before their last hyphen.
+fn table_name(name: &[u8], lsb: bool) -> bool {
+    let word = |c: &u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-');
+    if name.is_empty() {
+        return false;
+    }
+    if name.iter().all(word) {
+        return true;
+    }
+    let low = |c: &u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut parts = name.rsplit(|c| *c == b'-');
+    let last = parts.next().unwrap_or_default();
+    lsb && name.contains(&b'-')
+        && ![&b".dpkg-old"[..], b".dpkg-dist", b".dpkg-new", b".dpkg-tmp"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        && !last.is_empty()
+        && last.iter().all(low)
+        && parts.all(|p| !p.is_empty() && p.iter().all(|c| low(c) || matches!(c, b'_' | b'.')))
+}
+type Stamp = (u64, u64, i64, i64, i64, i64);
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = fs::metadata(path).ok()?;
+    Some((
+        m.ino(),
+        m.size(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
+}
+/// The daemon's view of the installed tables.
+struct Tables<'a> {
+    program: &'static str,
+    level: u8,
+    lsb: bool,
+    inherit: bool,
+    all: bool,
+    host: Option<&'a OsStr>,
+    seen: BTreeMap<PathBuf, Option<Stamp>>,
+    children: Vec<Child>,
+}
+impl Tables<'_> {
+    /// Whether the file is new or was written since the last look, and whether it is new.
+    fn changed(&mut self, path: &Path) -> (bool, bool) {
+        let now = stamp(path);
+        let before = self.seen.insert(path.to_owned(), now);
+        (before != Some(now), before.is_none())
+    }
+    fn spawn(&mut self, name: &OsStr, table: Option<&Path>, changed: bool, times: &[i64]) {
+        // One worker per account drops all credentials before it parses the
+        // user's calendar, environment, timezone, or shell command.
+        let start = || -> io::Result<Child> {
+            let mut worker = Command::new(std::env::current_exe()?);
+            worker
+                .arg0(self.program.to_ascii_uppercase())
+                .env_clear()
+                .arg("-L")
+                .arg(self.level.to_string());
+            for name in ["TZ", "LANG", "LC_ALL", "LC_CTYPE"] {
+                if let Some(value) = std::env::var_os(name) {
+                    worker.env(name, value);
+                }
+            }
+            if self.inherit {
+                worker
+                    .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                    .arg("-P");
+            }
+            if let Some(host) = self.host {
+                worker.arg("-n").arg(host);
+            }
+            if let Some(table) = table {
+                worker.arg("--table").arg(table);
+            }
+            if changed {
+                worker.arg("--changed");
+            }
+            if self.all {
+                worker.arg(if self.program == "cron" {
+                    "-N"
+                } else {
+                    "--all"
+                });
+            }
+            worker.arg("--dispatch").arg(name).arg("--");
+            worker.args(times.iter().map(i64::to_string));
+            worker.spawn()
+        };
+        match start() {
+            Ok(child) => self.children.push(child),
+            Err(e) => log(self.program, format!("(CRON) error ({e})").as_bytes()),
+        }
+    }
+    fn system(&mut self, path: &Path, times: &[i64]) -> io::Result<()> {
+        let file = path.file_name().filter(|_| path.starts_with(DROP_IN));
+        let owner = format!("*system*{}", file.unwrap_or_default().display());
+        let (changed, new) = self.changed(path);
+        let data = match spool::read_system(path) {
+            Ok(data) => data,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => {
+                log(
+                    self.program,
+                    format!("({owner}) {e} ({})", path.display()).as_bytes(),
+                );
+                return Ok(());
+            }
+        };
+        if changed && !new {
+            log(
+                self.program,
+                format!("({owner}) RELOAD ({})", path.display()).as_bytes(),
+            );
+        }
+        let accounts = fs::read("/etc/passwd")?;
+        let known = |user: &[u8]| {
+            accounts
+                .split(|c| *c == b'\n')
+                .any(|line| line.split(|c| *c == b':').next() == Some(user))
+        };
+        let jobs = bu_cron::parse_system(&data).and_then(|jobs| {
+            if jobs.iter().any(|j| j.user.is_empty() || !known(&j.user)) {
+                return Err(bad("bad username"));
+            }
+            Ok(jobs)
+        });
+        let jobs = match jobs {
+            Ok(jobs) => jobs,
+            Err(e) => {
+                if changed {
+                    ignored(self.program, &owner, &path.display().to_string(), &e)
+                }
+                return Ok(());
+            }
+        };
+        let users: BTreeSet<_> = due(jobs, times, self.all)?
+            .into_iter()
+            .map(|j| j.user)
+            .collect();
+        for user in users {
+            self.spawn(OsStr::from_bytes(&user), Some(path), false, times);
+        }
+        Ok(())
+    }
+    /// Start the jobs that are due. A table that cannot be read is logged and the
+    /// others still run.
+    fn round(&mut self, times: &[i64]) -> io::Result<()> {
+        self.children
+            .retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+        self.seen
+            .retain(|path, _| fs::symlink_metadata(path).is_ok());
+        let mut system = vec![PathBuf::from("/etc/crontab")];
+        for name in names(Path::new(DROP_IN))? {
+            if table_name(name.as_bytes(), self.lsb) {
+                system.push(Path::new(DROP_IN).join(name));
+            }
+        }
+        for path in system {
+            if let Err(e) = self.system(&path, times) {
+                log(self.program, format!("({}) {e}", path.display()).as_bytes());
+            }
+        }
+        if let Err(e) = spool::installed() {
+            if e.kind() == io::ErrorKind::NotFound {
+                return Ok(());
+            }
+            return Err(io::Error::new(e.kind(), format!("{}: {e}", spool::ROOT)));
+        }
+        for name in names(Path::new(spool::ROOT))? {
+            if !bu_sys::identity::parse::valid_name(name.as_bytes()) {
+                continue;
+            }
+            let (changed, _) = self.changed(&Path::new(spool::ROOT).join(&name));
+            if spool::account_of(Some(&name), 0)?.is_none() {
+                if changed {
+                    log(
+                        self.program,
+                        format!("({}) ORPHAN (no passwd entry)", name.display()).as_bytes(),
+                    );
+                }
+                continue;
+            }
+            self.spawn(&name, None, changed, times);
+        }
+        Ok(())
+    }
+}
+const DROP_IN: &str = "/etc/cron.d";
+fn names(folder: &Path) -> io::Result<Vec<OsString>> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        r => r?,
+    };
+    let mut names = entries
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    names.sort();
+    Ok(names)
+}
+const PID_FILE: &str = "/run/crond.pid";
+const BOOTED: &str = "/run/crond.reboot";
+/// Hold the lock that keeps a second daemon from running every job twice. /run is
+/// empty after a restart only on Linux, so other systems keep no such files.
+fn only() -> io::Result<Option<File>> {
+    if !cfg!(target_os = "linux") {
+        return Ok(None);
+    }
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o644)
+        .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
+        .open(PID_FILE)?;
+    if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+        let mut other = String::new();
+        let _ = io::Read::read_to_string(&mut file, &mut other);
+        return Err(io::Error::new(
+            e.kind(),
+            format!(
+                "can't lock {PID_FILE}, otherpid may be {}: {}",
+                other.trim(),
+                match e.kind() {
+                    io::ErrorKind::WouldBlock => "Resource temporarily unavailable".to_owned(),
+                    _ => bu_diag::file_error(&e),
+                }
+            ),
+        ));
+    }
+    file.set_len(0)?;
+    writeln!(file, "{}", std::process::id())?;
+    Ok(Some(file))
+}
+/// Whether this is the first daemon since the system started.
+fn first_since_boot() -> io::Result<bool> {
+    if !cfg!(target_os = "linux") {
+        return Ok(true);
+    }
+    match File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o000)
+        .open(BOOTED)
+    {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 fn now() -> io::Result<u64> {
     Ok(SystemTime::now()
@@ -272,7 +732,7 @@ fn now() -> io::Result<u64> {
         .map_err(io::Error::other)?
         .as_secs())
 }
-fn run(p: Parsed<'_>, args: &[OsString], program: &str) -> io::Result<u8> {
+fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let value = |key| {
         p.options
@@ -287,6 +747,24 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &str) -> io::Result<u8> {
         .and_then(|v| v.parse::<u8>().ok())
         .filter(|x| *x <= 15)
         .ok_or_else(|| bad("invalid log level"))?;
+    let setting = |scratch| -> io::Result<Setting> {
+        let host = match value("host") {
+            Some(name) => name.as_bytes().to_vec(),
+            None => {
+                let fields = bu_sys::system_fields()?;
+                let name = fields[1].as_bytes();
+                name.split(|c| *c == b'.').next().unwrap_or(name).to_vec()
+            }
+        };
+        Ok(Setting {
+            tag: program.to_ascii_uppercase(),
+            level,
+            scratch,
+            inherit: has("path"),
+            host,
+            charset: charset(),
+        })
+    };
     if let Some(name) = value("dispatch") {
         let times = p
             .operands
@@ -297,62 +775,73 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &str) -> io::Result<u8> {
                     .ok_or_else(|| bad("invalid minute"))
             })
             .collect::<io::Result<Vec<i64>>>()?;
-        return dispatch(name, &times, level, has("path"));
+        let order = Dispatch {
+            name,
+            table: value("table").map(Path::new),
+            times,
+            all: has("all"),
+            changed: has("changed"),
+        };
+        return dispatch(&order, &setting(false)?);
     }
     let scratch = value("spool").map(Path::new);
     if !p.operands.is_empty() || has("once") && scratch.is_none() {
         return Err(bad("expected a private spool"));
     }
+    let mut times = Vec::<i64>::new();
+    let mut tables = Tables {
+        program,
+        level,
+        lsb: has("lsb"),
+        inherit: has("path"),
+        all: has("all"),
+        host: value("host"),
+        seen: BTreeMap::new(),
+        children: Vec::new(),
+    };
+    if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
+        return Err(spool::denied());
+    }
+    if tables.all && scratch.is_none() {
+        tables.round(&times)?;
+        for mut child in tables.children {
+            child.wait()?;
+        }
+        return Ok(0);
+    }
+    let lock = if scratch.is_none() { only()? } else { None };
     if !has("foreground") && !has("once") {
+        // The daemon takes the lock again for itself.
+        drop(lock);
         detach(args, program)?;
         return Ok(0);
     }
-    let mut children = Vec::<Child>::new();
-    let mut times = Vec::<i64>::new();
+    if scratch.is_none() {
+        if first_since_boot()? {
+            log(program, b"(CRON) INFO (Running @reboot jobs)");
+        } else {
+            log(
+                program,
+                b"(CRON) INFO (Skipping @reboot jobs -- not system startup)",
+            );
+            // A single past minute matches no job.
+            times.push(now()? as i64);
+        }
+    }
+    let mut skip = !times.is_empty();
     loop {
         if let Some(dir) = scratch {
             let uid = bu_sys::user_ids().0;
             spool::directory(dir, uid)?;
-            let status = jobs(
-                &spool::read(&dir.join("crontab"), uid)?,
-                &times,
-                level,
-                true,
-                has("once"),
-                has("path"),
-            )?;
+            let jobs = bu_cron::parse(&spool::read(&dir.join("crontab"), uid)?)?;
+            let set = setting(true)?;
+            let status = perform(due(jobs, &times, false)?, &set, has("once"));
             if has("once") {
                 return Ok(status);
             }
-        } else {
-            spool::directory(Path::new(spool::ROOT), 0)?;
-            children.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
-            for item in fs::read_dir(spool::ROOT)? {
-                let name = item?.file_name();
-                if !bu_sys::identity::parse::valid_name(name.as_bytes()) {
-                    continue;
-                }
-                // One worker per account drops all credentials before parsing the
-                // user's calendar, environment, timezone, or shell command.
-                use std::os::unix::process::CommandExt;
-                let mut worker = Command::new(std::env::current_exe()?);
-                worker
-                    .arg0(program)
-                    .env_clear()
-                    .arg("-L")
-                    .arg(level.to_string())
-                    .arg("--dispatch")
-                    .arg(name);
-                if has("path") {
-                    worker
-                        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-                        .arg("-P");
-                }
-                worker.args(times.iter().map(i64::to_string));
-                match worker.spawn() {
-                    Ok(child) => children.push(child),
-                    Err(e) => log(e.to_string().as_bytes()),
-                }
+        } else if !std::mem::take(&mut skip) {
+            if let Err(e) = tables.round(&times) {
+                log(program, format!("(CRON) error ({e})").as_bytes());
             }
         }
         let start = now()?;
@@ -367,15 +856,34 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &str) -> io::Result<u8> {
     }
 }
 fn detach(args: &[OsString], program: &str) -> io::Result<()> {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
     let mut c = Command::new(std::env::current_exe()?);
     c.arg0(program)
         .arg("-f")
         .args(args)
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     bu_sys::launch::new_session(&mut c, false);
     c.spawn().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drop_in_names() {
+        for name in ["anacron", "e2scrub_all", "A-b_9"] {
+            assert!(table_name(name.as_bytes(), false), "{name}");
+        }
+        for name in ["", "with.dot", ".placeholder", "x.dpkg-new", "a~", "#a#"] {
+            assert!(!table_name(name.as_bytes(), false), "{name}");
+        }
+        for name in ["org.example-job", "_a.b-c-9"] {
+            assert!(table_name(name.as_bytes(), true), "{name}");
+        }
+        for name in ["with.dot", "x.dpkg-new", "a.b-", "A.b-c", "a.b--c"] {
+            assert!(!table_name(name.as_bytes(), true), "{name}");
+        }
+    }
 }
