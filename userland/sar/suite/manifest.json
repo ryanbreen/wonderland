@@ -53,6 +53,51 @@
       ],
       "source": "manual",
       "fixture": "restart"
+    },
+    {
+      "id": "every-column",
+      "argv": [
+        "-u",
+        "ALL",
+        "1",
+        "2"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 140
+        },
+        {
+          "wait": "CPU      %usr     %nice      %sys   %iowait    %steal      %irq     %soft    %guest    %gnice     %idle",
+          "row": 3,
+          "col": 17
+        },
+        {
+          "wait": "all",
+          "row": 4,
+          "col": 17
+        },
+        {
+          "wait": "all",
+          "row": 5,
+          "col": 17
+        },
+        {
+          "wait": "Average:        all",
+          "row": 6,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

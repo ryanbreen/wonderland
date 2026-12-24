@@ -1,0 +1,9 @@
+.nf
+.ta 20n 40n
+.fc # ^
+#left^#right
+#^centered^#end
+#a^b#c
+.fc
+#plain^
+.fi

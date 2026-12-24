@@ -181,7 +181,7 @@ through `/proc/self`, so the grant names `/proc`. The `losetup` suite can list
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,
 fuser, skill, snice, free, uptime, vmstat, w, slabtop, iostat, pidstat, mpstat,
-sadc, sa1, lsns, getino, and ss)
+sar, sadc, sa1, lsns, getino, and ss)
 can read
 `/proc`, as well as `/etc/passwd` and `/etc/group`. They cannot write
 them. Other suites get only the narrower grants above. In the pinned

@@ -1,0 +1,9 @@
+.ftr V CR
+.ftr VB B
+.ftr W VB
+.ftr 1 B
+a \f[V]v\fP \f[VB]vb\fP \f[W]w\fP \f1one\fP \f[CB]cb\fP end
+.ftr VB
+b \f[VB]vb\fP \f9nine\fP end
+.if F B .tm F B
+.if F VB .tm F VB

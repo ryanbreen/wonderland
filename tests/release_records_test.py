@@ -100,7 +100,9 @@ class RecordsTest(unittest.TestCase):
         result = generate()
         self.assertEqual(result.returncode, 0, result.stderr)
         summary = (self.base / "out/summary.md").read_text()
-        self.assertRegex(summary, r"vdir \| — \| 4 cases missing, 0 undeclared")
+        declared = json.loads((ROOT / "userland/vdir/suite/manifest.json").read_text())["cases"]
+        missing = len(declared) - len(record["cases"])
+        self.assertIn(f"vdir | — | {missing} cases missing, 0 undeclared", summary)
         page = (self.base / "out/index.html").read_text()
         self.assertRegex(page, r"<td>vdir \(ls, @default-lb\)</td><td>0/1</td><td>0/1</td>")
         self.assertIn("@default-lb (no matching case)", page)

@@ -9,7 +9,7 @@ fn report_uses_sysstat_columns() {
         all: true,
         ..Default::default()
     }
-    .report(&mut output, "08:01:23", "08:01:24", &Sample::new(), &data)
+    .report(&mut output, "08:01:23", "08:01:24", &Sample::new(), &data, true)
     .unwrap();
     let text = std::str::from_utf8(&output).unwrap();
     assert_eq!(text.lines().nth(1).unwrap(),"08:01:23     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle");

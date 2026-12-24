@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "log",
+      "text": "<3>[    1.234567] [ pid  ]   uid: tgid\n<4>[    1.234568][   T12] sub: warn\n<6>[    1.234569] [  C0] cpu\n<6>[    1.234570] [T1234567890] two\nlines\n<6>[    1.234571] [1234567] not a caller\n<6>[    1.234572] [t12] nor this\n"
+    },
+    {
+      "kind": "file",
+      "path": "kmsg",
+      "text": "3,1,1234567,-;[ pid  ]   uid: tgid\n\u00006,2,1234568,-,caller=T12;sub: x\\x0ay\n SUBSYSTEM=pci\n\u00004,3,1234569,-,caller=C3;cpu\n\u0000"
+    }
+  ]
+}

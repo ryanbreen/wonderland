@@ -1,0 +1,33 @@
+{
+   "dmesg": [
+      {
+         "pri": 3,
+         "time":     1.234567,
+         "caller": "pid  ",
+         "msg": "  uid: tgid"
+      },{
+         "pri": 4,
+         "time":     1.234568,
+         "caller": "T12",
+         "msg": "sub: warn"
+      },{
+         "pri": 6,
+         "time":     1.234569,
+         "caller": "C0",
+         "msg": "cpu"
+      },{
+         "pri": 6,
+         "time":     1.234570,
+         "caller": "T1234567890",
+         "msg": "two\nlines"
+      },{
+         "pri": 6,
+         "time":     1.234571,
+         "msg": "[1234567] not a caller"
+      },{
+         "pri": 6,
+         "time":     1.234572,
+         "msg": "[t12] nor this"
+      }
+   ]
+}

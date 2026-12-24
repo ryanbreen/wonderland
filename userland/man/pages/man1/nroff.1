@@ -83,11 +83,15 @@ Show the help and exit.
 Show the version and exit.
 .SH LANGUAGE
 The requests and escapes of roff that matter on a terminal work: filling,
-adjustment, hyphenation in English, indentation, tabs, fonts, macros, strings,
+adjustment, hyphenation in English, indentation, tabs, fields, fonts, macros, strings,
 registers, conditions, loops, diversions, environments, traps, and titles.
 Typesetter requests, such as those for kerning and point sizes, are accepted and
 have no effect. The requests that run programs or write files (.pso, .sy, .open,
 \&.opena, and .pi) are refused.
+.PP
+Lines drawn straight across or down, as tbl(1) draws the boxes around its tables,
+come out in characters, with joints where two of them meet. Other shapes leave
+their room blank.
 .PP
 Control characters in the input are left out on every device, those that are valid
 input with a warning. A backspace moves back one column. A message shows a control
