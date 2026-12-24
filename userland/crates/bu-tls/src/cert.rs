@@ -15,7 +15,7 @@ use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use store::anchors;
-pub(crate) use store::{blocks, decode, import, load};
+pub(crate) use store::{blocks, decode, import, load, texts};
 
 /// The key of the certificate of the peer or of a client.
 pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {

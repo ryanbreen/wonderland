@@ -40,6 +40,11 @@ pub(crate) fn decode(body: &[u8]) -> Option<Vec<u8>> {
 /// The blocks of a PEM file: the label and the bytes of each, or no bytes for
 /// one that is not plain base64, as when it is encrypted.
 pub(crate) fn blocks(input: &[u8]) -> Vec<(&[u8], Option<Vec<u8>>)> {
+    let texts = texts(input).into_iter();
+    texts.map(|(label, text)| (label, decode(text))).collect()
+}
+/// The label and the text of each block of a PEM file.
+pub(crate) fn texts(input: &[u8]) -> Vec<(&[u8], &[u8])> {
     let mut found = Vec::new();
     let mut open: Option<(&[u8], usize)> = None;
     let mut offset = 0;
@@ -50,7 +55,7 @@ pub(crate) fn blocks(input: &[u8]) -> Vec<(&[u8], Option<Vec<u8>>)> {
             open = Some((name, offset + row.len()));
         } else if let Some(name) = label(b"-----END ") {
             if let Some((_, start)) = open.take().filter(|(begun, _)| *begun == name) {
-                found.push((name, decode(&input[start..offset])));
+                found.push((name, &input[start..offset]));
             }
         }
         offset += row.len();

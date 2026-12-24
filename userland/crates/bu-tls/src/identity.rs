@@ -1,7 +1,7 @@
-//! A client's certificate and private key (RFC 5280, RFC 5208, RFC 5915, and
+//! A client's certificate and private key (RFC 5280, RFC 5958, RFC 5915, and
 //! RFC 8017 appendix A.1.2), and the signature that proves they belong
 //! together.
-use super::cert::{blocks, leaf_key, pkcs1, pss, Der, Key};
+use super::cert::{blocks, decode, leaf_key, pkcs1, pss, texts, Der, Key};
 use super::*;
 
 /// What a client answers with when a server asks for its certificate.
@@ -96,21 +96,28 @@ impl Private {
             .or_else(|| Self::sec1(raw, None))
             .or_else(|| Self::pkcs1(raw))
     }
-    fn read(text: &[u8]) -> std::result::Result<Self, IdentityError> {
+    /// The first key of a file. Only PEM tells that a key has a password.
+    fn read(text: &[u8], ask: Ask) -> std::result::Result<Self, IdentityError> {
         if text.first() == Some(&48) {
             return Self::der(text).ok_or(IdentityError::Key);
         }
-        for (label, raw) in blocks(text) {
-            if label == b"ENCRYPTED PRIVATE KEY" {
-                return Err(IdentityError::Encrypted);
+        let texts = texts(text).into_iter();
+        let own = texts.filter(|(label, _)| label.ends_with(b"PRIVATE KEY"));
+        let (label, body) = own.take(1).next().ok_or(IdentityError::Key)?;
+        let raw = decode(body);
+        // The older formats put fields about the cipher in the block.
+        let older = body.windows(9).any(|part| part == b"DEK-Info:");
+        let raw = if label == b"ENCRYPTED PRIVATE KEY" || older {
+            let password = ask().ok_or(IdentityError::Encrypted)?;
+            match raw {
+                Some(raw) => locked::key(&raw, &password, &locked::wide(&password)).ok(),
+                None => locked::older(body, &password).ok(),
             }
-            if label.ends_with(b"PRIVATE KEY") {
-                // The older formats put fields about the cipher in the block.
-                let raw = raw.ok_or(IdentityError::Encrypted)?;
-                return Self::der(&raw).ok_or(IdentityError::Key);
-            }
-        }
-        Err(IdentityError::Key)
+        } else {
+            raw
+        };
+        raw.and_then(|raw| Self::der(&raw))
+            .ok_or(IdentityError::Key)
     }
     fn fits(&self, key: Key) -> bool {
         match (self, key) {
@@ -122,10 +129,34 @@ impl Private {
     }
 }
 
+/// What gives the password of a key.
+type Ask<'a> = &'a mut dyn FnMut() -> Option<Vec<u8>>;
+
 impl Identity {
     /// Read PEM or DER files. The key can be in the same file as the
     /// certificates.
     pub fn read(certificates: &[u8], key: &[u8]) -> std::result::Result<Self, IdentityError> {
+        Self::open(certificates, key, &mut || None)
+    }
+    /// Read a key and its certificates from a PKCS #12 file (RFC 7292). The
+    /// certificate of the key comes first in the chain.
+    pub fn package(raw: &[u8], password: &[u8]) -> std::result::Result<Self, Shut> {
+        let found = pkcs12::read(raw, password)?;
+        let key = found.keys.first().and_then(|raw| Private::der(raw));
+        let key = key.ok_or(Shut::Missing)?;
+        let mut chain = found.certificates;
+        let fits = |raw: &Vec<u8>| leaf_key(raw).is_some_and(|own| key.fits(own));
+        let own = chain.iter().position(fits).ok_or(Shut::Missing)?;
+        chain[..=own].rotate_right(1);
+        chain.truncate(12);
+        Ok(Self { chain, key })
+    }
+    /// As `read`, and get the password from `ask` if the key has one.
+    pub fn open(
+        certificates: &[u8],
+        key: &[u8],
+        ask: Ask,
+    ) -> std::result::Result<Self, IdentityError> {
         let chain: Vec<_> = if certificates.first() == Some(&48) {
             vec![certificates.to_vec()]
         } else {
@@ -139,7 +170,7 @@ impl Identity {
         let own = chain.first().and_then(|raw| leaf_key(raw));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
-        let key = Private::read(key)?;
+        let key = Private::read(key, ask)?;
         if !key.fits(own) {
             return Err(IdentityError::Mismatch);
         }

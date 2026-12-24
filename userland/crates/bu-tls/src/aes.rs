@@ -1,4 +1,4 @@
-//! AES block encryption with 128-bit and 256-bit keys (FIPS 197), bitsliced and constant-time.
+//! AES with keys of 128, 192, and 256 bits (FIPS 197), bitsliced and constant-time.
 //!
 //! A byte-oriented AES looks up its S-box by state and key bytes, so which
 //! cache lines it touches depends on secrets. Here memory is indexed only
@@ -267,6 +267,23 @@ fn add_round_key(planes: &mut Planes, round_key: &Planes) {
     }
 }
 
+/// The inverse of the affine map of the S-box (FIPS 197, Section 5.3.2).
+fn unmap(planes: &mut Planes) {
+    let y = *planes;
+    for (i, plane) in planes.iter_mut().enumerate() {
+        *plane = y[(i + 2) % 8] ^ y[(i + 5) % 8] ^ y[(i + 7) % 8];
+    }
+    planes[0] = !planes[0];
+    planes[2] = !planes[2];
+}
+/// InvSubBytes. The S-box is an inversion and then a map, so to undo the map
+/// before and after the S-box leaves the inversion that its inverse needs.
+fn unsub_bytes(planes: &mut Planes) {
+    unmap(planes);
+    sub_bytes(planes);
+    unmap(planes);
+}
+
 /// Apply the S-box to each byte of a key-schedule word.
 pub fn sub_word(word: u32) -> u32 {
     let mut bytes = [0u8; 64];
@@ -332,44 +349,69 @@ fn encrypt4(round_keys: &[Planes], blocks: &mut [u8; 64]) {
     *blocks = unpack(&state);
 }
 
-/// Encrypt any number of blocks, four at a time.
-fn encrypt_many(round_keys: &[Planes], blocks: &mut [[u8; 16]]) {
+/// Decrypt four blocks in place, with the steps of `encrypt4` undone. ShiftRows
+/// and MixColumns each come back to the start when done four times, so three
+/// more of them undo one.
+fn decrypt4(round_keys: &[Planes], blocks: &mut [u8; 64]) {
+    let mut state = pack(blocks);
+    for (round, round_key) in round_keys.iter().enumerate().rev() {
+        add_round_key(&mut state, round_key);
+        if round == 0 {
+            break;
+        }
+        if round < round_keys.len() - 1 {
+            (0..3).for_each(|_| mix_columns(&mut state));
+        }
+        (0..3).for_each(|_| shift_rows(&mut state));
+        unsub_bytes(&mut state);
+    }
+    *blocks = unpack(&state);
+}
+
+/// Work on any number of blocks, four at a time.
+fn many(four: fn(&[Planes], &mut [u8; 64]), round_keys: &[Planes], blocks: &mut [[u8; 16]]) {
     for group in blocks.chunks_mut(4) {
         let mut bytes = [0u8; 64];
         for (slot, block) in bytes.chunks_exact_mut(16).zip(group.iter()) {
             slot.copy_from_slice(block);
         }
-        encrypt4(round_keys, &mut bytes);
+        four(round_keys, &mut bytes);
         for (block, slot) in group.iter_mut().zip(bytes.chunks_exact(16)) {
             block.copy_from_slice(slot);
         }
     }
 }
 
-/// AES block cipher (encryption only; CTR and GCM need no inverse cipher).
+/// The AES block cipher.
 pub struct Aes {
     round_keys: Vec<Planes>,
 }
 
 impl Aes {
-    /// AES-128 for a key of 16 bytes, and AES-256 for one of 32.
+    /// AES-128, AES-192, or AES-256, for a key of 16, 24, or 32 bytes.
     pub fn new(key: &[u8]) -> Self {
         let round_keys = match key.len() {
             16 => round_key_planes(&expand_key::<4, 11>(key)).to_vec(),
+            24 => round_key_planes(&expand_key::<6, 13>(key)).to_vec(),
             32 => round_key_planes(&expand_key::<8, 15>(key)).to_vec(),
-            _ => unreachable!("the suite sets the length of the key"),
+            _ => unreachable!("the cipher sets the length of the key"),
         };
         Self { round_keys }
     }
 
     /// Encrypt a single 16-byte block in place.
     pub fn encrypt_block(&self, block: &mut [u8; 16]) {
-        encrypt_many(&self.round_keys, core::slice::from_mut(block));
+        many(encrypt4, &self.round_keys, core::slice::from_mut(block));
     }
 
     /// Encrypt several independent blocks in place, four per pass.
     pub fn encrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
-        encrypt_many(&self.round_keys, blocks);
+        many(encrypt4, &self.round_keys, blocks);
+    }
+
+    /// Decrypt several independent blocks in place, four per pass.
+    pub fn decrypt_blocks(&self, blocks: &mut [[u8; 16]]) {
+        many(decrypt4, &self.round_keys, blocks);
     }
 }
 
@@ -455,4 +497,23 @@ fn length_block(aad: usize, ciphertext: usize) -> [u8; 16] {
     block[..8].copy_from_slice(&((aad as u64) * 8).to_be_bytes());
     block[8..].copy_from_slice(&((ciphertext as u64) * 8).to_be_bytes());
     block
+}
+
+/// FIPS 197 appendix C, both ways, for more blocks than one pass has.
+#[test]
+fn published_vectors() {
+    let key: [u8; 32] = std::array::from_fn(|i| i as u8);
+    let plain: [u8; 16] = std::array::from_fn(|i| 17 * i as u8);
+    for (size, secret) in [
+        (16, 0x69c4_e0d8_6a7b_0430_d8cd_b780_70b4_c55au128),
+        (24, 0xdda9_7ca4_864c_dfe0_6eaf_70a0_ec0d_7191),
+        (32, 0x8ea2_b7ca_5167_45bf_eafc_4990_4b49_6089),
+    ] {
+        let aes = Aes::new(&key[..size]);
+        let mut blocks = [plain; 5];
+        aes.encrypt_blocks(&mut blocks);
+        assert_eq!(blocks, [secret.to_be_bytes(); 5]);
+        aes.decrypt_blocks(&mut blocks);
+        assert_eq!(blocks, [plain; 5]);
+    }
 }

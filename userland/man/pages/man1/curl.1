@@ -288,8 +288,9 @@ Do for the TLS to a proxy what the options without proxy\- in their names do for
 the server. No other option about TLS reaches the proxy, and neither do the
 variables that name authorities.
 .TP
-.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE
-Show this certificate to a proxy that asks for one.
+.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD
+Show this certificate to a proxy that asks for one, as the options without proxy\-
+do for a server.
 .TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
@@ -411,13 +412,26 @@ Print nothing, as this curl has no authorities built in.
 Show the certificate in the first file to a server that asks for one, with the
 intermediate ones that follow it there, and prove it with the private key in the
 second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
-bits, or EC on P-256 or P-384. A key with a password is unsupported, so what follows a colon in the name
-of the certificate is dropped. Put a backslash before a colon of the name. Only
+bits, or EC on P-256 or P-384. A password for the key can follow the name of the
+certificate and a colon. Put a backslash before a colon of the name itself. Only
 the scheme, host, and port of the URL see the certificate, and no server that a
 redirect leads to does.
 .TP
+.B \-\-pass PASSWORD
+The password for the private key, unless a later
+.B \-\-cert
+has one. Without either, ask for it on the terminal, or read it from standard
+input when there is none. A key in PEM can be locked in the way of PKCS #8, with
+PBKDF2 or scrypt, or in the older way, with fields that start with DEK-Info. The
+cipher is AES or Triple DES in CBC mode. A key in DER can have no password.
+.TP
 .B \-\-cert\-type TYPE, \-\-key\-type TYPE
-PEM (the default) or DER.
+PEM (the default) or DER. A certificate can also be in a file of type P12, which
+is PKCS #12, with its key and perhaps a password, and then
+.B \-\-key
+does not count. As with the original curl in Debian, files locked with RC2 or RC4 do not open. The types
+ENG and PROV, and names that start with pkcs11:, end with status 58, as there are
+no engines, providers, or tokens.
 .TP
 .B \-\-pinnedpubkey PIN
 Go on only if the public key of the server is this one, and end with status 90
@@ -683,8 +697,7 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
 HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, DNS over HTTPS,
-private keys with a password, and certificate revocation lists have no support.
+services, name servers of one's own choice, DNS over HTTPS, and certificate revocation lists have no support.
 The options below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
@@ -701,7 +714,7 @@ Scripts can give the next options, and they change nothing. Either the system or
 this curl already behaves as they ask, or they are about a protocol, a kind of
 proxy, or a login that has no support.
 .TP
-.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-pass PASSWORD, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
+.B \-\-ca\-native, \-\-doh\-cert\-status, \-\-doh\-insecure, \-\-false\-start, \-\-keepalive\-cnt N, \-\-keepalive\-time N, \-\-mptcp, \-\-no\-keepalive, \-\-ssl\-allow\-beast, \-\-ssl\-auto\-client\-cert, \-\-ssl\-no\-revoke, \-\-ssl\-revoke\-best\-effort, \-\-tcp\-fastopen, \-\-tls\-earlydata
 Change nothing.
 .TP
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
@@ -710,7 +723,7 @@ Send small pieces at once, which is the default, or let the system gather them.
 .B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
 .TP
-.B \-\-proxy\-ca\-native, \-\-proxy\-pass PASSWORD, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
+.B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
@@ -721,7 +734,7 @@ With
 the steps of TLS and the certificate of the server stay out of what this curl
 tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
-and RFC 9113.
+RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 7292, RFC 7541, RFC 7914, RFC 8018, RFC 8305,
+RFC 8446, RFC 9110, RFC 9112, and RFC 9113.
 .SH SEE ALSO
 .BR wget (1)

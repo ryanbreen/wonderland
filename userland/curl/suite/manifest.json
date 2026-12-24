@@ -1037,6 +1037,181 @@
       }
     },
     {
+      "id": "web-key-password",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "cert.pem",
+        "--key",
+        "locked.pem",
+        "--pass",
+        "secret",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-key-older",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "cert.pem:secret",
+        "--key",
+        "older.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-key-wrong",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "cert.pem",
+        "--key",
+        "locked.pem",
+        "--pass",
+        "Secret",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-key-absent",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "cert.der",
+        "--cert-type",
+        "DER",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-package",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "both.p12:secret",
+        "--cert-type",
+        "P12",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-package-older",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "older.p12",
+        "--cert-type",
+        "p12",
+        "--pass",
+        "secret",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-package-wrong",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "both.p12:Secret",
+        "--cert-type",
+        "P12",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-package-none",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "both.pem",
+        "--cert-type",
+        "P12",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-certificate-type",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "both.pem",
+        "--cert-type",
+        "XYZ",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "key-password-blank",
+      "argv": [
+        "-sS",
+        "-k",
+        "--cert",
+        "cert.pem",
+        "--key",
+        "locked.pem",
+        "--pass",
+        "",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu"
+    },
+    {
       "id": "socks4",
       "argv": [
         "-s",
@@ -3862,6 +4037,46 @@
         "PEM",
         "--proxy-key-type",
         "PEM",
+        "-x",
+        "https://127.0.0.1:49433",
+        "http://h.test/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-proxy-password",
+      "argv": [
+        "-sS",
+        "--proxy-insecure",
+        "--proxy-cert",
+        "cert.pem",
+        "--proxy-key",
+        "locked.pem",
+        "--proxy-pass",
+        "secret",
+        "-x",
+        "https://127.0.0.1:49433",
+        "http://h.test/a"
+      ],
+      "fixture": "identity",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-proxy-package",
+      "argv": [
+        "-sS",
+        "--proxy-insecure",
+        "--proxy-cert",
+        "both.p12:secret",
+        "--proxy-cert-type",
+        "P12",
         "-x",
         "https://127.0.0.1:49433",
         "http://h.test/a"

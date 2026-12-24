@@ -12,10 +12,23 @@ use std::{
     path::PathBuf,
 };
 
-/// Ask for a password without showing it, on the terminal if there is one.
+/// Ask for the password of someone at a server or a proxy.
 pub(crate) fn password(whose: &str, user: &[u8]) -> io::Result<Vec<u8>> {
     let user = String::from_utf8_lossy(user);
-    let ask = format!("Enter {whose} password for user '{user}':");
+    let mut text = hidden(&format!("Enter {whose} password for user '{user}':"))?;
+    if text.last() == Some(&b'\n') {
+        text.pop();
+    }
+    Ok(text)
+}
+/// The password of a private key. Input that ends before its line does is asked
+/// for once more.
+pub(crate) fn phrase() -> Option<Vec<u8>> {
+    let mut lines = (0..2).map_while(|_| hidden("Enter PEM pass phrase:").ok());
+    lines.find_map(|text| Some(text.strip_suffix(b"\n")?.to_vec()))
+}
+/// Read a line without showing it, from the terminal if there is one.
+fn hidden(ask: &str) -> io::Result<Vec<u8>> {
     io::stderr().write_all(ask.as_bytes())?;
     let mut text = Vec::new();
     match File::open("/dev/tty") {
@@ -33,9 +46,6 @@ pub(crate) fn password(whose: &str, user: &[u8]) -> io::Result<Vec<u8>> {
         }
     }
     io::stderr().write_all(b"\n")?;
-    if text.last() == Some(&b'\n') {
-        text.pop();
-    }
     Ok(text)
 }
 

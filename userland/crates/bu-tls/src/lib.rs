@@ -12,15 +12,18 @@ mod aes;
 mod cert;
 mod chacha;
 mod client;
+mod des;
 mod ec;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod hello;
 mod identity;
+mod locked;
 pub mod names;
 mod num;
 mod older;
 pub mod pin;
+mod pkcs12;
 mod poly1305;
 mod record;
 mod rsa;
@@ -28,6 +31,7 @@ mod session;
 mod x25519;
 pub use client::{Authorities, Client, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
+pub use locked::Shut;
 use record::*;
 pub use session::{Session, Watch};
 

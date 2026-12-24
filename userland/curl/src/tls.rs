@@ -5,7 +5,9 @@ use crate::connect::{Stream, Wire};
 use crate::options::Given;
 use crate::trace;
 use crate::transfer::{held, transport, TIME};
-use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Session, Trust, Version, Watch};
+use bu_tls::{
+    Authorities, Client, Fault, Identity, IdentityError, Session, Shut, Trust, Version, Watch,
+};
 use std::sync::{Arc, Mutex};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, rc::Rc};
 
@@ -17,7 +19,7 @@ pub(crate) enum Side {
 }
 /// The options about a server that an HTTPS proxy has too. It keeps to none of
 /// the others, such as --tls-max and --curves.
-const PAIRS: [(&str, &str); 10] = [
+const PAIRS: [(&str, &str); 11] = [
     ("cacert", "proxy-cacert"),
     ("capath", "proxy-capath"),
     ("cert", "proxy-cert"),
@@ -26,6 +28,7 @@ const PAIRS: [(&str, &str); 10] = [
     ("insecure", "proxy-insecure"),
     ("key", "proxy-key"),
     ("key-type", "proxy-key-type"),
+    ("pass", "proxy-pass"),
     ("pinnedpubkey", "proxy-pinnedpubkey"),
     ("tls13-ciphers", "proxy-tls13-ciphers"),
 ];
@@ -70,70 +73,138 @@ fn versions(opts: &Options, side: Side) -> Result<(Version, Version)> {
     Ok((oldest, newest))
 }
 
+/// Whether a name is one of a key in a token (RFC 7512), and not of a file.
+fn token(name: &[u8]) -> bool {
+    name.get(..7)
+        .is_some_and(|start| start.eq_ignore_ascii_case(b"pkcs11:"))
+}
 /// The file and the password of --cert, where "\:" is a colon of the name.
-fn certificate(value: &[u8]) -> Vec<u8> {
+fn certificate(value: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
+    if token(value) {
+        return (value.to_vec(), None);
+    }
     let mut name = Vec::new();
-    let mut rest = value.iter().copied().peekable();
-    while let Some(byte) = rest.next() {
+    let mut at = 0;
+    while let Some(&byte) = value.get(at) {
+        at += 1;
         match byte {
-            b':' => break,
-            b'\\' if matches!(rest.peek(), Some(b':' | b'\\')) => name.extend(rest.next()),
+            b':' => return (name, Some(&value[at..]).filter(|own| !own.is_empty())),
+            b'\\' if matches!(value.get(at), Some(b':' | b'\\')) => {
+                name.push(value[at]);
+                at += 1;
+            }
             _ => name.push(byte),
         }
     }
-    name
+    (name, None)
+}
+/// The password for the key: that of --pass or of --cert, the last of which
+/// counts.
+fn password(opts: &Options, side: Side) -> Option<Vec<u8>> {
+    let names: Vec<&str> = ["cert", "pass"]
+        .map(|name| side.name(name))
+        .into_iter()
+        .flatten()
+        .collect();
+    let given = opts.uses(&names).filter_map(|given| {
+        let value = given.value?;
+        if Some(given.name) == side.name("pass") {
+            return Some(value);
+        }
+        certificate(value).1
+    });
+    given.last().map(<[u8]>::to_vec)
 }
 /// The certificate of --cert and the key of --key, which can share a file.
 fn identity(opts: &Options, side: Side) -> Result<Option<Identity>> {
-    let Some(value) = side.get(opts, "cert") else {
+    let Some(value) = side.get(opts, "cert").filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
-    let name = certificate(value);
-    let key = side.get(opts, "key").unwrap_or(&name);
-    // The files tell what they are, so the types only have to agree.
-    let unread = |name: &[u8], own: bool| {
-        let shown = String::from_utf8_lossy(name);
-        let kind = side.get(opts, if own { "cert-type" } else { "key-type" });
-        let kind = String::from_utf8_lossy(kind.unwrap_or(b"PEM"));
-        let text = if own {
-            format!("could not load {kind} client certificate from {shown}")
-        } else {
-            format!("unable to set private key file: '{shown}' type {kind}")
-        };
+    let (name, _) = certificate(value);
+    let kind = |name| side.get(opts, name).unwrap_or(b"PEM");
+    let shown = |text: &[u8]| String::from_utf8_lossy(text).into_owned();
+    let read = |name: &[u8]| std::fs::read(OsStr::from_bytes(name));
+    let (own, secret) = (kind("cert-type"), kind("key-type"));
+    // The reference needs a library for tokens that Debian's curl comes without.
+    const TOKEN: Error = (58, "Failed to initialize provider: error:12800067:DSO support routines::could not load the shared library");
+    let der = match &own.to_ascii_uppercase()[..] {
+        b"PEM" if token(&name) => return Err(TOKEN),
+        b"PEM" => false,
+        b"DER" => true,
+        b"P12" => {
+            let found = package(&name, read(&name), password(opts, side))?;
+            return match &secret.to_ascii_uppercase()[..] {
+                b"PEM" | b"DER" | b"ENG" | b"PROV" | b"P12" => Ok(Some(found)),
+                _ => Err((58, "not supported file type for private key")),
+            };
+        }
+        b"ENG" => return Err((58, "crypto engine not set, cannot load certificate")),
+        b"PROV" => return Err((58, "crypto provider not set, cannot load certificate")),
+        _ => {
+            let text = format!("not supported file type '{}' for certificate", shown(own));
+            return Err(message(58, text));
+        }
+    };
+    let unread = |why: &str| {
+        let (kind, name) = (if der { "ASN1" } else { "PEM" }, shown(&name));
+        let text = format!("could not load {kind} client certificate from {name}, OpenSSL error {why}, (no key found, wrong pass phrase, or wrong file format?)");
         message(58, text)
     };
-    let read = |name: &[u8], own: bool| {
-        let kind = side.get(opts, if own { "cert-type" } else { "key-type" });
-        let kind = kind.unwrap_or(b"PEM");
-        let der = match &kind.to_ascii_uppercase()[..] {
-            b"PEM" => false,
-            b"DER" => true,
-            _ if own => {
-                let kind = String::from_utf8_lossy(kind);
-                let text = format!("not supported file type '{kind}' for certificate");
-                return Err(message(58, text));
-            }
-            _ => return Err((58, "not supported file type for private key")),
-        };
-        let data = std::fs::read(OsStr::from_bytes(name)).ok();
-        let data = data.filter(|data| (data.first() == Some(&48)) == der);
-        data.ok_or_else(|| unread(name, own))
+    let wrong = if der {
+        "error:068000A8:asn1 encoding routines::wrong tag"
+    } else {
+        "error:0480006C:PEM routines::no start line"
     };
-    let chain = read(&name, true)?;
-    let secret = read(key, false)?;
-    Identity::read(&chain, &secret)
-        .map(Some)
-        .map_err(|error| match error {
-            IdentityError::Certificate => unread(&name, true),
-            IdentityError::Key => unread(key, false),
-            IdentityError::Encrypted => {
-                let (code, text) = unread(key, false);
-                message(code, format!("{text}, which has a password"))
-            }
-            IdentityError::Mismatch => {
-                (58, "Private key does not match the certificate public key")
-            }
-        })
+    let chain = read(&name).map_err(|error| {
+        let code = 0x8000_0000 | error.raw_os_error().unwrap_or(0).unsigned_abs();
+        unread(&format!(
+            "error:{code:08X}:system library::{}",
+            reason(&error)
+        ))
+    })?;
+    if (chain.first() == Some(&48)) != der {
+        return Err(unread(wrong));
+    }
+    let key = side.get(opts, "key").unwrap_or(&name);
+    let locked = match &secret.to_ascii_uppercase()[..] {
+        b"PEM" if token(key) => return Err(TOKEN),
+        b"PEM" => false,
+        b"DER" => true,
+        b"P12" => return Err((58, "file type P12 for private key not supported")),
+        b"ENG" => return Err((58, "crypto engine not set, cannot load private key")),
+        b"PROV" => return Err((58, "crypto provider not set, cannot load private key")),
+        _ => return Err((58, "not supported file type for private key")),
+    };
+    let closed = || {
+        let (key, kind) = (shown(key), shown(secret));
+        message(
+            58,
+            format!("unable to set private key file: '{key}' type {kind}"),
+        )
+    };
+    let text = read(key).ok();
+    let text = text.filter(|text| (text.first() == Some(&48)) == locked);
+    let text = text.ok_or_else(closed)?;
+    let mut ask = || password(opts, side).or_else(crate::login::phrase);
+    let found = Identity::open(&chain, &text, &mut ask);
+    found.map(Some).map_err(|error| match error {
+        IdentityError::Certificate => unread(wrong),
+        IdentityError::Key | IdentityError::Encrypted => closed(),
+        IdentityError::Mismatch => (58, "Private key does not match the certificate public key"),
+    })
+}
+/// The key and the certificates of a PKCS #12 file.
+fn package(name: &[u8], raw: io::Result<Vec<u8>>, password: Option<Vec<u8>>) -> Result<Identity> {
+    let name = String::from_utf8_lossy(name);
+    let raw = raw.map_err(|_| message(58, format!("could not open PKCS12 file '{name}'")))?;
+    let found = Identity::package(&raw, &password.unwrap_or_default());
+    found.map_err(|why| match why {
+        Shut::Broken => message(58, format!("error reading PKCS12 file '{name}'")),
+        Shut::Seal => (58, "could not parse PKCS12 file, check password, OpenSSL error error:11800071:PKCS12 routines::mac verify failure"),
+        Shut::Password => (58, "could not parse PKCS12 file, check password, OpenSSL error error:1C800064:Provider routines::bad decrypt"),
+        Shut::Unsupported => (58, "could not parse PKCS12 file, check password, OpenSSL error error:0308010C:digital envelope routines::unsupported"),
+        Shut::Missing => (58, "could not load PKCS12 client certificate, OpenSSL error error:0A0C0102:SSL routines::passed a null parameter"),
+    })
 }
 
 /// The authorities that --cacert and --capath name, or else, for a server,
@@ -209,11 +280,9 @@ struct Key {
 }
 impl Key {
     fn new(opts: &Options, peer: &Peer) -> Self {
-        const OWN: [&str; 9] = [
+        const OWN: [&str; 7] = [
             "cert-status",
             "curves",
-            "pass",
-            "proxy-pass",
             "sigalgs",
             "tls-max",
             "tlsv1",
@@ -429,13 +498,15 @@ impl Limits {
 
 #[test]
 fn a_colon_ends_the_name_of_a_certificate() {
-    for (value, name) in [
-        ("a.pem", "a.pem"),
-        ("a.pem:pass:word", "a.pem"),
-        (r"C\:\\a.pem:x", r"C:\a.pem"),
-        (r"a\b", r"a\b"),
+    for (value, name, password) in [
+        ("a.pem", "a.pem", None),
+        ("a.pem:", "a.pem", None),
+        ("a.pem:pass:word", "a.pem", Some("pass:word")),
+        (r"C\:\\a.pem:x", r"C:\a.pem", Some("x")),
+        (r"a\b", r"a\b", None),
     ] {
-        assert_eq!(certificate(value.as_bytes()), name.as_bytes());
+        let found = (name.as_bytes().to_vec(), password.map(str::as_bytes));
+        assert_eq!(certificate(value.as_bytes()), found);
     }
 }
 #[test]
