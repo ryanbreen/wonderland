@@ -1,0 +1,2 @@
+{prog}:stdin:3: bad regular expression: `\(': Unmatched ( or \(
+{prog}:stdin:3: Warning: sub-expression 2 not present

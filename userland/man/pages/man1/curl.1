@@ -160,12 +160,17 @@ A body of more than a megabyte asks first, and so does one with an
 .TP
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
 Set the user agent, referring URL, or byte range. After ;auto, the referring URL
-follows the redirects.
+follows the redirects. Over FTP, a range that ends beyond the file gives what
+there is, and one that starts beyond it ends with status 36.
 .TP
 .B \-b, \-\-cookie DATA|FILE
 Send the cookies in DATA, as in "a=1; b=2". Without an equals sign the
 argument names a cookie file to start from, which can be missing. That also
-makes later requests send the cookies that replies set.
+makes later requests send the cookies that replies set. The operations around
+.B \-\-next
+share these, but one without this option or
+.B \-c
+sends and keeps none.
 .TP
 .B \-c, \-\-cookie-jar FILE
 Keep the cookies that replies set, and write them to FILE at the end. A dash
@@ -181,7 +186,8 @@ that last only for a session.
 .B \-\-etag\-save FILE, \-\-etag\-compare FILE
 Save the entity tag of the reply, or ask only for what has another tag than the
 one in FILE. A file that is missing or empty asks for everything. These take a
-single URL.
+single URL. The tag goes to the file once the transfer has succeeded, and that of
+an HTTP error does not.
 .TP
 .B \-\-compressed, \-\-tr\-encoding
 Ask for a gzip or deflate body, and decompress it. The second asks for a
@@ -191,11 +197,13 @@ transfer coding instead.
 Write the body as it arrives, with its chunks and its compression.
 .TP
 .B \-\-ignore\-content\-length
-Read until the server closes the connection, whatever length it names.
+Read until the server closes the connection, whatever length it names. A reply
+that never has a body, as with status 204 or 304, ends at once.
 .TP
 .B \-\-max\-filesize SIZE
-End with status 63 before or while fetching anything larger. The suffixes k, m,
-and g stand for powers of 1024.
+End with status 63 before or while fetching anything larger, over any protocol.
+No more than SIZE bytes of the body reach the output, counted after decompression.
+The suffixes k, m, and g stand for powers of 1024.
 .TP
 .B \-z, \-\-time-cond DATE|FILE
 Fetch only what changed after the date, or after the file did. With a dash in
@@ -204,7 +212,7 @@ Otherwise write nothing, and leave the output file alone, but
 .B \-i
 and
 .B \-I
-still write the header.
+still write the header, except for a file:// URL.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
@@ -346,19 +354,27 @@ A password on the command line may be visible to other processes.
 .B \-n, \-\-netrc, \-\-netrc\-file FILE, \-\-netrc\-optional
 Select a machine or default login from .netrc in the home directory, or from
 FILE. The last option permits a missing file. A readable file without a match supplies no login.
+A redirect to another server looks that one up, and sends no login if it is not
+there.
 .TP
 .B \-\-basic, \-\-digest, \-\-anyauth
 Send Basic immediately (the default), wait for Digest, or answer either
 challenge with a preference for Digest. Basic needs HTTPS for privacy.
-Credentials apply only to the original scheme, host, and port.
-Redirects cannot select another login.
+The login of
+.B \-u
+or of the URL applies only to the original scheme, host, and port.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only.
 .TP
 .B \-\-location-trusted
-Follow redirects, and send the login, the token, and the cookies given on the
+Follow redirects, and send the login of
+.BR \-u ,
+the token, and the cookies given on the
 command line to every server they lead to. Use it only when you trust them all.
+A login in the URL or from .netrc, and the certificate of
+.BR \-E ,
+stay with the first server.
 .SH TLS
 HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
 certificate of the server must name the host of the URL and lead to an authority
@@ -385,7 +401,9 @@ Show the certificate in the first file to a server that asks for one, with the
 intermediate ones that follow it there, and prove it with the private key in the
 second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
 bits, or EC on P-256 or P-384. A key with a password is unsupported, so what follows a colon in the name
-of the certificate is dropped. Put a backslash before a colon of the name.
+of the certificate is dropped. Put a backslash before a colon of the name. Only
+the scheme, host, and port of the URL see the certificate, and no server that a
+redirect leads to does.
 .TP
 .B \-\-cert\-type TYPE, \-\-key\-type TYPE
 PEM (the default) or DER.
@@ -479,7 +497,8 @@ The first \-o or \-O applies to the first URL, the second applies
 to the second URL, and so on.
 .TP
 .B \-o, \-\-output FILE
-Write to FILE. A dash selects standard output.
+Write to FILE. A dash selects standard output. A file:// URL that names the
+output file itself ends with status 23, and the file stays as it is.
 .TP
 .B \-O, \-\-remote\-name, \-\-remote\-name\-all
 Use the final path component of the original URL. The second does so for each
@@ -510,7 +529,7 @@ Leave an existing file alone, and write to its name with .1 or the next free
 number after it, or do not fetch the URL at all.
 .TP
 .B \-\-remove\-on\-error
-Remove the output file when the transfer fails.
+Remove the output file when the transfer fails, if it is a regular file.
 .TP
 .B \-\-create\-file\-mode MODE
 Make files with these permissions, in octal (default 0644).
@@ -528,7 +547,8 @@ Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
-length as the local file succeeds without appending.
+length as the local file succeeds without appending. With a dash, a local file
+whose length changes before the data arrives ends the transfer with status 23.
 Combining this option with \-r is unsupported.
 .TP
 .B \-i, \-\-include

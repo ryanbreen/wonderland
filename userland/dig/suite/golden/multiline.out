@@ -1,0 +1,25 @@
+test.			3600 IN	SOA ns1.test. ann\.b.test. (
+				2026122301 ; serial
+				7200       ; refresh (2 hours)
+				900        ; retry (15 minutes)
+				1209600    ; expire (2 weeks)
+				300        ; minimum (5 minutes)
+				)
+test.			3600 IN	RRSIG SOA 13 2 300 (
+				20260101000000 20251225000000 4711 test.
+				ACVKb5S53gMoTXKXvOEGK1B1mr/kCS5TeJ3C5wwxVnug
+				xeoPNFl+o8jtEjdcgabL8BU6X4SpzvMYPWKHrNH2Gw== )
+test.			3600 IN	DNSKEY 257 3 13 (
+				AB06V3SRrsvoBSI/XHmWs9DtCidEYX6buNXyDyxJZoOg
+				vdr3FDFOa4ilwt/8GTZTcI2qx+QBHjtYdZKvzOkGIw==
+				) ; KSK; alg = ECDSAP256SHA256 ; key id = 29469
+test.			3600 IN	RRSIG DNSKEY 13 2 300 (
+				20260101000000 20251225000000 4711 test.
+				ACVKb5S53gMoTXKXvOEGK1B1mr/kCS5TeJ3C5wwxVnug
+				xeoPNFl+o8jtEjdcgabL8BU6X4SpzvMYPWKHrNH2Gw== )
+www.test.		3600 IN	A 192.0.2.1
+www.test.		3600 IN	A 192.0.2.2
+www.test.		3600 IN	RRSIG A 13 2 300 (
+				20260101000000 20251225000000 4711 test.
+				ACVKb5S53gMoTXKXvOEGK1B1mr/kCS5TeJ3C5wwxVnug
+				xeoPNFl+o8jtEjdcgabL8BU6X4SpzvMYPWKHrNH2Gw== )

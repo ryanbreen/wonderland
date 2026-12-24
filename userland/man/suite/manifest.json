@@ -151,8 +151,13 @@
     },
     {
       "id": "command-index",
-      "argv": ["-k", "^cat$|^sort$|^ps$"],
-      "env": {"MANPATH": "."},
+      "argv": [
+        "-k",
+        "^cat$|^sort$|^ps$"
+      ],
+      "env": {
+        "MANPATH": "."
+      },
       "source": "gnu",
       "fixture": "commands"
     },
@@ -209,6 +214,62 @@
         }
       },
       "source": "manual"
+    },
+    {
+      "id": "alias-tab",
+      "argv": [
+        "tab"
+      ],
+      "source": "gnu",
+      "fixture": "aliases",
+      "env": {
+        "MANPATH": ".",
+        "TERM": "breenix",
+        "MANWIDTH": "60",
+        "PAGER": "cat"
+      }
+    },
+    {
+      "id": "alias-quote",
+      "argv": [
+        "quote"
+      ],
+      "source": "gnu",
+      "fixture": "aliases",
+      "env": {
+        "MANPATH": ".",
+        "TERM": "breenix",
+        "MANWIDTH": "60",
+        "PAGER": "cat"
+      }
+    },
+    {
+      "id": "alias-missing",
+      "argv": [
+        "missing"
+      ],
+      "source": "gnu",
+      "fixture": "aliases",
+      "env": {
+        "MANPATH": ".",
+        "TERM": "breenix",
+        "MANWIDTH": "60",
+        "PAGER": "cat"
+      }
+    },
+    {
+      "id": "alias-other-section",
+      "argv": [
+        "ls"
+      ],
+      "source": "gnu",
+      "fixture": "aliases",
+      "env": {
+        "MANPATH": ".",
+        "TERM": "breenix",
+        "MANWIDTH": "60",
+        "PAGER": "cat"
+      }
     }
   ]
 }

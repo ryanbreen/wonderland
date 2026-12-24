@@ -38,3 +38,25 @@ damaged	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 
 no-directory	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
 unknown-size	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
 gzip-size	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+level-3	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+level-16	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+level-18	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+level-21	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+mapped	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+unmapped	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-block	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-cover	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-fastcover	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-legacy	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-few	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-none	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-word	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-number	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+train-size	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+bench	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+bench-restore	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+bench-none	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+trace	Breenix zstd aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+trace-restore	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1
+trace-name	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zstd	zstd 1.5.7+dfsg-1+deb13u1

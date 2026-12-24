@@ -1,0 +1,2 @@
+define(`a b',`<$1>')indir(`a b',1)indir(`none')builtin(`len',`abc')builtin(`none')define(`l',defn(`len'))l(ab) l
+dumpdef(`l',`a b',`none')

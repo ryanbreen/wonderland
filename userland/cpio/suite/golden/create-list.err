@@ -1,0 +1,2 @@
+{prog}: --list is meaningless with --create
+Try '{prog} --help' or '/usr/bin/cpio --usage' for more information.

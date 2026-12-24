@@ -113,7 +113,7 @@ The policy.
 The remembered authentications. They do not survive a restart.
 .TP
 .I /var/log/auth.log
-One record for each command and each refusal. A command whose record cannot be written does not run.
+One record for each command and each refusal. A missing file is created with mode 0640. A command whose record cannot be written does not run.
 .SH EXIT STATUS
 The status of the command. It is 1 when sudo itself refuses or fails.
 .SH EXAMPLES

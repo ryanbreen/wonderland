@@ -360,7 +360,9 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
             let own = transfer::fetch(&job, shared, &mut pool, Some(&board));
             board.done();
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
-            if !held.3 || own != 0 {
+            // A failure that ends the others counts, and not theirs.
+            let over = shared.stop.load(Relaxed);
+            if !over && (!held.3 || own != 0) {
                 held.2 = own;
             }
             if own != 0 && early {

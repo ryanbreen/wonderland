@@ -34,9 +34,14 @@ import re
 import subprocess
 import sys
 import textwrap
-import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.exit("scripts/check.py needs Python 3.11 or later, and this is Python "
+             + sys.version.split()[0])
+
+import tomllib  # Python 3.11 added it.
 
 ROOT = Path(__file__).resolve().parents[1]
 LICENSE = "MIT OR Apache-2.0"

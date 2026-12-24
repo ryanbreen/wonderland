@@ -4,11 +4,12 @@ use super::{
     meter,
     output::How,
     split, trace,
-    transfer::{duration, Try, UNREAD},
+    transfer::{duration, Counted, Try, UNREAD},
     Result, BAD,
 };
 use bu_http::{date, Paced};
 use std::{
+    cell::Cell,
     ffi::OsStr,
     fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -80,6 +81,18 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
     let modified = seconds(&meta);
     this.info.modified = modified;
     let opts = this.opts;
+    let unwanted = this.job.plan.since.zip(modified);
+    if unwanted.is_some_and(|(since, at)| since.excludes(200, Some(at))) {
+        // Leave the file that this one would have replaced.
+        return Ok(());
+    }
+    if this.sink.empties(&meta) {
+        let name = name.to_string_lossy();
+        return Err(super::message(
+            23,
+            format!("{name} is the output too, which would destroy it"),
+        ));
+    }
     if opts.has("head") || opts.has("include") {
         let mut text = Vec::new();
         if meta.is_file() {
@@ -95,10 +108,6 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
             meter::expect(Some(meta.len()));
             return this.sink.finish();
         }
-    }
-    let unwanted = this.job.plan.since.zip(modified);
-    if unwanted.is_some_and(|(since, at)| since.excludes(200, Some(at))) {
-        return this.sink.finish();
     }
     if meta.is_dir() {
         let names = std::fs::read_dir(name).and_then(Iterator::collect::<io::Result<Vec<_>>>);
@@ -118,7 +127,9 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
     file.seek(SeekFrom::Start(start)).map_err(|_| UNREAD)?;
     meter::expect(Some(count));
     let mut input = file.take(count);
-    let mut out = Paced::new(&mut *this.sink, opts.size("limit-rate"), this.deadline);
+    let written = Cell::new(0);
+    let counted = Counted::new(&mut *this.sink, opts, &written);
+    let mut out = Paced::new(counted, opts.size("limit-rate"), this.deadline);
     let mut held = vec![0; 1 << 16];
     loop {
         let n = input.read(&mut held).map_err(|_| UNREAD)?;
@@ -126,12 +137,13 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
             break;
         }
         trace::got(&held[..n]);
-        if let Err(error) = out.write_all(&held[..n]) {
+        let done = out.write_all(&held[..n]);
+        this.info.size = written.get();
+        if let Err(error) = done {
             let other = super::transfer::transport(error);
             return Err(this.sink.cause(other));
         }
         meter::got(n);
-        this.info.size += n as u64;
     }
     this.sink.finish()
 }

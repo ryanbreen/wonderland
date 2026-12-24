@@ -204,18 +204,16 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
     } else {
         cleanup::guarded(&root, operation)
     };
-    let audit = if live {
+    if live {
         let label = if parse::valid_name(target) {
             std::str::from_utf8(target).map_err(|_| "invalid name")?
         } else {
             "-"
         };
-        ac::audit(Path::new("/"), tool, label, result.is_ok())
-    } else {
-        Ok(())
-    };
+        ac::audit(Path::new("/"), tool, label, result.is_ok());
+    }
     previous.restore().map_err(ioerr)?;
-    result.and(audit)
+    result
 }
 
 /// deluser, addgroup, and delgroup, which have the exit values of their manuals.
