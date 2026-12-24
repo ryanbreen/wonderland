@@ -41,6 +41,38 @@ fn missing_operand_leaves_stdin_unread() {
     assert_eq!(present, (6, 1));
 }
 
+/// -W and -t are patterns here, and not options. The results are those of
+/// diffutils 1:3.10-4.
+#[test]
+fn a_merge_keeps_a_pattern_that_looks_like_an_option() {
+    use std::io::Write;
+    let dir = scratch("patterns");
+    for (folder, line) in [("old", "--prefix=/usr\n"), ("new", "--prefix=/opt\n")] {
+        fs::create_dir(dir.join(folder)).unwrap();
+        fs::write(dir.join(folder).join("flags"), line).unwrap();
+    }
+    let merge = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sdiff"))
+            .current_dir(&dir)
+            .args(["-o", "merged", "-I", "-W", "-I", "-t"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        // It asks nothing, and may have ended, if it finds no change.
+        let _ = child.stdin.take().unwrap().write_all(b"r\n");
+        let status = child.wait().unwrap().code();
+        (status, fs::read_to_string(dir.join("merged")).unwrap())
+    };
+    let folder = merge(&["old/", "new/flags"]);
+    let program = merge(&["--diff-program=diff", "old/flags", "new/flags"]);
+    fs::remove_dir_all(&dir).unwrap();
+    let expected = (Some(1), "--prefix=/opt\n".to_owned());
+    assert_eq!(folder, expected);
+    assert_eq!(program, expected);
+}
+
 /// A program that lists one change, or two, if its files differ. To open a pipe
 /// that was read already would wait forever.
 const PROGRAM: &str = "#!/bin/sh
