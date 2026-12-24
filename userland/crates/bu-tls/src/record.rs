@@ -19,7 +19,7 @@ pub(super) enum Kind {
     ChaCha,
 }
 impl Kind {
-    fn key(self) -> usize {
+    pub(super) fn key(self) -> usize {
         if self == Self::Aes128 {
             16
         } else {
@@ -78,7 +78,7 @@ pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
 }
 
 // HKDF-Expand-Label. All requested lengths fit T(1) of RFC 5869 §2.3.
-fn label(bits: usize, key: &[u8], name: &[u8], context: &[u8], size: usize) -> Vec<u8> {
+pub(super) fn label(bits: usize, key: &[u8], name: &[u8], context: &[u8], size: usize) -> Vec<u8> {
     let mut info = vec![0, size as u8, (6 + name.len()) as u8];
     info.extend(b"tls13 ");
     info.extend(name);
@@ -169,16 +169,27 @@ impl Cipher {
     }
     /// Check the tag that follows the data, and decrypt what is before it.
     fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut Vec<u8>) -> io::Result<()> {
+        let n = self.open_slice(nonce, aad, data)?;
+        data.truncate(n);
+        Ok(())
+    }
+    /// The same in place. The result is the length without the tag.
+    pub(super) fn open_slice(
+        &self,
+        nonce: &[u8; 12],
+        aad: &[u8],
+        data: &mut [u8],
+    ) -> io::Result<usize> {
         let n = data
             .len()
             .checked_sub(16)
             .ok_or_else(|| invalid("short TLS record"))?;
-        if !ct_eq(&self.tag(nonce, aad, &data[..n]), &data[n..]) {
+        let (data, tag) = data.split_at_mut(n);
+        if !ct_eq(&self.tag(nonce, aad, data), tag) {
             return Err(invalid("TLS authentication failed"));
         }
-        data.truncate(n);
         self.xor(nonce, data);
-        Ok(())
+        Ok(n)
     }
 }
 
@@ -230,6 +241,9 @@ impl Traffic {
         };
         (side(0), side(1))
     }
+    pub(super) fn secret(&self) -> &[u8] {
+        self.secret.as_deref().unwrap_or_default()
+    }
     pub(super) fn update(&mut self) {
         if let Some(secret) = &self.secret {
             let bits = self.suite.bits;
@@ -253,8 +267,7 @@ impl Traffic {
     }
     pub(super) fn finished(&self, messages: &[u8]) -> Vec<u8> {
         let bits = self.suite.bits;
-        let secret = self.secret.as_deref().unwrap_or_default();
-        let key = label(bits, secret, b"finished", &[], bits / 8);
+        let key = label(bits, self.secret(), b"finished", &[], bits / 8);
         hmac(bits, &key, &hash(bits, messages))
     }
     /// The nonce of the next record, and what precedes its data in TLS 1.2.

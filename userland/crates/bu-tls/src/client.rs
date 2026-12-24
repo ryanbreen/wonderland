@@ -4,7 +4,7 @@ use super::*;
 use std::io::ErrorKind::WouldBlock;
 
 /// Certificate authorities that the user names.
-pub struct Authorities(Vec<Vec<u8>>);
+pub struct Authorities(pub(super) Vec<Vec<u8>>);
 impl Authorities {
     /// Read PEM or DER certificates. None when the text holds no authority.
     pub fn read(text: &[u8]) -> Option<Self> {
@@ -119,6 +119,7 @@ impl<S: Read + Write> Client<S> {
             older: settings.oldest == Version::Tls12,
             settings,
             session: random()?,
+            parameters: None,
         };
         let own_random = random()?;
         let mut hs = Handshake {
@@ -173,13 +174,7 @@ impl<S: Read + Write> Client<S> {
         }
         let reply = Reply::parse(&hello[4..])?;
         let (suite, group, key) = server_hello(&reply, &offer.session)?;
-        ensure(match promised {
-            // Section 4.2.8: the group that has a share now.
-            Some((kept, Some(only))) => kept == suite && only == group,
-            Some((kept, None)) => kept == suite && group != P384,
-            None => group != P384 && allows(settings.suites, suite.id),
-        })?;
-        ensure(allows(settings.groups, group))?;
+        ensure(kept(promised, suite, group, settings))?;
         let shared = secrets.shared(group, key)?;
         hs.log.extend(&hello);
         let mut keys = Schedule::new(suite, &shared, &hs.log);
@@ -195,20 +190,8 @@ impl<S: Read + Write> Client<S> {
         let chain = certificates(&certs[4..])?;
         hs.log.extend(certs);
         let verify = hs.next(&mut stream, Some(&mut keys.server), 15)?;
-        let mut body = &verify[4..];
-        let scheme = number(&mut body, 2)? as u16;
-        ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
-        ensure(allows(settings.schemes, scheme))?;
-        let signature = vector(&mut body, 2)?;
-        ensure(body.is_empty())?;
-        let proof = cert::Proof {
-            modern: true,
-            scheme,
-            message: &signed("server", suite.bits, &hs.log),
-            signature,
-        };
-        cert::verify(&chain, host, judge, &proof)?;
-        let key = cert::public_key_info(&chain);
+        let past = (suite.bits, &hs.log[..]);
+        let key = proven(&verify[4..], &chain, host, settings, judge, past)?;
         hs.log.extend(&verify);
         let finished = hs.next(&mut stream, Some(&mut keys.server), 20)?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
@@ -216,22 +199,7 @@ impl<S: Read + Write> Client<S> {
         let (tx, rx) = keys.application(&hs.log);
 
         let start = hs.log.len();
-        if let Some(schemes) = requested {
-            let identity = settings.identity;
-            let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
-            let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
-            let list: Vec<u8> = list
-                .iter()
-                .flat_map(|der| [sized(3, der), vec![0, 0]].concat())
-                .collect();
-            hs.log
-                .extend(message(11, &[vec![0], sized(3, &list)].concat()));
-            if let Some((own, scheme)) = signer {
-                let signature = own.sign(scheme, &signed("client", suite.bits, &hs.log))?;
-                hs.log.extend(message(15, &extension(scheme, &signature)));
-            }
-        }
-        hs.log.extend(message(20, &keys.client.finished(&hs.log)));
+        respond(&mut hs.log, requested, settings.identity, &keys.client)?;
         let mut out = Vec::new();
         if promised.is_none() {
             out.extend(change);
@@ -403,9 +371,75 @@ impl<S: Read + Write> Drop for Client<S> {
     }
 }
 
+/// Whether a server keeps to what it said in a retry, and to what this client
+/// offered.
+pub(super) fn kept(
+    promised: Option<(Suite, Option<u16>)>,
+    suite: Suite,
+    group: u16,
+    settings: &Settings,
+) -> bool {
+    let fits = match promised {
+        // Section 4.2.8: the group that has a share now.
+        Some((kept, Some(only))) => kept == suite && only == group,
+        Some((kept, None)) => kept == suite && group != P384,
+        None => group != P384 && allows(settings.suites, suite.id),
+    };
+    fits && allows(settings.groups, group)
+}
+/// Check the body of a server's CertificateVerify, which signs the messages
+/// before it, and return the public key of its certificate. `past` is those
+/// messages and the bits of the hash.
+pub(super) fn proven(
+    mut body: &[u8],
+    chain: &[Vec<u8>],
+    host: &[u8],
+    settings: &Settings,
+    judge: Judge,
+    past: (usize, &[u8]),
+) -> io::Result<Vec<u8>> {
+    let scheme = number(&mut body, 2)? as u16;
+    ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
+    ensure(allows(settings.schemes, scheme))?;
+    let signature = vector(&mut body, 2)?;
+    ensure(body.is_empty())?;
+    let proof = cert::Proof {
+        modern: true,
+        scheme,
+        message: &signed("server", past.0, past.1),
+        signature,
+    };
+    cert::verify(chain, host, judge, &proof)?;
+    Ok(cert::public_key_info(chain))
+}
+/// Add the client's last messages to the log: the certificate that the server
+/// asked for, if it did, and Finished.
+pub(super) fn respond(
+    log: &mut Vec<u8>,
+    requested: Option<Vec<u8>>,
+    identity: Option<&Identity>,
+    keys: &Traffic,
+) -> io::Result<()> {
+    if let Some(schemes) = requested {
+        let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
+        let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
+        let list: Vec<u8> = list
+            .iter()
+            .flat_map(|der| [sized(3, der), vec![0, 0]].concat())
+            .collect();
+        log.extend(message(11, &[vec![0], sized(3, &list)].concat()));
+        if let Some((own, scheme)) = signer {
+            let signature = own.sign(scheme, &signed("client", keys.suite.bits, log))?;
+            log.extend(message(15, &extension(scheme, &signature)));
+        }
+    }
+    log.extend(message(20, &keys.finished(log)));
+    Ok(())
+}
+
 /// The signature schemes of a TLS 1.3 CertificateRequest, which has an empty
 /// context here (RFC 8446 section 4.3.2).
-fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
+pub(super) fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
     ensure(vector(&mut body, 1)?.is_empty())?;
     let mut extensions = vector(&mut body, 2)?;
     ensure(body.is_empty())?;

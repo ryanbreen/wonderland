@@ -1168,6 +1168,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-http3"
+version = "0.1.0"
+dependencies = [
+ "bu-http",
+ "bu-quic",
+ "bu-tls",
+]
+
+[[package]]
 name = "bu-human"
 version = "0.1.0"
 dependencies = [
@@ -1373,6 +1382,14 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-sys",
+]
+
+[[package]]
+name = "bu-quic"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+ "bu-tls",
 ]
 
 [[package]]

@@ -1,0 +1,128 @@
+//! A connection together with its socket, its clock, and its handshake.
+use crate::Connection;
+use bu_tls::quic::{code, Event, Side};
+use std::io;
+use std::time::{Duration, Instant};
+
+/// What carries the datagrams.
+pub trait Wire {
+    /// Send a datagram. One that the network refuses for now can get lost, as
+    /// any can.
+    fn send(&mut self, datagram: &[u8]) -> io::Result<()>;
+    /// Wait this long for a datagram, and return its size.
+    fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>>;
+}
+
+pub struct Endpoint<W, S> {
+    pub wire: W,
+    pub tls: S,
+    pub connection: Connection,
+    input: Vec<u8>,
+    output: Vec<u8>,
+}
+impl<W: Wire, S: Side> Endpoint<W, S> {
+    /// Begin with what the handshake wants first.
+    pub fn new(wire: W, tls: S, connection: Connection, events: Vec<Event>) -> Self {
+        let mut new = Self {
+            wire,
+            tls,
+            connection,
+            // The largest datagram there is.
+            input: vec![0; 65535],
+            output: Vec::new(),
+        };
+        let now = Instant::now();
+        for event in events {
+            new.connection.apply(now, event);
+        }
+        new
+    }
+    /// Go on until the handshake is complete.
+    pub fn meet(&mut self) -> io::Result<()> {
+        // The wire knows how long to wait.
+        const LONG: Duration = Duration::from_secs(3600);
+        while !self.connection.complete() {
+            self.pump(LONG)?;
+        }
+        Ok(())
+    }
+    /// Go on with another handler of handshake messages.
+    pub fn with<T: Side>(self, next: impl FnOnce(S) -> T) -> Endpoint<W, T> {
+        Endpoint {
+            wire: self.wire,
+            tls: next(self.tls),
+            connection: self.connection,
+            input: self.input,
+            output: self.output,
+        }
+    }
+    /// Take a datagram that someone else received.
+    pub fn take(&mut self, datagram: &mut [u8]) -> io::Result<()> {
+        self.connection.receive(Instant::now(), datagram);
+        self.shake()
+    }
+    /// Send what is due, wait up to this long for an answer, and take what
+    /// arrived.
+    pub fn pump(&mut self, wait: Duration) -> io::Result<()> {
+        // More datagrams than this in one go let the others wait too long.
+        const ONCE: usize = 64;
+        let now = Instant::now();
+        self.connection.tick(now);
+        let more = self.flush(now, ONCE)?;
+        self.check()?;
+        let wake = self.connection.wake();
+        let rest = wake.map_or(wait, |time| time.saturating_duration_since(now));
+        let mut wait = if more { Duration::ZERO } else { rest.min(wait) };
+        for _ in 0..ONCE {
+            let Some(count) = self.wire.receive(&mut self.input, wait)? else {
+                break;
+            };
+            wait = Duration::ZERO;
+            self.connection
+                .receive(Instant::now(), &mut self.input[..count]);
+            self.shake()?;
+        }
+        self.flush(Instant::now(), ONCE)?;
+        self.check()
+    }
+    /// Send up to `count` datagrams, and return whether there may be more.
+    fn flush(&mut self, now: Instant, count: usize) -> io::Result<bool> {
+        for _ in 0..count {
+            if !self.connection.send(now, &mut self.output) {
+                return Ok(false);
+            }
+            self.wire.send(&self.output)?;
+        }
+        Ok(true)
+    }
+    /// Pass the messages of the handshake on, both ways.
+    fn shake(&mut self) -> io::Result<()> {
+        while let Some((level, data)) = self.connection.crypto() {
+            match self.tls.read(level, &data) {
+                Ok(events) => {
+                    let now = Instant::now();
+                    for event in events {
+                        self.connection.apply(now, event);
+                    }
+                }
+                Err(error) => {
+                    self.connection.refuse(code(&error));
+                    self.flush(Instant::now(), 1)?;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn check(&self) -> io::Result<()> {
+        self.connection
+            .fault()
+            .map_or(Ok(()), |fault| Err(fault.into()))
+    }
+    /// End the connection, and tell the other side.
+    pub fn close(&mut self, code: u64, application: bool) {
+        self.connection.close(code, application);
+        // Nothing depends on whether this arrives.
+        _ = self.flush(Instant::now(), 1);
+    }
+}

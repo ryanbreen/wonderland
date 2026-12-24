@@ -1,5 +1,7 @@
 //! Loopback-only test peer for btest, bcapture, and breplay. The identity is
 //! deliberately public and self-signed. Never put this in a trust store.
+pub mod quic;
+
 use super::hello::*;
 use super::*;
 use std::net::TcpStream;
@@ -159,6 +161,7 @@ struct Offer {
     schemes: Vec<u8>,
     shares: Vec<(u16, Vec<u8>)>,
     cookie: Vec<u8>,
+    parameters: Vec<u8>,
     /// The whole message except for a cookie extension and the key shares.
     rest: Vec<u8>,
 }
@@ -192,6 +195,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                 offer.modern = versions.any(|v| v == [3, 4]);
             }
             44 => offer.cookie = vector(&mut val, 2)?.to_vec(),
+            0x39 => offer.parameters = val.to_vec(),
             51 => {
                 let mut shares = vector(&mut val, 2)?;
                 while !shares.is_empty() {

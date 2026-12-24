@@ -22,6 +22,7 @@ mod num;
 mod older;
 pub mod pin;
 mod poly1305;
+pub mod quic;
 mod record;
 mod rsa;
 mod x25519;
@@ -139,7 +140,8 @@ fn extension(t: u16, b: &[u8]) -> Vec<u8> {
     out.extend(sized(2, b));
     out
 }
-fn random<const N: usize>() -> io::Result<[u8; N]> {
+/// Bytes that no one can guess.
+pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut key = [0; N];
     if bu_sys::random_bytes(&mut key)? != N {
         return Err(io::Error::other("short random read"));

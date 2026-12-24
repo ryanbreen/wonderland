@@ -67,14 +67,20 @@ pub(super) struct Offer<'a> {
     /// Section 4.1.2: an echo of this makes TLS 1.3 look like a resumption
     /// to devices that know only TLS 1.2 (appendix D.4).
     pub(super) session: [u8; 32],
+    /// The transport parameters of QUIC, which has no compatibility mode and
+    /// so no session (RFC 9001 sections 8.2 and 8.4).
+    pub(super) parameters: Option<&'a [u8]>,
 }
+/// The extension with those (RFC 9001 section 8.2).
+pub(super) const PARAMETERS: u16 = 0x39;
 impl Offer<'_> {
     pub(super) fn message(&self, secrets: &Secrets, random: &[u8; 32]) -> io::Result<Vec<u8>> {
         let host = self.host;
         ensure((1..=253).contains(&host.len()) && host.is_ascii() && !host.contains(&0))?;
         let mut hello = vec![3, 3];
         hello.extend(random);
-        hello.extend(sized(1, if self.modern { &self.session } else { &[] }));
+        let compatible = self.modern && self.parameters.is_none();
+        hello.extend(sized(1, if compatible { &self.session } else { &[] }));
         let modern = MODERN.iter().filter(|_| self.modern);
         let older = OLDER.iter().filter(|_| self.older).map(|(suite, _)| suite);
         let suites: Vec<u8> = modern
@@ -129,6 +135,9 @@ impl Offer<'_> {
                 .flat_map(|group| extension(group, &secrets.public(group)))
                 .collect();
             ext.extend(extension(51, &sized(2, &shares)));
+        }
+        if let Some(parameters) = self.parameters {
+            ext.extend(extension(PARAMETERS, parameters));
         }
         hello.extend(sized(2, &ext));
         Ok(message(1, &hello))

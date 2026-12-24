@@ -6,7 +6,7 @@ pub mod hpack;
 #[cfg(test)]
 mod tests;
 
-use crate::Pace;
+use crate::{fields, Pace};
 use hpack::Decoder;
 use std::{
     cell::Cell,
@@ -217,39 +217,6 @@ fn opening() -> Vec<u8> {
     out
 }
 
-/// The header block for a request with the header of HTTP/1.1. The fields
-/// about one connection stay behind (section 8.2.2).
-fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
-    let mut lines = request.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_end);
-    let mut words = lines.next()?.split(|b| *b == b' ');
-    let (verb, path) = (words.next()?, words.next()?);
-    let mut fields = Vec::new();
-    let mut authority = None;
-    for line in lines.take_while(|line| !line.is_empty()) {
-        let (name, value) = crate::url::split(line, b':');
-        let (name, value) = (name.to_ascii_lowercase(), value.trim_ascii());
-        match &name[..] {
-            b"host" => authority = Some(value),
-            b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding"
-            | b"upgrade" | b"http2-settings" => {}
-            b"te" if value != b"trailers" => {}
-            _ => fields.push((name, value)),
-        }
-    }
-    let mut block = Vec::new();
-    let scheme: &[u8] = if secure { b"https" } else { b"http" };
-    hpack::encode(&mut block, b":method", verb);
-    hpack::encode(&mut block, b":scheme", scheme);
-    if let Some(authority) = authority {
-        hpack::encode(&mut block, b":authority", authority);
-    }
-    hpack::encode(&mut block, b":path", path);
-    for (name, value) in fields {
-        hpack::encode(&mut block, &name, value);
-    }
-    Some(block)
-}
-
 /// When a read of a stream that reads and writes at once has nothing to give.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Wait {
@@ -333,7 +300,10 @@ impl<S: Read + Write> Exchange<S> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let bad = || io::Error::from(io::ErrorKind::InvalidInput);
-        let block = translate(request, secure).ok_or_else(bad)?;
+        let mut block = Vec::new();
+        for (name, value) in fields::request(request, secure).ok_or_else(bad)? {
+            hpack::encode(&mut block, &name, &value);
+        }
         let mut out = if self.id == 0 { opening() } else { Vec::new() };
         // The numbers of a client are odd.
         self.id = (self.id + 1) | 1;
@@ -657,54 +627,24 @@ impl<S: Read + Write> Exchange<S> {
     /// The fields of a reply, of an interim one, or of a trailer.
     fn fields(&mut self, fields: &[hpack::Field], ended: bool) -> Result<(), Fault> {
         ensure(!self.ended, "a header out of place")?;
-        let legal = |(name, value): &hpack::Field| {
-            crate::token(name)
-                && !name.iter().any(u8::is_ascii_uppercase)
-                && !value.iter().any(|b| b.is_ascii_control() && *b != 9)
-        };
         if self.replied {
             // A trailer has nothing that a client here needs.
-            ensure(ended && fields.iter().all(legal), "invalid trailer")?;
+            ensure(ended && fields::trailer(fields), "invalid trailer")?;
             return self.end(true);
         }
         let bad = "invalid header";
-        let ((name, status), rest) = fields.split_first().ok_or(Fault::Protocol(bad))?;
-        let digits = status.len() == 3 && status.iter().all(u8::is_ascii_digit);
-        let real = matches!(status[..], [b'1'..=b'5', ..]) && status != b"101";
-        ensure(name == b":status" && digits && real, bad)?;
-        ensure(rest.iter().all(legal), bad)?;
-        self.out.extend(b"HTTP/2 ");
-        self.out.extend(status);
-        self.out.extend(b" \r\n");
-        let mut length = None;
-        for (name, value) in rest {
-            let value = value.trim_ascii();
-            // These belong to HTTP/1.1 (section 8.2.2).
-            ensure(name != b"transfer-encoding" && name != b"connection", bad)?;
-            if name == b"content-length" {
-                let number = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
-                ensure(value.iter().all(u8::is_ascii_digit), bad)?;
-                ensure(
-                    number.is_some() && length.is_none_or(|n| Some(n) == number),
-                    bad,
-                )?;
-                length = number;
-            }
-            for part in [&name[..], b": ", value, b"\r\n"] {
-                self.out.extend(part);
-            }
-        }
-        self.out.extend(b"\r\n");
-        if status.starts_with(b"1") {
+        let head = fields::reply(&mut self.out, "2", fields);
+        let head = head.ok_or(Fault::Protocol(bad))?;
+        if head.interim() {
             // No one reads these while the body goes out.
             ensure(self.out.len() <= INTERIM, "too many interim replies")?;
             return ensure(!ended, bad);
         }
         self.idle = 0;
         self.replied = true;
-        self.bare |= status == b"304" || status == b"204";
+        self.bare |= head.bare();
         if !self.bare {
-            self.expected = length;
+            self.expected = head.length;
         }
         self.end(ended)
     }
