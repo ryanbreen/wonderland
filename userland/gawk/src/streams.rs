@@ -6,6 +6,7 @@ use super::{
     value::Value,
     ByteSlice, Flow, OsStr, OsStrExt, Res,
 };
+use bu_regex::find_byte;
 use std::{
     fs::OpenOptions,
     io::{self, BufRead, BufReader, IsTerminal, Write},
@@ -26,28 +27,6 @@ pub(super) enum Separator {
 fn terminal() -> bool {
     static TERMINAL: OnceLock<bool> = OnceLock::new();
     *TERMINAL.get_or_init(|| io::stdout().is_terminal())
-}
-
-/// The place of B in S. Whole blocks are compared at a time.
-fn find_byte(s: &[u8], b: u8) -> Option<usize> {
-    let mut at = 0;
-    for block in s.chunks_exact(32) {
-        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
-            break;
-        }
-        at += block.len();
-    }
-    const ONES: u64 = u64::from_le_bytes([1; 8]);
-    while let Some(word) = s[at..].first_chunk::<8>() {
-        // The lowest byte that is zero is also the lowest that borrows.
-        let diff = u64::from_le_bytes(*word) ^ (ONES * u64::from(b));
-        let hits = diff.wrapping_sub(ONES) & !diff & (ONES << 7);
-        if hits != 0 {
-            return Some(at + hits.trailing_zeros() as usize / 8);
-        }
-        at += word.len();
-    }
-    s[at..].iter().position(|&x| x == b).map(|i| at + i)
 }
 
 pub(super) struct Reader {

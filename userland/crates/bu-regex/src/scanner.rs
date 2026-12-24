@@ -1,41 +1,76 @@
 //! Repeated searches of short records. Transitions on ASCII bytes come from
 //! one table lookup, and a search starts only where a match can. A scanner
-//! that cannot settle a question says so, and the caller asks the regular
-//! expression itself.
-use super::{Assert, Captures, Context, Inst, Prog, Regex};
+//! that cannot settle a question says so, and the search that can settle
+//! every question answers instead.
+use super::{Assert, Captures, Context, Inst, Prog};
 use bu_bytes::{ByteSlice, Unit};
 use std::{collections::HashMap, ops::Range};
 
 /// Entries of a transition table: the number of the next state, with this
 /// bit if arriving there decides something.
 const NOTED: u16 = 0x8000;
+/// A match ends before the character of the transition.
+const EARLY: u16 = 0x4000;
+const FLAGS: u16 = NOTED | EARLY;
 const UNKNOWN: u16 = 0;
 /// The state that no text leads out of.
 const DEAD: u16 = 1;
 const LIMIT: usize = 2000;
+/// The kinds of character that assertions tell apart: those in words, and
+/// among both kinds the malformed bytes.
+const CLASSES: usize = 4;
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct State {
-    /// The instructions that consume the next character, in program order.
-    takers: Vec<u32>,
-    /// A match ends here, or does if the text does.
-    accept: bool,
+    /// The instructions that consume the next character, in program order, by
+    /// the kind of that character.
+    takers: [Vec<u32>; CLASSES],
+    /// A match ends here if a character of this kind is next.
+    accepts: [bool; CLASSES],
+    /// A match ends here if the text does.
     accept_end: bool,
 }
 
+impl State {
+    /// A match ends here, whatever is next.
+    fn accept(&self) -> bool {
+        self.accept_end && self.accepts == [true; CLASSES]
+    }
+    fn stuck(&self) -> bool {
+        self.takers.iter().all(Vec::is_empty)
+    }
+    /// Nothing comes of this state but what it already says.
+    fn last(&self) -> bool {
+        self.stuck() && (self.accept() || !self.accept_end && self.accepts == [false; CLASSES])
+    }
+}
+
+/// Where the matches of an automaton can start.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Starts {
+    One,
+    Every,
+    /// Everywhere, in each line of a text for itself.
+    Lines,
+}
+
 /// A lazily built automaton. The set of states is a function of the program,
-/// of whether a match can start at every character, and of nothing else.
+/// and of where a match can start, and of nothing else.
 struct Automaton {
-    restart: bool,
-    rows: Vec<[u16; 128]>,
+    starts: Starts,
+    /// Some assertion asks for the kind of a character.
+    words: bool,
+    /// By ASCII byte. The entries of the other bytes stay unknown.
+    rows: Vec<[u16; 256]>,
     states: Vec<State>,
-    ids: HashMap<(Vec<u32>, bool, bool), u16>,
+    ids: HashMap<State, u16>,
     /// The latest transitions on other characters.
     others: Vec<(u16, u16, u32)>,
     seen: Vec<bool>,
-    // Where a search starts: at the start of the text, and after it.
+    /// Where a search starts: at the start of the text, and after a character
+    /// of each kind.
     first: u16,
-    later: u16,
+    later: [u16; CLASSES],
     /// Zero for the bytes that begin no match, once that is known.
     begins: [u8; 256],
 }
@@ -43,35 +78,80 @@ struct Automaton {
 const OTHERS: usize = 256;
 
 impl Automaton {
-    fn new(p: &Prog, restart: bool) -> Self {
+    fn new(p: &Prog, starts: Starts) -> Self {
+        let words = |inst: &Inst| {
+            use Assert::{LineEnd, LineStart, TextEnd, TextStart};
+            matches!(inst, Inst::Assert(a) if !matches!(a, LineStart | LineEnd | TextStart | TextEnd))
+        };
         let mut a = Self {
-            restart,
+            starts,
+            words: p.insts.iter().any(words),
             rows: Vec::new(),
             states: Vec::new(),
             ids: HashMap::new(),
             others: vec![(0, 0, 0); OTHERS],
             seen: vec![false; p.insts.len()],
             first: 0,
-            later: 0,
+            later: [0; CLASSES],
             begins: [1; 256],
         };
         // Number 0 is no state, and 1 is the dead one.
-        a.rows.push([UNKNOWN; 128]);
+        a.rows.push([UNKNOWN; 256]);
         a.states.push(State::default());
         a.intern(State::default());
-        let first = a.closure(p, &[0], true);
+        let first = a.closure(p, &[0], None);
         a.first = a.intern(first).unwrap_or(0);
-        let later = a.closure(p, &[0], false);
-        a.later = a.intern(later).unwrap_or(0);
+        for class in 0..CLASSES {
+            let later = a.closure(p, &[0], Some(class));
+            a.later[class] = a.intern(later).unwrap_or(0);
+        }
         a
     }
 
-    /// What can happen at a place that is reached with PCS to run.
-    fn closure(&mut self, p: &Prog, pcs: &[u32], start: bool) -> State {
+    #[inline]
+    fn class(&self, p: &Prog, unit: Unit) -> usize {
+        if !self.words {
+            return 0;
+        }
+        usize::from(p.word_edges.boundary_word(unit))
+            | usize::from(matches!(unit, Unit::Invalid(_))) << 1
+    }
+    /// The kind of the character before POS, which is not the start.
+    fn class_before(&self, p: &Prog, text: &[u8], pos: usize) -> usize {
+        match text[..pos].units().next_back() {
+            Some(unit) if self.words => self.class(p, unit),
+            _ => 0,
+        }
+    }
+
+    /// What can happen at a place that is reached with PCS to run, after a
+    /// character of kind PREV.
+    fn closure(&mut self, p: &Prog, pcs: &[u32], prev: Option<usize>) -> State {
+        // A character for each kind.
+        const KINDS: [Unit; CLASSES] = [
+            Unit::Scalar('.'),
+            Unit::Scalar('a'),
+            Unit::Invalid(0x80),
+            Unit::Invalid(0xe9),
+        ];
         let mut state = State::default();
-        // Once through for the middle of the text, and once for its end.
-        for end in [false, true] {
+        let kinds = if self.words { CLASSES } else { 1 };
+        // Once through for each kind of character, and once for the end.
+        for (kind, &unit) in KINDS.iter().chain([&KINDS[0]]).enumerate() {
+            if kind > kinds {
+                break;
+            }
+            let cx = Context {
+                start: prev.is_none(),
+                after_lf: false,
+                after_word: prev.is_some_and(|c| c & 1 != 0),
+                after_invalid: prev.is_some_and(|c| c & 2 != 0),
+                policy: p.word_edges,
+                next: (kind < kinds).then_some(unit),
+            };
             self.seen.fill(false);
+            let mut accept = false;
+            let mut takers = Vec::new();
             let mut stack: Vec<u32> = pcs.to_vec();
             while let Some(pc) = stack.pop() {
                 if std::mem::replace(&mut self.seen[pc as usize], true) {
@@ -81,37 +161,44 @@ impl Automaton {
                     Inst::Split(a, b) => stack.extend([a, b]),
                     Inst::Jmp(a) => stack.push(a),
                     Inst::Clear(..) | Inst::Save(_) | Inst::Mark(_) => stack.push(pc + 1),
-                    Inst::Assert(Assert::LineStart | Assert::TextStart) if start => {
-                        stack.push(pc + 1);
+                    Inst::Assert(a) => {
+                        if cx.holds(a, false, (true, true)) {
+                            stack.push(pc + 1);
+                        }
                     }
-                    Inst::Assert(Assert::LineEnd | Assert::TextEnd) if end => stack.push(pc + 1),
-                    Inst::Assert(_) => {}
-                    Inst::Match if end => state.accept_end = true,
-                    Inst::Match => state.accept = true,
-                    _ if !end => state.takers.push(pc),
-                    _ => {}
+                    Inst::Match => accept = true,
+                    _ => takers.push(pc),
                 }
             }
+            if kind == kinds {
+                state.accept_end = accept;
+            } else {
+                takers.sort_unstable();
+                state.takers[kind] = takers;
+                state.accepts[kind] = accept;
+            }
         }
-        state.takers.sort_unstable();
+        for kind in kinds..CLASSES {
+            state.takers[kind] = state.takers[0].clone();
+            state.accepts[kind] = state.accepts[0];
+        }
         state
     }
 
     /// The entry for STATE, or none if there are too many.
     fn intern(&mut self, state: State) -> Option<u16> {
-        let key = (state.takers.clone(), state.accept, state.accept_end);
-        if let Some(&id) = self.ids.get(&key) {
-            return Some(id);
+        if let Some(&entry) = self.ids.get(&state) {
+            return Some(entry);
         }
         if self.states.len() >= LIMIT {
             return None;
         }
         let id = self.states.len() as u16;
-        let noted = id == DEAD || state.accept || state.takers.is_empty();
+        let noted = id == DEAD || state.accept() || state.stuck();
         let entry = if noted { id | NOTED } else { id };
-        self.states.push(state);
-        self.rows.push([UNKNOWN; 128]);
-        self.ids.insert(key, entry);
+        self.states.push(state.clone());
+        self.rows.push([UNKNOWN; 256]);
+        self.ids.insert(state, entry);
         Some(entry)
     }
 
@@ -119,34 +206,36 @@ impl Automaton {
     #[cold]
     #[inline(never)]
     fn step(&mut self, p: &Prog, id: u16, unit: Unit) -> Option<u16> {
-        let ascii = match unit {
-            Unit::Scalar(c) if c.is_ascii() => Some(c as usize),
-            _ => None,
+        let state = &self.states[usize::from(id)];
+        let entry = if self.starts == Starts::Lines && unit == Unit::Scalar('\n') {
+            // A line ends as a text does, and the next one starts like one.
+            self.first | if state.accept_end { EARLY } else { 0 }
+        } else {
+            let class = self.class(p, unit);
+            let early = !state.accept() && state.accepts[class];
+            let mut pcs: Vec<u32> = state.takers[class]
+                .iter()
+                .filter(|&&pc| p.takes(p.insts[pc as usize], unit))
+                .map(|pc| pc + 1)
+                .collect();
+            if self.starts != Starts::One {
+                pcs.push(0);
+            }
+            let next = self.closure(p, &pcs, Some(class));
+            self.intern(next)? | if early { EARLY } else { 0 }
         };
-        let mut pcs: Vec<u32> = self.states[usize::from(id)]
-            .takers
-            .iter()
-            .filter(|&&pc| p.takes(p.insts[pc as usize], unit))
-            .map(|pc| pc + 1)
-            .collect();
-        if self.restart {
-            pcs.push(0);
-        }
-        let next = self.closure(p, &pcs, false);
-        let entry = self.intern(next)?;
-        match ascii {
-            Some(c) => {
-                self.rows[usize::from(id)][c] = entry;
-                let nothing = if self.restart {
-                    self.later
-                } else {
-                    DEAD | NOTED
+        match unit {
+            Unit::Scalar(c) if c.is_ascii() => {
+                self.rows[usize::from(id)][c as usize] = entry;
+                let nothing = match self.starts {
+                    Starts::One => DEAD | NOTED,
+                    _ => self.later[0],
                 };
-                if id == self.later & !NOTED && entry == nothing {
-                    self.begins[c] = 0;
+                if !self.words && id == self.later[0] & !FLAGS && entry == nothing {
+                    self.begins[c as usize] = 0;
                 }
             }
-            None => {
+            _ => {
                 let (slot, number) = slot(id, unit);
                 self.others[slot] = (id, entry, number);
             }
@@ -189,6 +278,70 @@ impl Automaton {
         }
         pos
     }
+
+    /// A place where it is known that a match ends, at FROM or later, or the
+    /// length of the text if there is none. Not the leftmost end, but in the
+    /// first line that has a match. A match in a line can also end at its end.
+    fn end(&mut self, p: &Prog, text: &[u8], from: usize) -> Option<Option<usize>> {
+        let mut entry = if from == 0 || self.starts == Starts::Lines {
+            self.first
+        } else {
+            self.later[self.class_before(p, text, from)]
+        };
+        let idle = self.later[0] & !FLAGS;
+        let mut pos = from;
+        loop {
+            // No line starts after the last end of a line.
+            if pos == text.len() && self.starts == Starts::Lines && text.last() == Some(&b'\n') {
+                return Some(None);
+            }
+            let mut id = entry & !FLAGS;
+            if entry & NOTED != 0 {
+                let state = &self.states[usize::from(id)];
+                if state.accept() {
+                    return Some(Some(pos));
+                }
+                // After a character in no word, a word can still start.
+                if state.last() && !self.words {
+                    if self.starts != Starts::Lines {
+                        return Some(None);
+                    }
+                    // Nothing more can come of this line.
+                    let Some(rest) = super::find_byte(&text[pos..], b'\n') else {
+                        return Some(None);
+                    };
+                    pos += rest + 1;
+                    entry = self.first;
+                    continue;
+                }
+            }
+            // Stay in the table while nothing is to be noted.
+            if id == idle {
+                pos = self.pass(text, pos);
+            }
+            for &b in &text[pos..] {
+                let next = self.rows[usize::from(id)][usize::from(b)];
+                // Neither unknown nor with a flag.
+                if next.wrapping_sub(1) >= EARLY - 1 {
+                    break;
+                }
+                id = next;
+                pos += 1;
+            }
+            if pos == text.len() {
+                // No line starts after the last end of a line.
+                let line = self.starts != Starts::Lines || text.last() != Some(&b'\n');
+                let hit = line && self.states[usize::from(id)].accept_end;
+                return Some(hit.then_some(pos));
+            }
+            let (next, width) = self.next(p, id, text, pos)?;
+            if next & EARLY != 0 {
+                return Some(Some(pos));
+            }
+            entry = next;
+            pos += width;
+        }
+    }
 }
 
 /// The place in the short list of transitions on other characters, and a
@@ -212,94 +365,72 @@ struct Walk {
     choices: Vec<(u32, u32, u32)>,
 }
 
-pub struct Scanner {
-    any: Automaton,
-    longest: Automaton,
+pub(super) struct Scanner {
+    /// There are more states than it can hold.
+    pub(super) full: bool,
+    any: Option<Automaton>,
+    lines: Option<Automaton>,
+    longest: Option<Automaton>,
     walk: Walk,
 }
 
 impl Scanner {
     /// None if the program asks for more than a set of states can tell.
-    pub fn new(re: &Regex) -> Option<Self> {
-        let p = &re.0;
-        let plain = p.insts.iter().all(|inst| match inst {
-            Inst::Assert(a) => matches!(
-                a,
-                Assert::LineStart | Assert::LineEnd | Assert::TextStart | Assert::TextEnd
-            ),
-            _ => true,
-        });
-        if !plain || p.backrefs || p.minimal != 0 || p.fragments || p.newline {
+    pub(super) fn new(p: &Prog) -> Option<Self> {
+        if p.backrefs || p.minimal != 0 || p.fragments || p.newline {
             return None;
         }
         Some(Self {
-            any: Automaton::new(p, true),
-            longest: Automaton::new(p, false),
+            full: false,
+            any: None,
+            lines: None,
+            longest: None,
             walk: Walk::default(),
         })
     }
 
-    /// Whether RE, which this scanner was made for, matches in TEXT.
-    #[inline]
-    pub fn is_match(&mut self, re: &Regex, text: &[u8]) -> Option<bool> {
-        self.search(re, text, 0)
+    /// Whether P, which this scanner was made for, matches in TEXT at FROM or
+    /// later.
+    pub(super) fn is_match(&mut self, p: &Prog, text: &[u8], from: usize) -> Option<bool> {
+        let a = self
+            .any
+            .get_or_insert_with(|| Automaton::new(p, Starts::Every));
+        let end = a.end(p, text, from);
+        self.full |= end.is_none();
+        Some(end?.is_some())
     }
-    fn search(&mut self, re: &Regex, text: &[u8], from: usize) -> Option<bool> {
-        let a = &mut self.any;
-        let mut entry = if from == 0 { a.first } else { a.later };
-        let mut pos = from;
-        loop {
-            let id = entry & !NOTED;
-            if entry & NOTED != 0 {
-                let state = &a.states[usize::from(id)];
-                if state.accept {
-                    return Some(true);
-                }
-                if state.takers.is_empty() && !state.accept_end {
-                    return Some(false);
-                }
-            }
-            // Stay in the table while nothing is to be noted.
-            let mut id = id;
-            if id == a.later & !NOTED {
-                pos = a.pass(text, pos);
-            }
-            while let Some(&b) = text.get(pos) {
-                if b >= 128 {
-                    break;
-                }
-                let next = a.rows[usize::from(id)][usize::from(b)];
-                if next == UNKNOWN || next & NOTED != 0 {
-                    break;
-                }
-                id = next;
-                pos += 1;
-            }
-            if pos == text.len() {
-                return Some(a.states[usize::from(id)].accept_end);
-            }
-            let (next, width) = a.next(&re.0, id, text, pos)?;
-            entry = next;
-            pos += width;
-        }
+
+    /// A place in the first line of TEXT with a match, where FROM is the
+    /// start of a line. It can be the end of that line.
+    pub(super) fn line(&mut self, p: &Prog, text: &[u8], from: usize) -> Option<Option<usize>> {
+        let a = self
+            .lines
+            .get_or_insert_with(|| Automaton::new(p, Starts::Lines));
+        let end = a.end(p, text, from);
+        self.full |= end.is_none();
+        end
     }
 
     /// The end of the longest match that starts at START, and how far the
     /// search went.
     #[inline]
-    fn longest(&mut self, p: &Prog, text: &[u8], start: usize) -> Option<(Option<usize>, usize)> {
-        let a = &mut self.longest;
-        let mut entry = if start == 0 { a.first } else { a.later };
+    fn longest(
+        a: &mut Automaton,
+        p: &Prog,
+        text: &[u8],
+        start: usize,
+        mut entry: u16,
+    ) -> Option<(Option<usize>, usize)> {
         let mut pos = start;
         let mut end = None;
         loop {
-            let id = entry & !NOTED;
+            let id = entry & !FLAGS;
             if entry & NOTED != 0 {
                 let state = &a.states[usize::from(id)];
-                if state.accept {
+                if state.accept() {
                     end = Some(pos);
                 }
-                if state.takers.is_empty() && !state.accept_end {
+                if state.last() {
                     return Some((end, pos));
                 }
             }
@@ -310,6 +441,9 @@ impl Scanner {
                 return Some((end, pos));
             }
             let (next, width) = a.next(p, id, text, pos)?;
+            if next & EARLY != 0 {
+                end = Some(pos);
+            }
             entry = next;
             pos += width;
         }
@@ -317,68 +451,105 @@ impl Scanner {
 
     /// The leftmost longest match at FROM or later. None if this takes too
     /// many attempts.
-    pub fn find_at(
+    pub(super) fn find_at(
         &mut self,
-        re: &Regex,
+        p: &Prog,
         text: &[u8],
         from: usize,
     ) -> Option<Option<Range<usize>>> {
-        let p = &re.0;
+        let mut a = self
+            .longest
+            .take()
+            .unwrap_or_else(|| Automaton::new(p, Starts::One));
+        let found = Self::leftmost(&mut a, p, text, from);
+        self.longest = Some(a);
+        match found {
+            Some(found) => Some(found),
+            // Another search costs less than the attempts did.
+            None => match self.is_match(p, text, from)? {
+                true => None,
+                false => Some(None),
+            },
+        }
+    }
+    fn leftmost(
+        a: &mut Automaton,
+        p: &Prog,
+        text: &[u8],
+        from: usize,
+    ) -> Option<Option<Range<usize>>> {
         let mut pos = from;
         let mut work = 0;
+        let mut class = 0;
         if from == 0 {
-            if let (Some(end), _) = self.longest(p, text, 0)? {
+            if let (Some(end), _) = Self::longest(a, p, text, 0, a.first)? {
                 return Some(Some(0..end));
             }
             match text.units().next() {
-                Some(c) => pos = c.width(),
+                Some(c) => {
+                    pos = c.width();
+                    class = a.class(p, c);
+                }
                 None => return Some(None),
             }
+        } else if a.words {
+            class = a.class_before(p, text, from);
         }
-        let later = self.longest.later;
-        let id = later & !NOTED;
-        let state = &self.longest.states[usize::from(id)];
-        let (empty, at_end) = (state.accept, state.accept_end);
-        if state.takers.is_empty() && !empty && !at_end {
-            return Some(None);
+        if !a.words && a.states[usize::from(a.later[0] & !FLAGS)].last() {
+            let empty = a.states[usize::from(a.later[0] & !FLAGS)].accept();
+            return Some(empty.then_some(pos..pos));
         }
         loop {
+            let mut id = a.later[class] & !FLAGS;
+            let empty = a.states[usize::from(id)].accept();
             // Pass the characters that begin no match.
-            loop {
-                if !empty {
-                    pos = self.longest.pass(text, pos);
+            while !empty && pos < text.len() {
+                if !a.words {
+                    pos = a.pass(text, pos);
+                    if pos == text.len() {
+                        break;
+                    }
                 }
-                if empty || pos == text.len() {
-                    break;
-                }
-                let (next, width) = self.longest.next(p, id, text, pos)?;
+                let (next, width) = a.next(p, id, text, pos)?;
                 if next != DEAD | NOTED {
                     break;
                 }
+                if a.words {
+                    class = a.class(p, text[pos..].units().next()?);
+                    id = a.later[class] & !FLAGS;
+                    if a.states[usize::from(id)].accept() {
+                        pos += width;
+                        break;
+                    }
+                }
                 pos += width;
             }
-            if pos == text.len() {
-                return Some((empty || at_end).then_some(pos..pos));
-            }
-            let (end, reached) = self.longest(p, text, pos)?;
+            let (end, reached) = Self::longest(a, p, text, pos, a.later[class])?;
             if let Some(end) = end {
                 return Some(Some(pos..end));
             }
-            work += reached - pos;
-            if work > 4 * (text.len() - from) + 64 {
-                return match self.search(re, text, pos)? {
-                    true => None,
-                    false => Some(None),
-                };
+            if pos == text.len() {
+                return Some(None);
             }
-            pos += text[pos..].units().next().map_or(1, Unit::width);
+            work += reached - pos;
+            // The distance bounds what another search would cost.
+            if work > 8 * (pos - from) + 256 {
+                return None;
+            }
+            let unit = text[pos..].units().next()?;
+            class = a.class(p, unit);
+            pos += unit.width();
         }
     }
 
     /// The groups of the match at SPAN. None if there is more than one way
     /// to match it, which takes a comparison.
-    pub fn captures(&mut self, re: &Regex, text: &[u8], span: Range<usize>) -> Option<Captures> {
-        let p = &re.0;
+    pub(super) fn captures(
+        &mut self,
+        p: &Prog,
+        text: &[u8],
+        span: Range<usize>,
+    ) -> Option<Captures> {
         let count = p.insts.len();
         let bits = (span.len() + 1) * count;
         if bits > 1 << 16 {
@@ -476,6 +647,9 @@ impl Scanner {
     }
 }
 
+#[cfg(test)]
+use super::{capture, dfa, Regex, WordEdges};
+
 #[test]
 fn a_scanner_agrees_with_the_regular_expression() {
     let mut settled = [0; 3];
@@ -505,65 +679,134 @@ fn a_scanner_agrees_with_the_regular_expression() {
         "(a?)(ab)?",
         "()a",
         "(a{2}|b){1,2}",
+        r"\<a",
+        r"a\>",
+        r"\ba+\b",
+        r"\Ba|b\B",
+        r"\<",
+        r"\>",
+        r"\y(a|b)",
+        r"(a|c)*\>.",
     ] {
-        let re = Regex::new(pattern, Default::default()).unwrap();
-        let mut scanner = Scanner::new(&re).unwrap();
-        let mut x = 1u64;
-        for _ in 0..400 {
-            let mut text = Vec::new();
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
-            let mut bits = x >> 24;
-            while bits > 1 {
-                let piece = ["a", "b", "c", "é", " ", "a", "b", "\u{fc}"][bits as usize & 7];
-                text.extend_from_slice(piece.as_bytes());
-                bits >>= 5;
+        for policy in [WordEdges::Gawk, WordEdges::Sed, WordEdges::Grep] {
+            let options = super::Options {
+                word_edges: policy,
+                ..Default::default()
+            };
+            let mut re = Regex::new(pattern, options).unwrap();
+            if policy == WordEdges::Grep {
+                re = Regex::union(vec![re], true, false).unwrap().regex;
             }
-            if x >> 63 == 1 {
-                text.insert(text.len() / 2, 0xc3);
-            }
-            if let Some(hit) = scanner.is_match(&re, &text) {
-                assert_eq!(
-                    hit,
-                    re.find_bytes(&text).unwrap().is_some(),
-                    "{pattern} {text:?}"
-                );
-                settled[0] += 1;
-            }
-            let mut from = 0;
-            loop {
-                let expected = re.find_at_bytes(&text, from).unwrap();
-                if let Some(found) = scanner.find_at(&re, &text, from) {
-                    assert_eq!(found, expected, "{pattern} {text:?} {from}");
-                    settled[1] += 1;
+            let p = &re.0;
+            let mut scanner = Scanner::new(p).unwrap();
+            let mut x = 1u64;
+            for _ in 0..400 {
+                let mut text = Vec::new();
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let mut bits = x >> 24;
+                while bits > 1 {
+                    let piece = ["a", "b", "c", "é", " ", "a", "b", "ü"][bits as usize & 7];
+                    text.extend_from_slice(piece.as_bytes());
+                    bits >>= 5;
                 }
-                if let Some(span) = expected {
-                    let expected = re.captures_at_bytes(&text, from).unwrap();
-                    if let Some(caps) = scanner.captures(&re, &text, span) {
-                        assert_eq!(Some(caps), expected, "{pattern} {text:?} {from}");
-                        settled[2] += 1;
+                if x >> 63 == 1 {
+                    text.insert(text.len() / 2, 0xc3);
+                }
+                if let Some(hit) = scanner.is_match(p, &text, 0) {
+                    assert_eq!(
+                        hit,
+                        re.find_bytes(&text).unwrap().is_some(),
+                        "{pattern} {text:?}"
+                    );
+                    settled[0] += 1;
+                }
+                let mut from = 0;
+                loop {
+                    let expected = dfa::find(p, &text, from, (true, true));
+                    if let Some(found) = scanner.find_at(p, &text, from) {
+                        assert_eq!(found, expected, "{pattern} {text:?} {from}");
+                        settled[1] += 1;
                     }
-                }
-                match text[from..].units().next() {
-                    Some(c) => from += c.width(),
-                    None => break,
+                    if let Some(span) = expected {
+                        let expected =
+                            capture::search(p, &text, from, false, (true, true)).unwrap();
+                        if let Some(caps) = scanner.captures(p, &text, span) {
+                            assert_eq!(Some(caps), expected, "{pattern} {text:?} {from}");
+                            settled[2] += 1;
+                        }
+                    }
+                    match text[from..].units().next() {
+                        Some(c) => from += c.width(),
+                        None => break,
+                    }
                 }
             }
         }
     }
     assert!(settled.iter().all(|&n| n > 5000), "{settled:?}");
-    assert!(Scanner::new(&Regex::new(r"\<a", Default::default()).unwrap()).is_none());
-    assert!(Scanner::new(&Regex::new(r"(a)\1", Default::default()).unwrap()).is_none());
+    assert!(Scanner::new(&Regex::new(r"(a)\1", Default::default()).unwrap().0).is_none());
 }
 
 #[test]
 fn many_failed_attempts_end_the_search() {
     let re = Regex::new("a*b", Default::default()).unwrap();
-    let mut scanner = Scanner::new(&re).unwrap();
+    let mut scanner = Scanner::new(&re.0).unwrap();
     let text = vec![b'a'; 1 << 20];
-    assert_eq!(scanner.find_at(&re, &text, 0), Some(None));
+    assert_eq!(scanner.find_at(&re.0, &text, 0), Some(None));
     let re = Regex::new(" +$", Default::default()).unwrap();
-    let mut scanner = Scanner::new(&re).unwrap();
+    let mut scanner = Scanner::new(&re.0).unwrap();
     let mut text = vec![b' '; 1 << 20];
     text.extend(b"x ");
-    assert_eq!(scanner.find_at(&re, &text, 0), None);
+    assert_eq!(scanner.find_at(&re.0, &text, 0), None);
+}
+
+#[test]
+fn a_scan_of_lines_finds_the_first_that_matches() {
+    let mut x = 1u64;
+    for pattern in [
+        "a", "^a", "a$", "^$", "^", "$", "b*", "a.b", "^[^a]*$", "é", r"\<a", r"a\>", "^(a|b)c",
+        "[^b]",
+    ] {
+        let re = Regex::new(pattern, Default::default()).unwrap();
+        let mut scanner = Scanner::new(&re.0).unwrap();
+        for _ in 0..300 {
+            let mut text = Vec::new();
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let mut bits = x >> 24;
+            while bits > 1 {
+                let piece = ["a", "b", "c", "é", "\n", " ", "\n", "a"][bits as usize & 7];
+                text.extend_from_slice(piece.as_bytes());
+                bits >>= 3;
+            }
+            let mut from = 0;
+            while from < text.len() {
+                let mut start = from;
+                let expected = text[from..]
+                    .split_inclusive(|&b| b == b'\n')
+                    .find_map(|line| {
+                        let range = start..start + line.len();
+                        start = range.end;
+                        let line = line.strip_suffix(b"\n").unwrap_or(line);
+                        let hit = dfa::find(&re.0, line, 0, (true, true)).is_some();
+                        hit.then_some(range)
+                    });
+                let place = scanner.line(&re.0, &text, from).unwrap();
+                match (place, &expected) {
+                    (Some(place), Some(line)) => {
+                        let end = line.end - usize::from(text[line.end - 1] == b'\n');
+                        assert!(
+                            (line.start..=end).contains(&place),
+                            "{pattern} {text:?} {from}"
+                        );
+                    }
+                    _ => assert!(
+                        place.is_none() && expected.is_none(),
+                        "{pattern} {text:?} {from}"
+                    ),
+                }
+                let rest = &text[from..];
+                from += super::find_byte(rest, b'\n').map_or(rest.len(), |n| n + 1);
+            }
+        }
+    }
 }

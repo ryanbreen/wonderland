@@ -11,7 +11,7 @@ mod prefix;
 mod scanner;
 mod separator;
 mod union;
-pub use scanner::Scanner;
+pub use prefix::find_byte;
 pub use separator::Separator;
 pub use union::Union;
 
@@ -107,6 +107,8 @@ struct Search {
     cache: Mutex<dfa::Cache>,
     prefix: Option<prefix::Prefix>,
     ascii: Option<ascii::Scan>,
+    /// Made for the first search that asks for it. None if there is none.
+    scanner: Mutex<Option<Option<scanner::Scanner>>>,
 }
 
 #[test]
@@ -140,8 +142,21 @@ impl Regex {
                 cache: Mutex::default(),
                 prefix,
                 ascii,
+                scanner: Mutex::default(),
             }),
         )
+    }
+
+    /// What the scanner says, if there is one and it can tell.
+    #[inline]
+    fn ask<T>(&self, f: impl FnOnce(&mut scanner::Scanner, &Prog) -> Option<T>) -> Option<T> {
+        let mut slot = self.1.scanner.try_lock().ok()?;
+        let scanner = slot.get_or_insert_with(|| scanner::Scanner::new(&self.0));
+        let answer = f(scanner.as_mut()?, &self.0);
+        if scanner.as_ref().is_some_and(|s| s.full) {
+            *scanner = None;
+        }
+        answer
     }
 
     // Record edges affect anchor transitions. Only whole records share
@@ -174,10 +189,17 @@ impl Regex {
                 let Some(hit) = prefix.find(text, self.0.icase) else {
                     return Ok(false);
                 };
-                return Ok(prefix.complete || self.scan_record(text, hit.start, false).0.is_some());
+                return Ok(prefix.complete || self.matches_from(text, hit.start));
             }
+            return Ok(self.matches_from(text, 0));
         }
         Ok(self.find_bytes(text)?.is_some())
+    }
+
+    #[inline]
+    fn matches_from(&self, text: &[u8], from: usize) -> bool {
+        self.ask(|scanner, p| scanner.is_match(p, text, from))
+            .unwrap_or_else(|| self.scan_record(text, from, false).0.is_some())
     }
 
     pub fn find(&self, text: &str) -> Result<Option<Range<usize>>, Error> {
@@ -257,7 +279,9 @@ impl Regex {
                 from += hit.start;
             }
             if edges == (true, true) {
-                return Ok(self.scan_record(text, from, false).0);
+                return Ok(self
+                    .ask(|scanner, p| scanner.find_at(p, text, from))
+                    .unwrap_or_else(|| self.scan_record(text, from, false).0));
             }
             return Ok(dfa::find(&self.0, text, from, edges));
         }
@@ -276,7 +300,23 @@ impl Regex {
         self.captures_at_bytes(text.as_bytes(), from)
     }
     pub fn captures_at_bytes(&self, text: &[u8], from: usize) -> Result<Option<Captures>, Error> {
-        capture::search(&self.0, text, from, false, (true, true))
+        self.groups(text, from, false)
+    }
+    fn groups(&self, text: &[u8], mut from: usize, gnu: bool) -> Result<Option<Captures>, Error> {
+        if !self.0.backrefs && self.0.minimal == 0 && !self.0.fragments {
+            // Find the match first, and then the groups in it.
+            let Some(span) = self.find_at_bytes(text, from)? else {
+                return Ok(None);
+            };
+            if self.0.nsub == 0 {
+                return Ok(Some(vec![Some(span)]));
+            }
+            from = span.start;
+            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span)) {
+                return Ok(Some(groups));
+            }
+        }
+        capture::search(&self.0, text, from, gnu, (true, true))
     }
 
     /// For sed replacements, prefer the first successful alternative on
@@ -289,7 +329,7 @@ impl Regex {
         text: &[u8],
         from: usize,
     ) -> Result<Option<Captures>, Error> {
-        capture::search(&self.0, text, from, true, (true, true))
+        self.groups(text, from, true)
     }
 }
 

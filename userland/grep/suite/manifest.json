@@ -843,6 +843,43 @@
         "a"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "fixed-set",
+      "argv": [
+        "-nF",
+        "-e",
+        "a.b*",
+        "-e",
+        "^x",
+        "-e",
+        "[y]"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "anchored-lines",
+      "argv": [
+        "-vn",
+        "^#"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "word-lines",
+      "argv": [
+        "-nw",
+        "the"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "count-ends",
+      "argv": [
+        "-c",
+        "x$"
+      ],
+      "source": "gnu"
     }
   ]
 }
