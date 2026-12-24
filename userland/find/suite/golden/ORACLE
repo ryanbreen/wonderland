@@ -90,3 +90,5 @@ regex-emacs-collating	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464
 regex-emacs-braces	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 regex-emacs-colon	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 regex-emacs-plus	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+size-part-block	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+type-several	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
