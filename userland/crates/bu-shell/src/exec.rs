@@ -438,6 +438,7 @@ impl Shell {
             self.launch_pipeline(&and_or.first, false)?
         } else {
             self.launch(1, item.text.clone(), false, &|shell, _| {
+                shell.nested = true;
                 shell.and_or(and_or, true)
             })?
         };
@@ -461,6 +462,7 @@ impl Shell {
                 }
                 self.levels += 1;
                 self.captured = true;
+                self.nested = true;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
                 self.finish_child(|shell| match list.only_reads() {
@@ -474,8 +476,13 @@ impl Shell {
         let mut text = Vec::new();
         // This fails if the text does not fit in memory, too.
         let result = fs::File::from(reader).read_to_end(&mut text);
-        // `$?` keeps the status of the last command of this shell.
-        self.substituted = Some(self.wait_child(pid)?);
+        // `$?` keeps the status of the last command of this shell, except
+        // in bash.
+        let status = self.wait_child(pid)?;
+        self.substituted = Some(status);
+        if self.bash {
+            self.status = status;
+        }
         if self.interactive && self.traps.interrupting().is_some() {
             self.run_traps()?;
         }
@@ -508,9 +515,10 @@ impl Shell {
         self.line = self.fixed_line.unwrap_or(command.line);
         let ends = self.ends.len();
         let announced = std::mem::take(&mut self.announced);
-        // A process that was started for a subshell is that one subshell.
-        if std::mem::take(&mut self.starts) && matches!(command.kind, Kind::Subshell(_)) {
-            self.subshells -= 1;
+        if std::mem::take(&mut self.starts) {
+            // A process that was started for a subshell is that one subshell.
+            self.subshells -= usize::from(matches!(command.kind, Kind::Subshell(_)));
+            self.nested |= !matches!(command.kind, Kind::Simple(_));
         }
         if let Kind::Simple(simple) = &command.kind {
             if !announced {
@@ -560,13 +568,17 @@ impl Shell {
             Kind::Subshell(list) => {
                 if tail && !self.stays() {
                     self.traps.nest();
+                    self.nested = true;
                     self.subshells += 1;
                     self.jobs.inherited = true;
                     self.loops = 0;
                     return self.list(list, true).or(Err(Unwind::Exit));
                 }
                 let text = self.text.clone();
-                let job = self.launch(1, text, true, &|shell, _| shell.list(list, true))?;
+                let job = self.launch(1, text, true, &|shell, _| {
+                    shell.nested = true;
+                    shell.list(list, true)
+                })?;
                 let statuses = self.finish_foreground(job)?;
                 self.statuses = statuses;
                 if let (Some(text), None) = (&command.text, &self.trapped) {

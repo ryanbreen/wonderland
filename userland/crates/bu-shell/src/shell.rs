@@ -259,6 +259,9 @@ pub struct Shell {
     pub session: bool,
     /// `-c`, for the `$-` flags and the trace depth.
     pub from_string: bool,
+    /// Whether this is a subshell of more than one command, whose status
+    /// after an error does not depend on `from_string`.
+    pub nested: bool,
     pub from_stdin: bool,
     /// How many times a trace repeats the first character of `PS4`.
     pub levels: usize,
@@ -349,6 +352,7 @@ impl Shell {
             interactive: false,
             session: false,
             from_string: false,
+            nested: false,
             from_stdin: false,
             levels: 0,
             trace_file: None,
@@ -542,7 +546,8 @@ impl Shell {
     pub fn fail_expansion(&mut self) -> Unwind {
         let unwind = self.abort();
         if self.lenient() && !self.interactive {
-            self.status = if self.from_string { 127 } else { 1 };
+            let first = self.from_string && !self.nested;
+            self.status = if first { 127 } else { 1 };
             return Unwind::Exit;
         }
         unwind
