@@ -23,10 +23,18 @@ Report scan codes before character translation.
 Disable keyboard input.
 .TP
 .B \-f
-Permit switching to key codes, scan codes or disabled input.
+Permit switching to key codes, scan codes, or disabled input. The original
+asks for this option to leave those modes, and enters them without it.
 .TP
 .B \-C DEVICE
-Operate on this console instead of standard input.
+Operate on this console.
+.PP
+Without
+.BR \-C ,
+use the first of standard input, /dev/tty, and /dev/tty0 that is a console.
+Key codes, scan codes, and disabled input make a console unusable for typing,
+so for those only standard input will do. The original also changes the
+console on the screen when standard input is another file.
 .PP
 A shell expecting text cannot interpret a stream of key codes.
 Arrange to restore text mode before changing a working console.
