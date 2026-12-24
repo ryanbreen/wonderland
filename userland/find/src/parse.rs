@@ -34,8 +34,9 @@ struct Parser<'a> {
     prompt: bool,
     /// Whether to warn, as -warn asks and a terminal input does.
     warn: bool,
-    /// The last word read, and the first that is not an option.
+    /// The last word read, the one before it, and the first that is not an option.
     last: &'a str,
+    before: &'a str,
     first: &'a str,
 }
 impl<'a> Parser<'a> {
@@ -85,7 +86,7 @@ impl<'a> Parser<'a> {
             if op == ")" {
                 return Err(self.unfinished(op));
             }
-            self.last = op;
+            self.before = std::mem::replace(&mut self.last, op);
             if self.first.is_empty() && !is_option(op) {
                 self.first = op;
             }
@@ -311,6 +312,9 @@ impl<'a> Parser<'a> {
                 let bits = chown::mode(mode, 0, false, 0)
                     .filter(|_| !mode.is_empty())
                     .ok_or_else(|| format!("invalid mode {}", locale(v)))?;
+                if bits == 0 && v.starts_with('/') {
+                    eprintln!("find: warning: you have specified a mode pattern {v} (which is equivalent to /000). The meaning of -perm /000 has now been changed to be consistent with -perm -000; that is, while it used to match no files, it now matches all files.");
+                }
                 return Ok(Perm(v.chars().next().unwrap(), bits));
             }
             "-user" | "-group" => {
@@ -476,7 +480,14 @@ impl<'a> Parser<'a> {
             }
             "-help" | "--help" | "-version" | "--version" => return Err(op.into()),
             _ if !op.starts_with('-') => {
-                return Err(format!("paths must precede expression: `{op}'"))
+                // A shell puts names of files in place of a pattern without quotes.
+                let before = self.before;
+                let hint = if before.is_empty() || fs::symlink_metadata(op).is_err() {
+                    String::new()
+                } else {
+                    format!("\nfind: possible unquoted pattern after predicate `{before}'?")
+                };
+                return Err(format!("paths must precede expression: `{op}'{hint}"));
             }
             _ => return Err(format!("unknown predicate `{op}'")),
         }
@@ -677,6 +688,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         prompt: false,
         warn: bu_sys::isatty_fd(0),
         last: "",
+        before: "",
         first: "",
     };
     let expr = if args.is_empty() {

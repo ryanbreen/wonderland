@@ -96,3 +96,14 @@ c-locale-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 ls-accent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 accent-as-two	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
 c-locale-message	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+target-type-of-broken-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+folder-of-dot-path	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+lone-time-directive	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+trailing-backslash	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+perm-any-of-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+unquoted-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+loop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+not-a-folder-in-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+word-that-is-no-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+folder-of-trailing-slashes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3
+loop-at-the-last-depth	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 find	findutils 4.10.0-3

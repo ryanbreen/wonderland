@@ -932,6 +932,17 @@
     {"id": "c-locale-name", "argv": [".", "-name", "??"], "source": "gnu", "fixture": "c-locale-name", "env": {"LC_ALL": "C"}},
     {"id": "ls-accent", "argv": ["é", "-ls"], "source": "gnu", "fixture": "ls-accent", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " \\303\\251", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
     {"id": "accent-as-two", "argv": [".", "-name", "??", "-printf", "%f\n"], "fixture": "one-accent", "source": "gnu"},
-    {"id": "c-locale-message", "argv": ["à"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "c-locale-message", "argv": ["à"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "target-type-of-broken-link", "argv": ["-L", "b", "-printf", "%Y %y\n"], "source": "gnu", "fixture": "target-type-of-broken-link"},
+    {"id": "folder-of-dot-path", "argv": ["d/./f", "d//f", "d/", "-maxdepth", "0", "-printf", "%h\n"], "source": "gnu", "fixture": "folder-of-dot-path"},
+    {"id": "lone-time-directive", "argv": ["d", "-printf", "%T"], "source": "gnu", "fixture": "lone-time-directive"},
+    {"id": "trailing-backslash", "argv": ["d", "-printf", "a\\"], "source": "gnu", "fixture": "trailing-backslash"},
+    {"id": "perm-any-of-none", "argv": ["d", "-perm", "/000"], "source": "gnu", "fixture": "perm-any-of-none"},
+    {"id": "unquoted-pattern", "argv": [".", "-name", "a", "b"], "source": "gnu", "fixture": "unquoted-pattern"},
+    {"id": "loop", "argv": ["-L", "d"], "source": "gnu", "fixture": "loop"},
+    {"id": "not-a-folder-in-link", "argv": ["d", "-xtype", "l", "-printf", "%p %Y\n"], "fixture": "link-over-two", "source": "gnu"},
+    {"id": "word-that-is-no-file", "argv": ["d", "-name", "f", "g"], "fixture": "link-over-two", "source": "gnu"},
+    {"id": "folder-of-trailing-slashes", "argv": ["d//", "d/.", "d//f", "-maxdepth", "0", "-printf", "[%h] [%f]\n"], "fixture": "link-over-two", "source": "gnu"},
+    {"id": "loop-at-the-last-depth", "argv": ["-L", "d", "-maxdepth", "2", "-name", "l"], "fixture": "loop-of-two", "source": "gnu"}
   ]
 }

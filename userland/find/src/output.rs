@@ -195,6 +195,8 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                         text.push(b'\\');
                         continue;
                     }
+                } else {
+                    eprintln!("find: warning: escape \x60\\' followed by nothing at all");
                 }
                 if !escape::one(&mut text, &mut input, escape::Mode::Format(Charset::Utf8))
                     .map_err(|e| bu_diag::file_error(&e))?
@@ -209,6 +211,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                 input = &input[1..]
             }
             b'%' => {
+                let directive = input;
                 if !text.is_empty() {
                     fields.push(Field::Bytes(std::mem::take(&mut text)))
                 }
@@ -235,7 +238,12 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                     ));
                 }
                 let time = if "ABCT".contains(code) {
-                    let (&t, rest) = input.split_first().ok_or("missing time directive")?;
+                    let Some((&t, rest)) = input.split_first() else {
+                        eprintln!("find: warning: format directive \x60%{code}' should be followed by another character");
+                        text.push(b'%');
+                        text.extend(directive);
+                        break;
+                    };
                     input = rest;
                     Some(t as char)
                 } else {
@@ -279,12 +287,7 @@ fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> OsString {
         'g' => group(&e.meta),
         'u' => owner(&e.meta),
         'f' => e.display_leaf(),
-        'h' => match e.path.parent() {
-            Some(dir) if dir == Path::new("/") => OsString::new(),
-            Some(dir) if !dir.as_os_str().is_empty() => dir.into(),
-            None if e.path.is_absolute() => OsString::new(),
-            _ => ".".into(),
-        },
+        'h' => e.folder().into(),
         'H' => e.root.into(),
         'P' => e.path.strip_prefix(e.root).unwrap_or(e.path).into(),
         'l' => e.link(),
