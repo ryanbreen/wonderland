@@ -1,0 +1,14 @@
+connection 1, request 1
+GET /a%20b/c+d?b=2&a=1&c&d=%2f HTTP/1.1
+Host: {loopback}:49433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-date, Signature=2e79846ec2422dd2e2ed1a96730f7bb7193ceb63e14abf4f9cc4b0518b099e95
+Accept: */*
+X-Amz-Date: 20250102T030405Z
+
+connection 1, request 2
+GET / HTTP/1.1
+Host: {loopback}:49433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-date, Signature=d3493d7d911eaee9016d8ca46848241874c7bf898dd7a07d183a69aef982e6b5
+Accept: */*
+X-Amz-Date: 20250102T030405Z
+

@@ -30,6 +30,8 @@ pub(crate) struct Options {
     list: Vec<Given>,
     /// What -d, --json, and their relatives send.
     pub(crate) data: Option<Vec<u8>>,
+    /// The standard input that a -F asks for, as only one can have it.
+    pub(crate) typed: Option<Vec<u8>>,
     /// The lines of -H and of --proxy-header, with those of files.
     pub(crate) headers: Vec<Vec<u8>>,
     pub(crate) proxy_headers: Vec<Vec<u8>>,
@@ -495,6 +497,9 @@ impl Parser {
             "form" | "form-string" if !value.contains(&b'=') => {
                 console::warn("Illegally formatted input field");
                 return Err(Fault::Misused);
+            }
+            "form" if self.now.opts.typed.is_none() && super::form::typed(value) => {
+                self.now.opts.typed = Some(read(b"-").map_err(|_| Fault::Unread)?);
             }
             "continue-at" => {
                 if value != b"-" {

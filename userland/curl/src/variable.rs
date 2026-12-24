@@ -161,7 +161,7 @@ fn apply(function: &[u8], value: &[u8]) -> Option<Vec<u8>> {
         b"json" => json(value),
         b"url" => escape(value),
         b"b64" => bu_http::auth::base64(value),
-        b"64dec" => decode(value).unwrap_or_else(|| b"[64dec-fail]".to_vec()),
+        b"64dec" => bu_http::auth::unbase64(value).unwrap_or_else(|| b"[64dec-fail]".to_vec()),
         _ => return None,
     })
 }
@@ -196,35 +196,6 @@ pub(crate) fn escape(text: &[u8]) -> Vec<u8> {
         }
     }
     out
-}
-
-/// The bytes behind base64 (RFC 4648 section 4), or None for other text.
-pub(crate) fn decode(text: &[u8]) -> Option<Vec<u8>> {
-    if text.is_empty() || text.len() % 4 != 0 {
-        return None;
-    }
-    let digits = text.strip_suffix(b"=").unwrap_or(text);
-    let digits = digits.strip_suffix(b"=").unwrap_or(digits);
-    let mut out = Vec::new();
-    let (mut bits, mut held) = (0_u32, 0);
-    for &byte in digits {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = bits << 6 | u32::from(value);
-        held += 6;
-        if held >= 8 {
-            held -= 8;
-            out.push((bits >> held) as u8);
-            bits &= (1 << held) - 1;
-        }
-    }
-    Some(out)
 }
 
 /// What the reference sends for each of these.

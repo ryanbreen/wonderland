@@ -1,0 +1,11 @@
+connection 1, request 1
+PUT /a%20b/up.txt HTTP/1.1
+Host: {loopback}:49433
+Authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=8b649a67322a2c1e9745793fdb0c412b15dd3c840f0b6b0e527fa080ca55a5a9
+x-amz-content-sha256: UNSIGNED-PAYLOAD
+Accept: */*
+X-Amz-Date: 20250102T030405Z
+Content-Length: 18
+
+line one
+line two

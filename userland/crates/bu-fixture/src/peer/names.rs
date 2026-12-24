@@ -309,19 +309,6 @@ fn answer(q: &Query, tcp: bool) -> Reply {
     }
     r
 }
-/// HMAC-SHA256 (RFC 2104).
-fn hmac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
-    let hash = |pad: u8, parts: &[&[u8]]| {
-        let mut block = [pad; 64];
-        block.iter_mut().zip(key).for_each(|(b, k)| *b ^= k);
-        let mut d = bu_hash::new("sha256", None).expect("SHA-256 is built in");
-        d.update(&block);
-        parts.iter().for_each(|p| d.update(p));
-        d.finish()
-    };
-    let inner = hash(0x36, parts);
-    hash(0x5c, &[&inner])
-}
 /// The TSIG record at the end of a query (RFC 8945): its key name and
 /// algorithm, the time and the fudge, and the MAC with its length.
 fn signed(q: &[u8]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
@@ -350,7 +337,8 @@ fn sign(out: &mut Vec<u8>, q: &[u8]) {
     };
     let key = wire("key.test.");
     let class = [&numbers(&[ANY])[..], &[0; 4]].concat();
-    let digest = hmac(
+    let digest = bu_mac::hmac(
+        "sha256",
         b"secret of the test",
         &[&mac, out, &key, &class, &algorithm, &time, &[0; 4]],
     );
