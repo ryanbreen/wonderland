@@ -155,6 +155,23 @@ fn robots_specific() -> Result<()> {
 }
 
 #[test]
+fn robots_rules_and_paths_can_have_escapes() {
+    for (rule, path, out) in [
+        ("/%61", "/a.html", true),
+        ("/a b", "/a%20b", true),
+        ("/a%2cb", "/a,b", true),
+        ("/a%2Fb", "/a/b", false),
+        ("/a%2Fb", "/a%2fb", true),
+        ("/a/", "/a%2Fb", false),
+        ("/a%b", "/a%25b", true),
+    ] {
+        let rules = format!("User-agent: *\nDisallow: {rule}\n");
+        let blocked = spider::blocked(rules.as_bytes(), path.as_bytes());
+        assert_eq!(blocked, out, "{rule} {path}");
+    }
+}
+
+#[test]
 fn document_base() -> Result<()> {
     let url = Url::parse(b"https://a/")?;
     let mut walk = spider::Walk::new(url.clone());

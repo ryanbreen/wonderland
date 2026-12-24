@@ -1396,6 +1396,108 @@
       }
     },
     {
+      "id": "site-log-closed",
+      "argv": [
+        "-r",
+        "-l1",
+        "-nH",
+        "http://127.0.0.1:29417/site/closed.html"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site/closed.html",
+        "site/notes.txt"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-two-starts",
+      "argv": [
+        "-nv",
+        "-r",
+        "-l1",
+        "-nd",
+        "http://127.0.0.1:29417/site/sub/deep.html",
+        "http://127.0.0.1:29417/site/sub/leaf.html",
+        "http://127.0.0.1:29417/site/"
+      ],
+      "source": "gnu",
+      "tree": [
+        "deep.html",
+        "leaf.html",
+        "pic.png",
+        "pic.png.1",
+        "index.html",
+        "deep.html.1"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-broken-order",
+      "argv": [
+        "-nv",
+        "--spider",
+        "-r",
+        "-l1",
+        "http://127.0.0.1:29417/one",
+        "http://127.0.0.1:29417/two",
+        "http://127.0.0.1:29417/three",
+        "http://127.0.0.1:29417/four"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-odd-links",
+      "argv": [
+        "-nv",
+        "-r",
+        "-l1",
+        "-nH",
+        "-k",
+        "http://127.0.0.1:29417/site/odd.html"
+      ],
+      "source": "gnu",
+      "tree": [
+        "site/odd.html",
+        "files/q?a=1;b=2",
+        "files/50%",
+        "files/it's(a)"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-list-incomplete",
+      "argv": [
+        "-nv",
+        "-F",
+        "-i",
+        "links.html"
+      ],
+      "source": "gnu",
+      "fixture": "incomplete",
+      "tree": [
+        "notes.txt",
+        "far.html"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "site-debug",
       "argv": [
         "-d",

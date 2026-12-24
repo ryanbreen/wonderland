@@ -3,7 +3,10 @@
 use super::*;
 use letters::Letters;
 use links::{Links, Mark};
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 use table::Table;
 
 /// A saved file, by its directories below the -P directory and its name.
@@ -36,7 +39,7 @@ impl Place {
         Ok(())
     }
     /// The way here from a file in `from`, quoted for a URL.
-    fn from(&self, from: &[OsString], opt: &Options) -> Vec<u8> {
+    fn from(&self, from: &[OsString], css: bool, opt: &Options) -> Vec<u8> {
         let shared = from.iter().zip(&self.dirs).take_while(|(a, b)| a == b);
         let shared = shared.count();
         let mut out = b"../".repeat(from.len() - shared);
@@ -49,7 +52,9 @@ impl Place {
                     // GNU leaves the mark of a query alone unless -E also
                     // changed the name.
                     b'?' if !opt.adjust => out.push(b),
-                    b'%' | b'#' | b'?' | b'\\' | b'(' | b')' => quote(&mut out, b),
+                    b'%' | b'#' | b';' | b'?' | b'\\' => quote(&mut out, b),
+                    // These would end a url() of CSS.
+                    b'(' | b')' | b'\'' if css => quote(&mut out, b),
                     _ if b.is_ascii_graphic() => out.push(b),
                     _ => quote(&mut out, b),
                 }
@@ -72,10 +77,23 @@ struct Page {
     place: Rc<Place>,
     letters: Letters,
 }
+impl Page {
+    /// What finds the links of the page.
+    fn links(&self, css: bool, opt: &Options) -> Links {
+        let mut links = match css {
+            true => Links::css(),
+            false => Links::page(opt.strict_comments),
+        };
+        links.letters = self.letters;
+        links
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
+    /// The URLs whose files are of this run, and not of an earlier one.
+    fresh: HashSet<Vec<u8>>,
     pages: Table<Page>,
     sheets: Table<Page>,
 }
@@ -111,6 +129,31 @@ impl Saved {
                 self.pages.insert(name, page);
             }
         }
+    }
+
+    /// Remember that the files of these URLs came whole.
+    pub fn came(&mut self, urls: [&Url; 2]) {
+        self.fresh.extend(urls.map(key));
+    }
+    /// The file that an earlier URL of the run left for this one. A page comes with
+    /// its own URL and its links.
+    pub fn earlier(&self, url: &Url, opt: &Options) -> Option<(Name, Option<(Url, Links)>)> {
+        let key = key(url);
+        let place = self.files.get(&key).filter(|_| self.fresh.contains(&key))?;
+        let mut now = Place::clone(place);
+        now.settle(opt).ok()?;
+        let name = opt.placed(&now.dirs, &now.name);
+        let own = opt.path(&place.dirs, &place.name);
+        let page = self.pages.get(&own).map(|page| (page, false));
+        let page = page.or_else(|| Some((self.sheets.get(&own)?, true)));
+        let Some((page, css)) = page else {
+            return Some((name, None));
+        };
+        let file = entry(&now.parent(opt).ok()?, &now.name).open_read_nofollow();
+        let mut links = page.links(css, opt);
+        io::copy(&mut file.ok()?, &mut links).ok()?;
+        links.finish();
+        Some((name, Some((page.url.clone(), links))))
     }
 
     /// Convert every page, and return how many there were.
@@ -152,12 +195,7 @@ impl Saved {
         let mut text = Vec::new();
         let mut old = own.open_read_nofollow()?;
         old.read_to_end(&mut text)?;
-        let mut links = if css {
-            Links::css()
-        } else {
-            Links::page(opt.strict_comments)
-        };
-        links.letters = page.letters;
+        let mut links = page.links(css, opt);
         links.write_all(&text)?;
         links.finish();
         let (new, [all, near, far]) = self.text(page, &text, &links, opt);
@@ -193,7 +231,8 @@ impl Saved {
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
         for (link, mark) in marked {
-            if let Some((mut new, local)) = self.link(base, link, &page.place.dirs, opt) {
+            let made = self.link(base, link, &page.place.dirs, mark.css, opt);
+            if let Some((mut new, local)) = made {
                 if let Some(wait) = mark.wait {
                     new = [format!("{wait}; URL=").as_bytes(), &new].concat();
                 }
@@ -211,7 +250,11 @@ impl Saved {
         let mut at = 0;
         for (mark, new) in changes {
             out.extend(&text[at..mark.start]);
-            let new = if mark.css { new } else { escape(&new) };
+            let quote = mark.start.checked_sub(1).map(|at| text[at]);
+            let new = match mark.css {
+                true => new,
+                false => escape(&new, mark.quoted && quote == Some(b'\'')),
+            };
             if mark.quoted || mark.css {
                 out.extend(new);
             } else {
@@ -229,6 +272,7 @@ impl Saved {
         base: &Url,
         link: &[u8],
         dirs: &[OsString],
+        css: bool,
         opt: &Options,
     ) -> Option<(Vec<u8>, bool)> {
         let url = web::resolve(base, link, opt).ok()?;
@@ -245,10 +289,10 @@ impl Saved {
                     name: place.name.clone(),
                     added: place.added,
                 };
-                let name = own.from(&[], opt);
+                let name = own.from(&[], css, opt);
                 [&link[..end], &name[..]].concat()
             }
-            Some(place) => place.from(dirs, opt),
+            Some(place) => place.from(dirs, css, opt),
             None if link.windows(3).any(|w| w == b"://") => return None,
             None => {
                 // A port that goes without saying is left out.
@@ -262,13 +306,13 @@ impl Saved {
 }
 
 /// Text for the inside of a quoted attribute.
-fn escape(text: &[u8]) -> Vec<u8> {
+fn escape(text: &[u8], single: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for &b in text {
         match b {
             b'&' => out.extend(b"&amp;"),
             b'"' => out.extend(b"&quot;"),
-            b'\'' => out.extend(b"&#39;"),
+            b'\'' if single => out.extend(b"&#39;"),
             b'<' => out.extend(b"&lt;"),
             b'>' => out.extend(b"&gt;"),
             _ => out.push(b),

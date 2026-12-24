@@ -873,8 +873,8 @@ Digest answer has its fields in another order. A
 run does not touch a page that an earlier run converted and that is still
 current. The first base of a page counts, as in browsers, and not the last one, and a
 URL in quotes in a refresh has no quotes. A link in the text of a script does not
-count, and a converted link has %XX for the bytes outside ASCII and keeps its fragment
-in a style sheet. A run that finds a file current or complete still follows the links
+count, and a converted link has %XX for each byte that a URL cannot have, and keeps
+its fragment in a style sheet. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
@@ -884,8 +884,9 @@ refused unless
 is given, except for the file of
 .BR \-O .
 .PP
-Of the rules of a robots.txt file that fit a URL, the longest counts, as RFC 9309
-asks, and not the first. Cookies go by RFC 6265. So a server can set one for another
+Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
+asks, and not the first, and # starts a comment anywhere. The rules say nothing about
+a query, and * stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another
 path than that of the request, only HTTPS can set one that is for HTTPS only, and
 one that GNU wget calls a syntax error can count here.
 .PP

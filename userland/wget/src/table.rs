@@ -54,6 +54,9 @@ impl<V> Table<V> {
         }
         self.slots[at] = Some((name, value));
     }
+    pub fn len(&self) -> usize {
+        self.count
+    }
     pub fn size(&self) -> usize {
         self.slots.len()
     }

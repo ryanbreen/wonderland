@@ -383,7 +383,20 @@ fn leads(url: &Url) -> bool {
     let name = last(url).to_ascii_lowercase();
     name.is_empty() || name.ends_with(b".html") || name.ends_with(b".htm")
 }
+/// A path without its escapes, for the comparison with a rule. %2F is not the slash
+/// that parts directories, so it stays.
+fn spelled(path: &[u8]) -> Vec<u8> {
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    let mut rest = path;
+    while let Some(at) = rest.windows(3).position(|w| w.eq_ignore_ascii_case(b"%2f")) {
+        parts.push(url::decode(&rest[..at]));
+        rest = &rest[at + 3..];
+    }
+    parts.push(url::decode(rest));
+    parts.join(&b"%2F"[..])
+}
 pub(super) fn blocked(rules: &[u8], path: &[u8]) -> bool {
+    let path = spelled(path);
     let specific = rules.split(|b| *b == 10).any(|line| {
         let (key, value) = split(split(line, b'#').0, b':');
         key.trim_ascii().eq_ignore_ascii_case(b"user-agent")
@@ -407,10 +420,10 @@ pub(super) fn blocked(rules: &[u8], path: &[u8]) -> bool {
             && (key.eq_ignore_ascii_case(b"allow") || key.eq_ignore_ascii_case(b"disallow"))
         {
             directives = true;
-            let prefix = value.strip_suffix(b"*").unwrap_or(value);
+            let prefix = spelled(value.strip_suffix(b"*").unwrap_or(value));
             let disallow = key.eq_ignore_ascii_case(b"disallow");
             if !value.is_empty()
-                && path.starts_with(prefix)
+                && path.starts_with(&prefix)
                 && (prefix.len() > longest || prefix.len() == longest && !disallow)
             {
                 longest = prefix.len();

@@ -536,7 +536,8 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
-        if self.opt.converts() && !self.target.spare && !self.want.rules {
+        let counts = self.opt.converts() || self.job.shares;
+        if counts && !self.target.spare && !self.want.rules {
             let place = convert::Place {
                 dirs: self.target.dirs.clone(),
                 name: self
@@ -638,6 +639,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.whole = true;
             self.verb = b"GET".to_vec();
             input.skip(reply.head);
+            opt.brief(format_args!("{}:\n", show(&url)));
             return Ok(Step::Whole);
         }
         if status == 304 && since.is_some() {
@@ -739,7 +741,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "Remote file does not exist -- broken link!!!\n"
             ));
             opt.say(format_args!("\n"));
-            self.job.broken.push(url);
+            self.job.broken.insert(url.into_bytes(), ());
             return told(8);
         }
         if retries {
@@ -1081,6 +1083,9 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.finish(start + size, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
+        if self.job.shares {
+            self.job.saved.came([&self.first, &self.url]);
+        }
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);
         }

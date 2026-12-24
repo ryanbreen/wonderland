@@ -164,6 +164,15 @@ fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
              <a href=\" leaf.html\">leaf</a> <a href=\"../far.html\">far</a>\n",
         ),
         "/site/far.html" => ("text/html", "far\n"),
+        "/site/closed.html" => (
+            "text/html",
+            "<meta name=robots content=\"noarchive, nofollow\"><a href=notes.txt>notes</a>\n",
+        ),
+        "/site/odd.html" => (
+            "text/html",
+            "<a href=\"/files/q?a=1;b=2\">1</a> <a href=\"/files/50%\">2</a>\n\
+             <a href=\"/files/it's(a)\">3</a>\n",
+        ),
         "/site/forms.html" => (
             "text/html",
             "<base href=/site/><meta http-equiv=refresh content='09;url=notes.txt'>\n\

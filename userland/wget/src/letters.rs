@@ -103,8 +103,29 @@ pub(super) fn kept(name: Vec<u8>, letters: Option<Charset>) -> Vec<u8> {
 }
 
 /// A reference with the name of its host as DNS spells it. One that cannot be
-/// spelled stays, and is no name of a host then.
+/// spelled stays, and is no name of a host then. A percent sign that starts no
+/// escape stands for itself.
 pub(super) fn spelled<'a>(text: &'a [u8], opt: &Options) -> Cow<'a, [u8]> {
+    let text = hosted(text, opt);
+    let place = text.windows(2).position(|w| w == b"//");
+    let place = place.map_or(0, |at| at + 2);
+    let path = text[place..].iter().position(|b| b"/?#".contains(b));
+    let path = path.map_or(text.len(), |at| place + at);
+    let from = if place == 0 { 0 } else { path };
+    let mut out = text[..from].to_vec();
+    for (at, &byte) in text.iter().enumerate().skip(from) {
+        out.push(byte);
+        let code = text.get(at + 1..at + 3);
+        if byte == b'%' && !code.is_some_and(|code| code.iter().all(u8::is_ascii_hexdigit)) {
+            out.extend(b"25");
+        }
+    }
+    match out.len() == text.len() {
+        true => text,
+        false => out.into(),
+    }
+}
+fn hosted<'a>(text: &'a [u8], opt: &Options) -> Cow<'a, [u8]> {
     let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
     let start = match text.windows(3).position(|w| w == b"://") {
         Some(at) if text[..at].iter().all(scheme) => at + 3,
@@ -149,6 +170,8 @@ fn names_of_hosts() {
             "ftp://u:\u{e9}@xn--bcher-kva.test:21/",
         ),
         ("//b\u{fc}cher.test?a@b", "//xn--bcher-kva.test?a@b"),
+        ("http://a.test%q/b%zz%41?%", "http://a.test%q/b%25zz%41?%25"),
+        ("a%b", "a%25b"),
         ("http://\u{e9}", "http://xn--9ca"),
         // Nothing but a host changes.
         (

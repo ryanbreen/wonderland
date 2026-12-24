@@ -123,6 +123,13 @@ struct Account {
     own: bool,
 }
 
+/// Whether a link starts with a scheme, as the original sees one.
+fn schemed(link: &[u8]) -> bool {
+    let name = link.split(|b| *b == b':').next().unwrap_or_default();
+    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
+    name.len() < link.len() && !name.is_empty() && name.iter().all(fits)
+}
+
 struct Job<'a> {
     opt: &'a Options,
     output: Option<File>,
@@ -140,7 +147,9 @@ struct Job<'a> {
     /// The rules for robots of each server.
     rules: HashMap<Vec<u8>, Vec<u8>>,
     /// The URLs that --spider found to lead nowhere.
-    broken: Vec<String>,
+    broken: table::Table<()>,
+    /// A walk takes the files that an earlier one of this run got.
+    shares: bool,
     /// The URL as the user gave it, before --use-askpass filled in a login.
     typed: Option<Url>,
 }
@@ -158,7 +167,8 @@ impl<'a> Job<'a> {
             kept: target::Kept::default(),
             accounts: Vec::new(),
             rules: HashMap::new(),
-            broken: Vec::new(),
+            broken: table::Table::default(),
+            shares: false,
             typed: None,
         }
     }
@@ -357,24 +367,50 @@ impl<'a> Job<'a> {
         if url.scheme.is_ftp() && opt.proxy(url)?.is_none() {
             return ftp::linked(self, url);
         }
+        let reads = walk.reads(opt, depth);
+        let shares = self.shares;
+        if let Some((name, page)) = self.saved.earlier(url, opt).filter(|_| shares) {
+            opt.trace(format_args!(
+                "Already downloaded \"{}\", reusing it from \"{name}\".\n",
+                show(url)
+            ));
+            return match page.filter(|_| reads) {
+                Some((base, links)) => self.lead(walk, base, links, depth, &name),
+                None => Ok(()),
+            };
+        }
         let want = web::Want {
             referer: page,
             walk: true,
-            reads: walk.reads(opt, depth),
+            reads,
             ..web::Want::default()
         };
         let got = web::get(self, url, &want)?;
-        let base = self.bare(got.url);
-        let links = got.links.filter(|links| opt.no_robots || !links.closed);
-        let result = match links {
-            Some(links) => {
-                let barred = &mut |url: &Url| self.barred(url);
-                walk.follow(&base, links, depth, opt, barred)
-            }
+        let result = match got.links {
+            Some(links) => self.lead(walk, got.url, links, depth, &got.target.shown(opt)),
             None => Ok(()),
         };
         self.tidy(&got.target, false);
         result
+    }
+    /// Queue the links of a page, unless it asks robots not to follow them.
+    fn lead(
+        &mut self,
+        walk: &mut spider::Walk,
+        page: Url,
+        links: links::Links,
+        depth: usize,
+        name: &Name,
+    ) -> Result<()> {
+        let opt = self.opt;
+        if links.closed && !opt.no_robots {
+            opt.say(format_args!(
+                "nofollow attribute found in {name}. Will not follow any links on this page\n"
+            ));
+            return Ok(());
+        }
+        let base = self.bare(page);
+        walk.follow(&base, links, depth, opt, &mut |url| self.barred(url))
     }
     /// Whether the server's rules for robots bar a URL.
     fn barred(&mut self, url: &Url) -> bool {
@@ -478,18 +514,27 @@ impl<'a> Job<'a> {
             links.letters = letters;
             let _ = links.write_all(&text);
             links.finish();
-            let own = links.base.as_deref().map(|own| match &start {
-                Some(start) => web::resolve(start, own, opt).ok(),
-                None => web::address(own, opt).ok(),
-            });
-            let start = own.unwrap_or(start);
             // A page can lead to more than files, so what is no URL is no error.
-            let marked = links.found.iter().zip(&links.marks);
-            for (link, _) in marked.filter(|(_, mark)| mark.tag != "form") {
-                match &start {
-                    Some(start) => found.extend(web::resolve(start, link, opt).ok()),
-                    None => found.extend(web::address(link, opt).ok()),
+            let whole = |start: &Option<Url>, link: &[u8]| match start {
+                Some(start) => web::resolve(start, link, opt).ok(),
+                None if schemed(link) => {
+                    let url = link.windows(3).any(|w| w == b"://");
+                    url.then(|| web::address(link, opt).ok())?
                 }
+                None => {
+                    let link = log::plain(link);
+                    opt.note(format_args!(
+                        "{place}: Cannot resolve incomplete link {link}.\n"
+                    ));
+                    None
+                }
+            };
+            if let Some(own) = &links.base {
+                start = whole(&start, own);
+            }
+            for (link, mark) in links.found.iter().zip(&links.marks) {
+                let url = whole(&start, link);
+                found.extend(url.filter(|_| mark.tag != "form"));
             }
         } else {
             let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
@@ -603,6 +648,8 @@ impl<'a> Job<'a> {
         spider::begin_log(opt)?;
         opt.open_hsts();
         let many = urls.len() != 1 || opt.walks();
+        let stay = !opt.checks() && !opt.delete && opt.output.is_none();
+        self.shares = opt.walks() && stay && (urls.len() > 1 || opt.input.is_some());
         for arg in urls {
             self.fetch(arg.as_bytes())?
         }
@@ -644,7 +691,8 @@ impl<'a> Job<'a> {
             0 => opt.note(format_args!("Found no broken links.\n\n")),
             _ => {
                 let end = if count == 1 { "" } else { "s" };
-                let list = self.broken.join("\n");
+                let list = self.broken.iter().map(|(url, ())| log::plain(url));
+                let list = list.collect::<Vec<_>>().join("\n");
                 opt.note(format_args!(
                     "Found {count} broken link{end}.\n\n{list}\n\n"
                 ));
