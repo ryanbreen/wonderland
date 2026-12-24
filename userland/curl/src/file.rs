@@ -16,7 +16,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::OpenOptionsExt,
+        fs::{MetadataExt, OpenOptionsExt},
     },
     time::SystemTime,
 };
@@ -57,7 +57,9 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         _ => 0,
     };
     let body = this.body.map(|body| body.bytes.after(offset));
-    let mut body = Cursor::new(body.unwrap_or_else(|| Vec::new().into()));
+    let body = body.unwrap_or_else(|| Vec::new().into());
+    let source = body.place().map(|meta| (meta.dev(), meta.ino()));
+    let mut body = Cursor::new(body);
     let mut how = File::options();
     let more = offset > 0;
     let mode = this
@@ -65,9 +67,19 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
         .get("create-file-mode")
         .map(String::from_utf8_lossy);
     let mode = mode.and_then(|mode| u32::from_str_radix(&mode, 8).ok());
-    how.write(true).create(true).append(more).truncate(!more);
+    how.write(true).create(true).append(more).truncate(false);
     how.mode(mode.unwrap_or(0o644));
-    let Ok(mut file) = how.open(name) else {
+    let opened = how.open(name).and_then(|file| {
+        let meta = file.metadata()?;
+        // A file that goes to itself, perhaps by another name, still has to be read. Each of
+        // its bytes stays where it is.
+        let same = source == Some((meta.dev(), meta.ino()));
+        if meta.is_file() && !more && !same {
+            file.set_len(0)?;
+        }
+        Ok(file)
+    });
+    let Ok(mut file) = opened else {
         let name = name.to_string_lossy();
         return Err(super::message(
             23,

@@ -2,12 +2,11 @@
 //! can do, with OPTIONS for the server as a whole, and the reply is its header.
 //! No stream starts, so the media that a server sends on its own go by.
 use super::{
-    connect,
     door::{Door, Handshake, Pass},
     login, message,
     output::{How, FULL},
     request, sign, split,
-    talk::{failed, Talk, WEIRD},
+    talk::{self, failed, Talk, WEIRD},
     trace,
     transfer::{check_range, held, hops, now, sending, Try, LARGE},
     Error, Result,
@@ -26,6 +25,7 @@ const LONG: Error = (56, "Too large response headers");
 
 pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
     let opts = this.opts;
+    login::printable(opts, url)?;
     // The request is about the server and not about the path of the URL.
     let mut all = url.clone();
     all.target = b"*".to_vec();
@@ -43,7 +43,8 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
         talk.connection.settle(opts, this.deadline);
         let pass = match signer {
             Some(login) => {
-                let goes = |name: &[u8], _: &[u8]| request::goes(name, !this.away, false);
+                let goes =
+                    |name: &[u8], _: &[u8]| request::goes(name, !this.away, this.info.proxied);
                 let place = (url, &goes as &dyn Fn(&[u8], &[u8]) -> bool);
                 let login = (&login.user[..], &login.password[..]);
                 sign::pass(opts, place, login, b"OPTIONS", None, None, now())
@@ -78,7 +79,8 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
             Err(error) => return Err(talk.fail(this, error)),
         };
         let status = reply.status;
-        let again = status == 401 && !signs && door.refused(&mut shake, &all, &reply);
+        let again =
+            status == 401 && !signs && door.refused(&mut shake, &all, &reply, lasts(&reply));
         if again {
             trace::info("Ignoring the response-body");
         }
@@ -89,15 +91,23 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
                 Err(message(47, text))
             }
             true => {
-                skip(&mut talk, size);
-                Ok(())
+                if let Some(text) = astray(&talk, &reply) {
+                    trace::info(&text);
+                }
+                match shake.begun() {
+                    true => drain(&mut talk, size),
+                    false => {
+                        skip(&mut talk, size);
+                        Ok(())
+                    }
+                }
             }
             false => check(this, &mut talk, &reply, size),
         };
         match result {
             // As in the reference, a connection ends after a body, whose rest
-            // can still be on its way.
-            Ok(()) if size > 0 => talk.close(this),
+            // can still be on its way. NTLM is about the connection, so it stays.
+            Ok(()) if size > 0 && !(again && shake.begun()) => talk.close(this),
             Err(error) if error.0 != NUMBER || size > 0 => return Err(talk.fail(this, error)),
             _ => talk.leave(this),
         }
@@ -119,6 +129,21 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
 
 fn refusal(status: u16) -> Error {
     message(22, format!("The requested URL returned error: {status}"))
+}
+/// Whether the server takes another request on the connection. Unlike in HTTP, a reply without a
+/// length has no body (section 4.4), so it does not end with the connection.
+fn lasts(reply: &Response) -> bool {
+    let mut words = reply
+        .headers(b"Connection")
+        .flat_map(|value| value.split(|b| *b == b','));
+    !words.any(|word| word.trim_ascii().eq_ignore_ascii_case(b"close"))
+}
+/// What to say of a reply that has the number of another request.
+fn astray(talk: &Talk, reply: &Response) -> Option<String> {
+    let count = talk.count;
+    let own = reply.header(b"cseq").and_then(number).unwrap_or(0);
+    let text = format!("The CSeq of this request {count} did not match the response {own}");
+    (own != count).then_some(text)
 }
 /// The number in a CSeq field.
 fn number(value: &[u8]) -> Option<u32> {
@@ -148,7 +173,7 @@ fn header(this: &Try, count: u32, pass: Pass) -> Result<Vec<u8>> {
             b"session" => return Err((43, "Session ID cannot be set as a custom header.")),
             // The request has no body, so a length would only mislead.
             b"content-length" => continue,
-            _ if !request::goes(&name, this.trusted(), false) => continue,
+            _ if !request::goes(&name, this.trusted(), this.info.proxied) => continue,
             _ => {}
         }
         let line = match &name[..] {
@@ -234,7 +259,7 @@ fn found(talk: &mut Talk) -> bool {
     false
 }
 fn more(talk: &mut Talk) -> Result<bool> {
-    let more = talk.more().map_err(connect::failure)?;
+    let more = talk.more().map_err(talk::unheard)?;
     Ok(more.is_some())
 }
 
@@ -291,7 +316,12 @@ fn answer(this: &mut Try, talk: &mut Talk) -> Result<(Response, u64)> {
             file.write_all(&line).map_err(|_| FULL)?;
         }
         if include {
-            this.put(&this.styled(&line))?;
+            let line = this.styled(&line);
+            match (this.sink.how, &this.sink.name) {
+                // A file with the first part gets nothing until the reply goes on with it.
+                (How::Resume(1..), Some(_)) => this.sink.before.extend(line),
+                _ => this.put(&line)?,
+            }
         }
         if last && seen {
             break;
@@ -312,10 +342,7 @@ fn read(text: &[u8]) -> Result<Response> {
 /// part of the output, as in the reference.
 fn check(this: &mut Try, talk: &mut Talk, reply: &Response, size: u64) -> Result<()> {
     let opts = this.opts;
-    let (own, count) = (reply.header(b"cseq").and_then(number), talk.count);
-    let own = own.unwrap_or(0);
-    if own != count {
-        let text = format!("The CSeq of this request {count} did not match the response {own}");
+    if let Some(text) = astray(talk, reply) {
         return Err(failed(NUMBER, text));
     }
     if reply.status >= 400 && opts.has("fail") {
@@ -328,6 +355,19 @@ fn check(this: &mut Try, talk: &mut Talk, reply: &Response, size: u64) -> Result
         return Err(LARGE);
     }
     skip(talk, size);
+    Ok(())
+}
+/// Drop all of a body, so that the connection can go on.
+fn drain(talk: &mut Talk, mut size: u64) -> Result<()> {
+    while size > 0 {
+        let waiting = talk.waiting().len() as u64;
+        if waiting == 0 && !more(talk)? {
+            return Err((18, "Transferred a partial file"));
+        }
+        let some = size.min(waiting);
+        skip(talk, some);
+        size -= some;
+    }
     Ok(())
 }
 /// Drop as much of a body as came along with its header.

@@ -3,7 +3,7 @@
 //! are simple ones, or use SASL (RFC 4513).
 use super::{
     address::Parts,
-    connect, meter,
+    meter,
     sasl::{self, Login, Turn},
     talk::{self, failed, Talk, Upgrade},
     trace,
@@ -38,6 +38,8 @@ const UNBIND: [u8; 2] = [0x42, 0];
 const START_TLS: &[u8] = b"1.3.6.1.4.1.1466.20037";
 /// The size of the largest message that counts.
 const LARGEST: usize = 256 << 20;
+/// How much of the output waits before it goes out.
+const PIECE: usize = 64 << 10;
 
 /// Results (appendix A) that mean something here.
 const MORE_LOGIN: u32 = 14;
@@ -387,24 +389,28 @@ fn literal(mut text: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Add an entry to the output (section 4.5.2). The trace of the reference gets
-/// each piece on its own.
-fn show(entry: &[u8], out: &mut Vec<u8>) -> Result<()> {
+/// Hand out what the output has of an entry (section 4.5.2), in pieces: a few bytes from the
+/// server can stand for a line with a long name, so all of them together can be far larger than
+/// the entry. The trace of the reference gets each piece on its own too.
+fn show(entry: &[u8], out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
     let mut add = |piece: &[u8]| {
-        if !piece.is_empty() {
-            trace::got(piece);
-            out.extend(piece);
+        if piece.is_empty() {
+            return Ok(());
         }
+        trace::got(piece);
+        out(piece)
     };
     let mut parts = Values(entry);
     let name = parts.take(BYTES)?;
     // Nothing that a server sends can look like another line.
-    match name.iter().any(|b| matches!(b, b'\n' | b'\r')) {
-        true => [&b"DN:: "[..], &base64(name)].map(&mut add),
-        false if name.is_empty() => [&b"DN:"[..], b""].map(&mut add),
-        false => [&b"DN: "[..], name].map(&mut add),
-    };
-    add(b"\n");
+    if name.iter().any(|b| matches!(b, b'\n' | b'\r')) {
+        add(b"DN:: ")?;
+        add(&base64(name))?;
+    } else {
+        add(if name.is_empty() { b"DN:" } else { b"DN: " })?;
+        add(name)?;
+    }
+    add(b"\n")?;
     let mut attributes = Values(parts.take(LIST)?);
     while let Some((kind, attribute)) = attributes.next()? {
         let mut parts = Values(attribute);
@@ -419,25 +425,24 @@ fn show(entry: &[u8], out: &mut Vec<u8>) -> Result<()> {
             if kind != BYTES {
                 return Err(BROKEN);
             }
-            add(b"\t");
-            add(name);
-            add(b":");
+            add(b"\t")?;
+            add(name)?;
+            add(b":")?;
             if coded(name, own) {
-                add(b": ");
-                add(&base64(own));
+                add(b": ")?;
+                add(&base64(own))?;
             } else if !own.is_empty() {
-                add(b" ");
-                add(own);
+                add(b" ")?;
+                add(own)?;
             }
-            add(b"\n");
+            add(b"\n")?;
             next = values.next()?;
         }
         if first.is_some() {
-            add(b"\n");
+            add(b"\n")?;
         }
     }
-    add(b"\n");
-    Ok(())
+    add(b"\n")
 }
 /// Whether a value is in Base64 in the output.
 fn coded(name: &[u8], value: &[u8]) -> bool {
@@ -517,16 +522,26 @@ impl Session<'_> {
         let size = Cell::new(0);
         let counted = Counted::new(&mut *this.sink, this.opts, &size);
         let mut out = Paced::new(counted, this.opts.size("limit-rate"), this.deadline);
-        let mut text = Vec::new();
         let mut unwritten = None;
-        let end = self.find(&request, |entry| {
-            text.clear();
-            show(entry, &mut text)?;
+        let mut write = |text: &mut Vec<u8>| {
             meter::got(text.len());
-            out.write_all(&text).map_err(|error| {
+            out.write_all(text).map_err(|error| {
                 unwritten = Some(error);
                 BROKEN
-            })
+            })?;
+            text.clear();
+            Ok(())
+        };
+        let mut text = Vec::new();
+        let end = self.find(&request, |entry| {
+            show(entry, &mut |piece| {
+                text.extend(piece);
+                match text.len() < PIECE {
+                    true => Ok(()),
+                    false => write(&mut text),
+                }
+            })?;
+            write(&mut text)
         });
         this.info.size = size.get();
         if let Some(error) = unwritten {
@@ -562,7 +577,7 @@ impl Session<'_> {
                 .upgrade(this, url)
                 .map(|()| true)
                 .map_err(|error| match error {
-                    TIME => TIME,
+                    error if error.0 == TIME.0 => error,
                     (_, text) => (64, text),
                 }),
             _ if tls == Upgrade::Try => Ok(false),
@@ -611,7 +626,8 @@ impl Session<'_> {
                 parts.take(BYTES)?;
                 let mut values = Values(parts.take(0x31)?);
                 while let Some((_, name)) = values.next()? {
-                    offered.extend(sasl::known(name));
+                    let new = sasl::known(name).filter(|name| !offered.contains(name));
+                    offered.extend(new);
                 }
             }
             Ok(())
@@ -638,8 +654,8 @@ impl Session<'_> {
         Ok(self.talk.count)
     }
     fn lost(&self, error: io::Error) -> Error {
-        match connect::failure(error) {
-            TIME => TIME,
+        match talk::unheard(error) {
+            error if error.0 == TIME.0 => error,
             _ => failed(self.gone.0, self.gone.1.into()),
         }
     }
@@ -881,4 +897,28 @@ fn filters() {
     // Sets in sets need no stack.
     let deep = "(!".repeat(5_000) + "(a=b)" + &")".repeat(5_000);
     assert!(filter(deep.as_bytes()).is_some());
+}
+#[test]
+fn an_entry_comes_in_pieces() {
+    // 250 values of two bytes, each of which is a line with the long name.
+    let name = "n".repeat(100_000);
+    let values = value(0x31, &[&b"\x04\0".repeat(250)]);
+    let own = value(LIST, &[&value(BYTES, &[name.as_bytes()]), &values]);
+    let entry = [value(BYTES, &[b"a"]), value(LIST, &[&own])].concat();
+    let (mut all, mut most) = (0, 0);
+    let mut count = |piece: &[u8]| {
+        all += piece.len();
+        most = most.max(piece.len());
+        Ok(())
+    };
+    show(&entry, &mut count).unwrap();
+    assert_eq!((all, most), (6 + 250 * 100_003 + 2, 100_000));
+    // It ends where the output does.
+    let mut calls = 0;
+    let mut full = |_: &[u8]| {
+        calls += 1;
+        Err(BROKEN)
+    };
+    assert_eq!(show(&entry, &mut full), Err(BROKEN));
+    assert_eq!(calls, 1);
 }

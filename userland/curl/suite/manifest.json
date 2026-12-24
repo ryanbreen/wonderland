@@ -4316,6 +4316,17 @@
       }
     },
     {
+      "id": "mqtt-login-control",
+      "argv": [
+        "--no-progress-meter",
+        "mqtt://ann:p%0aw@127.0.0.1:29483/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "mqtt-refused",
       "argv": [
         "--no-progress-meter",
@@ -4551,6 +4562,17 @@
         "-u",
         "ann:pw",
         "rtsp://127.0.0.1:29484/film"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "rtsp-login-control",
+      "argv": [
+        "--no-progress-meter",
+        "rtsp://ann%1f:pw@127.0.0.1:29484/film"
       ],
       "source": "gnu",
       "env": {

@@ -2,7 +2,7 @@
 //! -d, the data go there as a message. Otherwise the command subscribes, and
 //! the messages are the output, each with its topic, until the server leaves.
 use super::{
-    connect, meter,
+    connect, login, meter,
     talk::{failed, Talk, WEIRD},
     trace,
     transfer::{sending, transport, Counted, Try, LARGE, TIME},
@@ -35,12 +35,14 @@ const PIECE: usize = 4 << 10;
 const GONE: &str = "Connection disconnected";
 
 pub(crate) fn mqtt(this: &mut Try, url: &Url) -> Result<()> {
+    login::printable(this.opts, url)?;
     let mut talk = Talk::open(this, url, "mqtt", false)?;
     // The options about a least speed mean nothing to a subscription.
     talk.connection.until(this.deadline);
     let mut session = Session {
         next: Instant::now(),
         stage: 2,
+        count: Cell::new(0),
     };
     match session.converse(this, &mut talk, url) {
         Err(error) if error != TIME => {
@@ -57,6 +59,8 @@ struct Session {
     /// What comes next, as the trace of the reference counts it: 2 is the
     /// answer to CONNECT, 3 the one to SUBSCRIBE, and 5 anything else.
     stage: u8,
+    /// The bytes of all messages so far, for --max-filesize.
+    count: Cell<u64>,
 }
 impl Session {
     fn converse(&mut self, this: &mut Try, talk: &mut Talk, url: &Url) -> Result<()> {
@@ -191,16 +195,13 @@ impl Session {
         trace::info(&format!("Remaining length: {size} bytes"));
         this.info.expected = Some(size as u64);
         meter::expect(this.info.expected);
-        if this
-            .opts
-            .size("max-filesize")
-            .is_some_and(|most| most < size as u64)
-        {
+        let before = self.count.get();
+        let most = this.opts.size("max-filesize");
+        if most.is_some_and(|most| most < before + size as u64) {
             return Err(failed(LARGE.0, LARGE.1.into()));
         }
         this.sink.begins();
         // As in the reference, the size of the output is that of the last message.
-        let count = Cell::new(0);
         let mut left = size;
         while left > 0 {
             if left < size {
@@ -217,8 +218,8 @@ impl Session {
                 // As in the reference, there is no output that -I allows.
                 return Err(WEIRD);
             }
-            let written = Counted::new(&mut *this.sink, this.opts, &count).write_all(piece);
-            this.info.size = count.get();
+            let written = Counted::new(&mut *this.sink, this.opts, &self.count).write_all(piece);
+            this.info.size = self.count.get() - before;
             written.map_err(|error| this.sink.cause(transport(error)))?;
             meter::got(some);
             talk.consume(some);

@@ -94,12 +94,18 @@ impl Ahead {
 }
 /// Show that the whole body of a request over HTTP/2 went out.
 pub(crate) fn loaded(body: &Body) {
-    if trace::on() && !body.is_empty() {
-        if let Ok(bytes) = body.whole() {
-            trace::sent(&bytes);
+    let count = body.len();
+    let (mut at, mut room) = (0, Vec::new());
+    // A file comes again in pieces, and without a dump, the first one tells enough.
+    while trace::on() && at < count && (at == 0 || trace::dumps()) {
+        match body.piece(at, usize::MAX, &mut room) {
+            Ok(bytes) if !bytes.is_empty() => {
+                trace::sent(bytes);
+                at += bytes.len() as u64;
+            }
+            _ => break,
         }
     }
-    let count = body.len();
     trace::info(&format!("upload completely sent off: {count} bytes"));
 }
 

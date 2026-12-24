@@ -92,6 +92,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
         };
         return message(status, coded.to_string());
     }
+    if let Some(slow) = connect::slow(&e) {
+        return slow;
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
@@ -111,7 +114,7 @@ pub(crate) fn sending(e: io::Error) -> Error {
     }
     let refused = e.kind() == io::ErrorKind::ConnectionRefused;
     match transport(e) {
-        error if refused || error == TIME => error,
+        error if refused || error.0 == TIME.0 => error,
         _ => (55, "Failed sending data"),
     }
 }
@@ -566,6 +569,12 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
     let guard = job.output.is_none();
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
+    if let Some(upload) = &mut upload {
+        // A server can reply before it has all of the file, which the reply replaces.
+        if upload.bytes.place().is_some_and(|file| sink.empties(&file)) {
+            upload.bytes = upload.bytes.whole()?.into_owned().into();
+        }
+    }
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
     let begins = |name: &OsString| {
         let mut start = Vec::new();
@@ -1288,11 +1297,13 @@ impl Try<'_, '_> {
             let next = next.filter(|_| follows);
             let mut again = false;
             match status {
-                401 if !signs => again = door.refused(&mut line.login, &url, &reply),
+                401 if !signs => again = door.refused(&mut line.login, &url, &reply, reply.lasts()),
                 _ => line.login.passed(),
             }
             match (status, &mut *gate) {
-                (407, Some(gate)) => again = gate.refused(&mut line.entry, &url, &reply),
+                (407, Some(gate)) => {
+                    again = gate.refused(&mut line.entry, &url, &reply, reply.lasts())
+                }
                 _ => line.entry.passed(),
             }
             let refused = status == 417 && asks && request::expects(&req);

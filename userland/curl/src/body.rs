@@ -4,7 +4,7 @@ use super::{message, Error, Result};
 use std::{
     borrow::Cow,
     fmt,
-    fs::File,
+    fs::{File, Metadata},
     io::{self, Read},
     os::unix::fs::FileExt,
     sync::Arc,
@@ -70,6 +70,13 @@ impl Body {
     /// Whether the bytes are in a file.
     pub(crate) fn lies(&self) -> bool {
         matches!(self.source, Source::File(_))
+    }
+    /// The file that has the bytes, unless they are in memory.
+    pub(crate) fn place(&self) -> Option<Metadata> {
+        match &self.source {
+            Source::Held(_) => None,
+            Source::File(file) => file.metadata().ok(),
+        }
     }
     /// All of the bytes, in memory.
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {

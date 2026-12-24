@@ -1067,7 +1067,7 @@ fn tunnel(
     let status = reply.status;
     let mut gate = gate.filter(|_| status == 407);
     let refused = |(door, shake, url): &mut (&mut Door, &mut Handshake, &Url)| {
-        door.refused(shake, url, &reply)
+        door.refused(shake, url, &reply, reply.lasts())
     };
     if gate.as_mut().is_some_and(refused) {
         // The next request follows the body, unless that is long and a new
@@ -1117,7 +1117,7 @@ fn tunnel_two(
         return Ok(Answer::Open(Box::new(tunnel), head));
     }
     let gate = gate.filter(|_| reply.status == 407);
-    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply)) {
+    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply, reply.lasts())) {
         return Ok(Answer::Login(None));
     }
     Err(LOST)
@@ -2559,10 +2559,12 @@ pub(crate) fn failure(error: io::Error) -> Error {
     if let Some(error) = quic::failure(&error, true) {
         return error;
     }
-    match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
-        Some(slow) => message(28, slow.to_string()),
-        None => transport(error),
-    }
+    transport(error)
+}
+/// The error of a transfer below its least speed.
+pub(crate) fn slow(error: &io::Error) -> Option<Error> {
+    let slow = error.get_ref()?.downcast_ref::<Slow>()?;
+    Some(message(TIME.0, slow.to_string()))
 }
 /// The error of an exchange over HTTP/2 or 3 without a reply. Only the server's
 /// own word tells that it did nothing with the request. `dead` tells that it

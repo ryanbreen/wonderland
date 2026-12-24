@@ -1075,8 +1075,10 @@ of the output until the server leaves or
 ends the wait. As in the original, the output has the length of the topic in two bytes, the topic, and
 then the message, with nothing between it and the next one.
 .B \-u
-or the URL gives a login, which goes out as it is.
+or the URL gives a login, which goes out as it is, but one of the URL with a control character ends with status 3.
 .PP
+.B \-\-max\-filesize
+is a limit for all messages together, where the original takes any number of messages below it.
 After a minute without a word, the command asks whether the server is still there. As in the original,
 .B \-\-limit\-rate
 and
@@ -1113,7 +1115,11 @@ only changes %{method}. The data of
 .B \-d
 and its relatives do not go out, and neither do cookies.
 .B \-C
-ends with status 33, as there is nothing to go on with. A reply to another request than this one ends
+ends with status 33, as there is nothing to go on with, and the file of
+.B \-o
+stays as it is, where the original adds the header of
+.B \-i
+first. A reply to another request than this one ends
 with status 85, and so does a field CSeq of
 .BR \-H ,
 which numbers the requests.
@@ -1135,7 +1141,9 @@ Read a file, or write it with
 Another host, a port, or a user in such a URL ends with status 3. A directory gives the names in
 it, except for those that start with a dot. The parts . and .. of the path go away first, unless
 .B \-\-path\-as\-is
-keeps them.
+keeps them. A file that
+.B \-T
+sends to itself, under this name or another one, stays as it is, where the original empties it.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -1458,7 +1466,9 @@ original loses all that come after that and ends with status 0. No URL or part o
 server. A value or a name with the end of a line in it is in Base64, where the original writes it as it is, so that a
 server can add lines to the output. A wrong escape in the URL or one that means a NUL ends with status 3, where the
 original searches with a part of the text. A server that does not speak LDAP ends the transfer with
-status 56 at once, where the original waits, and so does a message of more than 256 MiB.
+status 56 at once, where the original waits, and so does a message of more than 256 MiB. A connection
+serves another transfer only with the same options about the login, where the original also takes one that
+another kind of login opened.
 .PP
 A reply of an MQTT server that is no reply ends with status 8. The original takes some of them as good
 ones, waits for ever after others, or loses messages and ends with status 0. A message of 256 MiB or more, which
@@ -1473,6 +1483,9 @@ each one of another URL. A Content-Length of
 does not go out, as no body follows it. Media that come before a reply are not taken for one.
 .B \-\-aws\-sigv4
 signs with the names that you give, which the original does not look at here.
+NTLM works, where the original opens a new connection for each request and never gets in. A Proxy\-Authorization of
+.B \-H
+does not go to the server behind a proxy, where the original sends it.
 .PP
 .B \-\-interface
 refuses a value with an empty name, such as "host!", with status 2. The original

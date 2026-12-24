@@ -151,7 +151,16 @@ pub(crate) fn pass(this: &mut Try, line: &[u8]) -> Result<()> {
 /// Why a part of the output did not go out.
 pub(crate) fn told(this: &mut Try, error: io::Error) -> Error {
     let error = this.sink.cause(transport(error));
-    if error.0 == LARGE.0 {
+    if error.0 == LARGE.0 || error.0 == TIME.0 && error != TIME {
+        trace::info(error.1);
+    }
+    error
+}
+/// Why nothing more came. That a transfer was too slow is told now, as the end of the connection
+/// comes next.
+pub(crate) fn unheard(error: io::Error) -> Error {
+    let error = connect::failure(error);
+    if error.0 == TIME.0 && error != TIME {
         trace::info(error.1);
     }
     error
@@ -175,11 +184,16 @@ impl Talk {
         let opts = this.opts;
         let path = route::through(opts, url, name)?;
         this.info.proxied = !path.proxies.is_empty();
+        // For a directory, --anyauth asks for SASL. The other protocols have it without that.
+        let any: &[&str] = match name {
+            "ldap" | "ldaps" => &["anyauth"],
+            _ => &[],
+        };
         let key = Key {
             name,
             place: Place::new(opts, url, path, !this.away)?,
             login: this.login(url)?,
-            options: opts.uses(SHAPE).collect(),
+            options: opts.uses(SHAPE).chain(opts.uses(any)).collect(),
             ways: sasl::ways(opts),
             whole: this.trusted() || !opts.has("oauth2-bearer"),
             tls: if secure {
@@ -450,7 +464,7 @@ impl Talk {
                     );
                     return Err(match error.raw_os_error().filter(|_| !late) {
                         Some(code) => unanswered(code),
-                        None => connect::failure(error),
+                        None => unheard(error),
                     });
                 }
             }

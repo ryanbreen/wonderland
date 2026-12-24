@@ -147,6 +147,10 @@ pub(crate) fn mute() {
 pub(crate) fn on() -> bool {
     !MUTE.get() && trace().style != Style::Off
 }
+/// Whether the records show the bytes themselves, and not only that there are some.
+pub(crate) fn dumps() -> bool {
+    !MUTE.get() && matches!(trace().style, Style::Bytes | Style::Text)
+}
 
 /// Leave the records of TLS out while a connection closes.
 pub(crate) fn hush(on: bool) {
