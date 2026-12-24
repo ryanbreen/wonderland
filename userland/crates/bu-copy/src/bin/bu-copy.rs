@@ -288,12 +288,11 @@ fn ownership() -> io::Result<()> {
     if let bu_copy::Operation::Install { owner, .. } = &mut install.operation {
         *owner = Some(m.uid());
     }
-    assert_eq!(
-        copy(install, source, "installed")
-            .unwrap_err()
-            .raw_os_error(),
-        Some(bu_sys::errno::EPERM)
-    );
+    // The number is that of the error inside, for the outer one has none.
+    let error = copy(install, source, "installed").unwrap_err();
+    let inner = error.get_ref().and_then(|e| e.downcast_ref());
+    let bu_copy::OwnershipError(refused) = inner.expect("a refused owner");
+    assert_eq!(refused.raw_os_error(), Some(bu_sys::errno::EPERM));
     Ok(())
 }
 
