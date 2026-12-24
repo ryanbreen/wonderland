@@ -726,15 +726,31 @@ SUITEB128 do, ends one with TLS too. It has no words here for ciphers in CCM
 mode, Camellia, SHA\-1 and SHA\-224 signatures, or versions before TLS 1.2.
 .B \-d
 does nothing.
-.BR \-\-dns\-servers ,
-.BR \-\-bind\-dns\-address ,
-and FTPS are unknown, as in builds of GNU wget without them. Host names
-outside ASCII are not converted, and
-.BR \-\-random\-file ,
+.B \-\-dns\-servers
+and
+.B \-\-bind\-dns\-address
+are unknown, as in builds of GNU wget without them.
+.PP
+There is no FTP over TLS. An ftps:// URL ends with "Unsupported scheme" and status 1.
+.BR \-\-ftps\-implicit ,
+.BR \-\-ftps\-resume\-ssl ,
+.BR \-\-ftps\-clear\-data\-connection ,
+and
+.B \-\-ftps\-fallback\-to\-ftp
+are only about such URLs. An ftp:// URL goes over plain FTP with them too, the login
+included, as in GNU wget.
+.PP
+Host names outside ASCII are not converted, so
+.BR \-\-iri ,
 .BR \-\-local\-encoding ,
 and
 .B \-\-remote\-encoding
 change nothing.
+.BR \-\-random\-file ,
+.BR \-\-egd\-file ,
+and
+.B \-\-keep\-badhash
+change nothing in Debian's build of GNU wget either.
 .PP
 The log is that of GNU wget 1.25.0, with these differences. It hides the
 password of a URL, and the page that an FTP directory becomes leaves the login

@@ -774,7 +774,8 @@ impl Options {
             "warctempdir" => self.warc.temporary = given(value),
             "xattr" => self.xattr = on()?,
             // These change nothing here: a debug log, sources of random numbers,
-            // the encodings of names, and FTP over TLS.
+            // the encodings of names, what to keep of a Metalink download, and
+            // how to get an ftps:// URL, which ends as an unsupported scheme.
             _ => {}
         }
         Ok(())

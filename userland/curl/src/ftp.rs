@@ -929,6 +929,12 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
 
 /// curl's TFTP errors, by the error code of RFC 1350's ERROR packet.
 fn tftp_error(e: io::Error) -> Error {
+    if let Some(larger) = e
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<bu_tftp::Larger>())
+    {
+        return message(71, larger.to_string());
+    }
     let text = e.to_string();
     let code = text
         .strip_prefix("Error code ")
@@ -964,15 +970,38 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         this.info.remote = (address.ip().to_string().into(), address.port());
     }
     let binary = !opts.has("use-ascii");
+    let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
+    // A server gets a share of the time to connect, or of all the time, to send
+    // again what is lost. These shares are those of the original.
+    let connecting = connect::patience(opts)?;
+    let left = this
+        .deadline
+        .map(|end| end.saturating_duration_since(Instant::now()));
+    let left = left
+        .into_iter()
+        .fold(connecting, Duration::min)
+        .as_secs_f64()
+        .round() as u64;
+    let terms = bu_tftp::Terms {
+        block: match opts.number("tftp-blksize") {
+            Some(size @ 8..) => size.min(65464) as u16,
+            _ => 512,
+        },
+        wait: (left as f64 / (left / 5).clamp(3, 50) as f64)
+            .round()
+            .max(1.0) as u64,
+        size: if this.put { bytes.len() as u64 } else { 0 },
+        known: &|size| meter::expect(Some(size)),
+    };
+    let terms = Some(terms).filter(|_| !opts.has("tftp-no-options"));
     if this.put {
-        let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
-        bu_tftp::put(&addresses, &name, binary, bytes, this.deadline).map_err(tftp_error)?;
+        bu_tftp::put(&addresses, &name, binary, bytes, terms, this.deadline).map_err(tftp_error)?;
         this.info.uploaded = bytes.len() as u64;
         return this.sink.finish();
     }
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let result = bu_tftp::get(&addresses, &name, binary, counted, this.deadline);
+    let result = bu_tftp::get(&addresses, &name, binary, counted, terms, this.deadline);
     this.info.size = this.sink.count;
     result.map_err(|e| this.sink.cause(tftp_error(e)))?;
     this.sink.finish()

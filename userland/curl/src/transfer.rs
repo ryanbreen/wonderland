@@ -84,6 +84,8 @@ pub(crate) fn transport(e: io::Error) -> Error {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
         io::ErrorKind::ConnectionReset => (56, "Recv failure: Connection reset by peer"),
+        // With --tcp-fastopen, the connection begins with the first data.
+        io::ErrorKind::ConnectionRefused => (56, "Recv failure: Connection refused"),
         _ => (56, "failure receiving data"),
     }
 }
@@ -95,10 +97,10 @@ pub(crate) fn sending(e: io::Error) -> Error {
     if let Some(broken) = super::shown::broken(&e) {
         return broken;
     }
-    if transport(e) == TIME {
-        TIME
-    } else {
-        (55, "Failed sending data")
+    let refused = e.kind() == io::ErrorKind::ConnectionRefused;
+    match transport(e) {
+        error if refused || error == TIME => error,
+        _ => (55, "Failed sending data"),
     }
 }
 /// The reference writes the escapes of a -G query in small letters.
