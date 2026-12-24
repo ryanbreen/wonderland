@@ -150,6 +150,7 @@ pub(crate) struct Home {
     /// The owner, for a link that of what it leads to.
     pub uid: u32,
     pub is_dir: bool,
+    pub is_link: bool,
 }
 impl Home {
     pub fn find(root: &Path, home: &Path) -> Result<Option<Self>> {
@@ -178,6 +179,7 @@ impl Home {
                 name: name.to_owned(),
                 uid,
                 is_dir: status.is_dir(),
+                is_link: status.is_symlink(),
             })
         };
         match find() {
@@ -199,11 +201,6 @@ impl Home {
     }
 }
 
-/// The owner of what a path below the root leads to, if that is anything.
-pub fn owner_of(root: &Path, path: &Path) -> Result<Option<u32>> {
-    Ok(Home::find(root, path)?.map(|found| found.uid))
-}
-
 /// Whether a home is the root directory, by whatever name.
 pub fn is_root(root: &Path, home: &Path) -> Result<bool> {
     let mut way = io(Way::new(root))?;
@@ -211,6 +208,23 @@ pub fn is_root(root: &Path, home: &Path) -> Result<bool> {
         Err(why) if absent(&why) => Ok(false),
         found => io(found.and_then(|()| way.at_root())),
     }
+}
+
+/// What is at the place of a home, or of a mailbox.
+pub struct Found {
+    pub place: PathBuf,
+    /// The owner, for a link that of what it leads to.
+    pub uid: u32,
+    pub is_dir: bool,
+    pub is_link: bool,
+}
+pub fn find_home(root: &Path, home: &Path) -> Result<Option<Found>> {
+    Ok(Home::find(root, home)?.map(|found| Found {
+        place: found.path(),
+        uid: found.uid,
+        is_dir: found.is_dir,
+        is_link: found.is_link,
+    }))
 }
 
 /// The home of an account, if there is one. It is a directory that belongs to
