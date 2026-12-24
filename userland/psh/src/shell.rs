@@ -340,17 +340,9 @@ impl Shell {
         self.variables.get(name)?.value.clone()
     }
 
-    /// What a character is. The only other locale here is POSIX's own,
-    /// where each byte is one.
+    /// What a character is, by the variables of the shell itself.
     pub fn charset(&self) -> Charset {
-        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-            .into_iter()
-            .filter_map(|name| self.variables.get(name.as_bytes())?.value.as_ref())
-            .find(|value| !value.is_empty());
-        match locale.map(Vec::as_slice) {
-            Some(b"C" | b"POSIX") => Charset::Bytes,
-            _ => Charset::Utf8,
-        }
+        Charset::named(|name| self.variables.get(name.as_bytes())?.value.as_ref())
     }
 
     /// Set a variable. An assignment to a read-only one ends a script.

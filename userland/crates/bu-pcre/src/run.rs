@@ -1,6 +1,6 @@
 use super::Captures;
 use super::{class, Atom, Error, Piece, Regex, Result};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use std::{collections::HashSet, ops::Range};
 
 // The pending work is a linked stack in an arena. A choice keeps a pointer
@@ -50,6 +50,7 @@ impl<'a> Stack<'a> {
     }
 }
 struct State<'t> {
+    charset: Charset,
     text: &'t [u8],
     edges: (bool, bool),
     origin: usize,
@@ -66,7 +67,9 @@ pub fn search(
     steps: usize,
     edges: (bool, bool),
 ) -> Result<Option<Captures>> {
+    let charset = re.charset;
     let mut state = State {
+        charset,
         text,
         edges,
         origin: offset,
@@ -78,15 +81,15 @@ pub fn search(
     let mut stack = Stack::default();
     let mut earliest = offset;
     if let Some((literal, fold, bound)) = re.required {
-        let mut chars = text[offset..].unit_indices();
+        let mut chars = charset.unit_indices(&text[offset..]);
         loop {
             let Some((i, c)) = chars.next() else {
                 return Ok(None);
             };
             state.tick()?;
-            if c.scalar().is_some_and(|c| class::equal(literal, c, fold)) {
+            if super::character(c, charset).is_some_and(|c| class::equal(literal, c, fold)) {
                 earliest += i.saturating_sub(bound);
-                while !text.is_boundary(earliest) {
+                while !charset.is_boundary(text, earliest) {
                     earliest += 1;
                 }
                 break;
@@ -118,8 +121,8 @@ pub fn search(
             }
         }
     }
-    for start in text[earliest..]
-        .unit_indices()
+    for start in charset
+        .unit_indices(&text[earliest..])
         .map(|(i, _)| earliest + i)
         .chain([text.len()])
     {
@@ -128,15 +131,15 @@ pub fn search(
         if let Some(kind) = dot_star {
             if start != offset {
                 state.tick()?;
-                if let Some(Unit::Scalar(prev)) = text[..start].units().next_back() {
-                    if kind == '.' || prev != '\n' {
-                        continue;
-                    }
+                let prev = charset.units(&text[..start]).next_back();
+                let prev = prev.and_then(|c| super::character(c, charset));
+                if prev.is_some_and(|c| kind == '.' || c != '\n') {
+                    continue;
                 }
             }
         }
         if let Some(set) = first {
-            let Some(c) = text[start..].units().next() else {
+            let Some(c) = charset.units(&text[start..]).next() else {
                 break;
             };
             if !state.matches(set, c)? {
@@ -176,7 +179,7 @@ impl State<'_> {
         let mut pos = start;
         loop {
             self.tick()?;
-            let next = self.text[pos..].units().next();
+            let next = self.charset.units(&self.text[pos..]).next();
             let matched = match next {
                 Some(c) if self.matches(set, c)? => {
                     pos += c.width();
@@ -186,7 +189,7 @@ impl State<'_> {
                 _ => false,
             };
             if matched && count > max {
-                start += self.text[start..].units().next().unwrap().width();
+                start += self.charset.first(&self.text[start..]);
             }
             let try_exit = if matched {
                 count >= max || (lazy && count >= min)
@@ -208,7 +211,12 @@ impl State<'_> {
                         return Ok(Some(self.finish(start, end)));
                     }
                     if i < retries {
-                        exit -= self.text[..exit].units().next_back().unwrap().width();
+                        exit -= self
+                            .charset
+                            .units(&self.text[..exit])
+                            .next_back()
+                            .unwrap()
+                            .width();
                     }
                 }
             }
@@ -226,7 +234,7 @@ impl State<'_> {
             .steps
             .checked_sub(set.parts.len())
             .ok_or(Error::Limit)?;
-        Ok(c.scalar().is_some_and(|c| set.matches(c)))
+        Ok(super::character(c, self.charset).is_some_and(|c| set.matches(c)))
     }
     fn tick(&mut self) -> Result<()> {
         self.steps = self.steps.checked_sub(1).ok_or(Error::Limit)?;
@@ -348,8 +356,8 @@ impl State<'_> {
 
     fn consume(&mut self, atom: &Atom, pos: usize) -> Result<Option<usize>> {
         let rest = &self.text[pos..];
-        let next = rest.units().next();
-        let prev = || self.text[..pos].units().next_back();
+        let next = self.charset.units(rest).next();
+        let prev = || self.charset.units(&self.text[..pos]).next_back();
         let mut end = pos;
         let ok = match atom {
             Atom::Char(set) => {
@@ -367,7 +375,7 @@ impl State<'_> {
                 } else {
                     c.width()
                 };
-                c.scalar().is_some_and(class::vertical)
+                super::character(c, self.charset).is_some_and(class::vertical)
             }),
             Atom::Anchor(k, m) => match k {
                 'A' => self.edges.0 && pos == 0,
@@ -396,8 +404,8 @@ impl State<'_> {
                 let Some(span) = self.slots[*id].clone() else {
                     return Ok(None);
                 };
-                let mut input = rest.units();
-                for c in self.text[span].units() {
+                let mut input = self.charset.units(rest);
+                for c in self.charset.units(&self.text[span]) {
                     self.tick()?;
                     let Some(d) = input.next() else {
                         return Ok(None);
@@ -429,7 +437,8 @@ impl State<'_> {
                     if let Some(widths) = behind {
                         for _ in 0..widths[i] {
                             self.tick()?;
-                            let Some(c) = self.text[..start].units().next_back() else {
+                            let Some(c) = self.charset.units(&self.text[..start]).next_back()
+                            else {
                                 continue 'branch;
                             };
                             start -= c.width();

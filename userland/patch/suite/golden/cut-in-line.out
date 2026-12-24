@@ -1,0 +1,3 @@
+patching file a
+patch unexpectedly ends in middle of line
+Hunk #1 succeeded at 1 with fuzz 1.

@@ -296,14 +296,11 @@ impl Backup {
             }
             if !m.is_dir() {
                 if self.previous.changed(&m) {
-                    headers.push((root, name.to_vec(), None))
+                    headers.push((root, selection::trim_dir(name).to_vec(), None))
                 }
                 continue;
             }
-            let mut name = name.to_vec();
-            while name.len() > 1 && name.ends_with(b"/") {
-                name.pop();
-            }
+            let name = selection::trim_dir(name).to_vec();
             let mut walk = ignore::Walk::default();
             let mut dirs = vec![(name.clone(), name, m, false)];
             while let Some((name, prior, m, boundary)) = dirs.pop() {
@@ -315,6 +312,14 @@ impl Backup {
                 let id = identity(&m);
                 walk.parent(&name);
                 walk.enter(o, root, &p, &name, id)?;
+                let tag = root.marker(&o.selection, &p);
+                let entries = match fs::read_dir(&p) {
+                    Ok(entries) => entries,
+                    Err(e) => {
+                        writer.reject_source(&name, "open", e)?;
+                        continue;
+                    }
+                };
                 let old = self
                     .previous
                     .dirs
@@ -331,7 +336,6 @@ impl Backup {
                         io::stderr().write_all(&[b"tar: ", &name[..], msg].concat())?;
                     }
                 }
-                let tag = root.marker(&o.selection, &p);
                 if let Some(tag) = tag {
                     if o.warn("cachedir", o.verbose) {
                         tag.report(&name)?;
@@ -343,13 +347,6 @@ impl Backup {
                 }
                 let mut children = BTreeSet::new();
                 let mut scratch = unpack::METADATA_LIMIT;
-                let entries = match fs::read_dir(&p) {
-                    Ok(entries) => entries,
-                    Err(e) => {
-                        writer.reject_source(&name, "open", e)?;
-                        continue;
-                    }
-                };
                 let mut complete = true;
                 for item in entries {
                     let item = match item {

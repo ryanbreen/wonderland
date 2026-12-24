@@ -1,8 +1,9 @@
-//! UTF-8 pattern matching for grep -P. Syntax follows pcre2pattern and
-//! pcre2syntax. The classes and word boundaries know ASCII alone.
+//! Pattern matching for grep -P in UTF-8, or in bytes as in the C locale,
+//! where a byte is the character with its number. Syntax follows pcre2pattern
+//! and pcre2syntax. The classes and word boundaries know ASCII alone.
 //! Match offsets are bytes. Reuse a compiled pattern across records.
 #![forbid(unsafe_code)]
-use bu_bytes::ByteSlice;
+use bu_bytes::Charset;
 use std::{fmt, ops::Range};
 
 mod class;
@@ -50,7 +51,7 @@ enum Atom {
     Newline,
     Anchor(char, bool),
     Reset,
-    Ref(usize, bool),
+    Ref(usize, class::Fold),
     Group(Branches, Option<usize>),
     Atomic(Branches),
     Look {
@@ -60,12 +61,21 @@ enum Atom {
     },
 }
 
+/// The character that a unit of the text is, if it is one.
+fn character(unit: bu_bytes::Unit, charset: Charset) -> Option<char> {
+    match unit {
+        bu_bytes::Unit::Invalid(b) if charset == Charset::Bytes => Some(char::from(b)),
+        _ => unit.scalar(),
+    }
+}
+
 /// A compiled pattern. Matching uses a bounded backtracking stack.
 pub struct Regex {
+    charset: Charset,
     branches: Branches,
     groups: usize,
     // Mandatory literal, case folding, and maximum bytes before it.
-    required: Option<(char, bool, usize)>,
+    required: Option<(char, class::Fold, usize)>,
 }
 pub const DEFAULT_LIMIT: usize = 10_000_000;
 pub type Captures = Vec<Option<Range<usize>>>;
@@ -74,7 +84,10 @@ impl Regex {
         Self::new_bytes(pattern.as_bytes())
     }
     pub fn new_bytes(pattern: &[u8]) -> Result<Self> {
-        parse::compile(pattern)
+        Self::in_charset(pattern, Charset::Utf8)
+    }
+    pub fn in_charset(pattern: &[u8], charset: Charset) -> Result<Self> {
+        parse::compile(pattern, charset)
     }
     pub fn group_count(&self) -> usize {
         self.groups
@@ -129,7 +142,7 @@ impl Regex {
         self.execute(text, offset, DEFAULT_LIMIT)
     }
     fn execute(&self, text: &[u8], offset: usize, steps: usize) -> Result<Option<Captures>> {
-        if !text.is_boundary(offset) {
+        if !self.charset.is_boundary(text, offset) {
             return Err(Error::InvalidOffset);
         }
         run::search(self, text, offset, steps, (true, true))

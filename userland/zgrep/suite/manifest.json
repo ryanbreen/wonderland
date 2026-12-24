@@ -189,6 +189,7 @@
     {"id": "passed-on", "argv": ["-sU", "--line-buffered", "-Dread", "cat", "log.gz"], "source": "gnu", "fixture": "log"},
     {"id": "label", "argv": ["-H", "--label=input", "cat"], "source": "gnu"},
     {"id": "binary-files", "argv": ["--binary-files=text", "-c", "hit", "bin.gz"], "source": "gnu", "fixture": "log"},
-    {"id": "binary-skip", "argv": ["-I", "hit", "bin.gz"], "source": "gnu", "fixture": "log"}
+    {"id": "binary-skip", "argv": ["-I", "hit", "bin.gz"], "source": "gnu", "fixture": "log"},
+    {"id": "reader-leaves", "argv": ["1", "big.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"}
   ]
 }

@@ -111,6 +111,11 @@ Omit matching paths. Use a single pattern or a file of patterns.
 .B \-\-transform=EXPR
 Rewrite paths with a substitution such as s,^old/,new/,.
 Use g for repeated matches, i to fold case, and x for extended expressions.
+In the replacement, \eU and \eL turn what follows into capitals or small letters
+until \eE, and \eu and \el turn the next letter. \ea, \ef, \en, \er, \et, and \ev
+stand for the control characters that they name in C.
+A name changed to nothing is reported and left out, with status 2. GNU tar stores
+the file under an empty name.
 .TP
 .B \-P, \-\-absolute\-names
 Keep leading slashes and parent components in names and hard link targets.
@@ -520,7 +525,15 @@ traversal rejects symbolic links.
 With \-P, a member goes exactly where its name says, including to an absolute
 path, above the directory, or through an existing link to a directory. Use it
 only with an archive you trust.
-Extract hard links after their targets. Symbolic links are created after data
+The target of a hard link is a file that is already in place, from the archive or
+from before. When it is missing, tar reports the link, and with \-U it keeps the
+file that has the link's name. A link that would take the place of its own target, as
+\-\-strip\-components can make it, leaves the file as it is. GNU tar removes the file
+with \-U.
+Tar warns about a time stamp in the future or before 1970, except with \-m or
+\-\-warning=no\-timestamp.
+Of a member that the archive cuts short, tar keeps the part that came.
+Symbolic links are created after data
 writes. Normally tar restores directory modes and
 times as it leaves each subtree. A directory awaiting a symbolic link
 stays writable until the link is installed.
@@ -553,7 +566,7 @@ An archived directory over an existing regular file leaves the file
 in place without reporting a conflict.
 .TP
 .B \-\-skip\-old\-files
-Leave existing files alone silently.
+Leave existing files alone. With \-v, name them.
 .TP
 .B \-\-keep\-newer\-files
 Keep a file whose modification time equals or exceeds the archived time.
@@ -562,6 +575,7 @@ Print a notice when this happens.
 .B \-\-overwrite
 Write in place to a regular file with one link. Replace symbolic links
 and names of multiply linked files to protect targets outside the tree.
+In a directory that does not allow a replacement, such a file is reported.
 .TP
 .B \-U, \-\-unlink\-first
 Remove the old name before creating its replacement.
@@ -661,7 +675,11 @@ tar -xGf changes.tar -C restore
 .SH EXIT STATUS
 Status 0 indicates success. Status 1 indicates a difference or a label
 mismatch. Status 2 indicates an error, including a requested member
-missing from the archive. Status 64 indicates an option that tar does not
+missing from the archive and an archive that ends inside a member.
+An archive that ends after a member or inside the next header is read up to there,
+without an error.
+A name too long for the format, such as a link's in ustar format, is reported, and
+the member is left out. Status 64 indicates an option that tar does not
 have, that is ambiguous, or that lacks its value.
 A long option can be shortened to any prefix that fits no other option.
 .SH SEE ALSO

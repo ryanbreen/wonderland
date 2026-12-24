@@ -38,14 +38,17 @@ then an error with -N.
 .TP
 .B \-i, \-E, \-Z, \-b, \-w, \-B, \-I RE
 Ignore case, tab expansion, trailing blanks, changed spacing, all
-whitespace, blank lines, or edits matching an expression.
+whitespace, blank lines, or edits matching an expression. With -y, each line of
+an ignored edit is shown alone, beside a parenthesis. The original can show the
+lines after it in the wrong pairs there.
 .TP
 .B \-a, \-\-binary, \-\-strip\-trailing\-cr
 Force text, use binary mode, or drop a final carriage return per line.
 .TP
 .B \-p, \-F RE, \-L LABEL, \-t, \-T
 Annotate changes with function lines or labels, expand tabs, or use an
-initial tab.
+initial tab. A first label stands for the first file, and a second one for the
+second, also in messages about them.
 .TP
 .B \-D NAME, \-\-line\-format=FMT, \-\-changed\-group\-format=FMT
 Write conditional source or customize individual lines and change groups. None of
@@ -67,8 +70,8 @@ matching.
 Fold case when pairing names across directories or require matching case.
 .TP
 .B \-\-tabsize=N, \-\-suppress\-blank\-empty
-Set the distance between tab stops or omit the leading space on blank
-context lines.
+Set the distance between tab stops, or omit the blank or the tab that comes
+before an empty line.
 .TP
 .B \-\-old\-line\-format, \-\-new\-line\-format, \-\-unchanged\-line\-format
 Append =FMT to format removed, added, and retained lines separately. For

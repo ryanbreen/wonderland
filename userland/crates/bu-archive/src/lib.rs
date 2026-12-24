@@ -75,6 +75,8 @@ struct Entry {
     user: Vec<u8>,
     group: Vec<u8>,
     mtime: (i64, i64),
+    /// The file's time where --mtime gives the archive another. Listings show this one.
+    own_time: Option<(i64, i64)>,
     precise_time: bool,
     dumpdir: Option<Vec<u8>>,
     // Source access and change times for pax and incremental archives.
@@ -139,6 +141,23 @@ impl std::error::Error for Reported {}
 fn report(lines: &[&[u8]]) -> io::Error {
     let _ = io::stderr().write_all(&lines.concat());
     io::Error::other(Reported)
+}
+/// The last line of tar when each error has been reported.
+const FAILED: &str = "Exiting with failure status due to previous errors";
+/// Whether stderr already has the message of an error.
+fn told(err: &io::Error) -> bool {
+    err.get_ref()
+        .is_some_and(|e| e.is::<Reported>() || e.to_string() == FAILED)
+}
+/// Whether an error ends the command, whatever else is left to do.
+fn fatal(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::BrokenPipe
+        || err.get_ref().is_some_and(|e| {
+            let text = e.to_string();
+            text.ends_with("exiting now")
+                || text == "stdout: write error"
+                || text.starts_with("write error: ")
+        })
 }
 /// The text for a failure that ends the command, unless stderr already has it.
 fn reason(err: &io::Error) -> Option<String> {
@@ -248,6 +267,9 @@ fn run(
     rejected.map_or(Ok(status), Err)
 }
 
+/// How tar ends when the archive is not whole.
+const CUT: &str = "Unexpected EOF in archive\ntar: Error is not recoverable: exiting now";
+
 fn read_archive(
     opts: &Options,
     stream: &mut dyn Read,
@@ -283,12 +305,15 @@ fn read_archive(
         if input.pos < 512 {
             return Err(bad("This does not look like a tar archive"));
         }
-        if opts.op == b't' {
-            return Err(bad(
-                "Unexpected EOF in archive\ntar: Error is not recoverable: exiting now",
-            ));
-        }
-        return Err(bad("Unexpected EOF in archive"));
+        return Err(bad(match opts.op {
+            b't' => CUT,
+            b'x' if !opts.verify => {
+                // The reference finds the end once in the member, and once after it.
+                eprintln!("tar: Unexpected EOF in archive");
+                CUT
+            }
+            _ => "Unexpected EOF in archive",
+        }));
     }
     res
 }

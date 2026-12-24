@@ -1,0 +1,6 @@
+define(`f',`<$1|$2>')define(`e',`')dnl
+f( e x,  (  y ))
+f(
+e
+ x, dnl
+  y)

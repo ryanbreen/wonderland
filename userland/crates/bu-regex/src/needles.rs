@@ -2,7 +2,7 @@
 //! at a time. Most lines hold none of them, and a scan for a few texts passes
 //! those far faster than any automaton can.
 use super::prefix::{chunk, splat, zeros};
-use super::{Assert, Inst, Item, Prog, Unit};
+use super::{Assert, Charset, Inst, Item, Prog, Unit};
 
 /// Starts looked at together.
 const WIDE: usize = 64;
@@ -158,7 +158,7 @@ impl Needles {
         // A letter outside ASCII can stand for one of these.
         for (letter, alien) in ALIENS {
             let has = |n: &Needle| n.bytes.to_ascii_lowercase().contains(&letter);
-            if p.icase && list.iter().any(has) {
+            if p.icase && p.charset == Charset::Utf8 && list.iter().any(has) {
                 list.push(Needle::new(
                     alien.encode_utf8(&mut [0; 4]).as_bytes(),
                     false,
@@ -244,14 +244,15 @@ impl Found {
 }
 
 /// The letter that an instruction takes, if it is the only one.
-fn letter(p: &Prog, inst: Inst) -> Option<char> {
+fn letter(p: &Prog, inst: Inst) -> Option<Unit> {
     match inst {
-        Inst::Rune(Unit::Scalar(c)) => Some(c),
+        Inst::Rune(unit @ Unit::Scalar(_)) => Some(unit),
+        Inst::Rune(unit @ Unit::Invalid(b)) if p.exact(b) => Some(unit),
         Inst::Bracket(i) => match (
             &p.brackets[i as usize].items[..],
             p.brackets[i as usize].negate,
         ) {
-            (&[Item::Scalar(c)], false) => Some(c),
+            (&[Item::Scalar(c)], false) => Some(Unit::Scalar(c)),
             _ => None,
         },
         _ => None,
@@ -380,8 +381,9 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
                 }
             }
             _ => match letter(p, inst) {
-                Some('\n') => return None,
-                Some(c) if c.is_ascii() || !p.icase => {
+                Some(Unit::Scalar('\n')) => return None,
+                Some(Unit::Invalid(b)) => run.push(b),
+                Some(Unit::Scalar(c)) if c.is_ascii() || !p.icase => {
                     run.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
                 _ => {

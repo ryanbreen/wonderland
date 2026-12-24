@@ -47,8 +47,8 @@ impl Exec {
                     format!("The current directory {insecure} the current directory from your $PATH (that is, remove \".\", doubled colons, or leading or trailing colons)")
                 } else {
                     format!(
-                        "The relative path ‘{}’ {insecure} that entry from $PATH",
-                        entry.diagnostic()
+                        "The relative path {} {insecure} that entry from $PATH",
+                        locale(OsStr::from_bytes(entry))
                     )
                 });
             }
@@ -93,7 +93,7 @@ impl Exec {
             }
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("‘{}’: {reason}", args[0].as_bytes().diagnostic()), 1);
+                DIAG.error(format!("{}: {reason}", locale(&args[0])), 1);
                 s.failed |= self.batch;
                 Ok(false)
             }

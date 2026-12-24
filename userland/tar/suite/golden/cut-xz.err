@@ -1,0 +1,3 @@
+xz: (stdin): Unexpected end of input
+{prog}: Unexpected EOF in archive
+{prog}: Error is not recoverable: exiting now

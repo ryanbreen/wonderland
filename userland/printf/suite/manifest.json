@@ -135,6 +135,9 @@
     {"id": "float-range", "argv": ["%f", "1e999999"], "source": "gnu"},
     {"id": "universal-escapes", "argv": ["\\u0041\\u007f\\^@\\U00110000"], "source": "gnu"},
     {"id": "short-escape", "argv": ["\\u41"], "source": "gnu"},
-    {"id": "raw-constant", "argv": ["%d", {"hex": "27ff"}], "source": "gnu", "env": {}}
+    {"id": "raw-constant", "argv": ["%d", {"hex": "27ff"}], "source": "gnu", "env": {}},
+    {"id": "c-locale-quote", "argv": ["%q\\n", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-unicode", "argv": ["\\u00e9\\n"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-character", "argv": ["%d %b\\n", "'é", "\\U0001f600"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

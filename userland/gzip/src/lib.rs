@@ -190,7 +190,8 @@ impl Totals {
         self.compressed += result.compressed;
         self.plain += stats.size;
         self.overhead = stats.header;
-        let dest = path.and_then(|p| result.restored_name(opts, p).or_else(|| opts.target(p)));
+        let restored = result.restored_name(opts, path.unwrap_or(Path::new("")));
+        let dest = restored.or_else(|| path.and_then(|p| opts.target(p)));
         let name = dest
             .as_deref()
             .or(path)
@@ -406,7 +407,10 @@ impl Run {
             let entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
             for entry in entries {
                 let child = entry.path();
-                if !self.opts.force && entry.file_type()?.is_symlink() {
+                if (self.opts.force || self.opts.stdout)
+                    && entry.file_type()?.is_symlink()
+                    && child.is_dir()
+                {
                     continue;
                 }
                 self.operand(&child);
@@ -415,6 +419,10 @@ impl Run {
         }
         // Follow forced file links for data and attributes. Skip directory
         // links to avoid cycles, and keep the entry identity for unlink.
+        // Opening any other link is an error, as with O_NOFOLLOW.
+        if entry_meta.is_symlink() && !self.opts.force && !self.opts.stdout {
+            return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+        }
         let target;
         let meta = if self.opts.force && entry_meta.is_symlink() {
             target = fs::metadata(path)?;
@@ -426,7 +434,12 @@ impl Run {
             entry_meta
         };
         if !meta.is_file() && !self.opts.stdout {
-            self.message(name, ": not a regular file -- ignored", 2, false);
+            self.message(
+                name,
+                " is not a directory or a regular file - ignored",
+                2,
+                false,
+            );
             return Ok(());
         }
         if self.opts.stdout {
@@ -443,12 +456,17 @@ impl Run {
             }
         }
         if meta.nlink() > 1 && !self.opts.force {
-            self.message(name, " has other links -- unchanged", 2, false);
+            let others = meta.nlink() - 1;
+            let links = if others == 1 { "link" } else { "links" };
+            let reason = format!(" has {others} other {links} -- file ignored");
+            self.message(name, &reason, 2, false);
             return Ok(());
         }
+        // Nothing to do for a file is no news below a folder.
+        let suffixes = self.opts.verbose || !self.opts.recursive && !self.opts.quiet;
         if !self.opts.decode && !self.opts.force {
             if let Some(s) = self.opts.suffix(path) {
-                if !self.opts.quiet {
+                if suffixes {
                     let mut message = name.to_owned();
                     message.push(" already has ");
                     message.push(OsStr::from_bytes(s));
@@ -458,7 +476,7 @@ impl Run {
             }
         }
         let Some(mut dest) = self.opts.target(path) else {
-            if !self.opts.recursive {
+            if suffixes {
                 self.message(name, ": unknown suffix -- ignored", 2, false);
             }
             return Ok(());
@@ -482,7 +500,7 @@ impl Run {
                 self.exists(&dest);
                 return Ok(());
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(Unwritten::wrap(e)),
         };
         let output = guard.path();
         let created = out.metadata()?;

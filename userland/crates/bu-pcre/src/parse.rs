@@ -1,13 +1,14 @@
 use super::{
-    class::{self, Part, Set},
+    class::{self, Fold, Part, Set},
     Atom, Branches,
     Error::Syntax,
     Flags, Piece, Regex, Result,
 };
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use std::collections::HashMap;
 
 struct Parser<'a> {
+    charset: Charset,
     rest: &'a [u8],
     flags: Flags,
     quoted: bool,
@@ -18,8 +19,9 @@ struct Parser<'a> {
     highest_ref: usize,
 }
 
-pub fn compile(pattern: &[u8]) -> Result<Regex> {
+pub fn compile(pattern: &[u8], charset: Charset) -> Result<Regex> {
     let mut p = Parser {
+        charset,
         rest: pattern,
         flags: Flags::default(),
         quoted: false,
@@ -29,8 +31,9 @@ pub fn compile(pattern: &[u8]) -> Result<Regex> {
         widths: vec![None],
         highest_ref: 0,
     };
-    // The text is UTF-8 in any case.
-    let _ = p.eat("(*UTF8)") || p.eat("(*UTF)");
+    if p.eat("(*UTF8)") || p.eat("(*UTF)") {
+        p.charset = Charset::Utf8;
+    }
     let mut branches = p.branches()?;
     if !p.rest.is_empty() {
         return Err(Syntax("unmatched closing parenthesis"));
@@ -54,13 +57,14 @@ pub fn compile(pattern: &[u8]) -> Result<Regex> {
         Some((c, fold, bound))
     });
     Ok(Regex {
+        charset: p.charset,
         branches,
         groups,
         required,
     })
 }
 
-fn required_literal(seq: &[Piece]) -> Option<(char, bool, usize)> {
+fn required_literal(seq: &[Piece]) -> Option<(char, Fold, usize)> {
     seq.iter().enumerate().skip(1).rev().find_map(|(i, piece)| {
         let Atom::Char(set) = &piece.atom else {
             return None;
@@ -132,7 +136,10 @@ impl<'a> Parser<'a> {
         }
     }
     fn invalid(&mut self) -> Option<Atom> {
-        if let Some(Unit::Invalid(b)) = self.rest.units().next() {
+        if self.charset == Charset::Bytes {
+            return None;
+        }
+        if let Some(Unit::Invalid(b)) = self.charset.units(self.rest).next() {
             self.rest = &self.rest[1..];
             Some(Atom::Invalid(b))
         } else {
@@ -140,15 +147,17 @@ impl<'a> Parser<'a> {
         }
     }
     fn bump(&mut self) -> Result<char> {
-        let c = self
-            .rest
-            .units()
-            .next()
-            .ok_or(Syntax("unexpected end of pattern"))?
-            .scalar()
-            .ok_or(Syntax("expected a character"))?;
-        self.rest = &self.rest[c.len_utf8()..];
-        Ok(c)
+        let next = self.charset.units(self.rest).next();
+        let unit = next.ok_or(Syntax("unexpected end of pattern"))?;
+        self.rest = &self.rest[unit.width()..];
+        super::character(unit, self.charset).ok_or(Syntax("expected a character"))
+    }
+    fn fold(&self) -> Fold {
+        match (self.flags.i, self.charset) {
+            (false, _) => Fold::None,
+            (true, Charset::Bytes) => Fold::Ascii,
+            (true, Charset::Utf8) => Fold::All,
+        }
     }
     fn until(&mut self, end: char) -> Result<&'a str> {
         let i = self
@@ -460,7 +469,7 @@ impl<'a> Parser<'a> {
             .filter(|&n| n > 0)
             .ok_or(Syntax("reference to non-existent subpattern"))?;
         self.highest_ref = self.highest_ref.max(id);
-        Ok(Atom::Ref(id, self.flags.i))
+        Ok(Atom::Ref(id, self.fold()))
     }
     fn escape(&mut self) -> Result<Atom> {
         if let Some(a) = self.invalid() {
@@ -521,7 +530,7 @@ impl<'a> Parser<'a> {
     fn single(&self, part: Part) -> Atom {
         Atom::Char(Set {
             parts: vec![part],
-            fold: self.flags.i,
+            fold: self.fold(),
             inverted: false,
         })
     }
@@ -592,6 +601,11 @@ impl<'a> Parser<'a> {
             c if !c.is_ascii_alphanumeric() => c,
             _ => return Err(Syntax("unsupported escape")),
         };
+        if self.charset == Charset::Bytes && literal > '\u{ff}' {
+            return Err(Syntax(
+                "character code point value in \\x{} or \\o{} is too large",
+            ));
+        }
         Ok(Part::Literal(literal))
     }
     fn part(&mut self) -> Result<Part> {
@@ -642,7 +656,7 @@ impl<'a> Parser<'a> {
         Ok(Atom::Char(Set {
             parts,
             inverted,
-            fold: self.flags.i,
+            fold: self.fold(),
         }))
     }
 }

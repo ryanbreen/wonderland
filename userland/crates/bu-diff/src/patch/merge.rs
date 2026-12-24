@@ -25,14 +25,9 @@ struct Output {
 }
 impl Output {
     fn push(&mut self, line: &[u8]) {
-        self.bytes.extend(line);
-        self.lines += usize::from(line.ends_with(b"\n"));
-    }
-    fn mark(&mut self, marker: &[u8]) {
-        if self.bytes.last().is_some_and(|&c| c != b'\n') {
-            self.push(b"\n");
-        }
-        self.push(marker);
+        let joined = self.bytes.last().is_some_and(|&c| c != b'\n');
+        self.lines += usize::from(joined) + usize::from(line.ends_with(b"\n"));
+        put(&mut self.bytes, line);
     }
 }
 
@@ -253,15 +248,15 @@ pub fn merge(
                 }
                 now.iter().for_each(|s| out.push(s));
             } else {
-                out.mark(b"<<<<<<<\n");
+                out.push(b"<<<<<<<\n");
                 local.iter().for_each(|s| out.push(s));
                 if base {
-                    out.mark(b"|||||||\n");
+                    out.push(b"|||||||\n");
                     was.iter().for_each(|s| out.push(s));
                 }
-                out.mark(b"=======\n");
+                out.push(b"=======\n");
                 now.iter().for_each(|s| out.push(s));
-                out.mark(b">>>>>>>\n");
+                out.push(b">>>>>>>\n");
                 outcomes.push(Outcome::Conflict(line, out.lines));
             }
         }
