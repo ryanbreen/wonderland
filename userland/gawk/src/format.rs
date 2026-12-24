@@ -3,10 +3,13 @@
 use super::{
     code::PREC,
     raw, syntax, units,
-    value::{decimal_float, float, integer, non_decimal, number, whole, Text, Value},
+    value::{
+        decimal_float, float, integer, localize, non_decimal, number, point, whole, Text, Value,
+    },
     vm::Vm,
     ByteSlice, Res, Unit,
 };
+use bu_nls::Numbers;
 use std::rc::Rc;
 use Value::*;
 
@@ -278,6 +281,7 @@ impl Vm {
         let mut out = Vec::new();
         if let (Some(digits), Num(n)) = (format.general, v) {
             float(&mut out, *n, b'g', digits);
+            localize(&mut out);
         } else {
             self.format(&mut out, format, std::slice::from_ref(v), true)?;
         }
@@ -416,11 +420,18 @@ impl Vm {
             None
         };
         let special = spec.flags.contains(['#', '\'']);
+        // This flag takes the marks of the locale without any option.
+        let numbers = spec.flags.contains('\'').then(|| self.numbers());
         let kind = spec.kind;
         let exact = self.exact_text(v);
         if let (Some(s), b'f' | b'F') = (exact, kind) {
             let text = fixed(s, precision.unwrap_or(6), &spec.flags)?;
-            pad(out, text.as_bytes(), text.len(), width, side);
+            let mut text = match numbers {
+                Some(numbers) => numbers.localize(text.as_bytes(), true).into_owned(),
+                None => text.into_bytes(),
+            };
+            localize(&mut text);
+            pad(out, &text, text.len(), width, side);
             return Ok(());
         }
         let n = v.num();
@@ -456,6 +467,12 @@ impl Vm {
                 if precision.is_some() && side == Pad::Zeros {
                     side = Pad::Left;
                 }
+                let digits = match numbers {
+                    Some(numbers) if matches!(kind, b'd' | b'i' | b'u') => {
+                        Text::Own(numbers.group(&digits))
+                    }
+                    _ => digits,
+                };
                 whole_text(&mut text, &digits, spec, width, precision, side);
                 pad(out, &text, text.len(), width, side);
                 return Ok(());
@@ -483,6 +500,10 @@ impl Vm {
             if kind.is_ascii_uppercase() {
                 text.make_ascii_uppercase();
             }
+            if let Some(numbers) = numbers {
+                text = numbers.localize(&text, false).into_owned();
+            }
+            localize(&mut text);
             pad(out, &text, text.len(), width, side);
             return Ok(());
         }
@@ -496,11 +517,22 @@ impl Vm {
         } else {
             format!("%{flags}{width}{precision}{}", char::from(kind))
         };
-        match bu_fmt::number(&layout, &n.to_string()) {
-            Some(s) => out.extend_from_slice(s.as_bytes()),
+        let numbers = numbers.unwrap_or(&bu_nls::numbers::C);
+        match bu_fmt::number_in(&layout, &n.to_string(), numbers) {
+            Some(mut s) => {
+                if point() != b'.' && numbers.is_plain() {
+                    localize(&mut s);
+                }
+                out.extend_from_slice(&s);
+            }
             None => return Err(format!("invalid format specifier {layout}").into()),
         }
         Ok(())
+    }
+
+    /// How the locale writes numbers.
+    fn numbers(&self) -> &Numbers {
+        self.numbers.get_or_init(Numbers::current)
     }
 
     /// The decimal digits of a number that a double might not hold.

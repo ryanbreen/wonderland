@@ -174,6 +174,23 @@ fn unblank(s: &[u8]) -> &[u8] {
     &s[s.iter().take_while(|b| matches!(b, b' ' | b'\t')).count()..]
 }
 
+/// How the numbers of a locale are written, by its LC_NUMERIC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marks {
+    pub point: u8,
+    /// What can stand between the digits before the point.
+    pub separator: Option<u8>,
+}
+impl Default for Marks {
+    /// Those of the C locale.
+    fn default() -> Self {
+        Self {
+            point: b'.',
+            separator: None,
+        }
+    }
+}
+
 /// Calendar month, with unrecognized prefixes before January.
 pub fn month(s: &[u8]) -> Option<u8> {
     let prefix = unblank(s).get(..3)?;
@@ -190,19 +207,42 @@ pub fn month(s: &[u8]) -> Option<u8> {
 pub struct Decimal<'a> {
     /// -1, 0, or 1.
     pub sign: i8,
-    pub whole: &'a [u8],
-    pub fraction: &'a [u8],
+    whole: &'a [u8],
+    fraction: &'a [u8],
     /// What follows it.
-    pub rest: &'a [u8],
+    rest: &'a [u8],
+    /// What stands between some of the whole digits.
+    separator: Option<u8>,
 }
 impl<'a> Decimal<'a> {
     /// Read the number at the front, after blanks that the caller removed.
-    pub fn new(s: &'a [u8]) -> Self {
+    pub fn new(s: &'a [u8], marks: Marks) -> Self {
         fn digits(s: &[u8]) -> (&[u8], &[u8]) {
             s.split_at(s.iter().take_while(|b| b.is_ascii_digit()).count())
         }
-        let (whole, rest) = digits(s.strip_prefix(b"-").unwrap_or(s));
-        let (fraction, rest) = rest.strip_prefix(b".").map_or((&[][..], rest), digits);
+        let text = s.strip_prefix(b"-").unwrap_or(s);
+        let (mut whole, mut rest) = digits(text);
+        let next = rest.first().copied();
+        let separator = marks.separator.filter(|&b| next == Some(b));
+        if let Some(separator) = separator {
+            let is_mark = |b: &u8| *b == separator;
+            let count = |s: &[u8]| {
+                let digits = s.iter().take_while(|b| is_mark(b) || b.is_ascii_digit());
+                digits.count()
+            };
+            (whole, rest) = text.split_at(count(text));
+            let zeros = whole.iter().take_while(|b| is_mark(b) || **b == b'0');
+            whole = &whole[zeros.count()..];
+        }
+        let point = |s: &'a [u8]| match s.split_first() {
+            Some((&b, rest)) if b == marks.point => digits(rest),
+            _ => (&[][..], s),
+        };
+        let (fraction, mut rest) = point(rest);
+        if separator.is_some() {
+            // A unit stands after a number without two marks together.
+            rest = point(&text[grouped(text, separator)..]).1;
+        }
         let whole = &whole[whole.iter().take_while(|&&b| b == b'0').count()..];
         let used = fraction.iter().rposition(|&b| b != b'0');
         let fraction = &fraction[..used.map_or(0, |i| i + 1)];
@@ -218,22 +258,40 @@ impl<'a> Decimal<'a> {
             whole,
             fraction,
             rest,
+            separator,
+        }
+    }
+    /// The digits before the point.
+    fn whole(&self) -> impl Iterator<Item = &u8> {
+        self.whole.iter().filter(|b| b.is_ascii_digit())
+    }
+    fn length(&self) -> usize {
+        match self.separator {
+            None => self.whole.len(),
+            Some(_) => self.whole().count(),
         }
     }
     /// The size in thousandths, or `most` for a number with more digits
     /// before the point than `digits`, and whether that is all of it.
     pub fn thousandths(&self, digits: usize, most: u64) -> (u64, bool) {
-        if self.whole.len() > digits {
+        let length = self.length();
+        if length > digits {
             return (most, false);
         }
-        let all = self.whole.iter().chain(self.fraction).chain(b"000");
+        let all = self.whole().chain(self.fraction).chain(b"000");
         let size = all
-            .take(self.whole.len() + 3)
+            .take(length + 3)
             .fold(0, |n, &b| n * 10 + u64::from(b - b'0'));
         (size, self.fraction.len() <= 3)
     }
     /// Compare the sizes, without the signs.
     pub fn magnitude(&self, other: &Self) -> Ordering {
+        if self.separator.is_some() || other.separator.is_some() {
+            let order = self.length().cmp(&other.length());
+            return order
+                .then_with(|| self.whole().cmp(other.whole()))
+                .then_with(|| self.fraction.cmp(other.fraction));
+        }
         (self.whole.len(), self.whole, self.fraction).cmp(&(
             other.whole.len(),
             other.whole,
@@ -242,8 +300,22 @@ impl<'a> Decimal<'a> {
     }
 }
 
-fn human(s: &[u8], fold: bool) -> (Decimal<'_>, u8) {
-    let number = Decimal::new(unblank(s));
+/// The length of the digits at the front, with single separators between them.
+pub fn grouped(s: &[u8], separator: Option<u8>) -> usize {
+    let mut end = 0;
+    while let Some(digit) = s[end..].iter().position(|b| !b.is_ascii_digit()) {
+        end += digit;
+        let is_between = digit != 0 && separator == s.get(end).copied();
+        if !is_between || !s.get(end + 1).is_some_and(u8::is_ascii_digit) {
+            return end;
+        }
+        end += 1;
+    }
+    s.len()
+}
+
+fn human(s: &[u8], fold: bool, marks: Marks) -> (Decimal<'_>, u8) {
+    let number = Decimal::new(unblank(s), marks);
     let unit = number.rest.first().copied();
     let unit = unit.map(|b| if fold { b.to_ascii_uppercase() } else { b });
     let power = match unit {
@@ -265,8 +337,8 @@ fn human(s: &[u8], fold: bool) -> (Decimal<'_>, u8) {
 /// Compare signs, then unit ranks, then exact decimal magnitudes. No
 /// conversion between units is implied, even for values above 1024. Folding
 /// takes units in lower case.
-pub fn human_numeric(a: &[u8], b: &[u8], fold: bool) -> Ordering {
-    let ((a, high), (b, low)) = (human(a, fold), human(b, fold));
+pub fn human_numeric(a: &[u8], b: &[u8], fold: bool, marks: Marks) -> Ordering {
+    let ((a, high), (b, low)) = (human(a, fold, marks), human(b, fold, marks));
     if a.sign != b.sign || a.sign == 0 {
         return a.sign.cmp(&b.sign);
     }
@@ -280,10 +352,10 @@ pub fn human_numeric(a: &[u8], b: &[u8], fold: bool) -> Ordering {
 
 /// A number that puts no two sizes in the wrong order, and whether it says
 /// all that `human_numeric` compares.
-pub fn human_rank(s: &[u8], fold: bool) -> (u64, bool) {
+pub fn human_rank(s: &[u8], fold: bool, marks: Marks) -> (u64, bool) {
     const UNIT: u64 = 1_000_000_000_000_000;
     const ZERO: u64 = 11 * UNIT;
-    let (number, power) = human(s, fold);
+    let (number, power) = human(s, fold, marks);
     let (size, whole) = number.thousandths(12, UNIT - 1);
     let size = u64::from(power) * UNIT + size;
     match number.sign {
@@ -347,10 +419,17 @@ fn version_keys_and_ranks_agree_with_the_comparisons() {
             if x != y || both {
                 assert_eq!(x.cmp(&y), order, "{a:?} {b:?}");
             }
-            let order = human_numeric(a, b, false);
-            let ((x, whole), (y, all)) = (human_rank(a, false), human_rank(b, false));
-            if x != y || whole && all {
-                assert_eq!(x.cmp(&y), order, "{a:?} {b:?}");
+            let spaced = Marks {
+                point: b'.',
+                separator: Some(b' '),
+            };
+            for marks in [Marks::default(), spaced] {
+                let order = human_numeric(a, b, false, marks);
+                let rank = |s| human_rank(s, false, marks);
+                let ((x, whole), (y, all)) = (rank(a), rank(b));
+                if x != y || whole && all {
+                    assert_eq!(x.cmp(&y), order, "{a:?} {b:?}");
+                }
             }
         }
     }

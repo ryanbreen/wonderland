@@ -1,4 +1,4 @@
-use bu_human::{BlockSize, Display, Scale};
+use bu_human::{BlockSize, Display, Scale, Units};
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_quote::Style;
 use std::{collections::HashMap, env};
@@ -191,8 +191,8 @@ pub struct Options {
     pub numeric: bool,
     pub author: bool,
     pub context: bool,
-    pub blocks: BlockSize,
-    pub size: BlockSize,
+    pub blocks: Units,
+    pub size: Units,
     pub show_blocks: bool,
     pub inode: bool,
     pub quote: Style,
@@ -429,11 +429,11 @@ impl Options {
                 }
                 "size" => o.show_blocks = true,
                 "inode" => o.inode = true,
-                "kibibytes" => o.blocks = bu_human::parse("1024").unwrap(),
+                "kibibytes" => o.blocks = bu_human::parse("1024").unwrap().into(),
                 "human-readable" | "si" | "block-size" => {
                     o.size = match opt.name {
-                        "si" => BlockSize::Human(Scale::Si),
-                        "human-readable" => BlockSize::Human(Scale::Iec),
+                        "si" => BlockSize::Human(Scale::Si).into(),
+                        "human-readable" => BlockSize::Human(Scale::Iec).into(),
                         _ => bu_human::size("--block-size", raw).map_err(Refusal::plain)?,
                     };
                     o.blocks = o.size.clone()

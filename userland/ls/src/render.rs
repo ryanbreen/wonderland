@@ -1,5 +1,6 @@
 use super::*;
 use bu_bytes::ByteSlice;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::FileTypeExt;
 
 pub(super) fn width(s: &[u8]) -> usize {
@@ -208,7 +209,9 @@ impl Listing<'_> {
             fields.push((m.ino().to_string().into(), false))
         }
         if o.show_blocks {
-            fields.push((o.blocks.format(u128::from(m.blocks()) * 512).into(), false))
+            let count = u128::from(m.blocks()) * 512;
+            let count = o.blocks.format(count, &self.numbers);
+            fields.push((OsString::from_vec(count), false))
         }
         if o.format == Format::Long {
             let mark = if e.acl { "+" } else { "" };
@@ -245,11 +248,11 @@ impl Listing<'_> {
         if o.format == Format::Long {
             let size = if m.file_type().is_char_device() || m.file_type().is_block_device() {
                 let (major, minor) = device(m.rdev());
-                format!("{major}, {minor:>minors$}")
+                format!("{major}, {minor:>minors$}").into_bytes()
             } else {
-                o.size.format(m.len().into())
+                o.size.format(m.len().into(), &self.numbers)
             };
-            fields.push((size.into(), false));
+            fields.push((OsString::from_vec(size), false));
             let time = e.timestamp(o.time).and_then(|t| self.time_text(t));
             let time = time.unwrap_or_else(|| "-".into());
             fields.push((time, true))
@@ -257,7 +260,6 @@ impl Listing<'_> {
         fields
     }
     fn time_text(&self, t: Timestamp) -> Option<OsString> {
-        use std::os::unix::ffi::OsStringExt;
         let format = self.style.choose(t, self.now);
         let write = |format, times| self.zone.format_in(t, format, times).ok();
         let text = match (&self.aligned, month(format)) {
@@ -284,13 +286,11 @@ impl Listing<'_> {
                 .filter_map(|e| e.meta.as_ref())
                 .map(|m| u128::from(m.blocks()) * 512)
                 .sum();
-            let total = format!(
-                "{}total {}",
-                if o.dired { "  " } else { "" },
-                o.blocks.format(bytes)
-            );
-            self.position += total.len() + 1;
-            out.write_all(total.as_bytes())?;
+            let label: &[u8] = if o.dired { b"  total " } else { b"total " };
+            let total = o.blocks.format(bytes, &self.numbers);
+            self.position += label.len() + total.len() + 1;
+            out.write_all(label)?;
+            out.write_all(&total)?;
             out.write_all(self.end())?;
         }
         // The minor numbers of all devices end in one column, and so do the major ones.

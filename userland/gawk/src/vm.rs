@@ -78,6 +78,8 @@ pub(super) struct Vm {
     lint: bool,
     /// The words for dates, once a program asks for one.
     pub(super) times: OnceCell<bu_time::Times>,
+    /// How the locale writes numbers, once a program asks for it.
+    pub(super) numbers: OnceCell<bu_nls::Numbers>,
     /// Arithmetic must look at more than a double.
     exact: bool,
     /// The value that ++ or -- replaced.
@@ -239,6 +241,7 @@ impl Vm {
             icase: false,
             lint: false,
             times: OnceCell::new(),
+            numbers: OnceCell::new(),
             exact: cfg.big,
             before: 0.,
             dynamic: HashMap::new(),

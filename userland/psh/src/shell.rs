@@ -10,6 +10,7 @@ use crate::{
     script::Script,
     traps::Traps,
 };
+use bu_nls::Numbers;
 use bu_sys::{
     handlers::time_limit::TimeLimit,
     screen::poll_input,
@@ -18,9 +19,9 @@ use bu_sys::{
 };
 use std::{
     collections::{BTreeMap, HashMap},
-    ffi::CString,
+    ffi::{CString, OsStr, OsString},
     io::{self, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -151,6 +152,8 @@ pub struct Shell {
     pub substituted: Option<i32>,
     /// Remembered command paths and their use counts.
     pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
+    /// How numbers are written, and the values of the variables that say it.
+    numbers: ([Option<OsString>; 5], Rc<Numbers>),
     pub saved: Vec<Saved>,
     /// The files that commands come from, the innermost last.
     pub scripts: Vec<Script>,
@@ -222,6 +225,7 @@ impl Shell {
             matches: Vec::new(),
             substituted: None,
             hashed: BTreeMap::new(),
+            numbers: (Default::default(), Rc::new(bu_nls::numbers::C.clone())),
             saved: Vec::new(),
             scripts: Vec::new(),
             trace_scope: None,
@@ -343,6 +347,27 @@ impl Shell {
     /// What a character is, by the variables of the shell itself.
     pub fn charset(&self) -> Charset {
         Charset::named(|name| self.variables.get(name.as_bytes())?.value.as_ref())
+    }
+
+    /// How numbers are written, by the variables of the shell itself.
+    pub fn numbers(&mut self) -> Rc<Numbers> {
+        let get = |name: &str| {
+            let value = self.variables.get(name.as_bytes())?.value.as_ref()?;
+            Some(OsStr::from_bytes(value).to_owned())
+        };
+        let names = [
+            "LC_ALL",
+            "LC_NUMERIC",
+            "LANG",
+            "LOCPATH",
+            "PATH_LOCALE",
+        ]
+        .map(get);
+        if self.numbers.0 != names {
+            let numbers = Numbers::of(&get);
+            self.numbers = (names, Rc::new(numbers));
+        }
+        self.numbers.1.clone()
     }
 
     /// Set a variable. An assignment to a read-only one ends a script.

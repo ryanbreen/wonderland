@@ -3,6 +3,7 @@
 mod options;
 mod render;
 use bu_diag::Diagnostics;
+use bu_nls::Numbers;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
 use options::*;
@@ -252,6 +253,7 @@ struct Listing<'a> {
     times: Times,
     /// The same with abbreviated months of one width, if they have several.
     aligned: Option<Times>,
+    numbers: Numbers,
     colors: bu_color::Stream<'a>,
     status: u8,
     position: usize,
@@ -495,6 +497,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     } else {
         bu_nls::times::C.clone()
     };
+    let numbers = match o.size.numbers() {
+        numbers if numbers.is_plain() => o.blocks.numbers(),
+        numbers => numbers,
+    };
     let mut listing = Listing {
         o: &o,
         diag,
@@ -502,6 +508,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         now,
         style,
         aligned: render::aligned(&times),
+        numbers,
         times,
         colors: colors.stream(o.color),
         status: 0,

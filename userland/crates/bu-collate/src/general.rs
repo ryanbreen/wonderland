@@ -1,3 +1,5 @@
+use crate::Marks;
+
 fn digits(input: &str) -> (&str, &str) {
     input.split_at(input.bytes().take_while(u8::is_ascii_digit).count())
 }
@@ -17,7 +19,7 @@ fn exponent(tail: &str, marker: [char; 2]) -> (&str, &str) {
 
 // Keep enough bits for a binary64 significand and rounding, tracking the
 // radix point separately so a compensating exponent can restore the range.
-fn hex(s: &str) -> Option<f64> {
+fn hex(s: &str, mark: char) -> Option<f64> {
     let mut bits = 0u64;
     let mut sticky = false;
     let mut shift = 0i64;
@@ -25,7 +27,7 @@ fn hex(s: &str) -> Option<f64> {
     let mut seen = false;
     let mut tail = s;
     while let Some(c) = tail.chars().next() {
-        if c == '.' && !point {
+        if c == mark && !point {
             point = true;
         } else if let Some(n) = c.to_digit(16) {
             seen = true;
@@ -85,7 +87,7 @@ fn hex(s: &str) -> Option<f64> {
     ))
 }
 
-fn number(s: &str) -> Option<f64> {
+fn number(s: &str, mark: char) -> Option<f64> {
     let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
     let text = s.strip_prefix(['+', '-']).unwrap_or(s);
     let prefix = text.get(..3).unwrap_or("");
@@ -96,25 +98,32 @@ fn number(s: &str) -> Option<f64> {
     } else if let Some(value) = text
         .strip_prefix("0x")
         .or_else(|| text.strip_prefix("0X"))
-        .and_then(hex)
+        .and_then(|digits| hex(digits, mark))
     {
         value
     } else {
         let (_, tail) = digits(text);
-        let tail = tail.strip_prefix('.').map_or(tail, |rest| digits(rest).1);
+        let tail = tail
+            .strip_prefix(mark)
+            .map_or(tail, |rest| digits(rest).1);
         let (_, rest) = exponent(tail, ['e', 'E']);
-        text[..text.len() - rest.len()].parse::<f64>().ok()?
+        let text = &text[..text.len() - rest.len()];
+        if mark != '.' && text.contains(mark) {
+            text.replace(mark, ".").parse::<f64>().ok()?
+        } else {
+            text.parse::<f64>().ok()?
+        }
     };
     Some(if s.starts_with('-') { -value } else { value })
 }
 
 /// The place of a numeric prefix at binary64 precision. Non-numbers form the
 /// first equivalence class, then NaNs, then numbers including infinities.
-pub fn general_rank(s: &[u8]) -> u64 {
+pub fn general_rank(s: &[u8], marks: Marks) -> u64 {
     // No number has a byte outside ASCII.
     let end = s.iter().position(|b| !b.is_ascii()).unwrap_or(s.len());
     let text = std::str::from_utf8(&s[..end]).unwrap_or("");
-    match number(text) {
+    match number(text, char::from(marks.point)) {
         None => 0,
         Some(n) if n.is_nan() => 1,
         Some(n) if n < 0.0 => !n.to_bits(),

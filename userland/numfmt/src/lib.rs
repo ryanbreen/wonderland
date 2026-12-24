@@ -3,6 +3,7 @@
 
 use bu_diag::Diagnostics;
 use bu_human::Scale;
+use bu_nls::Numbers;
 use bu_num::Number;
 use bu_opt::{Arg, Spec};
 use std::ffi::{OsStr, OsString};
@@ -122,6 +123,8 @@ struct Options<'a> {
     invalid: &'static str,
     round: &'static str,
     term: u8,
+    grouping: bool,
+    numbers: Numbers,
 }
 
 fn quoted(bytes: &[u8]) -> String {
@@ -205,6 +208,8 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
         invalid: "abort",
         round: "from-zero",
         term: b'\n',
+        grouping: false,
+        numbers: Numbers::current(),
     };
     let mut grouping = false;
     let mut formatted = false;
@@ -229,7 +234,7 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
                 }
             }
             "from-unit" | "to-unit" => {
-                let (value, _) = parse(arg.as_bytes(), "auto").map_err(|_| bad())?;
+                let (value, _) = parse(arg.as_bytes(), "auto", &opts.numbers.point).map_err(|_| bad())?;
                 if value.is_negative() || value.is_zero() || value.scale() != 0 {
                     return Err(bad());
                 }
@@ -291,15 +296,17 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
             _ => unreachable!(),
         }
     }
-    // The portable C and C.UTF-8 locales have no grouping separator.
     grouping |= opts.format.grouping;
+    opts.grouping = grouping;
     if grouping && opts.to.is_some() {
         return Err(DIAG.error("grouping cannot be combined with --to", 1));
     }
     if opts.debug {
-        if grouping {
+        // The C and C.UTF-8 locales have no separator.
+        if grouping && opts.numbers.separator.is_empty() {
             eprintln!("numfmt: grouping has no effect in this locale");
         } else if !formatted
+            && !grouping
             && opts.to.is_none()
             && opts.from == "none"
             && opts.padding.is_none()
@@ -317,7 +324,7 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
 
 // Return the scaled value and the number of decimal places to retain on
 // unscaled output. A unit suffix requests conversion to whole base units.
-fn parse(input: &[u8], from: &str) -> Result<(Number, usize), String> {
+fn parse(input: &[u8], from: &str, point: &[u8]) -> Result<(Number, usize), String> {
     let mut end = usize::from(input.starts_with(b"-"));
     while input.get(end).is_some_and(u8::is_ascii_digit) {
         end += 1;
@@ -332,16 +339,20 @@ fn parse(input: &[u8], from: &str) -> Result<(Number, usize), String> {
         ));
     }
     let bad = || format!("invalid number: {}", quoted(input));
-    if input.get(end) == Some(&b'.') {
-        end += 1;
+    let whole = &input[..end];
+    let mut fraction = &[][..];
+    if input[end..].starts_with(point) {
+        end += point.len();
+        let start = end;
         if !input.get(end).is_some_and(u8::is_ascii_digit) {
             return Err(bad());
         }
         while input.get(end).is_some_and(u8::is_ascii_digit) {
             end += 1;
         }
+        fraction = &input[start..end];
     }
-    let number = std::str::from_utf8(&input[..end])
+    let number = std::str::from_utf8(&[whole, b".", fraction].concat())
         .map_err(|_| bad())?
         .parse::<Number>()
         .map_err(|_| bad())?;
@@ -383,9 +394,9 @@ fn parse(input: &[u8], from: &str) -> Result<(Number, usize), String> {
 }
 
 impl Options<'_> {
-    fn convert(&self, input: &[u8]) -> Result<String, String> {
+    fn convert(&self, input: &[u8]) -> Result<Vec<u8>, String> {
         let input = input.strip_suffix(self.suffix).unwrap_or(input);
-        let (number, mut precision) = parse(input, self.from)?;
+        let (number, mut precision) = parse(input, self.from, &self.numbers.point)?;
         let negative = number.is_negative();
         let magnitude = if negative {
             Number::default().sub(&number)
@@ -504,7 +515,8 @@ impl Options<'_> {
             digits.push('.');
             digits.push_str(&"0".repeat(precision));
         }
-        Ok(format!("{sign}{digits}{suffix}"))
+        let digits = self.numbers.localize(digits.as_bytes(), self.grouping);
+        Ok([sign.as_bytes(), &digits, suffix.as_bytes()].concat())
     }
 
     fn record(&self, mut line: &[u8], out: &mut impl Write, status: &mut u8) -> io::Result<bool> {
@@ -532,9 +544,10 @@ impl Options<'_> {
                         });
                         let pad = width
                             .unsigned_abs()
-                            .saturating_sub(value.len() + bu_screen::columns(self.suffix));
+                            .saturating_sub(bu_screen::columns(&value))
+                            .saturating_sub(bu_screen::columns(self.suffix));
                         out.write_all(self.format.before.as_bytes())?;
-                        let mut digits = value.as_bytes();
+                        let mut digits = &value[..];
                         if width > 0 {
                             if self.format.zero {
                                 if let Some(rest) = digits.strip_prefix(b"-") {

@@ -5,6 +5,7 @@ use crate::{
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_human::Scale;
+use bu_nls::Numbers;
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, SIGINT, SIGUSR1, SIG_IGN},
@@ -56,7 +57,7 @@ impl Block {
         let Some(whole) = whole.filter(|&n| trial.try_reserve_exact(n).is_ok()) else {
             return Err(complain(format!(
                 "memory exhausted by {side} buffer of size {size} bytes ({})",
-                units(size as u64, Scale::IecI)
+                Numbers::current().text(&units(size as u64, Scale::IecI))
             )));
         };
         drop(trial);

@@ -106,6 +106,43 @@ impl Numbers {
         out
     }
 
+    /// The mark between the whole part and the fraction, if it is another one
+    /// than that of the C locale.
+    fn point(&self) -> Option<&str> {
+        let point = std::str::from_utf8(&self.point);
+        point.ok().filter(|point| *point != ".")
+    }
+
+    /// Write a number of this locale as in the C locale. One that has the
+    /// decimal point of the C locale stays as it is.
+    pub fn plain<'a>(&self, number: &'a str) -> Cow<'a, str> {
+        match self.point() {
+            Some(point) if number.contains(point) && !number.contains('.') => {
+                Cow::Owned(number.replacen(point, ".", 1))
+            }
+            _ => Cow::Borrowed(number),
+        }
+    }
+
+    /// Let `read` read the number at the front, as if it had the decimal point
+    /// of the C locale. It returns the length of the number too.
+    pub fn read<T>(&self, text: &str, read: impl Fn(&str) -> (T, usize)) -> (T, usize) {
+        let Some(point) = self.point() else {
+            return read(text);
+        };
+        let at = text.find(point).unwrap_or(text.len());
+        // The other point ends the number.
+        if let Some(end) = text[..at].find('.') {
+            return read(&text[..end]);
+        }
+        let Some(fraction) = text.get(at + point.len()..) else {
+            return read(text);
+        };
+        let (value, length) = read(&[&text[..at], ".", fraction].concat());
+        let more = if length > at { point.len() - 1 } else { 0 };
+        (value, length + more)
+    }
+
     /// Write a number that has the form of the C locale with the decimal
     /// point of this one, and its marks if `is_grouped`. What stands before
     /// and after the digits stays.
@@ -134,5 +171,10 @@ impl Numbers {
             None => out.extend(rest),
         }
         Cow::Owned(out)
+    }
+
+    /// The same without marks between the digits, for text that is UTF-8.
+    pub fn text(&self, number: &str) -> String {
+        String::from_utf8_lossy(&self.localize(number.as_bytes(), false)).into_owned()
     }
 }

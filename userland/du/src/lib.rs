@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_human::{BlockSize, Display, Scale};
+use bu_human::{BlockSize, Display, Scale, Units};
+use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
 use bu_time::{Times, Timestamp, Zone};
@@ -91,7 +92,8 @@ struct Settings {
     null: bool,
     depth: Option<usize>,
     threshold: Option<(bool, u128)>,
-    unit: Option<BlockSize>,
+    unit: Option<Units>,
+    numbers: Option<Numbers>,
     time: Option<&'static str>,
     format: Vec<u8>,
     zone: Option<Zone>,
@@ -134,12 +136,13 @@ impl Settings {
         Usage { count, latest }
     }
     fn report(&self, out: &mut impl Write, path: &Path, usage: Usage) -> io::Result<()> {
-        let size = match &self.unit {
-            Some(BlockSize::Fixed(..)) if self.inodes => usage.count.to_string(),
-            Some(unit) => unit.format(usage.count),
-            None => usage.count.to_string(),
+        let size = match (&self.unit, &self.numbers) {
+            (Some(unit), Some(numbers)) if self.inodes => unit.count(usage.count, numbers),
+            (Some(unit), Some(numbers)) => unit.format(usage.count, numbers),
+            _ => usage.count.to_string().into_bytes(),
         };
-        write!(out, "{size}\t")?;
+        out.write_all(&size)?;
+        out.write_all(b"\t")?;
         if let (Some(zone), Some(times), Some(time)) = (&self.zone, &self.times, usage.latest) {
             let stamp = zone.format_in(time, &self.format, times);
             out.write_all(&stamp.map_err(|_| io::Error::other("time out of range"))?)?;
@@ -356,12 +359,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "apparent-size" => settings.apparent = true,
             "bytes" => {
                 settings.apparent = true;
-                settings.unit = bu_human::parse("1");
+                settings.unit = bu_human::parse("1").map(Units::from);
             }
-            "-k" => settings.unit = bu_human::parse("1024"),
-            "-m" => settings.unit = bu_human::parse("1048576"),
-            "si" => settings.unit = Some(BlockSize::Human(Scale::Si)),
-            "human-readable" => settings.unit = Some(BlockSize::Human(Scale::Iec)),
+            "-k" => settings.unit = bu_human::parse("1024").map(Units::from),
+            "-m" => settings.unit = bu_human::parse("1048576").map(Units::from),
+            "si" => settings.unit = Some(BlockSize::Human(Scale::Si).into()),
+            "human-readable" => settings.unit = Some(BlockSize::Human(Scale::Iec).into()),
             "block-size" | "-B" => {
                 let option = if opt.name == "-B" {
                     "-B"
@@ -441,6 +444,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         settings.unit =
             Some(Display::Du.resolve(|k| vars.get(OsStr::new(k)).and_then(|s| s.to_str())));
     }
+    settings.numbers = settings.unit.as_ref().map(Units::numbers);
     if settings.time.is_some() {
         settings.times = Some(Times::current());
         settings.zone =

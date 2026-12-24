@@ -213,7 +213,7 @@ impl Value {
     pub(super) fn num(&self) -> f64 {
         match self {
             Num(n) => *n,
-            Big(s) => prefix(s.as_bytes()),
+            Big(s) => prefix_with(s.as_bytes(), b'.'),
             _ => self.bytes().map_or(0., prefix),
         }
     }
@@ -223,7 +223,7 @@ impl Value {
         match self {
             Num(n) => Some(*n),
             Unset | Blank | Pending(_) => Some(0.),
-            Big(s) => Some(prefix(s.as_bytes())),
+            Big(s) => Some(prefix_with(s.as_bytes(), b'.')),
             _ if self.is_input() => looks_numeric(self.bytes()?),
             _ => None,
         }
@@ -495,9 +495,27 @@ pub(super) fn read_numbers_as(numbers: Numbers) {
     NUMBERS.store(numbers as u8, Relaxed);
 }
 
+/// The decimal point in the text that a program reads and writes. It is that
+/// of the locale only with an option.
+static POINT: AtomicU8 = AtomicU8::new(b'.');
+
+pub(super) fn point() -> u8 {
+    POINT.load(Relaxed)
+}
+pub(super) fn set_point(point: u8) {
+    POINT.store(point, Relaxed);
+}
+/// Give the numbers in TEXT, which have a point, that of the locale.
+pub(super) fn localize(text: &mut [u8]) {
+    let point = point();
+    if point != b'.' {
+        text.iter_mut().filter(|b| **b == b'.').for_each(|b| *b = point);
+    }
+}
+
 /// The hexadecimal number, infinity, or NaN that strtod finds at the start of
 /// S, and its length.
-fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
+fn strtod_only(s: &[u8], mark: u8) -> Option<(f64, usize)> {
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let signed = |n: f64| if s[0] == b'-' { -n } else { n };
     let rest = &s[sign..];
@@ -536,7 +554,7 @@ fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
             }
             digits += 1;
             power -= 4 * i64::from(point);
-        } else if !point && rest.get(i) == Some(&b'.') {
+        } else if !point && rest.get(i) == Some(&mark) {
             point = true;
         } else {
             break;
@@ -594,9 +612,12 @@ fn scaled(n: u64, power: i64) -> f64 {
 /// The number at the start of S and its length, when it is one that the
 /// language reads only by an option.
 pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
+    non_decimal_with(s, point())
+}
+fn non_decimal_with(s: &[u8], point: u8) -> Option<(f64, usize)> {
     match NUMBERS.load(Relaxed) {
         n if n == Numbers::Decimal as u8 => return None,
-        n if n == Numbers::Posix as u8 => return strtod_only(s),
+        n if n == Numbers::Posix as u8 => return strtod_only(s, point),
         _ => {}
     }
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
@@ -611,7 +632,8 @@ pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
         n = n * f64::from(base) + f64::from(d);
         i += 1;
     }
-    if base == 8 && matches!(s.get(i), Some(b'8' | b'9' | b'.' | b'e' | b'E')) {
+    let is_decimal = |&b: &u8| matches!(b, b'8' | b'9' | b'e' | b'E') || b == point;
+    if base == 8 && s.get(i).is_some_and(is_decimal) {
         return None;
     }
     Some((if s[0] == b'-' { -n } else { n }, i))
@@ -619,8 +641,8 @@ pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
 
 /// The number at the start of S and its length, zero when no digit begins
 /// it. No blanks are skipped.
-fn decimal(s: &[u8]) -> (f64, usize) {
-    if let Some(found) = non_decimal(s) {
+fn decimal(s: &[u8], point: u8) -> (f64, usize) {
+    if let Some(found) = non_decimal_with(s, point) {
         return found;
     }
     let negative = s.first() == Some(&b'-');
@@ -639,7 +661,7 @@ fn decimal(s: &[u8]) -> (f64, usize) {
         *i - from
     };
     digits += eat(&mut i);
-    if s.get(i) == Some(&b'.') {
+    if s.get(i) == Some(&point) {
         i += 1;
         let n = eat(&mut i);
         digits += n;
@@ -675,17 +697,22 @@ fn decimal(s: &[u8]) -> (f64, usize) {
         let n = if scale < 0 { m / ten } else { m * ten };
         return (if negative { -n } else { n }, i);
     }
-    let n = std::str::from_utf8(&s[..i])
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.);
-    (n, i)
+    let text = String::from_utf8_lossy(&s[..i]);
+    let n = if point == b'.' {
+        text.parse()
+    } else {
+        text.replace(char::from(point), ".").parse()
+    };
+    (n.unwrap_or(0.), i)
 }
 
 /// The number at the start of S, or 0.
 pub(super) fn prefix(s: &[u8]) -> f64 {
+    prefix_with(s, point())
+}
+fn prefix_with(s: &[u8], point: u8) -> f64 {
     let s = s.trim_ascii_start();
-    let (n, len) = decimal(s);
+    let (n, len) = decimal(s, point);
     if len == 0 && matches!(s.first(), Some(b'+' | b'-')) {
         return signed_special(s.trim_ascii_end()).unwrap_or(0.);
     }
@@ -703,7 +730,7 @@ pub(super) fn looks_numeric(s: &[u8]) -> Option<f64> {
     } else {
         s
     };
-    let (n, len) = decimal(s);
+    let (n, len) = decimal(s, point());
     if len == 0 {
         return signed_special(s);
     }
