@@ -1,7 +1,7 @@
 trap 'echo "D $BASH_COMMAND"' DEBUG
-echo a & wait
-{ echo b; } & wait
-echo c | cat & wait
+echo a >&2 & wait
+{ echo b; } >&2 & wait
+echo c | cat >&2 & wait
 (echo e)
 x=$(echo d)
 true && echo f || echo g

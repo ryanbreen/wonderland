@@ -1,12 +1,9 @@
-D echo a
+D echo a 1>&2
 D wait
-a
 D wait
-b
 D echo c
-D cat
+D cat 1>&2
 D wait
-c
 e
 D x=$(echo d)
 D true
