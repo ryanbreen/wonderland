@@ -57,6 +57,9 @@ invalid-unicode	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4
 begin-next	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 indirect	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 shell	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a gawk	gawk 1:5.2.1-2+b2
+huge-numbers	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+operand-order	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+field-edits	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
 non-decimal	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
 pretty-print	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
 profile	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
@@ -85,3 +88,9 @@ indirect-pattern	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f1
 namespace-local	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
 namespace-print	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
 identifiers	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+tables	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+pattern-line	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+default-order	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+non-decimal-input	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+bignum-printf	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+stray-bytes	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2

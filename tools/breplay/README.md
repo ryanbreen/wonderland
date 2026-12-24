@@ -68,6 +68,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | unshare | echo, for the case that changes nothing |
 | timeout, taskset, flock, xargs | true or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
+| socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
 | chroot | id or touch as named in the arguments, and psh for `shell` |
 | stdbuf | printenv |
 | man | head |
