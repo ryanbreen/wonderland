@@ -30,8 +30,11 @@ The variable is
 .TP
 .BI \-\-prunepaths= "'regex...'"
 Leave out each directory whose whole path matches one of these regular
-expressions in the syntax of Emacs, with everything in it. None can end with a
-slash. The default is /afs, /amd, /proc, /sfs, /tmp, /usr/tmp, and /var/tmp.
+expressions, with everything in it. Their syntax is that of Emacs, or the one that
+.B \-regextype
+in
+.B \-\-findoptions
+names. None can end with a slash. The default is /afs, /amd, /proc, /sfs, /tmp, /usr/tmp, and /var/tmp.
 The variable is
 .BR PRUNEPATHS .
 .TP
@@ -52,7 +55,12 @@ to
 .BR find (1)
 after the paths. A test needs a
 .B \-o
-behind it, because the pruning and the printing follow. The variable is
+behind it, because the pruning and the printing follow. With
+.BR \-depth ,
+.BR find (1)
+prunes nothing, so what is in the directories of
+.B \-\-prunepaths
+is then in the database, as in Debian's. The variable is
 .BR FINDOPTIONS .
 .TP
 .BI \-\-localuser= user
@@ -88,6 +96,13 @@ option of
 .BR find (1)
 is wrong, the old database stays. Debian's updatedb writes an empty one over
 it and exits with 0.
+.PP
+With a
+.B \-regextype
+whose groups have no backslashes, such as posix\-extended, Debian's updatedb leaves out
+none of the
+.BR \-\-prunepaths .
+This one leaves them out.
 .PP
 Debian's updatedb takes a * in a list as a pattern for file names, starts
 .BR su (1)

@@ -174,7 +174,7 @@ getino	util-linux	2.42.4	util-linux-extra 2.42.4-1	16	https://www.kernel.org/pub
 getkeycodes	kbd	2.7.1	kbd 2.7.1-2	2	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 getopt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	15	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 getsubids	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	15	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
-gettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	51	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
+gettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	52	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
 getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grep	GNU Grep	3.11	grep 3.11-4+b1	132	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
@@ -247,7 +247,7 @@ ln	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unkno
 loadkeys	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	10	none	2.7.1	kbd 2.7.1-2	same
 loadunimap	kbd	2.7.1	kbd 2.7.1-2	6	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 locale	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	16	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
-localedef	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	9	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
+localedef	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	10	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 locate	GNU Findutils	4.10.0	locate 4.10.0-3	35	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
 logger	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 login	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	1	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same
@@ -524,7 +524,7 @@ unshare	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	36	https://www.kernel.org/
 unxz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 unzip	UnZip	6.0	unzip 6.0-29+deb13u1	98	https://infozip.sourceforge.net/UnZip.html	6.0	0	none	6.0	unzip 6.0-29+deb13u1	same
 unzstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	27	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
-updatedb	GNU Findutils	4.10.0	locate 4.10.0-3	13	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
+updatedb	GNU Findutils	4.10.0	locate 4.10.0-3	14	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
 uptime	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
 useradd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	16	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 userdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same

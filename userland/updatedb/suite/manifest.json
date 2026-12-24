@@ -167,6 +167,20 @@
       }
     },
     {
+      "id": "find-syntax",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null /dev",
+        "--prunepaths=/tmp /dev",
+        "--findoptions=-regextype posix-extended",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "manual",
+      "tree": [
+        "db"
+      ]
+    },
+    {
       "id": "refused-options",
       "argv": [
         "--localpaths=/dev/zero /dev/null",

@@ -214,18 +214,45 @@ fn run(p: Parsed) -> Result<(), Failure> {
         "PRUNEPATHS",
         "/afs /amd /proc /sfs /tmp /usr/tmp /var/tmp",
     );
+    let options = setting("findoptions", "FINDOPTIONS", "");
+    // A -regextype among the options is also that of these expressions. In some
+    // types a group has no backslashes, and one with them would match nothing.
+    let mut syntax = OsStr::new("emacs");
+    let mut given = words(&options);
+    while let Some(word) = given.next() {
+        if word == "-regextype" {
+            syntax = given.next().unwrap_or(syntax);
+        }
+    }
+    let plain = [
+        "awk",
+        "egrep",
+        "gnu-awk",
+        "posix-awk",
+        "posix-egrep",
+        "posix-extended",
+    ];
+    let [open, or, close] = if plain.iter().any(|&name| syntax == name) {
+        ["(^", "|", "$)"]
+    } else {
+        [r"\(^", r"\|", r"$\)"]
+    };
     let mut regex = OsString::new();
     for path in words(&prune) {
         if path.as_bytes().ends_with(b"/") {
             let path = path.to_string_lossy();
             return Err(format!("{path}: pruned paths should not contain trailing slashes").into());
         }
-        regex.push(if regex.is_empty() { r"\(^" } else { r"\|\(^" });
+        if !regex.is_empty() {
+            regex.push(or);
+        }
+        regex.push(open);
         regex.push(path);
-        regex.push(r"$\)");
+        regex.push(close);
     }
     if regex.is_empty() {
-        regex.push(r"\(^$\)");
+        regex.push(open);
+        regex.push(close);
     }
     let types = setting(
         "prunefs",
@@ -235,7 +262,6 @@ fn run(p: Parsed) -> Result<(), Failure> {
     );
     let local = setting("localpaths", "SEARCHPATHS", "/");
     let net = setting("netpaths", "NETPATHS", "");
-    let options = setting("findoptions", "FINDOPTIONS", "");
     let output = option("output").filter(|o| !o.is_empty());
     let dest = Path::new(output.unwrap_or(OsStr::new("/var/cache/locate/locatedb")));
     let failed = |e: io::Error| format!("{}: {}", dest.display(), bu_diag::file_error(&e));
@@ -251,7 +277,8 @@ fn run(p: Parsed) -> Result<(), Failure> {
         for kind in words(types) {
             args.extend(["-fstype".into(), kind.into(), "-o".into()]);
         }
-        args.extend(["-type", "d", "-regex"].map(Into::into));
+        args.extend(["-type", "d", "-regextype"].map(Into::into));
+        args.extend([syntax.into(), "-regex".into()]);
         args.push(regex.clone());
         args.extend([")", "-prune", "-o", "-print0"].map(Into::into));
         args
