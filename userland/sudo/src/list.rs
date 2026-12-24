@@ -1,7 +1,7 @@
 //! What -l prints.
 use bu_sudoers::{
-    date, Args, Command, Expression, Grant, Item, Options, Person, Policy, Runas, Scope, Spec, Tag,
-    What, Who,
+    date, escaped, written, Args, Command, Expression, Grant, Item, Options, Person, Policy, Runas,
+    Scope, Spec, Tag, What, Who,
 };
 use std::os::unix::ffi::OsStrExt;
 
@@ -19,12 +19,9 @@ fn person(who: &Who, not: bool) -> Vec<u8> {
     let mut text = if not { b"!".to_vec() } else { Vec::new() };
     match who {
         Who::All => text.extend(b"ALL"),
-        Who::Name(name) => text.extend(name),
+        Who::Name(name) => text.extend(written(name)),
         Who::Id(id) => text.extend(format!("#{id}").bytes()),
-        Who::Group(name) => {
-            text.push(b'%');
-            text.extend(name);
-        }
+        Who::Group(name) => text.extend(written(&[b"%", &name[..]].concat())),
         Who::GroupId(id) => text.extend(format!("%#{id}").bytes()),
         Who::Alias(_) => {}
     }
@@ -35,6 +32,9 @@ fn join(items: &[Item<Who>]) -> Vec<u8> {
     who(items, false, &mut out);
     out.join(&b", "[..])
 }
+
+/// What has a backslash in the arguments of a command.
+const SPECIAL: &[u8] = b",:=#";
 
 fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
     if let What::Alias(alias) = what {
@@ -64,18 +64,16 @@ fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
         What::List => text.extend(b"list"),
         What::Path(_, args) | What::Match(_, args) => {
             text.extend(match what {
-                What::Match(path, _) => &path.text,
-                What::Path(path, _) => path,
-                _ => &[][..],
+                What::Match(path, _) => path.text.clone(),
+                What::Path(path, _) => escaped(path, b",:=# \t"),
+                _ => Vec::new(),
             });
-            match args {
-                Args::Any => {}
-                Args::None => text.extend(b" \"\""),
-                Args::Like(pattern) | Args::Match(Expression { text: pattern, .. }) => {
-                    text.push(b' ');
-                    text.extend(pattern);
-                }
-            }
+            text.extend(match args {
+                Args::Any => Vec::new(),
+                Args::None => b" \"\"".to_vec(),
+                Args::Like(pattern) => escaped(&[b" ", &pattern[..]].concat(), SPECIAL),
+                Args::Match(Expression { text, .. }) => [b" ", &text[..]].concat(),
+            });
         }
         What::EditMatch(files) => {
             text.extend(b"sudoedit ");
@@ -85,7 +83,7 @@ fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
             text.extend(b"sudoedit");
             for file in files.iter().flatten() {
                 text.push(b' ');
-                text.extend(file);
+                text.extend(escaped(file, SPECIAL));
             }
             if files.as_ref().is_some_and(Vec::is_empty) {
                 text.extend(b" \"\"");
@@ -289,10 +287,14 @@ pub fn rules(
     out.extend(host);
     out.extend(b":\n");
     for spec in policy.entries(person) {
+        let mut spec = spec.clone();
+        for at in 0..spec.commands.len() {
+            spec.commands[at].tags = policy.tags(&spec, &spec.commands[at], person);
+        }
         if verbose {
-            long(spec, spec.commands.iter(), usual, &mut out);
+            long(&spec, spec.commands.iter(), usual, &mut out);
         } else {
-            short(spec, usual, &mut out);
+            short(&spec, usual, &mut out);
         }
     }
     out
@@ -301,7 +303,11 @@ pub fn rules(
 /// The one rule that allows a command, for -ll.
 pub fn rule(grant: &Grant, usual: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    long(grant.spec, std::iter::once(grant.command), usual, &mut out);
+    let command = Command {
+        tags: grant.tags,
+        ..grant.command.clone()
+    };
+    long(grant.spec, std::iter::once(&command), usual, &mut out);
     // The line that separates two rules.
     out.remove(0);
     out

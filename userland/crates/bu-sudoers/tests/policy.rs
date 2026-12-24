@@ -81,6 +81,8 @@ fn mistakes_cost_their_line_or_the_policy() {
         ),
         ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
         ("ua +net=ALL", (1, 4), "netgroups", Lacking),
+        ("Defaults runchroot=*", (1, 20), "not supported", Lacking),
+        ("Defaults runchroot=/jail", (1, 20), "not supported", Stop),
         ("ua, !+net ALL=ALL", (1, 6), "netgroups", Stop),
         ("%:others ALL=ALL", (1, 1), "other databases", Lacking),
         ("ua ALL=relative", (1, 8), "absolute path", Broken),
@@ -130,11 +132,11 @@ fn mistakes_cost_their_line_or_the_policy() {
         ),
         (
             "ua ALL=sha224:00 /n/a",
-            (1, 15),
+            (1, 22),
             "digest is not correct",
             Stop,
         ),
-        ("ua ALL=/nowhere/a ^x", (1, 19), "unterminated", Broken),
+        ("ua ALL=/nowhere/a ^x", (1, 21), "unterminated", Broken),
         (
             "ua ALL=/nowhere/a ^(x$",
             (1, 19),
@@ -143,7 +145,7 @@ fn mistakes_cost_their_line_or_the_policy() {
         ),
         (
             "ua ALL=/nowhere/ x",
-            (1, 19),
+            (1, 18),
             "a directory takes no arguments",
             Broken,
         ),
@@ -190,13 +192,13 @@ fn mistakes_cost_their_line_or_the_policy() {
         ("Defaults:ua", (1, 12), "setting was expected", Broken),
         (
             "Defaults:al!authenticate",
-            (1, 10),
+            (1, 13),
             "blank was expected",
             Broken,
         ),
         (
             "Defaults:al!noexec, requiretty",
-            (1, 10),
+            (1, 13),
             "blank was expected",
             Stop,
         ),
@@ -303,6 +305,10 @@ fn mistakes_cost_their_line_or_the_policy() {
             Stop,
         ),
         ("Defaults a1", (1, 11), "syntax error", Broken),
+        ("Defaults badpass_message=\"a\\\\\"", (1, 31), "unclosed quote", Broken),
+        ("ua ALL=/bin/a\\*", (1, 8), "path or ALL was expected", Broken),
+        ("ua ALL=/bin/a x\\-", (1, 16), "syntax error", Broken),
+        ("ua ALL=/bin/a ^x(#)$", (1, 18), "unterminated regular expression", Broken),
         ("@incldue /x", (1, 1), "unknown directive", Stop),
     ] {
         let errors = match read(text.as_bytes()) {
@@ -335,6 +341,22 @@ fn a_lost_rule_leaves_no_more_than_it_gave() {
     let rules = policy(rules);
     assert_eq!(decide(&rules, &ua, &root(), "/n/a", &[]), Some(true));
     assert_eq!(decide(&rules, &ua, &root(), "/n/b", &[]), Some(false));
+    // It says nothing about others, unless its users are lost too.
+    for (lost, asks) in [
+        ("ub ALL=(root /n/a", false),
+        ("ALL ALL=(root /n/a", true),
+        ("SOME ALL=(root /n/a", true),
+        ("ub, ua ALL", true),
+        ("nonsense", false),
+        ("Host_Alias HOSTS", false),
+        ("+net ALL=ALL", false),
+        ("ua, +net ALL=/n/a", true),
+        ("= ALL", true),
+    ] {
+        let rules = policy(&format!("ua ALL=NOPASSWD: ALL\n{lost}\n"));
+        let found = decide(&rules, &ua, &root(), "/n/a", &[]);
+        assert_eq!(found, Some(asks), "{lost}");
+    }
 }
 
 #[test]
@@ -530,9 +552,10 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     assert!(ask("/n/*/b", "/n/a/b", &[]) && ask("/n/", "/n/.a", &[]) && !ask("/n/", "/n/a/b", &[]));
     assert!(
         ask("/n/[[\\:alpha\\:]]?", "/n/ab", &[])
-            && ask("/n/a\\*", "/n/a*", &[])
-            && !ask("/n/a\\*", "/n/ab", &[])
+            && ask("/n/a[*]", "/n/a*", &[])
+            && !ask("/n/a[*]", "/n/ab", &[])
     );
+    assert!(ask("/n/a x\\*", "/n/a", &["x*"]) && !ask("/n/a x\\*", "/n/a", &["xy"]));
     // No arguments, exact ones, and a pattern that covers slashes and blanks.
     assert!(
         ask("/n/a", "/n/a", &["x"])
@@ -545,8 +568,8 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     assert!(
         ask("/n/a -x *", "/n/a", &["-x", "/y z"]) && !ask("/n/a -x *", "/n/a", &["-y", "-x", "z"])
     );
-    // Escaped quotes are an argument.
-    assert!(ask("/n/a \\\"\\\"", "/n/a", &["\"\""]) && !ask("/n/a \\\"\\\"", "/n/a", &[]));
+    // Quotes behind anything else are an argument.
+    assert!(ask("/n/a \"\" \"\"", "/n/a", &["\"\"", "\"\""]) && !ask("/n/a \"\" \"\"", "/n/a", &[]));
     // Bytes that are not text match themselves and one `?`.
     let rules = read(b"ua ALL=/n/\xff, /n/b \xfe?").unwrap();
     let (ua, zero) = (person("ua", 1, &[]), root());
@@ -758,6 +781,36 @@ fn hosts_can_be_addresses_and_networks() {
         let found = decide(&rules, &ua, &root(), "/n/a", &[]);
         assert_eq!(found.is_some(), allowed, "{hosts}");
         assert!(rules.knows(&ua) && !rules.knows(&root()));
+    }
+}
+
+/// The caller cannot pick a reading of the characters in which a rule that
+/// forbids something does not hold.
+#[test]
+fn a_character_is_one_in_utf8_and_in_bytes() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
+    for (rule, arg, forbidden) in [
+        (&b"/n/a /n/?"[..], "/n/é".as_bytes(), true),
+        (b"/n/a /n/??", "/n/é".as_bytes(), true),
+        (b"/n/a /n/???", "/n/é".as_bytes(), false),
+        (b"/n/a /n/?", b"/n/\xff", true),
+        (b"/n/a /n/[!\xff]", b"/n/a", true),
+        (b"/n/a ^/n/.$", "/n/é".as_bytes(), true),
+        (b"/n/a ^/n/..$", "/n/é".as_bytes(), true),
+        (b"/n/a ^/n/.$", b"/n/\xff", true),
+        (b"/n/a ^/n/...$", "/n/é".as_bytes(), false),
+    ] {
+        let rules = read(&[b"ua ALL=ALL, !", rule].concat()).unwrap();
+        let args = [bytes(arg)];
+        let found = rules.decide(&wish, Task::Run(Path::new("/n/a"), &args));
+        assert_eq!(found.is_none(), forbidden, "{} {arg:?}", rule.escape_ascii());
     }
 }
 

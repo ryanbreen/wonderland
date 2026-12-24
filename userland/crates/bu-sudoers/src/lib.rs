@@ -18,7 +18,7 @@ mod rules;
 
 pub use date::shown as date;
 pub use defaults::{
-    descriptor, listed, seconds, Defaults, Descriptor, Entry, Lecture, Listing, Remember, Scope,
+    descriptor, escaped, listed, seconds, written, Defaults, Descriptor, Entry, Lecture, Listing, Remember, Scope,
     Setting,
 };
 pub use editor::Editor;
@@ -67,6 +67,13 @@ impl Error {
         text
     }
 
+    /// Whether the message comes with the line and a mark. That is so for all but
+    /// the values of settings.
+    fn marked(&self) -> bool {
+        let others = ["invalid timeout", "invalid not", "values for \"CWD\"", "unterminated"];
+        self.why.starts_with("syntax error") || others.iter().any(|own| self.why.starts_with(own))
+    }
+
     /// The same as sudo and visudo print it. A syntax error shows its line,
     /// with a mark below the wrong word. Without a place in a file, the
     /// program's own name has to come first.
@@ -79,8 +86,7 @@ impl Error {
             ]
             .concat();
         }
-        let (Some((row, mut column)), true) = (self.at, self.why.starts_with("syntax error"))
-        else {
+        let (Some((row, mut column)), true) = (self.at, self.marked()) else {
             let unread = self.at.is_none() && self.why.starts_with(": ");
             let open: &[u8] = if unread { b"unable to open " } else { b"" };
             return [open, &self.bytes()].concat();
@@ -93,24 +99,23 @@ impl Error {
         if quote || self.why.ends_with("unknown directive") {
             column = line.len() + 1;
         }
-        let ends: &[u8] = if self.why.ends_with(parse::GLUED) {
-            b""
-        } else {
-            b",=:()!\"#"
-        };
         let word = line
             .get(column - 1..)
             .unwrap_or_default()
             .iter()
-            .take_while(|b| !b.is_ascii_whitespace() && !ends.contains(b))
+            .take_while(|b| !b.is_ascii_whitespace() && !b",=:()!\"#".contains(b))
             .count();
         let why = if word > 0 && self.why.ends_with("path or ALL was expected") {
             "expected a fully-qualified path name"
         } else if quote {
             "unexpected line break in string"
-        } else {
+        } else if self.why.starts_with("syntax error") {
             "syntax error"
+        } else {
+            &self.why
         };
+        // A backslash is a word of its own.
+        let word = if line.get(column - 1) == Some(&b'\\') && why == "syntax error" { 1 } else { word };
         let mut shown = self.file.as_os_str().as_encoded_bytes().to_vec();
         shown.extend(format!(":{row}:{column}: {why}\n").bytes());
         shown.extend(line);

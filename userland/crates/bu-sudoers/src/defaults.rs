@@ -214,8 +214,7 @@ const USUAL: &[(&str, &[u8])] = &[
     ("pam_askpass_service", b"sudo"),
     ("pam_login_service", b"sudo-i"),
     ("pam_service", b"sudo"),
-    ("sudoers_locale", b"C"),
-    ("sudoers_locale", b"POSIX"),
+    ("sudoers_locale", b"C.UTF-8"),
     ("timestampowner", b"root"),
 ];
 /// The settings whose loss leaves everyone with less, and the state in which
@@ -652,23 +651,32 @@ impl Setting {
                 Operator::Add => b"+=",
                 Operator::Remove => b"-=",
             });
-            // Quotes are needed where the parser would end or misread the value.
-            let plain = |b: &u8| !b.is_ascii_whitespace() && !b",:=#\"\\".contains(b);
-            if !value.is_empty() && value.iter().all(|b| plain(b) || *b == b':') {
-                shown.extend(value);
-            } else {
-                shown.push(b'"');
-                for &byte in value {
-                    if b"\"\\".contains(&byte) {
-                        shown.push(b'\\');
-                    }
-                    shown.push(byte);
-                }
-                shown.push(b'"');
-            }
+            shown.extend(written(value));
         }
         shown
     }
+}
+/// A name or a value as the policy can have it: in quotes if it has blanks, and
+/// otherwise with a backslash in front of what would end it.
+pub fn written(text: &[u8]) -> Vec<u8> {
+    let quoted = text.iter().any(u8::is_ascii_whitespace);
+    let special: &[u8] = if quoted { b"\"" } else { b",:=#\"" };
+    let text = escaped(text, special);
+    if quoted {
+        return [b"\"", &text[..], b"\""].concat();
+    }
+    text
+}
+/// The text with a backslash in front of each of these characters.
+pub fn escaped(text: &[u8], special: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &byte in text {
+        if special.contains(&byte) {
+            out.push(b'\\');
+        }
+        out.push(byte);
+    }
+    out
 }
 
 impl Defaults {
@@ -732,8 +740,10 @@ impl Defaults {
                 if !on || usual {
                     return Ok(());
                 }
+                // With `*` it only gives the callers a choice.
+                let choice = name == "runchroot" && value.is_some_and(|value| value == b"*");
                 return Err(Fault {
-                    kind: if care == Care::Stop {
+                    kind: if care == Care::Stop && !choice {
                         Kind::Stop
                     } else {
                         Kind::Lacking

@@ -2,7 +2,10 @@
 use super::*;
 use bu_sys::{
     handlers::sender,
-    signal::{SIGALRM, SIGCHLD, SIGCONT, SIGKILL, SIGUSR1, SIGUSR2},
+    signal::{
+        setitimer, Itimerval, Timeval, ITIMER_REAL, SIGALRM, SIGCHLD, SIGCONT, SIGKILL, SIGUSR1,
+        SIGUSR2,
+    },
     Signal, SignalSet,
 };
 use std::os::unix::process::ExitStatusExt;
@@ -28,6 +31,9 @@ pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Res
     let mut held = Held::set(&[SIGCHLD], Sigaction::counted())?;
     let relayed = held.add_unless_ignored(&RELAYED, Sigaction::counted_with_sender())?;
     let counts = relayed.iter().map(|&sig| (sig, caught(sig))).collect();
+    if timeout.is_some() && !relayed.contains(&SIGALRM) {
+        held.add(&[SIGALRM], Sigaction::counted())?;
+    }
     let child = match shell::fork()? {
         Fork::Child => {
             drop(held);
@@ -36,20 +42,32 @@ pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Res
         }
         Fork::Parent(pid) => pid,
     };
-    let late = timeout.map(|timeout| {
-        // This wakes the wait below, which looks at the time itself.
-        std::thread::spawn(move || {
-            for wait in [timeout, job::GRACE] {
-                std::thread::sleep(wait);
-                let _ = bu_sys::signal::kill(std::process::id() as i32, SIGCHLD);
-            }
-        });
-        Instant::now() + timeout
-    });
+    let late = timeout.map(|timeout| Instant::now() + timeout);
+    if let Some(timeout) = timeout {
+        // It wakes the wait below, which looks at the time itself.
+        ring(timeout)?;
+    }
     let outcome = supervise(child, counts, late, || mask.suspend_without(watched));
+    if timeout.is_some() {
+        let _ = ring(Duration::ZERO);
+    }
     drop(held);
     mask.restore()?;
     outcome
+}
+
+/// Have SIGALRM come after this time, and then again after each grace. Zero
+/// ends that.
+fn ring(after: Duration) -> io::Result<()> {
+    let time = |time: Duration| Timeval {
+        tv_sec: time.as_secs() as i64,
+        tv_usec: 0,
+    };
+    let timer = Itimerval {
+        it_interval: time(job::GRACE),
+        it_value: time(after),
+    };
+    setitimer(ITIMER_REAL, &timer, None)
 }
 
 /// Wait for the child. When it stops, stop too, so that the caller's shell sees
@@ -65,6 +83,7 @@ fn supervise(
     // The keys of a terminal signal the child too.
     let typed = job::terminal().is_some();
     let mut told = None;
+    let timed = late.is_some();
     let mut late = late.map(|at| (at, job::LATE));
     loop {
         let mut changed = shell::wait(child, false, true)?;
@@ -107,8 +126,9 @@ fn supervise(
             }
             let from = sender(*sig);
             let key = typed && from.is_none() && [SIGINT, SIGQUIT].contains(sig);
+            let timer = timed && from.is_none() && *sig == SIGALRM;
             // As in the original, the child does not hear from itself.
-            if key || from == Some(child) {
+            if key || timer || from == Some(child) {
                 continue;
             }
             if ENDING.contains(sig) {

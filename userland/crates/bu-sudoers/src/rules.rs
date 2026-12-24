@@ -4,6 +4,7 @@ use super::{
     defaults::{Defaults, Entry, Scope},
     Error, File,
 };
+use bu_bytes::Charset;
 use bu_regex::Regex;
 use std::{
     ffi::{OsStr, OsString},
@@ -71,12 +72,20 @@ pub enum Args {
     Match(Expression),
 }
 
-/// An extended regular expression of a rule, from its `^` to its `$`.
+/// Match with the wildcards of the shell. What a rule covers does not depend on
+/// the locale, which the caller chooses: `?` is a character of UTF-8, and it is
+/// a byte as well. So a rule that forbids something holds in either reading.
+fn like(pattern: &[u8], text: &[u8]) -> bool {
+    bu_walk::matches_in(Charset::Utf8, pattern, text, false)
+}
+
+/// An extended regular expression of a rule, from its `^` to its `$`. It has the
+/// same two readings.
 #[derive(Clone)]
 pub struct Expression {
     /// As the rule has it.
     pub text: Vec<u8>,
-    regex: Rc<Regex>,
+    readings: Rc<[Regex; 2]>,
 }
 impl Expression {
     /// `(?i)` behind the `^` leaves the case of letters out of it.
@@ -84,20 +93,21 @@ impl Expression {
         let folded = text
             .strip_prefix(b"^(?i)")
             .map(|rest| [b"^", rest].concat());
-        let options = bu_regex::Options {
-            icase: folded.is_some(),
-            ..bu_regex::Options::default()
+        let read = |charset| {
+            let options = bu_regex::Options {
+                charset,
+                icase: folded.is_some(),
+                ..bu_regex::Options::default()
+            };
+            Regex::new_bytes(folded.as_deref().unwrap_or(&text), options)
+                .map_err(|e| format!("invalid regular expression: {e}"))
         };
-        let pattern = folded.as_deref().unwrap_or(&text);
-        let regex = Regex::new_bytes(pattern, options)
-            .map_err(|e| format!("invalid regular expression: {e}"))?;
-        Ok(Self {
-            regex: Rc::new(regex),
-            text,
-        })
+        let readings = Rc::new([read(Charset::Utf8)?, read(Charset::Bytes)?]);
+        Ok(Self { text, readings })
     }
     fn covers(&self, text: &[u8]) -> bool {
-        self.regex.is_match_bytes(text).unwrap_or(false)
+        let mut readings = self.readings.iter();
+        readings.any(|regex| regex.is_match_bytes(text).unwrap_or(false))
     }
 }
 impl PartialEq for Expression {
@@ -282,6 +292,9 @@ pub struct Spec {
     pub hosts: Vec<Item<Host>>,
     pub commands: Vec<Command>,
     pub file: PathBuf,
+    /// The users of each broken rule behind this one, or None where that could
+    /// be anybody.
+    pub(crate) lost: Vec<Option<Rc<Vec<Item<Who>>>>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -344,6 +357,7 @@ pub struct Wish<'a> {
 pub struct Grant<'a> {
     pub spec: &'a Spec,
     pub command: &'a Command,
+    pub tags: Tags,
 }
 
 impl Grant<'_> {
@@ -351,7 +365,7 @@ impl Grant<'_> {
         self.tag(Tag::Passwd).unwrap_or(defaults.authenticate)
     }
     fn tag(&self, tag: Tag) -> Option<bool> {
-        self.command.tags.get(tag)
+        self.tags.get(tag)
     }
     /// Whether the command may not run other commands.
     pub fn noexec(&self, defaults: &Defaults) -> bool {
@@ -463,11 +477,7 @@ impl Host {
                 let host = &policy.host[..];
                 let short = host.split(|&b| b == b'.').next().unwrap_or_default();
                 let host = if pattern.contains(&b'.') { host } else { short };
-                bu_walk::matches_bytes(
-                    &pattern.to_ascii_lowercase(),
-                    &host.to_ascii_lowercase(),
-                    false,
-                )
+                like(&pattern.to_ascii_lowercase(), &host.to_ascii_lowercase())
             }
             Self::Alias(alias) => return last(&alias.members, &|own| own.covers(policy)),
         })
@@ -537,7 +547,7 @@ impl What {
             && match wanted {
                 Args::Any => true,
                 Args::None => args.is_empty(),
-                Args::Like(pattern) => bu_walk::matches_bytes(pattern, &joined(args), false),
+                Args::Like(pattern) => like(pattern, &joined(args)),
                 Args::Match(own) => own.covers(&joined(args)),
             })
     }
@@ -592,7 +602,7 @@ fn path_like(pattern: &[u8], path: &[u8]) -> bool {
                     return i + 1 == parts.len() && !have.is_empty();
                 }
                 let dotted = want.starts_with(b".") || want.starts_with(b"\\.");
-                (dotted || !have.starts_with(b".")) && bu_walk::matches_bytes(want, have, false)
+                (dotted || !have.starts_with(b".")) && like(want, have)
             })
 }
 
@@ -607,7 +617,7 @@ fn file_like(pattern: &[u8], file: &[u8]) -> bool {
     parts(pattern) == parts(file)
         && pairs.all(|(want, have)| match have {
             b"" | b"." | b".." => want == have,
-            _ => bu_walk::matches_bytes(want, have, false),
+            _ => like(want, have),
         })
 }
 
@@ -619,6 +629,18 @@ impl Policy {
             self.networks = bu_sys::networks()?;
         }
         Ok(())
+    }
+
+    /// The tags of a command of a rule. A broken rule for the same caller behind
+    /// it could have said otherwise, so then only those that restrict count.
+    pub fn tags(&self, spec: &Spec, command: &Command, caller: &Person) -> Tags {
+        let covers = |users: &[Item<Who>]| last(users, &|who| who.covers(caller, self.fold));
+        let mut lost = spec.lost.iter();
+        let mut tags = command.tags;
+        if lost.any(|users| users.as_ref().is_none_or(|users| covers(users) == Some(true))) {
+            tags.tighten();
+        }
+        tags
     }
 
     /// The rules for this caller on this host, in order.
@@ -678,7 +700,13 @@ impl Policy {
                     continue;
                 }
                 if let Some(yes) = command.what.covers(task) {
-                    found = Some((Grant { spec, command }, yes != command.negated));
+                    let tags = self.tags(spec, command, wish.caller);
+                    let grant = Grant {
+                        spec,
+                        command,
+                        tags,
+                    };
+                    found = Some((grant, yes != command.negated));
                 }
             }
         }

@@ -243,7 +243,9 @@ impl Options {
     fn report(&self, files: &[bu_sudoers::File], errors: &[Error]) {
         for error in errors.iter().filter(|_| !self.quiet) {
             let line = if error.at.is_some() { bare } else { say };
-            line(&[&error.explain(files)]);
+            // Only the policy itself has more words for this.
+            let include = error.at.is_none() && error.file != self.path;
+            line(&[&if include { error.bytes() } else { error.explain(files) }]);
         }
     }
 
