@@ -1,0 +1,4 @@
+Usage: funzip [-PASSWORD] [FILE]
+Write the first member of a ZIP archive, or the first of a gzip file, to
+standard output. Without a FILE, read standard input. An encrypted member needs
+a password. The terminal asks for it if it is not there.
