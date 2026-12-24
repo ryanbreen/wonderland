@@ -1,6 +1,5 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
-use super::settings::{INVALID, UNKNOWN_OPTION};
-use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE};
+use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, WRITE};
 use std::{
     ffi::OsStr,
     io::{self, Write},
@@ -118,7 +117,11 @@ impl Editor {
         } else {
             &replacement
         };
-        let file = list.get(index).ok_or("No more files")?.clone();
+        let file = match list.get(index) {
+            Some(file) => file.clone(),
+            None if list.len() < 2 => return Err("Only one file"),
+            None => return Err("Cannot go beyond last file"),
+        };
         self.leave(force)?;
         if self.recovering {
             self.recover(&file, true)?;
@@ -167,7 +170,7 @@ impl Editor {
                 return Ok(());
             }
         }
-        Err("Tag not found")
+        Err(self.blame(tag, "Tag not found"))
     }
     pub fn current_name(&self) -> &[u8] {
         &self.name
@@ -212,20 +215,6 @@ impl Editor {
     }
     pub fn remember_command(&mut self, line: &[u8]) {
         self.last_command = line.to_vec();
-    }
-    /// An error with the option or the command that it is about.
-    pub fn explain(&mut self, error: &str) -> Vec<u8> {
-        let mut detail = std::mem::take(&mut self.detail);
-        let sought = matches!(error, NO_MATCH | "Pattern not found");
-        if sought {
-            detail.clone_from(&self.last_pattern);
-        }
-        let mut text = error.as_bytes().to_vec();
-        if !detail.is_empty() && (sought || matches!(error, UNKNOWN | INVALID | UNKNOWN_OPTION)) {
-            text.extend_from_slice(b": ");
-            text.extend(detail);
-        }
-        text
     }
     pub fn open_mode(&self) -> bool {
         self.open_mode

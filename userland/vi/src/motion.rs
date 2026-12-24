@@ -1,7 +1,7 @@
 //! The motions of POSIX.1-2024 vi, and those that Vim adds (its reference manual,
 //! motion.txt). Where the two differ, Vim's are followed; tests/keys.py records them.
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
-use crate::edit::{Result, Visual};
+use crate::edit::{Result, Visual, NOT_HERE};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{classes::class, Pattern};
 
@@ -618,6 +618,7 @@ impl Visual {
 
     // ASCII Ctrl-B/F (pages), D/U (scroll count), E/Y (lines).
     fn scroll_screen(&mut self, key: u8, count: usize) -> Result<Pos> {
+        self.say("");
         self.follow(self.pos);
         let height = self.height.max(1);
         let end = self.end();
@@ -897,6 +898,7 @@ impl Visual {
                 let pattern = self.word_pattern(keys.0 == 0)?;
                 self.backward = keys.1 == b'#';
                 self.offset = Offset::default();
+                self.offset_text.clear();
                 // The search starts at the word, not inside it.
                 let from = self.word_start();
                 if op.is_none() {
@@ -904,9 +906,54 @@ impl Visual {
                 }
                 p = self.search_from(from, &pattern, self.backward, n)?.0;
             }
-            _ => return Err("Unknown motion"),
+            (0, 15 | 9) => {
+                (p, shape) = (
+                    self.jump(if keys.1 == 15 {
+                        n as isize
+                    } else {
+                        -(n as isize)
+                    })?,
+                    Exclusive,
+                )
+            }
+            (b'g', b';' | b',') => {
+                let back = keys.1 == b';';
+                p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
+            }
+            (b'g', b'n' | b'N') => return self.next_match(keys.1 == b'N', op.is_some()),
+            _ => return Err(NOT_HERE),
         }
         Ok((p, shape))
+    }
+
+    /// The match at the cursor, or the one after it, and with N the one before. It becomes the selection,
+    /// or the text that an operator takes.
+    fn next_match(&mut self, back: bool, operating: bool) -> Result<(Pos, Shape)> {
+        self.locate();
+        let re = self.editor.pattern(b"", None)?;
+        let mut found = None;
+        // One that has started counts in both directions.
+        let mut offset = 0;
+        while let Some((at, to, after)) = self.match_in(&re, self.pos.row, offset, true)? {
+            if to >= self.pos {
+                found = Some(at).filter(|&at| at <= self.pos);
+                break;
+            }
+            offset = after;
+        }
+        let start = match found {
+            Some(at) => at,
+            None => self.search_with(&re, self.pos, back, false, 1)?,
+        };
+        let (_, end, _) = self
+            .match_in(&re, start.row, start.col, true)?
+            .ok_or("Pattern not found")?;
+        if operating {
+            self.pos = start;
+        } else if self.anchor.is_none() {
+            self.anchor = Some((if back { end } else { start }, Inclusive));
+        }
+        Ok((if back && !operating { start } else { end }, Inclusive))
     }
 
     /// Where the word at or after the cursor on its line starts: one that * looks for.
@@ -980,7 +1027,9 @@ impl Visual {
             let mut rest = line;
             let (pattern, closed) = self.editor.pattern_field(&mut rest, kind)?;
             if closed || !pattern.is_empty() {
+                let text = rest;
                 self.offset = Offset::parse(&mut rest)?;
+                self.offset_text = text[..text.len() - rest.len()].to_vec();
             }
             self.backward = kind == b'?';
             let found = self.search_from(from, &pattern, self.backward, n)?;
@@ -1019,6 +1068,13 @@ impl Visual {
         self.unlit = false;
         self.locate();
         let re = self.editor.pattern(pattern, None)?;
+        let sign = if back { b'?' } else { b'/' };
+        let mut echo = [&[sign], self.editor.last_pattern()].concat();
+        if !self.offset_text.is_empty() {
+            echo.push(sign);
+            echo.extend_from_slice(&self.offset_text);
+        }
+        self.say(echo);
         let offset = self.offset;
         let ends = matches!(offset, Offset::End(_));
         // The search starts where the cursor would be without the offset, which can be
@@ -1037,6 +1093,15 @@ impl Visual {
             }
         }
         let found = self.search_with(&re, from, back, ends, n)?;
+        match back {
+            true if found > from || found == from && !ends => {
+                self.say("search hit TOP, continuing at BOTTOM");
+            }
+            false if found < from && !ends || found == from => {
+                self.say("search hit BOTTOM, continuing at TOP");
+            }
+            _ => {}
+        }
         Ok(match offset {
             Offset::Start(n) => (self.shifted(found, n), Exclusive),
             Offset::End(n) => {
@@ -1180,7 +1245,11 @@ impl Visual {
                     row % self.end() + 1
                 };
             }
-            (start, p) = found.ok_or("Pattern not found")?;
+            (start, p) = found.ok_or(match (wrap, back) {
+                (true, _) => "Pattern not found",
+                (_, true) => "Hit the top",
+                _ => "Hit the bottom",
+            })?;
         }
         Ok(start)
     }

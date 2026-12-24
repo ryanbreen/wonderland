@@ -13,11 +13,13 @@ mod extended;
 mod file;
 mod files;
 mod maps;
+mod messages;
 mod more;
 pub mod pattern;
 mod recovery;
 mod replace;
 mod settings;
+mod startup;
 mod substitute;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,7 @@ pub use buffer::{Buffer, RegisterShape};
 pub use columns::Columns;
 pub use maps::{Mapping, Typist, SPECIAL};
 pub use pattern::Pattern;
+pub use settings::ListChars;
 use std::{
     borrow::Cow,
     io::{self, BufRead, BufReader, IsTerminal, Write},
@@ -77,6 +80,8 @@ fn without_controls(text: &[u8]) -> Vec<u8> {
 
 #[derive(Default)]
 pub struct Options {
+    /// The startup file to use, or NONE.
+    pub startup: Option<std::ffi::OsString>,
     /// The command's release, for the ex version command.
     pub version: &'static str,
     pub ex: bool,
@@ -119,6 +124,8 @@ pub struct Editor {
     pub typed: bool,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
+    /// How many startup files are being read inside each other, while there are any.
+    starting: Option<usize>,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
@@ -144,6 +151,8 @@ pub struct Editor {
     detail: Vec<u8>,
     /// What the last command did, when it did it to more lines than the option report says.
     note: String,
+    /// Whether the last command does not say how many lines came or went.
+    quiet: bool,
     /// Whether the last command printed a line.
     shown: bool,
     last_error: Option<&'static str>,
@@ -331,7 +340,11 @@ impl Editor {
         }
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
-        if self.note.is_empty() && changed > self.num("report") {
+        if self.options.ex && after == 0 && before > 0 && self.note.is_empty() {
+            self.note = "--No lines in buffer--".to_owned();
+        }
+        let quiet = std::mem::take(&mut self.quiet);
+        if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.note = match (changed, after > before) {
                 (1, true) => "1 more line".to_owned(),
                 (1, false) => "1 line less".to_owned(),

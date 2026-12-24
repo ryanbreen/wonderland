@@ -4,7 +4,7 @@ use crate::motion::{first, Pos};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Typist};
 use bu_screen::Key;
-use std::{any::Any, io};
+use std::{any::Any, io, time::Duration};
 
 impl Visual {
     /// Take a key as it is typed: record it for a macro, and look for a mapping.
@@ -14,7 +14,23 @@ impl Visual {
                 encode(&key, keys);
             }
         }
+        if self.expansion > 0 {
+            self.feed(key, out);
+            return;
+        }
+        self.said = false;
+        let before = (self.mode(), self.editor.buffer.len(), self.asking);
         self.feed(key, out);
+        self.settle_message(before);
+    }
+
+    /// Clear the message line where the screen would lose it: when the mode that it shows
+    /// is another, and when lines come or go.
+    fn settle_message(&mut self, before: (String, usize, Option<u8>)) {
+        let now = (self.mode(), self.editor.buffer.len(), self.asking);
+        if !self.said && before != now {
+            self.message.clear();
+        }
     }
 
     /// The mode whose mappings a key has now, if any.
@@ -51,14 +67,25 @@ impl Visual {
         self.settle(false, out);
     }
 
-    /// Whether keys wait for the rest of a mapping, which may not come.
-    pub fn is_waiting(&self) -> bool {
-        !self.waiting.is_empty()
+    /// How long to wait for the next key: until it comes, unless the keys so far can be a
+    /// mapping whose rest may not come.
+    pub fn patience(&self) -> Duration {
+        if self.waiting.is_empty() || !self.editor.flag("timeout") {
+            return Duration::MAX;
+        }
+        Duration::from_millis(self.editor.num("timeoutlen") as u64)
     }
 
     /// Give up on a longer mapping, after some time without a key.
     pub fn give_up(&mut self, out: &mut dyn io::Write) {
+        if self.expansion > 0 {
+            self.settle(true, out);
+            return;
+        }
+        self.said = false;
+        let before = (self.mode(), self.editor.buffer.len(), self.asking);
         self.settle(true, out);
+        self.settle_message(before);
     }
 
     /// Use the keys that wait, as far as it is clear what they are.
@@ -158,7 +185,9 @@ impl Typist for Visual {
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         self.expand(keys, 1, mapped, false, out);
+        self.expansion += 1;
         self.give_up(out);
+        self.expansion -= 1;
         // A command that is not complete ends as if by Escape.
         while !self.idle() && !self.editor.done() {
             self.raw_key(Key::Escape, out);

@@ -38,6 +38,17 @@ struct Change {
     partial: bool,
     /// When it was finished.
     time: Option<Instant>,
+    /// Its place among all changes, also those that were undone and lost.
+    number: usize,
+}
+/// What undoing some changes did, or redoing them.
+pub(crate) struct Travel {
+    pub place: (usize, Option<usize>),
+    /// How many lines changed, though the text has as many as before.
+    pub lines: usize,
+    /// The number of the last change, and how long ago it was made.
+    pub number: usize,
+    pub ago: Duration,
 }
 struct Edit {
     at: usize,
@@ -47,6 +58,8 @@ struct Edit {
 
 #[derive(Default)]
 pub struct Buffer {
+    /// How many changes were ever made.
+    made: usize,
     pub(crate) lines: Vec<Line>,
     pub(crate) dot: usize,
     registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
@@ -338,6 +351,8 @@ impl Buffer {
             return std::mem::replace(known, count) < count;
         }
         self.pending.time = Some(Instant::now());
+        self.made += 1;
+        self.pending.number = self.made;
         self.undo.push(std::mem::take(&mut self.pending));
         true
     }
@@ -346,6 +361,10 @@ impl Buffer {
     pub(crate) fn hold(&mut self, on: bool) -> bool {
         let edits = on.then_some(self.pending.edits.len());
         std::mem::replace(&mut self.held, edits).is_some()
+    }
+    /// Drop the history, which starts with the file and not before it.
+    pub(crate) fn forget_changes(&mut self) {
+        (self.undo, self.redo, self.made) = (vec![], vec![], 0);
     }
     /// How many changes can be undone, and how many can be redone.
     pub fn changes(&self) -> (usize, usize) {
@@ -365,19 +384,31 @@ impl Buffer {
         self.redo.iter().rev().take_while(soon).count() as isize
     }
     /// Undo some changes, or redo them, as far as there are any.
-    pub fn travel(&mut self, steps: isize) -> Result<(usize, Option<usize>)> {
-        let mut place = Err(if steps < 0 { OLDEST } else { NEWEST });
+    pub(crate) fn travel(&mut self, steps: isize) -> Result<Travel> {
+        let mut done = Err(if steps < 0 { OLDEST } else { NEWEST });
+        let mut lines = 0;
         for _ in 0..steps.unsigned_abs() {
             let next = if steps < 0 { self.undo() } else { self.redo() };
-            if next.is_err() {
+            let Ok(place) = next else {
                 break;
-            }
-            place = next;
+            };
+            let gone = if steps < 0 { &self.redo } else { &self.undo };
+            let Some(change) = gone.last() else {
+                break;
+            };
+            lines += change
+                .edits
+                .iter()
+                .map(|edit| edit.remove.max(1))
+                .sum::<usize>();
+            done = Ok(Travel {
+                place,
+                lines,
+                number: change.number,
+                ago: change.time.map_or(Duration::ZERO, |at| at.elapsed()),
+            });
         }
-        if steps == 0 {
-            return Ok((self.dot, None));
-        }
-        place
+        done
     }
     fn reverse(&mut self, mut change: Change) -> Change {
         std::mem::swap(&mut self.dot, &mut change.dot);

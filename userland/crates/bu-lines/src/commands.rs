@@ -228,6 +228,13 @@ impl Editor {
         if s.is_empty() {
             s = b"p"
         }
+        if ids.is_empty() && self.options.ex {
+            let pattern = String::from_utf8_lossy(&self.last_pattern);
+            self.note = match positive {
+                true => format!("Pattern not found: {pattern}"),
+                false => format!("Pattern found in every line: {pattern}"),
+            };
+        }
         self.in_global = true;
         let result = (|| {
             let mut previous = Vec::new();
@@ -281,7 +288,8 @@ impl Editor {
         if self.depth != 0 || self.in_global {
             return Err("Nested source is unavailable");
         }
-        let file = File::open(OsStr::from_bytes(path)).map_err(|_| "Cannot open command file")?;
+        let file = File::open(OsStr::from_bytes(path))
+            .map_err(|_| self.blame(path, "Cannot open command file"))?;
         let mut reader = BufReader::new(file);
         self.depth += 1;
         let result = (|| {
@@ -340,6 +348,11 @@ impl Editor {
                 *next = Some(rest);
             }
             let n = range.map_or(dot + 1, |r| r.1);
+            if self.ask && range.is_some() {
+                // On the screen the cursor goes there, and the line is there to see.
+                self.buffer.dot = n.min(len);
+                return Ok(());
+            }
             return self.print(n, n, b'p', out);
         }
         if let Some((what, bang)) = more::command(&mut s).filter(|_| ex) {
@@ -522,7 +535,7 @@ impl Editor {
                 let data = self
                     .buffer
                     .register(reg.unwrap_or(b'"'))
-                    .ok_or("Nothing to put")?
+                    .ok_or("Nothing in the register")?
                     .0
                     .to_vec();
                 self.buffer.replace(hi, 0, data)
@@ -542,7 +555,8 @@ impl Editor {
                 }
                 let (data, _) = self.joined(lo, hi, !ex || force);
                 self.buffer
-                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)])
+                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
+                self.quiet = true;
             }
             b'k' => {
                 self.buffer.check(lo, hi)?;
@@ -634,7 +648,8 @@ impl Editor {
                 } else {
                     OsStr::from_bytes(&self.filename(s.trim_ascii())?).to_owned()
                 };
-                std::env::set_current_dir(path).map_err(|_| "Cannot change directory")?;
+                std::env::set_current_dir(&path)
+                    .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(s.trim_ascii())?, force)?,

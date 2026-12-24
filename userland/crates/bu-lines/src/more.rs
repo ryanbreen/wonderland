@@ -300,6 +300,7 @@ impl Editor {
             More::Undo | More::Earlier | More::Later => {
                 let to = self.undo_by(what, args)?;
                 self.went = Some(to);
+                return Ok(());
             }
             More::WriteAll => {
                 if self.buffer.modified() {
@@ -340,7 +341,11 @@ impl Editor {
                 let to = self
                     .index
                     .checked_sub(back)
-                    .ok_or("Cannot go before first file")?;
+                    .ok_or(if self.arguments.len() < 2 {
+                        "Only one file"
+                    } else {
+                        "Cannot go before first file"
+                    })?;
                 return self.go_to_argument(to, bang, out);
             }
             More::First => return self.go_to_argument(0, bang, out),
@@ -701,24 +706,22 @@ impl Editor {
         if matches!(what, More::Undo) {
             let Some(to) = count else {
                 return if args.is_empty() {
-                    self.buffer.undo()
+                    self.travel(-1)
                 } else {
                     Err(INVALID)
                 };
             };
             let done = self.buffer.changes().0;
             if !s.is_empty() || to > done + self.buffer.changes().1 {
-                return Err("Undo number not found");
+                return Err(self.blame(args, "Undo number not found"));
             }
-            return self.buffer.travel(to as isize - done as isize);
+            return self.travel(to as isize - done as isize);
         }
         let back = matches!(what, More::Earlier);
         let n = count.unwrap_or(1);
         let seconds = match s {
             b"" => {
-                return self
-                    .buffer
-                    .travel(if back { -(n as isize) } else { n as isize })
+                return self.travel(if back { -(n as isize) } else { n as isize });
             }
             b"s" => 1,
             b"m" => 60,
@@ -728,14 +731,15 @@ impl Editor {
         };
         let time = Duration::from_secs((n as u64).saturating_mul(seconds));
         let steps = self.buffer.changes_within(back, time, Instant::now());
-        self.buffer.travel(steps)
+        self.travel(steps)
     }
 
     fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {
-        let file = self
-            .arguments
-            .get(index)
-            .ok_or("Cannot go beyond last file")?;
+        let file = match self.arguments.get(index) {
+            Some(file) => file,
+            None if self.arguments.len() < 2 => return Err("Only one file"),
+            None => return Err("Cannot go beyond last file"),
+        };
         let file = file.clone();
         self.leave(force)?;
         self.open(&file, out)?;

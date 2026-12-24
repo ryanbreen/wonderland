@@ -37,7 +37,7 @@ let s:out = []
 function s:Answer(case)
   call writefile(s:texts[a:case.name], 'doc', 'b')
   set scroll=0 sw=8 ts=8 noai noic noscs ws tw=0 noet sts=0 nosta nosi nosr nogd nojs
-  mapclear | mapclear! | abclear | delmarks!
+  mapclear | mapclear! | abclear | delmarks! | clearjumps
   silent edit! doc
   " The case before must not leave a selection for this one to repeat.
   keepjumps normal! vy

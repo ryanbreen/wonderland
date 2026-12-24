@@ -1,10 +1,9 @@
-//! POSIX.1-2024 ex, Initialization in ex and vi, Preserve, Recover and -r.
-use super::{command_line, seen, without_controls, Editor, Result, MODIFIED, WRITE};
+//! POSIX.1-2024 ex, Preserve, Recover and -r.
+use super::{seen, Editor, Result, MODIFIED, WRITE};
 use std::{
-    env,
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, BufRead, BufReader, IsTerminal, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -13,7 +12,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const STARTUP: &str = "Cannot read unsafe or inaccessible .exrc";
 const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
 // Private format v1: signature, Unix nanoseconds (u128 LE), buffer length
@@ -23,7 +21,7 @@ const MAGIC: &[u8] = b"Wonderland ex recovery 1\n";
 const EARLIER: &[u8] = b"Breenix ex recovery 1\n";
 const PREFIX: &str = ".bu-ex-";
 
-fn same(a: &Metadata, b: &Metadata) -> bool {
+pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
@@ -32,7 +30,7 @@ fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<Fil
     // private recovery records also forbid other access and hard links.
     let allowed = |m: &Metadata| {
         m.is_file()
-            && m.uid() == bu_sys::user_ids().0
+            && (m.uid() == bu_sys::user_ids().0 || !private && m.uid() == 0)
             && (!private || m.nlink() == 1)
             && m.mode() & (if private { 0o077 } else { 0o022 }) == 0
     };
@@ -54,6 +52,13 @@ fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<Fil
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(file)
+}
+
+/// Read a startup file that only its owner can write, and that the user or root owns.
+pub(crate) fn startup(path: &Path) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    checked_file(path, &fs::symlink_metadata(path)?, false)?.read_to_end(&mut text)?;
+    Ok(text)
 }
 
 #[derive(Default)]
@@ -135,81 +140,6 @@ fn key(name: &[u8]) -> Result<Vec<u8>> {
 }
 
 impl Editor {
-    /// Run the commands of `source`. One that fails is named with its place, and the rest
-    /// still run, as Vim's reference manual has it for its startup files.
-    fn startup_commands(
-        &mut self,
-        source: &[u8],
-        mut input: impl BufRead,
-        out: &mut dyn Write,
-    ) -> Result<()> {
-        let mut next = 1;
-        while !self.done() {
-            let Some(line) = command_line(&mut input)? else {
-                break;
-            };
-            let at = next;
-            next += 1 + line.iter().filter(|&&b| b == b'\n').count();
-            if line.trim_ascii().is_empty() {
-                continue;
-            }
-            if let Err(error) = self.command(&line, &mut input, out) {
-                self.checkpoint()?;
-                let mut text = source.to_vec();
-                text.extend(format!(": line {at}: ").into_bytes());
-                text.extend(self.explain(error));
-                text.push(b'\n');
-                if io::stderr().is_terminal() {
-                    text = without_controls(&text);
-                }
-                io::stderr().write_all(&text).map_err(|_| WRITE)?;
-                self.failed = true;
-            }
-        }
-        Ok(())
-    }
-
-    fn exrc(&mut self, dir: &Path, out: &mut dyn Write) -> Result<()> {
-        let path = dir.join(".exrc");
-        let opened = match fs::symlink_metadata(&path) {
-            Ok(m) => checked_file(&path, &m, false),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => Err(e),
-        };
-        // POSIX ex Consequences of Errors. Skip the rejected source and
-        // continue interactive startup without executing any of its text.
-        let file = match opened {
-            Ok(file) => file,
-            Err(_) if io::stdin().is_terminal() => return self.diagnose(STARTUP, out),
-            Err(_) => return Err(STARTUP),
-        };
-        self.startup_commands(path.as_os_str().as_bytes(), BufReader::new(file), out)
-    }
-
-    pub fn initialize(&mut self, out: &mut dyn Write) -> Result<()> {
-        if !self.options.ex || self.options.script {
-            return Ok(());
-        }
-        let home = env::var_os("HOME")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from);
-        if let Some(commands) = env::var_os("EXINIT") {
-            self.startup_commands(b"EXINIT", commands.as_bytes(), out)?;
-        } else if let Some(dir) = &home {
-            self.exrc(dir, out)?;
-        }
-        if !self.done() && self.flag("exrc") {
-            let here = fs::metadata(".").map_err(|_| STARTUP)?;
-            if !home
-                .and_then(|dir| fs::metadata(dir).ok())
-                .is_some_and(|m| same(&here, &m))
-            {
-                self.exrc(Path::new("."), out)?;
-            }
-        }
-        Ok(())
-    }
-
     fn recovery_dir(&self) -> Result<PathBuf> {
         let configured = self.value("directory");
         let dir = if configured.is_empty() {
@@ -302,7 +232,7 @@ impl Editor {
     }
 
     pub fn checkpoint_recovery(&mut self) -> Result<()> {
-        if !self.options.ex || !self.buffer.modified() {
+        if !self.options.ex || !self.buffer.modified() || !self.flag("swapfile") {
             self.recovery.automatic = None;
             return Ok(());
         }

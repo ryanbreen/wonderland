@@ -4,6 +4,8 @@
 use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
+use crate::pager::Pager;
+use bu_bytes::{ByteSlice, Unit};
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
 use std::{io, rc::Rc};
@@ -25,7 +27,38 @@ pub fn word(b: u8) -> bool {
 // Local resource limit for expansion of a counted command. Reject an
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
+/// A key that has no meaning here.
+pub(crate) const NOT_HERE: &str = "Not a command here";
 const TOO_LARGE: &str = "Count too large";
+/// Why a key does nothing, where Vim rings and says nothing.
+const SILENT: &[&str] = &[
+    "A quoted string does not extend a selection",
+    "A text object extends a selection only at its end",
+    "Character not found",
+    "Empty register",
+    "End of buffer",
+    "End of line",
+    "No character",
+    "No delimiter",
+    "No line to restore",
+    "No matching delimiter",
+    "No more lines",
+    "No more paragraphs",
+    "No more sections",
+    "No more sentences",
+    "No more words",
+    "No number",
+    "No previous change",
+    "No previous find",
+    "No selection to make again",
+    "No such character",
+    "No such percentage",
+    "No such text object",
+    "No word under the cursor",
+    "Start of buffer",
+    "Start of line",
+    "The line is gone",
+];
 pub(crate) const NO_CHARACTER: &str = "This key has no character";
 
 /// The keys of the last change, which dot types again.
@@ -46,7 +79,12 @@ pub struct Visual {
     pub goal: Option<usize>,
     pub backward: bool,
     pub line_mode: bool,
+    /// The last line of the screen, which stays until something takes its place.
     pub message: Vec<u8>,
+    /// Whether the last key had something to say.
+    pub said: bool,
+    /// Output that covers the text.
+    pub pager: Option<Pager>,
     pub prompt: Prompt,
     pub asking: Option<u8>,
     /// The other end of a selection.
@@ -66,7 +104,14 @@ pub struct Visual {
     searched_from: usize,
     /// The register that q records in, and the keys so far.
     pub recording: Option<(u8, Vec<u8>)>,
-    pub(crate) filter: Option<(usize, usize)>,
+    /// The command line is that of the operator !, which dot repeats.
+    pub(crate) filtering: bool,
+    /// Where jumps came from, with their lines, and how many of them Ctrl-O went back.
+    pub(crate) jumps: Vec<(u64, usize)>,
+    pub(crate) jumped: usize,
+    /// Where changes were, and how many of them g; went back.
+    changes: Vec<(u64, usize)>,
+    change: Option<usize>,
     pub(crate) selected: Option<Selection>,
     pub(crate) expansion: usize,
     /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
@@ -95,6 +140,8 @@ pub struct Visual {
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
+    /// The offset as it was typed.
+    pub(crate) offset_text: Vec<u8>,
     /// Keys that can be the start of a mapping.
     pub(crate) waiting: Vec<Key>,
     /// Whether the keys that come now are not to be mapped.
@@ -126,7 +173,7 @@ impl Visual {
     }
     pub(crate) fn reset(&mut self) {
         self.register = None;
-        self.filter = None;
+        self.filtering = false;
         self.zsize = 0;
         self.op = None;
         self.force = None;
@@ -140,9 +187,12 @@ impl Visual {
     }
 
     pub(crate) fn fail(&mut self, error: &str) {
-        self.alert = self.editor.flag("errorbells");
+        // Vim rings for a key that does nothing, and says why a command failed.
+        let quiet = SILENT.contains(&error);
+        self.alert =
+            (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         let mut explained = self.editor.explain(error);
-        if error == "Unknown command" && explained == error.as_bytes() {
+        if error == NOT_HERE {
             let mut keys = Vec::new();
             for key in &self.keys {
                 crate::typing::encode(key, &mut keys);
@@ -155,17 +205,30 @@ impl Visual {
                 }
             }
         }
-        self.message = if self.editor.flag("terse") {
-            b"?".to_vec()
-        } else if error == "File is read-only" {
-            // view/suite readonly, Vim E45.
-            b"E45: 'readonly' option is set (add ! to override)".to_vec()
-        } else {
-            explained
-        };
+        if !quiet {
+            self.say(if self.editor.flag("terse") {
+                b"?".to_vec()
+            } else {
+                explained
+            });
+            let line = self.message.clone();
+            self.editor.messages.push(line);
+        }
         self.failed = true;
         self.inserting = false;
         self.reset();
+    }
+
+    /// Put something on the message line.
+    pub(crate) fn say(&mut self, text: impl Into<Vec<u8>>) {
+        self.message = text.into();
+        self.said = true;
+    }
+
+    /// Take back what this key has said.
+    pub(crate) fn unsay(&mut self) {
+        self.message.clear();
+        self.said = false;
     }
 
     /// The cursor's line at the last key, if it is not what it was.
@@ -203,7 +266,6 @@ impl Visual {
                 self.original = last;
             }
         }
-        self.message.clear();
         self.failed = false;
         self.moved = false;
         self.naming = false;
@@ -248,6 +310,15 @@ impl Visual {
         if let Some(p) = changed.filter(|_| finished) {
             let p = self.clamp(p, false);
             let _ = self.editor.buffer.mark(b'.', p.row, p.col);
+            if let Some(id) = self.editor.buffer.line_id(p.row) {
+                // Changes near each other in one line are one place.
+                if let Some(last) = self.changes.last_mut().filter(|last| last.0 == id) {
+                    last.1 = p.col;
+                } else {
+                    self.changes.push((id, p.col));
+                }
+                self.change = None;
+            }
         }
         if finished && !self.keys.is_empty() && !self.repeating {
             self.last = Change {
@@ -260,6 +331,11 @@ impl Visual {
     /// Whether the next key is a character or a name, and not a command.
     pub(crate) fn is_taking_a_character(&self) -> bool {
         self.prefix.is_some() || !self.partial.is_empty() || self.insertion.quoting()
+    }
+
+    /// Whether the last command is complete, though its selection stays.
+    pub(crate) fn is_between_keys(&self) -> bool {
+        self.prefix.is_none() && self.count == 0 && self.partial.is_empty() && !self.naming
     }
 
     /// Whether an operator waits for its motion.
@@ -471,7 +547,7 @@ impl Visual {
             (b'Z', b'Z') => self.ex(b"x", out),
             (b'Z', b'Q') => self.ex(b"q!", out),
             (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
-            _ => Err("Unknown command"),
+            _ => Err(NOT_HERE),
         }
     }
 
@@ -540,17 +616,12 @@ impl Visual {
             return Ok(());
         };
         self.asking = None;
-        if kind == b'!' {
-            let (lo, hi) = self.filter.take().ok_or("Missing filter range")?;
-            self.editor.filter(lo, hi, &line, out)?;
-            self.pos = Pos::new(lo.min(self.end()), 0);
-            self.pos.col = first(self.line(self.pos.row));
-            self.goal = None;
-            return Ok(());
-        }
         if kind == b':' {
-            // Dot does not repeat a command line.
-            self.keys.clear();
+            // Dot does not repeat a command line, but it does the operator !.
+            let keys = std::mem::take(&mut self.keys);
+            if std::mem::take(&mut self.filtering) && !self.repeating {
+                self.last = Change { keys, size: None };
+            }
             return self.ex(&line, out);
         }
         let (op, n) = self.take_count()?;
@@ -577,7 +648,12 @@ impl Visual {
             Some((row, col)) => {
                 self.pos = Pos::new(row, col);
                 self.keys.clear();
-                self.message = self.editor.take_note().into_bytes();
+                let note = self.editor.take_note();
+                if note.is_empty() {
+                    self.unsay();
+                } else {
+                    self.say(note);
+                }
             }
             None => self.go_to_question(),
         }
@@ -622,7 +698,7 @@ impl Visual {
             return self.apply(op, p, shape, false);
         }
         // An operator typed twice takes lines: dd, and gUU or gUgU.
-        let cased = matches!(k, b'u' | b'U' | b'~' | b'?');
+        let cased = matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w');
         if op == Some(k) && (keys.0 == 0 || keys.0 == b'g' && cased) {
             if n > 1 && self.pos.row == self.end() {
                 return Err("No more lines");
@@ -672,9 +748,7 @@ impl Visual {
         match keys {
             (b'g', b'&') => self.ex(b"%s//~/&", out)?,
             (b'g', b'-' | b'+') => {
-                let steps = if k == b'-' { -(n as isize) } else { n as isize };
-                let place = self.editor.buffer.travel(steps)?;
-                self.go(place);
+                self.travel(if k == b'-' { -(n as isize) } else { n as isize })?;
                 self.keys.clear();
             }
             (0, b'v' | b'V' | 22) => {
@@ -686,7 +760,8 @@ impl Visual {
                 self.anchor = Some((self.pos, shape));
             }
             (b'g', b'v') => self.select_again()?,
-            (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>') | (b'g', b'u' | b'U' | b'~' | b'?') => {
+            (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>')
+            | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w') => {
                 self.op = Some((k, count));
             }
             (0, b'D' | b'C') => {
@@ -729,9 +804,7 @@ impl Visual {
             }
             (0 | b'g', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
             (0, b'u' | 18) => {
-                for _ in 0..n {
-                    self.travel(k == b'u')?;
-                }
+                self.travel(if k == b'u' { -(n as isize) } else { n as isize })?;
                 self.keys.clear();
             }
             (0, b'.') => self.repeat(count, out)?,
@@ -767,12 +840,23 @@ impl Visual {
             }
             (0, 1 | 24) => self.add(n, k == 24)?,
             (0, 7) => {
-                self.message = self.editor.current_name().to_vec();
-                self.message.extend_from_slice(
-                    format!(" line {} of {}", self.pos.row, self.end()).as_bytes(),
-                );
+                self.editor.buffer.focus(self.pos.row);
+                self.say(self.editor.describe());
             }
-            (0, 12) => self.redraw = true,
+            (b'g', b'a') => self.say(self.character()),
+            (b'g', b'8') => {
+                let line = &self.line(self.pos.row)[self.pos.col..];
+                let width = line.units().next().map_or(0, |unit| unit.width());
+                let bytes: Vec<_> = line[..width].iter().map(|b| format!("{b:02x}")).collect();
+                self.say(match width {
+                    0 => "NUL".to_owned(),
+                    _ => bytes.join(" "),
+                });
+            }
+            (0, 12) => {
+                self.redraw = true;
+                self.say("");
+            }
             (0, 30) => self.ex(b"e #", out)?,
             (0, 29) => {
                 let line = self.line(self.pos.row);
@@ -861,14 +945,12 @@ impl Visual {
         Ok(())
     }
 
-    /// Undo a change, or redo it, and go to where it was.
-    fn travel(&mut self, back: bool) -> Result<()> {
-        let (row, col) = if back {
-            self.editor.buffer.undo()?
-        } else {
-            self.editor.buffer.redo()?
-        };
-        self.go((row, col));
+    /// Undo some changes, or redo them, and go to where the last of them was.
+    fn travel(&mut self, steps: isize) -> Result<()> {
+        let place = self.editor.travel(steps)?;
+        self.go(place);
+        let note = self.editor.take_note();
+        self.say(note);
         Ok(())
     }
 
@@ -887,16 +969,22 @@ impl Visual {
                 .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')));
         self.editor.buffer.place_there(substitute);
         match line.trim_ascii() {
-            b"u" | b"un" | b"undo" => return self.travel(true),
-            b"red" | b"redo" => return self.travel(false),
+            b"u" | b"un" | b"undo" => return self.travel(-1),
+            b"red" | b"redo" => return self.travel(1),
             b"noh" | b"nohl" | b"nohlsearch" => self.unlit = true,
             _ => (),
         }
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
+        let start = self.pos;
+        let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
+        if self.expansion == 0 {
+            // The command stays on the message line, unless something else is said.
+            self.say(echo.clone());
+        }
         let result = self.run_command(line, out);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
-            self.message = note.into_bytes();
+            self.say(note);
         }
         // A command with an address goes to its line, and so does a substitution that only
         // counts. One that changes something does so in any case.
@@ -920,8 +1008,15 @@ impl Visual {
         {
             self.sync()
         }
+        if result.is_ok() && name.trim_ascii().is_empty() {
+            // A line's number alone is a jump.
+            self.context(start);
+        }
         self.editor.take_visual();
         self.go_to_question();
+        if self.message == echo && lines != self.editor.buffer.len() {
+            self.unsay();
+        }
         result
     }
 
@@ -929,14 +1024,97 @@ impl Visual {
     pub(crate) fn context(&mut self, from: Pos) {
         if from != self.pos {
             let _ = self.editor.buffer.mark(b'\'', from.row, from.col);
+            self.leave_jump(from);
         }
+    }
+
+    /// Put a place at the end of the jump list, where each line is once.
+    fn leave_jump(&mut self, from: Pos) {
+        if let Some(id) = self.editor.buffer.line_id(from.row) {
+            self.jumps.retain(|jump| jump.0 != id);
+            self.jumps.push((id, from.col));
+            // Vim's reference manual, jumplist: it keeps 100.
+            let extra = self.jumps.len().saturating_sub(100);
+            self.jumps.drain(..extra);
+        }
+        self.jumped = 0;
+    }
+
+    /// Go back in the jump list, or forward with a negative count.
+    pub(crate) fn jump(&mut self, by: isize) -> Result<Pos> {
+        if self.jumped == 0 && by > 0 {
+            // Where the cursor is now comes after the others, so that Tab returns to it.
+            let known = self.jumps.len();
+            let here = self.pos;
+            let id = self.editor.buffer.line_id(here.row);
+            let last = self.jumps.last().map(|jump| jump.0) == id;
+            if known == 0 || last && known == 1 {
+                return Err("No more lines");
+            }
+            self.leave_jump(here);
+            self.jumped = 1;
+        }
+        let to = self.jumped.checked_add_signed(by);
+        let to = to.filter(|to| (1..=self.jumps.len()).contains(to));
+        let to = to.ok_or("No more lines")?;
+        self.jumped = to;
+        let (id, col) = self.jumps[self.jumps.len() - to];
+        let row = self.editor.buffer.position(id).ok_or("The line is gone")?;
+        Ok(self.clamp(Pos::new(row, col), false))
+    }
+
+    /// Go to an older change, or with a negative count to a newer one.
+    pub(crate) fn go_to_change(&mut self, by: isize) -> Result<Pos> {
+        const NONE: &str = "E664: Changelist is empty";
+        let last = self.changes.len().checked_sub(1).ok_or(NONE)?;
+        let to = match self.change {
+            // The first step goes to the last change.
+            None if by > 0 => (last + 1).saturating_sub(by.unsigned_abs()),
+            None => return Err("E663: At end of changelist"),
+            Some(0) if by > 0 => return Err("E662: At start of changelist"),
+            Some(at) if by < 0 && at >= last => return Err("E663: At end of changelist"),
+            Some(at) => at.saturating_add_signed(-by).min(last),
+        };
+        self.change = Some(to);
+        let (id, col) = self.changes[to];
+        let row = self.editor.buffer.position(id).ok_or("The line is gone")?;
+        Ok(self.clamp(Pos::new(row, col), false))
+    }
+
+    /// The numbers of the character at the cursor, as ga shows them.
+    fn character(&self) -> String {
+        let line = &self.line(self.pos.row)[self.pos.col..];
+        let mut text = Vec::new();
+        for unit in line.units().take(8) {
+            let Unit::Scalar(c) = unit else {
+                break;
+            };
+            // Marks that combine come after their character.
+            if !text.is_empty() && bu_locale::wcwidth(c) != 0 {
+                break;
+            }
+            let n = c as u32;
+            text.push(match n {
+                0..32 | 127 => {
+                    let shown = char::from(n as u8 ^ 0x40);
+                    format!("<^{shown}>  {n},  Hex {n:02x},  Octal {n:03o}")
+                }
+                32..127 => format!("<{c}>  {n},  Hex {n:02x},  Octal {n:03o}"),
+                _ => format!("<{c}> {n}, Hex {n:04x}, Octal {n:o}"),
+            });
+        }
+        if text.is_empty() {
+            return "NUL".to_owned();
+        }
+        text.join(" ")
     }
 
     /// Ctrl-A and Ctrl-X add to the number at or after the cursor.
     fn add(&mut self, n: usize, subtract: bool) -> Result<()> {
         let row = self.pos.row;
         let line = self.line(row);
-        let number = Number::find(line, self.pos.col).ok_or("No number")?;
+        let number =
+            Number::find(line, self.pos.col, self.editor.value("nrformats")).ok_or("No number")?;
         let text = number.add(line, n, subtract);
         let end = number.start + text.len();
         let bytes = [&line[..number.start], text.as_slice(), &line[number.end..]].concat();
@@ -946,16 +1124,18 @@ impl Visual {
     }
 }
 
-/// A number in a line: decimal, or hexadecimal or binary after 0x or 0b, as Vim's option
-/// nrformats has it by default.
+/// A number in a line: decimal, or one of the kinds that Vim's option nrformats names.
 struct Number {
+    /// Whether a zero before the digits means an octal number.
+    octal: bool,
     start: usize,
     end: usize,
     radix: u32,
 }
 
 impl Number {
-    fn find(line: &[u8], col: usize) -> Option<Self> {
+    fn find(line: &[u8], col: usize, formats: &[u8]) -> Option<Self> {
+        let has = |name: &[u8]| formats.split(|&b| b == b',').any(|format| format == name);
         let digits = |from: usize, radix: u32| {
             from + line[from..]
                 .iter()
@@ -965,18 +1145,28 @@ impl Number {
         let mut at = 0;
         while at < line.len() {
             let radix = match &line[at..] {
-                [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => 16,
-                [b'0', b'b' | b'B', b'0' | b'1', ..] => 2,
+                [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() && has(b"hex") => 16,
+                [b'0', b'b' | b'B', b'0' | b'1', ..] if has(b"bin") => 2,
+                [b'0', b'0'..=b'7', rest @ ..]
+                    if has(b"octal")
+                        && !rest
+                            .iter()
+                            .take_while(|b| b.is_ascii_digit())
+                            .any(|b| *b > b'7') =>
+                {
+                    8
+                }
                 [d, ..] if d.is_ascii_digit() => 10,
                 _ => {
                     at += 1;
                     continue;
                 }
             };
-            let end = digits(at + if radix == 10 { 0 } else { 2 }, radix);
+            let end = digits(at + if matches!(radix, 2 | 16) { 2 } else { 0 }, radix);
             if end > col {
                 let minus = radix == 10 && at > 0 && line[at - 1] == b'-';
                 return Some(Self {
+                    octal: has(b"octal"),
                     start: at - usize::from(minus),
                     end,
                     radix,
@@ -991,7 +1181,7 @@ impl Number {
         let text = String::from_utf8_lossy(&line[self.start..self.end]).into_owned();
         let n = n as u64;
         if self.radix != 10 {
-            let (mark, digits) = text.split_at(2);
+            let (mark, digits) = text.split_at(if self.radix == 8 { 1 } else { 2 });
             let value = u64::from_str_radix(digits, self.radix).unwrap_or(u64::MAX);
             let value = if subtract {
                 value.wrapping_sub(n)
@@ -1002,6 +1192,7 @@ impl Number {
             let upper = digits.bytes().rev().find(u8::is_ascii_alphabetic);
             let digits = match (self.radix, upper.is_some_and(|b| b.is_ascii_uppercase())) {
                 (2, _) => format!("{value:0width$b}"),
+                (8, _) => format!("{value:0width$o}"),
                 (_, true) => format!("{value:0width$X}"),
                 _ => format!("{value:0width$x}"),
             };
@@ -1010,9 +1201,9 @@ impl Number {
         let value: i128 = text.parse().unwrap_or(i128::from(i64::MAX));
         let n = i128::from(n);
         let value = if subtract { value - n } else { value + n };
-        // Leading zeros stay.
         let digits = text.trim_start_matches('-');
-        let width = if digits.len() > 1 && digits.starts_with('0') {
+        // Leading zeros stay, unless they are for octal numbers.
+        let width = if !self.octal && digits.len() > 1 && digits.starts_with('0') {
             digits.len()
         } else {
             0

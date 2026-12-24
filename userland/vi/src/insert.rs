@@ -233,12 +233,17 @@ impl Visual {
     }
 
     fn smart(&self) -> bool {
-        self.editor.flag("smartindent") && self.editor.flag("autoindent")
+        self.editor.flag("smartindent") && self.indents()
+    }
+
+    /// Whether a new line starts with the indent of the one it comes from.
+    fn indents(&self) -> bool {
+        self.editor.flag("autoindent") || self.editor.flag("smartindent")
     }
 
     /// The indent of a new line next to this text, and with `below` after it.
     fn indent_after(&self, line: &[u8], below: bool) -> Vec<u8> {
-        if !self.editor.flag("autoindent") {
+        if !self.indents() {
             return vec![];
         }
         let blanks = line.iter().take_while(|b| blank(b)).count();
@@ -415,7 +420,7 @@ impl Visual {
 
     /// Say why a key does nothing, and stay in insert mode.
     fn refuse(&mut self, why: &str) -> Result<()> {
-        self.message = why.as_bytes().to_vec();
+        self.say(why);
         self.alert = self.editor.flag("errorbells");
         Ok(())
     }
@@ -633,7 +638,7 @@ impl Visual {
             }
             let Some(at) = found else { return Ok(()) };
             let mut after = at + line[at..].iter().take_while(|b| blank(b)).count();
-            if !self.editor.flag("autoindent") {
+            if !self.indents() {
                 after = after.min(p.col);
             }
             let indent = self.indent_after(&line[..at], true);
@@ -661,7 +666,7 @@ impl Visual {
         if indented && head.iter().all(blank) {
             head = b"";
         }
-        if self.editor.flag("autoindent") {
+        if self.indents() {
             tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
         }
         let lines = vec![
@@ -745,7 +750,7 @@ impl Visual {
         let line = self.line(p.row);
         let limit = if start.row == p.row && start.col < p.col {
             start.col
-        } else if !one && (start.row < p.row || self.editor.flag("autoindent")) {
+        } else if !one && (start.row < p.row || self.indents()) {
             // The indent of a new line was not typed.
             let blanks = line.iter().take_while(|b| blank(b)).count();
             if blanks < p.col {
@@ -863,7 +868,7 @@ impl Visual {
         if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
         }
-        let indents = self.editor.flag("autoindent") || self.editor.num("softtabstop") > 0;
+        let indents = self.indents() || self.editor.num("softtabstop") > 0;
         let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
         let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
         if copies > 0 && plain && (!text.is_empty() || self.insertion.open) {
@@ -912,7 +917,7 @@ impl Visual {
     fn trim_indent(&mut self) -> Result<()> {
         let p = self.pos;
         if std::mem::take(&mut self.insertion.indented)
-            && self.editor.flag("autoindent")
+            && self.indents()
             && self.line(p.row).iter().all(blank)
         {
             self.erase(Pos::new(p.row, 0), Pos::new(p.row, self.line(p.row).len()))?;

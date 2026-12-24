@@ -240,7 +240,10 @@ fn a_recorded_paste_and_a_recorded_character_are_not_keys() {
 fn quit_warning_does_not_authorize_discard_on_edit() {
     let vi = edit(b"keep", b"A changes\x1b:q\r:e another\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep changes\n");
-    assert_eq!(vi.message, b"Warning: buffer modified");
+    assert_eq!(
+        vi.message,
+        b"E37: No write since last change (add ! to override)"
+    );
 }
 
 #[test]

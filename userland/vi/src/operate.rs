@@ -10,6 +10,8 @@ use bu_lines::{
 };
 use bu_screen::Key;
 
+const NOTHING: &str = "Nothing in the register";
+
 pub(crate) const TOO_LONG: &str = "Too much text";
 /// The most bytes that one command puts in.
 pub(crate) const MOST_TEXT: usize = 1 << 30;
@@ -170,11 +172,19 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match op {
             b'!' => {
-                self.filter = Some((from.row, to.row));
-                self.asking = Some(b'!');
+                // Vim types the command line for it, which can still be changed.
+                let range = match rows {
+                    1 => ".!".to_owned(),
+                    _ => format!(".,.+{}!", rows - 1),
+                };
+                self.pos = from;
+                self.filtering = true;
+                self.prompt.edit(Key::Paste(range.into_bytes()));
+                self.asking = Some(b':');
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
+            b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
                     (
@@ -188,7 +198,7 @@ impl Visual {
                 self.set_place(from);
                 self.change_case(a, b, op)?;
                 if rows > self.editor.num("report") {
-                    self.message = format!("{rows} lines changed").into_bytes();
+                    self.say(format!("{rows} lines changed"));
                 }
                 return Ok(());
             }
@@ -249,13 +259,13 @@ impl Visual {
     }
 
     fn report(&mut self, rows: usize, what: &str) {
-        if self.expansion == 0 && rows > self.editor.num("report") {
-            self.message = if what == "deleted" {
-                format!("{rows} fewer lines")
-            } else {
-                format!("{rows} lines {what}")
-            }
-            .into_bytes();
+        if what == "deleted" && self.editor.buffer.is_empty() {
+            self.say("--No lines in buffer--");
+        } else if rows > self.editor.num("report") {
+            self.say(match what {
+                "deleted" => format!("{rows} fewer lines"),
+                _ => format!("{rows} lines {what}"),
+            });
         }
     }
 
@@ -328,10 +338,8 @@ impl Visual {
         let rows = last - from.row + 1;
         if rows > self.editor.num("report") {
             let sign = if right { '>' } else { '<' };
-            self.message = format!("{rows} lines {sign}ed {times} time").into_bytes();
-            if times > 1 {
-                self.message.push(b's');
-            }
+            let s = if times > 1 { "s" } else { "" };
+            self.say(format!("{rows} lines {sign}ed {times} time{s}"));
         }
         Ok(())
     }
@@ -413,23 +421,22 @@ impl Visual {
                 RegisterShape::Chars,
             ),
             _ => {
-                let (text, shape) = self
-                    .editor
-                    .buffer
-                    .register(name)
-                    .ok_or("Nothing in the register")?;
+                let (text, shape) = self.editor.buffer.register(name).ok_or(NOTHING)?;
                 (text.to_vec(), shape)
             }
         };
         let empty = found.0.len() < 2 && found.0.iter().all(|line| line.is_empty());
         if found.1 == RegisterShape::Chars && empty {
-            return Err("Nothing in the register");
+            return Err(NOTHING);
         }
         Ok(found)
     }
 
     pub(crate) fn put(&mut self, after: bool, n: usize, follow: bool) -> Result<()> {
-        let (data, shape) = self.contents(self.register.unwrap_or(b'"'))?;
+        let name = self.register.unwrap_or(b'"');
+        let (data, shape) = self
+            .contents(name)
+            .map_err(|error| self.editor.blame(&[name], error))?;
         self.put_text(&data, shape, after, n, follow)
     }
 
@@ -476,7 +483,7 @@ impl Visual {
                     Pos::new(at + 1, first(self.line(at + 1)))
                 };
                 if count > self.editor.num("report") {
-                    self.message = format!("{count} more lines").into_bytes();
+                    self.say(format!("{count} more lines"));
                 }
             }
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
@@ -890,6 +897,7 @@ impl Visual {
             (0, b'C') => (b'c', true),
             (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
+            (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
             (0, b'I' | b'A') if shape == Shape::Block => (k, false),
             (0, b'I' | b'A') => (k, false),
@@ -1134,7 +1142,7 @@ impl Visual {
             self.operate_block(b'd', block, 1)?;
             if kind == RegisterShape::Chars && data.len() == 1 {
                 // Text from within a line goes into each line of the block.
-                self.message.clear();
+                self.unsay();
                 let text = data[0].repeat(n);
                 let at = self.pos;
                 for row in block.top..=block.bottom {
@@ -1151,7 +1159,7 @@ impl Visual {
         } else {
             self.operate(b'd', from, to, lines, false)?;
         }
-        self.message.clear();
+        self.unsay();
         if data.iter().all(|line| line.is_empty()) && kind == RegisterShape::Chars && !lines {
             return Ok(());
         }

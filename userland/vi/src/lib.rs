@@ -3,10 +3,12 @@
 #![forbid(unsafe_code)]
 mod display;
 mod edit;
+mod format;
 mod insert;
 mod motion;
 mod object;
 mod operate;
+mod pager;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -16,6 +18,7 @@ use bu_opt::{Arg, OptionValue, Spec};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use edit::Visual;
+use pager::After;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Write},
@@ -34,6 +37,7 @@ view starts read-only. Use :w! for an explicit write.
   -R           require an explicit override to write the current file
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
+  -u FILE      read FILE at the start and no other startup file; NONE reads none
   -v           start in screen mode (ex)
   -w ROWS      set the scrolling window
   -w FILE      append typed keys to FILE
@@ -48,6 +52,7 @@ macro_rules! options {
             Spec::short_only("readonly", 'R'),
             $s,
             Spec::short_value("scriptout", 'W'),
+            Spec::short_value("startup", 'u'),
             Spec::new("", Some('c'), Arg::Required),
             // Vim has no long spelling for -w.
             Spec::short_value("window", 'w'),
@@ -161,13 +166,14 @@ pub fn run_with_args(
                     "[-s SCRIPT] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-rR] {flags}[-c COMMAND] [-t TAG] [-w ROWS|-w FILE] [-W FILE] [FILE ...]\n{HELP}"),
+                    &format!("Usage: {name} [-rR] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...]\n{HELP}"),
                     0,
                 );
             }
             "version" => return diag.version(version, 0),
             "readonly" => opts.readonly = true,
             "silent" => silent = true,
+            "startup" => opts.startup = opt.value.map(OsStr::to_owned),
             "scriptin" => {
                 let path = opt.value.unwrap();
                 match std::fs::read(path) {
@@ -237,14 +243,13 @@ pub fn run_with_args(
     if silent && visual {
         return diag.error("-s and -v cannot be combined", 1);
     }
-    if let Err(e) = editor.initialize(&mut io::stdout()) {
+    if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
     }
     if editor.done() {
         return ExitCode::SUCCESS;
     }
-    // What a startup file did wrong stays on the terminal until it is read.
-    let mut wait = visual && editor.failed();
+    let warning = editor.take_note();
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
@@ -278,6 +283,15 @@ pub fn run_with_args(
         }
     }
     let mut vi = Visual::new(editor);
+    let note = vi.editor.take_note();
+    if visual {
+        // What is wrong with a startup file counts more than the size of the file.
+        vi.say(if warning.is_empty() { note } else { warning });
+    } else if !note.is_empty() {
+        if let Err(e) = writeln!(io::stdout(), "{note}") {
+            return diag.error(bu_diag::write_error(&e), 1);
+        }
+    }
     if visual {
         for line in initial.drain(..) {
             if let Err(e) = vi.ex(&line, &mut io::sink()) {
@@ -297,8 +311,7 @@ pub fn run_with_args(
             }
             vi.sync();
         }
-        let wait = std::mem::take(&mut wait);
-        let result = screen(&mut vi, window, &mut keys, record.as_ref(), wait);
+        let result = screen(&mut vi, window, &mut keys, record.as_ref());
         if !matches!(result, Ok(None)) && vi.editor.buffer.modified() {
             if let Err(e) = vi.editor.preserve() {
                 let _ = writeln!(io::stderr(), "{e}");
@@ -337,10 +350,17 @@ impl Write for ExOutput<'_> {
     fn flush(&mut self) -> io::Result<()> {
         if self.screen.take().is_some() {
             self.tty.restore()?;
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(b"\r\n")?;
+            stdout.write_all(&std::mem::take(&mut self.text))?;
+            stdout.flush()?;
         }
         Ok(())
     }
 }
+
+/// What Vim asks for after output that covers the text.
+const CONTINUE: &str = "Press ENTER or type command to continue";
 
 fn enter() -> io::Result<Display> {
     let mut screen = Screen::new(io::BufWriter::new(io::stdout().lock()), false)?;
@@ -350,7 +370,7 @@ fn enter() -> io::Result<Display> {
 
 fn acknowledge() -> io::Result<()> {
     let mut stdout = io::stdout().lock();
-    stdout.write_all(b"Press RETURN or enter a key to continue")?;
+    stdout.write_all(CONTINUE.as_bytes())?;
     stdout.flush()
 }
 
@@ -365,15 +385,9 @@ fn screen(
     window: Option<usize>,
     keys: &mut Vec<u8>,
     record: Option<&std::fs::File>,
-    wait: bool,
 ) -> io::Result<Option<i32>> {
     let mut tty = Terminal::open_in(InputMode::Editor)?;
-    let mut screen = if wait {
-        acknowledge()?;
-        None
-    } else {
-        Some(enter()?)
-    };
+    let mut screen = Some(enter()?);
     let mut decoder = Decoder::default();
     // Keys read from a -s script come before the terminal's.
     if !keys.is_empty() {
@@ -402,9 +416,29 @@ fn screen(
             }
             active.draw_at(rows, cols, &lines, row, col)?;
         }
-        match read_input(&mut decoder, &mut tty, record, vi.is_waiting())? {
-            Input::Key(_) if screen.is_none() => screen = Some(resume()?),
+        match read_input(&mut decoder, &mut tty, record, vi.patience())? {
             Input::Key(key) => {
+                if screen.is_none() {
+                    // A command that ran in the terminal is done, and so is what it said.
+                    screen = Some(resume()?);
+                    vi.unsay();
+                    if matches!(key, Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3)) {
+                        continue;
+                    }
+                }
+                if let Some(pager) = &mut vi.pager {
+                    match pager.key(&key, tty.size().0) {
+                        After::Stay => continue,
+                        done => {
+                            vi.pager = None;
+                            vi.unsay();
+                            if matches!(done, After::Done) {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                let revision = (vi.editor.buffer.modified(), vi.editor.buffer.revision());
                 let mut out = ExOutput {
                     text: Vec::new(),
                     screen: &mut screen,
@@ -413,8 +447,8 @@ fn screen(
                 vi.key(key, &mut out);
                 // What the command said counts more, such as why it did not write the file.
                 let copied = vi.editor.checkpoint_recovery();
-                if let Some(e) = copied.err().filter(|_| vi.message.is_empty()) {
-                    vi.message = e.as_bytes().to_vec();
+                if let Some(e) = copied.err().filter(|_| !vi.said) {
+                    vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
                     if let Some(active) = &mut out.screen {
@@ -427,11 +461,21 @@ fn screen(
                         vi.message.extend_from_slice(b": ");
                         vi.message.extend_from_slice(line);
                     }
-                } else if vi.message.is_empty() && !out.text.is_empty() {
-                    vi.message = out.text.trim_ascii_end().to_vec();
+                } else if out.screen.is_some() && !out.text.is_empty() {
+                    let text = std::mem::take(&mut out.text);
+                    vi.print(&text, tty.size().0);
+                }
+                let left = std::mem::take(&mut out.text);
+                let changed = revision.1 != vi.editor.buffer.revision();
+                if !revision.0 && changed && !vi.said && vi.editor.readonly() {
+                    vi.say("W10: Warning: Changing a readonly file");
                 }
                 if screen.is_none() {
                     // POSIX vi: leave child output visible until acknowledged.
+                    if left != b"!\n" {
+                        io::stdout().write_all(&left)?;
+                    }
+                    io::stdout().write_all(b"\n")?;
                     tty.raw()?;
                     acknowledge()?;
                 }
@@ -496,14 +540,8 @@ fn read_input(
     decoder: &mut Decoder,
     tty: &mut Terminal,
     record: Option<&std::fs::File>,
-    mapping: bool,
+    limit: Duration,
 ) -> io::Result<Input> {
-    // Vim's option timeoutlen: how long keys can wait for the rest of a mapping.
-    let limit = if mapping {
-        Duration::from_secs(1)
-    } else {
-        Duration::MAX
-    };
     let Some(mut file) = record else {
         return decoder.read_distinct_lf(tty, limit);
     };
