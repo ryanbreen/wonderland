@@ -1,0 +1,17 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+test
+	origin = ns1.test
+	mail addr = ann\.b.test
+	serial = 2026122301
+	refresh = 7200
+	retry = 900
+	expire = 1209600
+	minimum = 300
+test	nameserver = ns1.test.
+test	nameserver = ns2.test.
+test	mail exchanger = 10 mail.test.
+test	rdata_48 = 257 3 13 AB06V3SRrsvoBSI/XHmWs9DtCidEYX6buNXyDyxJZoOgvdr3FDFOa4il wt/8GTZTcI2qx+QBHjtYdZKvzOkGIw==
+test	rdata_43 = 4711 13 2 000102030405060708090A0B0C0D0E0F101112131415161718191A1B 1C1D1E1F
+

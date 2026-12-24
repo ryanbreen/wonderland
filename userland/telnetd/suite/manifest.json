@@ -28,5 +28,5 @@
       }
     }
   ],
-  "provenance": "The loopback client in btest/src/daemon.rs checks the service exchange. The command must exit successfully with no additional output."
+  "provenance": "The client in userland/crates/bu-harness/src/daemon.rs opens a loopback connection in the case refusal, answers the options, and gives a wrong password. It checks the options, both prompts, and the refusal. The case passes when they are right, and the command then ends with status 0 and prints nothing. golden/ORACLE tells what the reference answered to the same words."
 }

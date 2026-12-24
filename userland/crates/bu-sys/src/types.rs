@@ -25,6 +25,17 @@ impl Timespec {
     }
 }
 
+/// One address of a network interface.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct NetworkInterface {
+    pub name: std::ffi::OsString,
+    pub up: bool,
+    pub loopback: bool,
+    pub address: std::net::IpAddr,
+    /// All bits, for an address without a mask of its own family.
+    pub mask: std::net::IpAddr,
+}
+
 /// A signal disposition: the default, `SIG_IGN`, or a handler. Safe code
 /// cannot make one from a number, so it cannot install a stray address.
 ///

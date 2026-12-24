@@ -1,8 +1,9 @@
 //! The command line: options with a dash, options with a plus sign, and the
 //! names, types, classes, and servers between them.
-use crate::{
-    text::Style,
-    tsig::{self, Key},
+use crate::tsig::{self, Key};
+use bu_dns::{
+    ask::{Family, Server},
+    text::{opcode_name, Style},
     wire::{self, class_number, type_number, IXFR, NS, PTR},
 };
 use std::{
@@ -83,12 +84,6 @@ pub fn help() -> String {
     format!("{USAGE}\n{HELP}")
 }
 
-/// One address of one server, with the name that the user gave it.
-#[derive(Clone)]
-pub struct Server {
-    pub address: SocketAddr,
-    pub name: String,
-}
 /// One question and everything that the options say about it.
 #[derive(Clone)]
 pub struct Lookup {
@@ -274,56 +269,16 @@ impl Default for Session {
     }
 }
 impl Session {
-    /// Whether -4, -6, and the family of the -b address allow this address.
-    pub fn family(&self, ip: IpAddr) -> bool {
-        match ip {
-            IpAddr::V4(_) => !self.v6 && self.source.is_none_or(|s| s.is_ipv4()),
-            IpAddr::V6(_) => !self.v4 && self.source.is_none_or(|s| s.is_ipv6()),
+    /// What -4, -6, and the family of the -b address allow.
+    pub fn families(&self) -> Family {
+        Family {
+            v4: !self.v6 && self.source.is_none_or(|s| s.is_ipv4()),
+            v6: !self.v4 && self.source.is_none_or(|s| s.is_ipv6()),
         }
     }
-    /// A server's addresses, of the families that may be asked. An IPv4 one
-    /// can stand alone, for `acceptable` to tell about.
     pub fn resolve(&self, name: &[u8]) -> Result<Vec<Server>> {
-        let text = String::from_utf8_lossy(name);
-        let bad = |why| {
-            Stop::new(
-                1,
-                [b"couldn't get address for '", name, b"': ", why].concat(),
-            )
-        };
-        if name.is_empty() || name.contains(&b'#') {
-            return Err(bad(b"not found"));
-        }
-        // The root has no address, and no resolver needs to say so.
-        if name == b"." {
-            return Err(bad(b"failure"));
-        }
-        // This host has its name in the hosts file, with no final dot.
-        let host = if name == b"localhost." {
-            b"localhost"
-        } else {
-            name
-        };
-        let mut found = bu_inet::endpoints(host, self.port).map_err(|_| bad(b"failure"))?;
-        found.sort_by_key(|a| *a != SocketAddr::new(Ipv6Addr::LOCALHOST.into(), self.port));
-        let mut servers: Vec<Server> = Vec::new();
-        for address in found {
-            let left_out = address.is_ipv6() && !self.family(address.ip());
-            if !left_out && !servers.iter().any(|s| s.address == address) {
-                servers.push(Server {
-                    address,
-                    name: text.clone().into_owned(),
-                })
-            }
-        }
-        if servers.is_empty() {
-            return Err(bad(b"address family not supported"));
-        }
-        let six = servers.iter().any(|s| s.address.is_ipv6());
-        if six && !self.family(Ipv4Addr::UNSPECIFIED.into()) {
-            servers.retain(|s| s.address.is_ipv6());
-        }
-        Ok(servers)
+        let found = self.families().resolve(name, self.port);
+        found.map_err(|why| Stop::new(1, why))
     }
 }
 
@@ -974,19 +929,6 @@ impl<'a> Parser<'a> {
 fn version() {
     crate::say(&bu_diag::version_line("dig", env!("CARGO_PKG_VERSION")));
     crate::say("\n");
-}
-pub const OPCODES: [&str; 7] = [
-    "QUERY",
-    "IQUERY",
-    "STATUS",
-    "RESERVED3",
-    "NOTIFY",
-    "UPDATE",
-    "RESERVED6",
-];
-pub fn opcode_name(code: u16) -> String {
-    let name = OPCODES.get(usize::from(code));
-    name.map_or_else(|| format!("RESERVED{code}"), |n| (*n).into())
 }
 fn opcode(text: &str) -> Result<u16> {
     match (0..16).find(|n| opcode_name(*n).eq_ignore_ascii_case(text)) {

@@ -8,7 +8,7 @@ addpart	util-linux	2.41.6	util-linux 2.41.6-1.fc43	8	https://www.kernel.org/pub/
 addr2line	GNU Binutils	2.44	binutils 2.44-3	4	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 adduser	adduser	3.152	adduser 3.152	3	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same
 adjtimex	adjtimex	1.29	adjtimex 1.29-12	2	https://tracker.debian.org/pkg/adjtimex	unknown	0	none	1.29	adjtimex 1.29-12	same
-agetty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+agetty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 anacron	anacron	2.3	anacron 2.3-43	5	https://tracker.debian.org/pkg/anacron	unknown	0	none	2.3	anacron 2.3-43	same
 apropos	man-db	2.13.1	man-db 2.13.1-1	40	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 ar	GNU Binutils	2.44	binutils 2.44-3	23	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
@@ -52,7 +52,7 @@ chage	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-
 chattr	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	12	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 chcon	GNU Coreutils	9.7	coreutils 9.7-3	29	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 3 (unknown); macos 3 (unknown)	9.7	coreutils 9.7-3	same
 chcpu	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-chfn	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+chfn	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 chgpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 chgrp	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 chmem	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	39	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -96,7 +96,7 @@ deluser	adduser	3.152	adduser 3.152	10	https://tracker.debian.org/pkg/adduser	un
 df	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (FreeBSD 15.2)	9.7	coreutils 9.7-3	same
 diff	GNU Diffutils	3.10	diffutils 1:3.10-4	83	https://ftp.gnu.org/gnu/diffutils/	unknown	0	none	3.10	diffutils 1:3.10-4	same
 diff3	GNU Diffutils	3.10	diffutils 1:3.10-4	33	https://ftp.gnu.org/gnu/diffutils/	unknown	0	none	3.10	diffutils 1:3.10-4	same
-dig	BIND 9	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	86	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	same
+dig	BIND 9	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	88	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	same
 dir	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 dircolors	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	1	none	9.7	coreutils 9.7-3	same
 dirname	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -162,7 +162,7 @@ fsck.vfat	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosf
 fsfreeze	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	28	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 fstrim	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
-ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
+ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
 funzip	UnZip	6.0	unzip 6.0-29+deb13u1	7	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	159; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
@@ -179,11 +179,11 @@ getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grep	GNU Grep	3.11	grep 3.11-4+b1	115	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
 groupadd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-groupdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+groupdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groupmems	shadow-utils	4.13.1	passwd 1:4.13.1+dfsg1-0+deb12u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 groupmod	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groups	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 1 (unknown)	9.7	coreutils 9.7-3	same
-grpck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+grpck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grpconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	1	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grpunconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	1	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 gunzip	GNU Gzip	1.13	gzip 1.13-1+deb13u1	14	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
@@ -195,7 +195,7 @@ hd	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	5	https://www.kernel.org/pub
 head	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 hexdump	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 hexedit	hexedit	1.6	hexedit 1.6-2	5	https://github.com/pixel/hexedit/tags	unknown	2	none	1.6	hexedit 1.6-2	same
-host	BIND 9	9.20.30	bind9-host 1:9.20.30-1~deb13u1	3	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-host 1:9.20.30-1~deb13u1	same
+host	BIND 9	9.20.30	bind9-host 1:9.20.30-1~deb13u1	60	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-host 1:9.20.30-1~deb13u1	same
 hostid	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 hostname	hostname	3.25	hostname 3.25	1	https://tracker.debian.org/pkg/hostname	unknown	0	none	3.25	hostname 3.25	same
 hugetop	procps	4.0.7	procps 4.0.7-2.1	10	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	none	none	no package
@@ -206,7 +206,7 @@ id	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unkno
 ifconfig	net-tools	2.10	net-tools 2.10-1.3	5	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 ifdown	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	21	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
 ifup	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	33	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
-inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	1	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-inetd 2:2.6-3+deb13u3	same
+inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-inetd 2:2.6-3+deb13u3	same
 info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	57	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 8 (unknown); macos 8 (unknown)	7.1.1	info 7.1.1-1+b1	same
 infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	9	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	4	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
@@ -265,7 +265,7 @@ lsfd	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.or
 lsipc	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	3	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsirq	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 lslocks	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	14	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsmem	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	58	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsns	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	24	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	14	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same
@@ -327,7 +327,7 @@ netstat	net-tools	2.10	net-tools 2.10-1.3	7	https://sourceforge.net/projects/net
 newgidmap	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
 newgrp	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same
 newuidmap	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
-newusers	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+newusers	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	8	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 ngettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	34	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
 nice	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 nisdomainname	hostname	3.25	hostname 3.25	4	https://tracker.debian.org/pkg/hostname	unknown	0	none	3.25	hostname 3.25	same
@@ -338,8 +338,8 @@ nologin	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	7	https://www.
 nproc	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 nroff	GNU groff	1.23.0	groff-base 1.23.0-9	101	https://ftp.gnu.org/gnu/groff/	1.23.0	0	none	1.23.0	groff-base 1.23.0-9	same
 nsenter	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-nslookup	BIND 9	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	2	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	same
-ntpd	NTPsec	none	none	0	https://ftp.ntpsec.org/pub/releases/	unknown	2	none	1.2.3	ntpsec 1.2.3+dfsg1-8	not compared
+nslookup	BIND 9	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	46	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-dnsutils 1:9.20.30-1~deb13u1	same
+ntpd	NTPsec	1.2.3	ntpsec 1.2.3+dfsg1-8	3	https://ftp.ntpsec.org/pub/releases/	unknown	2	none	1.2.3	ntpsec 1.2.3+dfsg1-8	same
 numfmt	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 objcopy	GNU Binutils	2.44	binutils 2.44-3	37	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 objdump	GNU Binutils	2.44	binutils 2.44-3	47	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
@@ -378,7 +378,7 @@ pslog	psmisc	23.7	psmisc 23.7-2	1	https://gitlab.com/psmisc/psmisc/-/tags	unknow
 pstree	psmisc	23.7	psmisc 23.7-2	4	https://gitlab.com/psmisc/psmisc/-/tags	unknown	2	none	23.7	psmisc 23.7-2	same
 ptx	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 pv	pv	1.9.31	pv 1.9.31-1	50	https://www.ivarch.com/programs/pv.shtml	unknown	0	none	1.9.31	pv 1.9.31-1	same
-pwck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+pwck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 pwconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	1	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 pwd	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 pwdx	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
@@ -454,7 +454,7 @@ socat	socat	1.8.0.3	socat 1.8.0.3-1+deb13u1	36	http://www.dest-unreach.org/socat
 sort	GNU Coreutils	9.7	coreutils 9.7-3	86	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 split	GNU Coreutils	9.7	coreutils 9.7-3	22	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ss	iproute2	6.15.0	iproute2 6.15.0-1	32	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
-sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	15	https://www.openssh.org/releasenotes.html	unknown	1	none	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
+sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	22	https://www.openssh.org/releasenotes.html	unknown	1	none	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	7	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -481,10 +481,10 @@ taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/p
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	3.14	sysvinit-core 3.14-4	6	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same
 telnet	GNU Inetutils	2.6	inetutils-telnet 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnet 2:2.6-3+deb13u3	same
-telnetd	GNU Inetutils	2.6	inetutils-telnetd 2:2.6-3+deb13u3	1	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnetd 2:2.6-3+deb13u3	same
+telnetd	GNU Inetutils	2.6	inetutils-telnetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnetd 2:2.6-3+deb13u3	same
 test	GNU Coreutils	9.7	coreutils 9.7-3	27	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tftp	tftp-hpa	5.2+20240610	tftp-hpa 5.2+20240610-3	5	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftp-hpa 5.2+20240610-3	same
-tftpd	tftp-hpa	5.2+20240610	tftpd-hpa 5.2+20240610-3	5	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftpd-hpa 5.2+20240610-3	same
+tftpd	tftp-hpa	5.2+20240610	tftpd-hpa 5.2+20240610-3	6	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftpd-hpa 5.2+20240610-3	same
 tic	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	9	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 time	GNU Time	1.9	time 1.9-0.2+b1	4	https://ftp.gnu.org/gnu/time/	unknown	0	none	1.9	time 1.9-0.2+b1	same
 timeout	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -526,7 +526,7 @@ unzstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	27	https://github.com/meta/zstd
 updatedb	GNU Findutils	4.10.0	locate 4.10.0-3	6	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
 uptime	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
 useradd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	13	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-userdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+userdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 usermod	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	10	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 users	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 utmpdump	util-linux; util-linux	2.38.1; 2.38.1	util-linux 2.38.1-5+deb12u4; util-linux 2.38.1-5+deb12u3	5; 1	https://www.kernel.org/pub/linux/utils/util-linux/; https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 1 (util-linux 2.38.1-5+deb12u3)	none	none	no package

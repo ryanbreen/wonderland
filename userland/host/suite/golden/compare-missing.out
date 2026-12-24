@@ -1,0 +1,7 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Nameserver {loopback}:
+	none.test not found: 3(NXDOMAIN)

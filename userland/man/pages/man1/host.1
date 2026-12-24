@@ -1,8 +1,111 @@
-.TH HOST 1 "December 2026" "Wonderland"
+.TH HOST 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-host \- look up a name or address
+host \- ask name servers about a name or an address
 .SH SYNOPSIS
 .B host
-[\-t TYPE] [\-p PORT] [\-T] [\-v] NAME [SERVER]
+[OPTION...] NAME [SERVER]
 .SH DESCRIPTION
-Query address and mail records or reverse a numeric address. Use \-t to select a type, \-p to set the port, \-T for TCP, and \-v for detailed output. The shared resolver also accepts +short, +trace, @SERVER, and \-x ADDRESS.
+Ask a name server about NAME, and say what it knows in one sentence for each record.
+Without a type, show the IPv4 and IPv6 addresses, the mail servers, and the HTTPS records.
+When NAME is an alias, the later questions are about the name that it stands for.
+When NAME is an IPv4 or IPv6 address, show the name that it belongs to.
+.PP
+SERVER is an address or a name, and every address of a name is tried in turn.
+Without one, host asks the servers in /etc/resolv.conf, or this host when it lists none.
+A server that fails is passed over for the next one.
+.PP
+Options come before NAME, and one after it is taken for SERVER.
+.SH OPTIONS
+.TP
+.B \-4, \-6
+Ask over IPv4 only, or over IPv6 only.
+.TP
+.B \-a
+Show the whole reply for all of the name's records, as \-v \-t ANY does.
+.TP
+.B \-A
+Like \-a, but leave out RRSIG, NSEC, and NSEC3 records.
+.TP
+.B \-c CLASS
+Ask in this class: IN, CH, HS, or ANY. Without \-t, only for an address.
+.TP
+.B \-C
+Ask each name server of the zone NAME for the zone's SOA record, to see whether they agree.
+.TP
+.B \-d, \-v
+Show the whole reply: its header, its sections, its size, and the time that it took.
+.TP
+.B \-l
+List the zone NAME, with a transfer (AXFR).
+Show its addresses, name servers, and pointers, or the records of the type that \-t gives.
+.TP
+.B \-N DOTS
+Try a name with fewer dots than this in the search list first. The default is 1,
+or the number that /etc/resolv.conf gives.
+.TP
+.B \-p PORT
+Ask at this port instead of 53.
+.TP
+.B \-r
+Do not ask the server to ask other servers.
+.TP
+.B \-R TRIES
+Ask again this often when no reply comes over UDP. The default is 1.
+.TP
+.B \-s
+Take a server's failure (SERVFAIL) as the answer, and ask no other server.
+.TP
+.B \-t TYPE
+Ask for this type, by its name or as TYPE and a number.
+AXFR shows the whole zone, as \-l \-v does for every type.
+.TP
+.B \-T, \-U
+Ask over TCP, or over UDP. UDP is the default, except for a transfer.
+A reply that is too long for UDP is asked for again over TCP.
+.TP
+.B \-w
+Wait for a reply without end.
+.TP
+.B \-W SECONDS
+Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP.
+.TP
+.B \-i, \-m FLAG, \-n
+Accepted, and do nothing, as in the original.
+.TP
+.B \-V, \-\-version
+Show the version.
+.TP
+.B \-\-help
+Show a summary of the options.
+.SH EXIT STATUS
+0 when a server answered, also when it has no record of the type, 1 when the name does not exist,
+the server failed, no server replied, an option is wrong, or some output could not be written,
+and 2 when the type or the class is unknown.
+.SH FILES
+.TP
+.B /etc/resolv.conf
+The servers, the search list, and the options ndots and timeout. A link-local server has its interface
+after it, as in fe80::1%eth0. The search list is not for a name that ends in a dot.
+.SH EXAMPLES
+.TP
+.B host \-t MX example.com
+The mail servers of a domain.
+.TP
+.B host 192.0.2.1
+The name of an address.
+.TP
+.B host \-l example.com 192.0.2.1
+The hosts of a zone, from a server that allows it.
+.SH LIMITS
+\-t IXFR is refused. \*(lqdig \-t IXFR=SERIAL\*(rq has it.
+International names are not converted.
+.PP
+A value that is not a number, and a port above 65535, are errors.
+The original takes a number from what it can, and goes on.
+A transfer that ends early is reported once with exit status 1. The original tries again, and
+then exits with 0. It also exits with 0 when its output is lost, for example on a full disk.
+.PP
+A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut
+short, as in the original. dig(1) asks again over TCP then, and \-T asks over TCP from the start.
+.SH SEE ALSO
+dig(1), nslookup(1), getent(1)

@@ -1,13 +1,13 @@
 //! A privileged parent records the session. The child handles file commands
 //! after C3 sets supplementary groups, group IDs, and user IDs.
 use super::{transfer, Options};
+use bu_accounts::{self as accounts, parse::PasswordAge, Account};
+use bu_login::session::{self, LoginDefs, Secret};
 use bu_sys::{
     shell::{self, Fork},
     signal::{self, Sigaction, SIGCHLD},
 };
 use bu_utmp::session::{Origin, Store};
-use bu_accounts::{self as accounts, parse::PasswordAge, Account};
-use bu_login::session::{self, LoginDefs, Secret};
 use std::{
     env,
     ffi::CString,
@@ -63,6 +63,10 @@ fn denied(name: &str) -> bool {
     }
 }
 
+fn anonymous(user: &[u8]) -> bool {
+    matches!(user, b"ftp" | b"anonymous")
+}
+
 struct Login {
     account: Account,
     anonymous: bool,
@@ -74,7 +78,7 @@ fn authenticate(
     only: bool,
     defs: &LoginDefs,
 ) -> Result<Login, String> {
-    let anonymous = matches!(user, b"ftp" | b"anonymous");
+    let anonymous = anonymous(user);
     let name = if anonymous {
         "ftp"
     } else {
@@ -189,6 +193,10 @@ fn login(stream: TcpStream, opts: Options) -> io::Result<()> {
         let (verb, arg) = transfer::split(&command.0);
         let response: &[u8] = match verb.as_slice() {
             b"QUIT" => return input.get_mut().write_all(b"221 Goodbye\r\n"),
+            b"USER" if opts.anonymous_only && !arg.is_empty() && !anonymous(arg) => {
+                user = None;
+                b"530 Only anonymous logins are allowed\r\n"
+            }
             b"USER" => {
                 user = (!arg.is_empty()).then(|| arg.to_vec());
                 if user.is_some() {

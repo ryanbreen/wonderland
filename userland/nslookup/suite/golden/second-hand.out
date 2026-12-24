@@ -1,0 +1,7 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+Non-authoritative answer:
+Name:	cached.test
+Address: 192.0.2.7
+

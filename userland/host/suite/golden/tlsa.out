@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+cert.test has TLSA record 3 1 1 6465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F 80818283

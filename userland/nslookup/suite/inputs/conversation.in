@@ -1,0 +1,10 @@
+www.test
+set type=mx
+test.
+192.0.2.1
+
+  none.test  
+set q=any
+machine.test
+exit
+www.test

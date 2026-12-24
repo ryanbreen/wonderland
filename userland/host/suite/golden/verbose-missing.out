@@ -1,0 +1,9 @@
+Trying "none.test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Host none.test not found: 3(NXDOMAIN)
+Received 85 bytes from {loopback}#29461 in {time} ms
+Received 85 bytes from {loopback}#29461 in {time} ms

@@ -88,7 +88,8 @@ Select a login shell.
         "chfn" => {
             const SPECS: &[Spec] = &[
                 Spec::new("full-name", Some('f'), Arg::Required),
-                Spec::new("office", Some('o'), Arg::Required),
+                Spec::new("other", Some('o'), Arg::Required),
+                Spec::new("office", None, Arg::Required),
                 Spec::new("office-phone", Some('p'), Arg::Required),
                 Spec::new("home-phone", Some('h'), Arg::Required),
                 Spec::new("version", Some('V'), Arg::Flag),
@@ -101,9 +102,10 @@ Select a login shell.
                 r#"Usage: chfn [OPTIONS] [LOGIN]
 Change the public profile fields.
   -f, --full-name NAME  Set the display name.
-  -o, --office ROOM  Set the office (also -r).
-  -p, --office-phone NUMBER  Set the work number (also -w).
+  -r, --room ROOM  Set the room number (also --office).
+  -w, --work-phone NUMBER  Set the work number (also -p, --office-phone).
   -h, --home-phone NUMBER  Set the home number.
+  -o, --other TEXT  Set the other information, which only root may do.
   -V, --version  Print the program version.
   -u, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.
@@ -143,13 +145,13 @@ Maintain group access and protected group records.
             const SPECS: &[Spec] = &[
                 Spec::new("command", Some('c'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
-                Spec::new("version", None, Arg::Flag),
+                Spec::new("version", Some('V'), Arg::Flag),
             ];
             Some((
                 r#"Usage: newgrp [-] [GROUP]
 Start a shell with the selected group. A dash requests a login environment.
   -c, --command TEXT  Execute TEXT with /bin/sh.
-      --version  Print the program version.
+  -V, --version  Print the program version.
   -h, --help  Show usage.
 "#,
                 SPECS,
@@ -159,13 +161,13 @@ Start a shell with the selected group. A dash requests a login environment.
             const SPECS: &[Spec] = &[
                 Spec::new("command", Some('c'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
-                Spec::new("version", None, Arg::Flag),
+                Spec::new("version", Some('V'), Arg::Flag),
             ];
             Some((
                 r#"Usage: sg [-] GROUP [[-c] COMMAND]
 Run a command under a selected group through newgrp.
   -c, --command TEXT  Execute TEXT with /bin/sh.
-      --version  Print the program version.
+  -V, --version  Print the program version.
   -h, --help  Show usage.
 "#,
                 SPECS,
@@ -293,7 +295,7 @@ Set group passwords in one batch.
         "newusers" => {
             const SPECS: &[Spec] = &[
                 Spec::new("system", Some('r'), Arg::Flag),
-                Spec::new("badname", None, Arg::Flag),
+                Spec::new("badname", Some('b'), Arg::Flag),
                 Spec::new("root", Some('R'), Arg::Required),
                 Spec::new("help", Some('h'), Arg::Flag),
                 Spec::new("version", None, Arg::Flag),
@@ -302,7 +304,7 @@ Set group passwords in one batch.
                 r#"Usage: newusers [OPTIONS] [FILE]
 Create or update accounts in a batch.
   -r, --system  Allocate system IDs and omit aging limits.
-  --badname  Request relaxed naming. Database safety rules still apply.
+  -b, --badname  Accept names that new accounts and groups do not get.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.
@@ -495,10 +497,8 @@ List accounts and login activity.
   --notruncate  Preserve full values.
   -o, --output LIST  Select columns or use + to append.
   --output-all  Show every column.
-  -H, --list-columns  Unavailable in the reference release.
   -p, --pwd  Include password status.
   -r, --raw  Skip column padding.
-  -J, --json  Unavailable in the reference release.
   -s, --system-accs  Select system accounts.
   --time-format FORMAT  Choose short, full, or iso dates.
   -u, --user-accs  Select regular accounts.

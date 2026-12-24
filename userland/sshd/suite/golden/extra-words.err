@@ -1,0 +1,7 @@
+extra line 1: keyword Port extra arguments at end of line
+extra line 2: keyword HostKey extra arguments at end of line
+extra line 3: keyword LoginGraceTime extra arguments at end of line
+extra line 4: invalid quotes
+extra line 5: keyword MaxStartups extra arguments at end of line
+extra line 6: keyword PubkeyAuthentication extra arguments at end of line
+extra: terminating, 6 bad configuration options

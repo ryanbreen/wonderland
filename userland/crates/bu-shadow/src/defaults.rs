@@ -25,12 +25,12 @@ pub fn changes(a: &Args) -> Result<bool> {
         let change = SETTINGS.iter().any(|(_, key, _)| *key == Some(option.name));
         any |= change;
         if !change && !matches!(option.name, "defaults" | "root" | "prefix") {
-            let text = "options -D and --{} conflict";
-            return Err(text.replace("{}", option.name));
+            let text = format!("options -D and --{} conflict", option.name);
+            return Err(Kind::Combination.with(text));
         }
     }
     if !a.0.operands.is_empty() {
-        return Err("options -D and a login conflict".into());
+        return Err(Kind::Combination.with("options -D and a login conflict"));
     }
     Ok(any)
 }
@@ -94,7 +94,7 @@ pub fn change(root: &Path, a: &Args) -> Result<()> {
         }
         // A # would start a comment, and a line end another setting.
         if value.iter().any(|b| *b == b'#' || b.is_ascii_control()) {
-            return Err(format!("invalid field '{}'", shown(value)));
+            return Err(Kind::Value.with(format!("invalid field '{}'", shown(value))));
         }
     }
     let dir = root.join("etc/default");
@@ -126,5 +126,5 @@ pub fn change(root: &Path, a: &Args) -> Result<()> {
     for (key, value) in values.iter().filter(|(key, _)| !done.contains(key)) {
         out.extend([key.as_bytes(), b"=", value, b"\n"].concat());
     }
-    ac::replace(root, FILE, &out, 0o644, &mut || Ok(()))
+    Ok(ac::replace(root, FILE, &out, 0o644, &mut || Ok(()))?)
 }

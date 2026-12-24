@@ -1,4 +1,5 @@
-//! The case runner that btest (on the guest) and breplay (on a host) share:
+//! The case runner that breplay (on a host) and btest (on Breenix, in that
+//! system's own repository) share:
 //! golden comparison, the daemon client, scratch directories,
 //! screen rendering, and the PTY driver.
 pub mod compare;

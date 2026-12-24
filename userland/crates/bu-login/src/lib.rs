@@ -46,6 +46,24 @@ fn root() -> &'static Path {
     Path::new(ROOT)
 }
 
+/// Whether the line, a name under /dev, is a virtual console.
+fn virtual_console(line: &[u8]) -> bool {
+    line == b"console"
+        || line
+            .strip_prefix(b"tty")
+            .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+}
+
+/// The terminal type of a line when nothing names one: agetty(8)'s for a
+/// virtual console, and what the reference gives login on any other line.
+fn default_term(line: &[u8]) -> &'static str {
+    match virtual_console(line) {
+        true if cfg!(target_os = "breenix") => "breenix",
+        true => "linux",
+        false => "vt102",
+    }
+}
+
 /// One diagnostic line. Operands keep their bytes.
 fn complain(name: &str, parts: &[&[u8]]) {
     let mut line = [name.as_bytes(), b": "].concat();

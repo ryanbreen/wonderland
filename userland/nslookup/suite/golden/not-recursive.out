@@ -1,0 +1,5 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+echo.test	text = "00000001000000000000046563686f04746573740000100001"
+

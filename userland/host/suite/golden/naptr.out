@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+phone.test has NAPTR record 100 50 "u" "E2U+sip" "!^.*$!sip:info@www.test!" .

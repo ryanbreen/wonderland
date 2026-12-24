@@ -295,7 +295,9 @@ impl Login<'_> {
             return fail(why);
         }
         let safe = self.config.value("LOGIN_ENV_SAFELIST").unwrap_or_default();
-        let env = launch::login_env(account, &self.config, Some("breenix"), |key| {
+        let term = if cfg!(target_os = "breenix") { "breenix" } else { "dumb" };
+        let paths = launch::LOGIN_ROOT_PATH;
+        let env = launch::login_env(account, &self.config, paths, Some(term), |key| {
             self.preserve
                 || key == "COLORTERM"
                 || key == "NO_COLOR"

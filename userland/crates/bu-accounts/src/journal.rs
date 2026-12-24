@@ -181,9 +181,22 @@ fn pending(root: &Path, dir: &Path, hook: Hook) -> Result<Vec<Table>> {
     Ok(tables)
 }
 
+/// Why `open` does not have all of the locks.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unopened {
+    /// Another program has one of them.
+    Busy,
+    Failed(String),
+}
+impl From<String> for Unopened {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
+    }
+}
+
 /// Create the private directory of this process, and take the four database
 /// locks. The caller holds .pwd.lock, and calls `reclaim` before it lets go.
-pub fn open(root: &Path, hook: Hook) -> Result<PathBuf> {
+pub fn open(root: &Path, hook: Hook) -> std::result::Result<PathBuf, Unopened> {
     let (etc, dir) = (root.join("etc"), own(root));
     fs::DirBuilder::new()
         .mode(0o700)
@@ -200,9 +213,9 @@ pub fn open(root: &Path, hook: Hook) -> Result<PathBuf> {
     for name in LOCKS {
         fs::hard_link(&marker, etc.join(name)).map_err(|e| {
             if e.kind() == io::ErrorKind::AlreadyExists {
-                "password file busy".to_owned()
+                Unopened::Busy
             } else {
-                format!("cannot acquire {name}: {e}")
+                Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
             }
         })?;
     }

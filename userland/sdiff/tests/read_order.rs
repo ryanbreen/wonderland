@@ -82,7 +82,9 @@ fn another_program_gets_a_copy_of_what_a_pipe_gave() {
         .unwrap();
     child.stdin.take().unwrap().write_all(b"eb\n").unwrap();
     let status = child.wait().unwrap();
-    pipes.map(|pipe| pipe.join().unwrap());
+    for pipe in pipes {
+        pipe.join().unwrap();
+    }
     let out = fs::read(dir.join("out")).unwrap();
     let left = fs::read_dir(dir.join("tmp")).unwrap().count();
     fs::remove_dir_all(dir).unwrap();

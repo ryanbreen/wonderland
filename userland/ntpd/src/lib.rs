@@ -24,7 +24,8 @@ Set the system clock from configured unicast NTPv4 servers.
   -g, --panicgate     permit an offset over 1000 seconds on the first update
   -n, --nofork        run in the foreground
   -c, --configfile    read FILE instead of /etc/ntp.conf
-      --help          show this usage
+  -h, --help          show this usage
+  -V, --version       show the version
 Use server ADDRESS or pool NAME, optionally followed by iburst or port NUMBER.
 Other ntp.conf words that have no effect here give a warning.
 Use trusted sources only. Replies are unauthenticated.";
@@ -338,8 +339,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Spec::new("quit", Some('q'), Arg::Flag),
             Spec::new("panicgate", Some('g'), Arg::Flag),
             Spec::new("nofork", Some('n'), Arg::Flag),
-            Spec::new("help", None, Arg::Flag),
-            Spec::new("version", None, Arg::Flag),
+            Spec::new("help", Some('h'), Arg::Flag),
+            Spec::new("version", Some('V'), Arg::Flag),
         ],
         &args,
     );

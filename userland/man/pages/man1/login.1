@@ -11,6 +11,8 @@ A refusal prints the same line whatever the reason, after the delay that FAIL_DE
 login checks passwords hashed with SHA512 ($6$) alone. It refuses the password of an account whose hash is of another method, such as the yescrypt ($y$) that Debian's passwd writes. passwd(5) says more.
 .PP
 A file named .hushlogin in the home directory leaves out the last login time and the message of the day.
+.PP
+TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 .SH OPTIONS
 .TP
 .B \-p
@@ -46,7 +48,7 @@ Whether root may log in away from the console (no), and the umask of the session
 Files to print, separated by colons, whether to stop after the first, and the file that makes a login quiet.
 .TP
 .B ENV_PATH, ENV_SUPATH, ENV_ROOTPATH, LOGIN_ENV_SAFELIST
-The PATH of a user and of root, and variables to keep, separated by commas.
+The PATH of a user and of root, where ENV_ROOTPATH wins over ENV_SUPATH, and variables to keep, separated by commas.
 .TP
 .B LOGIN_KEEP_USERNAME, LOGIN_PLAIN_PROMPT
 Ask for a password again without asking for the name, and leave the host name out of the prompt.
