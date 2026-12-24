@@ -491,7 +491,8 @@ impl Read for Connection {
 impl Write for Connection {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         if let Some(duplex) = &mut *held(&self.duplex) {
-            const MOST: usize = 1 << 20;
+            // The largest request fits, with what TLS and HTTP/2 add.
+            const MOST: usize = 2 << 20;
             if duplex.queue.len() + b.len() > MOST {
                 return Err(io::Error::other("the server reads nothing"));
             }
@@ -1714,9 +1715,14 @@ impl Place {
                 Some((host, port, url.host.clone(), url.scheme == Scheme::Https))
             }
         };
-        // With TLS, --http2 asks for what is so anyway.
+        // The last one of these replaces the others. With TLS, --http2 asks for
+        // what is so anyway.
         let secure = url.scheme == Scheme::Https;
-        let counts = |given: &crate::options::Given| !(secure && given.name == "http2");
+        let version = opts.last(&VERSIONS);
+        let version = version.filter(|name| !(secure && *name == "http2"));
+        let counts = |given: &crate::options::Given| {
+            !VERSIONS.contains(&given.name) || Some(given.name) == version
+        };
         let shape = opts.uses(SHAPE).filter(counts).collect();
         Ok(Self {
             path,
@@ -2603,5 +2609,52 @@ fn the_last_entry_of_resolve_counts() {
         let found = given(&opts, b"x.test", 80).unwrap();
         let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
         assert_eq!(found.join(" "), want, "{entries}");
+    }
+}
+
+#[test]
+fn the_last_version_of_http_shapes_a_connection() {
+    let place = |args: &[&str]| {
+        let opts = crate::options::sample(args);
+        let url = Url::parse(b"https://x.test/").unwrap();
+        let path = route::path(&opts, &url).unwrap();
+        Place::new(&opts, &url, path, true).unwrap()
+    };
+    let old = place(&["--http1.1"]);
+    assert!(place(&["--http1.1", "--http2"]) != old);
+    assert!(place(&["--http1.1", "--http2"]) == place(&[]));
+    assert!(place(&["--http2", "--http1.1"]) == old);
+    assert!(place(&["--http3", "--http2"]) == place(&["--http2"]));
+}
+
+/// The list of the connections ends them with itself, though each of them knows
+/// it. One whose server did not say yet how many streams it takes does not stay
+/// without a transfer.
+#[test]
+fn connections_end_with_their_list() {
+    let opts = crate::options::sample(&[]);
+    let url = Url::parse(b"http://x.test/").unwrap();
+    let path = route::path(&opts, &url).unwrap();
+    let place = Place::new(&opts, &url, path, true).unwrap();
+    for settles in [true, false] {
+        let trunks = Arc::new(Trunks::default());
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let wait = Some(Duration::from_secs(10));
+        far.set_read_timeout(wait).unwrap();
+        let connection = Connection::new(Socket::Unix(near), None, Default::default());
+        connection.duplex(false).unwrap();
+        let core = Core::Two(Box::new(h2::Mux::new(Box::new(connection.clone()))));
+        let handle = trunks.add(&place, (0, b"x"), core, &connection, None, false);
+        drop(connection);
+        if settles {
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+            far.write_all(&out).unwrap();
+        }
+        handle.hub().tend();
+        drop(handle);
+        assert_eq!(trunks.has(&place), settles);
+        drop(trunks);
+        far.read_to_end(&mut Vec::new()).unwrap();
     }
 }

@@ -265,9 +265,15 @@ fn broken_servers() {
     assert_eq!(fault(server(&refused)), Fault::Refused(1));
     let refused = [(RST_STREAM, 0, 1, &[0, 0, 0, 7][..])];
     assert_eq!(fault(server(&refused)), Fault::Refused(1));
-    // The server may have done something with these.
-    let kept = [(GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 2][..])];
-    assert_eq!(fault(server(&kept)), Fault::Stream(1, 2));
+    // The server may have done something with this one, so the code of its
+    // goodbye does not ask for another try, and the reply can still come.
+    let ended = (DATA, END, 1, &b"yes"[..]);
+    let goodbye = (GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 13][..]);
+    assert_eq!(fetch(server(&[goodbye, open, ended])).unwrap().1, b"yes");
+    let error = fetch(server(&[goodbye])).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    let later = (GOAWAY, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 13][..]);
+    assert!(fault(server(&[later])).older());
     let reset = [(RST_STREAM, 0, 1, &[0, 0, 0, 2][..])];
     assert_eq!(fault(server(&reset)), Fault::Stream(1, 2));
     // Nothing says that this reply is complete.
@@ -812,4 +818,42 @@ fn each_reply_has_a_window_of_its_own() {
     assert!(mux.read(3, &mut Vec::new()).is_ok());
     let error = mux.read(3, &mut Vec::new()).unwrap_err();
     assert_eq!(Fault::of(&error), Some(fault));
+}
+
+/// Frames that could not go out end the connection, after what the server said
+/// before.
+#[test]
+fn a_connection_that_takes_nothing_ends() {
+    struct Full(Script);
+    impl Read for Full {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(buf)? {
+                0 => Err(io::ErrorKind::WouldBlock.into()),
+                n => Ok(n),
+            }
+        }
+    }
+    impl Write for Full {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            match self.0 .1.is_empty() {
+                true => self.0.write(buf),
+                false => Err(io::ErrorKind::StorageFull.into()),
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let ok = block(&[(":status", "200")]);
+    let script = Script::new(server(&[(HEADERS, END | END_HEADERS, 1, &ok)]));
+    let mut mux = Mux::new(Full(script));
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    mux.flush().unwrap();
+    mux.ask(ASK, true, false, |_| ()).unwrap();
+    assert!(mux.flush().is_err() && !mux.lasts());
+    while !mux.ready(1) {
+        assert!(mux.turn().unwrap());
+    }
+    let error = mux.turn().unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
 }

@@ -50,18 +50,18 @@ fn one_way(id: u64) -> usize {
     (id >> 1 & 1) as usize
 }
 impl Connection {
-    /// Whether the other side allows one more stream now.
-    pub fn may_open(&self, both: bool) -> bool {
+    /// How many more streams the other side allows now.
+    pub fn may_open(&self, both: bool) -> u64 {
         let way = usize::from(!both);
-        self.opened[way] < self.may_open[way]
+        self.may_open[way].saturating_sub(self.opened[way])
     }
     /// Open a stream that goes both ways, or one way. None means that the
     /// other side allows no more of them for now.
     pub fn open_stream(&mut self, both: bool) -> Option<u64> {
-        let way = usize::from(!both);
-        if self.opened[way] >= self.may_open[way] {
+        if self.may_open(both) == 0 {
             return None;
         }
+        let way = usize::from(!both);
         let id = self.opened[way] << 2 | (way as u64) << 1 | u64::from(self.server);
         self.opened[way] += 1;
         self.add(id, true, both);

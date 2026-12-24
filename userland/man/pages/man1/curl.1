@@ -468,7 +468,8 @@ unit, as in 3/15s.
 Do the transfers at the same time, up to N of them (default 50, and 300 at the most). Those to the
 same place share one connection of HTTP/2 or HTTP/3, for up to 100 of them or as many as the server
 allows. The others wait until the first one knows whether its connection is such a one, and over
-HTTP/1.1 each has its own. With the last option, none of them waits, so each can open a connection.
+HTTP/1.1 each has its own. What is more than the server allows at that time goes over another connection.
+With the last option, none of them waits, so each can open a connection.
 A transfer that fails leaves the others and the connection as they are. When a server leaves, those that it did not
 look at move to another connection. The meter shows one line for all.
 .TP
@@ -1110,7 +1111,14 @@ umask, when opening the output file.
 Skip OFFSET bytes of the source, and append the rest to the output. With a
 dash, resume a download from the length of the local file, and an upload over FTP from the length of
 the file on the server. An upload that is there in whole sends nothing, and one to a server that names
-no length starts over.
+no length starts over. With
+.BR \-B ,
+that length does not tell how many lines the server has, as some servers count the end of a line as two
+bytes and others as one. So such an upload starts over once the server has more than the first line, and
+with
+.B \-a
+too, it ends with status 36. The original takes the length for a place in the local file, and can leave
+out a part of it.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
 length as the local file succeeds without appending, and so does a complete response of exactly
@@ -1301,7 +1309,8 @@ A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over
 a new one, whatever its method is. The server can then see a POST twice if it
 did act on the first. An HTTP/2 request goes out again, up to five times, only when the
-server says that it did not take it. No option turns this off. A run of curl with one
+server says that it did not take it. One that the server took goes on when the server leaves, whatever
+its reason is. No option turns this off. A run of curl with one
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP

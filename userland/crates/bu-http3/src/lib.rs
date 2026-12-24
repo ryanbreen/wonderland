@@ -337,6 +337,8 @@ pub struct Mux<W: Wire> {
     settled: bool,
     /// The server takes no more requests.
     leaving: bool,
+    /// Why this side ended the connection.
+    broken: Option<Fault>,
     streams: BTreeMap<u64, Stream>,
 }
 impl<W: Wire> Mux<W> {
@@ -361,16 +363,22 @@ impl<W: Wire> Mux<W> {
             kinds: 0,
             settled: false,
             leaving: false,
+            broken: None,
             streams: BTreeMap::new(),
         })
     }
     /// Whether the server takes more requests, now or later.
     pub fn lasts(&self) -> bool {
-        !self.leaving
+        !self.leaving && self.broken.is_none()
     }
     /// Whether another request can go out now.
     pub fn open(&self) -> bool {
-        self.lasts() && self.streams.len() < STREAMS && self.end.connection.may_open(true)
+        self.lasts() && self.streams.len() < self.most()
+    }
+    /// The most streams at a time, as far as the server allows them by now.
+    pub fn most(&self) -> usize {
+        let more = self.end.connection.may_open(true).min(STREAMS as u64);
+        STREAMS.min(self.streams.len() + more as usize)
     }
     /// Open no more streams, as this side has a reason not to.
     pub fn retire(&mut self) {
@@ -383,7 +391,11 @@ impl<W: Wire> Mux<W> {
     }
     /// When `turn` has something to do that no datagram tells.
     pub fn wake(&self) -> Option<Instant> {
-        self.end.connection.wake()
+        match self.broken {
+            // The fault, which only the reader that met it knows.
+            Some(_) => Some(Instant::now()),
+            None => self.end.connection.wake(),
+        }
     }
     /// Begin a stream with the header of a request. `body` tells whether a body
     /// follows, and `tell` hears the number of the stream.
@@ -510,6 +522,9 @@ impl<W: Wire> Mux<W> {
     /// one, and take what arrived. The result tells whether there is more to do
     /// at once.
     pub fn turn(&mut self, wait: Duration) -> io::Result<bool> {
+        if let Some(fault) = self.broken {
+            return Err(fault.into());
+        }
         let answer = self.qpack.answer();
         self.end.connection.write(self.answers, &answer);
         let result = self.end.pump(wait);
@@ -526,8 +541,9 @@ impl<W: Wire> Mux<W> {
     }
     /// Tell the server why this is the end, if it is.
     fn say<T>(&mut self, result: Result<T, Fault>) -> io::Result<T> {
-        if let Err(Fault::Protocol(code, _)) = result {
+        if let Err(fault @ Fault::Protocol(code, _)) = result {
             self.end.close(code, true);
+            self.broken = Some(fault);
         }
         Ok(result?)
     }

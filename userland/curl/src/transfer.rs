@@ -1474,7 +1474,9 @@ impl Try<'_, '_> {
                 }
                 let trailer = reply.trailer.clone();
                 self.copy(reply, &mut line)?;
-                let lasts = line.finish(lasts)?;
+                let lasts = line.finish(lasts);
+                self.info.uploaded += line.fed();
+                let lasts = lasts?;
                 let mut trailer = trailer.take();
                 trailer.extend(line.trailer());
                 if !trailer.is_empty() && !opts.has("raw") {

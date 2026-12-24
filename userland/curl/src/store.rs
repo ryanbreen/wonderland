@@ -5,11 +5,11 @@ use bu_http::{url::Url, Response};
 use bu_time::{Timestamp, Zone};
 use std::{
     ffi::OsStr,
-    fs::OpenOptions,
+    fs::{Metadata, OpenOptions, Permissions},
     io::{self, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{OpenOptionsExt, PermissionsExt},
+        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -219,21 +219,37 @@ pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let mut mode = 0o666;
+    let mut kept = None;
     if let Some(mut old) = old.as_ref() {
         let kind = old.metadata()?;
         if !kind.is_file() {
             return old.write_all(text);
         }
-        mode = kind.permissions().mode() & 0o777;
+        kept = Some(kind);
     }
+    let mode = |kind: &Metadata| kind.permissions().mode() & 0o777;
+    // Until it belongs to the same people, no one else can open it.
+    let first = kept.as_ref().map_or(0o666, |old| mode(old) & 0o700);
     let mut own = [0; 8];
     bu_sys::random_bytes(&mut own)?;
     let word = format!(".{:016x}.tmp", u64::from_ne_bytes(own));
     let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
-    let Ok(mut new) = options.create_new(true).mode(mode).open(&beside) else {
+    let Ok(mut new) = options.create_new(true).mode(first).open(&beside) else {
         return std::fs::write(path, text);
     };
+    // The people who share the file keep it, whatever the umask is.
+    let same = kept.as_ref().map_or(Ok(()), |old| {
+        let own = new.metadata()?;
+        if (own.uid(), own.gid()) != (old.uid(), old.gid()) {
+            fchown(&new, Some(old.uid()), Some(old.gid()))?;
+        }
+        new.set_permissions(Permissions::from_mode(mode(old)))
+    });
+    if same.is_err() {
+        // This side may not do that, and the old file has it all.
+        let _ = std::fs::remove_file(&beside);
+        return std::fs::write(path, text);
+    }
     let done = new
         .write_all(text)
         .and_then(|()| std::fs::rename(&beside, path));

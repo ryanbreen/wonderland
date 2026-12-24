@@ -157,6 +157,73 @@ fn an_upload_does_not_wait_for_a_server_that_waits() {
     peer.join().unwrap();
 }
 
+/// The server takes what its first window allows of a body, says something, and
+/// goes away.
+#[test]
+fn an_upload_ends_with_its_connection() {
+    for ends in [false, true] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let peer = thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+            let mut out = Vec::new();
+            h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+            stream.write_all(&out).unwrap();
+            let mut taken = 0;
+            while taken < 65535 {
+                let next = Frame::read(&mut stream).unwrap();
+                if next.kind == h2::DATA {
+                    taken += next.payload.len();
+                }
+            }
+            let status: &[u8] = if ends { b"200" } else { b"100" };
+            let (mut block, mut out) = (Vec::new(), Vec::new());
+            hpack::encode(&mut block, b":status", status);
+            h2::headers(&mut out, 1, &block, ends);
+            stream.write_all(&out).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        let done = upload("lost", &[7; 1 << 20], &url);
+        // The reply is there, but the server did not take all of the body.
+        assert_eq!(done.status.code(), Some(18), "{done:?}");
+        peer.join().unwrap();
+    }
+}
+
+/// The requests of many transfers are more than what waits for a server that
+/// does not read yet.
+#[test]
+fn a_slow_server_gets_every_request() {
+    const COUNT: usize = 100;
+    let (url, peer) = serve(|mut stream| {
+        thread::sleep(std::time::Duration::from_millis(500));
+        let mut seen = 1;
+        while seen < COUNT {
+            seen += usize::from(Frame::read(&mut stream).unwrap().kind == h2::HEADERS);
+        }
+        let (mut block, mut out) = (Vec::new(), Vec::new());
+        hpack::encode(&mut block, b":status", b"200");
+        for at in 0..COUNT as u32 {
+            h2::headers(&mut out, 2 * at + 1, &block, true);
+        }
+        stream.write_all(&out).unwrap();
+        let _ = stream.read_to_end(&mut Vec::new());
+    });
+    let path = std::env::temp_dir().join(format!("curl-fields-{}", std::process::id()));
+    std::fs::write(&path, format!("X-Long: {}", "a".repeat(100_000))).unwrap();
+    let fields = format!("@{}", path.display());
+    let urls = format!("{url}[1-{COUNT}]");
+    let own = ["-Z", "--parallel-max", "100", "--http2-prior-knowledge"];
+    let show = ["-H", &fields, "-w", "%{exitcode} ", &urls];
+    let done = curl(&[&own[..], &show].concat());
+    std::fs::remove_file(&path).unwrap();
+    let text = String::from_utf8(done.stdout).unwrap();
+    assert_eq!(text, "0 ".repeat(COUNT));
+    peer.join().unwrap();
+}
+
 /// The server has its reply before the body, and reads nothing more.
 #[test]
 fn a_reply_ends_an_upload() {

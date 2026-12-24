@@ -862,7 +862,17 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         // The rest goes behind what the server has.
         let reply = c.send(b"SIZE", Some(file))?;
         offset = length(&reply).unwrap_or(0);
-        if offset >= all.len() as u64 && offset > 0 {
+        // Servers count the end of a line in a text as one byte or as two, so
+        // past the first one, no one knows where in this file that is.
+        let there = all.get(..offset as usize).unwrap_or(all);
+        if ascii && there.iter().any(|b| matches!(b, b'\r' | b'\n')) {
+            if opts.has("append") {
+                let text = "The size of a text does not tell where to resume";
+                return Err((36, text));
+            }
+            trace::info("The size of a text does not tell where to resume, starting over");
+            offset = 0;
+        } else if offset >= all.len() as u64 && offset > 0 {
             trace::info("File already completely uploaded");
             c.data = None;
             c.remember();

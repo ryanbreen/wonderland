@@ -481,6 +481,8 @@ pub struct Mux<S> {
     most: u32,
     /// The server takes no more streams.
     leaving: bool,
+    /// Some frames could not go out, so no later ones can either.
+    broken: Option<io::ErrorKind>,
     /// Frames in a row that moved no reply along.
     idle: usize,
 }
@@ -505,6 +507,7 @@ impl<S: Read + Write> Mux<S> {
             settled: false,
             most: STREAMS,
             leaving: false,
+            broken: None,
             idle: 0,
         }
     }
@@ -531,7 +534,7 @@ impl<S: Read + Write> Mux<S> {
     }
     /// Whether the server takes more requests, now or later.
     pub fn lasts(&self) -> bool {
-        !self.leaving && self.last < u32::MAX / 4
+        !self.leaving && self.broken.is_none() && self.last < u32::MAX / 4
     }
     /// Whether another request can go out now.
     pub fn open(&self) -> bool {
@@ -598,14 +601,19 @@ impl<S: Read + Write> Mux<S> {
             frame(&mut self.out, DATA, END, id, &[]);
         }
     }
-    /// Send all that waits.
+    /// Send all that waits. A failure is the end of the connection, which `turn`
+    /// tells too, once it took what the server said before.
     pub fn flush(&mut self) -> io::Result<()> {
         if self.out.is_empty() {
             return Ok(());
         }
-        let result = self.io.write_all(&self.out);
+        let result = match self.broken {
+            Some(kind) => Err(kind.into()),
+            None => self.io.write_all(&self.out).and_then(|()| self.io.flush()),
+        };
         self.out.clear();
-        result.and_then(|()| self.io.flush())
+        self.broken = result.as_ref().err().map(io::Error::kind);
+        result
     }
 
     /// Whether `read` has something to tell about a stream.
@@ -665,10 +673,15 @@ impl<S: Read + Write> Mux<S> {
     /// The result tells whether anything arrived.
     pub fn turn(&mut self) -> io::Result<bool> {
         // An answer to the server goes out before its next word is there.
-        self.flush()?;
+        if self.broken.is_none() {
+            self.flush()?;
+        }
         let result = self.arrive().and_then(|more| {
             self.frames()?;
-            Ok(more)
+            match self.broken {
+                Some(kind) if !more => Err(kind.into()),
+                _ => Ok(more),
+            }
         });
         if let Some(Fault::Protocol(reason)) = result.as_ref().err().and_then(Fault::of) {
             let mut payload = vec![0; 7];
@@ -862,15 +875,15 @@ impl<S: Read + Write> Mux<S> {
     }
     /// The server leaves, after the stream with this number.
     fn goodbye(&mut self, last: u32, code: u32) {
-        // An open stream goes on, unless the server says otherwise.
-        for (&id, stream) in self.streams.iter_mut().filter(|(_, s)| !s.over()) {
+        // The streams up to that one go on, whatever the code is: the server may
+        // have done what they ask, so no other try can take their place (section
+        // 6.8).
+        let later = self.streams.range_mut(last.saturating_add(1)..);
+        for (&id, stream) in later.filter(|(_, s)| !s.over()) {
             let fault = Fault::Stream(id, code);
-            if id > last && !stream.replied && !fault.older() {
-                stream.fault = Some(Lost::Fault(Fault::Refused(id)));
-            } else if id > last || code != 0 {
-                stream.fault = Some(Lost::Fault(fault));
-            }
-            stream.sent |= stream.fault.is_some();
+            let refused = !stream.replied && !fault.older();
+            let fault = if refused { Fault::Refused(id) } else { fault };
+            (stream.sent, stream.fault) = (true, Some(Lost::Fault(fault)));
         }
     }
     fn data(&mut self, id: u32, flags: u8, payload: &[u8]) -> Result<(), Fault> {

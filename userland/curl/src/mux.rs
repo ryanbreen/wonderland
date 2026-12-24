@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 use std::os::{fd::AsFd, unix::net::UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 /// The protocol of a connection.
@@ -66,11 +66,11 @@ impl Core {
             Self::Three(mux) => mux.open(),
         }
     }
-    /// The most streams at a time.
+    /// The most streams at a time, as far as the server allows them by now.
     fn most(&self) -> usize {
         match self {
             Self::Two(mux) => mux.most(),
-            Self::Three(_) => bu_http3::STREAMS,
+            Self::Three(mux) => mux.most(),
         }
     }
     fn retire(&mut self) {
@@ -178,7 +178,7 @@ impl State {
         let core = &mut self.core;
         self.lost.is_some()
             || match want {
-                Want::Open => core.open() || !core.lasts(),
+                Want::Open => core.open() && !core.waits() || !core.lasts(),
                 Want::Reply(id) => core.ready(id),
                 Want::Both(id) => core.ready(id) || core.room(id) != Some(0) && !core.waits(),
                 Want::Room(id) => match core.room(id) {
@@ -186,6 +186,18 @@ impl State {
                     None => true,
                 },
             }
+    }
+    /// Let the network have what this side made.
+    fn flush(&mut self) {
+        if self.lost.is_some() || self.ahead.is_some() {
+            return;
+        }
+        let result = self.core.flush();
+        // Over HTTP/2, the next turn has the error, as what the server said
+        // before that is still to be read.
+        if let (Err(error), Core::Three(_)) = (result, &self.core) {
+            self.lost = Some(error);
+        }
     }
 }
 
@@ -206,10 +218,16 @@ pub(crate) struct Hub {
     bell: Option<(UnixStream, UnixStream)>,
     /// The server said how many streams it takes.
     settled: AtomicBool,
-    trunks: Arc<Trunks>,
+    /// The list, which has the connection, and ends it with itself.
+    trunks: Weak<Trunks>,
 }
 impl Hub {
-    fn new(core: Core, socket: Connection, ahead: Option<Arc<Ahead>>, trunks: Arc<Trunks>) -> Self {
+    fn new(
+        core: Core,
+        socket: Connection,
+        ahead: Option<Arc<Ahead>>,
+        trunks: &Arc<Trunks>,
+    ) -> Self {
         let bell = || {
             let (ring, hear) = UnixStream::pair().ok()?;
             ring.set_nonblocking(true).ok()?;
@@ -231,7 +249,7 @@ impl Hub {
             socket: Last(socket),
             bell,
             settled,
-            trunks,
+            trunks: Arc::downgrade(trunks),
         }
     }
     /// Take what arrived, and wake everyone for whom something did. The result
@@ -339,7 +357,8 @@ impl Hub {
     fn pass(&self, state: &State) {
         if state.driven {
             // It may have more to wait for by now.
-            if state.core.wake().is_some() || self.socket.0.queued() {
+            let more = state.lost.is_some() || state.core.wake().is_some();
+            if more || self.socket.0.queued() {
                 self.ring();
             }
         } else if let Some((_, bell)) = state.waiting.values().next() {
@@ -360,7 +379,9 @@ impl Hub {
         }
         // No one may wait for the list with a connection in hand.
         drop(state);
-        self.trunks.tell();
+        if let Some(trunks) = self.trunks.upgrade() {
+            trunks.tell();
+        }
         held(&self.state)
     }
     /// Wait for the network.
@@ -369,7 +390,9 @@ impl Hub {
         let wake = wake.map(|wake| wake.saturating_duration_since(now));
         // Without a bell, no one tells that there is more to wait for.
         const LOOK: Duration = Duration::from_millis(10);
-        let look = (self.bell.is_none() && self.trunks.many.load(Relaxed)).then_some(LOOK);
+        let many = |trunks: Arc<Trunks>| trunks.many.load(Relaxed);
+        let many = self.bell.is_none() && self.trunks.upgrade().is_some_and(many);
+        let look = many.then_some(LOOK);
         let time = time.into_iter().chain(wake).chain(look).min();
         let bell = self.bell.as_ref().map(|(_, hear)| hear);
         if self.socket.0.stir(writes, bell.map(AsFd::as_fd), time)? {
@@ -383,14 +406,7 @@ impl Hub {
     fn now<T>(&self, act: impl FnOnce(&mut State) -> T) -> T {
         let mut state = held(&self.state);
         let result = act(&mut state);
-        if state.lost.is_none() && state.ahead.is_none() {
-            if let Err(error) = state.core.flush() {
-                // What the server said before that is still to be read.
-                if !matches!(state.core, Core::Two(_)) {
-                    state.lost = Some(error);
-                }
-            }
-        }
+        state.flush();
         self.socket.0.push();
         self.pass(&state);
         result
@@ -407,9 +423,13 @@ impl Hub {
     /// Whether another transfer can come, as far as this side can tell, and
     /// whether that is so while `users` are there.
     fn fits(&self, users: usize) -> (bool, bool) {
+        // A server that never stops sending may not hold the others up.
+        const TURNS: usize = 100;
         let mut state = held(&self.state);
-        if users == 0 {
-            while self.turn(&mut state) {}
+        for _ in 0..TURNS {
+            if users > 0 || !self.turn(&mut state) {
+                break;
+            }
         }
         let lasts = state.lost.is_none() && state.core.lasts();
         (lasts, lasts && users < state.core.most())
@@ -512,7 +532,8 @@ impl Handle {
                 // Nothing went out, so another connection can have it.
                 return Some(Err(h2::Fault::Refused(0).into()));
             }
-            let open = state.core.open();
+            // As with a part of a body, what went before is out first.
+            let open = state.core.open() && !state.core.waits();
             open.then(|| state.core.ask(request, (secure, body), &tell))
         })?;
         self.id = Some(id);
@@ -533,6 +554,7 @@ impl Handle {
                 let core = &mut state.core;
                 match core.room(id) {
                     _ if core.ready(id) || core.heard(id).1 => Some(Ok(false)),
+                    _ if state.lost.is_some() => None,
                     Some(0) => None,
                     Some(_) => (!core.waits()).then_some(Ok(true)),
                     None => Some(Ok(false)),
@@ -578,7 +600,8 @@ impl Handle {
         };
         let wants = self.hub.now(|state| {
             let core = &mut state.core;
-            core.room(id).map(|room| room > 0 && !core.waits())
+            let goes = state.lost.is_none() && !core.waits();
+            core.room(id).map(|room| room > 0 && goes)
         });
         match wants {
             // The server needs no more of it.
@@ -610,7 +633,12 @@ impl Handle {
         let view = self.view.view();
         view.until(own.or(Some(soon)));
         let want = Want::Room(id);
-        let look = |state: &mut State| state.stirs(want).then_some(Ok(()));
+        let look = |state: &mut State| {
+            // A connection that is lost takes nothing more, which is an error
+            // unless the server said that it needs no more.
+            let over = state.core.room(id).is_none();
+            (over || state.lost.is_none() && state.stirs(want)).then_some(Ok(()))
+        };
         match self.hub.until(&view, want, look) {
             Err(error) if error.kind() == io::ErrorKind::TimedOut && own.is_none() => {
                 (self.rest, self.cut) = (None, true);
@@ -680,20 +708,19 @@ impl BufRead for Handle {
                 Want::Reply(id)
             };
             let out = &mut self.out;
-            let got = self.hub.until(&self.view, want, |state| {
-                match state.core.read(id, out) {
-                    Ok(Got::Nothing) if body && state.stirs(want) => Some(Ok(Got::Nothing)),
-                    Ok(Got::Nothing) => None,
+            let got = self
+                .hub
+                .until(&self.view, want, |state| match state.core.read(id, out) {
+                    Ok(Got::Nothing) => {
+                        let feeds = body && state.lost.is_none() && state.stirs(want);
+                        feeds.then_some(Ok(Got::Nothing))
+                    }
                     Ok(got) => {
-                        if state.lost.is_none() && state.ahead.is_none() {
-                            // The next turn has the error.
-                            let _ = state.core.flush();
-                        }
+                        state.flush();
                         Some(Ok(got))
                     }
                     Err(error) => Some(Err(error)),
-                }
-            })?;
+                })?;
             if got == Got::End {
                 if self.rest.is_none() {
                     break;
@@ -712,7 +739,9 @@ impl BufRead for Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         self.quit();
-        self.hub.trunks.clone().release(self.trunk);
+        if let Some(trunks) = self.hub.trunks.upgrade() {
+            trunks.release(self.trunk);
+        }
     }
 }
 
@@ -859,7 +888,7 @@ impl Trunks {
         ahead: Option<Arc<Ahead>>,
         bound: bool,
     ) -> Handle {
-        let hub = Hub::new(core, socket.clone(), ahead, self.clone());
+        let hub = Hub::new(core, socket.clone(), ahead, self);
         let trunk = Trunk {
             place: place.clone(),
             id,
@@ -889,7 +918,8 @@ impl Trunks {
         self.news.notify_all();
     }
     /// A transfer leaves a connection, which stays for the next one unless it
-    /// takes no more.
+    /// takes no more. Until the server said how many streams it takes, others
+    /// wait for that, and no one is left to hear it.
     fn release(&self, id: u64) {
         const MOST: usize = 5;
         let mut gone = Vec::new();
@@ -897,7 +927,8 @@ impl Trunks {
         if let Some(at) = rows.open.iter().position(|trunk| trunk.id == id) {
             let mut trunk = rows.open.remove(at);
             trunk.users -= 1;
-            if trunk.users > 0 || trunk.hub.fits(1).0 {
+            let stays = || trunk.hub.settled.load(Relaxed) && trunk.hub.fits(1).0;
+            if trunk.users > 0 || stays() {
                 // The newest is last.
                 rows.open.push(trunk);
             } else {

@@ -268,6 +268,12 @@ fn an_endless_interim_reply_ends() {
 
 /// An FTP server with one file, which also stands for any listing.
 fn ftp(data: &'static [u8], sized: bool) -> String {
+    storing(data, sized).0
+}
+/// The same, with what it stores.
+fn storing(data: &'static [u8], sized: bool) -> (String, Log) {
+    let log = Log::default();
+    let stored = log.clone();
     let port = listen(move |stream| {
         let mut out = &stream;
         let mut data_port = None;
@@ -297,6 +303,14 @@ fn ftp(data: &'static [u8], sized: bool) -> String {
                     let _ = to.write_all(&data[start..]);
                     "226 done".into()
                 }
+                "STOR" | "APPE" => {
+                    let mut from = data_port.take().unwrap().accept().unwrap().0;
+                    let _ = out.write_all(b"150 go\r\n");
+                    let mut text = format!("{verb} ");
+                    from.read_to_string(&mut text).unwrap();
+                    stored.lock().unwrap().push(text);
+                    "226 done".into()
+                }
                 _ => "200 fine".to_owned(),
             };
             if out.write_all(format!("{answer}\r\n").as_bytes()).is_err() {
@@ -304,7 +318,30 @@ fn ftp(data: &'static [u8], sized: bool) -> String {
             }
         }
     });
-    format!("ftp://127.0.0.1:{port}")
+    (format!("ftp://127.0.0.1:{port}"), log)
+}
+
+/// The size of a text at a server can count each end of a line as one byte or
+/// as two. The original takes it for a place in the local file, and leaves out
+/// what is between the two.
+#[test]
+fn a_text_that_goes_on_has_all_its_lines() {
+    let dir = Dir::new("text");
+    dir.write("text", "A\nBC");
+    for (there, args, status, want) in [
+        (&b"A"[..], &[][..], 0, Some("APPE \r\nBC")),
+        (b"A\r\n", &[], 0, Some("STOR A\r\nBC")),
+        (b"A\n", &[], 0, Some("STOR A\r\nBC")),
+        (b"A\r\n", &["-a"], 36, None),
+    ] {
+        let (url, log) = storing(there, true);
+        let url = url + "/f";
+        let own = ["-B", "-C", "-", "-T", "text", &url];
+        let out = dir.curl(&[args, &own].concat());
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        let log = log.lock().unwrap();
+        assert_eq!(log.first().map(String::as_str), want);
+    }
 }
 /// A TFTP server whose file never ends.
 fn endless_tftp() -> String {

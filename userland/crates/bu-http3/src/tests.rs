@@ -551,3 +551,40 @@ fn a_goodbye_after_the_trailer() {
     assert_eq!(reply, b"HTTP/3 200 \r\n\r\nall");
     assert_eq!(own.trailer(), b"after: all\r\n");
 }
+
+/// A reader can meet a fault of the connection behind bytes that the last turn
+/// left alone. The other streams hear of it too.
+#[test]
+fn a_fault_that_a_reader_meets() {
+    let mut own = meet(|mut server| {
+        server.settle(&[]);
+        let stream = server.start().unwrap();
+        server.start().unwrap();
+        server.header(stream, &[(":status", "200")]);
+        // The stream ends inside of a frame.
+        server.end.connection.write(stream, b"\x00\x05par");
+        server.finish(stream);
+        server.linger();
+    })
+    .unwrap();
+    let mux = &mut own.mux;
+    let ids = [0, 1].map(|_| mux.ask(GET, false, |_| ()).unwrap());
+    assert_eq!(mux.most(), STREAMS);
+    while !mux.ready(ids[0]) {
+        mux.turn(Duration::from_millis(1)).unwrap();
+    }
+    let mut out = Vec::new();
+    let error = loop {
+        out.clear();
+        match mux.read(ids[0], &mut out) {
+            Ok(Got::Nothing) => mux.turn(Duration::from_millis(1)).map(drop).unwrap(),
+            Ok(_) => {}
+            Err(error) => break error,
+        }
+    };
+    let want = Some(Fault::Protocol(code::FRAME, "a frame that is cut off"));
+    assert_eq!(Fault::of(&error), want);
+    assert!(!mux.lasts() && mux.wake().is_some_and(|time| time <= Instant::now()));
+    let error = mux.turn(LONG).unwrap_err();
+    assert_eq!(Fault::of(&error), want);
+}
