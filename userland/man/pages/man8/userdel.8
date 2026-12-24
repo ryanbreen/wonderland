@@ -8,7 +8,7 @@ The live database requires root. Database and configuration files are limited to
 A protected system account or a foreign home remains protected even with force.
 .TP
 .B \-r, \-\-remove
-Remove the owned home and mail spool, once the account is gone. If the home is also that of another account, or has another account's home in it, userdel refuses and changes nothing. That holds for every name of the directory, also by a link or a bind mount. The original removes it. Every directory above the home must belong to root, and only root may be able to write to it. Otherwise userdel refuses too, where the original removes the home. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR.
+Remove the owned home and mail spool, once the account is gone. If the home is also that of another account, or has another account's home in it, userdel refuses and changes nothing. That holds for every name of the directory, also by a link or a bind mount. The original removes it. The root directory is never removed: with it as the home, by whatever name, the account goes and the exit status is 12. An empty home counts as missing. Every directory above the home must belong to root, and only root may be able to write to it. Otherwise userdel refuses too, where the original removes the home. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. If the mail spool is a link, only the link is removed, and only if the user owns what it leads to. Otherwise it stays, and the exit status is 12.
 .TP
 .B \-f, \-\-force
 Allow removal despite running processes.
@@ -28,4 +28,4 @@ One record for each change of the live accounts, and for each that fails. A miss
 .SH EXIT STATUS
 .TP
 .B 12
-The account is gone, but not all of its home or its mailbox, for example because the home is a mount point.
+The account is gone, but not all of its home or its mailbox, for example because the home is a mount point or the root directory.

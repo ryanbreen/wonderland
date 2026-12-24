@@ -19,4 +19,4 @@ mod store;
 mod way;
 pub use home::*;
 pub use store::*;
-pub use way::{exists, home_in_use, home_path, own_home};
+pub use way::{home_in_use, home_path, is_root, own_home, owner_of};

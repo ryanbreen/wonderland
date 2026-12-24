@@ -240,6 +240,31 @@ fn a_home_in_use_stays() {
     assert!(!home.exists());
 }
 
+/// The root directory stays, even if the account owns it. The account goes.
+#[test]
+fn the_root_directory_stays() {
+    let f = Fixture::new("root");
+    let uid = bu_sys::user_ids().1.max(1);
+    let owned = bu_sys::user_ids().1 == uid;
+    for home in ["", "/", "/home/.."] {
+        let rows = format!("a:x:{uid}:1000::{home}:/bin/bsh\nb:x:1:1000::/:/bin/bsh\n");
+        f.put("passwd", &rows);
+        f.put("shadow", "a:!:1::::::\nb:!:1::::::\n");
+        let done = f.cmd("userdel", &[b"-r", b"a"]);
+        if home.is_empty() {
+            done.unwrap();
+        } else {
+            let why = done.unwrap_err();
+            let said = why.ends_with(" is the root directory, not removing");
+            assert_eq!((said, exit_status("userdel", &why)), (owned, 12), "{why}");
+        }
+        assert!(
+            index(&Db::load(&f.0).unwrap().users, b"a").is_none(),
+            "{home}"
+        );
+    }
+}
+
 /// An edit that was made without the lock does not undo a later one.
 #[test]
 fn changed_ranges_are_refused() {

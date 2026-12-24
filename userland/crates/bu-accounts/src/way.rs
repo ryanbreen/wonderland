@@ -33,6 +33,8 @@ struct Way {
     below: Vec<Step>,
     /// Every directory on the way, also those that a link led away from.
     passed: Vec<Place>,
+    /// The owner of what is there, if it is no directory.
+    file: Option<u32>,
     /// Whether only the writer (root on the live system, or the unprivileged
     /// owner of an offline prefix) can change the way. Every directory and
     /// every link on it then belongs to the writer.
@@ -52,11 +54,16 @@ impl Way {
                 path: root.to_owned(),
             },
             below: vec![],
+            file: None,
             safe: true,
         })
     }
     fn end(&self) -> &Step {
         self.below.last().unwrap_or(&self.root)
+    }
+    /// Whether it ends at the root directory, whatever name led there.
+    fn at_root(&self) -> std::io::Result<bool> {
+        Ok(place(&self.end().dir)? == self.passed[0])
     }
     /// Go on to a directory. After an error, `passed` has what is on the way to it.
     fn walk(&mut self, to: &Path) -> std::io::Result<()> {
@@ -86,6 +93,10 @@ impl Way {
                 }
                 names.extend(steps(&target));
                 continue;
+            }
+            if names.is_empty() && !status.is_dir() {
+                self.file = Some(status.st_uid);
+                return Err(ErrorKind::NotADirectory.into());
             }
             let dir = entry.pin_directory_nofollow()?;
             let path = here.path.join(&name);
@@ -136,7 +147,7 @@ pub(crate) struct Home {
     /// The way to the directory that has it.
     way: Way,
     name: OsString,
-    /// The owner, for a link that of the directory that it leads to.
+    /// The owner, for a link that of what it leads to.
     pub uid: u32,
     pub is_dir: bool,
 }
@@ -155,8 +166,10 @@ impl Home {
             let status = entry.status()?;
             let uid = if status.is_symlink() {
                 let mut target = Way::new(root)?;
-                target.walk(home)?;
-                target.end().dir.metadata()?.uid()
+                match (target.walk(home), target.file) {
+                    (Err(_), Some(uid)) => uid,
+                    (found, _) => found.and_then(|()| target.end().dir.metadata())?.uid(),
+                }
             } else {
                 status.st_uid
             };
@@ -186,9 +199,18 @@ impl Home {
     }
 }
 
-/// Whether a path below the root leads to anything.
-pub fn exists(root: &Path, path: &Path) -> Result<bool> {
-    Ok(Home::find(root, path)?.is_some())
+/// The owner of what a path below the root leads to, if that is anything.
+pub fn owner_of(root: &Path, path: &Path) -> Result<Option<u32>> {
+    Ok(Home::find(root, path)?.map(|found| found.uid))
+}
+
+/// Whether a home is the root directory, by whatever name.
+pub fn is_root(root: &Path, home: &Path) -> Result<bool> {
+    let mut way = io(Way::new(root))?;
+    match way.walk(home) {
+        Err(why) if absent(&why) => Ok(false),
+        found => io(found.and_then(|()| way.at_root())),
+    }
 }
 
 /// The home of an account, if there is one. It is a directory that belongs to
@@ -206,11 +228,15 @@ pub fn own_home(root: &Path, home: &Path, uid: u32) -> Result<Option<PathBuf>> {
 /// Whether somebody else needs the directory of a home: it is the home of
 /// another account too, or the way to one leads through it, or one is in it.
 /// Names do not tell, because a link or a bind mount gives a directory another.
+/// The root directory is nobody's home in that sense: every way starts there.
 pub fn home_in_use(root: &Path, home: &Path, others: &[&Path]) -> Result<bool> {
     let mut own = io(Way::new(root))?;
     match own.walk(home) {
         Err(why) if absent(&why) => return Ok(false),
         found => io(found)?,
+    }
+    if io(own.at_root())? {
+        return Ok(false);
     }
     let own = &own.end().dir;
     let shared = io(place(own))?;

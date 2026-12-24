@@ -874,24 +874,54 @@ fn warning(tool: &str, pieces: &[&[u8]]) {
 pub(super) struct Removal {
     user: Vec<u8>,
     /// The home as the account has it, and its place if it exists.
-    home: (Vec<u8>, Option<PathBuf>),
-    mailbox: Option<PathBuf>,
+    home: (Vec<u8>, Option<Place>),
+    mailbox: Option<Place>,
 }
+/// The place of a file to remove, or why it stays though the account goes.
+type Place = std::result::Result<PathBuf, String>;
 impl Removal {
-    pub(super) fn find(root: &Path, user: &[u8], home: &[u8], uid: u32) -> Result<Self> {
+    pub(super) fn find(
+        tool: &str,
+        root: &Path,
+        user: &[u8],
+        home: &[u8],
+        uid: u32,
+    ) -> Result<Self> {
+        let foreign = |place: &Path| {
+            let user = String::from_utf8_lossy(user);
+            Err(format!("{} not owned by {user}{KEPT}", place.display()))
+        };
         let mut mailbox = None;
         let mail = [b"/var/mail/", user].concat();
-        if ac::exists(root, path(&mail))? {
+        if let Some(owner) = ac::owner_of(root, path(&mail))? {
             let place = ac::mailbox(root, path(user))?;
             let m = fs::symlink_metadata(&place).map_err(ioerr)?;
-            if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
+            mailbox = Some(if m.is_symlink() {
+                // Only the link goes. The original userdel wants the user to own
+                // what it leads to, and the original deluser does not.
+                match owner == uid || tool == "deluser" {
+                    true => Ok(place),
+                    false => foreign(&place),
+                }
+            } else if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
                 return Err("unsafe mail spool".into());
-            }
-            mailbox = Some(place);
+            } else {
+                Ok(place)
+            });
         }
+        let place = if home.is_empty() {
+            None
+        } else if ac::is_root(root, path(home))? {
+            Some(match fs::metadata(root).map_err(ioerr)?.uid() == uid {
+                true => Err(format!("{} is the root directory{KEPT}", root.display())),
+                false => foreign(root),
+            })
+        } else {
+            ac::own_home(root, path(home), uid)?.map(Ok)
+        };
         Ok(Self {
             user: user.to_vec(),
-            home: (home.to_vec(), ac::own_home(root, path(home), uid)?),
+            home: (home.to_vec(), place),
             mailbox,
         })
     }
@@ -903,15 +933,17 @@ impl Removal {
             Ok(())
         };
         let mail = match &self.mailbox {
-            Some(place) => {
+            Some(Ok(place)) => {
                 fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {e}"))
             }
+            Some(Err(why)) => Err(why.clone()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
         let (home, place) = &self.home;
         let home = match place {
-            Some(place) => ac::remove_home(place)
+            Some(Ok(place)) => ac::remove_home(place)
                 .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
+            Some(Err(why)) => Err(why.clone()),
             None => absent(b" home directory", home),
         };
         match (mail, home) {
@@ -922,6 +954,7 @@ impl Removal {
 }
 /// The account is gone, and some of its files are not.
 pub(super) const UNREMOVED: &str = "error removing ";
+pub(super) const KEPT: &str = ", not removing";
 
 /// Whether a home directory is another account's too, or has another's in it.
 pub(super) fn home_in_use(db: &Db, root: &Path, home: &[u8]) -> Result<bool> {
@@ -989,7 +1022,7 @@ pub(super) fn user(
             if home_in_use(db, root, &home)? {
                 return Err("shared home".into());
             }
-            files.removal = Some(Removal::find(root, user, &home, uid)?);
+            files.removal = Some(Removal::find(tool, root, user, &home, uid)?);
         }
         return Ok(files);
     }

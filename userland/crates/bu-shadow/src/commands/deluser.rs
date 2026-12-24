@@ -341,7 +341,7 @@ fn delete_user(
     if edit::home_in_use(db, root, &home)? {
         return refuse(FAILED, "another user has a home in the same directory");
     }
-    Ok(Some(edit::Removal::find(root, user, &home, uid)?))
+    Ok(Some(edit::Removal::find("deluser", root, user, &home, uid)?))
 }
 
 fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {

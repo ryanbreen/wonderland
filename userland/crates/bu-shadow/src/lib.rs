@@ -359,7 +359,7 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         "-Z requires SELinux enabled kernel" | "homedir must be an absolute path" => 3,
         "no options" => 2,
         edit::UNCHANGED_OWNER => 12,
-        _ if error.starts_with(edit::UNREMOVED) => 12,
+        _ if error.starts_with(edit::UNREMOVED) || error.contains(edit::KEPT) => 12,
         _ if error.starts_with("options -")
             || error.contains(" flag is only allowed with the -")
             || error.contains(", you cannot use the flags -")

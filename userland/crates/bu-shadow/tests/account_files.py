@@ -226,6 +226,60 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         subprocess.run(["umount", home], check=True)
     assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
 
+    # The root directory is never removed, but no account stays for it, neither one
+    # that has it as its home nor one with a home of its own beside such an account.
+    # An empty home is none. What userdel says and its status are the original's.
+    accounts = root / "etc/passwd"
+
+    def gone(user):
+        return not any(line.startswith(user + b":") for line in accounts.read_bytes().splitlines())
+
+    os.symlink("/", root / "top")
+    run("useradd", "-u", "1401", "-d", "/", "slash")
+    run("useradd", "-u", "1402", "empty")
+    run("usermod", "-d", "", "empty")
+    for tool, option, status in (("userdel", "-r", 12), ("deluser", "--remove-home", 82)):
+        run("useradd", "-m", "-u", "1403", "plain")
+        run(tool, option, "plain")
+        assert gone(b"plain") and not (root / "home/plain").exists() and not (root / "var/mail/plain").exists()
+        for home in (b"/", b"//", b"/home/..", b"/top", b""):
+            run("useradd", "-u", "1404", "svc")
+            accounts.write_bytes(accounts.read_bytes().replace(b":/home/svc:", b":%s:" % home))
+            if home:
+                run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
+            else:
+                run(tool, option, "svc", says=b"svc home directory (%s/) not found" % bytes(root))
+            assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
+
+    # A mailbox that is a link goes, and what it leads to stays. If that is not the
+    # user's, the link stays with userdel, as in the original. A link that leads to
+    # nothing is no mailbox.
+    box = root / "var/mail/linked"
+    for tool, option in (("userdel", "-r"), ("deluser", "--remove-home")):
+        for owner, name in ((1405, "letters"), (0, "letters"), (1405, "folder"), (0, "nothing")):
+            run("useradd", "-m", "-u", "1405", "linked")
+            box.unlink()
+            os.symlink(f"/{name}", box)
+            if name == "folder":
+                (root / name).mkdir(exist_ok=True)
+                os.chown(root / name, owner, 0)
+            elif name == "letters":
+                put(name, b"mail", owner=(owner, 0))
+            stays = tool == "userdel" and name == "letters" and owner == 0
+            says = b"not owned by linked" if stays else b"mail spool" if name == "nothing" else b""
+            run(tool, option, "linked", status=12 if stays else 0, says=says)
+            assert os.path.lexists(box) == (stays or name == "nothing"), (tool, owner, name)
+            assert gone(b"linked") and not (root / "home/linked").exists()
+            assert name == "nothing" or (root / name).exists()
+            box.unlink(missing_ok=True)
+
+    # A home that is a link to a file is no missing home.
+    run("useradd", "-u", "1406", "-d", "/pointer", "pointer")
+    put("letters", b"mail", owner=(1406, 0))
+    os.symlink("letters", root / "pointer")
+    run("userdel", "-r", "pointer", status=1, says=b"home is not a directory")
+    run("usermod", "-u", "1407", "pointer", status=12, says=b"/pointer: not a directory")
+
     # The options for the group exclude each other for a system user too.
     for group in ("--gid", "--ingroup"):
         run("adduser", "--system", "--group", group, "8", "svc", status=53, says=b"mutually exclusive")
