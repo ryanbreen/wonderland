@@ -1,6 +1,7 @@
 //! The connection of a transfer: to the server or through proxies, over
 //! TCP or a Unix socket, and with TLS or without.
 use super::*;
+use crate::ahead::{self, Ahead};
 use crate::door::{self, Door, Handshake};
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
@@ -143,7 +144,7 @@ impl Duplex {
 #[derive(Clone)]
 pub(crate) struct Connection {
     socket: Rc<Socket>,
-    deadline: Rc<Cell<Option<Instant>>>,
+    pub(crate) deadline: Rc<Cell<Option<Instant>>>,
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Rc<RefCell<Option<Duplex>>>,
     floor: Rc<Cell<Option<Floor>>>,
@@ -851,8 +852,8 @@ fn tunnel(
         let read = io::copy(&mut rest, &mut io::sink()).map_err(transport)?;
         return Ok(Answer::Login((read <= most).then_some(stream)));
     }
-    trace::info("CONNECT phase completed");
     if (200..300).contains(&reply.status) {
+        trace::info("CONNECT phase completed");
         trace::info(&format!("CONNECT tunnel established, response {status}"));
         return Ok(Answer::Open(stream, head));
     }
@@ -900,6 +901,11 @@ pub(crate) struct Reached {
     pub(crate) bound: bool,
 }
 
+/// How long a connection can take, until the server is ready for the transfer.
+pub(crate) fn patience(opts: &Options) -> Result<Duration> {
+    Ok(duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300)))
+}
+
 /// Connect to a server, and give its name too. The headers of a proxy that
 /// opens a tunnel go to `headers`. The report counts a connection that opened,
 /// even if what comes next fails. The time limit for connecting stays until
@@ -915,7 +921,7 @@ pub(crate) fn reach(
     headers: &mut Vec<u8>,
     info: &mut Report,
 ) -> Result<Reached> {
-    let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
+    let timeout = patience(opts)?;
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
     if let Some(connection) = local(opts, end, info) {
@@ -987,15 +993,16 @@ pub(crate) fn reach(
                 } else {
                     &[b"http/1.1"]
                 };
-                info.unverified.1 = opts.has("proxy-insecure");
                 let peer = tls::Peer {
                     side: tls::Side::Proxy,
                     inner: false,
                     own: true,
-                    host: &proxy.host,
+                    server: (&proxy.host, proxy.port),
                     protocols,
+                    sessions: &shared.sessions,
+                    only: None,
                 };
-                let tls = tls::secure(opts, &peer, wire)?;
+                let tls = tls::secure(opts, &peer, wire, info)?;
                 two = tls.protocol() == Some(b"h2");
                 wire = Box::new(tls);
             }
@@ -1093,7 +1100,7 @@ pub(crate) struct Place {
     /// and so takes those for any server.
     server: Option<(Vec<u8>, u16, Vec<u8>, bool)>,
     /// Whether the server is the one of the user, and not one that a redirect
-    /// names, where --cert makes that a difference.
+    /// names, where --cert or --tlsuser makes that a difference.
     own: bool,
     /// The options that shape a connection, as the ones after --next can
     /// differ.
@@ -1109,6 +1116,7 @@ const SHAPE: &[&str] = &[
     "cert-status",
     "cert-type",
     "ciphers",
+    "crlfile",
     "curves",
     "http1.0",
     "http1.1",
@@ -1120,25 +1128,32 @@ const SHAPE: &[&str] = &[
     "key",
     "key-type",
     "local-port",
+    "pass",
     "pinnedpubkey",
     "proxy-cacert",
     "proxy-capath",
     "proxy-cert",
     "proxy-cert-type",
     "proxy-ciphers",
+    "proxy-crlfile",
     "proxy-header",
     "proxy-http2",
     "proxy-insecure",
     "proxy-key",
     "proxy-key-type",
+    "proxy-pass",
     "proxy-pinnedpubkey",
     "proxy-tls13-ciphers",
+    "proxy-tlspassword",
+    "proxy-tlsuser",
     "resolve",
     "sigalgs",
     "socks5-basic",
     "tcp-nodelay",
     "tls-max",
     "tls13-ciphers",
+    "tlspassword",
+    "tlsuser",
     "tlsv1",
     "tlsv1.0",
     "tlsv1.1",
@@ -1180,7 +1195,7 @@ impl Place {
         Ok(Self {
             path,
             server,
-            own: own || opts.get("cert").is_none(),
+            own: own || opts.get("cert").is_none() && opts.get("tlsuser").is_none(),
             shape,
         })
     }
@@ -1219,6 +1234,8 @@ pub(crate) struct Line {
     pub(crate) login: Handshake,
     pub(crate) entry: Handshake,
     pub(crate) owner: Option<door::Owner>,
+    /// The handshake waits for the first request.
+    ahead: Option<Rc<Ahead>>,
 }
 
 /// The body of a request, and how it goes out.
@@ -1265,19 +1282,35 @@ impl Line {
         } = reached?;
         introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
+        let mut ahead = None;
         let (wire, two): (Wire, bool) = if secure {
-            info.unverified.0 = opts.has("insecure");
             let peer = tls::Peer {
                 side: tls::Side::Server,
                 inner: place.path.proxies.iter().any(|proxy| proxy.secure),
                 own: place.own,
-                host: &url.host,
+                server: (&url.host, url.port),
                 protocols: speech.protocols(opts),
+                sessions: &shared.sessions,
+                only: None,
             };
-            let tls = tls::secure(opts, &peer, wire)?;
-            info.secure += info.hop.elapsed();
-            let two = tls.protocol() == Some(b"h2");
-            (Box::new(tls), two)
+            let session = tls::recall(opts, &peer);
+            let fits = |session: &Box<_>| {
+                place.path.proxies.is_empty() && ahead::fits(opts, &peer, session)
+            };
+            match session {
+                Some(session) if fits(&session) => {
+                    let two = session.protocol() == Some(b"h2");
+                    let (wire, waits) = ahead::wait(opts, &peer, session, wire)?;
+                    ahead = Some(waits);
+                    (wire, two)
+                }
+                session => {
+                    let tls = tls::resume(opts, &peer, session, wire, info)?;
+                    info.secure += info.hop.elapsed();
+                    let two = tls.protocol() == Some(b"h2");
+                    (Box::new(tls), two)
+                }
+            }
         } else {
             let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
             (wire, two || proxied)
@@ -1312,6 +1345,7 @@ impl Line {
             login: Handshake::default(),
             entry: Handshake::default(),
             owner: None,
+            ahead,
         })
     }
     /// The two ends of the connection, the server's first.
@@ -1348,12 +1382,31 @@ impl Line {
     pub(crate) fn old(&self) -> bool {
         matches!(self.talk, Talk::One(_))
     }
-    /// Send a request and read the header of its reply. `head` tells that the
-    /// reply has no body, and `ancient` that it can lack a header too.
+    /// Send a request and read the header of its reply. `shape` tells that the
+    /// reply has no body, and that it can lack a header too.
     pub(crate) fn exchange(
         &mut self,
         request: &[u8],
         load: Option<Load>,
+        shape: (bool, bool),
+        limits: (Option<u64>, Option<Instant>),
+        headers: &mut Vec<u8>,
+        info: &mut Report,
+    ) -> std::result::Result<Response, (Again, Error)> {
+        let ahead = self.ahead.take();
+        let own = ahead.as_deref();
+        let reply = self.trade(request, load, own, shape, limits, headers, info);
+        if let Some(ahead) = ahead {
+            ahead.report(info).map_err(|error| (Again::No, error))?;
+        }
+        reply
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn trade(
+        &mut self,
+        request: &[u8],
+        load: Option<Load>,
+        ahead: Option<&Ahead>,
         (head, ancient): (bool, bool),
         (rate, deadline): (Option<u64>, Option<Instant>),
         headers: &mut Vec<u8>,
@@ -1371,9 +1424,14 @@ impl Line {
             Talk::One(input) => {
                 let stream = input.get_mut();
                 stream.write_all(request).map_err(sent)?;
-                stream.flush().map_err(sent)?;
-                trace::asked(request);
+                // The start of a body goes with the request.
+                let full = |load: &Load| !load.bytes.is_empty() || load.chunked;
+                let along = load.filter(|load| load.patience.is_none() && full(load));
+                let mut lead = Some((ahead, request));
                 info.asked += request.len() as u64;
+                if ahead.is_none() || along.is_none() {
+                    show(stream, &mut lead).map_err(sent)?;
+                }
                 let mut agreed = true;
                 // The start of the reply, as far as it came with an answer to
                 // the question whether to send the body.
@@ -1406,8 +1464,19 @@ impl Line {
                     Some(load) if !load.bytes.is_empty() || load.chunked => {
                         let before = info.uploaded;
                         let mut pace = Pace::new(rate, deadline);
-                        let whole =
-                            upload(input, &self.connection, load, &mut pace, &mut early, info)?;
+                        // The handshake does not wait for the rate.
+                        if let Some(ahead) = ahead {
+                            ahead.limit(&mut pace);
+                        }
+                        let whole = upload(
+                            input,
+                            &self.connection,
+                            load,
+                            lead,
+                            &mut pace,
+                            &mut early,
+                            info,
+                        )?;
                         let count = info.uploaded - before;
                         if whole {
                             trace::info(&format!("upload completely sent off: {count} bytes"));
@@ -1459,19 +1528,35 @@ impl Line {
                 if trace::on() {
                     stream(request, self.secure, &info.effective, 2 * self.count - 1);
                 }
-                let mut sends = two.ask(request, self.secure, body.is_some());
                 let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", "HTTP/2", 1);
-                trace::asked(shown.as_bytes());
                 info.asked += shown.len() as u64;
+                if let Some(ahead) = ahead {
+                    ahead.say(shown.clone().into_bytes());
+                    if body.is_none() {
+                        ahead.go();
+                    }
+                }
+                let mut sends = two.ask(request, self.secure, body.is_some());
+                if ahead.is_none() {
+                    trace::asked(shown.as_bytes());
+                }
                 if let Some(body) = body {
-                    sends = sends.and_then(|()| two.send(body, Pace::new(rate, deadline)));
-                    if sends.is_ok() && !body.is_empty() {
-                        trace::sent(body);
+                    let mut pace = Pace::new(rate, deadline);
+                    if let Some(ahead) = ahead {
+                        ahead.limit(&mut pace);
+                    }
+                    sends = sends.and_then(|()| two.send(body, pace));
+                    match ahead.filter(|ahead| ahead.waits()) {
+                        // The next read lets it go.
+                        Some(ahead) => {
+                            ahead.add(body);
+                            ahead.go();
+                        }
+                        None if ahead.is_some_and(Ahead::failed) => {}
+                        None => ahead::loaded(body, sends.is_ok()),
                     }
                     meter::sent(body.len());
                     info.uploaded += body.len() as u64;
-                    let count = body.len();
-                    trace::info(&format!("upload completely sent off: {count} bytes"));
                 } else {
                     trace::info("Request completely sent off");
                 }
@@ -1538,12 +1623,26 @@ impl Line {
         }
     }
 }
+/// See to it that a request is out, and show it, once.
+fn show(stream: &mut Wire, lead: &mut Option<(Option<&Ahead>, &[u8])>) -> io::Result<()> {
+    let Some((ahead, request)) = lead.take() else {
+        return Ok(());
+    };
+    if let Some(ahead) = ahead {
+        ahead.go();
+    }
+    stream.flush()?;
+    trace::asked(request);
+    Ok(())
+}
 /// Send a body over HTTP/1.1, and tell whether all of it went out. As in the
-/// reference, a reply that is no success ends it.
+/// reference, a reply that is no success ends it. `lead` has the request, if it
+/// goes with the start of the body.
 fn upload(
     input: &mut BufReader<Wire>,
     connection: &Connection,
     load: Load,
+    mut lead: Option<(Option<&Ahead>, &[u8])>,
     pace: &mut Pace,
     early: &mut Vec<u8>,
     info: &mut Report,
@@ -1607,6 +1706,7 @@ fn upload(
                 }
             }
         }
+        show(input.get_mut(), &mut lead).map_err(|e| (Again::Silent, sending(e)))?;
         if gone > 0 {
             trace::sent(&wire[..gone]);
         }
@@ -1794,12 +1894,9 @@ pub(crate) fn failure(error: io::Error) -> Error {
         };
         return message(code, fault.to_string());
     }
-    match Fault::of(&error) {
-        Some(fault) => message(56, format!("TLS: {fault}")),
-        None => match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
-            Some(slow) => message(28, slow.to_string()),
-            None => transport(error),
-        },
+    match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
+        Some(slow) => message(28, slow.to_string()),
+        None => transport(error),
     }
 }
 /// The error of an exchange over HTTP/2 without a reply. Only the server's own

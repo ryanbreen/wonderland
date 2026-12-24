@@ -1,0 +1,20 @@
+000 SSL certificate revocation reason: keyCompromise (1)
+000 SSL server certificate status verification FAILED
+000 Invalid OCSP response status: trylater (3)
+000 Could not find certificate ID in OCSP response
+000 OCSP response has expired
+000 OCSP response verification failed
+000 Invalid OCSP response
+000 No OCSP response received
+connection 9, TLS 1.2, ALPN http/1.1, request 1
+GET /last HTTP/1.1
+Host: {loopback}:29439
+Accept: */*
+
+200 
+connection 10, TLS 1.2, ALPN http/1.1, session taken up, 0 bytes ahead, request 1
+GET /last HTTP/1.1
+Host: {loopback}:29439
+Accept: */*
+
+200 

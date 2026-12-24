@@ -551,18 +551,19 @@ logoutd	-R	-R:,--root: -h,--help
 #witness	ntpd	-c	minsane	-q	-c	sane.conf
 #witness	ntpd	-g	ignored	-qg	-c	full.conf
 #witness	ntpd	-n	foreground	-n	-c	full.conf
-#witness	curl	--max-filesize	site-max-size	--no-progress-meter	-A	t	--max-filesize	5	http://127.0.0.1:49416/files/abcdef
-#witness	curl	--proto-redir	site-proto-redir	--no-progress-meter	-A	t	-L	--proto-redir	=https	http://127.0.0.1:49416/hop
-#witness	curl	--disallow-username-in-url	site-no-user	--no-progress-meter	-A	t	--disallow-username-in-url	http://u@127.0.0.1:49416/files/a
-#witness	curl	--cert-status	web-status	--no-progress-meter	-A	t	-k	--cert-status	https://127.0.0.1:49433/a
-#witness	curl	--remove-on-error	site-short	--no-progress-meter	-A	t	--remove-on-error	-o	f	http://127.0.0.1:49416/short
-#witness	curl	--retry-connrefused	refused-retry	--no-progress-meter	-A	t	--retry	1	--retry-delay	1	--retry-connrefused	http://127.0.0.1:49380/
-#witness	curl	--fail-early	site-fail-early	--no-progress-meter	-A	t	--fail-early	-f	http://127.0.0.1:49416/none	http://127.0.0.1:49416/files/a
+#witness	curl	--max-filesize	site-max-size	--no-progress-meter	-A	t	--max-filesize	5	http://127.0.0.1:29416/files/abcdef
+#witness	curl	--proto-redir	site-proto-redir	--no-progress-meter	-A	t	-L	--proto-redir	=https	http://127.0.0.1:29416/hop
+#witness	curl	--disallow-username-in-url	site-no-user	--no-progress-meter	-A	t	--disallow-username-in-url	http://u@127.0.0.1:29416/files/a
+#witness	curl	--cert-status	web-status	--no-progress-meter	-A	t	-k	--cert-status	https://127.0.0.1:29433/a
+#witness	curl	--remove-on-error	site-short	--no-progress-meter	-A	t	--remove-on-error	-o	f	http://127.0.0.1:29416/short
+#witness	curl	--retry-connrefused	refused-retry	--no-progress-meter	-A	t	--retry	1	--retry-delay	1	--retry-connrefused	http://127.0.0.1:29380/
+#witness	curl	--fail-early	site-fail-early	--no-progress-meter	-A	t	--fail-early	-f	http://127.0.0.1:29416/none	http://127.0.0.1:29416/files/a
 #witness	curl	--unix-socket	unix-absent	-s	--unix-socket	none.sock	http://localhost/
 #witness	curl	--abstract-unix-socket	abstract-absent	-s	--abstract-unix-socket	none	http://localhost/
-#witness	curl	-6	only-ipv6	-s	-6	http://127.0.0.1:49380/
-#witness	curl	--proxy-capath	web-proxy-unknown	-sk	--proxy-cacert	other.pem	--proxy-capath	certs	-w	%{http_connect}\n	-x	https://h.test:49433	--resolve	h.test:49433:127.0.0.1	http://h.test/a
-#witness	curl	--proxy-pinnedpubkey	web-proxy-pin	-sS	--proxy-insecure	--proxy-pinnedpubkey	sha256//x	-x	https://127.0.0.1:49433	http://h.test/a
+#witness	curl	-6	only-ipv6	-s	-6	http://127.0.0.1:29380/
+#witness	curl	--proxy-capath	web-proxy-unknown	-sk	--proxy-cacert	other.pem	--proxy-capath	certs	-w	%{http_connect}\n	-x	https://h.test:29433	--resolve	h.test:29433:127.0.0.1	http://h.test/a
+#witness	curl	--proxy-pinnedpubkey	web-proxy-pin	-sS	--proxy-insecure	--proxy-pinnedpubkey	sha256//x	-x	https://127.0.0.1:29433	http://h.test/a
+#witness	curl	--tls-earlydata	web-ahead	-sSk	-A	t	--tls-earlydata	-w	%{tls_earlydata} %{num_connects}\n	--http1.1	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version

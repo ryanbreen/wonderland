@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "junk.pem", "kind": "file", "text": "no certificate\n"},
+    {"path": "empty", "kind": "directory"}
+  ]
+}

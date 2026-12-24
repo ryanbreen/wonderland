@@ -189,8 +189,7 @@ impl Talk {
             flags: 0,
         };
         if secure {
-            talk.protect(opts, &url.host)?;
-            this.info.unverified.0 = opts.has("insecure");
+            talk.protect(this, url)?;
             this.info.secure = this.info.start.elapsed();
         }
         talk.settle(this);
@@ -224,18 +223,17 @@ impl Talk {
     }
     /// Turn to TLS. Bytes that came before it are not under its protection, so
     /// the server must not have sent any after it agreed.
-    pub(crate) fn upgrade(&mut self, this: &mut Try, host: &[u8]) -> Result<()> {
-        self.protect(this.opts, host).inspect_err(|error| {
+    pub(crate) fn upgrade(&mut self, this: &mut Try, url: &Url) -> Result<()> {
+        self.protect(this, url).inspect_err(|error| {
             if *error != WEIRD && *error != TIME {
                 trace::info(error.1);
             }
         })?;
-        this.info.unverified.0 = this.opts.has("insecure");
         this.info.secure = this.info.start.elapsed();
         self.greet();
         Ok(())
     }
-    fn protect(&mut self, opts: &Options, host: &[u8]) -> Result<()> {
+    fn protect(&mut self, this: &mut Try, url: &Url) -> Result<()> {
         if self.at < self.ahead.len() {
             return Err(WEIRD);
         }
@@ -248,11 +246,13 @@ impl Talk {
             inner: proxies.any(|proxy| proxy.secure),
             // No redirect leads here.
             own: true,
-            host,
+            server: (&url.host, url.port),
             // TLS names no protocol for these.
             protocols: &[],
+            sessions: &this.shared.sessions,
+            only: None,
         };
-        let client = tls::secure(opts, &peer, wire)?;
+        let client = tls::secure(this.opts, &peer, wire, this.info)?;
         self.wire = Some(Box::new(client));
         self.secure = true;
         Ok(())

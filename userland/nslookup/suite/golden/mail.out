@@ -1,5 +1,5 @@
 Server:		{loopback}
-Address:	{loopback}#49354
+Address:	{loopback}#29354
 
 .	mail exchanger = 5 .
 

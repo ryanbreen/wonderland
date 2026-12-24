@@ -1,0 +1,4 @@
+ERROR: Cannot open directory gone.
+ERROR: Failed to open cert gone.pem: (-64).
+ERROR: The certificate of ‘127.0.0.1’ is not trusted.
+ERROR: The certificate of ‘127.0.0.1’ doesn't have a known issuer.

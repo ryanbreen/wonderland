@@ -4,9 +4,11 @@ use super::{message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
 
 /// What this curl transfers with. IPFS goes through a gateway over HTTP.
-pub(crate) const SCHEMES: [&str; 7] = ["file", "ftp", "http", "https", "smtp", "smtps", "tftp"];
+pub(crate) const SCHEMES: [&str; 8] = [
+    "file", "ftp", "ftps", "http", "https", "smtp", "smtps", "tftp",
+];
 /// The protocols whose URLs are read as ftp:// ones with a port of their own.
-const PORTS: [(&str, u16); 3] = [("smtp", 25), ("smtps", 465), ("tftp", 69)];
+const PORTS: [(&str, u16); 4] = [("ftps", 990), ("smtp", 25), ("smtps", 465), ("tftp", 69)];
 /// The names of servers that tell their protocol.
 const GUESSES: [&str; 2] = ["ftp", "smtp"];
 

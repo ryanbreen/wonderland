@@ -542,8 +542,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let mode = self.mode;
         let mut url = self.url.clone();
         let plain = url.clone();
-        if opt.secured(&mut url) {
-            self.job.secure(&plain, &url);
+        if self.job.secured(&mut url) {
             opt.say(format_args!(
                 "URL transformed to HTTPS due to an HSTS policy\n"
             ));
@@ -1075,7 +1074,7 @@ impl<'a> Fetch<'_, '_, 'a> {
     /// These replies need not describe the document (RFC 9110 sections 15.4.5
     /// and 15.5.17). `kind` is what the caller knows. Otherwise a suffix such
     /// as `.html` decides. For a name such as `about`, ask the server if the
-    /// file has links to follow.
+    /// file has links to follow, but not with -nc.
     fn reread(&mut self, kind: Option<Kind>) -> Result<()> {
         let opt = self.opt;
         if self.want.rules {
@@ -1122,6 +1121,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         };
         self.links = match kind {
             Some(kind) => scan(kind)?,
+            // As in GNU wget, -nc asks no one about a file that is here.
+            None if opt.no_clobber && !ours => None,
             // Do not ask about a file without links.
             None if scan(Kind::Html)?.is_none() && scan(Kind::Css)?.is_none() => None,
             None => {
@@ -1164,6 +1165,7 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn header(&mut self, verb: &[u8]) -> Result<(Response, Url)> {
         let mut url = self.url.clone();
         for _ in 0..=self.opt.redirects.unwrap_or(20) {
+            self.job.secured(&mut url);
             let ask = Ask {
                 verb,
                 ..Ask::default()

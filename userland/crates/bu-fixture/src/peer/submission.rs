@@ -42,7 +42,7 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
                 cwd = true;
                 out.write_all(b"250 Changed\r\n")?;
             }
-            b"CWD archive" if port == 49364 => {
+            b"CWD archive" if port == 29364 => {
                 cwd = true;
                 out.write_all(b"250 Changed\r\n")?;
             }
@@ -51,7 +51,7 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
                 out.write_all(b"200 OK\r\n")?;
             }
             b"PASV" | b"EPSV" if cwd && count < 6 => {
-                let p = 49369 + count as u16;
+                let p = 29369 + count as u16;
                 data = Some(TcpListener::bind((Ipv4Addr::LOCALHOST, p))?);
                 if cmd == b"EPSV" {
                     write!(out, "229 Passive (|||{p}|)\r\n")?;
@@ -62,8 +62,8 @@ pub(super) fn ftp(stream: TcpStream, port: u16) -> io::Result<()> {
             }
             b"QUIT" => {
                 check(match port {
-                    49363 => count == 6,
-                    49364 => cwd,
+                    29363 => count == 6,
+                    29364 => cwd,
                     _ => true,
                 })?;
                 return out.write_all(b"221 Goodbye\r\n");
@@ -156,7 +156,7 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
     }
     recipients.sort();
     let mut expected = vec![b"rcpt to:<one@example.invalid>".to_vec()];
-    if port == 49366 {
+    if port == 29366 {
         expected.insert(0, b"rcpt to:<hidden@example.invalid>".to_vec());
         expected.push(b"rcpt to:<two@example.invalid>".to_vec());
     }
@@ -175,7 +175,7 @@ pub(super) fn smtp(stream: TcpStream, port: u16) -> io::Result<()> {
         subject |= header == b"Subject: test";
     }
     check(subject && read(&mut input)? == b"..text")?;
-    if port != 49368 {
+    if port != 29368 {
         check(read(&mut input)? == b".." && read(&mut input)? == b"after")?;
     }
     check(read(&mut input)? == b".")?;

@@ -4,7 +4,7 @@ GET /object HTTP/2
 :scheme: https
 :authority: other.test
 :path: /object
-authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-date, Signature=17a18131cfcd9ceb6b7cb4f2425c7dbc633b6d8b286641f0128d6798d1ea9734
+authorization: AWS4-HMAC-SHA256 Credential=key/20250102/us-east-1/es/aws4_request, SignedHeaders=host;x-amz-date, Signature=697025a116130386ef2c8c9485a83ec30dd996c026f7a1470e025fcd8e3c7440
 accept: */*
 x-amz-date: 20250102T030405Z
 

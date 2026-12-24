@@ -65,8 +65,14 @@ pub(crate) struct Report {
     pub(crate) elsewhere: Option<Vec<u8>>,
     pub(crate) url: Option<Url>,
     pub(crate) proxied: bool,
-    /// Whether no one vouches for the server, and for an HTTPS proxy.
-    pub(crate) unverified: (bool, bool),
+    /// What is wrong with the certificate of the server, and with that of an
+    /// HTTPS proxy: numbers of verify(1ssl), of which 0 is that all is well.
+    pub(crate) verdicts: (u8, u8),
+    /// The certificates that came with the last one.
+    pub(crate) certificates: Vec<Vec<u8>>,
+    /// The bytes that the server took ahead of the handshake. Those that it
+    /// refused count below 0.
+    pub(crate) early: i64,
     pub(crate) file: Option<Vec<u8>>,
     /// The directory of an FTP server after the login.
     pub(crate) entry: Option<Vec<u8>>,
@@ -125,7 +131,9 @@ impl Report {
             elsewhere: None,
             url: None,
             proxied: false,
-            unverified: (false, false),
+            verdicts: (0, 0),
+            certificates: Vec::new(),
+            early: 0,
             file: None,
             entry: None,
             ended: false,
@@ -271,7 +279,7 @@ impl Report {
             Number((bytes as f64 / seconds) as i64)
         };
         Some(match name {
-            "certs" => Text(Some(Vec::new())),
+            "certs" => Text(Some(super::shown::certificates(self))),
             "conn_id" => self.connection.map_or(Number(-1), size),
             "content_type" => Text(self.content_type.clone()),
             "errormsg" => Text(self.failure.map(|(_, text)| text.into())),
@@ -284,12 +292,12 @@ impl Report {
             "local_ip" => text(&self.local.0),
             "local_port" => size(self.local.1.into()),
             "method" => text(&self.method),
-            "num_certs" | "tls_earlydata" => Number(0),
+            "num_certs" => size(self.certificates.len() as u64),
             "num_connects" => size(self.connects as u64),
             "num_headers" => size(self.fields().count() as u64),
             "num_redirects" => size(self.hops),
             "num_retries" => size(self.retries),
-            "proxy_ssl_verify_result" => Number(self.unverified.1.into()),
+            "proxy_ssl_verify_result" => Number(self.verdicts.1.into()),
             "proxy_used" => size(self.proxied.into()),
             "redirect_url" => Text(self.elsewhere.clone()),
             "referer" => Text(self.referer.clone()),
@@ -302,9 +310,7 @@ impl Report {
             "size_upload" => size(self.uploaded),
             "speed_download" => speed(self.size),
             "speed_upload" => speed(self.uploaded),
-            // -k takes any certificate without a look, so why it is wrong
-            // stays unknown.
-            "ssl_verify_result" => Number(self.unverified.0.into()),
+            "ssl_verify_result" => Number(self.verdicts.0.into()),
             "time_appconnect" => Time(self.secure),
             "time_connect" => Time(self.connect),
             "time_namelookup" => Time(self.lookup),
@@ -315,6 +321,7 @@ impl Report {
             "time_starttransfer" => Time(self.first),
             "time_total" => Time(self.total),
             "url" => text(&self.given),
+            "tls_earlydata" => Number(self.early),
             "url_effective" => text(&self.effective),
             "urlnum" => size(self.number),
             "xfer_id" => size(self.id),
