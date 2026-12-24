@@ -48,23 +48,23 @@ the one that these cases were run from.
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 1 | `grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 114 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 72 | `awk gawk` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 3 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 31 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 35 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | 4.10.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.8 | 3.10 | diffutils 1:3.8-4 | 49 | `cmp diff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 76 | `patch` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 85 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.08.2 | 1.07.1 | unknown (Homebrew) | 50 | `bc dc` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 3 | `bc dc` |
-| [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 56 | `m4` |
+| [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 57 | `m4` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.26 | 2.21 | unknown (Homebrew) | 6 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
-| [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 72 | `file` |
+| [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 101 | `file` |
 | [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.3.2 | 2.2.1 | unknown (Homebrew) | 7 | `tree` |
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 6 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 3 | `ts` |
 | [dos2unix](https://dos2unix.sourceforge.io/) | 7.4.3 | 7.5.2 | dos2unix 7.4.3-1 | 20 | `dos2unix unix2dos` |
-| [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 324 | `tar` |
+| [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 327 | `tar` |
 | [GNU Gzip](https://ftp.gnu.org/gnu/gzip/) | 1.13 | same | gzip 1.13-1+deb13u1 | 165 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
 | [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | same | bzip2 1.0.8-6 | 176 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 449 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
@@ -114,7 +114,7 @@ the one that these cases were run from.
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 38 | `getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.36 | 2.41 | libc-bin 2.36-9+deb12u14 | 6 | `getconf` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 88 | `curl` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 256 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 55 | `wget` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 15 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 85 | `ip ss` |
@@ -179,14 +179,14 @@ cases are to be captured again from Debian stable's.
 | `egrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `fgrep` | GNU Grep 3.8 (2) | 3.11 |  |
 | `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (16) | 4.10.0 |  |
-| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (1) | 5.2.1 |  |
+| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) | 5.2.1 |  |
 | `getconf` | GNU C Library 2.36 (6) | 2.41 |  |
 | `getopt` | util-linux 2.38.1 (9) | 2.41.5 |  |
 | `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (1) | 3.11 |  |
 | `halt` | sysvinit 3.06 (2) | 3.14 |  |
 | `hd` | util-linux 2.38.1 (5) | 2.41.5 |  |
 | `hexdump` | util-linux 2.38.1 (7) | 2.41.5 |  |
-| `patch` | GNU patch 2.7.6 (76) | 2.8 |  |
+| `patch` | GNU patch 2.7.6 (85) | 2.8 |  |
 | `poweroff` | sysvinit 3.06 (1) | 3.14 |  |
 | `reboot` | sysvinit 3.06 (2) | 3.14 |  |
 | `reset` | GNU ncurses 6.4 (1) | 6.5+20250216 |  |

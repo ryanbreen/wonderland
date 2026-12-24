@@ -1,0 +1,22 @@
+POST /echo HTTP/1.1
+Content-Length: 511
+Content-Type: multipart/form-data; boundary=BOUNDARY
+Host: {loopback}:49416
+User-Agent: t
+
+--BOUNDARY
+Content-Disposition: form-data
+Content-Type: multipart/mixed; boundary=------------------------{random:22}
+
+--------------------------{random:22}
+Content-Disposition: attachment; name="x"
+Content-Transfer-Encoding: base64
+
+b25l
+--------------------------{random:22}--
+
+--BOUNDARY
+Content-Disposition: form-data; name="b"
+
+2
+--BOUNDARY--

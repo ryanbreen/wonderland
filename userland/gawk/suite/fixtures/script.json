@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "p.awk",
+      "kind": "file",
+      "text": "BEGIN { print ARGC, ARGV[1], ARGV[2], _\"text\" }\n"
+    },
+    {
+      "path": "bad.awk",
+      "kind": "file",
+      "text": "BEGIN {\n\tx = 1\n\tx = x +* 2\n}\n"
+    }
+  ]
+}

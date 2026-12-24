@@ -1,0 +1,3 @@
+{prog}: cannot open 'none'
+{prog}: try 'curl --help' or 'curl --manual' for more information
+{prog}: (26) Failed to open/read local data from file/application

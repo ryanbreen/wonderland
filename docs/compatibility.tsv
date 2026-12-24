@@ -82,7 +82,7 @@ cronnext	cronie	none	none	0	https://github.com/cronie-crond/cronie/releases	unkn
 crontab	cron	3.0pl1	cron 3.0pl1-197	8	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 csplit	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-curl	curl	8.14.1	curl 8.14.1-2+deb13u7	88	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
+curl	curl	8.14.1	curl 8.14.1-2+deb13u7	256	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	16	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	16	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
@@ -138,7 +138,7 @@ fbset	fbset	2.1	fbset 2.1-34	2	https://tracker.debian.org/pkg/fbset	unknown	6	no
 fdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 fgconsole	kbd	2.7.1	kbd 2.7.1-2	3	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
 fgrep	GNU Grep	3.8	grep 3.8-5	2	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	other
-file	file	5.46	file 1:5.46-5	72	https://astron.com/pub/file/	unknown	0	none	5.46	file 1:5.46-5	same
+file	file	5.46	file 1:5.46-5	101	https://astron.com/pub/file/	unknown	0	none	5.46	file 1:5.46-5	same
 filefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fincore	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 find	GNU Findutils; GNU Findutils	4.9.0; 4.10.0	findutils 4.9.0-4; findutils 4.10.0-3	58; 16	https://ftp.gnu.org/gnu/findutils/; https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	other
@@ -165,7 +165,7 @@ ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/in
 ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
 funzip	UnZip	6.0	unzip 6.0-29+deb13u1	7	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-gawk	GNU Awk; GNU Awk	5.4.2; 5.2.1	unknown (Homebrew); gawk 1:5.2.1-2+b2	58; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
+gawk	GNU Awk; GNU Awk	5.4.2; 5.2.1	unknown (Homebrew); gawk 1:5.2.1-2+b2	58; 29	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
 getconf	GNU C Library	2.36	libc-bin 2.36-9+deb12u14	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 2 (unknown)	2.41	libc-bin 2.41-12+deb13u6	other
 getent	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	5	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getfacl	acl	2.3.2	acl 2.3.2-2+b1	28	https://download.savannah.nongnu.org/releases/acl/	unknown	0	freebsd 1 (unknown); macos 1 (unknown)	2.3.2	acl 2.3.2-2+b1	same
@@ -283,7 +283,7 @@ lzmadec	XZ Utils	5.8.1	xzdec 5.8.1-1+deb13u2	32	https://github.com/tukaani-proje
 lzmainfo	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	13	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 lzmore	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 lzop	lzop	1.04	lzop 1.04-2+b1	92	https://www.lzop.org/	unknown	0	none	1.04	lzop 1.04-2+b1	same
-m4	GNU M4	1.4.19	m4 1.4.19-8	56	https://ftp.gnu.org/gnu/m4/	unknown	0	none	1.4.19	m4 1.4.19-8	same
+m4	GNU M4	1.4.19	m4 1.4.19-8	57	https://ftp.gnu.org/gnu/m4/	unknown	0	none	1.4.19	m4 1.4.19-8	same
 man	man-db	2.13.1	man-db 2.13.1-1	13	https://download.savannah.nongnu.org/releases/man-db/	unknown	0	none	2.13.1	man-db 2.13.1-1	same
 man-recode	man-db	2.13.1	man-db 2.13.1-1	10	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 manconv	man-db	2.13.1	man-db 2.13.1-1	24	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
@@ -349,7 +349,7 @@ partprobe	GNU Parted	3.6	parted 3.6-5+deb13u1	3	https://ftp.gnu.org/gnu/parted/	
 partx	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	43	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 passwd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 paste	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-patch	GNU patch	2.7.6	patch 2.7.6-7+deb12u1	76	https://ftp.gnu.org/gnu/patch/	unknown	0	none	2.8	patch 2.8-2+deb13u1	other
+patch	GNU patch	2.7.6	patch 2.7.6-7+deb12u1	85	https://ftp.gnu.org/gnu/patch/	unknown	0	none	2.8	patch 2.8-2+deb13u1	other
 pathchk	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 peekfd	psmisc	23.7	psmisc 23.7-2	6	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 pgrep	procps	4.0.4	procps 2:4.0.4-9	8	https://gitlab.com/procps-ng/procps/-/tags	unknown	2	none	4.0.4	procps 2:4.0.4-9	same
@@ -475,7 +475,7 @@ syslogd	GNU Inetutils	2.6	inetutils-syslogd 2:2.6-3+deb13u3	1	https://ftp.gnu.or
 tabs	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	10	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 tac	GNU Coreutils	9.7	coreutils 9.7-3	20	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tail	GNU Coreutils	9.7	coreutils 9.7-3	27	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-tar	GNU tar	1.35	tar 1.35+dfsg-3.1	324	https://ftp.gnu.org/gnu/tar/	1.35	0	none	1.35	tar 1.35+dfsg-3.1	same
+tar	GNU tar	1.35	tar 1.35+dfsg-3.1	327	https://ftp.gnu.org/gnu/tar/	1.35	0	none	1.35	tar 1.35+dfsg-3.1	same
 taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	none	none	0	https://github.com/slicer69/sysvinit/releases	unknown	0	freebsd 1 (unknown); linux 1 (unknown); macos 1 (unknown)	3.14	sysvinit-core 3.14-4	not compared

@@ -1,0 +1,198 @@
+{
+  "entries": [
+    {
+      "path": "formats",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tPIX\tpicture\n>3\tuse\tsize\n0\tstring\tBOX\tbox\n>3\tindirect\tx\t\\b, holds \n"
+    },
+    {
+      "path": "common",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tname\tsize\n>0\tbyte\tx\t\\b, size %d\n>0\tuse\tinner\n0\tstring\tFAR\tfar\n"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tname\tinner\n>1\tbyte\tx\t\\b, then %c\n0\tname\tsize\n>0\tbyte\tx\t\\b, other %d\n"
+    },
+    {
+      "path": "names",
+      "kind": "directory",
+      "mode": "0755",
+      "mtime": 1767312000
+    },
+    {
+      "path": "names/a",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tPIX\tpicture\n>3\tuse\tsize\n"
+    },
+    {
+      "path": "names/b",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tname\tsize\n>0\tbyte\tx\t\\b, first %d\n"
+    },
+    {
+      "path": "names/c",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tname\tsize\n>0\tbyte\tx\t\\b, last %d\n>1\tbyte\tx\t\\b, then %c\n"
+    },
+    {
+      "path": "pic",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "504958077a7a"
+    },
+    {
+      "path": "boxed",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "424f58504958077a7a"
+    },
+    {
+      "path": "boxed-far",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "BOXFAR!"
+    },
+    {
+      "path": "short",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tABC\\0\theader %s\n0\tstring\tABC\tall\n>3\tstring\t\\0\tthen NUL\n>1\tstring\t=BC\\0\twith NUL\n>1\tstring\t!BC\\0\twithout NUL\n>0\tstring\t<ABCD\tbelow\n>0\tstring\t>ABCD\tabove\n>0\tstring\t!ABCD\tother\n>0\tstring/w\tA\\\tBC loose\n>0\tsearch/9\tC\\0\tfound\n>0\tsearch/9\t!C\\0\tnot found\n>0\tlestring16\t!ABC\tother text\n>3\tstring\tx\tend[%s]\n>3\tstring\t!A\tno A\n>3\tsearch/3\t!A\tno A near\n>3\tregex\t!A\tno A at all\n>3\toctal\t!7\tno 7\n>3\tbyte\t0\tzero\n>3\tbyte\tx\tbyte %d\n>3\tbyte\t!1\tnot 1\n>3\tbyte\t<5\tless\n>2\tleshort\t!1\tnot 1\n>2\tleshort\tx\tshort %d\n>9\tstring\t!A\tnowhere\n>9\tstring\tx\tfar[%s]\n>9\tbyte\t!1\tnowhere\n"
+    },
+    {
+      "path": "abc",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "ABC"
+    },
+    {
+      "path": "abc0",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "41424300"
+    },
+    {
+      "path": "abcd",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "ABCDEFG"
+    },
+    {
+      "path": "floats",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tlefloat\t0.1\tdecimal\n>0\tlefloat\tx\t%.12g\n>0\tlefloat\t!0.1\tother\n>0\tlefloat\t<0.1\tbelow\n>0\tlefloat\t>0.1\tabove\n>0\tlefloat\t<0.10000001\tnear\n>0\tlefloat*3\t0.3\ttimes 3\n>0\tlefloat*3\tx\tis %.12g\n>0\tlefloat/7\tx\tby 7 is %.12g\n>4\tbefloat\t0.1\tbig\n>8\tledouble\t0.1\tdouble %.17g\n0\tlefloat\t0.7\tseven\n0\tlefloat\t0.3\tthree\n0\tledouble\t0.1\tone\n0\tledouble\t0.7\tseven\n0\tledouble\t0.3\tthree\n"
+    },
+    {
+      "path": "tenth",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "cdcccc3d3dcccccd9a9999999999b93f"
+    },
+    {
+      "path": "limit",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tstring\tFAR!\tfar\n>80\tstring\tMARK\t\\b, marked\n>80\tstring\tx\t\\b, \"%s\"\n>80\tbyte\tx\t\\b, byte\n>4\tsearch/900\tMARK\t\\b, found\n>80\tstring\t!MARK\t\\b, not marked\n>(4.b)\tbyte\tx\t\\b, pointer\n>-4\tstring\tENDS\t\\b, ends\n>-4\toffset\tx\tat %lld\n>-0\toffset\tx\t\\b, size %lld\n>-65\tbyte\tx\t\\b, early\n0\tstring\tBOX\tbox\n>3\tindirect\tx\t\\b, holds \n"
+    },
+    {
+      "path": "long",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "FAR!PzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzMARKzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzENDS"
+    },
+    {
+      "path": "long-box",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "BOXFAR!PzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzMARKzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzENDS"
+    },
+    {
+      "path": "greeting",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0\tsearch/9\thello\tgreeting\n>-0\toffset\tx\tsize %lld\n>-7\tstring\tx\tends %s\n>-7\toffset\tx\tat %lld\n"
+    },
+    {
+      "path": "plain",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "hello there, words\nand more\n"
+    },
+    {
+      "path": "utf8",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "hello café, words\n"
+    },
+    {
+      "path": "latin",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "68656c6c6f20636166e92c20776f7264730a"
+    },
+    {
+      "path": "utf16",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "fffe680065006c006c006f00200077006f007200640073000a00"
+    },
+    {
+      "path": "vendor",
+      "kind": "directory",
+      "mode": "0755",
+      "mtime": 1767312000
+    },
+    {
+      "path": "vendor/magic",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "# vendor\n0\tstring\tPIX\tvendor\n"
+    },
+    {
+      "path": "magic.mgc",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "# our own\n0\tstring\tPIX\town\n"
+    },
+    {
+      "path": "list",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "pic\n"
+    }
+  ]
+}

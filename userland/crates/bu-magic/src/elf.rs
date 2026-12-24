@@ -107,6 +107,17 @@ fn system(id: u8) -> &'static str {
 }
 
 pub fn identify(input: &Input, details: bool, limits: &Limits) -> Option<Match> {
+    describe(input, details, limits).map(|(found, _)| found)
+}
+
+/// What the parts of the file add to a description of its header.
+pub fn details(input: &Input, limits: &Limits) -> Option<Vec<u8>> {
+    let (found, header) = describe(input, true, limits)?;
+    Some(found.description[header..].to_vec())
+}
+
+/// Also gives how much of the description comes from the header.
+fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usize)> {
     let header = input.slice(0, input.head.len().min(64))?;
     let &[0x7f, b'E', b'L', b'F', class, data, _, abi, ..] = &header[..] else {
         return None;
@@ -131,7 +142,8 @@ pub fn identify(input: &Input, details: bool, limits: &Limits) -> Option<Match> 
     let mut text = format!("ELF{class_name}{order}").into_bytes();
     let end = |mut text: Vec<u8>, mime| {
         text.extend(system(abi).bytes());
-        Some(Match::new(text, mime))
+        let length = text.len();
+        Some((Match::new(text, mime), length))
     };
     let known = matches!(class, 1 | 2) && matches!(data, 1 | 2);
     let start = known.then(|| file.number(&header, 16, 2)).flatten();
@@ -180,8 +192,9 @@ pub fn identify(input: &Input, details: bool, limits: &Limits) -> Option<Match> 
         _ => b"",
     });
     text.extend(system(abi).bytes());
+    let header_length = text.len();
     if !details {
-        return Some(Match::new(text, mime));
+        return Some((Match::new(text, mime), header_length));
     }
 
     // Section headers list each note. A file without any has only segments.
@@ -195,7 +208,7 @@ pub fn identify(input: &Input, details: bool, limits: &Limits) -> Option<Match> 
         if cut {
             text.extend(format!(", too many notes ({})", limits.elf_notes).bytes());
         }
-        Some(Match::new(text, mime))
+        Some((Match::new(text, mime), header_length))
     };
 
     if kind == 4 {
@@ -208,7 +221,7 @@ pub fn identify(input: &Input, details: bool, limits: &Limits) -> Option<Match> 
         return finish(text);
     }
     if phnum == 0 && shnum == 0 {
-        return Some(Match::new(text, mime));
+        return Some((Match::new(text, mime), header_length));
     }
     if shnum == 0 {
         text.extend(notes.bytes());

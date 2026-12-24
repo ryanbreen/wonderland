@@ -1,0 +1,4 @@
+GET /echo HTTP/1.0
+Host: {loopback}:49416
+User-Agent: t
+

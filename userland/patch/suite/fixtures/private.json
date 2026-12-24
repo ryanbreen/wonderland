@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "f",
+      "kind": "file",
+      "mode": "600",
+      "text": "private\n"
+    }
+  ]
+}

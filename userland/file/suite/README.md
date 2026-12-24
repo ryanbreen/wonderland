@@ -5,8 +5,10 @@ Capture with `bcapture --linux userland/file/suite`, with the image ID in
 from the specifications in [Breenix's docs/file-formats.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/docs/file-formats.md),
 and not taken from another project's tests.
 
-Do not run the reference with `-l`, `-c`, `-C`, or `-d`. Those options print its
-database of patterns, which our code must not be based on.
+Run the reference with `-l`, `-c`, `-C`, or `-d` only together with `-m` and a
+pattern file of our own. Without `-m`, those options print its database of
+patterns, which our code must not be based on. The pattern files here were
+written for these tests from magic(5).
 
 ## Where ours differs
 
@@ -18,16 +20,41 @@ These rows are manual:
   Ours shows the stored name of a gzip file that also has an extra field. HTML,
   JSON, and C source are text, and UTF-32 text, Java classes, and old Zstandard
   streams are data, because they are not among our formats.
-- `refuse-*`. The formats are built in, so `-C`, `-c`, `-d`, `-l`, and `-m` are
-  refused. `MAGIC` is ignored.
+- `list-formats` and `compile-none`. Our formats are code and not patterns, so `-l`
+  without `-m` names them, and there is nothing for `-C` to compile.
+- `compile` and `compiled-elsewhere`. Our compiled file is the text of the patterns
+  without comments. We do not read or write the reference's database.
+- `compile-over-source` and `compile-same-name`. The reference writes over a pattern
+  file that has the name of its result, and lets the last of two results with one name
+  win. Ours refuses both before it writes anything.
+- `magic-file-bad-option`. As in the reference, `-m` still counts for a list that comes
+  before a wrong option or `--version`. The message is ours.
+- `checking-printout-messages`. The reference prints control characters in a message
+  as they are, leaves out `&` before a relative offset and `-` before one from the end,
+  and in some cases says `*unknown*` in place of the file name.
+- `debug`. `-d` prints a trace of our own.
+- `magic-file-wrong` and `magic-file-missing`. The warnings are in our words. The same
+  lines are refused.
 - `exclude-unknown`, `no-operand`, `bad-option`, and `ambiguous`. The reference
   prints its usage.
-- `files-from-bad-option` and `files-from-refused`. As in the reference, lists that
-  come before a wrong option are answered. The message is ours.
+- `files-from-bad-option`. As in the reference, lists that come before a wrong option
+  are answered. The message is ours.
 - `unreadable`. bcapture cannot copy a file without read permission. The
   expected lines match a separate run of the reference.
 
 Other differences have no row:
+
+- `NAME.mgc` is only read if there is no `NAME`. The reference prefers it.
+- In patterns, `qwdate` is always UTC. After a line that counts from the end, relative
+  offsets count from the true place of the match, and offsets from the start still count
+  from the start. After a `!` that holds because the file is too short, `default` does
+  not hold. With `-P bytes`, `offset` never shows more than that limit for an 8-bit
+  text. Two patterns with one name in a file get no warning, and as in the reference the
+  first counts. `octal` shows the value of a number with a
+  leading 0, where the reference shows 0. We also take byte orders before `guid`. The
+  type `der` is refused, and `beid3` and `leid3` work, where the reference warns
+  about all three.
+- With `-k -i` and patterns, the reference can print an empty first answer.
 
 - Formats outside the list are text or data. A document in a ZIP file, such as
   an EPUB file, is a ZIP file. Less common ELF machines are `*unknown arch*`.

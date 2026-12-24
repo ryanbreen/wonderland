@@ -4,7 +4,8 @@ use std::{
     ffi::OsStr,
     fs::{self, File, Metadata},
     io::{self, BufReader, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -39,6 +40,21 @@ fn wide(n: u64, width: usize) -> String {
     format!("{value:width$.digits$}{unit:>4}")
 }
 
+/// Open a file to add to. If it was `missing`, it is made, and its path comes back:
+/// unless another process has made it since, because then it is not ours to remove.
+fn append(path: &Path, missing: bool) -> io::Result<(File, Option<PathBuf>)> {
+    let mut options = File::options();
+    options.append(true);
+    if missing {
+        let place = crate::landing(path);
+        match options.clone().create_new(true).open(&place) {
+            Ok(file) => return Ok((file, Some(place))),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    options.open(path).map(|file| (file, None))
+}
 /// The file of --trace: a line of comma-separated values for each input.
 pub struct Trace {
     file: File,
@@ -46,19 +62,27 @@ pub struct Trace {
 }
 impl Trace {
     /// Add to the file, with a header if it is new. None means that it is one
-    /// that the run reads or writes: `busy` tells before anything is added.
+    /// that the run reads or writes: `busy` tells before anything is added, and
+    /// before a named pipe is opened, which could wait.
     pub fn new(
         path: &OsStr,
         version: &str,
         busy: impl Fn(&Metadata) -> bool,
     ) -> io::Result<Option<Self>> {
-        let made = File::options().append(true).create_new(true).open(path);
-        let new = made.is_ok();
-        let mut file = made.or_else(|_| File::options().append(true).create(true).open(path))?;
+        let old = fs::metadata(path);
+        if old.as_ref().is_ok_and(&busy) {
+            return Ok(None);
+        }
+        let missing = old.is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+        let (mut file, made) = append(path.as_ref(), missing)?;
         let meta = file.metadata()?;
         if busy(&meta) {
-            if new {
-                fs::remove_file(path)?;
+            // Another process can have replaced the file, or written to it.
+            let ours = |m: &Metadata| (m.dev(), m.ino(), m.len()) == (meta.dev(), meta.ino(), 0);
+            if let Some(place) = made {
+                if fs::symlink_metadata(&place).is_ok_and(|m| ours(&m)) {
+                    fs::remove_file(place)?;
+                }
             }
             return Ok(None);
         }
@@ -288,4 +312,43 @@ fn describe(out: &mut impl Write, name: &[u8], l: &Listing) -> io::Result<()> {
         writeln!(out, "Check: None")?;
     }
     writeln!(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_trace_removes_only_the_file_that_it_made() {
+        let dir = std::env::temp_dir().join(format!("zstd-trace-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("input");
+        // Another process made the file after it was found missing.
+        fs::write(&path, "theirs").unwrap();
+        let (_, made) = append(&path, true).unwrap();
+        assert_eq!(made, None);
+        assert_eq!(fs::read(&path).unwrap(), b"theirs");
+        fs::remove_file(&path).unwrap();
+        // The file is ours, and goes again. Then others write to it, or replace it.
+        let write = || fs::write(&path, "theirs").unwrap();
+        let replace = || {
+            fs::write(dir.join("new"), "").unwrap();
+            fs::rename(dir.join("new"), &path).unwrap();
+        };
+        let acts: [(&dyn Fn(), bool); 3] = [(&|| {}, false), (&write, true), (&replace, true)];
+        for (act, stays) in acts {
+            let calls = Cell::new(0);
+            let trace = Trace::new(path.as_os_str(), "1.5.7", |_| {
+                calls.set(calls.get() + 1);
+                act();
+                true
+            });
+            assert!(trace.unwrap().is_none());
+            assert_eq!(calls.get(), 1);
+            assert_eq!(path.exists(), stays);
+            let _ = fs::remove_file(&path);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
