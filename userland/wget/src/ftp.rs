@@ -2,7 +2,7 @@
 //! Passive transfers ignore the advertised address and reuse the control peer.
 use super::*;
 use bu_http::Paced;
-use bu_tls::{Client, Reason, Watch};
+use bu_tls::{Client, Doubts, Watch};
 use line::{passed, reason, Way};
 use progress::{speed, Meter};
 use std::{
@@ -269,7 +269,7 @@ struct Session<'a> {
     host: Vec<u8>,
     tickets: Arc<Tickets>,
     /// What is wrong with the certificate that the user takes all the same.
-    doubt: Cell<Option<Reason>>,
+    doubt: Cell<Doubts>,
     /// Data connections have TLS too.
     private: bool,
     /// The directory that the login led to, and the one it is in now.

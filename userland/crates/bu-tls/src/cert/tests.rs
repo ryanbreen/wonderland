@@ -199,10 +199,10 @@ fn names_have_to_be_whole() {
     }
 }
 
-/// What `strict` changes, and where the reason goes with `Judge::Noted`.
+/// The first fault ends a connection, and `Judge::Noted` tells all of them.
 #[test]
-fn a_strict_judge() {
-    use crate::Fault::Untrusted;
+fn all_doubts() {
+    use crate::{Doubts, Fault::Untrusted};
     use Reason::{Name, Path};
     let key = bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
     // As in the test above, the authority made the signature of `leaf` alone.
@@ -219,37 +219,35 @@ fn a_strict_judge() {
     let ended = bytes("300f0603551d130101ff040530030101ff");
     let ended = [made(&ca, &ended, over, &sig)];
     let none = [];
-    for (chain, roots, host, lax, strict) in [
-        (&leaf, &root[..], b"B", None, None),
-        (&leaf, &none, b"C", Some(Path(18)), Some(Name)),
-        (&leaf, &root, b"C", Some(Name), Some(Name)),
-        (&old, &none, b"B", Some(Path(18)), Some(Path(10))),
+    let all = |path, date, name| Doubts { path, date, name };
+    for (chain, roots, host, first, doubts) in [
+        (&leaf, &root[..], b"B", None, Doubts::default()),
+        (&leaf, &none, b"C", Some(Path(18)), all(Some(18), None, true)),
+        (&leaf, &root, b"C", Some(Name), all(None, None, true)),
+        (&old, &none, b"B", Some(Path(18)), all(Some(18), Some(10), false)),
+        (&old, &none, b"C", Some(Path(18)), all(Some(18), Some(10), true)),
         // The certificate of a server vouches for itself, or is no authority.
-        (&leaf, &leaf, b"B", None, Some(Path(79))),
-        (&sealer, &sealer, b"B", None, Some(Path(26))),
-        (&leaf, &ended, b"B", Some(Path(10)), Some(Path(20))),
+        (&leaf, &leaf, b"B", None, all(Some(79), None, false)),
+        (&sealer, &sealer, b"B", None, all(Some(26), None, false)),
+        // The dates of an authority are not those of the certificate.
+        (&leaf, &ended, b"B", Some(Path(10)), all(Some(20), None, false)),
     ] {
-        // The secret of the last one is enough where the server signs nothing.
-        let quiet = strict.filter(|want| *want != Path(26));
-        let quiet = quiet.or(strict.and(Some(Path(79))));
-        for (strict, signs, want) in [
-            (false, true, lax),
-            (true, true, strict),
-            (true, false, quiet),
-        ] {
-            let settings = crate::Settings {
-                strict,
-                ..Default::default()
-            };
-            let roots = Authorities::new(roots.to_vec());
-            let judge = Judge::Roots(&roots, None);
-            let found = trusted(chain, host, &settings, signs, judge);
-            let found = found.map_err(|e| crate::Fault::of(&e));
-            let found = found.map_or_else(|fault| fault, |_| None);
-            assert_eq!(found, want.map(Untrusted), "{strict}");
-            let doubt = Cell::new(None);
-            trusted(chain, host, &settings, signs, Judge::Noted(&judge, &doubt)).unwrap();
-            assert_eq!(doubt.get(), want, "{strict}");
+        let roots = Authorities::new(roots.to_vec());
+        let judge = Judge::Roots(&roots, None);
+        let settings = crate::Settings::default();
+        let found = trusted(chain, host, &settings, true, judge);
+        let found = found.map_err(|e| crate::Fault::of(&e));
+        let found = found.map_or_else(|fault| fault, |_| None);
+        assert_eq!(found, first.map(Untrusted));
+        for signs in [true, false] {
+            // The secret of the last one is enough where the server signs nothing.
+            let path = doubts.path.map(|code| match code {
+                26 if !signs => 79,
+                code => code,
+            });
+            let noted = Cell::default();
+            trusted(chain, host, &settings, signs, Judge::Noted(&judge, &noted)).unwrap();
+            assert_eq!(noted.get(), Doubts { path, ..doubts });
         }
     }
 }

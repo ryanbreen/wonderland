@@ -705,8 +705,8 @@ without the RSA key exchange, where whoever learns the key of the server later
 can read what was recorded.
 .TP
 .B \-\-no\-check\-certificate
-Go on, with a warning, when no authority vouches for the certificate or it is
-for another name. The connection remains
+Go on, with a warning for each fault, when no authority vouches for the
+certificate, it is out of date, or it is for another name. The connection remains
 encrypted, but an impostor can supply the file. Without this option,
 HTTPS requires a valid certificate and trusted roots, which are those in
 /etc/ssl/certs/ca\-certificates.crt, or without any there those in all files of

@@ -5,7 +5,7 @@ use bu_http::{auth::Login, Request, Response};
 use bu_inet::Family;
 use bu_sys::socket;
 use bu_tls::{
-    pin, Authorities, Client, Fault, Identity, IdentityError, Reason, Revocations, Session,
+    pin, Authorities, Client, Doubts, Fault, Identity, IdentityError, Revocations, Session,
     Settings, Trust, Version, Watch,
 };
 use priority::Refusal;
@@ -78,7 +78,7 @@ pub(super) struct Way<'a> {
     pub watch: Option<Arc<dyn Watch>>,
     /// What was wrong with the certificate of the last connection. A session that
     /// goes on shows none, and the user hears of it again.
-    pub doubt: Option<&'a Cell<Option<Reason>>>,
+    pub doubt: Option<&'a Cell<Doubts>>,
 }
 
 /// Whether a key is one of those of --pinnedpubkey: hashes with semicolons
@@ -259,20 +259,16 @@ impl Security {
         };
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
-        let doubt = Cell::new(None);
+        let doubt = Cell::new(Doubts::default());
         let trust = match self.roots.get() {
             _ if lax => Trust::Anyone,
             Some(Some(roots)) => Trust::Only(roots),
             _ => Trust::System,
         };
         let settings = Settings {
-            // The key of a certificate can be compared after a handshake, and
-            // this program sends no request before both were checked.
-            trust: match self.insecure || self.pin.is_some() {
-                true => Trust::Noted(&trust, &doubt),
-                false => trust,
-            },
-            strict: true,
+            // No request goes out before the doubts and the key of the
+            // certificate were looked at, below.
+            trust: Trust::Noted(&trust, &doubt),
             revoked: self.lists.get(),
             identity: identity.as_ref(),
             oldest,
@@ -297,8 +293,9 @@ impl Security {
         let other = tcp.try_clone()?;
         let client = Client::connect(tcp, host, &settings).map_err(|error| {
             match Fault::of(&error) {
-                Some(Fault::Untrusted(doubt)) => {
-                    self.warn(opt, host, doubt);
+                Some(Fault::Untrusted(_)) => {
+                    let (path, rest) = (Some(20), Doubts::default());
+                    self.warn(opt, host, Doubts { path, ..rest });
                     told(5)
                 }
                 // What --ciphers demands, in the words of GNU wget.
@@ -326,9 +323,7 @@ impl Security {
                 false => known.set(doubt.get()),
             }
         }
-        if let Some(doubt) = doubt.get() {
-            self.warn(opt, host, doubt);
-        }
+        self.warn(opt, host, doubt.get());
         let pinned = self.pin.as_ref();
         if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), &client.public_key())) {
             opt.note(format_args!(
@@ -336,34 +331,41 @@ impl Security {
             ));
             return Err(told(5));
         }
-        if doubt.get().is_some() && !self.insecure {
+        if doubt.get().any() && !self.insecure {
             return Err(told(5));
         }
         client.keep();
         Ok((other, client))
     }
-    /// Say what is wrong with a certificate.
-    fn warn(&self, opt: &Options, host: &[u8], doubt: Reason) {
+    /// Say all that is wrong with a certificate.
+    fn warn(&self, opt: &Options, host: &[u8], doubts: Doubts) {
         let host = bu_quote::locale(OsStr::from_bytes(host));
         let level = if self.insecure { "WARNING" } else { "ERROR" };
-        let (state, end) = match doubt {
-            Reason::Name => {
-                return opt.note(format_args!(
-                    "The certificate's owner does not match hostname {host}\n"
-                ));
+        let say = |text| opt.note(format_args!("{level}: The certificate of {host} {text}.\n"));
+        if doubts.path.or(doubts.date).is_some() {
+            say("is not trusted");
+        }
+        match doubts.path {
+            Some(23) => say("has been revoked"),
+            Some(_) => say("doesn't have a known issuer"),
+            None => {}
+        }
+        match doubts.date {
+            Some(9) => {
+                say("is not yet activated");
+                opt.note(format_args!("The certificate has not yet been activated\n"));
             }
-            Reason::Path(10) => ("has expired", "The certificate has expired\n"),
-            Reason::Path(9) => (
-                "is not yet activated",
-                "The certificate has not yet been activated\n",
-            ),
-            Reason::Path(23) => ("has been revoked", ""),
-            _ => ("doesn't have a known issuer", ""),
-        };
-        opt.note(format_args!(
-            "{level}: The certificate of {host} is not trusted.\n\
-             {level}: The certificate of {host} {state}.\n{end}"
-        ));
+            Some(_) => {
+                say("has expired");
+                opt.note(format_args!("The certificate has expired\n"));
+            }
+            None => {}
+        }
+        if doubts.name {
+            opt.note(format_args!(
+                "The certificate's owner does not match hostname {host}\n"
+            ));
+        }
     }
 }
 
