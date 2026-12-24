@@ -1,0 +1,7 @@
+i=0; declare -i 'a[i++]=i'; declare -p a i
+i=0; declare -i 'b[i++]+=i'; declare -p b
+i=0; declare -ai c; c[i++]=i; c[i++]+=i; declare -p c i
+i=0; declare -ia d=([i++]=i [i++]=i); declare -p d i
+f() { i=0; local -i 'e[i++]=i'; declare -p e; }; f
+false & p=$!; wait $p; echo $?; wait $p; echo $?
+true | (exit 3) & wait $!; echo $?

@@ -1,0 +1,2 @@
+mkfs from Wonderland {version:mkfs}
+mkfs.ext2 -L data -t ext4 disk 

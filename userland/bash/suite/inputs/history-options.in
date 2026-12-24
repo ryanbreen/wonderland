@@ -1,0 +1,71 @@
+first() { local l; IFS= read -r l; echo "$l"; }
+HISTFILE=h
+set -o history
+echo one
+ echo blank
+echo one
+echo one
+HISTCONTROL=ignorespace
+ echo hidden
+echo two
+echo two
+HISTCONTROL=ignoreboth
+ echo hidden
+echo two
+HISTCONTROL=erasedups
+echo one
+HISTCONTROL=
+HISTIGNORE='true*:echo t?o:&'
+true x
+echo two
+echo four
+echo four
+HISTIGNORE=
+history
+echo "$HISTCMD ${HISTSIZE-unset} ${HISTFILESIZE-unset}"
+history 3
+history -d 2
+history -d -1
+history -d 3-5
+history 4
+history -s 'added by' hand
+history 2
+history -p '!!:0' '!-1:$'
+history -d 99; echo $?
+history -d x; echo $?
+history x; echo $?
+history 1 2; echo $?
+history -an; echo $?
+HISTSIZE=3
+history
+HISTSIZE=2
+echo five
+history
+HISTSIZE=100
+history -w; cat h
+history -c
+history
+history -r
+history
+echo '#1700000000
+echo stamped
+echo plain' > h2
+history -c
+history -r h2
+HISTTIMEFORMAT='%Y-%m-%d ' TZ=UTC
+history 3 | first
+unset HISTTIMEFORMAT
+history -c
+printf 'echo %s\n' 1 2 3 > h
+history -r
+echo 'echo 4' >> h
+history -n
+history -s 'echo new'
+history -a
+mapfile -t l < h; echo "${l[@]: -2}"
+history -w h3; mapfile -t l < h3; echo ${#l[@]}
+history -a missing/file; echo $?
+history -r missing; echo $?
+shopt -s histappend; shopt histappend
+history -c
+exit

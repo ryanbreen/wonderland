@@ -164,6 +164,8 @@ fold = { path = "../../fold" }
 free = { path = "../../free" }
 fsck = { path = "../../fsck" }
 fsck-ext2 = { path = "../../fsck-ext2" }
+fsck-ext3 = { path = "../../fsck-ext3" }
+fsck-ext4 = { path = "../../fsck-ext4" }
 fsck-fat = { path = "../../fsck-fat" }
 fsck-minix = { path = "../../fsck-minix" }
 fsck-msdos = { path = "../../fsck-msdos" }

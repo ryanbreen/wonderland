@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "program": "fsck-ext3",
+  "binary": "fsck-ext3",
+  "cases": [
+    {"id": "unmounted-read", "argv": ["-n", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "unmounted-preen", "argv": ["-p", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "unmounted-repair", "argv": ["-fy", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "unmounted-stopped", "argv": ["-fp", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+  ]
+}

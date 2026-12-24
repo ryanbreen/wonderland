@@ -1,0 +1,43 @@
+{prog}: line 2: bind: warning: line editing not enabled
+{prog}: line 3: bind: warning: line editing not enabled
+{prog}: line 4: bind: warning: line editing not enabled
+{prog}: line 5: bind: warning: line editing not enabled
+{prog}: line 6: bind: warning: line editing not enabled
+{prog}: line 7: bind: warning: line editing not enabled
+{prog}: line 7: bind: warning: line editing not enabled
+{prog}: line 7: bind: warning: line editing not enabled
+{prog}: line 8: bind: warning: line editing not enabled
+{prog}: line 9: bind: warning: line editing not enabled
+{prog}: line 9: bind: `nothing': unknown function name
+{prog}: line 10: bind: warning: line editing not enabled
+{prog}: line 11: bind: warning: line editing not enabled
+{prog}: line 11: bind: warning: line editing not enabled
+{prog}: line 12: bind: warning: line editing not enabled
+{prog}: line 12: bind: warning: line editing not enabled
+{prog}: line 13: bind: warning: line editing not enabled
+{prog}: line 13: bind: warning: line editing not enabled
+{prog}: line 13: bind: warning: line editing not enabled
+{prog}: line 14: bind: warning: line editing not enabled
+{prog}: line 14: bind: warning: line editing not enabled
+{prog}: line 15: bind: warning: line editing not enabled
+{prog}: line 16: bind: warning: line editing not enabled
+{prog}: line 16: bind: `nowhere': invalid keymap name
+{prog}: line 17: bind: warning: line editing not enabled
+{prog}: line 18: bind: warning: line editing not enabled
+readline: "unclosed: no closing `"' in key binding
+{prog}: line 19: bind: warning: line editing not enabled
+readline: nothing: unknown variable name
+{prog}: line 20: bind: warning: line editing not enabled
+{prog}: line 21: bind: warning: line editing not enabled
+{prog}: line 21: bind: warning: line editing not enabled
+{prog}: line 22: bind: warning: line editing not enabled
+{prog}: line 22: bind: warning: line editing not enabled
+{prog}: line 25: bind: warning: line editing not enabled
+readline: bogus: unknown parser directive
+{prog}: line 26: bind: warning: line editing not enabled
+{prog}: line 26: bind: warning: line editing not enabled
+{prog}: line 27: bind: warning: line editing not enabled
+{prog}: line 27: bind: missing: cannot read: No such file or directory
+{prog}: line 28: bind: warning: line editing not enabled
+{prog}: line 28: bind: -z: invalid option
+bind: usage: bind [-lpsvPSVX] [-m keymap] [-f filename] [-q name] [-u name] [-r keyseq] [-x keyseq:shell-command] [keyseq:readline-function or readline-command]

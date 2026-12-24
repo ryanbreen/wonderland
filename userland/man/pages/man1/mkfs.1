@@ -1,24 +1,35 @@
 .TH MKFS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-mkfs \- make a filesystem image
+mkfs \- make a file system, with the program for its type
 .SH SYNOPSIS
-.B mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]
+.B mkfs [\-V] [\-t TYPE] [OPTIONS] IMAGE [BLOCKS]
 .SH DESCRIPTION
+Run mkfs.TYPE with the words after the type as they are. The first word that is none of
+the options below, and everything after it, goes to mkfs.TYPE. The image is a block
+device or an existing file.
 .TP
 .B \-t, \-\-type TYPE
-Select mkfs.TYPE (default ext2): minix, ext2, fat, or vfat. For another
-type, mkfs reports that it failed to execute mkfs.TYPE when no such file
-is on PATH, and refuses the type otherwise.
+Select mkfs.TYPE (default ext2). Any mkfs.TYPE on PATH is used. That for MINIX is built
+in. Wonderland has mkfs.ext2, mkfs.ext3, mkfs.ext4, mkfs.fat, mkfs.minix, mkfs.msdos,
+and mkfs.vfat.
 .TP
 .B \-V, \-\-verbose
 Show the command. Twice prints it without running it.
-Filesystem options follow the type. The image is a block device or an existing file.
 .TP
 .B \-h, \-\-help
 Show this guide
 .TP
 .B \-\-version
 Show the version
+.SH "EXIT STATUS"
+That of mkfs.TYPE, or 1 when there is no such program or no image is named
+.SH EXAMPLES
+.nf
+mkfs \-t ext4 \-L data /dev/sdb1
+mkfs \-VV \-t vfat stick.img
+.fi
 .SH LIMITS
-MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
-The MINIX backend is built in. Other formats require the corresponding helper on PATH.
+MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed.
+What a type can hold is in the page of its mkfs.TYPE.
+.SH SEE ALSO
+mke2fs(1), mkfs.ext4(1), mkfs.fat(1), mkfs.minix(1), fsck(1)

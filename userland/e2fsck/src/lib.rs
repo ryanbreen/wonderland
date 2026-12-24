@@ -8,24 +8,17 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: e2fsck [-f] [-n|-p|-y] IMAGE
-Check a classic ext2 image. Without a repair mode, ask before changes.
+const HELP: &str = "Usage: e2fsck [-fvV] [-n|-p|-y] IMAGE
+Check an ext2, ext3, or ext4 image. Without a repair mode, ask before changes.
   -f       Inspect even a clean filesystem
   -n       Read only and decline repairs
   -p       Apply safe repairs without questions
   -y       Accept proposed repairs
+  -v       Count the files by their types at the end
+  -V       Show the version of the original that this check follows
   --help   Show this guide
   --version Show the package version
 ";
-/// A problem that must not be repaired without a question was reported.
-#[derive(Debug)]
-struct Stop;
-impl std::fmt::Display for Stop {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("run e2fsck without -p")
-    }
-}
-impl std::error::Error for Stop {}
 const PASSES: [&str; 5] = [
     "inodes, blocks, and sizes",
     "directory structure",
@@ -39,6 +32,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("p", Some('p'), Arg::Flag),
     Spec::new("y", Some('y'), Arg::Flag),
     Spec::new("a", Some('a'), Arg::Flag),
+    Spec::new("v", Some('v'), Arg::Flag),
+    Spec::new("V", Some('V'), Arg::Flag),
+    // It did something in the original once.
+    Spec::new("r", Some('r'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -67,6 +64,13 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     if parsed.options.iter().any(|o| o.name == "help") {
         return diag.help(&HELP.replacen("e2fsck", name, 1), 0);
     }
+    if parsed.options.iter().any(|o| o.name == "V") {
+        let text = "e2fsck 1.47.2 (1-Jan-2025)\n\tUsing EXT2FS Library version 1.47.2, 1-Jan-2025";
+        return match writeln!(io::stderr(), "{text}") {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => diag.error(e, 8),
+        };
+    }
     if parsed.operands.len() != 1 {
         return diag.usage("expected one image", 16);
     }
@@ -80,10 +84,17 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Event, Mode, Repair};
-use std::io::{IsTerminal, Read};
-fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
-    let mut force = false;
+use bu_ext2::{Event, Halt, Mode, Problem};
+use std::io::{BufRead, IsTerminal};
+/// What the original says of a superblock that cannot be used.
+const NO_SUPERBLOCK: &str = "
+The superblock could not be read or does not describe a valid ext2/ext3/ext4
+filesystem.  If the device is valid and it really contains an ext2/ext3/ext4
+filesystem (and not swap or ufs or something else), then the superblock
+is corrupt.
+";
+fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
+    let (mut force, mut verbose) = (false, false);
     let mut mode = Mode::Ask;
     for o in &p.options {
         let new = match o.name {
@@ -91,6 +102,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
                 force = true;
                 continue;
             }
+            "v" => {
+                verbose = true;
+                continue;
+            }
+            "r" => continue,
             "n" => Mode::Read,
             "y" => Mode::Yes,
             "p" | "a" => Mode::Preen,
@@ -137,7 +153,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
     }
     let unopened = |reason: &str| -> Result<u8> {
         let mut err = io::stderr().lock();
-        write!(err, "e2fsck: {reason} while trying to open ")?;
+        write!(err, "{name}: {reason} while trying to open ")?;
         err.write_all(path.as_bytes())?;
         writeln!(err)?;
         Ok(8)
@@ -181,10 +197,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
         }
         out.write_all(then.as_bytes())
     };
+    let mut all = mode == Mode::Yes;
     let tell = |label: &[u8], event: Event| -> Result<bool> {
-        let (text, repair) = match event {
+        let preen = mode == Mode::Preen;
+        let problem = match event {
+            Event::Problem(problem) => problem,
             Event::Pass(n) => {
-                if mode != Mode::Preen {
+                if !preen {
                     writeln!(out, "Pass {n}: Checking {}", PASSES[usize::from(n) - 1])?;
                 }
                 return Ok(true);
@@ -194,70 +213,108 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
                 writeln!(out, "{why}, check forced.")?;
                 return Ok(true);
             }
-            Event::Note(text) => {
-                if mode == Mode::Read {
-                    return Ok(false);
-                }
-                if mode == Mode::Preen {
+            Event::Note(_) if mode == Mode::Read => return Ok(false),
+            Event::Note(text) | Event::Told(text) => {
+                if preen {
                     named(out, label, ": ")?;
                 }
                 writeln!(out, "{text}")?;
                 return Ok(true);
             }
-            Event::Problem { text, repair } => (text, repair),
-        };
-        if mode == Mode::Preen {
-            let (gap, done) = match repair {
-                Repair::Totals => return Ok(true),
-                Repair::Fix(gap) => (gap, "FIXED"),
-                Repair::Create => (2, "CREATED"),
-                Repair::Unsafe => {
+            Event::About(text) => {
+                write!(out, "{text} ")?;
+                named(out, label, "\n")?;
+                return Ok(true);
+            }
+            Event::Named(text) => {
+                named(out, label, ": ")?;
+                writeln!(out, "{text}")?;
+                return Ok(true);
+            }
+            Event::Line(text) => {
+                writeln!(out, "{text}")?;
+                return Ok(true);
+            }
+            Event::Settled(text, done) => {
+                if preen {
                     named(out, label, ": ")?;
-                    writeln!(out, "{text}")?;
-                    out.flush()?;
-                    let mut err = io::stderr().lock();
-                    err.write_all(b"\n\n")?;
-                    named(&mut err, label, ": ")?;
-                    writeln!(
-                        err,
-                        "UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.\n\t(i.e., without -a or -p options)"
-                    )?;
-                    return Err(Error::other(Stop));
                 }
-            };
+                let done = if done { "FIXED" } else { "IGNORED" };
+                writeln!(out, "{text}  {done}.")?;
+                return Ok(true);
+            }
+        };
+        let Problem {
+            text,
+            gap,
+            verb: (question, done),
+            ..
+        } = problem;
+        if preen {
+            if problem.silent {
+                return Ok(true);
+            }
             named(out, label, ": ")?;
-            writeln!(out, "{text}{:gap$}{done}.", "")?;
-            return Ok(true);
+            write!(out, "{text}{gap}")?;
+            if problem.stops {
+                out.flush()?;
+                let mut err = io::stderr().lock();
+                err.write_all(b"\n\n")?;
+                named(&mut err, label, ": ")?;
+                writeln!(
+                    err,
+                    "UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.\n\t(i.e., without -a or -p options)"
+                )?;
+                return Ok(false);
+            }
+            writeln!(out, "{}.", if problem.ignored { "IGNORED" } else { done })?;
+            return Ok(!problem.ignored);
         }
-        match repair {
-            Repair::Totals | Repair::Unsafe => write!(out, "{text}\nFix")?,
-            Repair::Fix(gap) => write!(out, "{text}{:gap$}Fix", "")?,
-            Repair::Create => write!(out, "{text}  Create")?,
-        }
-        if mode != Mode::Ask {
+        if let Some(first) = problem.latched.as_ref().filter(|_| mode != Mode::Ask) {
             let yes = mode == Mode::Yes;
-            writeln!(out, "? {}\n", if yes { "yes" } else { "no" })?;
+            let done = if yes { done } else { "IGNORED" };
+            writeln!(out, "{first}{text}{gap}{done}.")?;
             return Ok(yes);
         }
-        write!(out, "? ")?;
-        out.flush()?;
-        let mut yes = false;
-        for (i, b) in io::stdin().lock().bytes().enumerate() {
-            let b = b?;
-            if i == 0 {
-                yes = matches!(b, b'y' | b'Y')
-            }
-            if b == b'\n' {
-                break;
+        write!(out, "{text}{gap}")?;
+        if mode == Mode::Read {
+            writeln!(out, "{question}? no\n")?;
+            return Ok(false);
+        }
+        if problem.left {
+            writeln!(out, "LEFT AS IT IS.\n")?;
+            return Ok(false);
+        }
+        if all {
+            writeln!(out, "{question}? yes\n")?;
+            return Ok(true);
+        }
+        loop {
+            write!(out, "{question}<y>? ")?;
+            out.flush()?;
+            let mut line = String::new();
+            // Without an answer nothing is changed.
+            let end = io::stdin().lock().read_line(&mut line)? == 0;
+            match line.trim() {
+                _ if end => return Ok(false),
+                "" | "y" | "Y" => return Ok(true),
+                "n" | "N" => return Ok(false),
+                "a" => {
+                    all = true;
+                    return Ok(true);
+                }
+                _ => {}
             }
         }
-        writeln!(out)?;
-        Ok(yes)
     };
     let checked = bu_ext2::check(&mut f, force, mode, now, tell);
     let r = match checked {
         Ok(r) => r,
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<Stop>()) => return Ok(4),
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            out.flush()?;
+            writeln!(io::stderr(), "{name}: {e}")?;
+            return Ok(8);
+        }
         Err(e) if e.kind() == ErrorKind::Other => {
             out.flush()?;
             writeln!(io::stderr(), "{}", bu_diag::file_error(&e))?;
@@ -273,14 +330,38 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
         }
         Err(e) => return Err(e),
     };
-    let stats = r.stats;
+    let status = match r.halted {
+        None | Some(Halt::Restart) => None,
+        Some(Halt::Stopped) => return Ok(4),
+        Some(Halt::Refused) => return Ok(8),
+        Some(Halt::Superblock) => {
+            writeln!(out, "{NO_SUPERBLOCK}")?;
+            return Ok(8);
+        }
+        Some(halt) => {
+            out.flush()?;
+            let mut err = io::stderr().lock();
+            if halt == Halt::Journal {
+                write!(
+                    err,
+                    "{name}: The journal superblock is corrupt while checking journal for "
+                )?;
+                err.write_all(path.as_bytes())?;
+                writeln!(err, "\n{name}: Cannot proceed with file system check")?;
+            } else if halt != Halt::Elsewhere {
+                writeln!(err, "e2fsck: aborted")?;
+            }
+            Some(12)
+        }
+    };
+    let stats = &r.stats;
     let loud = mode != Mode::Preen;
-    if loud && r.modified {
+    if loud && r.modified && !r.skipped {
         writeln!(out)?;
         named(out, &r.label, ": ")?;
         writeln!(out, "***** FILE SYSTEM WAS MODIFIED *****")?
     }
-    if loud && r.errors {
+    if (loud || status.is_some()) && r.errors {
         writeln!(out)?;
         named(out, &r.label, ": ")?;
         writeln!(
@@ -288,8 +369,16 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
             "********** WARNING: Filesystem still has errors **********\n"
         )?
     }
-    named(out, &r.label, ": ")?;
+    if let Some(status) = status {
+        return Ok(status);
+    }
+    let exit = if r.errors { 4 } else { u8::from(r.repaired) };
     let files = stats.inodes.saturating_sub(stats.unused);
+    if verbose && !r.skipped {
+        census(out, &r)?;
+        return Ok(exit);
+    }
+    named(out, &r.label, ": ")?;
     if r.skipped {
         write!(out, "clean, ")?
     }
@@ -301,11 +390,90 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
             100. * r.fragmented as f64 / files.max(1) as f64
         )?
     }
-    writeln!(
+    write!(
         out,
         ", {}/{} blocks",
         stats.blocks.saturating_sub(stats.free),
         stats.blocks
     )?;
-    Ok(if r.errors { 4 } else { u8::from(r.repaired) })
+    match r.due {
+        Some(1) => writeln!(out, " (check after next mount)")?,
+        Some(n) => writeln!(out, " (check in {n} mounts)")?,
+        None => writeln!(out)?,
+    }
+    Ok(exit)
+}
+/// Say how many of a thing there are, in the words for one or for more.
+fn many(out: &mut impl Write, count: usize, one: &str, more: &str) -> Result<()> {
+    let name = if count == 1 { one } else { more };
+    write!(out, "{count:12} {name}")
+}
+/// How many files of each type there are, and how they lie.
+fn census(out: &mut impl Write, r: &bu_ext2::Report) -> Result<()> {
+    let (stats, c) = (&r.stats, &r.census);
+    let used = stats.inodes.saturating_sub(stats.unused);
+    let blocks = stats.blocks.saturating_sub(stats.free);
+    let part = |of: usize, whole: usize| 100. * of as f64 / whole.max(1) as f64;
+    writeln!(out)?;
+    many(out, used, "inode used", "inodes used")?;
+    let share = part(used, stats.inodes);
+    writeln!(out, " ({share:.2}%, out of {})", stats.inodes)?;
+    // The directories are told apart here only.
+    let whole = r.fragmented.saturating_sub(c.scattered);
+    for (count, one, more) in [
+        (whole, "non-contiguous file", "non-contiguous files"),
+        (
+            c.scattered,
+            "non-contiguous directory",
+            "non-contiguous directories",
+        ),
+    ] {
+        many(out, count, one, more)?;
+        writeln!(out, " ({:.1}%)", part(count, used))?;
+    }
+    let [one, two, three] = c.pointers;
+    writeln!(
+        out,
+        "{:13}# of inodes with ind/dind/tind blocks: {one}/{two}/{three}",
+        ""
+    )?;
+    if !c.depths.is_empty() {
+        let depths: Vec<_> = c.depths.iter().map(usize::to_string).collect();
+        writeln!(out, "{:13}Extent depth histogram: {}", "", depths.join("/"))?;
+    }
+    many(out, blocks, "block used", "blocks used")?;
+    let share = part(blocks, stats.blocks);
+    writeln!(out, " ({share:.2}%, out of {})", stats.blocks)?;
+    let [_, files, folders, characters, devices, pipes, sockets, symbolic] = c.kinds;
+    let lines = [
+        (c.bad, "bad block", "bad blocks"),
+        (c.large, "large file", "large files"),
+        (files, "regular file", "regular files"),
+        (folders, "directory", "directories"),
+        (
+            characters,
+            "character device file",
+            "character device files",
+        ),
+        (devices, "block device file", "block device files"),
+        (pipes, "fifo", "fifos"),
+        (c.links, "link", "links"),
+        (symbolic, "symbolic link", "symbolic links"),
+        (sockets, "socket", "sockets"),
+    ];
+    for (i, (count, one, more)) in lines.into_iter().enumerate() {
+        if i == 2 {
+            writeln!(out)?;
+        }
+        many(out, count, one, more)?;
+        if one == "symbolic link" {
+            let name = if c.fast == 1 { "link" } else { "links" };
+            write!(out, " ({} fast symbolic {name})", c.fast)?;
+        }
+        writeln!(out)?;
+    }
+    writeln!(out, "------------")?;
+    let all = c.kinds[1..].iter().sum::<usize>() + c.links;
+    many(out, all, "file", "files")?;
+    writeln!(out)
 }

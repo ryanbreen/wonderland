@@ -13,9 +13,11 @@ bu-lines = { path = "../bu-lines" }
 bu-locale = { path = "../bu-locale" }
 bu-collate = { path = "../bu-collate" }
 bu-nls = { path = "../bu-nls" }
+bu-prompt = { path = "../bu-prompt" }
 bu-regex = { path = "../bu-regex" }
 bu-screen = { path = "../bu-screen" }
 bu-sys = { path = "../bu-sys" }
+bu-terminfo = { path = "../bu-terminfo" }
 bu-time = { path = "../bu-time" }
 printf = { path = "../../printf" }
 test-expr = { package = "test", path = "../../test" }

@@ -1,0 +1,2 @@
+mkfs from Wonderland {version:mkfs}
+mkfs.ext4 -L data -q disk 40 

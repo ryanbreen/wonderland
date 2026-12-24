@@ -1,0 +1,149 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 1 8 visible true
+1|$ zzdo
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 5 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ zz
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 12 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ cat d/alp
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 15 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ cat d/alpha
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 29 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ cat d/alpha d/beta\ gamma
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 22 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ cat "d/beta gamma"
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 3 12 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ cd d/sub/
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 15 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdva
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 17 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 28 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval}
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 8 34 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ echo $abcdvar ${abcdval} a@host
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 8 38 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ echo $abcdvar ${abcdval} a@hostone
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 10 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ ls d/al
+9|alpha   alpine
+10|$ ls d/al
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 23 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ ls d/al
+9|alpha   alpine
+10|$ ls d/alpha d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 20 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ ls d/al
+9|alpha   alpine
+10|$ ls d/alp{ha,ine}
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 25 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ ls d/al
+9|alpha   alpine
+10|$ echo d/alpha d/alpine
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 12 1 visible true
+1|$ zz
+2|zzcat  zzdo
+3|$ abcdvar=1; abcdval=2; HOSTFILE=hosts
+4|$ echo $abcdva
+5|$abcdval  $abcdvar
+6|$ echo $abcdvar ${abcdval} a@host
+7|@hostone  @hosttwo
+8|$ ls d/al
+9|alpha   alpine
+10|$ exit
+11|exit
