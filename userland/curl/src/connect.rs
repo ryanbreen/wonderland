@@ -1052,7 +1052,8 @@ pub(crate) fn reach(
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        let leads = !matches!(info.scheme, Some("ftp" | "smtp"));
+        let waits = ["ftp", "imap", "pop3", "smtp", "telnet"];
+        let leads = !info.scheme.is_some_and(|name| waits.contains(&name));
         let stream = open(opts, shared, server, leads, unknown(&host), end, info)?;
         info.connects += 1;
         return Ok(Reached {

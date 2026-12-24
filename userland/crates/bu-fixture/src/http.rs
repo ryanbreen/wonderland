@@ -79,8 +79,7 @@ fn origin_form(target: &[u8]) -> &[u8] {
 fn field<'a>(fields: &'a [Vec<u8>], name: &[u8]) -> Option<&'a [u8]> {
     fields.iter().find_map(|f| {
         let (key, value) = f.split_at(f.iter().position(|&b| b == b':')?);
-        key.eq_ignore_ascii_case(name)
-            .then(|| value[1..].trim_ascii())
+        key.eq_ignore_ascii_case(name).then(|| value[1..].trim_ascii())
     })
 }
 
@@ -163,10 +162,7 @@ mod tests {
 
     #[test]
     fn requests_choose_rows_and_answers_are_fixed() {
-        let rows = [
-            row("GET", "/a", 200, "a\n"),
-            row("POST", "*", 201, "made\n"),
-        ];
+        let rows = [row("GET", "/a", 200, "a\n"), row("POST", "*", 201, "made\n")];
         assert_eq!(
             answer(choose(&rows, b"HEAD", b"/a"), true),
             b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\n"
@@ -184,10 +180,7 @@ mod tests {
     fn heads_end_at_the_blank_line() {
         let mut input = &b"\r\nGET /p HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\r\nab"[..];
         let (method, target, fields) = head(&mut input).unwrap();
-        assert_eq!(
-            (method.as_slice(), target.as_slice()),
-            (&b"GET"[..], &b"/p"[..])
-        );
+        assert_eq!((method.as_slice(), target.as_slice()), (&b"GET"[..], &b"/p"[..]));
         assert_eq!(field(&fields, b"CONTENT-LENGTH"), Some(&b"2"[..]));
         assert_eq!(input, b"ab");
         assert!(head(&mut &b"GET /p HTTP/1.1\r\n"[..]).is_err());

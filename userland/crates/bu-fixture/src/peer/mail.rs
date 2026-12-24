@@ -255,6 +255,8 @@ fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Resul
         // A client can leave at any time.
         Err(e)
             if [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof].contains(&e.kind()) => {}
+        // A client that trusts no one says so.
+        Err(e) if bu_tls::Fault::of(&e).is_some() => {}
         done => done?,
     }
     Ok(link.silent)

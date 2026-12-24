@@ -2627,7 +2627,7 @@
       }
     },
     {
-      "id": "imap-no-tls",
+      "id": "imap-offers-none",
       "argv": [
         "--no-progress-meter",
         "-k",
@@ -2642,7 +2642,7 @@
       }
     },
     {
-      "id": "imap-no-tls-try",
+      "id": "imap-offers-none-try",
       "argv": [
         "--no-progress-meter",
         "--ssl",
@@ -2719,11 +2719,14 @@
       "id": "imap-tls-unknown",
       "argv": [
         "--no-progress-meter",
+        "--cacert",
+        "other.pem",
         "--ssl-reqd",
         "imap://127.0.0.1:29472/",
         "-u",
         "ann:pw"
       ],
+      "fixture": "authorities",
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
@@ -3410,7 +3413,7 @@
       }
     },
     {
-      "id": "pop3-no-tls",
+      "id": "pop3-offers-none",
       "argv": [
         "--no-progress-meter",
         "-k",
@@ -3425,7 +3428,7 @@
       }
     },
     {
-      "id": "pop3-no-tls-try",
+      "id": "pop3-offers-none-try",
       "argv": [
         "--no-progress-meter",
         "--ssl",
@@ -3597,6 +3600,588 @@
         "-X",
         "XLOG",
         "pop3://127.0.0.1:29474/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-words",
+      "argv": [
+        "--no-progress-meter",
+        "dict://127.0.0.1:29478/d:word",
+        "dict://127.0.0.1:29478/define:a%20b%22:db:9",
+        "dict://127.0.0.1:29478/M:it%5C:db:exact",
+        "dict://127.0.0.1:29478/find::db",
+        "dict://127.0.0.1:29478/show:info:db",
+        "dict://127.0.0.1:29478/help",
+        "dict://127.0.0.1:29478"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-control",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "dict://127.0.0.1:29478/d:a%0ab"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-options",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "-u",
+        "ann:pw",
+        "-d",
+        "x",
+        "-r",
+        "1-2",
+        "-D",
+        "heads",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_header} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
+        "dict://127.0.0.1:29478/d:word"
+      ],
+      "tree": [
+        "heads"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "dict://127.0.0.1:29478/d:word"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-guess",
+      "argv": [
+        "--no-progress-meter",
+        "--connect-to",
+        "::127.0.0.1:29478",
+        "-w",
+        "%{url_effective} %{scheme}\\n",
+        "dict.test/d:word"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-forbidden",
+      "argv": [
+        "--no-progress-meter",
+        "--proto",
+        "-dict",
+        "dict://127.0.0.1:29478/d:word"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--proto-redir",
+        "+dict",
+        "-w",
+        "%{scheme} %{url_effective}\\n",
+        "http://127.0.0.1:29478/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "dict-redirect-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-L",
+        "http://127.0.0.1:29478/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-words",
+      "argv": [
+        "--no-progress-meter",
+        "gopher://127.0.0.1:29479",
+        "gopher://127.0.0.1:29479/1",
+        "gopher://127.0.0.1:29479/0/a%20b",
+        "gopher://127.0.0.1:29479/7/s%09word",
+        "gopher://127.0.0.1:29479/7/s?word",
+        "gopher://127.0.0.1:29479/a",
+        "gopher://127.0.0.1:29479/0/a#b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-verbose",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "gopher://127.0.0.1:29479/1/",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-trace",
+      "argv": [
+        "--no-progress-meter",
+        "--trace-ascii",
+        "-",
+        "gopher://127.0.0.1:29479/1/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-nul",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "gopher://127.0.0.1:29479/0/a%00"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-options",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "-u",
+        "ann:pw",
+        "-X",
+        "x",
+        "-r",
+        "1-2",
+        "-D",
+        "heads",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_header} %{size_request} %{num_connects} %{response_code} %{url.port}\\n",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "tree": [
+        "heads"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "-v",
+        "-w",
+        "%{method}\\n",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-large",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "--max-filesize",
+        "5",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-proxy-tunnel",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "http://127.0.0.1:1",
+        "--noproxy",
+        "127.0.0.1",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-forbidden",
+      "argv": [
+        "--no-progress-meter",
+        "--proto",
+        "=dict",
+        "gopher://127.0.0.1:29479/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gopher-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--proto-redir",
+        "=gopher",
+        "-w",
+        "%{scheme} %{url_effective}\\n",
+        "http://127.0.0.1:29479/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gophers-text",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-w",
+        "%{scheme} %{url.port}\\n",
+        "gophers://127.0.0.1:29480/0/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "gophers-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "--cacert",
+        "other.pem",
+        "gophers://127.0.0.1:29480/0/a"
+      ],
+      "fixture": "authorities",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-text",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
+        "telnet://127.0.0.1:29481/a?b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-trace",
+      "argv": [
+        "--no-progress-meter",
+        "--trace",
+        "-",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-input",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
+        "-T",
+        "m",
+        "telnet://127.0.0.1:29481"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-upload-input",
+      "argv": [
+        "--no-progress-meter",
+        "--crlf",
+        "-w",
+        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
+        "-T",
+        "-",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-options",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-u",
+        "ann:pw",
+        "-t",
+        "ttype=vt100",
+        "-t",
+        "XDISPLOC=h.test:0.0",
+        "-t",
+        "NEW_ENV=A,b,c",
+        "-t",
+        "NEW_ENV=D",
+        "-t",
+        "WS=255x24",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-defaults",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-changes",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-binary",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-t",
+        "BINARY=0",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-cut-parameter",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-t",
+        "TTYPE=vt",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-t",
+        "TTYPE",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-wrong-size",
+      "argv": [
+        "--no-progress-meter",
+        "-t",
+        "WS=80",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-wrong-name",
+      "argv": [
+        "--no-progress-meter",
+        "-t",
+        "NAME=1",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "2",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-wait",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "-m",
+        "1",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-proxy",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "http://127.0.0.1:29481",
+        "telnet://h.test"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-forbidden",
+      "argv": [
+        "--no-progress-meter",
+        "--proto",
+        "=http",
+        "telnet://127.0.0.1:29481"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "telnet-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--proto-redir",
+        "=telnet",
+        "-w",
+        "%{scheme} %{url_effective}\\n",
+        "http://127.0.0.1:29481/"
       ],
       "source": "gnu",
       "env": {
@@ -3992,8 +4577,11 @@
       "id": "wss-unknown",
       "argv": [
         "--no-progress-meter",
+        "--cacert",
+        "other.pem",
         "wss://127.0.0.1:29477/text"
       ],
+      "fixture": "authorities",
       "source": "gnu",
       "env": {
         "LOOPBACK_PEER": "1"
@@ -4066,586 +4654,7 @@
       }
     },
     {
-      "id": "dict-words",
-      "argv": [
-        "--no-progress-meter",
-        "dict://127.0.0.1:29478/d:word",
-        "dict://127.0.0.1:29478/define:a%20b%22:db:9",
-        "dict://127.0.0.1:29478/M:it%5C:db:exact",
-        "dict://127.0.0.1:29478/find::db",
-        "dict://127.0.0.1:29478/show:info:db",
-        "dict://127.0.0.1:29478/help",
-        "dict://127.0.0.1:29478"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-control",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "dict://127.0.0.1:29478/d:a%0ab"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-options",
-      "argv": [
-        "--no-progress-meter",
-        "-i",
-        "-u",
-        "ann:pw",
-        "-d",
-        "x",
-        "-r",
-        "1-2",
-        "-D",
-        "heads",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_header} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
-        "dict://127.0.0.1:29478/d:word"
-      ],
-      "tree": [
-        "heads"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-head",
-      "argv": [
-        "--no-progress-meter",
-        "-I",
-        "dict://127.0.0.1:29478/d:word"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-guess",
-      "argv": [
-        "--no-progress-meter",
-        "--connect-to",
-        "::127.0.0.1:29478",
-        "-w",
-        "%{url_effective} %{scheme}\\n",
-        "dict.test/d:word"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-forbidden",
-      "argv": [
-        "--no-progress-meter",
-        "--proto",
-        "-dict",
-        "dict://127.0.0.1:29478/d:word"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-redirect",
-      "argv": [
-        "--no-progress-meter",
-        "-A",
-        "t",
-        "-L",
-        "--proto-redir",
-        "+dict",
-        "-w",
-        "%{scheme} %{url_effective}\\n",
-        "http://127.0.0.1:29478/"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "dict-redirect-refused",
-      "argv": [
-        "--no-progress-meter",
-        "-L",
-        "http://127.0.0.1:29478/"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-words",
-      "argv": [
-        "--no-progress-meter",
-        "gopher://127.0.0.1:29479",
-        "gopher://127.0.0.1:29479/1",
-        "gopher://127.0.0.1:29479/0/a%20b",
-        "gopher://127.0.0.1:29479/7/s%09word",
-        "gopher://127.0.0.1:29479/7/s?word",
-        "gopher://127.0.0.1:29479/a",
-        "gopher://127.0.0.1:29479/0/a#b"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-verbose",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "gopher://127.0.0.1:29479/1/",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-trace",
-      "argv": [
-        "--no-progress-meter",
-        "--trace-ascii",
-        "-",
-        "gopher://127.0.0.1:29479/1/"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-nul",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "gopher://127.0.0.1:29479/0/a%00"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-options",
-      "argv": [
-        "--no-progress-meter",
-        "-i",
-        "-u",
-        "ann:pw",
-        "-X",
-        "x",
-        "-r",
-        "1-2",
-        "-D",
-        "heads",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_header} %{size_request} %{num_connects} %{response_code} %{url.port}\\n",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "tree": [
-        "heads"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-head",
-      "argv": [
-        "--no-progress-meter",
-        "-I",
-        "-v",
-        "-w",
-        "%{method}\\n",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-large",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "--max-filesize",
-        "5",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-proxy-tunnel",
-      "argv": [
-        "--no-progress-meter",
-        "-A",
-        "t",
-        "-x",
-        "http://127.0.0.1:1",
-        "--noproxy",
-        "127.0.0.1",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-forbidden",
-      "argv": [
-        "--no-progress-meter",
-        "--proto",
-        "=dict",
-        "gopher://127.0.0.1:29479/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gopher-redirect",
-      "argv": [
-        "--no-progress-meter",
-        "-A",
-        "t",
-        "-L",
-        "--proto-redir",
-        "=gopher",
-        "-w",
-        "%{scheme} %{url_effective}\\n",
-        "http://127.0.0.1:29479/"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gophers-text",
-      "argv": [
-        "--no-progress-meter",
-        "-k",
-        "-w",
-        "%{scheme} %{url.port}\\n",
-        "gophers://127.0.0.1:29480/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "gophers-unknown",
-      "argv": [
-        "--no-progress-meter",
-        "gophers://127.0.0.1:29480/0/a"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-text",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
-        "telnet://127.0.0.1:29481/a?b"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-trace",
-      "argv": [
-        "--no-progress-meter",
-        "--trace",
-        "-",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-input",
-      "argv": [
-        "--no-progress-meter",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-upload",
-      "argv": [
-        "--no-progress-meter",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
-        "-T",
-        "m",
-        "telnet://127.0.0.1:29481"
-      ],
-      "fixture": "mail",
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-upload-input",
-      "argv": [
-        "--no-progress-meter",
-        "--crlf",
-        "-w",
-        "%{scheme} %{method} %{size_download} %{size_upload} %{size_request} %{num_connects} %{response_code} %{http_version} %{url.port}\\n",
-        "-T",
-        "-",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-options",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-u",
-        "ann:pw",
-        "-t",
-        "ttype=vt100",
-        "-t",
-        "XDISPLOC=h.test:0.0",
-        "-t",
-        "NEW_ENV=A,b,c",
-        "-t",
-        "NEW_ENV=D",
-        "-t",
-        "WS=255x24",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-defaults",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-changes",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-binary",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-t",
-        "BINARY=0",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-cut-parameter",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-t",
-        "TTYPE=vt",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-wrong",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-t",
-        "TTYPE",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-wrong-size",
-      "argv": [
-        "--no-progress-meter",
-        "-t",
-        "WS=80",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-wrong-name",
-      "argv": [
-        "--no-progress-meter",
-        "-t",
-        "NAME=1",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-head",
-      "argv": [
-        "--no-progress-meter",
-        "-I",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-large",
-      "argv": [
-        "--no-progress-meter",
-        "--max-filesize",
-        "2",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-wait",
-      "argv": [
-        "--no-progress-meter",
-        "-v",
-        "-m",
-        "1",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-proxy",
-      "argv": [
-        "--no-progress-meter",
-        "-A",
-        "t",
-        "-x",
-        "http://127.0.0.1:29481",
-        "telnet://h.test"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-forbidden",
-      "argv": [
-        "--no-progress-meter",
-        "--proto",
-        "=http",
-        "telnet://127.0.0.1:29481"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "telnet-redirect",
-      "argv": [
-        "--no-progress-meter",
-        "-A",
-        "t",
-        "-L",
-        "--proto-redir",
-        "=telnet",
-        "-w",
-        "%{scheme} %{url_effective}\\n",
-        "http://127.0.0.1:29481/"
-      ],
-      "source": "gnu",
-      "env": {
-        "LOOPBACK_PEER": "1"
-      }
-    },
-    {
-      "id": "tftp-silent",
+      "id": "refused-tftp",
       "argv": [
         "--no-progress-meter",
         "--connect-timeout",
