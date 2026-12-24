@@ -219,7 +219,8 @@ Filesystem type
 Filesystem size used
 .TP
 .B FSUSE%
-Filesystem use percentage
+Filesystem use percentage, of all blocks and to the nearest one. The one that df(1) shows
+leaves out the blocks that only the superuser can fill.
 .TP
 .B FSVER
 Filesystem version

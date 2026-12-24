@@ -21,6 +21,12 @@ fn counters(data: &[u8]) -> Map {
         })
         .collect()
 }
+/// The names that start the lines, in the order that the kernel gave them.
+fn names(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    lines(data)
+        .filter_map(|line| words(line).next())
+        .map(|k| k.strip_suffix(b":").unwrap_or(k))
+}
 fn get(m: &Map, k: &[u8], i: usize) -> u64 {
     m.get(k).and_then(|v| v.get(i)).copied().unwrap_or_default()
 }
@@ -41,6 +47,10 @@ fn cpu_match(filter: Option<&[u8]>, id: &[u8]) -> Result<bool> {
     }
     let mut found = false;
     for s in f.split(|&b| b == b',') {
+        if s == b"all" {
+            found |= id.is_empty();
+            continue;
+        }
         let mut parts = s.split(|&b| b == b'-');
         let a = parse::<u32>(parts.next().ok_or_else(bad)?)?;
         let b = parts.next().map(parse).transpose()?.unwrap_or(a);
@@ -67,8 +77,8 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
     let rate =
         |a: &Map, b: &Map, k: &[u8], i| get(b, k, i).saturating_sub(get(a, k, i)) as f64 / dt;
     if all || o.has(b'u') || !o.flags.iter().any(|c| b"rdwbqSWBIn".contains(c)) {
-        for (k, v) in &b {
-            let Some(id) = k.strip_prefix(b"cpu") else {
+        for k in names(r.get(b"stat")) {
+            let (Some(id), Some(v)) = (k.strip_prefix(b"cpu"), b.get(k)) else {
                 continue;
             };
             if !cpu_match(
@@ -82,12 +92,13 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
             }
             let ticks = cpu(array(v), a.get(k).map_or([0; 10], |x| array(x)));
             let id = if id.is_empty() { b"all".as_slice() } else { id };
+            let [usr, nice, sys, wait, irq, soft, steal, guest, gnice, idle] = ticks;
             if all || o.value(b'u').is_some() {
                 add(
                     "CPU",
                     id,
-                    "%usr %nice %sys %iowait %irq %soft %steal %guest %gnice %idle",
-                    ticks.to_vec(),
+                    "%usr %nice %sys %iowait %steal %irq %soft %guest %gnice %idle",
+                    vec![usr, nice, sys, wait, steal, irq, soft, guest, gnice, idle],
                 )
             } else {
                 add(
@@ -113,12 +124,14 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
         }
         if all || o.value(b'I') == Some(b"ALL") {
             let old = counters(prev.get(b"interrupts"));
-            for (irq, v) in counters(r.get(b"interrupts")) {
-                if !v.is_empty() && o.includes(b'K', &irq) {
+            let now = counters(r.get(b"interrupts"));
+            for irq in names(r.get(b"interrupts")) {
+                let v = now.get(irq).map_or(&[][..], |v| v);
+                if !v.is_empty() && o.includes(b'K', irq) {
                     let sum = (0..v.len())
-                        .map(|i| v[i].saturating_sub(get(&old, &irq, i)) as f64)
+                        .map(|i| v[i].saturating_sub(get(&old, irq, i)) as f64)
                         .sum::<f64>();
-                    add("intr", &irq, "intr/s", vec![sum / dt])
+                    add("intr", irq, "intr/s", vec![sum / dt])
                 }
             }
         }
@@ -205,24 +218,38 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
     if all || o.has(b'd') || o.has(b'b') {
         let old = disks(prev.get(b"diskstats"))?;
         let mut total = [0.; 7];
-        for (name, values) in disks(r.get(b"diskstats"))? {
-            let d = delta(values, old.get(&name).copied().unwrap_or_default());
-            let [tps, rd, wr, dc] = rates(&d, dt, 2.);
-            for (v, n) in total.iter_mut().zip([
-                tps,
-                d[0] as f64 / dt,
-                d[4] as f64 / dt,
-                d[11] as f64 / dt,
-                rd * 2.,
-                wr * 2.,
-                dc * 2.,
-            ]) {
-                *v += n
+        let now = disks(r.get(b"diskstats"))?;
+        let physical = r.fields.get(history::PHYSICAL);
+        for name in lines(r.get(b"diskstats")).filter_map(|line| words(line).nth(2)) {
+            let [d, before] = [&now, &old].map(|m| m.get(name).copied().unwrap_or_default());
+            // A device that has done nothing since the start is left out.
+            if d[0] + d[4] + d[11] == 0 {
+                continue;
             }
-            if (all || o.has(b'd')) && o.includes(b'D', &name) && (!o.has(b'z') || tps > 0.) {
+            let d = delta(d, before);
+            let [tps, rd, wr, dc] = rates(&d, dt, 2.);
+            // A partition's transfers are in its disk's counts too, and those of an array or
+            // a logical volume are in the counts of the disks below it.
+            if match physical {
+                Some(list) => lines(list).any(|disk| disk == name),
+                None => !disk::partition(name, |disk| now.contains_key(disk)),
+            } {
+                for (v, n) in total.iter_mut().zip([
+                    tps,
+                    d[0] as f64 / dt,
+                    d[4] as f64 / dt,
+                    d[11] as f64 / dt,
+                    rd * 2.,
+                    wr * 2.,
+                    dc * 2.,
+                ]) {
+                    *v += n
+                }
+            }
+            if (all || o.has(b'd')) && o.includes(b'D', name) && (!o.has(b'z') || tps > 0.) {
                 add(
                     "DEV",
-                    &name,
+                    name,
                     "tps rkB/s wkB/s dkB/s areq-sz aqu-sz await %util",
                     vec![
                         tps,
@@ -249,7 +276,8 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
     if all || o.has(b'n') {
         let x = counters(prev.get(b"net/dev"));
         let y = counters(r.get(b"net/dev"));
-        for (k, v) in &y {
+        for k in names(r.get(b"net/dev")) {
+            let v = y.get(k).map_or(&[][..], |v| v);
             if v.len() >= 16 && o.includes(b'N', k) {
                 let net = |i| rate(&x, &y, k, i);
                 add(
@@ -270,6 +298,16 @@ fn rows(o: &Args, prev: &Record, r: &Record, dt: f64) -> Result<Vec<Row>> {
         }
     }
     Ok(out)
+}
+/// Live reports leave out partitions, whose transfers their disk counts too.
+fn whole_disks(mut rows: Vec<Row>, r: &Record) -> Vec<Row> {
+    let names: BTreeSet<_> = lines(r.get(b"diskstats"))
+        .filter_map(|line| words(line).nth(2))
+        .collect();
+    rows.retain(|row| {
+        row.kind != "DEV" || !disk::partition(&row.label, |disk| names.contains(disk))
+    });
+    rows
 }
 fn escape(w: &mut impl Write, data: &[u8], xml: bool) -> Result<()> {
     for &b in data {
@@ -615,6 +653,9 @@ impl<'a, W: Write> Printer<'a, W> {
                     for (key, v) in fields {
                         w.write_all(&host)?;
                         write!(w, "\t{dt:.0}\t{time}{zone}\t")?;
+                        if kind == "CPU" && label != b"all" {
+                            write!(w, "cpu")?;
+                        }
                         w.write_all(if label.is_empty() { b"-" } else { label })?;
                         let digits = precision(key, dec);
                         writeln!(w, "\t{key}\t{v:.digits$}")?
@@ -622,7 +663,11 @@ impl<'a, W: Write> Printer<'a, W> {
                 }
                 _ => {
                     // Device names take a wider column than the others.
-                    let width = if kind == "DEV" { 10 } else { 8 };
+                    let width = if matches!(kind, "DEV" | "IFACE") {
+                        10
+                    } else {
+                        8
+                    };
                     if self.last != kind {
                         write!(w, "\n{:<11}", if average { &time } else { &head })?;
                         if !label.is_empty() {
@@ -1007,7 +1052,8 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         );
     }
     let mut prev = None;
-    for _ in 0..o.count() {
+    let per_heading = readings_per_heading();
+    for reading in 0..o.count() {
         wait(o.interval())?;
         let r = Record::sample(15)?;
         save(&r)?;
@@ -1016,12 +1062,22 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<()> {
         if dt <= 0. {
             return Err(invalid());
         }
-        print.show(&r, old.time, dt, rows(o, old, &r, dt)?, false)?;
+        let rows = whole_disks(rows(o, old, &r, dt)?, &r);
+        // One row that has no device to name needs its heading only once.
+        let repeated = rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE");
+        if repeated || reading % per_heading == 0 {
+            print.last = "";
+        }
+        print.show(&r, old.time, dt, rows, false)?;
         prev = Some(r)
     }
     if let Some(r) = prev {
         let dt = elapsed(&r)? - elapsed(&first)?;
-        print.show(&r, first.time, dt, rows(o, &first, &r, dt)?, true)?
+        let rows = whole_disks(rows(o, &first, &r, dt)?, &r);
+        if rows.len() != 1 || matches!(rows[0].kind, "DEV" | "IFACE") {
+            print.last = "";
+        }
+        print.show(&r, first.time, dt, rows, true)?
     }
     Ok(())
 }

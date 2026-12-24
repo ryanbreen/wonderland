@@ -357,6 +357,12 @@ impl Machine {
         self.regroup();
     }
 
+    /// The processors that can run a thread.
+    #[cfg_attr(not(all(target_arch = "x86_64", target_os = "breenix")), allow(dead_code))]
+    pub fn online(&self) -> Vec<usize> {
+        self.cpus.iter().filter(|cpu| cpu.online).map(|cpu| cpu.id).collect()
+    }
+
     /// Say which core of which socket a processor is in.
     pub fn place(&mut self, id: usize, core: i64, socket: i64) {
         if let Some(cpu) = self.cpus.iter_mut().find(|cpu| cpu.id == id) {

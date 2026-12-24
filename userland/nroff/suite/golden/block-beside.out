@@ -1,0 +1,9 @@
+_B_L_O_C_K(1)                    General Commands Manual                   _B_L_O_C_K(1)
+
+TTAABBLLEE
+       label     A block of text that is filled
+                 first and set beside its label
+                 afterwards.
+       next label
+
+                                                                      _B_L_O_C_K(1)

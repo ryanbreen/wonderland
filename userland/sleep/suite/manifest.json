@@ -43,6 +43,9 @@
       ],
       "source": "gnu"
     },
-    {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu"}
+    {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu"},
+    {"id": "marks-without-a-locale", "argv": ["x"], "source": "gnu", "env": {"LC_ALL": ""}},
+    {"id": "marks-by-characters", "argv": ["x"], "source": "gnu", "env": {"LC_ALL": "", "LC_CTYPE": "C.UTF-8", "LANG": "C"}},
+    {"id": "marks-not-by-messages", "argv": ["x"], "source": "gnu", "env": {"LC_ALL": "", "LC_CTYPE": "C", "LC_MESSAGES": "C.UTF-8", "LANG": "C.UTF-8"}}
   ]
 }

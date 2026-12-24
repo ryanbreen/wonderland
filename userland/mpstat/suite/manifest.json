@@ -48,6 +48,49 @@
         "-Z"
       ],
       "source": "manual"
+    },
+    {
+      "id": "once",
+      "argv": [
+        "1",
+        "2"
+      ],
+      "source": "gnu",
+      "env": {
+        "TERM": "xterm",
+        "S_COLORS": "never"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 120
+        },
+        {
+          "wait": "CPU    %usr   %nice    %sys %iowait",
+          "row": 3,
+          "col": 14
+        },
+        {
+          "wait": "all",
+          "row": 4,
+          "col": 14
+        },
+        {
+          "wait": "all",
+          "row": 5,
+          "col": 14
+        },
+        {
+          "wait": "Average:     all",
+          "row": 6,
+          "col": 1
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

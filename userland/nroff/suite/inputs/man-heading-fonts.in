@@ -1,0 +1,5 @@
+.TH HEAD 1
+.SH NAME
+head \- fonts of a heading
+.SS "One \fIitalic\fP and \f(CIslanted\fP word"
+Text \f(CBbold\fP and \f(CRplain\fP.

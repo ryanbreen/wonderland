@@ -126,6 +126,15 @@ fn tokenize(mut s: &str) -> Result<Vec<String>> {
             }
             continue;
         }
+        // A sign belongs to the digits that follow it. Another one says nothing.
+        if matches!(c, '+' | '-')
+            && !s[1..]
+                .trim_ascii_start()
+                .starts_with(|c: char| c.is_ascii_digit())
+        {
+            s = &s[1..];
+            continue;
+        }
         let n = if c.is_ascii_alphabetic() {
             s.bytes()
                 .take_while(|b| b.is_ascii_alphabetic() || *b == b'.')
@@ -438,6 +447,10 @@ impl<'a> Input<'a> {
             if a == "t" && x.date.is_some() && self.get(2) == ":" {
                 self.pop()?;
                 continue;
+            }
+            // After a date it starts the time, and is no zone.
+            if a == "t" && x.date.is_some() && x.clock.is_none() {
+                return Err(Bad);
             }
             if matches!(a, "+" | "-") {
                 let off = self.zone_number()?;

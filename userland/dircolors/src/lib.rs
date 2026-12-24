@@ -25,35 +25,9 @@ const TABLE: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-// Breenix terminal palette. Keep this readable as a user-editable input file.
-const DATABASE: &str = "TERM xterm*
-TERM screen*
-TERM tmux*
-TERM linux
-TERM breenix*
-TERM bterm
-TERM *color*
-COLORTERM ?*
-RESET 0
-DIR 01;34
-LINK 01;36
-FIFO 33
-SOCK 01;35
-BLK 01;33
-CHR 01;33
-ORPHAN 01;31
-SETUID 37;41
-SETGID 30;43
-STICKY_OTHER_WRITABLE 30;42
-OTHER_WRITABLE 34;42
-STICKY 37;44
-EXEC 01;32
-.tar 01;31
-.gz 01;31
-.zip 01;31
-.jpg 01;35
-.png 01;35
-";
+/// The terminals, kinds of files, and endings of the original, as its output lists them, and
+/// the terminals of Breenix.
+const DATABASE: &str = include_str!("database");
 fn key(s: &str) -> Option<String> {
     Some(
         match s.to_ascii_uppercase().as_str() {
@@ -97,22 +71,21 @@ fn rules(input: &[u8], source: &std::ffi::OsStr) -> Result<Vec<Rule>, String> {
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
-        let end = line
-            .windows(2)
-            .position(|w| w[0].is_ascii_whitespace() && w[1] == b'#')
-            .unwrap_or(line.len());
-        let mut parts = line[..end].trim_ascii().splitn(2, u8::is_ascii_whitespace);
+        let mut parts = line.splitn(2, u8::is_ascii_whitespace);
         let word = parts.next().unwrap_or_default();
+        // A comment can start anywhere after the first word.
         let value = parts
             .next()
+            .and_then(|rest| rest.split(|&b| b == b'#').next())
+            .map(<[u8]>::trim_ascii)
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| {
                 format!(
                     "{}:{}: invalid line;  missing second token",
                     source.as_bytes().escape_ascii(),
                     idx + 1
                 )
-            })?
-            .trim_ascii();
+            })?;
         let upper = word.to_ascii_uppercase();
         if matches!(upper.as_slice(), b"TERM" | b"COLORTERM") {
             let terminal = env::var_os(OsStr::from_bytes(&upper)).unwrap_or_default();
@@ -138,13 +111,13 @@ fn rules(input: &[u8], source: &std::ffi::OsStr) -> Result<Vec<Rule>, String> {
 }
 
 use std::ffi::OsStr;
-fn escape(out: &mut Vec<u8>, input: &[u8], key: bool) {
+fn escape(out: &mut Vec<u8>, input: &[u8]) {
     for &b in input {
         if b == b'\'' {
             out.extend_from_slice(b"'\\''");
             continue;
         }
-        if b == b':' || (key && b == b'=') {
+        if matches!(b, b':' | b'=') {
             out.push(b'\\');
         }
         out.push(b);
@@ -253,9 +226,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let mut spec = Vec::new();
     for (k, v) in entries {
-        escape(&mut spec, &k, true);
+        escape(&mut spec, &k);
         spec.push(b'=');
-        escape(&mut spec, &v, false);
+        escape(&mut spec, &v);
         spec.push(b':');
     }
     diag.finish(

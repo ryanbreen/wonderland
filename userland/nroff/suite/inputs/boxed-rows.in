@@ -1,0 +1,23 @@
+.\" A box as a preprocessor for tables draws it: rows of fields, then the lines
+.\" from the bottom row back up to the top.
+.de row
+.ta \\n(c1u \\n(c2u
+.fc # %
+\&\h'|1n'\\$1\h'|\\n(c1u+1n'#%\\$2#
+.fc
+..
+.nr c1 8n
+.nr c2 16n
+.nf
+before
+.sp
+.mk top
+.sp
+.row name size
+.sp
+.row x 12
+.sp
+.mk bot
+.nr h \n[bot]-\n[top]
+\h'|0'\D'l \n(c2u 0'\h'|0'\D'l 0 |\n[top]u'\D'l \n(c2u 0'\D'l 0 \nhu'\h'|\n(c1u'\D'l 0 |\n[top]u'
+after

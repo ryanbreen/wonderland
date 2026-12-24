@@ -49,8 +49,10 @@ mod tests {
         assert_eq!(choose("--x", "n", when), Ok("never"));
         assert_eq!(choose("--x", "yes", when), Ok("always"));
         let ambiguous = choose("--x", "a", when).unwrap_err();
-        assert!(ambiguous.starts_with("ambiguous argument ‘a’ for ‘--x’\nValid"));
-        assert!(ambiguous.ends_with("\n  - ‘never’, ‘no’, ‘none’\n  - ‘always’, ‘yes’\n  - ‘auto’"));
+        let start = bu_quote::marks("ambiguous argument ‘a’ for ‘--x’\nValid");
+        let end = "\n  - ‘never’, ‘no’, ‘none’\n  - ‘always’, ‘yes’\n  - ‘auto’";
+        assert!(ambiguous.starts_with(&*start), "{ambiguous}");
+        assert!(ambiguous.ends_with(&*bu_quote::marks(end)), "{ambiguous}");
         assert!(choose("--x", "q", when).unwrap_err().starts_with("invalid"));
         assert!(choose("--x", "", when)
             .unwrap_err()

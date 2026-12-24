@@ -67,11 +67,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             "verbose" => verbose = true,
             "raw" => raw = true,
             "pid" => {
+                let word = o.value.unwrap_or_default();
                 pid = Some(
-                    o.value
-                        .and_then(|v| v.to_str()?.parse::<i32>().ok())
+                    word.to_str()
+                        .and_then(|v| v.parse::<i32>().ok())
                         .filter(|&n| n >= 0)
-                        .unwrap_or_else(|| fail("invalid PID")),
+                        .unwrap_or_else(|| {
+                            fail(format!("invalid PID argument: '{}'", word.display()))
+                        }),
                 )
             }
             "output" => {
@@ -123,12 +126,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             )),
         };
         if let Some(value) = value {
-            let s = value.to_str().unwrap_or_else(|| fail("invalid limit"));
+            let bad = || format!("failed to parse {resource} limit");
+            let s = value.to_str().unwrap_or_else(|| fail(bad()));
+            // -n=1024 is the same as -n1024.
+            let s = s.strip_prefix('=').unwrap_or(s);
+            if matches!(s, "" | ":") {
+                fail(bad())
+            }
             let (a, b) = s.split_once(':').unwrap_or((s, s));
             let parse = |s: &str, prev| match s {
                 "" => prev,
                 "unlimited" | "-1" => u64::MAX,
-                _ => s.parse().unwrap_or_else(|_| fail("invalid limit")),
+                _ => s.trim_ascii_start().parse().unwrap_or_else(|_| fail(bad())),
             };
             let pair = [parse(a, old[0]), parse(b, old[1])];
             if pair[0] > pair[1] {

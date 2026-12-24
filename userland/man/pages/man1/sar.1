@@ -9,7 +9,8 @@ an archive or \-o to record live samples. A zero interval displays
 averages since boot. Otherwise the interval is in seconds.
 .PP
 Select CPU time with \-u, or \-u ALL for separate guest and interrupt
-percentages. Use \-P ALL or a list of CPU numbers and ranges.
+percentages. Use \-P ALL or a list of CPU numbers, ranges, and the word all
+for the row that adds them together.
 Use \-r for memory, \-S for swap space, \-W for swap traffic,
 \-B for paging, \-w for task activity, and \-q for load.
 .PP
@@ -17,6 +18,16 @@ Use \-b for total transfers, \-d for individual devices, \-I ALL for
 interrupt rates, and \-n DEV for network interfaces.
 Use \-\-dev=LIST, \-\-int=LIST, or \-\-iface=LIST to narrow a report.
 Use \-z to omit idle devices and \-A for all available reports.
+A device that has done nothing since the start is left out, and a live report
+leaves out partitions, whose transfers their disk counts too.
+On Linux \-b counts the disks that are hardware, which have a device link in
+/sys/block. An array, a logical volume, or a loop device is not counted, because its
+transfers reach a disk below it. Where a file or a system does not say which disks
+are hardware, \-b counts every device but the partitions.
+.PP
+CPUs, devices, and interfaces stand in the order that the kernel lists them.
+The heading comes with every reading that has several rows or a device to name.
+A report of one row has it once, or once per screen on a terminal.
 .PP
 For replay use \-C to include recorded comments, \-s and \-e with
 HH:MM:SS to bound the time range, and \-i SECONDS to space samples.

@@ -27,6 +27,9 @@
     {"id": "raw-bytes", "argv": [{"hex": "642f61ff62e9"}], "source": "gnu"},
     {"id": "native-name", "argv": ["--format=single-column", "-N", "bytes"], "source": "gnu", "env": {}, "fixture": "native-name"},
     {"id": "empty", "argv": ["empty"], "source": "gnu", "fixture": "empty"},
-    {"id": "defaults", "argv": ["empty", "a\\b"], "source": "gnu", "fixture": "directories"}
+    {"id": "defaults", "argv": ["empty", "a\\b"], "source": "gnu", "fixture": "directories"},
+    {"id": "one-name-per-line", "argv": ["-1", "empty", "a\\b"], "source": "gnu", "fixture": "directories"},
+    {"id": "long-and-one", "argv": ["-1", "--zero", "-U", "empty"], "source": "gnu", "fixture": "empty"},
+    {"id": "long-asked-for", "argv": ["-l", "-1", "empty"], "source": "gnu", "fixture": "empty"}
   ]
 }

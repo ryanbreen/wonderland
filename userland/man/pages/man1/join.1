@@ -9,7 +9,8 @@ When a key occurs several times on both sides, write every matching pair.
 .SH OPTIONS
 .TP
 .B \-1 N, \-2 N, \-j N
-Select the key for the first file, second file or both.
+Select the key for the first file, the second file, or both. The old forms \-j1 N and
+\-j2 N select it for one file.
 .TP
 .B \-t CHAR, \-i, \-z
 Choose a field separator, fold key case, or use NUL records. An empty CHAR makes
@@ -20,7 +21,9 @@ Include unmatched rows from side 1 or 2, or show just the unmatched rows.
 .TP
 .B \-o LIST, \-e TEXT
 Select the key with 0 and fields with 1.N or 2.N. Use auto for fixed
-columns and -e to fill absent values.
+columns and -e to fill absent values. A comma, a space, or a tab separates the fields of a
+list. In the old form, more operands follow \-o, each a list: those that are more than the
+two files.
 .TP
 .B \-\-header, \-\-check\-order, \-\-nocheck\-order
 Join the first rows as headings, require sorted input or disable order
