@@ -453,7 +453,7 @@ pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, Stri
     let mut c = Compiler {
         cfg,
         code: Code {
-            values: vec![Value::Unset],
+            values: vec![Value::Blank],
             ..Default::default()
         },
         globals: HashMap::new(),

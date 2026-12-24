@@ -142,10 +142,12 @@ impl Regex {
         let mut p = compile::parse(
             b"",
             super::Options {
+                charset: first.0.charset,
                 icase: first.0.icase,
                 word_edges: first.0.word_edges,
                 latin1_icase: first.0.latin1_icase,
                 newline: first.0.newline,
+                newline_in_sets: !first.0.sets_stop,
                 ..Default::default()
             },
             false,
@@ -164,10 +166,12 @@ impl Regex {
         let mut exits = Vec::new();
         let count = parts.len();
         for (i, Regex(mut arm, _)) in parts.into_iter().enumerate() {
-            if arm.word_edges != p.word_edges
+            if arm.charset != p.charset
+                || arm.word_edges != p.word_edges
                 || arm.latin1_icase != p.latin1_icase
                 || arm.icase != p.icase
                 || arm.newline != p.newline
+                || arm.sets_stop != p.sets_stop
             {
                 return Err(Error::Pattern);
             }

@@ -872,6 +872,23 @@
     {"id": "perl-recursion", "argv": ["-P", "\\((?R)?\\)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "perl-condition", "argv": ["-P", "(a)?(?(1)b|c)"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "perl-branch-reset", "argv": ["-P", "(?|(a)|(b))"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "perl-verb", "argv": ["-P", "a(*SKIP)(*FAIL)|b"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "perl-verb", "argv": ["-P", "a(*SKIP)(*FAIL)|b"], "source": "manual", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "c-locale-dot", "argv": ["caf..$"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-invalid-byte", "argv": ["-c", "a.b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "c-locale-case", "argv": ["-ic", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "late-nul", "argv": ["1999", "log"], "source": "gnu", "fixture": "late-nul"},
+    {"id": "late-nul-count-lines", "argv": ["-n", "1999$", "log"], "source": "gnu", "fixture": "late-nul-count-lines"},
+    {"id": "late-nul-skipped", "argv": ["-Ic", "1", "log", "log"], "fixture": "late-nul", "source": "gnu"},
+    {"id": "c-locale-include", "argv": ["-r", "--include=??", "x", "d"], "fixture": "include-accent", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "locale-order", "argv": ["-o", ".$"], "env": {"LC_ALL": "", "LC_CTYPE": "C", "LANG": "C.UTF-8"}, "source": "gnu"},
+    {"id": "only-invert-context", "argv": ["-o", "-v", "-A1", "a"], "source": "gnu"},
+    {"id": "repeated-boundary", "argv": ["-oE", "a\\B*"], "source": "gnu"},
+    {"id": "reference-from-other-branch", "argv": ["-E", "(a)|b\\1"], "source": "gnu"},
+    {"id": "color-second-match", "argv": ["--color=always", "a"], "source": "gnu", "env": {"GREP_COLORS": "sl=1:cx=2"}},
+    {"id": "only-invert-groups", "argv": ["-o", "-v", "-n", "-B1", "a"], "source": "gnu"},
+    {"id": "color-line-and-matches", "argv": ["--color=always", "-v", "-A1", "a"], "env": {"GREP_COLORS": "sl=1:cx=2:mc=5"}, "source": "gnu"},
+    {"id": "color-line-alone", "argv": ["--color=always", "a"], "env": {"GREP_COLORS": "sl=1:mt="}, "source": "gnu"},
+    {"id": "references-in-branches", "argv": ["-E", "((a)|(b))\\3|x(y|z)\\4"], "source": "gnu"},
+    {"id": "optional-boundary", "argv": ["-E", "a\\b*b|x\\B+c"], "source": "gnu"}
   ]
 }

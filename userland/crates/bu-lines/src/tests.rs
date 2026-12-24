@@ -154,9 +154,14 @@ fn history_groups_global_edits_and_preserves_registers() {
 
 #[test]
 fn empty_matches_advance_one_unit_including_malformed_bytes() {
-    let mut e = Editor::new(Options::default());
+    // In ex. In ed they do not advance, and a global change is refused.
+    let mut e = Editor::new(Options {
+        ex: true,
+        script: true,
+        ..Options::default()
+    });
     let mut out = Vec::new();
-    e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nQ\n"[..], &mut out)
+    e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nq!\n"[..], &mut out)
         .unwrap();
     assert_eq!(out, b"_\xc3\xa9_\xff_\n");
 }
@@ -329,4 +334,25 @@ fn ex_replacement_reuses_captures_and_applies_case_escapes() {
             .unwrap();
     }
     assert_eq!(e.buffer.bytes(), b"[ONE]\n[TWO]\nThree-x-~\n");
+}
+
+#[test]
+fn a_shell_command_quotes_a_name_that_is_more_than_text_there() {
+    for (name, command, shown) in [
+        ("2", "!: %</dev/null", ": '2'</dev/null\n"),
+        ("2", "!: %>/dev/null", ": '2'>/dev/null\n"),
+        ("2", "!: %", ": '2'\n"),
+        ("2", "!: % >/dev/null", ": 2 >/dev/null\n"),
+        ("a.2", "!: %>/dev/null", ": a.2>/dev/null\n"),
+        ("a=b", "!: %", ": 'a=b'\n"),
+        ("a b", "!: %", ": 'a b'\n"),
+    ] {
+        let mut e = Editor::new(Options::default());
+        e.name = name.into();
+        let mut out = Vec::new();
+        e.command(command.as_bytes(), &mut io::empty(), &mut out)
+            .unwrap();
+        let first = out.split_inclusive(|&b| b == b'\n').next();
+        assert_eq!(first, Some(shown.as_bytes()), "{name} in {command}");
+    }
 }

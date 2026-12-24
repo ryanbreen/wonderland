@@ -2,7 +2,7 @@
 //! including empty and newlines. A reachable PC at a byte boundary means
 //! its suffix could match there, independent of earlier capture choices.
 use super::{Context, Error, Inst, Prog};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use std::ops::Range;
 
 pub(super) struct Candidates {
@@ -51,7 +51,7 @@ pub(super) fn search(
     let mut next = Vec::new();
     let mut pos = text.len();
     loop {
-        let prev = text[from..pos].units().next_back();
+        let prev = p.charset.units(&text[from..pos]).next_back();
         current.push(n - 1); // Seed Match at every possible end.
         while let Some(pc) = current.pop() {
             if seen[pc] == pos {
@@ -73,8 +73,8 @@ pub(super) fn search(
                     // valid run is scanned at most once for its left edge.
                     if pos < run_start {
                         run_start = pos;
-                        for unit in text[from..pos].units().rev() {
-                            if matches!(unit, Unit::Invalid(_)) {
+                        for unit in p.charset.units(&text[from..pos]).rev() {
+                            if matches!(unit, Unit::Invalid(_)) && p.charset == Charset::Utf8 {
                                 break;
                             }
                             run_start -= unit.width();
@@ -94,7 +94,7 @@ pub(super) fn search(
                     | Inst::Clear(..)
                     | Inst::Backref(_) => current.push(src),
                     Inst::Assert(a) => {
-                        if Context::at(text, pos, p.word_edges).holds(a, p.newline, edges) {
+                        if Context::at(text, pos, p).holds(a, p.newline, edges) {
                             current.push(src);
                         }
                     }

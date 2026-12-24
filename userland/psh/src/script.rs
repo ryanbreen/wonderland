@@ -42,7 +42,7 @@ impl Script {
         }
     }
 
-    /// Whether the first line shows that this is not a script.
+    /// Whether the start shows that this is not a script.
     pub fn is_binary(&mut self) -> io::Result<bool> {
         while !self.text.iter().any(|b| b"\0\n".contains(b)) && self.fill()? {}
         Ok(exec::is_binary(&self.text))

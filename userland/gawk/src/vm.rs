@@ -9,9 +9,9 @@ use super::{
     inplace::Edits,
     input::InputFiles,
     modules, parser,
-    pattern::{Pattern, Subject},
+    pattern::Pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, Separator, Streams},
+    streams::{nameless, Environment, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -286,14 +286,23 @@ impl Vm {
             argv.insert(Look::Int(i as i64), Value::input(s));
         }
         let mut environ = Table::default();
-        for (k, v) in [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")] {
-            environ.set(k.as_bytes(), Value::input(v.as_bytes()));
+        let mut defaults = Vec::new();
+        for (k, v) in DEFAULTS {
+            let buf: Rc<[u8]> = v.as_bytes().into();
+            defaults.push(buf.clone());
+            environ.set(k.as_bytes(), Whole { input: true, buf });
         }
         for (k, v) in std::env::vars_os() {
             environ.set(&k.into_vec(), Value::input(&v.into_vec()));
         }
         for (slot, table) in [(ARGV, argv), (ENVIRON, environ)] {
             vm.globals[slot as usize] = Arr(Rc::new(RefCell::new(table)));
+        }
+        if let (Arr(table), false) = (&vm.globals[ENVIRON as usize], vm.cfg.posix) {
+            vm.streams.environ = Environment {
+                table: Some(table.clone()),
+                defaults,
+            };
         }
         if !vm.cfg.traditional {
             let info = Rc::new(RefCell::new(vm.process()));
@@ -486,7 +495,7 @@ impl Vm {
         }
         let (a, b) = (self.text(a)?, self.text(b)?);
         let order = if self.icase {
-            folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
+            folded(&a, &self.cfg).cmp(folded(&b, &self.cfg))
         } else {
             a.cmp(&b)
         };
@@ -564,9 +573,6 @@ impl Vm {
     }
     #[inline]
     fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
-        if self.cfg.bytes {
-            return re.is_match(&Subject::new(s, true).text);
-        }
         re.is_match(s)
     }
 
@@ -700,7 +706,7 @@ impl Vm {
         }
         let ofs = self.globals[OFS as usize].clone();
         let fields = self.record.fields(&self.splitter, ofs)?;
-        fields.resize(n as usize, Unset);
+        fields.resize(n as usize, Blank);
         Ok(())
     }
     #[inline]
@@ -783,7 +789,7 @@ impl Vm {
             );
             self.remark(&msg)?;
         }
-        Ok(Unset)
+        Ok(Blank)
     }
     /// Say what lint found.
     fn remark(&self, text: &str) -> Res<()> {
@@ -895,7 +901,7 @@ impl Vm {
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
-                    fields.resize(i, Unset);
+                    fields.resize(i, Blank);
                 }
                 fields[i - 1] = v.kept();
             }

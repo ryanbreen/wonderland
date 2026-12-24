@@ -1,7 +1,7 @@
 //! Aho & Corasick (1975), failure and output links. At the root only,
 //! use the bad-character shift of Commentz-Walter (1979) on a window
 //! as wide as the shortest key. No shift can discard a partial match.
-use bu_bytes::ByteSlice;
+use bu_bytes::Charset;
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -19,6 +19,7 @@ struct Node {
 pub struct Trie {
     nodes: Vec<Node>,
     fold: bool,
+    charset: Charset,
     width: usize,
     longest: usize,
     shift: [usize; 128],
@@ -41,10 +42,11 @@ fn folded(bytes: &[u8]) -> impl Iterator<Item = (u32, usize)> + '_ {
 }
 
 impl Trie {
-    pub fn new(fold: bool) -> Self {
+    pub fn new(fold: bool, charset: Charset) -> Self {
         Self {
             nodes: vec![Node::default()],
             fold,
+            charset,
             width: usize::MAX,
             longest: 0,
             shift: [0; 128],
@@ -58,7 +60,12 @@ impl Trie {
     pub fn insert(&mut self, bytes: &[u8]) {
         let mut at = 0;
         // Case-sensitive literals may start or end inside a UTF-8 scalar.
-        let (raw, unicode) = bytes.split_at(if self.fold { 0 } else { bytes.len() });
+        let bytes = match (self.fold, self.charset) {
+            (true, Charset::Bytes) => &*bytes.to_ascii_lowercase(),
+            _ => bytes,
+        };
+        let raw = !self.fold || self.charset == Charset::Bytes;
+        let (raw, unicode) = bytes.split_at(if raw { bytes.len() } else { 0 });
         for key in raw
             .iter()
             .copied()
@@ -129,7 +136,7 @@ impl Trie {
         exact: bool,
         ascii: bool,
     ) -> Option<Range<usize>> {
-        while self.fold && !bytes.is_boundary(from) {
+        while self.fold && !self.charset.is_boundary(bytes, from) {
             from += 1;
         }
         if self.width > bytes.len() - from {
@@ -139,7 +146,7 @@ impl Trie {
         // that a key ending here can reach.
         let mut offsets = VecDeque::new();
         let mut units = folded(&bytes[from..]);
-        let variable_width = self.fold && !ascii;
+        let variable_width = self.fold && !ascii && self.charset == Charset::Utf8;
         if variable_width {
             offsets.push_back(from);
         }
@@ -171,11 +178,13 @@ impl Trie {
                     } else {
                         offsets[offsets.len() - 1 - depth]
                     };
-                    if exact && start != 0 || word && super::search::ends_word(&bytes[..start]) {
+                    if exact && start != 0
+                        || word && super::search::ends_word(self.charset, &bytes[..start])
+                    {
                         continue;
                     }
                     if (!exact || end == bytes.len())
-                        && (!word || !super::search::starts_word(&bytes[end..]))
+                        && (!word || !super::search::starts_word(self.charset, &bytes[end..]))
                         && best.as_ref().is_none_or(|r| start <= r.start)
                     {
                         best = Some(start..end);
